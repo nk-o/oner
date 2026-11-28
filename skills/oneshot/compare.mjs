@@ -185,7 +185,7 @@ const CSS = `
 #ROOT{--cmp-fg:var(--foreground,#18181b);--cmp-muted:var(--muted-foreground,#71717a);--cmp-line:var(--border,rgba(24,24,27,.12));--cmp-track:var(--muted,rgba(24,24,27,.06));--cmp-on:var(--card,var(--background,#fff));--cmp-ring:var(--ring,#2563eb);--cmp-ease:cubic-bezier(.2,.8,.2,1);display:grid;gap:28px;color:var(--cmp-fg);font:14px/1.45 var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
 #ROOT *{box-sizing:border-box}
 #ROOT .cmp-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:12px}
-#ROOT.cmp-codex .cmp:first-child .cmp-head{padding-right:96px}
+#ROOT.cmp-codex section:first-of-type .cmp-head{padding-right:96px}
 #ROOT .cmp-title{font-size:13px;font-weight:500;min-width:0;overflow-wrap:anywhere}
 #ROOT .cmp-seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--cmp-track)}
 #ROOT .cmp-seg button{appearance:none;border:0;margin:0;background:transparent;color:var(--cmp-muted);font:inherit;font-size:12px;font-weight:500;line-height:16px;padding:6px 14px;border-radius:999px;cursor:pointer;transition:background-color .15s,color .15s,box-shadow .15s}
