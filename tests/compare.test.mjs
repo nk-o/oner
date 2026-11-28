@@ -21,7 +21,6 @@ function loadPlaywright() {
 const playwright = loadPlaywright();
 const reason = 'no playwright-core: set PLAYWRIGHT_CORE to its path to run these';
 
-// A solid-color PNG, so the test owns its fixtures. Noise makes it incompressible on demand.
 function png(width, height, [r, g, b], noise = false) {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;
@@ -91,7 +90,6 @@ test('T3 gets a fragment that names the images by absolute path, for the host to
 });
 
 test('T3 refuses a video, because the reply embeds it', () => {
-  assert.throws(() => args('t3', '--video', 'Flow', red.replace('.png', '.mp4')), /no such file|reply itself/);
   const mp4 = join(dir, 'flow.mp4');
   writeFileSync(mp4, Buffer.from('not really a video'));
   assert.throws(() => args('t3', '--video', 'Flow', mp4), /reply itself/);

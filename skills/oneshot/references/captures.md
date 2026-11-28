@@ -2,8 +2,14 @@
 
 Each Before and its After from the run folder's `media/` go into the report as one comparison:
 the user drags a divider across it or switches Before, Compare, and After with one click.
-[`compare.mjs`](../compare.mjs) builds it, one `--pair <label> <before> <after>` per screen and
-width, labelled with the screen and the width. Take the first host that fits:
+This builds it, one `--pair` per screen and width, labelled with both:
+
+```sh
+node {{skills_dir}}/oneshot/compare.mjs --host <host> --out <run folder>/media/compare.html \
+  --pair "<screen>, <width> px" <before.png> <after.png>
+```
+
+Take the first host that fits:
 
 - **T3 Code**, where `html_render` exists: `--host t3`. Pass the file's text as `html` to
   `html_preview`, then to `html_render` at the `contentHeight` the preview measured. Done when

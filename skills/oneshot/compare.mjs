@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Builds the Before/After comparison a run's report shows, in the form the host renders.
-// Usage: compare.mjs --host t3|codex|artifact|file --out <file> [--title <text>]
-//          --pair <label> <before> <after> [--pair ...] [--video <label> <path> ...]
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -9,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const HOSTS = ['t3', 'codex', 'artifact', 'file'];
+const HOSTS = ['t3', 'codex', 'artifact', 'file'];
 // The Codex app refuses an inline visualization over this size.
 export const CODEX_LIMIT = 1_000_000;
 const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
@@ -75,7 +72,6 @@ export function build(opts, { shrink = shrinkWithSips } = {}) {
   throw new Error(`the comparison is ${Buffer.byteLength(html)} bytes, over the Codex limit of ${CODEX_LIMIT}: crop the captures to the part that changed, or drop a video`);
 }
 
-// Re-encodes images as JPEG no wider than `width`, with macOS sips. Returns null without sips.
 function shrinkWithSips(images, width, quality) {
   const dir = mkdtempSync(join(tmpdir(), 'compare-'));
   const out = new Map();
@@ -129,7 +125,6 @@ function fragment(opts, src) {
 </div>`;
 }
 
-// Runs in the page. Kept free of outer references so toString() carries all of it.
 function behave(id) {
   const root = document.getElementById(id);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -213,7 +208,6 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){#ROOT *{transition:none!important}}
 `;
 
-// A page host has no theme of its own to lend, so the page carries one, light and dark.
 const PAGE = `
 :root{color-scheme:light;--background:#fcfcfc;--foreground:#111;--muted:#f0f0f1;--muted-foreground:#6b6b72;--border:rgba(17,17,17,.1);--card:#fff;--ring:#2563eb}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--background:#111113;--foreground:#ececee;--muted:#1f1f23;--muted-foreground:#9b9ba3;--border:rgba(255,255,255,.1);--card:#2a2a2f;--ring:#60a5fa}}
