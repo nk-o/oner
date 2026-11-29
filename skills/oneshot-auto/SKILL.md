@@ -5,7 +5,8 @@ description: >-
   production. The gate does not wait, the pull request is merged once it is ready, and the
   deploy is verified in production. It stops only for a change that destroys data, a
   migration that does more than add or fails its checks, a change that breaks an outside
-  contract, and a login only the user can supply. The user starts it by name. For
+  contract, and a login only the user can supply. A tracker issue already in progress
+  elsewhere ends the run before any work, without a pull request. The user starts it by name. For
   a run that ends at a ready pull request, use `oneshot`.
 argument-hint: "[feature idea, ticket, or bug report]"
 disable-model-invocation: true

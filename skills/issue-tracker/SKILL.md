@@ -21,14 +21,15 @@ The home is the team or project this repository's issues live in. Find it once p
 match wins: the team of an issue already in scope; a team or project the repository's
 `AGENTS.md`, `CLAUDE.md`, or README names; the team whose keys (`ENG-123`) appear in
 `git log -50 --format='%s %b %D'`; a project in the tracker named after the repository; the
-repository's own GitHub Issues when it has any open. A `#123` in a commit is a pull request
-until `gh issue view 123` says otherwise. With no tracker tool or no home, the run searches
-nothing and opens no issue, and still keeps the issues already in scope current.
+repository's own GitHub Issues when it has any open. A `#123` in a commit counts as an issue
+only when `gh issue view 123 --json url` prints an `/issues/` URL, because pull request numbers
+pass that command too. With no tracker tool or no home, the run searches nothing and opens no
+issue, and still keeps the issues already in scope current.
 
 ## Find the issue before the work
 
 Done when the run log's `Issue.` line names each issue the task belongs to, or reads
-`none (searched: <terms>)`.
+`none (searched: <terms>)` or `none (no tracker home)`.
 
 First take the issues the task already names: the brief, the branch name, the pull request,
 the spec. A stage of a series takes its series log's `Issue.` line, and a `lead` stage the
@@ -64,8 +65,9 @@ happen.
 | The work that closes the issue merged, or shipped without a pull request | done | none beyond the closing comment |
 | The work is dropped before it ships | the status it had before | the closing comment says why |
 
-An issue marked `part` moves to started like any other and stays there: the work ticks what
-it did, and the closing comment names what is left. A question for the user is asked in the chat, and only
+An issue marked `part` moves to started like any other and stays there, moved back when the
+automation took it further: the work ticks what it did, and the closing comment names what is
+left. A question for the user is asked in the chat, and only
 a `lead` owner issue also records it, per **Layers**.
 
 ## At the end of the session
@@ -79,14 +81,13 @@ pull request, stopped, or was dropped.
 1. **The issue.** Read it, apply the lifecycle row for where the work ended, and read it back.
    Write the closing comment now, even when the pull request is still open, because the
    session that opened it may be the last one that knows what it ships. A later session that
-   merges it reads the status back and leaves the comment as it is.
+   merges it reads the status back and edits that comment's waiting part away.
 2. **The parent.** After an issue closes, read its parent. Close it with a one-sentence
    comment when every sub-issue is done or canceled and its description asks for nothing that
-   none of them covered. Otherwise leave it open and name what is left in the report. A parent
+   none of them covered. Otherwise leave it open and name what is left in the run log. A parent
    that `lead`'s `tracker.json` names as an owner issue is `lead`'s to close. Go no higher
-   than the parent. A pull request merged by hand closes no parent unless the tracker has an
-   automation for it, such as Linear's parent auto-close in the team's workflow settings, and
-   the report says so once when the setting is missing.
+   than the parent. After a merge by hand, only the tracker's own automation closes the
+   parent, such as Linear's parent auto-close in the team's workflow settings.
 3. **Work found on the way.** Each follow-up the run log or the report names, such as a second
    change a user would notice or an unrelated problem, gets an issue. Search the home for it
    first, as in **Find the issue**. A match gets a related link and no comment. Otherwise
