@@ -153,11 +153,12 @@ reaches only its own provider.
 
 Work step 5 of `series.md` as the coordinator, with these writes on top of its actions:
 
-- **`start`**, or a `build` for a stage with no sub-issue yet. Create the stage's sub-issue under its owner issue, titled `<program slug>/<stage
-  id>: <stage title>`, labeled `agent` and the executor, with the start write and its resume
-  pointer, and record its id in `tracker.json`. A `start` printed again for the same stage
-  reuses the sub-issue `tracker.json` holds, or the one under that owner issue with that title
-  when the id was not saved.
+- **`start`**, or a `build` for a stage with no sub-issue yet. Create the stage's sub-issue
+  under its owner issue, titled `<program slug>/<stage id>: <stage title>`, labeled `agent` and
+  the executor, with its one agent comment per **Layers** in `issue-tracker`, and record its id
+  in `tracker.json`. Every sub-issue write below edits that comment. A `start` printed again for
+  the same stage reuses the sub-issue `tracker.json` holds, or the one under that owner issue
+  with that title when the id was not saved.
   The first stage of an owner issue to start also posts that issue's started comment. The
   stage's brief carries the sub-issue. Its run puts it on its log's `Issue.` line and writes its
   start, its pull request, and its waits there, never on the owner issue.
