@@ -318,10 +318,10 @@ those lines out of **Planned**, so the next pass can raise the rows again. The p
 **Decisions** are the gate: copy them into **Gate**. The lane's gate step posts its screen as a
 status note and asks only what a user would notice that the Decisions leave open. In the
 feature lane, **Ground and gate** and **Spec** are ticked `skip: approved improve-code plan <path>`
-and **Build** runs `implement` on the moved plan.md. In the fix and refactor lanes, the lane's
-own steps build it, with plan.md's tasks as their list, ticked as each lands. Every other step
-runs as written, so the fix lane still proves the finding holds before it fixes it, and the
-refactor lane still pins the behavior.
+and **Build** runs `implement` on the moved plan.md. In the fix, refactor, and perf lanes,
+the lane's own steps build it, with plan.md's tasks as their list, ticked as each lands.
+The fix lane still reproduces the defect, the refactor lane still pins behavior, and the
+perf lane still measures each task before and after.
 
 When **Issue trackers** in `AGENTS.md` puts an issue in scope, put it on the `Issue.` line.
 Move it to started through the `issue-tracker` skill once the gate is settled, not before.
