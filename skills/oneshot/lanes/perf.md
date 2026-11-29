@@ -6,27 +6,30 @@ measuring.
 1. **Baseline.** Reproduce the slow case on the surface where it was reported, on a workload
    that shows it (data size, history, concurrency). Measure it with one repeatable command: a
    profile, a trace, or a timing taken as the median of several runs. Record the number and
-   the artifact path in the run log's **Checks**, and the target beside them: the number the
-   user named, or else the one a user would call fast on this surface, said in a status note.
+   the artifact path in the run log's **Checks**, and the target beside them, set per
+   **Whole tasks** in `AGENTS.md`.
 2. **Hypotheses from the measurement.** Each one names a mechanism ("the sync on boot blocks
    first paint") and the move it implies: delete work nobody consumes, split or chunk the
    input, cache and say what invalidates it, index or queue instead of scanning, batch many
    small calls, defer until first use, move work off the interactive path. Try a move only
    when the measurement shows its signal.
-3. **Gate.** The screen: the baseline, the mechanism, the change you intend, and anything a
-   user notices.
+3. **Gate.** The screen: the baseline, the target, the mechanism, the change you intend,
+   anything a user notices, and every change to an environment other people use that the
+   hypotheses call for, since each one needs consent.
 4. **One change, one measurement.** Make the change, run the same command. Keep it when the
    number moves past the noise and the checks stay green. Otherwise revert it in full. One
    commit per kept change. Take the next hypothesis through steps 2 and 4 until the number
-   meets the target or no measured hypothesis is left, and say which one ended the loop. A new
-   change a user would notice goes back through step 3 first.
+   meets the target or no measured hypothesis is left, and say which one ended the loop.
 5. **Cite the numbers.** Before, after, the delta, and the artifact path go into the run log
    and later into the pull request body.
 
 A change to a running environment rather than to this repository, such as a server setting, a
-plugin's version, or a CDN rule, takes the same steps. Log each one with what undoes it, and
-tick the tail's **Ship**, **Watch**, and **Release** as `skip: environment change`. Changing an
-environment other people use is consent: ask it once, together with every other such change
-the run has found, per **Things only the user can do are asked once** in the skill.
+plugin's version, or a CDN rule, takes the same steps, and the run log records each one with
+what undoes it. A change to an environment other people use that a later measurement calls
+for, and the gate did not list, is asked when it is the next move, after every hypothesis that
+needs no consent has been tried. A run that
+kept no commit ends after step 5 per **A run can end without a pull request** in the skill,
+with `stopped: environment change, no commit` and each change, its numbers, and what undoes it
+in the report. A run that kept commits runs the tail for them as written.
 
 Then [`tail.md`](tail.md).

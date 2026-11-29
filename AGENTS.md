@@ -48,9 +48,9 @@
   tool for a permission request it forbids.
 - In Codex, ask clarifications, decisions, and consent in the final response and end the turn,
   in every mode. Do not use `request_user_input` or `request_user_input_async` for these
-  questions. The user follows stopped chats rather than watching a run. Before asking, finish
-  every part of the task the answer does not change, and put every open question in that one
-  message. After asking, make no more tool calls or progress on the task until the user
+  questions. The user follows stopped chats rather than watching a run. Before asking mid-task,
+  finish the steps the answer does not change, in the order the task's skill sets, and put
+  every open question in that one message. After asking, make no more tool calls or progress on the task until the user
   answers. Do not poll, sleep, or assume an answer after a timeout. Resume the same task from
   the progress already made after the answer.
 - For chat questions in Codex, on other agents, or when no suitable tool is available, send
@@ -283,10 +283,10 @@ usually one small script that imports what the app ships and calls the function 
 - A skill I name wins over the table. A one-line edit, a question about how something works, and
   work already under way in the chat go the ordinary way.
 - A turn ends when the request's goal is met, at a question only I can answer, or at a wait on
-  work it started. A finished step or a partial finding is a status line, and the next step
+  work it started. A finished step or a partial finding is a status note, and the next step
   follows in the same turn. A request with no measurable end, such as "find why it is slow and
   fix it", gets one before the work starts: a number from my words, or else one a user would
-  call done, named in the first status line.
+  call done, named in the first status note as a target I can change.
 - An ask of mine that this turn will not finish ("after that, look at X", the rest of a list)
   goes into `.oner/requests.md` at the repository root, one short line in my words, because a
   compaction can drop it from the chat. A report on one of those asks is a status note: the turn
