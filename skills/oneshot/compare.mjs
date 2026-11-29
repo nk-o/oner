@@ -67,9 +67,11 @@ export function build(opts, { shrink = shrinkImages } = {}) {
   if (Buffer.byteLength(html) <= CODEX_LIMIT) return html;
   const over = () => `the comparison is ${Buffer.byteLength(html)} bytes, over the Codex limit of ${CODEX_LIMIT}`;
   const images = [...new Set([...opts.pairs.flatMap((p) => [p.before, p.after]), ...opts.shots.map((p) => p.path)])];
+  const recording = 'put a recording on a --host file page instead';
+  if (!images.length) throw new Error(`${over()}: ${recording}`);
   for (const [width, quality] of SHRINK_STEPS) {
     const smaller = shrink(images, width, quality);
-    if (!smaller) throw new Error(`${over()}, and neither sips nor ImageMagick is installed to re-encode the captures: install ImageMagick, or crop the captures to the part that changed`);
+    if (!smaller) throw new Error(`${over()}, and neither sips nor ImageMagick is installed to re-encode the captures: install ImageMagick, or crop the captures to the part that changed${opts.videos.length ? `, and ${recording}` : ''}`);
     try {
       html = fragment(opts, (p) => dataUri(smaller.get(p) ?? p));
     } finally {
@@ -77,13 +79,13 @@ export function build(opts, { shrink = shrinkImages } = {}) {
     }
     if (Buffer.byteLength(html) <= CODEX_LIMIT) return html;
   }
-  throw new Error(`${over()}: crop the captures to the part that changed, and put a recording on a --host file page instead`);
+  throw new Error(`${over()}: crop the captures to the part that changed${opts.videos.length ? `, and ${recording}` : ''}`);
 }
 
 const ENCODERS = [
   ['sips', ['-h'], (src, dest, width, quality) => ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(quality), '--resampleWidth', String(width), src, '--out', dest]],
-  ['magick', ['-version'], (src, dest, width, quality) => [src, '-resize', `${width}x>`, '-quality', String(quality), dest]],
-  ['convert', ['-version'], (src, dest, width, quality) => [src, '-resize', `${width}x>`, '-quality', String(quality), dest]],
+  ['magick', ['-version'], (src, dest, width, quality) => [`${src}[0]`, '-resize', `${width}x>`, '-quality', String(quality), dest]],
+  ['convert', ['-version'], (src, dest, width, quality) => [`${src}[0]`, '-resize', `${width}x>`, '-quality', String(quality), dest]],
 ];
 
 function shrinkImages(images, width, quality) {
@@ -124,8 +126,8 @@ function fragment(opts, src) {
     <button type="button" class="cmp-toggle" aria-label="Show After"><span>Before</span><span>After</span></button>
   </div>
   <div class="cmp-frame" style="--pos:50%">
-    <div class="cmp-layer cmp-before"><img src="${esc(src(p.before))}" alt="Before: ${esc(p.label)}" draggable="false"></div>
-    <div class="cmp-layer cmp-after"><img src="${esc(src(p.after))}" alt="After: ${esc(p.label)}" draggable="false"></div>
+    <div class="cmp-layer cmp-before"><img src="${src(p.before)}" alt="Before: ${esc(p.label)}" draggable="false"></div>
+    <div class="cmp-layer cmp-after"><img src="${src(p.after)}" alt="After: ${esc(p.label)}" draggable="false"></div>
     <span class="cmp-tag cmp-tag-before" aria-hidden="true">Before</span>
     <span class="cmp-tag cmp-tag-after" aria-hidden="true">After</span>
     <span class="cmp-line" aria-hidden="true"></span>
@@ -136,12 +138,12 @@ function fragment(opts, src) {
   const shots = opts.shots.map((p) => `
 <section class="cmp-shot">
   <div class="cmp-head"><span class="cmp-title">${esc(p.label)}</span></div>
-  <div class="cmp-box"><img src="${esc(src(p.path))}" alt="${esc(p.label)}"></div>
+  <div class="cmp-box"><img src="${src(p.path)}" alt="${esc(p.label)}"></div>
 </section>`).join('');
   const videos = opts.videos.map((v) => `
 <section class="cmp-video">
   <div class="cmp-head"><span class="cmp-title">${esc(v.label)}</span></div>
-  <video controls playsinline preload="metadata" src="${esc(src(v.path))}" aria-label="${esc(v.label)}"></video>
+  <video controls playsinline preload="metadata" src="${src(v.path)}" aria-label="${esc(v.label)}"></video>
 </section>`).join('');
   return `<div id="${id}" class="cmp-root${opts.host === 'codex' ? ' cmp-codex' : ''}">
 <style>${CSS.replaceAll('#ROOT', `#${id}`)}</style>${pairs}${shots}${videos}
@@ -186,7 +188,9 @@ function behave(id) {
       return ((e.clientX - r.left) / r.width) * 100;
     };
     let touch = null;
+    let dragging = null;
     const start = (e) => {
+      dragging = e.pointerId;
       try {
         frame.setPointerCapture(e.pointerId);
       } catch {}
@@ -211,14 +215,16 @@ function behave(id) {
         } else if (dy > 6) touch = null;
         return;
       }
-      if (frame.hasPointerCapture(e.pointerId)) drag(at(e));
+      if (dragging === e.pointerId) drag(at(e));
     });
     frame.addEventListener('pointerup', (e) => {
       if (touch?.id === e.pointerId) drag(at(e));
       touch = null;
+      dragging = null;
     });
     frame.addEventListener('pointercancel', () => {
       touch = null;
+      dragging = null;
     });
     range.addEventListener('input', () => drag(Number(range.value)));
   }
@@ -295,7 +301,15 @@ function main() {
   console.log(opts.host === 'codex' ? codexReference(out) : out);
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+const real = (path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+};
+
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   try {
     main();
   } catch (err) {

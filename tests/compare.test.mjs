@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { CODEX_LIMIT, build, codexReference, parseArgs } from '../skills/oneshot/compare.mjs';
 
-const SCRIPT = new URL('../skills/oneshot/compare.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../skills/oneshot/compare.mjs', import.meta.url));
 
 function loadPlaywright() {
   const require = createRequire(import.meta.url);
@@ -139,6 +140,20 @@ test('a new screen with no Before goes in as a single shot', () => {
   }
 });
 
+test('T3 gets a capture path as written, since its inliner reads the attribute literally', () => {
+  const sub = join(dir, "R&D's <shots>");
+  mkdirSync(sub);
+  const odd = join(sub, 'after.png');
+  writeFileSync(odd, png(10, 10, [0, 0, 0]));
+  assert.ok(build(args('t3', '--shot', 'New', odd)).includes(`src="${odd}"`));
+});
+
+test('a Codex recording over the limit is sent to a file page, not to an image encoder', () => {
+  const mp4 = join(dir, 'big.mp4');
+  writeFileSync(mp4, Buffer.alloc(CODEX_LIMIT));
+  assert.throws(() => build(args('codex', '--video', 'Flow', mp4), { shrink: () => null }), /--host file page/);
+});
+
 test('T3 refuses a capture path with a double quote, which it cannot inline', () => {
   const odd = join(dir, 'a"b.png');
   writeFileSync(odd, png(10, 10, [0, 0, 0]));
@@ -252,6 +267,28 @@ test('the widget keeps its principles in a real browser', { skip: !playwright &&
     await one.locator('.cmp-range').focus();
     await page.keyboard.press('ArrowLeft');
     assert.ok(!(await one.evaluate((el) => el.classList.contains('is-anim'))), 'a key on the divider does not');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a vertical touch scroll that starts below a shorter image leaves the view alone', { skip: !playwright && reason }, async () => {
+  const browser = await playwright.chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 400, height: 700 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.setContent(build(args('file', '--pair', 'Card', tall, red)));
+    const cdp = await context.newCDPSession(page);
+    await page.locator('.cmp-toggle').tap();
+    const box = await page.locator('.cmp-frame').boundingBox();
+    const x = box.x + box.width * 0.2;
+    const y = box.y + box.height - 15;
+    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).className, [x, y]), 'cmp-frame');
+    const touch = (type, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: at }] });
+    await touch('touchStart', y);
+    for (let i = 1; i <= 8; i++) await touch('touchMove', y - i * 12);
+    await touch('touchEnd');
+    assert.equal(await page.locator('.cmp').getAttribute('data-mode'), 'after');
   } finally {
     await browser.close();
   }
