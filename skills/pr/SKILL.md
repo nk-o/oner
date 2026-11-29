@@ -145,6 +145,12 @@ call is `link_pull_request` with the pull request's full URL. A body without med
 host's rule. The media is what the rules above select, taken from the captures the change
 already has, such as a run's `media/`.
 
+For a regular T3 Code PR on the branch's upstream remote, publish any unpushed commits with an
+ordinary, authorized `git push` before calling `pull_request_create`. Set the upstream on the
+first push. T3 Code checks for push hooks when it has to push the branch itself, including
+generated Husky shims with no project hook behind them. Keep Git hooks enabled and resolve any
+push failure or approval request before opening the PR.
+
 Keep bullets to one level and bold the one thing the reviewer must not miss. No emoji headers,
 no checklists you ticked yourself.
 

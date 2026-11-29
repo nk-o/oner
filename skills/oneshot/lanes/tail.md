@@ -173,9 +173,8 @@ the run log for a review.
   report the failing cases with their captures, and end the turn. An answer that accepts them
   is quoted in **Gate**, and this step runs again. In a series stage, the stage run returns them
   unanswered in its summary, and the coordinator runs `series.mjs wait review "<the failing
-  cases>" --stage <id>` per **Waiting** in `series.md`. Otherwise run `pr`, push the
-  branch, and open the PR with `gh pr create`, naming each screenshot and recording the body
-  shows with `--attach`, as `pr` says, its rule for a host's own pull request tool included.
+  cases>" --stage <id>` per **Waiting** in `series.md`. Otherwise run `pr`, finish pushing
+  the branch, then open the PR using the host and attachment rules in `pr`.
   When the branch already has a pull request, push to it
   and leave its description alone unless the change made it wrong. In T3 Code, the call after
   `gh pr create` or the push is `link_pull_request` with the pull request's full URL. When the
