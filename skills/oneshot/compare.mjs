@@ -144,19 +144,20 @@ function fragment(opts, src) {
 }
 
 const CSS = `
-#ROOT{color:var(--foreground,inherit);--cmp-fg:currentColor;--cmp-muted:var(--muted-foreground,color-mix(in srgb,currentColor 62%,transparent));--cmp-line:var(--border,color-mix(in srgb,currentColor 12%,transparent));--cmp-track:var(--muted,color-mix(in srgb,currentColor 6%,transparent));--cmp-on:#0a84ff;--cmp-ring:var(--ring,#0a84ff);display:grid;gap:28px;font:14px/1.45 var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
+#ROOT{color:var(--foreground,inherit);--cmp-muted:var(--muted-foreground,color-mix(in srgb,currentColor 62%,transparent));--cmp-line:var(--border,color-mix(in srgb,currentColor 12%,transparent));--cmp-track:var(--muted,color-mix(in srgb,currentColor 6%,transparent));--cmp-on:#0a84ff;--cmp-ring:var(--ring,#0a84ff);display:grid;gap:28px;font:14px/1.45 var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
 #ROOT *{box-sizing:border-box}
 #ROOT .cmp-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:12px}
 #ROOT.cmp-codex section:first-of-type .cmp-head{padding-right:96px}
 #ROOT .cmp-title{font-size:13px;font-weight:500;min-width:0;overflow-wrap:anywhere}
-#ROOT .cmp-switch{position:relative;display:inline-flex;align-items:center;gap:10px;color:var(--cmp-muted);font-size:12px;font-weight:500;line-height:16px;cursor:pointer;user-select:none;-webkit-user-select:none}
+#ROOT .cmp-switch{position:relative;display:inline-flex;align-items:center;gap:10px;font-size:12px;font-weight:500;line-height:16px;cursor:pointer;user-select:none;-webkit-user-select:none}
 #ROOT .cmp-switch input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
 #ROOT .cmp-track{position:relative;flex:none;width:36px;height:20px;border-radius:999px;background:color-mix(in srgb,currentColor 30%,transparent);transition:background-color .15s}
 #ROOT .cmp-track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
 #ROOT .cmp-switch input:checked+.cmp-track{background:var(--cmp-on)}
 #ROOT .cmp-switch input:checked+.cmp-track::after{transform:translateX(16px)}
 #ROOT .cmp-switch input:focus-visible+.cmp-track{outline:2px solid var(--cmp-ring);outline-offset:2px}
-#ROOT .cmp-switch:has(input:not(:checked)) span:first-child,#ROOT .cmp-switch:has(input:checked) span:last-child{color:var(--cmp-fg)}
+#ROOT .cmp-switch>span:not(.cmp-track){color:var(--cmp-muted)}
+#ROOT .cmp-switch:has(input:not(:checked)) span:first-child,#ROOT .cmp-switch:has(input:checked) span:last-child{color:inherit}
 #ROOT .cmp-frame,#ROOT .cmp-box{position:relative;overflow:hidden;border-radius:12px;box-shadow:0 0 0 1px var(--cmp-line);background:var(--cmp-track)}
 #ROOT .cmp-frame{display:grid}
 #ROOT .cmp-frame img{grid-area:1/1;align-self:start}

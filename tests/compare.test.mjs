@@ -177,6 +177,10 @@ test('the switch keeps its principles in a real browser', { skip: !playwright &&
 
     assert.deepEqual(await shown(one), ['cmp-after'], 'After shows first');
     assert.equal(await sw(one).isChecked(), true, 'the switch starts on');
+    const labels = (el) => el.locator('.cmp-switch > span:not(.cmp-track)').evaluateAll((s) => s.map((x) => getComputedStyle(x).color));
+    const [offLabel, onLabel] = await labels(one);
+    assert.notEqual(offLabel, onLabel, 'the label of the side shown stands out');
+    assert.equal(onLabel, await one.evaluate((el) => getComputedStyle(el).color));
 
     await one.locator('.cmp-switch').click();
     assert.deepEqual(await shown(one), ['cmp-before'], 'one click shows Before');
