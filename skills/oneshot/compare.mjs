@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const HOSTS = ['t3', 'codex', 'artifact', 'file'];
-// The Codex app refuses an inline visualization over this size.
-export const CODEX_LIMIT = 1_000_000;
+const HOSTS = ['t3', 'codex', 'claude', 'artifact', 'file'];
+// The Codex app refuses an inline visualization over this size. Claude's show_widget documents
+// no limit, so it takes the same one.
+export const INLINE_LIMIT = 1_000_000;
 const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const VIDEO = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' };
 const SHRINK_STEPS = [[1600, 80], [1280, 72], [960, 64]];
@@ -62,10 +63,10 @@ const dataUri = (path) => `data:${(IMAGE[extname(path).toLowerCase()] ?? VIDEO[e
 
 export function build(opts, { shrink = shrinkImages } = {}) {
   if (opts.host === 't3') return wrap(opts, fragment(opts, (p) => p));
-  if (opts.host !== 'codex') return wrap(opts, fragment(opts, dataUri));
+  if (opts.host !== 'codex' && opts.host !== 'claude') return wrap(opts, fragment(opts, dataUri));
   let html = fragment(opts, dataUri);
-  if (Buffer.byteLength(html) <= CODEX_LIMIT) return html;
-  const over = () => `the comparison is ${Buffer.byteLength(html)} bytes, over the Codex limit of ${CODEX_LIMIT}`;
+  if (Buffer.byteLength(html) <= INLINE_LIMIT) return html;
+  const over = () => `the comparison is ${Buffer.byteLength(html)} bytes, over the inline limit of ${INLINE_LIMIT}`;
   const images = [...new Set([...opts.pairs.flatMap((p) => [p.before, p.after]), ...opts.shots.map((p) => p.path)])];
   const recording = 'put a recording on a --host file page instead';
   if (!images.length) throw new Error(`${over()}: ${recording}`);
@@ -77,7 +78,7 @@ export function build(opts, { shrink = shrinkImages } = {}) {
     } finally {
       smaller.cleanup();
     }
-    if (Buffer.byteLength(html) <= CODEX_LIMIT) return html;
+    if (Buffer.byteLength(html) <= INLINE_LIMIT) return html;
   }
   throw new Error(`${over()}: crop the captures to the part that changed${opts.videos.length ? `, and ${recording}` : ''}`);
 }
@@ -115,24 +116,17 @@ function shrinkImages(images, width, quality) {
   return { get: (p) => out.get(p), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-const CHEVRONS = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6 3 12l6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
 function fragment(opts, src) {
   const id = `cmp-${randomUUID().slice(0, 8)}`;
   const pairs = opts.pairs.map((p) => `
-<section class="cmp" data-mode="compare" aria-label="${esc(p.label)}: before and after">
+<section class="cmp" aria-label="${esc(p.label)}: before and after">
   <div class="cmp-head">
     <span class="cmp-title">${esc(p.label)}</span>
-    <button type="button" class="cmp-toggle" aria-label="Show After"><span>Before</span><span>After</span></button>
+    <label class="cmp-switch"><span>Before</span><input type="checkbox" role="switch" checked aria-label="After"><span class="cmp-track" aria-hidden="true"></span><span>After</span></label>
   </div>
-  <div class="cmp-frame" style="--pos:50%">
-    <div class="cmp-layer cmp-before"><img src="${src(p.before)}" alt="Before: ${esc(p.label)}" draggable="false"></div>
-    <div class="cmp-layer cmp-after"><img src="${src(p.after)}" alt="After: ${esc(p.label)}" draggable="false"></div>
-    <span class="cmp-tag cmp-tag-before" aria-hidden="true">Before</span>
-    <span class="cmp-tag cmp-tag-after" aria-hidden="true">After</span>
-    <span class="cmp-line" aria-hidden="true"></span>
-    <input class="cmp-range" type="range" min="0" max="100" step="1" value="50" aria-label="Divider, Before on the left, After on the right">
-    <span class="cmp-knob" aria-hidden="true">${CHEVRONS}</span>
+  <div class="cmp-frame">
+    <img class="cmp-before" src="${src(p.before)}" alt="Before: ${esc(p.label)}">
+    <img class="cmp-after" src="${src(p.after)}" alt="After: ${esc(p.label)}">
   </div>
 </section>`).join('');
   const shots = opts.shots.map((p) => `
@@ -147,125 +141,31 @@ function fragment(opts, src) {
 </section>`).join('');
   return `<div id="${id}" class="cmp-root${opts.host === 'codex' ? ' cmp-codex' : ''}">
 <style>${CSS.replaceAll('#ROOT', `#${id}`)}</style>${pairs}${shots}${videos}
-<script>(${behave.toString()})(${JSON.stringify(id)});</script>
 </div>`;
 }
 
-function behave(id) {
-  const root = document.getElementById(id);
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  for (const el of root.querySelectorAll('.cmp')) {
-    const frame = el.querySelector('.cmp-frame');
-    const range = el.querySelector('.cmp-range');
-    const toggle = el.querySelector('.cmp-toggle');
-    const tagBefore = el.querySelector('.cmp-tag-before');
-    const tagAfter = el.querySelector('.cmp-tag-after');
-    let split = 50;
-    let timer = 0;
-    const paint = (mode, pos, animate) => {
-      clearTimeout(timer);
-      el.classList.toggle('is-anim', animate && !reduce.matches);
-      if (animate) timer = setTimeout(() => el.classList.remove('is-anim'), 320);
-      el.dataset.mode = mode;
-      frame.style.setProperty('--pos', `${pos}%`);
-      range.value = String(pos);
-      range.setAttribute('aria-valuetext', `${Math.round(pos)}% Before`);
-      toggle.setAttribute('aria-label', mode === 'after' ? 'Show Before' : 'Show After');
-      const x = (pos / 100) * frame.clientWidth;
-      tagBefore.classList.toggle('is-hidden', x < tagBefore.offsetLeft + tagBefore.offsetWidth + 8);
-      tagAfter.classList.toggle('is-hidden', x > tagAfter.offsetLeft - 8);
-    };
-    const drag = (pos) => {
-      split = Math.round(Math.min(100, Math.max(0, pos)) * 10) / 10;
-      paint('compare', split, false);
-    };
-    toggle.addEventListener('click', () => {
-      const mode = el.dataset.mode === 'after' ? 'before' : 'after';
-      paint(mode, mode === 'before' ? 100 : 0, true);
-    });
-    const at = (e) => {
-      const r = frame.getBoundingClientRect();
-      return ((e.clientX - r.left) / r.width) * 100;
-    };
-    let touch = null;
-    let dragging = null;
-    const start = (e) => {
-      dragging = e.pointerId;
-      try {
-        frame.setPointerCapture(e.pointerId);
-      } catch {}
-      drag(at(e));
-    };
-    frame.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      if (e.pointerType === 'touch') {
-        touch = { id: e.pointerId, x: e.clientX, y: e.clientY };
-        return;
-      }
-      start(e);
-      e.preventDefault();
-    });
-    frame.addEventListener('pointermove', (e) => {
-      if (touch?.id === e.pointerId) {
-        const dx = Math.abs(e.clientX - touch.x);
-        const dy = Math.abs(e.clientY - touch.y);
-        if (dx > 6 && dx > dy) {
-          touch = null;
-          start(e);
-        } else if (dy > 6) touch = null;
-        return;
-      }
-      if (dragging === e.pointerId) drag(at(e));
-    });
-    frame.addEventListener('pointerup', (e) => {
-      if (touch?.id === e.pointerId) drag(at(e));
-      touch = null;
-      dragging = null;
-    });
-    frame.addEventListener('pointercancel', () => {
-      touch = null;
-      dragging = null;
-    });
-    range.addEventListener('input', () => drag(Number(range.value)));
-  }
-}
-
 const CSS = `
-#ROOT{--cmp-fg:var(--foreground,#18181b);--cmp-muted:var(--muted-foreground,#71717a);--cmp-line:var(--border,rgba(24,24,27,.12));--cmp-track:var(--muted,rgba(24,24,27,.06));--cmp-on:var(--card,var(--background,#fff));--cmp-ring:var(--ring,#2563eb);--cmp-ease:cubic-bezier(.2,.8,.2,1);display:grid;gap:28px;color:var(--cmp-fg);font:14px/1.45 var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
+#ROOT{color-scheme:light dark;--cmp-fg:var(--foreground,light-dark(#18181b,#ececee));--cmp-muted:var(--muted-foreground,light-dark(#71717a,#a1a1aa));--cmp-line:var(--border,light-dark(rgba(24,24,27,.12),rgba(255,255,255,.12)));--cmp-track:var(--muted,light-dark(rgba(24,24,27,.06),rgba(255,255,255,.06)));--cmp-off:light-dark(rgba(24,24,27,.2),rgba(255,255,255,.24));--cmp-on:#0a84ff;--cmp-ring:var(--ring,#0a84ff);display:grid;gap:28px;color:var(--cmp-fg);font:14px/1.45 var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
 #ROOT *{box-sizing:border-box}
 #ROOT .cmp-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:12px}
 #ROOT.cmp-codex section:first-of-type .cmp-head{padding-right:96px}
 #ROOT .cmp-title{font-size:13px;font-weight:500;min-width:0;overflow-wrap:anywhere}
-#ROOT .cmp-toggle{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:3px;border:0;margin:0;border-radius:999px;background:var(--cmp-track);font:inherit;font-size:12px;font-weight:500;line-height:16px;cursor:pointer}
-#ROOT .cmp-toggle::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:999px;background:var(--cmp-on);box-shadow:0 0 0 1px var(--cmp-line),0 1px 2px rgba(0,0,0,.08);opacity:0;transition:transform .22s var(--cmp-ease),opacity .15s}
-#ROOT .cmp[data-mode="before"] .cmp-toggle::before{opacity:1}
-#ROOT .cmp[data-mode="after"] .cmp-toggle::before{opacity:1;transform:translateX(100%)}
-#ROOT .cmp-toggle span{position:relative;padding:6px 14px;border-radius:999px;color:var(--cmp-muted);text-align:center;transition:color .15s}
-#ROOT .cmp[data-mode="before"] .cmp-toggle span:first-child,#ROOT .cmp[data-mode="after"] .cmp-toggle span:last-child{color:var(--cmp-fg)}
-#ROOT .cmp-toggle:focus-visible{outline:2px solid var(--cmp-ring);outline-offset:2px}
+#ROOT .cmp-switch{position:relative;display:inline-flex;align-items:center;gap:10px;color:var(--cmp-muted);font-size:12px;font-weight:500;line-height:16px;cursor:pointer;user-select:none;-webkit-user-select:none}
+#ROOT .cmp-switch input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+#ROOT .cmp-track{position:relative;flex:none;width:36px;height:20px;border-radius:999px;background:var(--cmp-off);transition:background-color .15s}
+#ROOT .cmp-track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+#ROOT .cmp-switch input:checked+.cmp-track{background:var(--cmp-on)}
+#ROOT .cmp-switch input:checked+.cmp-track::after{transform:translateX(16px)}
+#ROOT .cmp-switch input:focus-visible+.cmp-track{outline:2px solid var(--cmp-ring);outline-offset:2px}
+#ROOT .cmp-switch:has(input:not(:checked)) span:first-child,#ROOT .cmp-switch:has(input:checked) span:last-child{color:var(--cmp-fg)}
 #ROOT .cmp-frame,#ROOT .cmp-box{position:relative;overflow:hidden;border-radius:12px;box-shadow:0 0 0 1px var(--cmp-line);background:var(--cmp-track)}
-#ROOT .cmp-box img{display:block;width:100%;height:auto}
-#ROOT .cmp-frame{display:grid;cursor:ew-resize;touch-action:pan-y;user-select:none;-webkit-user-select:none}
-#ROOT .cmp-layer{grid-area:1/1;align-self:start}
-#ROOT .cmp-layer img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
-#ROOT .cmp-before{clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
-#ROOT .cmp-after{clip-path:inset(0 0 0 var(--pos))}
-#ROOT .cmp-tag{position:absolute;top:12px;padding:3px 8px;border-radius:999px;background:rgba(9,9,11,.5);color:#fff;font-size:11px;font-weight:500;line-height:16px;letter-spacing:.02em;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);pointer-events:none;transition:opacity .2s}
-#ROOT .cmp-tag-before{left:12px}
-#ROOT .cmp-tag-after{right:12px}
-#ROOT .cmp-tag.is-hidden{opacity:0}
-#ROOT .cmp-line{position:absolute;top:0;bottom:0;left:var(--pos);width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 0 10px rgba(0,0,0,.22);pointer-events:none;transition:opacity .2s}
-#ROOT .cmp-knob{position:absolute;top:50%;left:clamp(22px,var(--pos),calc(100% - 22px));display:grid;place-items:center;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:rgba(255,255,255,.94);color:#18181b;box-shadow:0 0 0 1px rgba(0,0,0,.06),0 2px 8px rgba(0,0,0,.22);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);pointer-events:none;transition:opacity .2s,box-shadow .15s,transform .15s}
-#ROOT .cmp-frame:hover .cmp-knob{transform:scale(1.06)}
-#ROOT .cmp-range{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
-#ROOT .cmp-range:focus-visible~.cmp-knob{box-shadow:0 0 0 3px var(--cmp-ring),0 2px 8px rgba(0,0,0,.22)}
-#ROOT .cmp:not([data-mode="compare"]) .cmp-line,#ROOT .cmp:not([data-mode="compare"]) .cmp-knob{opacity:0}
-#ROOT .cmp .cmp-range:focus-visible~.cmp-knob{opacity:1}
-#ROOT .cmp.is-anim .cmp-layer{transition:clip-path .28s var(--cmp-ease)}
-#ROOT .cmp.is-anim .cmp-line,#ROOT .cmp.is-anim .cmp-knob{transition:left .28s var(--cmp-ease),opacity .2s}
+#ROOT .cmp-frame{display:grid}
+#ROOT .cmp-frame img{grid-area:1/1;align-self:start}
+#ROOT .cmp-frame img,#ROOT .cmp-box img{display:block;width:100%;height:auto}
+#ROOT .cmp:has(.cmp-switch input:checked) .cmp-before,#ROOT .cmp:has(.cmp-switch input:not(:checked)) .cmp-after{visibility:hidden}
 #ROOT .cmp-video video{display:block;width:100%;height:auto;border-radius:12px;box-shadow:0 0 0 1px var(--cmp-line);background:#000}
-@media (pointer:coarse){#ROOT .cmp-toggle span{padding:10px 16px}#ROOT .cmp-knob{width:44px;height:44px;margin:-22px 0 0 -22px}}
-@media (prefers-reduced-motion:reduce){#ROOT *,#ROOT *::before{transition:none!important}}
+@media (pointer:coarse){#ROOT .cmp-switch{padding-block:12px}}
+@media (prefers-reduced-motion:reduce){#ROOT *,#ROOT *::after{transition:none!important}}
 `;
 
 const PAGE = `
@@ -278,7 +178,7 @@ h1{margin:0 0 28px;font:600 20px/28px ui-sans-serif,system-ui,-apple-system,"Seg
 `;
 
 function wrap(opts, body) {
-  if (opts.host === 't3' || opts.host === 'codex') return body;
+  if (['t3', 'codex', 'claude'].includes(opts.host)) return body;
   const page = `<title>${esc(opts.title)}</title>
 <style>${PAGE}</style>
 <main><h1>${esc(opts.title)}</h1>

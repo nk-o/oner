@@ -1,8 +1,8 @@
 # Captures in the report
 
-Each Before and its After from the run folder's `media/` go into the report as one comparison:
-the user drags a divider across it, or flips between the whole Before and the whole After with
-one click on a toggle that stays under the pointer.
+Each Before and its After from the run folder's `media/` go into the report as one frame that
+shows the After, with a switch above it that flips to the Before and back in place, with no
+transition, so the eye catches what changed.
 This builds it, one `--pair` per screen and width, labelled with both:
 
 ```sh
@@ -25,6 +25,8 @@ Take the first host that fits:
   with `sips` or ImageMagick, and exits non-zero when they still do not fit, so crop them to
   the part that changed. A recording too large for the limit goes on a `--host file` page
   linked by its absolute path.
+- **Claude**, where the visualize MCP's `show_widget` exists, as in the Claude desktop app and
+  claude.ai: `--host claude`. Call its `read_me` first, then `show_widget` with the file's text.
 - **Claude Code**, where the `Artifact` tool exists: `--host artifact`, publish the file, and
   put its link in the report.
 - **Any other host**: `--host file`, linked by its absolute path, and the captures also as a
