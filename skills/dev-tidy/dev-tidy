@@ -1099,7 +1099,8 @@ drop_target() {
   fi
   if [ -n "$branch" ]; then
     if [ "$(t3_query branch "$repo" "$branch")" != none ]; then
-      kept "branch   $branch" "referenced by T3 Code or its state unavailable"
+      echo "Kept branch $branch: referenced by T3 Code or its state unavailable." >&2
+      [ -n "$wt" ] || exit 1
     else
       changed "  branch    $branch  [dropped]"
       [ "$apply" = true ] && git -C "$repo" branch -D "$branch" >/dev/null

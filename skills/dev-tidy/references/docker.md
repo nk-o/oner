@@ -1,8 +1,9 @@
 # Docker images and build cache
 
 A Docker CLI without a reachable engine is blocked, not proof that no Docker data exists.
-Use `docker system df` to measure. Image virtual sizes share layers, so compare filesystem free
-space after cleanup rather than adding image sizes.
+Use `docker system df` to measure, never while a dev-tidy preview runs, because that preview
+then leaves out the build cache `--yes` prunes. Image virtual sizes share layers, so compare
+filesystem free space after cleanup rather than adding image sizes.
 
 Preview `dev-tidy --skip-git --skip-turbo --skip-wp-env --kept` for images and build cache only.
 This works without project roots. Repeat the same flags with --yes after authorization.

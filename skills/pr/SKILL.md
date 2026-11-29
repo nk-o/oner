@@ -128,8 +128,10 @@ cd <media folder> && gh pr create --title "<title>" --body-file body.md --attach
 ```
 
 `gh pr edit` and `gh pr comment` take the same flag. Images are png, jpg, gif, webp, or svg, up
-to 10 MB. Video is mp4, mov, or webm, and renders as a player only when it stands alone on its
-line. A path the body references but no `--attach` names stays a broken link. After the
+to 10 MB. Video is mp4, mov, or webm, and renders as a player only as a bare URL alone on its
+line. `--attach` rewrites only a path inside link or image syntax, so leave a video's path out
+of the body: its upload lands at the end of the body as that bare line, and `gh pr edit` moves
+it where it belongs. A path the body references but no `--attach` names stays a broken link. After the
 command, `gh pr view <number> --json body -q .body | grep -n '](\./'` must print nothing. A line
 it prints is a broken image, so fix the paths and run `gh pr edit` again with the corrected body.
 When `gh pr create --help` lists no `--attach`, this `gh` is too old. Open the PR without the

@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { addDays, bucketize, dayList, mergeDays, normalize, parseRange, presetRange, rangeToQuery, sumDays } from '../ui/range.js';
 
@@ -67,4 +71,18 @@ test('sums cover only the chosen days', () => {
   assert.deepEqual(mergeDays(daily, days, 'repos'), { a: 4, b: 1 });
   assert.deepEqual(mergeDays(daily, days, 'models'), { opus: { output: 12 } });
   assert.equal(sumDays(undefined, days, (d) => d.merged), 0);
+});
+
+test('every panel module parses, since no test imports panel.js and a syntax error blanks the page', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'panel-syntax-'));
+  try {
+    for (const name of readdirSync(new URL('../ui/', import.meta.url)).filter((n) => n.endsWith('.js'))) {
+      const copy = join(dir, name.replace(/\.js$/, '.mjs'));
+      copyFileSync(new URL(`../ui/${name}`, import.meta.url), copy);
+      const result = spawnSync(process.execPath, ['--check', copy], { encoding: 'utf8' });
+      assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

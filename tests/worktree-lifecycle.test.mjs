@@ -589,6 +589,22 @@ test('forced cleanup cannot drop an active T3 checkout', () => {
   assert.equal(result.status, 1); assert.ok(existsSync(dir)); assert.equal(f.runGit('rev-parse', 'feature'), f.sha);
 });
 
+test('forced cleanup refuses aloud to drop a branch whose T3 state it cannot read', () => {
+  const f = fixture(); f.runGit('branch', 'feature');
+  mkdirSync(join(f.env.DEV_TIDY_T3_HOME, 'userdata'), { recursive: true });
+  writeFileSync(join(f.env.DEV_TIDY_T3_HOME, 'userdata/statev2.sqlite'), 'not a database');
+  const result = f.run(tidy, ['--drop', f.repo, 'feature', '--yes']);
+  assert.equal(result.status, 1); assert.match(result.stderr, /Kept branch feature/);
+  assert.equal(f.runGit('rev-parse', 'feature'), f.sha);
+});
+
+test('forced cleanup removes a settled T3 checkout and says it kept the branch T3 references', () => {
+  const f = fixture(); const dir = f.worktree('feature'); t3State(f, dir);
+  const result = f.run(tidy, ['--drop', dir, '--yes']);
+  assert.equal(result.status, 0, result.stderr); assert.ok(!existsSync(dir));
+  assert.match(result.stderr, /Kept branch feature/); assert.equal(f.runGit('rev-parse', 'feature'), f.sha);
+});
+
 test('cache reclamation preserves work while removing ignored caches only when idle', async () => {
   const f = fixture(); const dir = f.worktree('feature');
   f.runGit('config', 'core.excludesFile', join(f.root, 'excludes'));
