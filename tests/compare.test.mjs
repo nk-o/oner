@@ -136,7 +136,7 @@ test('a new screen with no Before goes in as a single shot', () => {
   for (const host of ['t3', 'codex']) {
     const html = build(args(host, '--shot', 'New panel', red));
     assert.equal(html.match(/<img /g)?.length, 1, host);
-    assert.ok(!html.includes('cmp-toggle"'), host);
+    assert.ok(!html.includes('role="switch"'), host);
   }
 });
 
@@ -165,130 +165,58 @@ test('a label is escaped, so it cannot break out of the markup', () => {
   assert.ok(!html.includes('<img src=x'));
 });
 
-test('the widget keeps its principles in a real browser', { skip: !playwright && reason }, async () => {
+test('the switch keeps its principles in a real browser', { skip: !playwright && reason }, async () => {
   const browser = await playwright.chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 728, height: 900 } });
-    await page.setContent(build(args('file', '--pair', 'One', red, blue, '--pair', 'Two', red, tall, '--pair', 'Three', tall, red)));
+    await page.setContent(build(args('file', '--pair', 'One', red, blue, '--pair', 'Two', tall, red)));
     const one = page.locator('.cmp').nth(0);
     const two = page.locator('.cmp').nth(1);
-    const pos = (el) => el.locator('.cmp-frame').evaluate((f) => f.style.getPropertyValue('--pos'));
-    const mode = (el) => el.getAttribute('data-mode');
-    const toggle = (el) => el.locator('.cmp-toggle');
-    const showsAt = (el, layer, x, y = 0) => el.locator('.cmp-frame').evaluate((f, [layer, x, y]) => {
-      const r = f.getBoundingClientRect();
-      return document.elementsFromPoint(r.left + r.width * x, r.top + 10 + (r.height - 20) * y).some((n) => n.classList.contains(layer));
-    }, [layer, x, y]);
-    const afterShowsAt = (el, x) => showsAt(el, 'cmp-after', x);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const shown = (el) => el.locator('.cmp-frame img').evaluateAll((imgs) => imgs.filter((i) => getComputedStyle(i).visibility === 'visible').map((i) => i.className));
+    const sw = (el) => el.getByRole('switch');
 
-    assert.equal(await pos(one), '50%');
-    assert.equal(await mode(one), 'compare');
+    assert.deepEqual(await shown(one), ['cmp-after'], 'After shows first');
+    assert.equal(await sw(one).isChecked(), true, 'the switch starts on');
+    const labels = (el) => el.locator('.cmp-switch > span:not(.cmp-track)').evaluateAll((s) => s.map((x) => getComputedStyle(x).color));
+    const [offLabel, onLabel] = await labels(one);
+    assert.notEqual(offLabel, onLabel, 'the label of the side shown stands out');
+    assert.equal(onLabel, await one.evaluate((el) => getComputedStyle(el).color));
 
-    await toggle(one).click();
-    assert.equal(await pos(one), '0%', 'the first click shows the whole After');
-    assert.ok(await afterShowsAt(one, 0.02));
-    await toggle(one).click();
-    assert.equal(await pos(one), '100%', 'a second click in the same place shows the whole Before');
-    assert.ok(!(await afterShowsAt(one, 0.98)));
-    await toggle(one).click();
-    assert.equal(await pos(one), '0%', 'and a third flips back');
-    assert.equal(await toggle(one).getAttribute('aria-label'), 'Show Before');
-    assert.equal(await pos(two), '50%', 'pairs do not share state');
+    await one.locator('.cmp-switch').click();
+    assert.deepEqual(await shown(one), ['cmp-before'], 'one click shows Before');
+    await one.locator('.cmp-switch').click();
+    assert.deepEqual(await shown(one), ['cmp-after'], 'a second click in the same place shows After again');
+    assert.deepEqual(await shown(two), ['cmp-after'], 'pairs do not share state');
 
-    const box = await one.locator('.cmp-frame').boundingBox();
-    await page.mouse.move(box.x + box.width * 0.25, box.y + 20);
-    await page.mouse.down();
-    assert.equal(await mode(one), 'compare', 'a drag returns to the divider');
-    assert.equal(await pos(one), '25%');
-    assert.ok(!(await afterShowsAt(one, 0.2)) && (await afterShowsAt(one, 0.3)), 'Before left of the divider, After right of it');
-    await page.mouse.move(box.x + box.width + 80, box.y + 20);
-    assert.equal(await pos(one), '100%', 'the drag survives leaving the frame and stops at the edge');
-    await page.mouse.move(box.x + box.width * 0.4, box.y + 20);
-    await page.mouse.up();
-    assert.equal(await pos(one), '40%');
-    assert.ok(!(await one.locator('.cmp-range').evaluate((r) => r.matches(':focus-visible'))), 'a mouse drag shows no keyboard focus ring');
+    await sw(one).focus();
+    await page.keyboard.press('Space');
+    assert.deepEqual(await shown(one), ['cmp-before'], 'Space flips it from the keyboard');
 
-    await one.locator('.cmp-range').focus();
-    await page.keyboard.press('ArrowLeft');
-    assert.equal(await pos(one), '39%', 'an arrow moves one percent');
-    await page.keyboard.press('End');
-    assert.equal(await pos(one), '100%');
-    await page.keyboard.press('Home');
-    assert.equal(await pos(one), '0%');
-    await toggle(one).click();
-    await one.locator('.cmp-range').focus();
-    await page.keyboard.press('ArrowRight');
-    assert.equal(await mode(one), 'compare', 'a key on the divider returns to it');
+    const durations = await one.locator('.cmp-frame img').evaluateAll((imgs) => imgs.map((i) => getComputedStyle(i).transitionDuration));
+    assert.deepEqual(durations, ['0s', '0s'], 'the images swap with no transition');
 
-    const three = page.locator('.cmp').nth(2);
-    await three.locator('.cmp-frame').scrollIntoViewIfNeeded();
-    await toggle(three).click();
-    assert.ok(!(await showsAt(three, 'cmp-before', 0.5, 1)), 'a taller Before does not show below a shorter After');
-    await toggle(three).click();
-    assert.ok(await showsAt(three, 'cmp-before', 0.5, 1));
+    const height = () => two.locator('.cmp-frame').evaluate((f) => f.getBoundingClientRect().height);
+    const tallHeight = await height();
+    await two.locator('.cmp-switch').click();
+    assert.equal(await height(), tallHeight, 'the frame keeps the taller height, so nothing below it moves');
+    assert.deepEqual(await shown(two), ['cmp-before']);
 
-    await toggle(one).click();
-    await toggle(one).focus();
-    await page.keyboard.press('Tab');
-    assert.equal(await one.locator('.cmp-knob').evaluate((k) => getComputedStyle(k).opacity), '1', 'the divider shows its focus in every mode');
-
-    const swipe = (el, dx, dy, end) => el.locator('.cmp-frame').evaluate((f, [dx, dy, end]) => {
-      const r = f.getBoundingClientRect();
-      const at = (x, y) => ({ pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true, clientX: r.left + x, clientY: r.top + y });
-      f.dispatchEvent(new PointerEvent('pointerdown', at(100, 40)));
-      f.dispatchEvent(new PointerEvent('pointermove', at(100 + dx, 40 + dy)));
-      f.dispatchEvent(new PointerEvent(end, { ...at(100 + dx, 40 + dy), button: end === 'pointerup' ? 0 : -1 }));
-      return f.closest('.cmp').dataset.mode;
-    }, [dx, dy, end]);
-    await toggle(two).click();
-    assert.equal(await swipe(two, 0, 40, 'pointercancel'), 'after', 'a vertical swipe to scroll leaves the view alone');
-    assert.equal(await swipe(two, 40, 2, 'pointerup'), 'compare', 'a horizontal swipe moves the divider');
-
-    await page.setViewportSize({ width: 360, height: 900 });
-    const narrow = await one.locator('.cmp-frame').boundingBox();
-    await page.mouse.move(narrow.x + narrow.width * 0.18, narrow.y + 20);
-    await page.mouse.down();
-    await page.mouse.up();
-    assert.ok(await one.locator('.cmp-tag-before').evaluate((t) => t.classList.contains('is-hidden')), 'the divider never cuts through a tag on a narrow frame');
-    assert.ok(!(await one.locator('.cmp-tag-after').evaluate((t) => t.classList.contains('is-hidden'))));
-    await page.setViewportSize({ width: 728, height: 900 });
-
-    const heights = await two.locator('.cmp-layer img').evaluateAll((imgs) => imgs.map((i) => i.getBoundingClientRect().height));
-    const frame = await two.locator('.cmp-frame').boundingBox();
-    assert.equal(Math.round(frame.height), Math.round(Math.max(...heights)), 'the frame takes the taller image');
-    assert.ok(heights[1] > heights[0]);
-
-    await toggle(one).click();
-    assert.ok(!(await one.evaluate((el) => el.classList.contains('is-anim'))), 'reduced motion does not animate');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await toggle(one).click();
-    assert.ok(await one.evaluate((el) => el.classList.contains('is-anim')), 'a switch animates');
-    await one.locator('.cmp-range').focus();
-    await page.keyboard.press('ArrowLeft');
-    assert.ok(!(await one.evaluate((el) => el.classList.contains('is-anim'))), 'a key on the divider does not');
-  } finally {
-    await browser.close();
-  }
-});
-
-test('a vertical touch scroll that starts below a shorter image leaves the view alone', { skip: !playwright && reason }, async () => {
-  const browser = await playwright.chromium.launch();
-  try {
-    const context = await browser.newContext({ viewport: { width: 400, height: 700 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
-    const page = await context.newPage();
-    await page.setContent(build(args('file', '--pair', 'Card', tall, red)));
-    const cdp = await context.newCDPSession(page);
-    await page.locator('.cmp-toggle').tap();
-    const box = await page.locator('.cmp-frame').boundingBox();
-    const x = box.x + box.width * 0.2;
-    const y = box.y + box.height - 15;
-    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).className, [x, y]), 'cmp-frame');
-    const touch = (type, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: at }] });
-    await touch('touchStart', y);
-    for (let i = 1; i <= 8; i++) await touch('touchMove', y - i * 12);
-    await touch('touchEnd');
-    assert.equal(await page.locator('.cmp').getAttribute('data-mode'), 'after');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    const [track, page_] = await one.locator('.cmp-track').evaluate((t) => {
+      const bg = getComputedStyle(document.body).backgroundColor;
+      const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+      const lum = (...fills) => {
+        for (const fill of fills) {
+          ctx.fillStyle = fill;
+          ctx.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+        return (r + g + b) / 3;
+      };
+      return [lum(bg, getComputedStyle(t).backgroundColor), lum(bg)];
+    });
+    assert.ok(track - page_ > 25, `the off switch stands out on a dark page under a light system (${track} vs ${page_})`);
   } finally {
     await browser.close();
   }

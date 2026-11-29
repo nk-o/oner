@@ -1,8 +1,8 @@
 # Captures in the report
 
-Each Before and its After from the run folder's `media/` go into the report as one comparison:
-the user drags a divider across it, or flips between the whole Before and the whole After with
-one click on a toggle that stays under the pointer.
+Each Before and its After from the run folder's `media/` go into the report as one frame that
+shows the After, with a switch above it that flips to the Before and back in place, with no
+transition, so the eye catches what changed.
 This builds it, one `--pair` per screen and width, labelled with both:
 
 ```sh
