@@ -131,7 +131,8 @@ test('the widget keeps its principles in a real browser', { skip: !playwright &&
     const one = page.locator('.cmp').nth(0);
     const two = page.locator('.cmp').nth(1);
     const pos = (el) => el.locator('.cmp-frame').evaluate((f) => f.style.getPropertyValue('--pos'));
-    const pressed = (el) => el.locator('[aria-pressed="true"]').textContent();
+    const mode = (el) => el.getAttribute('data-mode');
+    const toggle = (el) => el.locator('.cmp-toggle');
     const afterShowsAt = (el, x) => el.locator('.cmp-frame').evaluate((f, x) => {
       const r = f.getBoundingClientRect();
       return document.elementsFromPoint(r.left + r.width * x, r.top + 10).some((n) => n.classList.contains('cmp-after'));
@@ -139,23 +140,23 @@ test('the widget keeps its principles in a real browser', { skip: !playwright &&
     await page.emulateMedia({ reducedMotion: 'reduce' });
 
     assert.equal(await pos(one), '50%');
-    assert.equal(await pressed(one), 'Compare');
+    assert.equal(await mode(one), 'compare');
 
-    await one.getByRole('button', { name: 'After' }).click();
-    assert.equal(await pos(one), '0%', 'After shows the whole After');
+    await toggle(one).click();
+    assert.equal(await pos(one), '0%', 'the first click shows the whole After');
     assert.ok(await afterShowsAt(one, 0.02));
-    assert.equal(await pressed(one), 'After');
-    await one.getByRole('button', { name: 'After' }).click();
-    assert.equal(await pos(one), '0%', 'a repeated click changes nothing');
-    await one.getByRole('button', { name: 'Before' }).click();
-    assert.equal(await pos(one), '100%', 'Before shows the whole Before');
+    await toggle(one).click();
+    assert.equal(await pos(one), '100%', 'a second click in the same place shows the whole Before');
     assert.ok(!(await afterShowsAt(one, 0.98)));
+    await toggle(one).click();
+    assert.equal(await pos(one), '0%', 'and a third flips back');
+    assert.equal(await toggle(one).getAttribute('aria-label'), 'Show Before');
     assert.equal(await pos(two), '50%', 'pairs do not share state');
 
     const box = await one.locator('.cmp-frame').boundingBox();
     await page.mouse.move(box.x + box.width * 0.25, box.y + 20);
     await page.mouse.down();
-    assert.equal(await pressed(one), 'Compare', 'a drag switches to Compare');
+    assert.equal(await mode(one), 'compare', 'a drag returns to the divider');
     assert.equal(await pos(one), '25%');
     assert.ok(!(await afterShowsAt(one, 0.2)) && (await afterShowsAt(one, 0.3)), 'Before left of the divider, After right of it');
     await page.mouse.move(box.x + box.width + 80, box.y + 20);
@@ -163,10 +164,7 @@ test('the widget keeps its principles in a real browser', { skip: !playwright &&
     await page.mouse.move(box.x + box.width * 0.4, box.y + 20);
     await page.mouse.up();
     assert.equal(await pos(one), '40%');
-
-    await one.getByRole('button', { name: 'After' }).click();
-    await one.getByRole('button', { name: 'Compare' }).click();
-    assert.equal(await pos(one), '40%', 'Compare returns to the last split');
+    assert.ok(!(await one.locator('.cmp-range').evaluate((r) => r.matches(':focus-visible'))), 'a mouse drag shows no keyboard focus ring');
 
     await one.locator('.cmp-range').focus();
     await page.keyboard.press('ArrowLeft');
@@ -175,20 +173,29 @@ test('the widget keeps its principles in a real browser', { skip: !playwright &&
     assert.equal(await pos(one), '100%');
     await page.keyboard.press('Home');
     assert.equal(await pos(one), '0%');
-    await one.getByRole('button', { name: 'Before' }).click();
+    await toggle(one).click();
     await one.locator('.cmp-range').focus();
-    await page.keyboard.press('ArrowLeft');
-    assert.equal(await pressed(one), 'Compare', 'a key on the divider switches to Compare');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await mode(one), 'compare', 'a key on the divider returns to it');
+
+    await page.setViewportSize({ width: 360, height: 900 });
+    const narrow = await one.locator('.cmp-frame').boundingBox();
+    await page.mouse.move(narrow.x + narrow.width * 0.18, narrow.y + 20);
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.ok(await one.locator('.cmp-tag-before').evaluate((t) => t.classList.contains('is-hidden')), 'the divider never cuts through a tag on a narrow frame');
+    assert.ok(!(await one.locator('.cmp-tag-after').evaluate((t) => t.classList.contains('is-hidden'))));
+    await page.setViewportSize({ width: 728, height: 900 });
 
     const heights = await two.locator('.cmp-layer img').evaluateAll((imgs) => imgs.map((i) => i.getBoundingClientRect().height));
     const frame = await two.locator('.cmp-frame').boundingBox();
     assert.equal(Math.round(frame.height), Math.round(Math.max(...heights)), 'the frame takes the taller image');
     assert.ok(heights[1] > heights[0]);
 
-    await one.getByRole('button', { name: 'After' }).click();
+    await toggle(one).click();
     assert.ok(!(await one.evaluate((el) => el.classList.contains('is-anim'))), 'reduced motion does not animate');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await one.getByRole('button', { name: 'Before' }).click();
+    await toggle(one).click();
     assert.ok(await one.evaluate((el) => el.classList.contains('is-anim')), 'a switch animates');
     await one.locator('.cmp-range').focus();
     await page.keyboard.press('ArrowLeft');

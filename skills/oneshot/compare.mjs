@@ -98,11 +98,7 @@ function fragment(opts, src) {
 <section class="cmp" data-mode="compare" aria-label="${esc(p.label)}: before and after">
   <div class="cmp-head">
     <span class="cmp-title">${esc(p.label)}</span>
-    <div class="cmp-seg" role="group" aria-label="Show">
-      <button type="button" data-show="before" aria-pressed="false">Before</button>
-      <button type="button" data-show="compare" aria-pressed="true">Compare</button>
-      <button type="button" data-show="after" aria-pressed="false">After</button>
-    </div>
+    <button type="button" class="cmp-toggle" aria-label="Show After"><span>Before</span><span>After</span></button>
   </div>
   <div class="cmp-frame" style="--pos:50%">
     <div class="cmp-layer"><img src="${esc(src(p.before))}" alt="Before: ${esc(p.label)}" draggable="false"></div>
@@ -131,7 +127,7 @@ function behave(id) {
   for (const el of root.querySelectorAll('.cmp')) {
     const frame = el.querySelector('.cmp-frame');
     const range = el.querySelector('.cmp-range');
-    const buttons = el.querySelectorAll('[data-show]');
+    const toggle = el.querySelector('.cmp-toggle');
     const tagBefore = el.querySelector('.cmp-tag-before');
     const tagAfter = el.querySelector('.cmp-tag-after');
     let split = 50;
@@ -144,20 +140,19 @@ function behave(id) {
       frame.style.setProperty('--pos', `${pos}%`);
       range.value = String(pos);
       range.setAttribute('aria-valuetext', `${Math.round(pos)}% Before`);
-      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.show === mode));
-      tagBefore.classList.toggle('is-hidden', pos < 14);
-      tagAfter.classList.toggle('is-hidden', pos > 86);
+      toggle.setAttribute('aria-label', mode === 'after' ? 'Show Before' : 'Show After');
+      const x = (pos / 100) * frame.clientWidth;
+      tagBefore.classList.toggle('is-hidden', x < tagBefore.offsetLeft + tagBefore.offsetWidth + 8);
+      tagAfter.classList.toggle('is-hidden', x > tagAfter.offsetLeft - 8);
     };
     const drag = (pos) => {
       split = Math.round(Math.min(100, Math.max(0, pos)) * 10) / 10;
       paint('compare', split, false);
     };
-    for (const b of buttons) {
-      b.addEventListener('click', () => {
-        const mode = b.dataset.show;
-        if (el.dataset.mode !== mode) paint(mode, mode === 'before' ? 100 : mode === 'after' ? 0 : split, true);
-      });
-    }
+    toggle.addEventListener('click', () => {
+      const mode = el.dataset.mode === 'after' ? 'before' : 'after';
+      paint(mode, mode === 'before' ? 100 : 0, true);
+    });
     const at = (e) => {
       const r = frame.getBoundingClientRect();
       return ((e.clientX - r.left) / r.width) * 100;
@@ -165,7 +160,6 @@ function behave(id) {
     frame.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       frame.setPointerCapture(e.pointerId);
-      range.focus({ preventScroll: true });
       drag(at(e));
       e.preventDefault();
     });
@@ -182,11 +176,13 @@ const CSS = `
 #ROOT .cmp-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:12px}
 #ROOT.cmp-codex section:first-of-type .cmp-head{padding-right:96px}
 #ROOT .cmp-title{font-size:13px;font-weight:500;min-width:0;overflow-wrap:anywhere}
-#ROOT .cmp-seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--cmp-track)}
-#ROOT .cmp-seg button{appearance:none;border:0;margin:0;background:transparent;color:var(--cmp-muted);font:inherit;font-size:12px;font-weight:500;line-height:16px;padding:6px 14px;border-radius:999px;cursor:pointer;transition:background-color .15s,color .15s,box-shadow .15s}
-#ROOT .cmp-seg button:hover{color:var(--cmp-fg)}
-#ROOT .cmp-seg button[aria-pressed="true"]{background:var(--cmp-on);color:var(--cmp-fg);box-shadow:0 0 0 1px var(--cmp-line),0 1px 2px rgba(0,0,0,.08)}
-#ROOT .cmp-seg button:focus-visible{outline:2px solid var(--cmp-ring);outline-offset:2px}
+#ROOT .cmp-toggle{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:3px;border:0;margin:0;border-radius:999px;background:var(--cmp-track);font:inherit;font-size:12px;font-weight:500;line-height:16px;cursor:pointer}
+#ROOT .cmp-toggle::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:999px;background:var(--cmp-on);box-shadow:0 0 0 1px var(--cmp-line),0 1px 2px rgba(0,0,0,.08);opacity:0;transition:transform .22s var(--cmp-ease),opacity .15s}
+#ROOT .cmp[data-mode="before"] .cmp-toggle::before{opacity:1}
+#ROOT .cmp[data-mode="after"] .cmp-toggle::before{opacity:1;transform:translateX(100%)}
+#ROOT .cmp-toggle span{position:relative;padding:6px 14px;border-radius:999px;color:var(--cmp-muted);text-align:center;transition:color .15s}
+#ROOT .cmp[data-mode="before"] .cmp-toggle span:first-child,#ROOT .cmp[data-mode="after"] .cmp-toggle span:last-child{color:var(--cmp-fg)}
+#ROOT .cmp-toggle:focus-visible{outline:2px solid var(--cmp-ring);outline-offset:2px}
 #ROOT .cmp-frame{position:relative;display:grid;overflow:hidden;border-radius:12px;box-shadow:0 0 0 1px var(--cmp-line);background:var(--cmp-track);cursor:ew-resize;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 #ROOT .cmp-layer{grid-area:1/1;align-self:start}
 #ROOT .cmp-layer img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
@@ -204,8 +200,8 @@ const CSS = `
 #ROOT .cmp.is-anim .cmp-after{transition:clip-path .28s var(--cmp-ease)}
 #ROOT .cmp.is-anim .cmp-line,#ROOT .cmp.is-anim .cmp-knob{transition:left .28s var(--cmp-ease),opacity .2s}
 #ROOT .cmp-video video{display:block;width:100%;height:auto;border-radius:12px;box-shadow:0 0 0 1px var(--cmp-line);background:#000}
-@media (pointer:coarse){#ROOT .cmp-seg button{padding:10px 16px}#ROOT .cmp-knob{width:44px;height:44px;margin:-22px 0 0 -22px}}
-@media (prefers-reduced-motion:reduce){#ROOT *{transition:none!important}}
+@media (pointer:coarse){#ROOT .cmp-toggle span{padding:10px 16px}#ROOT .cmp-knob{width:44px;height:44px;margin:-22px 0 0 -22px}}
+@media (prefers-reduced-motion:reduce){#ROOT *,#ROOT *::before{transition:none!important}}
 `;
 
 const PAGE = `

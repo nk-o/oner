@@ -1,7 +1,8 @@
 # Captures in the report
 
 Each Before and its After from the run folder's `media/` go into the report as one comparison:
-the user drags a divider across it or switches Before, Compare, and After with one click.
+the user drags a divider across it, or flips between the whole Before and the whole After with
+one click on a toggle that stays under the pointer.
 This builds it, one `--pair` per screen and width, labelled with both:
 
 ```sh
