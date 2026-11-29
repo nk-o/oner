@@ -64,6 +64,10 @@ the bottom does not.
 Keep a concept's definition, its rule, and its exception under one heading. A rule split across
 three sections is read in one and missed in the other two.
 
+A step that needs what the host's own tool cannot do, such as attaching files or passing a
+flag, names that tool and says which rule wins, as `pr` does for T3 Code's pull request tool.
+Without that sentence the host's rule drops the step and nothing says so.
+
 ## Every step ends on a check
 
 A step ends on a condition the agent can observe: "Done when you can name one command you

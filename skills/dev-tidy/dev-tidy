@@ -1076,6 +1076,8 @@ drop_target() {
   if [ -n "$branch" ]; then
     { [ "$branch" = "$default_branch" ] || is_protected "$branch"; } &&
       { echo "Refusing to drop $branch: it is a long-lived branch." >&2; exit 1; }
+    [ "$(t3_query branch "$repo" "$branch")" = none ] ||
+      { echo "Refusing to drop $branch: referenced by T3 Code or its state unavailable." >&2; exit 1; }
   fi
   if [ -n "$wt" ]; then
     load_procs
@@ -1098,12 +1100,8 @@ drop_target() {
     fi
   fi
   if [ -n "$branch" ]; then
-    if [ "$(t3_query branch "$repo" "$branch")" != none ]; then
-      kept "branch   $branch" "referenced by T3 Code or its state unavailable"
-    else
-      changed "  branch    $branch  [dropped]"
-      [ "$apply" = true ] && git -C "$repo" branch -D "$branch" >/dev/null
-    fi
+    changed "  branch    $branch  [dropped]"
+    [ "$apply" = true ] && git -C "$repo" branch -D "$branch" >/dev/null
   fi
   [ "$apply" = true ] || say "Re-run with --yes to apply."
   return 0
