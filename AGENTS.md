@@ -9,8 +9,13 @@
 - One idea per sentence, active voice, the same word for the same thing every time. Plain
   words over the codebase's own vocabulary.
 - A report's length follows the result, not the size of the change or the effort it took. It
-  opens with the outcome and its link. When nothing waits on me, nothing was decided that I
-  might overturn, and no **Guard** line came up, the report is that one line.
+  opens with the outcome and its link. On work that changed anything, that line starts with
+  the work's state, one of four: done (nothing the work needs is left: pushed, merged and
+  released as far as the task goes, issues closed), waits on me, waits on something else (CI, a
+  review, a deploy), or stopped. Check the state before writing it, with `git status`, the
+  commits not pushed, the pull request's state, and each issue read back. When nothing waits
+  on me, nothing was decided that I might overturn, and no **Guard** line came up, the report
+  is that one line.
 - Otherwise add one line for each of these that exists: the proof the outcome rests on, as the
   output it printed; each decision I might overturn; what waits on me, a pull request that is
   not ready included; each **Guard** line, which also goes to the guard ledger per **Mistakes
@@ -333,9 +338,12 @@ usually one small script that imports what the app ships and calls the function 
 
 - When the work is for an issue in a tracker (Linear, GitHub Issues, Jira, any other), keep
   that issue current through the `issue-tracker` skill. The issue is in scope when I named it,
-  when the branch name carries its id, or when the pull request or the spec being built names
-  it with a closing keyword or a partial reference. Do not search the tracker for a match, and
-  write to no other issue. This is my standing permission for those writes.
+  when the branch name carries its id, when the pull request or the spec being built names it
+  with a closing keyword or a partial reference, or when that skill's search before a task
+  finds the task is what it asks for. So are its parent, for closing, each issue that skill
+  opens for work found on the way, a related link from an in-scope issue to any other, and
+  each issue an audit I asked for lists. Write to no other issue. This is my standing
+  permission for those writes.
 - `lead` may also create what its plan needs: the project, milestones, owner issues and the
   decisions document of a plan I asked it to write, and one sub-issue per stage under an owner
   issue, with the `agent` and executor labels, created when missing, per **Layers** in the

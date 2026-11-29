@@ -22,7 +22,8 @@ log as a checklist, and runs the skills already in this set. What it adds is the
 
 ## The contract
 
-**One stop at most.** The run pauses at the gate and nowhere else. The gate can take several
+**One stop at most.** The run pauses at the gate and nowhere else, except to ask about a
+tracker issue already in progress elsewhere, per step 1. The gate can take several
 rounds of questions when many decisions are open, and it is still one stop. In the feature and
 plan lanes the gate is `brainstorm`'s phase 2, and in a series it also approves the stage map
 and the release, per [`lanes/series.md`](lanes/series.md). In the fix, refine, perf, refactor,
@@ -285,7 +286,7 @@ The file holds the run:
 Lane. fix | refine | feature | refactor | perf | review | plan | series
 Branch. <branch>
 Base. <the sha HEAD was at when the run opened>
-Issue. <the tracker issue's id and link, and its status before the run, or none>
+Issue. <each tracker issue's id, link, status before the run, and `part` when the run covers only some of it, or none (searched: <terms>), or none (no tracker home)>
 Status. running | waiting | done | stopped: <reason> | series
 
 ## Requests
@@ -323,8 +324,10 @@ the lane's own steps build it, with plan.md's tasks as their list, ticked as eac
 The fix lane still reproduces the defect, the refactor lane still pins behavior, and the
 perf lane still measures each task before and after.
 
-When **Issue trackers** in `AGENTS.md` puts an issue in scope, put it on the `Issue.` line.
-Move it to started through the `issue-tracker` skill once the gate is settled, not before.
+Fill the `Issue.` line with **Find the issue before the work** in `issue-tracker`, before
+the lane's first step. An issue in progress elsewhere is asked at once, the one stop besides
+the gate, with waiting as its recommendation, so an away run ends `stopped:` there rather than
+duplicating that work. Move each issue to started once the gate is settled, not before.
 
 This file is the state. It makes an unattended run auditable and lets another session pick it
 up where it stopped. Each section holds what is true now: a later run of the same check
@@ -353,15 +356,19 @@ summary drops items; this list does not. Leave the section out when the task is 
 
 ## Report
 
-Set `Status. done` in the run log first, or leave `stopped: <reason>` in place for a run that
-ends without a pull request, so the hook stops reminding.
+Run **At the end of the session** in `issue-tracker` on the `Issue.` line first, on every
+ending: released, merged, waiting at a pull request, or stopped. Then set `Status. done` in the
+run log, or leave `stopped: <reason>` in place for a run that ends without a pull request, so
+the hook stops reminding.
 
 The log already holds the gate, the checks, every review round, and the evidence. The report
 is not a second copy of it. Its length follows the result, per **Talking to me** in
 `AGENTS.md`, with no fixed count of lines:
 
-- **The outcome and the link.** One sentence on what now works or what is fixed, the PR link,
-  and the run log's path. When nothing below applies, this line is the whole report.
+- **The state, the outcome, and the link.** One sentence that opens with the state per
+  **Talking to me** in `AGENTS.md`, then says what now works or what is fixed, with the PR
+  link, each issue's status, and the run log's path. When nothing below applies, this line is
+  the whole report.
 - **The captures.** When the change reaches a screen, its captures from `media/`, each Before
   and its After as one frame with a switch that flips between them, built for this host per
   [`references/captures.md`](references/captures.md), so the result is seen without opening
