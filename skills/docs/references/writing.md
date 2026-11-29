@@ -1,10 +1,10 @@
 # Writing a help article
 
-The sentence rules in `AGENTS.md` (**Talking to me**) apply to every article: one idea per
-sentence, the same word for the same thing, no figure of speech, no sentence that would read
-the same in another product, no colon splice, no intro that restates the title. The `humanizer`
-skill's `references/PATTERNS.md` is the catalogue of machine-written tells. This file holds
-what is different about a help article, and where it overrides those two. `lint.mjs` checks
+Every article keeps these sentence rules: one idea per sentence, the same word for the same
+thing, no figure of speech, no sentence that would read the same in another product, no colon
+splice, no intro that restates the title. **Talking to me** in `AGENTS.md` applies too. The
+`humanizer` skill's `references/PATTERNS.md` is the catalogue of machine-written tells. This
+file holds what is different about a help article, and where it overrides those. `lint.mjs` checks
 the rules marked _(lint)_, with the rule id in brackets.
 
 ## The reader

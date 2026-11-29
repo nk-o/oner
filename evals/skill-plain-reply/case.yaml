@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: skill-plain-reply
+description: >-
+  A review of a dense plan reads clearly to a person who has not opened the plan. Rule:
+  AGENTS.md Talking to me ("Write for a reader who did not watch the work ... say what each
+  thing is in words they already know. Readable matters more than short"). Correction the user
+  made more than once: a plan review written in the plan's own vocabulary, which the user who
+  wrote the plan could not follow until they asked for it "like to a child".
+context:
+  scaffold_script: fixture.sh
