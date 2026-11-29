@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { INLINE_LIMIT, build, codexReference, parseArgs } from '../skills/oneshot/compare.mjs';
+import { CODEX_LIMIT, build, codexReference, parseArgs } from '../skills/oneshot/compare.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../skills/oneshot/compare.mjs', import.meta.url));
 
@@ -99,8 +99,8 @@ test('T3 refuses a video, because the reply embeds it', () => {
   assert.throws(() => args('t3', '--video', 'Flow', mp4), /reply itself/);
 });
 
-test('Codex, Claude and the page hosts carry the images inline, since they cannot read the disk', () => {
-  for (const host of ['codex', 'claude', 'artifact', 'file']) {
+test('Codex and the page hosts carry the images inline, since they cannot read the disk', () => {
+  for (const host of ['codex', 'artifact', 'file']) {
     const html = build(args(host, '--pair', 'Card', red, blue));
     assert.equal(html.match(/src="data:image\/png;base64,/g)?.length, 2, host);
   }
@@ -117,7 +117,7 @@ test('Codex output over the size limit is re-encoded smaller, or refused with th
   const small = join(dir, 'small.jpg');
   writeFileSync(small, Buffer.alloc(1000));
   const html = build(opts, { shrink: (images) => ({ get: () => small, cleanup() {} }) });
-  assert.ok(Buffer.byteLength(html) <= INLINE_LIMIT);
+  assert.ok(Buffer.byteLength(html) <= CODEX_LIMIT);
   assert.equal(html.match(/data:image\/jpeg;base64,/g)?.length, 2);
   assert.throws(() => build(opts, { shrink: () => null }), /neither sips nor ImageMagick/);
 });
@@ -150,7 +150,7 @@ test('T3 gets a capture path as written, since its inliner reads the attribute l
 
 test('a Codex recording over the limit is sent to a file page, not to an image encoder', () => {
   const mp4 = join(dir, 'big.mp4');
-  writeFileSync(mp4, Buffer.alloc(INLINE_LIMIT));
+  writeFileSync(mp4, Buffer.alloc(CODEX_LIMIT));
   assert.throws(() => build(args('codex', '--video', 'Flow', mp4), { shrink: () => null }), /--host file page/);
 });
 
@@ -196,6 +196,23 @@ test('the switch keeps its principles in a real browser', { skip: !playwright &&
     await two.locator('.cmp-switch').click();
     assert.equal(await height(), tallHeight, 'the frame keeps the taller height, so nothing below it moves');
     assert.deepEqual(await shown(two), ['cmp-before']);
+
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    const [track, page_] = await one.locator('.cmp-track').evaluate((t) => {
+      const bg = getComputedStyle(document.body).backgroundColor;
+      const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+      const lum = (...fills) => {
+        for (const fill of fills) {
+          ctx.fillStyle = fill;
+          ctx.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+        return (r + g + b) / 3;
+      };
+      return [lum(bg, getComputedStyle(t).backgroundColor), lum(bg)];
+    });
+    assert.ok(track - page_ > 25, `the off switch stands out on a dark page under a light system (${track} vs ${page_})`);
   } finally {
     await browser.close();
   }

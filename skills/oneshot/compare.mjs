@@ -6,10 +6,9 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const HOSTS = ['t3', 'codex', 'claude', 'artifact', 'file'];
-// The Codex app refuses an inline visualization over this size. Claude's show_widget documents
-// no limit, so it takes the same one.
-export const INLINE_LIMIT = 1_000_000;
+const HOSTS = ['t3', 'codex', 'artifact', 'file'];
+// The Codex app refuses an inline visualization over this size.
+export const CODEX_LIMIT = 1_000_000;
 const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const VIDEO = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' };
 const SHRINK_STEPS = [[1600, 80], [1280, 72], [960, 64]];
@@ -63,10 +62,10 @@ const dataUri = (path) => `data:${(IMAGE[extname(path).toLowerCase()] ?? VIDEO[e
 
 export function build(opts, { shrink = shrinkImages } = {}) {
   if (opts.host === 't3') return wrap(opts, fragment(opts, (p) => p));
-  if (opts.host !== 'codex' && opts.host !== 'claude') return wrap(opts, fragment(opts, dataUri));
+  if (opts.host !== 'codex') return wrap(opts, fragment(opts, dataUri));
   let html = fragment(opts, dataUri);
-  if (Buffer.byteLength(html) <= INLINE_LIMIT) return html;
-  const over = () => `the comparison is ${Buffer.byteLength(html)} bytes, over the inline limit of ${INLINE_LIMIT}`;
+  if (Buffer.byteLength(html) <= CODEX_LIMIT) return html;
+  const over = () => `the comparison is ${Buffer.byteLength(html)} bytes, over the Codex limit of ${CODEX_LIMIT}`;
   const images = [...new Set([...opts.pairs.flatMap((p) => [p.before, p.after]), ...opts.shots.map((p) => p.path)])];
   const recording = 'put a recording on a --host file page instead';
   if (!images.length) throw new Error(`${over()}: ${recording}`);
@@ -78,7 +77,7 @@ export function build(opts, { shrink = shrinkImages } = {}) {
     } finally {
       smaller.cleanup();
     }
-    if (Buffer.byteLength(html) <= INLINE_LIMIT) return html;
+    if (Buffer.byteLength(html) <= CODEX_LIMIT) return html;
   }
   throw new Error(`${over()}: crop the captures to the part that changed${opts.videos.length ? `, and ${recording}` : ''}`);
 }
@@ -145,14 +144,14 @@ function fragment(opts, src) {
 }
 
 const CSS = `
-#ROOT{color-scheme:light dark;--cmp-fg:var(--foreground,light-dark(#18181b,#ececee));--cmp-muted:var(--muted-foreground,light-dark(#71717a,#a1a1aa));--cmp-line:var(--border,light-dark(rgba(24,24,27,.12),rgba(255,255,255,.12)));--cmp-track:var(--muted,light-dark(rgba(24,24,27,.06),rgba(255,255,255,.06)));--cmp-off:light-dark(rgba(24,24,27,.2),rgba(255,255,255,.24));--cmp-on:#0a84ff;--cmp-ring:var(--ring,#0a84ff);display:grid;gap:28px;color:var(--cmp-fg);font:14px/1.45 var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
+#ROOT{color:var(--foreground,inherit);--cmp-fg:currentColor;--cmp-muted:var(--muted-foreground,color-mix(in srgb,currentColor 62%,transparent));--cmp-line:var(--border,color-mix(in srgb,currentColor 12%,transparent));--cmp-track:var(--muted,color-mix(in srgb,currentColor 6%,transparent));--cmp-on:#0a84ff;--cmp-ring:var(--ring,#0a84ff);display:grid;gap:28px;font:14px/1.45 var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
 #ROOT *{box-sizing:border-box}
 #ROOT .cmp-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:12px}
 #ROOT.cmp-codex section:first-of-type .cmp-head{padding-right:96px}
 #ROOT .cmp-title{font-size:13px;font-weight:500;min-width:0;overflow-wrap:anywhere}
 #ROOT .cmp-switch{position:relative;display:inline-flex;align-items:center;gap:10px;color:var(--cmp-muted);font-size:12px;font-weight:500;line-height:16px;cursor:pointer;user-select:none;-webkit-user-select:none}
 #ROOT .cmp-switch input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
-#ROOT .cmp-track{position:relative;flex:none;width:36px;height:20px;border-radius:999px;background:var(--cmp-off);transition:background-color .15s}
+#ROOT .cmp-track{position:relative;flex:none;width:36px;height:20px;border-radius:999px;background:color-mix(in srgb,currentColor 30%,transparent);transition:background-color .15s}
 #ROOT .cmp-track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
 #ROOT .cmp-switch input:checked+.cmp-track{background:var(--cmp-on)}
 #ROOT .cmp-switch input:checked+.cmp-track::after{transform:translateX(16px)}
@@ -178,7 +177,7 @@ h1{margin:0 0 28px;font:600 20px/28px ui-sans-serif,system-ui,-apple-system,"Seg
 `;
 
 function wrap(opts, body) {
-  if (['t3', 'codex', 'claude'].includes(opts.host)) return body;
+  if (opts.host === 't3' || opts.host === 'codex') return body;
   const page = `<title>${esc(opts.title)}</title>
 <style>${PAGE}</style>
 <main><h1>${esc(opts.title)}</h1>

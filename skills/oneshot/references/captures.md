@@ -25,8 +25,6 @@ Take the first host that fits:
   with `sips` or ImageMagick, and exits non-zero when they still do not fit, so crop them to
   the part that changed. A recording too large for the limit goes on a `--host file` page
   linked by its absolute path.
-- **Claude**, where the visualize MCP's `show_widget` exists, as in the Claude desktop app and
-  claude.ai: `--host claude`. Call its `read_me` first, then `show_widget` with the file's text.
 - **Claude Code**, where the `Artifact` tool exists: `--host artifact`, publish the file, and
   put its link in the report.
 - **Any other host**: `--host file`, linked by its absolute path, and the captures also as a
