@@ -92,10 +92,13 @@ review; they do not prescribe a framework or aesthetic.
   satisfies the interaction; a CSS transition does not require a motion dependency.
 - Do not move content being read or frequently operated just to decorate it. Test interruption,
   repeated input, reduced motion, and pointer differences for changed animations.
-- Reserve layout work for interactions that need it, and measure before diagnosing dropped
-  frames. A CSS property or library shorthand alone does not prove a performance defect.
-- Off-screen continuous work pauses. Use `will-change` only for a measured need. Large blur
-  surfaces and scroll effects need checks on the supported devices.
+- Measure reported or observed lag on the real interaction using the
+  [browser performance procedure](../../oneshot/references/browser-perf.md). A CSS property
+  or library shorthand is a lead until the measurement shows its effect.
+- Off-screen continuous work pauses. Use `will-change` only for a measured need. When
+  hinting a transform or filter, check fixed descendants and overlay stacking because
+  the hint can change both. Large blur surfaces and scroll effects need checks on the
+  supported devices.
 
 ## Sources
 

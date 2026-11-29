@@ -133,7 +133,10 @@ Findings start in the range. A fix may land in older code when that is where the
 ### Bugs
 
 Run `prod-review` on the hot-spot paths as shipped code. Keep its verified findings in
-correctness, data loss, and concurrency. Its style and size remarks are not rows.
+correctness, data loss, and concurrency. Its style and size remarks are not rows. If the
+scope names a browser slowdown, measure that interaction per
+[browser performance](../oneshot/references/browser-perf.md). Keep a slowdown as a `FIX` only
+with a reproduction, a metric, and a repeatable command. A source pattern alone is `Speculative`.
 
 ### Security
 
@@ -247,10 +250,11 @@ Then update the ledger. Lines already there stay unless a rule in step 3 took th
   `.oner/` and `specs/`, in the shape of `spec`'s plan-only plan (its **Depth** and **Step 2**).
   Skip its checkpoints, because the answer in step 4 is the approval, and its `.gitignore` step,
   because step 1 keeps `.oner/` out of git. Under the title and before **Done when**, put two
-  lines: `Source. improve-code <YYYY-MM-DD>`, and `Lane. fix` for a single `FIX`, `Lane. refactor`
-  for a `DEEPEN`, or `Lane. feature` for the cleanup folder. **Decisions** carry one line per
-  row with its finding, evidence, and verdict, plus the choice a `DECIDE` row got and what
-  `grilling` settled.
+  lines: `Source. improve-code <YYYY-MM-DD>`, and `Lane. perf` for a measured slowdown,
+  `Lane. fix` for another single `FIX`, `Lane. refactor` for a `DEEPEN`, or `Lane. feature`
+  for the cleanup folder. A perf plan carries the workload, command, and baseline.
+  **Decisions** carry one line per row with its finding, evidence, and verdict, plus the
+  choice a `DECIDE` row got and what `grilling` settled.
 - **A `GUARD` task** names the commit its rule must fail on, and its check runs the rule there
   and then on the branch. When the existing cases are too many for one run and the linter has
   no baseline, each gets a suppression whose reason starts with `improve: existing`, which later

@@ -71,6 +71,9 @@ Build that list and nothing more.
   Established portals or popovers handle overlays inside clipping ancestors.
 - Motion explains change or feedback. Read `motion-design` when changing motion. Routine
   transitions may remain immediate when animation adds nothing.
+- For scrolling, dragging, resizing, or a repeated layout update, prefer native layout.
+  When JavaScript must measure and update elements, follow the read and write phases in
+  [browser performance](../oneshot/references/browser-perf.md#read-the-trace).
 
 A local improvement does not authorize rebuilding neighboring screens or replacing the
 product's typography and palette.
