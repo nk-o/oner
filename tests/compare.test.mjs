@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { CODEX_LIMIT, build, parseArgs } from '../skills/oneshot/compare.mjs';
+import { CODEX_LIMIT, build, codexReference, parseArgs } from '../skills/oneshot/compare.mjs';
+
+const SCRIPT = new URL('../skills/oneshot/compare.mjs', import.meta.url).pathname;
 
 function loadPlaywright() {
   const require = createRequire(import.meta.url);
@@ -115,7 +118,31 @@ test('Codex output over the size limit is re-encoded smaller, or refused with th
   const html = build(opts, { shrink: (images) => ({ get: () => small, cleanup() {} }) });
   assert.ok(Buffer.byteLength(html) <= CODEX_LIMIT);
   assert.equal(html.match(/data:image\/jpeg;base64,/g)?.length, 2);
-  assert.throws(() => build(opts, { shrink: () => null }), /over the Codex limit/);
+  assert.throws(() => build(opts, { shrink: () => null }), /neither sips nor ImageMagick/);
+});
+
+test('the Codex CLI prints the reference Codex renders, even when run through a symlink', () => {
+  const out = join(dir, 'cli.html');
+  const link = join(dir, 'link.mjs');
+  symlinkSync(SCRIPT, link);
+  const printed = execFileSync('node', [link, '--host', 'codex', '--out', out, '--pair', 'Card', red, blue], { encoding: 'utf8' }).trim();
+  assert.equal(printed, `\u{E200}visualize\u{E202}{"path":${JSON.stringify(out)}}\u{E201}`);
+  assert.equal(printed, codexReference(out));
+  assert.ok(existsSync(out));
+});
+
+test('a new screen with no Before goes in as a single shot', () => {
+  for (const host of ['t3', 'codex']) {
+    const html = build(args(host, '--shot', 'New panel', red));
+    assert.equal(html.match(/<img /g)?.length, 1, host);
+    assert.ok(!html.includes('cmp-toggle"'), host);
+  }
+});
+
+test('T3 refuses a capture path with a double quote, which it cannot inline', () => {
+  const odd = join(dir, 'a"b.png');
+  writeFileSync(odd, png(10, 10, [0, 0, 0]));
+  assert.throws(() => args('t3', '--pair', 'Card', odd, blue), /double quote/);
 });
 
 test('a label is escaped, so it cannot break out of the markup', () => {
@@ -127,16 +154,17 @@ test('the widget keeps its principles in a real browser', { skip: !playwright &&
   const browser = await playwright.chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 728, height: 900 } });
-    await page.setContent(build(args('file', '--pair', 'One', red, blue, '--pair', 'Two', red, tall)));
+    await page.setContent(build(args('file', '--pair', 'One', red, blue, '--pair', 'Two', red, tall, '--pair', 'Three', tall, red)));
     const one = page.locator('.cmp').nth(0);
     const two = page.locator('.cmp').nth(1);
     const pos = (el) => el.locator('.cmp-frame').evaluate((f) => f.style.getPropertyValue('--pos'));
     const mode = (el) => el.getAttribute('data-mode');
     const toggle = (el) => el.locator('.cmp-toggle');
-    const afterShowsAt = (el, x) => el.locator('.cmp-frame').evaluate((f, x) => {
+    const showsAt = (el, layer, x, y = 0) => el.locator('.cmp-frame').evaluate((f, [layer, x, y]) => {
       const r = f.getBoundingClientRect();
-      return document.elementsFromPoint(r.left + r.width * x, r.top + 10).some((n) => n.classList.contains('cmp-after'));
-    }, x);
+      return document.elementsFromPoint(r.left + r.width * x, r.top + 10 + (r.height - 20) * y).some((n) => n.classList.contains(layer));
+    }, [layer, x, y]);
+    const afterShowsAt = (el, x) => showsAt(el, 'cmp-after', x);
     await page.emulateMedia({ reducedMotion: 'reduce' });
 
     assert.equal(await pos(one), '50%');
@@ -177,6 +205,30 @@ test('the widget keeps its principles in a real browser', { skip: !playwright &&
     await one.locator('.cmp-range').focus();
     await page.keyboard.press('ArrowRight');
     assert.equal(await mode(one), 'compare', 'a key on the divider returns to it');
+
+    const three = page.locator('.cmp').nth(2);
+    await three.locator('.cmp-frame').scrollIntoViewIfNeeded();
+    await toggle(three).click();
+    assert.ok(!(await showsAt(three, 'cmp-before', 0.5, 1)), 'a taller Before does not show below a shorter After');
+    await toggle(three).click();
+    assert.ok(await showsAt(three, 'cmp-before', 0.5, 1));
+
+    await toggle(one).click();
+    await toggle(one).focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await one.locator('.cmp-knob').evaluate((k) => getComputedStyle(k).opacity), '1', 'the divider shows its focus in every mode');
+
+    const swipe = (el, dx, dy, end) => el.locator('.cmp-frame').evaluate((f, [dx, dy, end]) => {
+      const r = f.getBoundingClientRect();
+      const at = (x, y) => ({ pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true, clientX: r.left + x, clientY: r.top + y });
+      f.dispatchEvent(new PointerEvent('pointerdown', at(100, 40)));
+      f.dispatchEvent(new PointerEvent('pointermove', at(100 + dx, 40 + dy)));
+      f.dispatchEvent(new PointerEvent(end, { ...at(100 + dx, 40 + dy), button: end === 'pointerup' ? 0 : -1 }));
+      return f.closest('.cmp').dataset.mode;
+    }, [dx, dy, end]);
+    await toggle(two).click();
+    assert.equal(await swipe(two, 0, 40, 'pointercancel'), 'after', 'a vertical swipe to scroll leaves the view alone');
+    assert.equal(await swipe(two, 40, 2, 'pointerup'), 'compare', 'a horizontal swipe moves the divider');
 
     await page.setViewportSize({ width: 360, height: 900 });
     const narrow = await one.locator('.cmp-frame').boundingBox();

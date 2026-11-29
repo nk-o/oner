@@ -10,16 +10,21 @@ node {{skills_dir}}/oneshot/compare.mjs --host <host> --out <run folder>/media/c
   --pair "<screen>, <width> px" <before.png> <after.png>
 ```
 
+A new screen has no Before: it goes in as `--shot "<screen>, <width> px" <after.png>`.
+
 Take the first host that fits:
 
 - **T3 Code**, where `html_render` exists: `--host t3`. Pass the file's text as `html` to
   `html_preview`, then to `html_render` at the `contentHeight` the preview measured. Done when
   the preview's `missingImages` is empty. A recording goes in the reply as
   `![what it shows](<absolute path>)` alone on its line.
-- **Codex**, where its `visualize` skill is installed: `--host codex`, written into the run
-  folder. Put the `visualize{"path":...}` line it prints alone on a line of the report. It
-  re-encodes the captures to fit the app's 1 MB limit and exits non-zero when they still do
-  not, so crop them to the part that changed.
+- **Codex**, where its `visualize` skill is installed: `--host codex`, written into the
+  thread's visualization directory when it is among the writable roots, else the run folder.
+  Copy the line it prints into the report exactly, alone on its line: it carries invisible
+  characters Codex needs to render it. It re-encodes the captures to fit the app's 1 MB limit
+  with `sips` or ImageMagick, and exits non-zero when they still do not fit, so crop them to
+  the part that changed. A recording too large for the limit goes on a `--host file` page
+  linked by its absolute path.
 - **Claude Code**, where the `Artifact` tool exists: `--host artifact`, publish the file, and
   put its link in the report.
 - **Any other host**: `--host file`, linked by its absolute path, and the captures also as a

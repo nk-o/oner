@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +12,11 @@ export const CODEX_LIMIT = 1_000_000;
 const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const VIDEO = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' };
 const SHRINK_STEPS = [[1600, 80], [1280, 72], [960, 64]];
+// Codex renders the reference only between these private-use characters.
+export const codexReference = (path) => `\u{E200}visualize\u{E202}${JSON.stringify({ path })}\u{E201}`;
 
 export function parseArgs(argv) {
-  const opts = { host: null, out: null, title: 'Before and after', pairs: [], videos: [] };
+  const opts = { host: null, out: null, title: 'Before and after', pairs: [], shots: [], videos: [] };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const take = (n) => {
@@ -29,6 +31,9 @@ export function parseArgs(argv) {
     else if (flag === '--pair') {
       const [label, before, after] = take(3);
       opts.pairs.push({ label, before: media(before, IMAGE), after: media(after, IMAGE) });
+    } else if (flag === '--shot') {
+      const [label, path] = take(2);
+      opts.shots.push({ label, path: media(path, IMAGE) });
     } else if (flag === '--video') {
       const [label, path] = take(2);
       opts.videos.push({ label, path: media(path, VIDEO) });
@@ -36,10 +41,12 @@ export function parseArgs(argv) {
   }
   if (!HOSTS.includes(opts.host)) throw new Error(`--host must be one of ${HOSTS.join(', ')}`);
   if (!opts.out) throw new Error('--out is required');
-  if (!opts.pairs.length && !opts.videos.length) throw new Error('give at least one --pair or --video');
+  if (!opts.pairs.length && !opts.shots.length && !opts.videos.length) throw new Error('give at least one --pair, --shot, or --video');
   if (opts.host === 't3' && opts.videos.length) {
     throw new Error('T3 Code embeds a recording in the reply itself: write ![what it shows](/absolute/path.mp4) alone on a line');
   }
+  const quoted = opts.host === 't3' && [...opts.pairs.flatMap((p) => [p.before, p.after]), ...opts.shots.map((p) => p.path)].find((p) => p.includes('"'));
+  if (quoted) throw new Error(`${quoted}: T3 Code reads the path as written, so rename a capture with a double quote in its path`);
   return opts;
 }
 
@@ -53,15 +60,16 @@ function media(path, kinds) {
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const dataUri = (path) => `data:${(IMAGE[extname(path).toLowerCase()] ?? VIDEO[extname(path).toLowerCase()])};base64,${readFileSync(path).toString('base64')}`;
 
-export function build(opts, { shrink = shrinkWithSips } = {}) {
+export function build(opts, { shrink = shrinkImages } = {}) {
   if (opts.host === 't3') return wrap(opts, fragment(opts, (p) => p));
   if (opts.host !== 'codex') return wrap(opts, fragment(opts, dataUri));
   let html = fragment(opts, dataUri);
   if (Buffer.byteLength(html) <= CODEX_LIMIT) return html;
-  const images = [...new Set(opts.pairs.flatMap((p) => [p.before, p.after]))];
+  const over = () => `the comparison is ${Buffer.byteLength(html)} bytes, over the Codex limit of ${CODEX_LIMIT}`;
+  const images = [...new Set([...opts.pairs.flatMap((p) => [p.before, p.after]), ...opts.shots.map((p) => p.path)])];
   for (const [width, quality] of SHRINK_STEPS) {
     const smaller = shrink(images, width, quality);
-    if (!smaller) break;
+    if (!smaller) throw new Error(`${over()}, and neither sips nor ImageMagick is installed to re-encode the captures: install ImageMagick, or crop the captures to the part that changed`);
     try {
       html = fragment(opts, (p) => dataUri(smaller.get(p) ?? p));
     } finally {
@@ -69,23 +77,38 @@ export function build(opts, { shrink = shrinkWithSips } = {}) {
     }
     if (Buffer.byteLength(html) <= CODEX_LIMIT) return html;
   }
-  throw new Error(`the comparison is ${Buffer.byteLength(html)} bytes, over the Codex limit of ${CODEX_LIMIT}: crop the captures to the part that changed, or drop a video`);
+  throw new Error(`${over()}: crop the captures to the part that changed, and put a recording on a --host file page instead`);
 }
 
-function shrinkWithSips(images, width, quality) {
+const ENCODERS = [
+  ['sips', ['-h'], (src, dest, width, quality) => ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(quality), '--resampleWidth', String(width), src, '--out', dest]],
+  ['magick', ['-version'], (src, dest, width, quality) => [src, '-resize', `${width}x>`, '-quality', String(quality), dest]],
+  ['convert', ['-version'], (src, dest, width, quality) => [src, '-resize', `${width}x>`, '-quality', String(quality), dest]],
+];
+
+function shrinkImages(images, width, quality) {
+  const found = ENCODERS.find(([cmd, probe]) => {
+    try {
+      execFileSync(cmd, probe, { stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (!found) return null;
+  const [cmd, , argsFor] = found;
   const dir = mkdtempSync(join(tmpdir(), 'compare-'));
   const out = new Map();
   try {
     for (const [i, src] of images.entries()) {
       const dest = join(dir, `${i}.jpg`);
-      const size = execFileSync('sips', ['-g', 'pixelWidth', src], { encoding: 'utf8' });
-      const resample = Number(/pixelWidth: (\d+)/.exec(size)?.[1]) > width ? ['--resampleWidth', String(width)] : [];
-      execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(quality), ...resample, src, '--out', dest], { stdio: 'ignore' });
+      const narrower = cmd === 'sips' ? Math.min(width, Number(/pixelWidth: (\d+)/.exec(execFileSync('sips', ['-g', 'pixelWidth', src], { encoding: 'utf8' }))?.[1]) || width) : width;
+      execFileSync(cmd, argsFor(src, dest, narrower, quality), { stdio: 'ignore' });
       out.set(src, dest);
     }
-  } catch {
+  } catch (err) {
     rmSync(dir, { recursive: true, force: true });
-    return null;
+    throw err;
   }
   return { get: (p) => out.get(p), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -101,7 +124,7 @@ function fragment(opts, src) {
     <button type="button" class="cmp-toggle" aria-label="Show After"><span>Before</span><span>After</span></button>
   </div>
   <div class="cmp-frame" style="--pos:50%">
-    <div class="cmp-layer"><img src="${esc(src(p.before))}" alt="Before: ${esc(p.label)}" draggable="false"></div>
+    <div class="cmp-layer cmp-before"><img src="${esc(src(p.before))}" alt="Before: ${esc(p.label)}" draggable="false"></div>
     <div class="cmp-layer cmp-after"><img src="${esc(src(p.after))}" alt="After: ${esc(p.label)}" draggable="false"></div>
     <span class="cmp-tag cmp-tag-before" aria-hidden="true">Before</span>
     <span class="cmp-tag cmp-tag-after" aria-hidden="true">After</span>
@@ -110,13 +133,18 @@ function fragment(opts, src) {
     <span class="cmp-knob" aria-hidden="true">${CHEVRONS}</span>
   </div>
 </section>`).join('');
+  const shots = opts.shots.map((p) => `
+<section class="cmp-shot">
+  <div class="cmp-head"><span class="cmp-title">${esc(p.label)}</span></div>
+  <div class="cmp-box"><img src="${esc(src(p.path))}" alt="${esc(p.label)}"></div>
+</section>`).join('');
   const videos = opts.videos.map((v) => `
 <section class="cmp-video">
   <div class="cmp-head"><span class="cmp-title">${esc(v.label)}</span></div>
   <video controls playsinline preload="metadata" src="${esc(src(v.path))}" aria-label="${esc(v.label)}"></video>
 </section>`).join('');
   return `<div id="${id}" class="cmp-root${opts.host === 'codex' ? ' cmp-codex' : ''}">
-<style>${CSS.replaceAll('#ROOT', `#${id}`)}</style>${pairs}${videos}
+<style>${CSS.replaceAll('#ROOT', `#${id}`)}</style>${pairs}${shots}${videos}
 <script>(${behave.toString()})(${JSON.stringify(id)});</script>
 </div>`;
 }
@@ -157,14 +185,40 @@ function behave(id) {
       const r = frame.getBoundingClientRect();
       return ((e.clientX - r.left) / r.width) * 100;
     };
+    let touch = null;
+    const start = (e) => {
+      try {
+        frame.setPointerCapture(e.pointerId);
+      } catch {}
+      drag(at(e));
+    };
     frame.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      frame.setPointerCapture(e.pointerId);
-      drag(at(e));
+      if (e.pointerType === 'touch') {
+        touch = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        return;
+      }
+      start(e);
       e.preventDefault();
     });
     frame.addEventListener('pointermove', (e) => {
+      if (touch?.id === e.pointerId) {
+        const dx = Math.abs(e.clientX - touch.x);
+        const dy = Math.abs(e.clientY - touch.y);
+        if (dx > 6 && dx > dy) {
+          touch = null;
+          start(e);
+        } else if (dy > 6) touch = null;
+        return;
+      }
       if (frame.hasPointerCapture(e.pointerId)) drag(at(e));
+    });
+    frame.addEventListener('pointerup', (e) => {
+      if (touch?.id === e.pointerId) drag(at(e));
+      touch = null;
+    });
+    frame.addEventListener('pointercancel', () => {
+      touch = null;
     });
     range.addEventListener('input', () => drag(Number(range.value)));
   }
@@ -183,9 +237,12 @@ const CSS = `
 #ROOT .cmp-toggle span{position:relative;padding:6px 14px;border-radius:999px;color:var(--cmp-muted);text-align:center;transition:color .15s}
 #ROOT .cmp[data-mode="before"] .cmp-toggle span:first-child,#ROOT .cmp[data-mode="after"] .cmp-toggle span:last-child{color:var(--cmp-fg)}
 #ROOT .cmp-toggle:focus-visible{outline:2px solid var(--cmp-ring);outline-offset:2px}
-#ROOT .cmp-frame{position:relative;display:grid;overflow:hidden;border-radius:12px;box-shadow:0 0 0 1px var(--cmp-line);background:var(--cmp-track);cursor:ew-resize;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+#ROOT .cmp-frame,#ROOT .cmp-box{position:relative;overflow:hidden;border-radius:12px;box-shadow:0 0 0 1px var(--cmp-line);background:var(--cmp-track)}
+#ROOT .cmp-box img{display:block;width:100%;height:auto}
+#ROOT .cmp-frame{display:grid;cursor:ew-resize;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 #ROOT .cmp-layer{grid-area:1/1;align-self:start}
 #ROOT .cmp-layer img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+#ROOT .cmp-before{clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
 #ROOT .cmp-after{clip-path:inset(0 0 0 var(--pos))}
 #ROOT .cmp-tag{position:absolute;top:12px;padding:3px 8px;border-radius:999px;background:rgba(9,9,11,.5);color:#fff;font-size:11px;font-weight:500;line-height:16px;letter-spacing:.02em;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);pointer-events:none;transition:opacity .2s}
 #ROOT .cmp-tag-before{left:12px}
@@ -197,7 +254,8 @@ const CSS = `
 #ROOT .cmp-range{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
 #ROOT .cmp-range:focus-visible~.cmp-knob{box-shadow:0 0 0 3px var(--cmp-ring),0 2px 8px rgba(0,0,0,.22)}
 #ROOT .cmp:not([data-mode="compare"]) .cmp-line,#ROOT .cmp:not([data-mode="compare"]) .cmp-knob{opacity:0}
-#ROOT .cmp.is-anim .cmp-after{transition:clip-path .28s var(--cmp-ease)}
+#ROOT .cmp .cmp-range:focus-visible~.cmp-knob{opacity:1}
+#ROOT .cmp.is-anim .cmp-layer{transition:clip-path .28s var(--cmp-ease)}
 #ROOT .cmp.is-anim .cmp-line,#ROOT .cmp.is-anim .cmp-knob{transition:left .28s var(--cmp-ease),opacity .2s}
 #ROOT .cmp-video video{display:block;width:100%;height:auto;border-radius:12px;box-shadow:0 0 0 1px var(--cmp-line);background:#000}
 @media (pointer:coarse){#ROOT .cmp-toggle span{padding:10px 16px}#ROOT .cmp-knob{width:44px;height:44px;margin:-22px 0 0 -22px}}
@@ -234,10 +292,10 @@ function main() {
   const html = build(opts);
   const out = resolve(opts.out);
   writeFileSync(out, html);
-  console.log(opts.host === 'codex' ? `visualize${JSON.stringify({ path: out })}` : out);
+  console.log(opts.host === 'codex' ? codexReference(out) : out);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     main();
   } catch (err) {

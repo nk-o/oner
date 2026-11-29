@@ -362,10 +362,10 @@ is not a second copy of it. Its length follows the result, per **Talking to me**
 
 - **The outcome and the link.** One sentence on what now works or what is fixed, the PR link,
   and the run log's path. When nothing below applies, this line is the whole report.
-- **The captures.** When the change reaches a screen, each Before and its After as one
-  comparison the user can drag across or switch with one click, built for this host per
-  [`references/captures.md`](references/captures.md), so the result is seen without opening
-  the pull request.
+- **The captures.** When the change reaches a screen, its captures from `media/`, each Before
+  and its After as one comparison the user can drag across or flip with one click, built for
+  this host per [`references/captures.md`](references/captures.md), so the result is seen
+  without opening the pull request.
 - **The proof.** The one check the outcome rests on, as the output it printed, only when a line
   below is there too.
 - **Assumptions** the user might overturn, one line each, no evidence attached. They approved
