@@ -18,29 +18,33 @@ Which issues are in scope, and the permission to write to them, are in **Issue t
 ## The home
 
 The home is the team or project this repository's issues live in. Find it once per run, first
-match wins: a team or project the repository's `AGENTS.md`, `CLAUDE.md`, or README names; the
-team whose issue ids appear in `git log -50 --format='%s %b %D'`; a project in the tracker named
-after the repository. With no tracker tool or no home, the run makes no search and no write,
-and its log says `Issue. none (no tracker home)`.
+match wins: the team of an issue already in scope; a team or project the repository's
+`AGENTS.md`, `CLAUDE.md`, or README names; the team whose keys (`ENG-123`) appear in
+`git log -50 --format='%s %b %D'`; a project in the tracker named after the repository; the
+repository's own GitHub Issues when it has any open. A `#123` in a commit is a pull request
+until `gh issue view 123` says otherwise. With no tracker tool or no home, the run searches
+nothing and opens no issue, and still keeps the issues already in scope current.
 
 ## Find the issue before the work
 
 Done when the run log's `Issue.` line names each issue the task belongs to, or reads
 `none (searched: <terms>)`.
 
-A task whose brief already names its issue, as a `lead` stage does, skips this. Otherwise
-search the home's open issues, started ones included, with two or three terms from the task,
-such as the feature's name, the screen, or the error text, and read the description of each
-match that looks close.
+First take the issues the task already names: the brief, the branch name, the pull request,
+the spec. A stage of a series takes its series log's `Issue.` line, and a `lead` stage the
+sub-issue its brief carries, and neither searches. Otherwise search the home's open issues,
+started ones included, with two or three terms from the task, such as the feature's name, the
+screen, or the error text, and read the description of each match that looks close.
 
 - **The task is what the issue asks for**, all of it or a part. The issue is in scope: put it
-  on the `Issue.` line. Several can be.
-- **The issue is in progress elsewhere**: it is started and has a branch or pull request
-  attached that is not this one, or an `agent` sub-issue of another run under it. Stop before
-  the first edit and ask the user whether to wait, join that work, or go on separately. No
-  default answers this, **Away** included.
+  on the `Issue.` line, with `part` when the task covers only some of it. Several can be.
+- **The issue is in progress elsewhere**: it has an open pull request, or an `agent`
+  sub-issue that is not done, from work other than this run and its series. Ask the user,
+  before the work's first edit, whether to wait for that work, join it, or go on separately.
+  Waiting is the recommendation, and a run that takes it ends `stopped: <issue> in progress
+  in <link>`.
 - **The issue is related but not the same**, such as a neighbouring screen or an older plan of
-  the same area. Name it in the run log. At the end it is linked as related to the issue this
+  the same area. Name it in the run log. At the end it gets a related link to the issue this
   work closes.
 - **Nothing matches.** The work opens no issue for itself.
 
@@ -55,13 +59,14 @@ happen.
 | --- | --- | --- |
 | Work starts (in `oneshot`, once the gate is settled) | the first started status, unless already started, done, or canceled | none |
 | A checklist item is done and verified | unchanged | tick it, and change no other text in the description |
-| A pull request opens | review, for a closing pull request the automation did not move | the pull request as a link attachment when the tracker did not attach it |
-| The work waits on someone other than the user | unchanged | the comment: who and what |
-| The work merged, or shipped without a pull request | done | the comment: what shipped |
-| The session ends with the work partly done | unchanged | tick what is done, and the comment names what is left |
-| The work is dropped before it ships | the status it had before | the comment: why |
+| A pull request opens | review, when it closes the issue and the automation did not move it | the pull request as a link attachment when the tracker did not attach it |
+| The work waits on someone other than the user | unchanged | a comment of its own: who and what |
+| The work that closes the issue merged, or shipped without a pull request | done | none beyond the closing comment |
+| The work is dropped before it ships | the status it had before | the closing comment says why |
 
-A question for the user goes to the chat, never to the tracker.
+An issue marked `part` moves to started like any other and stays there: the work ticks what
+it did, and the closing comment names what is left. A question for the user is asked in the chat, and only
+a `lead` owner issue also records it, per **Layers**.
 
 ## At the end of the session
 
@@ -72,17 +77,21 @@ Every session that worked on an in-scope issue ends here, whether its work merge
 pull request, stopped, or was dropped.
 
 1. **The issue.** Read it, apply the lifecycle row for where the work ended, and read it back.
-   A pull request still open leaves the issue in review with no closing comment. The session
-   that merges it writes that, and a merge by hand closes it through the pull request's
-   closing keyword.
-2. **The parent.** After an issue closes, read its parent. When every sub-issue is done or
-   canceled and the parent's description has no unticked item, close the parent with a
-   one-sentence comment, then check its parent the same way. Otherwise leave it open.
-3. **Work found on the way.** Each follow-up the report names, such as a second change a user
-   would notice or an unrelated problem, gets an issue. Search the home for it first, as in
-   **Find the issue**. A match gets the related link and no comment. Otherwise create one in the
-   home: a title, one to three sentences on what a user would notice, and a related link to the
-   in-scope issue. Name each in the closing comment.
+   Write the closing comment now, even when the pull request is still open, because the
+   session that opened it may be the last one that knows what it ships. A later session that
+   merges it reads the status back and leaves the comment as it is.
+2. **The parent.** After an issue closes, read its parent. Close it with a one-sentence
+   comment when every sub-issue is done or canceled and its description asks for nothing that
+   none of them covered. Otherwise leave it open and name what is left in the report. A parent
+   that `lead`'s `tracker.json` names as an owner issue is `lead`'s to close. Go no higher
+   than the parent. A pull request merged by hand closes no parent unless the tracker has an
+   automation for it, such as Linear's parent auto-close in the team's workflow settings, and
+   the report says so once when the setting is missing.
+3. **Work found on the way.** Each follow-up the run log or the report names, such as a second
+   change a user would notice or an unrelated problem, gets an issue. Search the home for it
+   first, as in **Find the issue**. A match gets a related link and no comment. Otherwise
+   create one in the home: a title, one to three sentences on what a user would notice, and a
+   related link to the in-scope issue. Name each in the closing comment.
 4. **Related issues** from the start's search get a related link to the in-scope issue.
 
 ## Writing to the tracker
@@ -96,25 +105,27 @@ The person reading an issue wants its state in a glance, and every comment notif
 - What a later agent needs (repository, branch, pushed commit, pull request, last verified
   step, checks run) goes below those sentences in one collapsed block, titled in the comment's
   language: `>>> Title` and a closing `>>>` line in Linear, `<details><summary>Title</summary>`
-  on GitHub, `{expand:Title}` in Jira. Nothing technical goes above it.
-- One comment per issue per session. A later write in the same session edits that comment
-  instead of adding one.
+  on GitHub, and a last paragraph under that title where the tracker has no collapsed block.
+  Nothing technical goes above it.
+- One closing comment per issue per session. A later write in the same session edits it
+  instead of adding one. A waiting comment stays a comment of its own, because it has to
+  notify, and the comments of **Layers** follow their own rule.
 
 ## The pull request
 
 A pull request that finishes the issue ends its body with the keyword the tracker closes on
-(`Fixes ENG-123`, `Closes #42`). One that finishes only part of it, such as a spec or one
-stage, carries a partial reference (`Part of ENG-123`, `Refs #42`) and leaves the status alone.
+(`Fixes ENG-123`, `Closes #42`). One that finishes only part of it, such as a spec, one stage,
+or an issue marked `part`, carries a partial reference (`Part of ENG-123`, `Refs #42`).
 
 ## Layers
 
 An initiative that `lead` runs keeps two layers in the tracker, because the owner reads one and
 the executors write the other.
 
-- **The owner issue** holds one outcome a user gets. Its comments come at three moments only:
+- **The owner issue** holds one outcome a user gets. It gets three comments, each its own:
   started, waits on you (the question and its options), and shipped (what the user now gets).
-  None carries a commit, a branch, a path, code, or a log line. These three replace the
-  lifecycle's comments.
+  None carries a commit, a branch, a path, code, or a log line. These replace the lifecycle's
+  comments.
 - **The `agent` sub-issue** holds one stage, which is one pull request. It sits under its owner
   issue, labeled `agent` and the executor's name, such as `codex`. It carries one agent
   comment, created when the stage starts and edited in place at every step after: one sentence
@@ -136,7 +147,8 @@ When the user asks to go through the tracker and close what is done:
 3. Close each done issue with one sentence naming where it shipped. A partial one gets its
    ticks and one comment naming what is left. A not-started one gets no write. Obsolete is a
    judgement, so list those for the user and change nothing.
-4. Check each closed issue's parent per **At the end of the session**.
+4. Check each closed issue's parent per **At the end of the session**, except a parent the
+   audit judged obsolete.
 
 Done when every listed issue has a verdict and each one closed was read back closed. The
 report gives the count per verdict with links, and the obsolete list as a question.

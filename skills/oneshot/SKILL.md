@@ -285,7 +285,7 @@ The file holds the run:
 Lane. fix | refine | feature | refactor | perf | review | plan | series
 Branch. <branch>
 Base. <the sha HEAD was at when the run opened>
-Issue. <the tracker issue's id and link, and its status before the run, or none>
+Issue. <each tracker issue's id, link, status before the run, and `part` when the run covers only some of it, or none (searched: <terms>)>
 Status. running | waiting | done | stopped: <reason> | series
 
 ## Requests
@@ -324,8 +324,9 @@ The fix lane still reproduces the defect, the refactor lane still pins behavior,
 perf lane still measures each task before and after.
 
 Fill the `Issue.` line with **Find the issue before the work** in `issue-tracker`, before
-the gate. An issue in progress elsewhere stops the run there, per that section. Move each issue
-to started once the gate is settled, not before.
+the gate. An issue in progress elsewhere is a gate question with waiting as its
+recommendation, so an away run ends `stopped:` there rather than duplicating that work. Move
+each issue to started once the gate is settled, not before.
 
 This file is the state. It makes an unattended run auditable and lets another session pick it
 up where it stopped. Each section holds what is true now: a later run of the same check

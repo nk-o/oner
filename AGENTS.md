@@ -340,9 +340,10 @@ usually one small script that imports what the app ships and calls the function 
   that issue current through the `issue-tracker` skill. The issue is in scope when I named it,
   when the branch name carries its id, when the pull request or the spec being built names it
   with a closing keyword or a partial reference, or when that skill's search before a task
-  finds the task is what it asks for. So are its parent, for closing, and each issue that skill
-  opens for work found on the way. Write to no other issue. This is my standing permission for
-  those writes.
+  finds the task is what it asks for. So are its parent, for closing, each issue that skill
+  opens for work found on the way, a related link from an in-scope issue to any other, and
+  each issue an audit I asked for lists. Write to no other issue. This is my standing
+  permission for those writes.
 - `lead` may also create what its plan needs: the project, milestones, owner issues and the
   decisions document of a plan I asked it to write, and one sub-issue per stage under an owner
   issue, with the `agent` and executor labels, created when missing, per **Layers** in the
