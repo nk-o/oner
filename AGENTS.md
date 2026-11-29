@@ -8,9 +8,9 @@
   need in order to act on it.
 - Write for a reader who did not watch the work. They have not seen the code, the plan, the
   tools you ran, or the names you or the plan made up. Use plain words and full sentences.
-  Write about what happens to the people involved, not about the records, fields, and stages
-  behind it, unless the reader asked for that or needs it to act. Name each thing by what it is
-  or does. An issue id, a field name, or a term from the plan is not an explanation. Readable
+  In a reply to me or a tracker issue, write about what happens to the people involved, not
+  about the records, fields, and stages behind it, unless the reader asked for that or needs it
+  to act. Name each thing by what it is or does. An issue id, a field name, or a term from the plan is not an explanation. Readable
   matters more than short. Keep a text short by choosing less to say, not by packing it
   tighter.
 - A report's length follows the result, not the size of the change or the effort it took. It
