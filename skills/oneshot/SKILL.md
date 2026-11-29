@@ -80,8 +80,8 @@ release becomes its `authorization` per **The authorization** in `series.md`: in
 when step 4 writes it, later only as the answer to that section's `wait input`.
 
 **Things only the user can do are asked once.** Every action found that only the user can
-take, such as a login, a token, a form, or a browser step, goes into one message that lists
-them all, and the run waits once. A secret goes through the host's secret tool where it has
+take, such as a login, a token, a form, a browser step, or consent to change an environment
+other people use, goes into one message that lists them all, and the run waits once. A secret goes through the host's secret tool where it has
 one. The log records where each secret lives, such as a credential store item or an env file
 path, and never its value, so a later turn reuses it.
 
