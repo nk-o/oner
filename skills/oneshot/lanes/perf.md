@@ -7,7 +7,9 @@ measuring.
    that shows it (data size, history, concurrency). Measure it with one repeatable command: a
    profile, a trace, or a timing taken as the median of several runs. Record the number and
    the artifact path in the run log's **Checks**, and the target beside them, set per
-   **Whole tasks** in `AGENTS.md`.
+   **Whole tasks** in `AGENTS.md`. For a slow browser interaction, use the
+   [browser performance procedure](../references/browser-perf.md). If an `improve-code` plan
+   supplied the workload and command, repeat them to establish the baseline here.
 2. **Hypotheses from the measurement.** Each one names a mechanism ("the sync on boot blocks
    first paint") and the move it implies: delete work nobody consumes, split or chunk the
    input, cache and say what invalidates it, index or queue instead of scanning, batch many

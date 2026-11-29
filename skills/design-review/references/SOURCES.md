@@ -7,7 +7,8 @@ at `e3d624baaf29dc1fc645aff3e38f03e564d2d6b1`, inspected on 2026-09-30, and
 [Impeccable](https://github.com/pbakaus/impeccable/tree/8a0e198da34ebc5b936a9d5975fb7a3b1cf353b7)
 at `8a0e198da34ebc5b936a9d5975fb7a3b1cf353b7` (Apache 2.0), inspected on 2026-10-15, for the
 typography, color, and browser-surface checks. Their license notices are included alongside
-this file.
+this file. The check for the effects of compositing hints on fixed descendants and
+overlays comes from [Krehel's `better-motion` performance reference](https://github.com/jakubkrehel/skills/blob/672ae44/skills/better-motion/performance.md).
 
 Retained interaction checks, contextual typography and layout review, accessible names,
 focus, touch behavior, real content, and explicit verification limits. Replaced universal

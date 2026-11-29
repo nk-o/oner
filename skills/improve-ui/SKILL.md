@@ -123,7 +123,12 @@ rendered size, open each menu and dialog. Check against **Check the result** in
 question", in that order. A break of a product basic is a finding, at least P2, whose action
 the table below sets. Measure contrast, target sizes, and padding on the rendered
 page. A value read from a screenshot or from the CSS is a guess. For a Read or Sell surface a search engine indexes,
-also measure it per [page quality](references/page-quality.md).
+also measure it per [page quality](references/page-quality.md). When the user reports
+interaction lag or an action lags during the look, measure that action per
+[browser performance](../oneshot/references/browser-perf.md). Use the same workload in
+each round that changes the action. Rank the finding by the task it disrupts. Fix local
+causes within this run's scope. Record the measured case for the `oneshot` perf lane
+when it needs a separate change.
 
 Write each finding as a row in `run.md`:
 
@@ -173,13 +178,13 @@ together before looking again.
 3. **Capture again** into `<run>/r<N>/`, with the same width, theme, data, state, and scroll
    position as the row's earlier capture, so each pair differs only by the fix. Give each row a
    verdict, `resolved`, `partial`, or `unresolved`, from the pair, not from the diff.
-4. **Regression.** A page error the CLI reports that `r0` did not have, a page quality metric
-   worse than its `r0` median by more than the spread of its runs, a new finding at another
-   width or theme, a consumer of a changed shared component that now looks wrong, or a failing
-   test that covers a changed file reverts the fix that caused it: by hand when the cause is one
-   fix, or the whole round with its patch when it is unclear, and the other fixes then run again
-   as the next round. Mark the row `reverted` with the cause. Two reverts on one surface stop
-   that surface.
+4. **Regression.** A page error the CLI reports that `r0` did not have, a page quality or
+   interaction metric worse than its `r0` median by more than the spread of its runs, a new
+   finding at another width or theme, a consumer of a changed shared component that now looks
+   wrong, or a failing test that covers a changed file reverts the fix that caused it: by hand
+   when the cause is one fix, or the whole round with its patch when it is unclear. The other
+   fixes run again as the next round. Mark the row `reverted` with the cause. Two reverts on
+   one surface stop that surface.
 5. **Look again** at the whole surface, per step 3, not only at the changed rows. A fix moves
    its neighbors, and new rows join the next round. Then stage the round.
 
