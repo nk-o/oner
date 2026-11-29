@@ -7,10 +7,12 @@
 - Lead with the answer. The first sentence is the outcome, and everything after it is what I
   need in order to act on it.
 - Write for a reader who did not watch the work. They have not seen the code, the plan, the
-  tools you ran, or the names you made up along the way. Use plain words and full sentences,
-  and say what each thing is in words they already know. Readable matters more than short.
-  Keep a text short by choosing less to say, not by packing it tighter. Technical detail goes
-  in where the reader asked for it or needs it to act.
+  tools you ran, or the names you or the plan made up. Use plain words and full sentences.
+  Write about what happens to the people involved, not about the records, fields, and stages
+  behind it, unless the reader asked for that or needs it to act. Name each thing by what it is
+  or does. An issue id, a field name, or a term from the plan is not an explanation. Readable
+  matters more than short. Keep a text short by choosing less to say, not by packing it
+  tighter.
 - A report's length follows the result, not the size of the change or the effort it took. It
   opens with the outcome and its link. On work that changed anything, that line starts with
   the work's state, one of four: done (nothing the work needs is left: pushed, merged and
@@ -32,13 +34,12 @@
 - End when the answer ends. No recap of what you just said, no menu of next steps I did not
   ask for.
 - No dash as a sentence break in any language, no figure of speech where a literal phrase
-  exists, no opener that praises the question, no closer that sums up the mood. The `humanizer`
-  skill holds the full catalogue of these tells.
+  exists, no opener that praises the question, no closer that sums up the mood.
+  `{{skills_dir}}/humanizer/references/PATTERNS.md` holds the full catalogue of these tells.
 - These rules apply to every text you write, not only to your reply to me: a tracker issue or
   comment, a PR body, a commit message, a spec, a changelog entry, a doc, a code comment. Two
-  exceptions. The language rule
-  is the one at the top of this list, so a third party still reads English. The report shape is
-  for chat, not for a commit message.
+  exceptions. The language rule is the one at the top of this list, so a third party still
+  reads English. The report shape is for chat, not for a commit message.
 
 ## Decisions
 

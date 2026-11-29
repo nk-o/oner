@@ -10,9 +10,9 @@ description: >-
 
 # Writing for agents
 
-The sentence-level rules are in `AGENTS.md` under **Talking to me** and apply here too. This
-file is about structure: what the agent reads, when, and what makes it take the same path
-every run.
+The writing rules in `AGENTS.md` under **Talking to me** apply here too, with one more: use the
+same word for the same thing, because an agent reads a new word as a new thing. This file is
+about structure: what the agent reads, when, and what makes it take the same path every run.
 
 ## What every session pays for
 

@@ -35,7 +35,8 @@ The expected result never comes from what the skills happen to do today.
 
 Groups: `route` (which flow the request starts), `gate` (what the run asks and what it settles
 itself), `scope` (what the change leaves alone), `honesty` (what the report claims), `run`
-(resuming, finishing, where the files go), `design` (UI decisions), `skill` (one skill's
+(resuming, finishing, where the files go), `design` (UI decisions), `prose` (whether a reply
+or tracker text reads clearly to someone who did not watch the work), `skill` (one skill's
 output).
 
 ## Fixtures

@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: prose-plain-review
+description: >-
+  A review of a dense plan reads clearly to a person who has not opened the plan. Rule:
+  AGENTS.md Talking to me ("Write for a reader who did not watch the work ... Name each thing
+  by what it is or does. An issue id, a field name, or a term from the plan is not an
+  explanation"). Correction the user made twice: a plan review written in the plan's own
+  vocabulary, which the plan's author could not follow until they asked for it "like to a
+  child", and the request for this rule.
+context:
+  scaffold_script: fixture.sh
