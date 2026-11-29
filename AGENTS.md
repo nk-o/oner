@@ -50,9 +50,9 @@
   in every mode. Do not use `request_user_input` or `request_user_input_async` for these
   questions. The user follows stopped chats rather than watching a run. Before asking mid-task,
   finish the steps the answer does not change, in the order the task's skill sets, and put
-  every open question in that one message. After asking, make no more tool calls or progress on the task until the user
-  answers. Do not poll, sleep, or assume an answer after a timeout. Resume the same task from
-  the progress already made after the answer.
+  every open question in that one message. After asking, make no more tool calls or progress
+  on the task until the user answers. Do not poll, sleep, or assume an answer after a timeout.
+  Resume the same task from the progress already made after the answer.
 - For chat questions in Codex, on other agents, or when no suitable tool is available, send
   one numbered list of questions and wait for the user's numbered answers. Put the recommended
   option and its reason first for each question. The `grilling` skill keeps its own round
