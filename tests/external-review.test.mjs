@@ -60,10 +60,10 @@ process.exit(0);
   writeFileSync(join(bin, 'grok'), mock, { mode: 0o755 });
   return {
     repo, scripts, dir, log,
-    run(args = [], env = {}) {
-      return spawnSync('bash', [join(scripts, 'ext-review.sh'), '--base', 'main', ...args], {
+    run(args = [], env = {}, installed = scripts) {
+      return spawnSync('bash', [join(installed, 'ext-review.sh'), '--base', 'main', ...args], {
         cwd: repo, encoding: 'utf8',
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir, CALL_LOG: log, GROK_SESSION_ID: '', ...env },
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir, CALL_LOG: log, GROK_SESSION_ID: '', CLAUDECODE: '', ...env },
       });
     },
   };
@@ -128,7 +128,43 @@ test('the shared Claude skills omit the Grok voice inside a Grok session', (t) =
   assert.equal(existsSync(f.log), false);
 });
 
-test('the build installs Grok review settings and excludes each target own voice', (t) => {
+test('a Codex install runs Grok and Codex with the configured Astra model', (t) => {
+  const f = fixture(t);
+  cpSync(resolve('targets'), join(f.repo, 'targets'), { recursive: true });
+  cpSync(resolve('AGENTS.md'), join(f.repo, 'AGENTS.md'));
+  cpSync(resolve('skills/external-review'), join(f.repo, 'skills/external-review'), { recursive: true });
+  const targets = Object.fromEntries(Object.keys(TARGETS).map((name) => [name, { enabled: name === 'codex', dir: join(f.dir, name) }]));
+  const externalReview = { cursor: { enabled: false }, grok: { enabled: true }, claude: { enabled: false }, codex: { model: 'gpt-6.2-astra' } };
+  build(f.repo, validateConfig({ targets, externalReview }, f.repo), { auto: false });
+  writeMock(join(f.dir, 'bin'), 'codex', `
+const args = process.argv.slice(2);
+if (args.join(' ') === 'login status') process.exit(process.env.CODEX_LOGGED_OUT ? 1 : 0);
+if (args[0] !== 'review' || !args.includes('model=gpt-6.2-astra') || !args.includes('--uncommitted')) process.exit(2);
+console.log('Astra reviewed the change');
+`);
+  const installed = join(f.dir, 'codex/skills/external-review');
+  const result = f.run([], { CODEX_THREAD_ID: 'current-session' }, installed);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^grok\s+ok\s+/m);
+  const report = result.stdout.match(/^codex\s+ok\s+(.+codex\.md)$/m)?.[1];
+  assert.ok(report, result.stdout);
+  assert.match(readFileSync(report, 'utf8'), /codex: gpt-6\.2-astra[^\n]*\n\nAstra reviewed the change/);
+
+  const signedOut = f.run([], { CODEX_LOGGED_OUT: '1' }, installed);
+  assert.equal(signedOut.status, 4, signedOut.stderr);
+  assert.match(signedOut.stderr, /Run `codex login`/);
+  assert.match(signedOut.stdout, /^grok\s+ok\s+/m);
+  assert.doesNotMatch(signedOut.stdout, /^codex\s+/m);
+
+  externalReview.codex.enabled = false;
+  build(f.repo, validateConfig({ targets, externalReview }, f.repo), { auto: false });
+  const disabled = f.run([], { CODEX_THREAD_ID: 'current-session' }, installed);
+  assert.equal(disabled.status, 0, disabled.stderr);
+  assert.match(disabled.stdout, /^grok\s+ok\s+/m);
+  assert.doesNotMatch(disabled.stdout, /^codex\s+/m);
+});
+
+test('the build keeps Claude and Grok review routing for shared skills', (t) => {
   const f = fixture(t);
   cpSync(resolve('targets'), join(f.repo, 'targets'), { recursive: true });
   cpSync(resolve('AGENTS.md'), join(f.repo, 'AGENTS.md'));
@@ -140,13 +176,20 @@ test('the build installs Grok review settings and excludes each target own voice
   const config = validateConfig({ targets, externalReview: { cursor: { enabled: false }, grok: { enabled: true } } }, f.repo);
   build(f.repo, config, { auto: false });
   const providers = (name) => readFileSync(join(f.dir, name, 'skills/external-review/providers.env'), 'utf8');
-  assert.match(providers('codex'), /^ENABLED="grok claude"$/m);
   assert.match(providers('codex'), /^GROK_MODEL="grok-4\.7"\nGROK_EFFORT="high"$/m);
   assert.match(providers('codex'), /^GROK_TIMEOUT="1200"$/m);
   assert.match(providers('codex'), /^CLAUDE_TIMEOUT="900"$/m);
   assert.match(providers('claude'), /^ENABLED="grok codex claude"$/m);
   assert.match(providers('claude'), /^CHECK_GROK_SESSION=1$/m);
   assert.match(readFileSync(join(f.dir, 'grok/AGENTS.md'), 'utf8'), /recipients: grok, codex, claude/);
+  const bin = join(f.dir, 'bin');
+  writeMock(bin, 'codex', codexMock);
+  writeMock(bin, 'claude', 'process.exit(1)');
+  const result = f.run([], { CLAUDECODE: '1' }, join(f.dir, 'claude/skills/external-review'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^grok\s+ok\s+/m);
+  assert.match(result.stdout, /^codex\s+ok\s+/m);
+  assert.doesNotMatch(result.stdout, /^claude\s+/m);
   targets.claude.enabled = false;
   build(f.repo, validateConfig({ targets, externalReview: { cursor: { enabled: false }, grok: { enabled: true } } }, f.repo), { auto: false });
   assert.match(providers('grok'), /^ENABLED="codex claude"$/m);

@@ -86,8 +86,8 @@ selection. It receives the same sanitized repository, with no custom review prom
 in how it looks, not only in the model behind it. The script gives it `--base` when the branch is
 ahead, `--uncommitted` when the tree is dirty, and both when both are true. Its model and
 effort come from `config.json` and apply to this run only; the defaults are `gpt-6.2-sol` at
-`medium`. `codex.md` holds the review alone. Codex prints its transcript on stderr, which goes to
-`codex.log` beside it and is deleted once the review succeeds. On a failure its last lines are
+`medium`. `codex.md` names the configured model and holds the review. Codex prints its transcript
+on stderr, which goes to `codex.log` and is deleted once the review succeeds. On a failure its last lines are
 copied into `codex.md`, and on a timeout the log stays and `codex.md` names it.
 
 **Claude** gets the same contract as Cursor through `claude -p`, with read tools and read-only
@@ -104,15 +104,15 @@ from: its buckets, seams, verdicts, report shape, and rules are steps 2, 3, 7, 8
 there, cut down for a reviewer that runs once and sees no other voice. Two reviewers scored
 against two different rubrics cannot be compared.
 
-## Leave out the vendor this session already is
+## Which reviewers run
 
-`prod-review` runs on the calling session's own model, so a voice from that same vendor is not
-a second opinion, and counting the two as agreeing is worse than having one. The build writes
-`providers.env` beside the script for each agent it installs into, with the voices
-`config.json` turns on and that agent's own voice left out. Claude Code's copy is the exception,
-because OpenCode and Grok Build read it too: it keeps every voice, and the script leaves out
-Claude inside Claude Code and Grok inside Grok Build. The default `all` means that list, so
-pass nothing. Voices and models change through `config.json`, which the `configure` skill edits.
+Use the default `all` to run the reviewers enabled for this session. Codex runs when enabled,
+including from a Codex development session. The built-in review runs separately with the model
+under `externalReview.codex.model`. Cursor and Grok Build omit their own reviewer. Claude
+Code's installed copy is shared with other agents, so the script omits Claude or Grok at run
+time when it detects their session. In Claude Code, `oneshot` gets its Claude review from
+the `oneshot-reviewer` subagent. Set the external reviewers and models in `config.json` through
+the `configure` skill.
 
 ## Exit codes
 
@@ -122,11 +122,12 @@ past its deadline. When stdout still lists a voice as `ok`, read its file, name 
 incomplete review, never a clean one: read what its file holds like any other findings, and
 report that the voice did not finish. `2` a bad argument or base
 ref. `3` nothing in scope, including a change made only of excluded files, and no provider was
-called. `4` a requested voice's CLI is not logged in, and no voice was started. `127` no voice
-could run: none installed, `config.json` turns every voice off for this agent, or every voice was
-out of its usage limit. Neither `3` nor `127` stops the surrounding work: report it and go on
-with the reviews you do have. `4` does stop it: ask the user to run the login command stderr
-names, and run the review again once they say it is done.
+called. `4` a requested voice's CLI is not logged in. Read the reports from any signed-in voices
+that ran. `127` no voice could run: none installed, `config.json` turns every voice off for this
+agent, or every voice was out of its usage limit. On `3` or `127`, report it and keep going with
+the reviews you have. On `4`, ask the user to run the login commands stderr names. If the diff is
+unchanged after login, keep the completed reports and retry each missing reviewer with
+`--provider <name>` and the original scope.
 
 ## Reading the result
 

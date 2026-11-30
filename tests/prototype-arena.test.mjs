@@ -4,6 +4,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
+import { validateConfig } from '../build/config.mjs';
+import { renderTarget } from '../build/install.mjs';
 
 const root = mkdtempSync(join(realpathSync(tmpdir()), 'arena-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -30,7 +32,9 @@ for (const s of shots) writeFileSync(s, 'png');
 const verdict = join(root, 'verdict.md');
 
 function judge(enabled) {
-  writeFileSync(join(skills, 'external-review', 'providers.env'), `ENABLED="${enabled}"\nCODEX_MODEL="m"\nCODEX_EFFORT="high"\nCODEX_TIMEOUT="30"\n`);
+  if (enabled !== undefined) {
+    writeFileSync(join(skills, 'external-review', 'providers.env'), `ENABLED="${enabled}"\nCODEX_MODEL="m"\nCODEX_EFFORT="high"\nCODEX_TIMEOUT="30"\n`);
+  }
   rmSync(argv, { force: true });
   return spawnSync(script, [rubric, verdict, ...shots], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
 }
@@ -40,6 +44,18 @@ test('a session whose external review leaves Codex out skips the second judge wi
   const r = judge('grok claude');
   assert.equal(r.status, 0);
   assert.match(r.stdout, /^skip: codex is off/);
+  assert.equal(existsSync(argv), false);
+});
+
+test('the Codex install keeps the arena judge off even with Codex code review enabled', () => {
+  const repo = resolve('.');
+  const config = validateConfig({ externalReview: { codex: { enabled: true } } }, repo);
+  const providers = renderTarget(repo, config, 'codex', root).get('skills/external-review/providers.env');
+  writeFileSync(join(skills, 'external-review', 'providers.env'), providers.data);
+  fakeCodex('exit 0');
+  const r = judge();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^skip: this session is Codex/);
   assert.equal(existsSync(argv), false);
 });
 

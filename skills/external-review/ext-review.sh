@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Reviews of one change by models this session is not running, one per provider.
+# Reviews of one change by configured reviewers, one per provider.
 # Each provider gets the contract and the scope, then reads the code its own way.
 # Read-only: every provider is invoked in a mode that cannot write files.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# The build writes providers.env from config.json: which voices are on for this
-# agent, its own vendor already left out, and each voice's model.
+# The build writes providers.env from config.json with the voices and models for this agent.
 ENABLED="cursor codex claude"
 if [ -f "$here/providers.env" ]; then . "$here/providers.env"; fi
 provider="all"
@@ -57,8 +56,9 @@ started, its partial output stays in its file, and it is listed as `timeout`.
 
 Exit 0 when every voice that started finished, 1 when a provider or snapshot failed
 or a voice ran past its deadline, 2 on a bad argument or base ref, 3 when there is
-nothing to review, 4 when a requested voice's CLI is not logged in, 127 when no
-voice could run: none installed, or every one out of its usage limit.
+nothing to review, 4 when a requested voice's CLI is not logged in. Signed-in voices
+still run with exit 4. Exit 127 when no voice could run: none installed, or every one
+out of its usage limit.
 USAGE
 }
 
@@ -85,8 +85,7 @@ case "$provider" in
   all)
     wanted="$ENABLED"
     # Claude Code marks its shells with CLAUDECODE. Its copy of providers.env
-    # keeps the Claude voice for the other agents that read it, and asks for
-    # this check; other agents' copies already leave their own voice out.
+    # keeps the Claude voice for the other agents that read it.
     if [ -n "${CHECK_CLAUDECODE:-}" ] && [ -n "${CLAUDECODE:-}" ]; then wanted="$(printf '%s' " $wanted " | sed 's/ claude / /')"; fi
     if [ -n "${CHECK_GROK_SESSION:-}" ] && [ -n "${GROK_SESSION_ID:-}" ]; then wanted="$(printf '%s' " $wanted " | sed 's/ grok / /')"; fi
     ;;
@@ -117,10 +116,8 @@ done
 wanted="${available# }"
 if [ -z "$wanted" ]; then echo 'ext-review: no provider CLI is installed.' >&2; exit 127; fi
 
-# A logged-out CLI used to exit non-zero minutes into the run and read as an ordinary
-# provider failure, so callers skipped the review. Each status command is checked
-# before anything starts, and a logout is its own exit code that only the user can fix.
 logged_out=""
+signed_in=""
 for voice in $wanted; do
   case "$voice" in
     cursor) status_cmd="agent status"; login_cmd="agent login" ;;
@@ -128,11 +125,15 @@ for voice in $wanted; do
     codex) status_cmd="codex login status"; login_cmd="codex login" ;;
     claude) status_cmd="claude auth status"; login_cmd="claude auth login" ;;
   esac
-  out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false' && continue
-  logged_out="yes"
-  echo "ext-review: the $voice CLI is not logged in. Run \`$login_cmd\`, then run the review again." >&2
+  if out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false'; then
+    signed_in="$signed_in $voice"
+  else
+    logged_out="yes"
+    echo "ext-review: the $voice CLI is not logged in. Run \`$login_cmd\` to enable this reviewer." >&2
+  fi
 done
-if [ -n "$logged_out" ]; then exit 4; fi
+wanted="${signed_in# }"
+if [ -z "$wanted" ]; then exit 4; fi
 
 if [ -z "$base" ]; then
   # A repository with no refs/remotes/origin/HEAD makes this command fail, and a
@@ -328,13 +329,13 @@ run_codex() {
   local rc=0 one log="$outdir/codex.log"
 
   if [ -n "$has_committed" ]; then
-    printf '===== codex: built-in review, %s..HEAD =====\n\n' "$base"
+    printf '===== codex: %s, built-in review, %s..HEAD =====\n\n' "$codex_model" "$base"
     one=0
     codex_review --base "$base" || one=$?
     if [ "$one" != "0" ]; then rc="$one"; fi
   fi
   if [ -n "$has_local" ]; then
-    printf '===== codex: built-in review, uncommitted and untracked =====\n\n'
+    printf '===== codex: %s, built-in review, uncommitted and untracked =====\n\n' "$codex_model"
     one=0
     codex_review --uncommitted || one=$?
     if [ "$one" != "0" ] && [ "$rc" = "0" ]; then rc="$one"; fi
@@ -514,6 +515,7 @@ if [ -n "$lines" ]; then
   printf 'ext-review: each voice wrote its own file. Read every one of them in full.\n%s\n' "$lines"
 fi
 
+if [ -n "$logged_out" ]; then exit 4; fi
 if [ "$failed" -gt 0 ] || [ "$timedout" -gt 0 ]; then exit 1; fi
 if [ "$ran" -gt 0 ]; then exit 0; fi
 if [ "$limited" -gt 0 ]; then echo "ext-review: no voice could run, every one is out of its usage limit." >&2
