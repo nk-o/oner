@@ -46,6 +46,7 @@ appendFileSync(process.env.CALL_LOG, JSON.stringify({
   secret: existsSync('.env'), hooks: existsSync('.grok'),
   home: process.env.GROK_HOME, auth: process.env.GROK_AUTH_PATH,
   compat: process.env.GROK_CLAUDE_HOOKS_ENABLED,
+  session: process.env.GROK_SESSION_ID ?? null,
   overlay: process.env.GROK_CONFIG ?? null,
 }) + '\\n');
 console.log(JSON.stringify({ type: 'thought', data: 'thinking' }));
@@ -71,7 +72,7 @@ process.exit(0);
 
 test('Grok reviews the sanitized change with the configured effort and isolated settings', (t) => {
   const f = fixture(t);
-  const result = f.run(['--provider', 'grok', '--intent', 'Change the answer'], { GROK_CONFIG: '{"hooks":{}}' });
+  const result = f.run(['--provider', 'grok', '--intent', 'Change the answer'], { GROK_CONFIG: '{"hooks":{}}', GROK_SESSION_ID: 'current-session' });
   assert.equal(result.status, 0, result.stderr);
   const call = JSON.parse(readFileSync(f.log, 'utf8'));
   assert.equal(call.answer, 'after\n');
@@ -83,6 +84,7 @@ test('Grok reviews the sanitized change with the configured effort and isolated 
   assert.equal(call.args[call.args.indexOf('--tools') + 1], 'read_file,list_dir,grep');
   assert.equal(call.args.some((arg) => arg.startsWith('Bash(')), false);
   assert.equal(call.compat, '0');
+  assert.equal(call.session, null);
   assert.equal(call.overlay, null);
   assert.match(call.prompt, /Change the answer/);
   assert.deepEqual(Object.keys(call.diffs), ['working.diff']);

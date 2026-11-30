@@ -231,7 +231,7 @@ run_grok() (
   export GROK_AUTH_PATH="${GROK_AUTH_PATH:-${GROK_HOME:-$HOME/.grok}/auth.json}"
   export GROK_HOME="$outdir/grok-home"
   mkdir -p "$GROK_HOME"
-  unset GROK_CONFIG GROK_CONFIG_PATH
+  unset GROK_CONFIG GROK_CONFIG_PATH GROK_SESSION_ID
   for vendor in CLAUDE CURSOR CODEX; do
     for feature in SKILLS RULES AGENTS MCPS HOOKS; do
       export "GROK_${vendor}_${feature}_ENABLED=0"
