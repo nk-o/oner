@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -28,7 +28,7 @@ function fixture(t) {
   git('commit', '-qm', 'base');
   writeFileSync(join(repo, 'answer.txt'), 'after\n');
   writeFileSync(join(repo, '.env'), 'SECRET=private\n');
-  writeFileSync(join(scripts, 'providers.env'), 'ENABLED="grok"\nCHECK_GROK_SESSION=1\nGROK_MODEL="grok-4.7"\nGROK_EFFORT="high"\n');
+  writeFileSync(join(scripts, 'providers.env'), 'ENABLED="grok"\nGROK_MODEL="grok-4.7"\nGROK_EFFORT="high"\n');
   const log = join(dir, 'calls.jsonl');
   const mock = `#!${process.execPath}
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
@@ -46,6 +46,7 @@ appendFileSync(process.env.CALL_LOG, JSON.stringify({
   secret: existsSync('.env'), hooks: existsSync('.grok'),
   home: process.env.GROK_HOME, auth: process.env.GROK_AUTH_PATH,
   compat: process.env.GROK_CLAUDE_HOOKS_ENABLED,
+  session: process.env.GROK_SESSION_ID ?? null,
   overlay: process.env.GROK_CONFIG ?? null,
 }) + '\\n');
 console.log(JSON.stringify({ type: 'thought', data: 'thinking' }));
@@ -71,7 +72,7 @@ process.exit(0);
 
 test('Grok reviews the sanitized change with the configured effort and isolated settings', (t) => {
   const f = fixture(t);
-  const result = f.run(['--provider', 'grok', '--intent', 'Change the answer'], { GROK_CONFIG: '{"hooks":{}}' });
+  const result = f.run(['--provider', 'grok', '--intent', 'Change the answer'], { GROK_CONFIG: '{"hooks":{}}', GROK_SESSION_ID: 'current-session' });
   assert.equal(result.status, 0, result.stderr);
   const call = JSON.parse(readFileSync(f.log, 'utf8'));
   assert.equal(call.answer, 'after\n');
@@ -83,6 +84,7 @@ test('Grok reviews the sanitized change with the configured effort and isolated 
   assert.equal(call.args[call.args.indexOf('--tools') + 1], 'read_file,list_dir,grep');
   assert.equal(call.args.some((arg) => arg.startsWith('Bash(')), false);
   assert.equal(call.compat, '0');
+  assert.equal(call.session, null);
   assert.equal(call.overlay, null);
   assert.match(call.prompt, /Change the answer/);
   assert.deepEqual(Object.keys(call.diffs), ['working.diff']);
@@ -118,14 +120,6 @@ test('a failing Grok CLI keeps its error, and its prose about quotas does not re
   const report = result.stdout.match(/grok\s+exit 7\s+(.+grok\.md)/)?.[1];
   assert.ok(report, result.stdout);
   assert.match(readFileSync(report, 'utf8'), /Error: Provider failure detail/);
-});
-
-test('the shared Claude skills omit the Grok voice inside a Grok session', (t) => {
-  const f = fixture(t);
-  const result = f.run([], { GROK_SESSION_ID: 'current-session' });
-  assert.equal(result.status, 127, result.stderr);
-  assert.match(result.stderr, /every voice off/);
-  assert.equal(existsSync(f.log), false);
 });
 
 test('a Codex install runs Grok and Codex with the configured Astra model', (t) => {
@@ -164,35 +158,128 @@ console.log('Astra reviewed the change');
   assert.doesNotMatch(disabled.stdout, /^codex\s+/m);
 });
 
-test('the build keeps Claude and Grok review routing for shared skills', (t) => {
+test('every enabled model runs from each supported agent installation', async (t) => {
   const f = fixture(t);
   cpSync(resolve('targets'), join(f.repo, 'targets'), { recursive: true });
   cpSync(resolve('AGENTS.md'), join(f.repo, 'AGENTS.md'));
   cpSync(resolve('skills/external-review'), join(f.repo, 'skills/external-review'), { recursive: true });
-  const targets = Object.fromEntries(Object.keys(TARGETS).map((name) => [name, { enabled: false, dir: join(f.dir, name) }]));
-  targets.claude.enabled = true;
-  targets.codex.enabled = true;
-  targets.grok.enabled = true;
-  const config = validateConfig({ targets, externalReview: { cursor: { enabled: false }, grok: { enabled: true } } }, f.repo);
+  const targets = Object.fromEntries(Object.keys(TARGETS).map((name) => [name, { enabled: true, dir: join(f.dir, name) }]));
+  const externalReview = { cursor: { model: 'cursor-review-model' }, grok: { enabled: true }, claude: { model: 'sonnet' } };
+  const config = validateConfig({ targets, externalReview }, f.repo);
   build(f.repo, config, { auto: false });
   const providers = (name) => readFileSync(join(f.dir, name, 'skills/external-review/providers.env'), 'utf8');
   assert.match(providers('codex'), /^GROK_MODEL="grok-4\.7"\nGROK_EFFORT="high"$/m);
   assert.match(providers('codex'), /^GROK_TIMEOUT="1200"$/m);
   assert.match(providers('codex'), /^CLAUDE_TIMEOUT="900"$/m);
-  assert.match(providers('claude'), /^ENABLED="grok codex claude"$/m);
-  assert.match(providers('claude'), /^CHECK_GROK_SESSION=1$/m);
-  assert.match(readFileSync(join(f.dir, 'grok/AGENTS.md'), 'utf8'), /recipients: grok, codex, claude/);
+  assert.match(readFileSync(join(f.dir, 'grok/AGENTS.md'), 'utf8'), /recipients: cursor, grok, codex, claude/);
   const bin = join(f.dir, 'bin');
   writeMock(bin, 'codex', codexMock);
-  writeMock(bin, 'claude', 'process.exit(1)');
-  const result = f.run([], { CLAUDECODE: '1' }, join(f.dir, 'claude/skills/external-review'));
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^grok\s+ok\s+/m);
+  writeMock(bin, 'agent', 'console.error("Wrong agent CLI"); process.exit(1)');
+  for (const [cli, auth, model] of [['claude', 'auth status', 'sonnet'], ['cursor-agent', 'status', 'cursor-review-model']]) {
+    writeMock(bin, cli, `
+import { readFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args.join(' ') === ${JSON.stringify(auth)}) process.exit(0);
+if (args[args.indexOf('--model') + 1] !== ${JSON.stringify(model)}) process.exit(2);
+if (!readFileSync(0, 'utf8').includes('answer')) process.exit(3);
+console.log('Reviewed with ${model}');
+`);
+  }
+  for (const [host, target, env] of [
+    ['Claude Code', 'claude', { CLAUDECODE: '1' }],
+    ['Codex', 'codex', { CODEX_THREAD_ID: 'current-session' }],
+    ['Cursor', 'cursor', {}],
+    ['Gemini CLI', 'gemini', {}],
+    ['GitHub Copilot CLI', 'copilot', {}],
+    ['OpenCode (shared skills)', 'claude', {}],
+    ['Grok Build (shared skills)', 'claude', { GROK_SESSION_ID: 'current-session' }],
+    ['Grok Build (own skills)', 'grok', { GROK_SESSION_ID: 'current-session' }],
+  ]) {
+    await t.test(host, () => {
+      if (target === 'grok') {
+        targets.claude.enabled = false;
+        build(f.repo, validateConfig({ targets, externalReview }, f.repo), { auto: false });
+      }
+      const result = f.run(['--intent', 'Review answer'], env, join(f.dir, target, 'skills/external-review'));
+      assert.equal(result.status, 0, result.stderr);
+      const reviews = Object.fromEntries([...result.stdout.matchAll(/^(\w+)\s+ok\s+(.+\.md)$/gm)].map(([, voice, path]) => [voice, path]));
+      assert.deepEqual(Object.keys(reviews).sort(), ['claude', 'codex', 'cursor', 'grok']);
+      assert.match(readFileSync(reviews.claude, 'utf8'), /Reviewed with sonnet/);
+      assert.match(readFileSync(reviews.cursor, 'utf8'), /Reviewed with cursor-review-model/);
+    });
+  }
+});
+
+test('a generic agent alias is accepted as Cursor only when it identifies itself as Cursor', (t) => {
+  const f = fixture(t);
+  const bin = join(f.dir, 'bin');
+  symlinkSync(process.execPath, join(bin, 'node'));
+  const linked = join(f.dir, 'linked-skills');
+  symlinkSync(f.scripts, linked);
+  const env = { PATH: `${bin}:/usr/bin:/bin` };
+  const cursorStatus = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { status } from './build/status.mjs';
+    const result = status(process.cwd());
+    console.log(JSON.stringify(['targets', 'reviewers', 'executors'].map((key) => {
+      const { cli, cliFound } = result[key].find((entry) => entry.name === 'cursor');
+      return { cli, cliFound };
+    })));
+  `], { encoding: 'utf8', env: { ...process.env, ...env } }));
+  writeMock(bin, 'agent', 'console.log("Grok Build TUI")');
+  const grok = f.run(['--provider', 'cursor'], env);
+  assert.equal(grok.status, 127, grok.stderr);
+  assert.match(grok.stderr, /the cursor-agent CLI is not on PATH/);
+  assert.deepEqual(cursorStatus(), [{ cliFound: false }, { cli: 'cursor-agent', cliFound: false }, { cli: 'cursor-agent', cliFound: false }]);
+
+  writeMock(bin, 'agent', `
+import { readFileSync } from 'node:fs';
+if (process.argv[2] === '--help') { console.log('Start the Cursor Agent'); process.exit(0); }
+if (process.argv[2] === 'status') process.exit(0);
+if (!readFileSync(0, 'utf8').includes('git diff')) process.exit(2);
+console.log('Cursor reviewed the change');
+`);
+  const cursor = f.run(['--provider', 'cursor'], env, linked);
+  assert.equal(cursor.status, 0, cursor.stderr);
+  const report = cursor.stdout.match(/^cursor\s+ok\s+(.+\.md)$/m)?.[1];
+  assert.ok(report, cursor.stdout);
+  assert.match(readFileSync(report, 'utf8'), /Cursor reviewed the change/);
+  assert.deepEqual(cursorStatus(), [{ cliFound: true }, { cli: 'agent', cliFound: true }, { cli: 'agent', cliFound: true }]);
+});
+
+test('a hanging login check does not block other reviewers', (t) => {
+  const f = fixture(t);
+  const bin = join(f.dir, 'bin');
+  const login = join(f.dir, 'cursor-login');
+  const started = join(f.dir, 'codex-started');
+  const overlap = join(f.dir, 'overlap');
+  writeMock(bin, 'cursor-agent', `
+import { existsSync, writeFileSync } from 'node:fs';
+writeFileSync(process.env.CURSOR_LOGIN, 'Cursor login started');
+const timer = setInterval(() => {
+  if (!existsSync(process.env.CODEX_STARTED)) return;
+  writeFileSync(process.env.OVERLAP, 'Codex started during Cursor login');
+  clearInterval(timer);
+}, 20);
+setTimeout(() => process.exit(1), 6000);
+`);
+  writeMock(bin, 'codex', `
+import { existsSync, writeFileSync } from 'node:fs';
+if (process.argv[2] === 'login') process.exit(0);
+const timer = setInterval(() => {
+  if (!existsSync(process.env.CURSOR_LOGIN)) return;
+  writeFileSync(process.env.CODEX_STARTED, 'Codex reviewed the change');
+  console.log('Codex reviewed the change');
+  clearInterval(timer);
+  clearTimeout(deadline);
+}, 20);
+const deadline = setTimeout(() => process.exit(2), 6000);
+`);
+  writeFileSync(join(f.scripts, 'providers.env'), 'ENABLED="cursor codex"\nCURSOR_TIMEOUT="2"\n');
+  const result = f.run([], { CURSOR_LOGIN: login, CODEX_STARTED: started, OVERLAP: overlap });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /^cursor\s+timeout\s+/m);
   assert.match(result.stdout, /^codex\s+ok\s+/m);
-  assert.doesNotMatch(result.stdout, /^claude\s+/m);
-  targets.claude.enabled = false;
-  build(f.repo, validateConfig({ targets, externalReview: { cursor: { enabled: false }, grok: { enabled: true } } }, f.repo), { auto: false });
-  assert.match(providers('grok'), /^ENABLED="codex claude"$/m);
+  assert.equal(readFileSync(overlap, 'utf8'), 'Codex started during Cursor login');
 });
 
 const grokSleeper = `

@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { findCursorCli } from '../skills/external-review/cursor-cli.mjs';
 import { listSkills, loadConfig, readRawConfig } from './config.mjs';
 import { BOT_MODES, EFFORT_STAGES, EXECUTORS, PROVIDERS, REVIEW_BOTS, TARGETS } from './targets.mjs';
 
@@ -13,7 +14,11 @@ const MANIFEST = '.agent-config-manifest.json';
 export function status(repo) {
   const config = loadConfig(repo);
   const raw = readRawConfig(repo);
-  const onPath = (cli) => spawnSync('sh', ['-c', `command -v ${cli}`], { stdio: 'ignore' }).status === 0;
+  const cursorCli = findCursorCli();
+  const resolveCli = (cli) => cli === PROVIDERS.cursor.cli ? cursorCli ?? cli : cli;
+  const onPath = (cli) => cli === PROVIDERS.cursor.cli
+    ? cursorCli !== null
+    : spawnSync('sh', ['-c', `command -v ${cli}`], { stdio: 'ignore' }).status === 0;
 
   const targets = Object.entries(TARGETS).map(([name, spec]) => {
     const { enabled, dir } = config.targets[name];
@@ -37,7 +42,7 @@ export function status(repo) {
   const reviewers = Object.entries(PROVIDERS).map(([name, spec]) => ({
     name,
     label: spec.label,
-    cli: spec.cli,
+    cli: resolveCli(spec.cli),
     cliFound: onPath(spec.cli),
     efforts: spec.efforts,
     ...config.reviewers[name],
@@ -46,7 +51,7 @@ export function status(repo) {
   const executors = Object.entries(EXECUTORS).map(([name, spec]) => ({
     name,
     label: spec.label,
-    cli: spec.cli,
+    cli: resolveCli(spec.cli),
     cliFound: onPath(spec.cli),
     ...config.executors[name],
   }));

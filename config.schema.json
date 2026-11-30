@@ -58,7 +58,7 @@
       }
     },
     "externalReview": {
-      "description": "Voices the external-review skill runs. Each needs its CLI and a subscription. Enabling a voice is consent to send it sanitized code from any repository. The agent a target serves is always left out of its own review.",
+      "description": "The models external-review runs regardless of the development agent. Each needs its CLI and a subscription. Enabling a reviewer is consent to send it sanitized code from any repository.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

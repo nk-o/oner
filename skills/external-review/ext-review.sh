@@ -5,7 +5,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# The build writes providers.env from config.json with the voices and models for this agent.
+# The build writes providers.env from config.json with the enabled voices and their models.
 ENABLED="cursor codex claude"
 if [ -f "$here/providers.env" ]; then . "$here/providers.env"; fi
 provider="all"
@@ -35,11 +35,11 @@ Usage: ext-review.sh [--provider cursor|grok|codex|claude|all] [--base <ref>]
                      [--model <slug>] [--intent <text>]
 
   --provider   Which voices to run. Default: all, meaning every voice config.json
-               turns on for this agent and whose CLI is installed.
+               turns on and whose CLI is installed.
   --base       Base to review against. Default: origin/HEAD, else main.
   --model      Model for the cursor voice. Default: config.json, else
                cursor-grok-4.6-low.
-               `agent models` lists what the account can reach.
+               `cursor-agent models` lists what the account can reach.
   --intent     One sentence on what the change is for. The reviewer challenges
                whether the code achieves it, not whether it is the right goal.
 
@@ -50,8 +50,8 @@ find different defects. That is the whole reason to run more than one.
 The voices run at the same time, and each one writes its own file. stdout carries
 the paths and nothing else, so a truncated stream can no longer eat a report.
 
-Each voice has a deadline, 20 minutes for Grok and 15 for the others, unless config.json
-sets externalReview.<voice>.timeoutMinutes. A voice past it is stopped with everything it
+Each voice has a deadline including its login check, 20 minutes for Grok and 15 for the others,
+unless config.json sets externalReview.<voice>.timeoutMinutes. A voice past it is stopped with everything it
 started, its partial output stays in its file, and it is listed as `timeout`.
 
 Exit 0 when every voice that started finished, 1 when a provider or snapshot failed
@@ -82,20 +82,13 @@ done
 
 case "$provider" in
   cursor|grok|codex|claude) wanted="$provider" ;;
-  all)
-    wanted="$ENABLED"
-    # Claude Code marks its shells with CLAUDECODE. Its copy of providers.env
-    # keeps the Claude voice for the other agents that read it.
-    if [ -n "${CHECK_CLAUDECODE:-}" ] && [ -n "${CLAUDECODE:-}" ]; then wanted="$(printf '%s' " $wanted " | sed 's/ claude / /')"; fi
-    if [ -n "${CHECK_GROK_SESSION:-}" ] && [ -n "${GROK_SESSION_ID:-}" ]; then wanted="$(printf '%s' " $wanted " | sed 's/ grok / /')"; fi
-    ;;
+  all) wanted="$ENABLED" ;;
   *) echo "ext-review: --provider must be cursor, grok, codex, claude, or all" >&2; exit 2 ;;
 esac
 if [ -z "${wanted// /}" ]; then
   echo "ext-review: config.json turns every voice off for this agent, so there is no external review." >&2
   exit 127
 fi
-wants() { case " $wanted " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # Child Git commands must not inherit a pointer back to the original object database.
 source_excludes="$(git config --path --get core.excludesFile 2>/dev/null || true)"
@@ -109,31 +102,33 @@ root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$root"
 available=""
 for voice in $wanted; do
-  case "$voice" in cursor) cli=agent ;; grok) cli=grok ;; codex) cli=codex ;; claude) cli=claude ;; *) echo 'ext-review: invalid generated provider list' >&2; exit 2 ;; esac
+  case "$voice" in
+    cursor)
+      cursor_cli="$(node "$here/cursor-cli.mjs")" || cursor_cli=cursor-agent
+      cli="$cursor_cli" ;;
+    grok) cli=grok ;;
+    codex) cli=codex ;;
+    claude) cli=claude ;;
+    *) echo 'ext-review: invalid generated provider list' >&2; exit 2 ;;
+  esac
   if command -v "$cli" >/dev/null 2>&1; then available="$available $voice";
   else echo "ext-review: no $voice voice, the $cli CLI is not on PATH. Install it to add this reviewer." >&2; fi
 done
 wanted="${available# }"
 if [ -z "$wanted" ]; then echo 'ext-review: no provider CLI is installed.' >&2; exit 127; fi
 
-logged_out=""
-signed_in=""
-for voice in $wanted; do
-  case "$voice" in
-    cursor) status_cmd="agent status"; login_cmd="agent login" ;;
+check_login() {
+  local status_cmd login_cmd out
+  case "$1" in
+    cursor) status_cmd="$cursor_cli status"; login_cmd="$cursor_cli login" ;;
     grok) status_cmd="grok models"; login_cmd="grok login" ;;
     codex) status_cmd="codex login status"; login_cmd="codex login" ;;
     claude) status_cmd="claude auth status"; login_cmd="claude auth login" ;;
   esac
-  if out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false'; then
-    signed_in="$signed_in $voice"
-  else
-    logged_out="yes"
-    echo "ext-review: the $voice CLI is not logged in. Run \`$login_cmd\` to enable this reviewer." >&2
-  fi
-done
-wanted="${signed_in# }"
-if [ -z "$wanted" ]; then exit 4; fi
+  if out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false'; then return 0; fi
+  echo "ext-review: the $1 CLI is not logged in. Run \`$login_cmd\` to enable this reviewer." >&2
+  return 1
+}
 
 if [ -z "$base" ]; then
   # A repository with no refs/remotes/origin/HEAD makes this command fail, and a
@@ -226,7 +221,7 @@ run_cursor() {
   local rc=0
 
   printf '===== cursor: %s, this repository'"'"'s review contract =====\n\n' "$model"
-  contract | agent -p --trust --mode ask --model "$model" --output-format text || rc=$?
+  contract | "$cursor_cli" -p --trust --mode ask --model "$model" --output-format text || rc=$?
   printf '\n'
   return "$rc"
 }
@@ -236,7 +231,7 @@ run_grok() (
   export GROK_AUTH_PATH="${GROK_AUTH_PATH:-${GROK_HOME:-$HOME/.grok}/auth.json}"
   export GROK_HOME="$outdir/grok-home"
   mkdir -p "$GROK_HOME"
-  unset GROK_CONFIG GROK_CONFIG_PATH
+  unset GROK_CONFIG GROK_CONFIG_PATH GROK_SESSION_ID
   for vendor in CLAUDE CURSOR CODEX; do
     for feature in SKILLS RULES AGENTS MCPS HOOKS; do
       export "GROK_${vendor}_${feature}_ENABLED=0"
@@ -362,7 +357,7 @@ ran=0
 failed=0
 limited=0
 timedout=0
-missing=""
+logged_out=""
 lines=""
 
 # The reports run to tens of kilobytes. They used to share one stdout, where
@@ -373,6 +368,12 @@ lines=""
 # server, so the pattern is broader than any one message.
 tally() {
   local status
+  if [ "$1" = login ]; then
+    logged_out="yes"
+    cat "$3" >&2
+    rm -f -- "$3"
+    return
+  fi
   if [ "$1" = timeout ]; then
     timedout=$((timedout + 1)); status="timeout"
     echo "ext-review: the $2 voice ran past its deadline and was stopped, its partial output is in $3" >&2
@@ -427,40 +428,18 @@ set -m
 pending=""
 trap 'stop_voices; exit 130' INT TERM HUP
 launch() {
-  { rc=0; "run_$1" || rc=$?; printf '%s' "$rc" >"$outdir/$1.rc.tmp"; mv -f -- "$outdir/$1.rc.tmp" "$outdir/$1.rc"; } >"$outdir/$1.md" 2>&1 </dev/null &
+  {
+    rc=0
+    if check_login "$1"; then "run_$1" || rc=$?; else rc=login; fi
+    printf '%s' "$rc" >"$outdir/$1.rc.tmp"
+    mv -f -- "$outdir/$1.rc.tmp" "$outdir/$1.rc"
+  } >"$outdir/$1.md" 2>&1 </dev/null &
   printf -v "$1_pid" '%s' "$!"
   disown "$!"
   pending="$pending $1"
 }
 
-if wants cursor; then
-  if command -v agent >/dev/null 2>&1; then launch cursor
-  else
-    missing="$missing
-ext-review: no cursor voice, the \`agent\` CLI is not on PATH.
-            Install the Cursor CLI and run \`agent login\` to add it."
-  fi
-fi
-
-if wants grok; then launch grok; fi
-
-if wants codex; then
-  if command -v codex >/dev/null 2>&1; then launch codex
-  else
-    missing="$missing
-ext-review: no codex voice, the \`codex\` CLI is not on PATH.
-            Install the Codex CLI and run \`codex login\` to add it."
-  fi
-fi
-
-if wants claude; then
-  if command -v claude >/dev/null 2>&1; then launch claude
-  else
-    missing="$missing
-ext-review: no claude voice, the \`claude\` CLI is not on PATH.
-            Install Claude Code and log in to add it."
-  fi
-fi
+for voice in $wanted; do launch "$voice"; done
 set +m
 
 clock=$SECONDS
@@ -503,13 +482,6 @@ trap - INT TERM HUP
 
 # Only ever empty when no voice was spawned, which is exactly when it is litter.
 rmdir "$outdir" 2>/dev/null || true
-
-if [ -n "$missing" ]; then
-  printf '%s\n' "$missing" >&2
-  if [ "$ran" -gt 0 ]; then
-    echo "ext-review: ran $ran of the requested voices. More providers means more independent readers, so install the rest when you can." >&2
-  fi
-fi
 
 if [ -n "$lines" ]; then
   printf 'ext-review: each voice wrote its own file. Read every one of them in full.\n%s\n' "$lines"
