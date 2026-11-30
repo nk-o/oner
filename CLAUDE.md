@@ -34,8 +34,9 @@ after the app syncs the branch, because no edit hook fires when git brings the c
 - Codex and Cursor read `name` and `description` only. Codex ignores
   `disable-model-invocation`: an `agents/openai.yaml` beside the skill with
   `allow_implicit_invocation: false` keeps it off the model's list there.
-- Question tool names belong in the runtime routing rule in `AGENTS.md`, not in a skill.
-  Non-Claude skill copies render dynamic context as explicit commands through `build/skills.mjs`.
+- Route questions through `AGENTS.md` and its client references. Keep native tool names and
+  calls in the reference for the client that supplies them. Non-Claude skill copies render
+  dynamic context as explicit commands through `build/skills.mjs`.
 - An enabled `externalReview` provider is the user's consent to review any repository. Do not
   add a second consent gate in front of it. Snapshot changes must preserve the diff without copying original
   Git objects, ignored files or symlink contents.

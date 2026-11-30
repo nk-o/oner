@@ -1,5 +1,8 @@
 # Claude Code Desktop
 
+If the Desktop monitor is unavailable, use [Monitor](claude-code.md) when present or the
+foreground command in [Watch a pull request](../SKILL.md).
+
 Use Auto-fix for PR events. Once the pull request is open, call
 `mcp__ccd_pr__get_status`, bind the pull request with `mcp__ccd_pr__bind_pr` when it does not
 report one, and turn Auto-fix on with `mcp__ccd_pr__set_monitor` (`auto_fix: true` and the

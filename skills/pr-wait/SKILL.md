@@ -2,7 +2,7 @@
 name: pr-wait
 description: >-
   Watch a pull request through CI and review and handle failures or feedback. Use after opening
-  a PR, when asked to watch or babysit one, on a watcher event such as `<ci-monitor-event>`, or
+  a PR, when asked to watch or babysit one, on a watcher event, or
   when verifying readiness, merging, or checking the deployment. For one pass over feedback
   without waiting, use pr-feedback.
 argument-hint: "[pull request number or URL]"
@@ -13,10 +13,11 @@ argument-hint: "[pull request number or URL]"
 Pick one watcher from the tools available in this session. Handle existing failures and
 feedback before waiting.
 
-- With `watch_pull_request`, read [T3 Code](references/t3-code.md).
-- Otherwise, with `mcp__ccd_pr__set_monitor`, read [Claude Code Desktop](references/claude-desktop.md).
-- Otherwise, run `{{skills_dir}}/pr-wait/pr-wait.mjs <pr>`. Use Monitor where available,
-  or run one foreground command with the host's longest timeout. Restart after a push, after
+- In T3 Code, read [the PR watcher](references/t3-code.md).
+- In Claude Code Desktop, read [Auto-fix](references/claude-desktop.md).
+- With Claude Code's Monitor, read [the CLI watcher](references/claude-code.md).
+- Otherwise, run `{{skills_dir}}/pr-wait/pr-wait.mjs <pr>` in the foreground with the
+  host's longest timeout. Restart after a push, after
   acting on exit 1, or after a resume. An existing process with the lock already owns that watch.
   Use `pr-feedback` to collect any existing GitHub feedback before starting the script.
 

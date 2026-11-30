@@ -175,23 +175,14 @@ gets approved.
 **Never chain a second instruction into a delegate that already ran.** A resumed agent drops
 directives silently. Start a fresh one with the whole scope.
 
-**On Claude Code the delegate is `oneshot-worker`** (`subagent_type: "oneshot-worker"`,
-defined in `{{agents_dir}}/`). It carries the delegate contract, so the brief carries only the
-items above. Read-only exploration goes to `Explore`. The tail's review goes to `oneshot-reviewer`,
-its QA pass to `oneshot-qa`, and any other review to `general-purpose`, because Explore skips
-`AGENTS.md`. The worker and the reviewer carry their own reasoning effort from `config.json`,
-whatever level the session runs at.
-Anything that does not block the next step runs with `run_in_background: true`. Pass
-`model: "sonnet"` for a mechanical task with a precise brief, and no `model` where the task
-needs judgment. A delegate that runs alone edits the branch's own tree. Parallel writers each
-get `isolation: "worktree"` and follow `implement`'s steps, with `install` from
-`.claude/worktree.json` as the install command, else the lockfile's package manager. Two
-writers in one checkout share its git index and break each other's builds.
-
-**Every host starts them per Delegating in `AGENTS.md`.** Codex uses the same agents from
-`{{agents_dir}}/`, and a T3 Code `delegate_task` for one plan.md task opens with the body of
-the `oneshot-worker` definition there. Before a turn ends to wait on a `delegate_task`, set
-`Status. waiting` in the run log, and back to `running` when it returns.
+**Use the installed roles.** The worker is `oneshot-worker`, the tail's reviewer is
+`oneshot-reviewer`, and the QA reader is `oneshot-qa`. The worker and reviewer use the
+configured effort for their role. Follow **Delegating** in `AGENTS.md` and read the oneshot
+reference for [Claude Code](references/claude-code.md#delegation) or
+[T3 Code](references/t3-code.md#delegation) when applicable. A lone writer can edit this
+checkout. Give parallel writers separate checkouts and let each follow `implement`'s install
+step. Set `Status. waiting` before ending a turn while work is outstanding, and set it back to
+`running` on return.
 
 **No subagents available changes how a step runs, not whether it runs.** Write the code
 yourself, then review it in a separate pass whose only input is the diff, and say so. `external-review`
@@ -261,13 +252,13 @@ section of the series log in its program folder, then follow [`lanes/series.md`]
 from step 5, whichever agent ran it before.
 
 **Never commit or push to the default branch.** When HEAD is the default branch, get off it
-before anything else. Where the repository has `.claude/worktree.json`, run
+before anything else. In a [T3 Code checkout](references/t3-code.md#checkout), use that
+reference. In a shell-owned checkout where the repository has `.claude/worktree.json`, run
 `{{skills_dir}}/worktree/wt.sh new <slug>` and continue the whole run inside the directory it
 prints, because it adds a worktree beside you and leaves this HEAD where it was. Where the file
 is missing, `git switch -c <slug>` here.
-A worktree the app already created counts, adopt it per `AGENTS.md`. In T3 Code, run
-`git switch -c <slug>` here in every case. A worktree made in the shell does not bind to the T3
-thread, and T3 already gave the thread its own worktree when the user chose one.
+A worktree the app already created counts. Adopt it per `AGENTS.md` and create the branch in
+that checkout.
 
 Add the `.oner/` line to `.gitignore` per `spec`'s Depth section before writing the run log,
 because `implement` refuses to start on a tree where the run log sits untracked.
@@ -333,10 +324,9 @@ This file is the state. It makes an unattended run auditable and lets another se
 up where it stopped. Each section holds what is true now: a later run of the same check
 replaces the earlier result rather than adding below it, unless a step asks for both, as the
 tail's before and after shortstat does, and output longer than a screen, traces,
-and hashes go in files in the run folder, named from the line they back. While `Status.` reads `running` or `waiting`, the
-hook in `settings.json` reminds every turn that the run is open, and again after a resume or a compaction. While it
-reads `running`, the same hook approves the host's permission prompts for the run's local work
-in Claude Code, and `permission.mjs` beside it lists what it leaves to the user.
+and hashes go in files in the run folder, named from the line they back. The lifecycle hook
+reminds the session about an open run when its status is `running` or `waiting`. For the
+[Claude Code permission hook](references/claude-code.md#permissions), read the client reference.
 
 ## Step 2: copy the lane in
 

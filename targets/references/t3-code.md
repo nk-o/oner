@@ -1,0 +1,10 @@
+# T3 Code session
+
+Use the native subagent tool for a child with the same provider, an available model, and no
+extra settings. Use `delegate_task` for a background child, a different provider, named
+settings, a separate checkout, or a request that names that tool. Use `isolation: "worktree"`
+for independent parallel writers. T3 Code binds the checkout it provides to the child.
+
+When the delegation tool does not take an agent type, start the task text with the agent
+definition's body. For Markdown use the text below the frontmatter. For a Codex agent use its
+`developer_instructions`. Follow the returned `next` for results and waiting.

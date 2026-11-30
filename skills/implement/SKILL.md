@@ -53,13 +53,14 @@ interrupted run resumes from them.
 Default to sequential. Parallel subagents are for tasks in the same stage whose file lists
 do not intersect. A subagent starts with none of this context: give it the spec folder's
 absolute path, its own task, and the rule that anything outside its file list comes back to
-you unedited. On Claude Code that subagent is `oneshot-worker`. Parallel ones each get
-`isolation: "worktree"`, so one task's check never runs against another's half-written files.
-That worktree starts from the default branch with tracked files only: commit what the branch
-holds before they start, put that commit's sha and the install command in each brief, and
-apply each returned diff with `git -C <worktree> diff --cached | git apply` before the stage's
-Verify step. Each starts per **Delegating** in `AGENTS.md`, and a T3 Code `delegate_task` opens
-with the body of the `oneshot-worker` definition in `{{agents_dir}}/`.
+you unedited. Parallel ones each run in their own worktree, so one task's check never runs
+against another's half-written files. That worktree starts from the default branch with tracked
+files only: commit what the branch holds before they start, put that commit's sha and the install
+command in each brief, and apply each returned diff with
+`git -C <worktree> diff --cached | git apply` before the stage's Verify step. A host that cannot
+give each its own worktree runs them one after another. Each starts per **Delegating** in
+`AGENTS.md` as the `oneshot-worker` definition. In [T3 Code](references/t3-code.md) or
+[Claude Code](references/claude-code.md), follow the client reference when starting it.
 
 ## Deviations
 

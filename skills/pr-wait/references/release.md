@@ -13,9 +13,8 @@ branch without them, and is dropped silently on a private Free-plan repository.
 
 The gate is ready on the newest head, no review requesting changes, and a branch that is not
 BEHIND. A branch that is behind gets the base merged in as for a conflict, and waits for ready
-again. Use a merge method the repository allows, preferring squash. In T3 Code, call
-`pull_request_merge` with the verified head as `expectedHeadSha`, then confirm the result
-with `pull_request_read`. On GitHub without the native tool, get the allowed methods with
+again. Use a merge method the repository allows, preferring squash. In T3 Code, follow [release](t3-code.md#release).
+On a GitHub CLI host, get the allowed methods with
 `gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`. Run
 `gh pr merge <n> --<method> --match-head-commit <sha>` as a command of its own, then check
 the result in a separate call.
@@ -26,9 +25,8 @@ This runs after a merge you made, and after one the user made by hand when the t
 the work through. The task ends when the change is live, not when it merged. A series skips this
 section, since `series.mjs` verifies its own deploys.
 
-**Deploy.** Run `pr-wait.mjs deploy <pr>` as a background command, because the app's Auto-fix
-stops at the merge and this is the one thing still watching. In T3 Code, where
-`t3_background_wait` exists, call it with the command's task ID before the turn ends.
+**Deploy.** Run `pr-wait.mjs deploy <pr>` as a background command and collect its exit result.
+In T3 Code, follow [the deployment wait](t3-code.md#release).
 
 - **Exit 0.** Report the line it printed. `nothing deploys` is the normal result for a branch that
   does not deploy.

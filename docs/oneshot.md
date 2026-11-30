@@ -178,8 +178,8 @@ the skill's `executors.md`. The defaults come from a measurement on three solved
 
 Sonnet with high effort is a cheaper `build` model that was correct on all three tasks, and
 slower. Haiku and Luna missed a required behavior when they wrote code, so `light` never runs a
-stage. A delegate reaches another provider only where the host can start one, such as T3
-Code's `delegate_task`.
+stage. A delegate reaches another provider only where the client supports it. The
+[session reference](../targets/references/index.md) links to the client-specific steps.
 
 ## /oneshot-auto
 

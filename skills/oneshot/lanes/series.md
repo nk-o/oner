@@ -158,18 +158,18 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
 
    | Action | What you do |
    | --- | --- |
-   | `start` | Cut the branch from the updated default branch: `{{skills_dir}}/worktree/wt.sh new <branch>` where the repository has `.claude/worktree.json`, else `git fetch origin` and `git switch -C <branch> origin/<base>`. Where the host gives the delegate its own checkout, such as T3 Code's `delegate_task`, the delegate runs that fetch and switch there, because a worktree made in the shell does not bind to the host's thread and a host-made checkout can carry a stale branch of that name. Open the stage run below there, and build it. |
+   | `start` | Cut the branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise fetch and switch to the required base in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
    | `build` | Work the stage run until its pull request is open. |
    | `restart` | The branch was cut before a stage it needs was merged. Remove it and start again. |
    | `fix` | A fresh delegate handles the [PR event](../../pr-wait/references/events.md) named by `next` in the stage's checkout, and pushes. It does not wait. |
    | `update` | Merge the default branch into the stage's branch, run `green-repo`, and push. `next` asks for this whenever the head lacks a stage merged since the branch was cut, whatever GitHub's own setting. |
    | `merge` | A stage that carries a migration or a stored shape runs the tail's **Migration checks** first, per their merge-time rule. With a local gate, the action names it: run it first in the stage's checkout, and when it fails, stop the merge and work the failure as a `fix`. Run the printed `gh pr merge` command exactly, as a command of its own, then `next`. `--match-head-commit` lets the merge through only for the head whose checks `next` verified. |
    | `accept` | Record the production check the stage run wrote, with `series.mjs amend --stage <id> --accept "<command>"`, once its log shows the check failing on production as it is. When the stage run wrote none, a fresh delegate writes it. When no read-only check can see the stage, record `--waive-accept "<reason>"` instead. |
-   | `wait-checks`, `wait-merge`, `wait-deploy`, `wait-verify`, `hold` | Run `series.mjs next --wait 1800`. It returns once an action other than a wait appears. Where the host wakes the session when background work ends, run it in the background and end the turn, in T3 Code after `t3_background_wait` on its task ID where that tool exists. Where it does not, run it in the foreground as one command and wait on that command with the longest timeout the host allows. |
+   | `wait-checks`, `wait-merge`, `wait-deploy`, `wait-verify`, `hold` | Run `series.mjs next --wait 1800`. It returns once an action other than a wait appears. Where the client wakes the session when background work ends, run it in the background and follow the client's handoff before ending the turn. In T3 Code, read [background work](../references/t3-code.md#background-work). Otherwise run one foreground command and wait with the longest timeout the host allows. |
    | `fix-forward` | Cut the branch it names from the updated default branch and run a stage run there with `Lane. fix`, on the failure it quotes. The stage stays open until the fix passes production. |
    | `ask` | The stage it names now waits on the user. The stages after it wait with it, and so does every merge while it holds the release. Hand the other stages' work to background delegates first, then ask the user what it names, per **Waiting**, and end the turn. A foreground `next --wait` waits until the user has answered. |
    | `asked` | The stage still waits for the answer to a question already asked. Ask it again only if the user has not seen it. |
-   | `cleanup` | Run `wt.sh finish <name>` from outside that worktree, then again with `--yes`. A checkout that `delegate_task` made is T3 Code's to remove, so leave it and its branch. The authorization covers it. When something outside the series still runs from that worktree, leave it, name it in the series log's **Now**, and go on. `next --wait` does not stop on a cleanup. |
+   | `cleanup` | For a shell-owned worktree, run `wt.sh finish <name>` from outside it, then again with `--yes`. Leave client-owned checkouts and branches to their client, per its reference. If something outside the series still runs there, leave it and name it in the series log's **Now**. `next --wait` does not stop on a cleanup. |
    | `complete` | Go to step 6. |
 
    **The coordinator drives, and a delegate builds.** The coordinator's context is what
@@ -177,7 +177,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    and the user's questions, and hands out the rest. Each stage run goes to a fresh
    background `general-purpose` delegate with the brief under **Parallel stages**, and so
    does long browser or provider work, such as a production canary in a dashboard. It starts
-   per **Delegating** in `AGENTS.md`, with `isolation: "worktree"` for a stage run. The
+   per **Delegating** in `AGENTS.md`, with a separate checkout for a stage run. The
    delegate returns its pull request and a summary of a few lines. Read the pull request's
    `--stat` and the stage log's **Review** and **Checks**, not its transcript. The stage's
    tail already gave the diff two readers who did not write it, so open code only where the

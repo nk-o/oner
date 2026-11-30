@@ -6,12 +6,43 @@ import { test } from 'node:test';
 import { mergeTables, mergeTopKeys } from '../build/codex-config.mjs';
 import { readFileSync } from 'node:fs';
 import { listSkills, validateConfig } from '../build/config.mjs';
-import { build, executorsTable, mergeSettings } from '../build/install.mjs';
+import { build, executorsTable, mergeSettings, renderTarget } from '../build/install.mjs';
 import { TARGETS } from '../build/targets.mjs';
 import { renderFile, renderText, tokenValues, walk } from '../build/render.mjs';
 
 const personal = 'model = "gpt"\n\n[mcp_servers.node_repl]\ncommand = "node_repl"\n';
 const block = '# oner: start (written by bin/build.mjs)\n["analytics"]\nenabled = false\n# oner: end\n';
+
+test('every target ships the session references linked from its installed rules even with skills disabled', () => {
+  const repo = resolve('.');
+  const config = validateConfig({ skills: { disabled: ['oneshot', 'pr-wait'] } }, repo);
+  for (const [name, spec] of Object.entries(TARGETS)) {
+    const dir = join(tmpdir(), 'oner-session-test', name);
+    const files = renderTarget(repo, config, name, dir, { absolute: true });
+    const instructions = files.get(spec.instructions).data.toString();
+    const pointer = instructions.match(/\[session reference\]\(([^)]+)\)/)?.[1];
+    assert.equal(pointer, join(dir, 'oner/session/index.md'), name);
+    const index = files.get('oner/session/index.md')?.data.toString();
+    assert.ok(index, name);
+    const links = [...index.matchAll(/\]\(([^)]+\.md)\)/g)].map((match) => match[1]);
+    assert.deepEqual(links, ['claude-code.md', 'codex.md', 'cursor.md', 't3-code.md'], name);
+    for (const link of links) assert.ok(files.get(join('oner/session', link))?.data.length, `${name}: ${link}`);
+    assert.equal(files.has(join(spec.skills, 'oneshot/SKILL.md')), false, name);
+  }
+});
+
+test('native client calls belong in client reference files', () => {
+  const nativeTool = /\b(?:AskUserQuestion|request_user_input(?:_async)?|spawn_agent|wait_agent|delegate_task|orchestrator_capabilities|t3_[a-z_]+|mcp__ccd_[a-z_]+|watch_pull_request|unwatch_pull_request|link_pull_requests?|pull_request_(?:read|create|update|merge)|html_(?:preview|render)|EnterWorktree|ExitWorktree|workspaceStrategy|run_in_background|CLAUDE_SESSION_ID)\b/;
+  const clientReference = /(?:^|\/)references\/(?:t3(?:-code)?|claude-(?:code|desktop)|codex|cursor)\.md$/;
+  const shared = ['AGENTS.md', 'INSTALL.md', 'CLAUDE.md'].map((rel) => ({ abs: resolve(rel), rel }));
+  shared.push(...walk(resolve('skills')).filter(({ rel }) => rel.endsWith('.md') && !clientReference.test(rel)));
+  shared.push(...walk(resolve('agents')).filter(({ rel }) => rel.endsWith('.md')));
+  for (const { abs, rel } of shared) {
+    const prose = readFileSync(abs, 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '');
+    const tool = prose.match(nativeTool)?.[0];
+    assert.equal(tool, undefined, `${rel} must put ${tool} in a client reference`);
+  }
+});
 
 test('a table goes after the last table and the rest stays byte for byte', () => {
   assert.equal(mergeTables(personal, { analytics: { enabled: false } }), personal + '\n' + block);

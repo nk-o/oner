@@ -18,6 +18,8 @@ All commands come from `wt.sh`, next to this file. Call it by absolute path:
 Read `wt.sh --help` if a flag is unclear. Never re-implement its steps by hand.
 If it cannot do something, say so and fix the script.
 
+In T3 Code, read the [worktree reference](references/t3-code.md) before creating a checkout.
+
 ## The stages
 
 | Stage | Command |
@@ -26,7 +28,7 @@ If it cannot do something, say so and fix the script.
 | Start a feature from the primary checkout | `wt.sh new <name>` |
 | Repair copied launch settings without bootstrap | `wt.sh ports [<name>]` |
 | Verify, or work on a screen | the project's dev server from `.claude/launch.json`, stopped after, per **Dev servers** |
-| Open the PR | run the repo's checks, then the `pr` skill, then `gh pr create` |
+| Open the PR | run the repo's checks and use the `pr` skill's creation instructions |
 | Wait for CI and review | the `pr-wait` skill |
 | Merge | the `pr-wait` skill |
 | Remove the merged worktree | `wt.sh finish` |
@@ -36,10 +38,6 @@ ahead of the default branch, dev ports (up or down), and PR state with checks an
 review decision. Run it when the user asks what is in flight, and before `finish`.
 
 ## Rules
-
-**In T3 Code, `new` does not start a feature.** A worktree made in the shell does not bind to the
-T3 thread. Where `t3_thread_launch` exists, start a thread with `workspaceStrategy` set to
-`worktree`, or work on a branch in the thread's own checkout, and run `adopt` there.
 
 Port assignments are reserved even while servers are stopped. `dev-tidy --ports-only`
 releases reservations for completed tasks without deleting their work. `adopt` and
@@ -56,8 +54,7 @@ the user authorized at its gate counts as that yes for its own finished stages.
 **A shell inside the worktree cannot delete it.** `finish` detects this, does everything
 except removing the directory, and says so. Run it again from the primary checkout or another
 chat, or leave the directory to `dev-tidy`, which removes it once nothing still runs there.
-Claude Code's own `ExitWorktree` only removes worktrees that `EnterWorktree` created *in the
-same session*, so it is no help after a restart.
+For removal in Claude Code, read the [worktree reference](references/claude-code.md).
 
 **Shared local services are not per-worktree.** A single local database, container
 stack, or generated-types file is shared by every checkout on the machine. Only one

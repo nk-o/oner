@@ -79,9 +79,10 @@ Group surfaces whose files do not intersect. The layer every surface uses, such 
 layout, navigation, tokens, and shared components, is its own group. It runs first, in this
 checkout, because its fixes move every other surface.
 
-With `delegate_task` and two or more other groups, start one delegate per group, all at once,
-with `isolation: "worktree"` based on this branch. A worktree starts from a commit, not from the
-index, so first commit the shared group's staged rounds as `style(ui): improve-ui shared layer`.
+With two or more other groups and a host that starts parallel delegates, each in its own
+worktree based on this branch, start one delegate per group, all at once. In T3 Code, read the
+[delegation reference](references/t3-code.md). A worktree starts from a commit, not from the index, so
+first commit the shared group's staged rounds as `style(ui): improve-ui shared layer`.
 No delegate sees another group's screens, so the frame pass of step 3 runs here, over every
 surface, after the groups return. Each delegate's brief carries steps 3 and 4 of this file, its surfaces, the files it may write,
 the decision table, and the rule that it returns a patch, its captures, and its rows, and

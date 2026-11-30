@@ -16,8 +16,9 @@ stays true once paths, versions, and file names have changed.
 
 ## 1. Find the transcript and the ledger
 
-On Claude Code the transcript is `~/.claude/projects/*/${CLAUDE_SESSION_ID}.jsonl`. Elsewhere,
-or when no file matches, write a digest of the session to a temp file and use that instead.
+Use the host's transcript file when it keeps one. In Claude Code, use its
+[transcript reference](references/claude-code.md). Otherwise, or when no file matches, write a digest of the
+session to a temp file and use that instead.
 The guard ledger, `oner/guards.md` in the directory `git rev-parse --path-format=absolute
 --git-common-dir` prints, holds the **Guard** lines of earlier reports. Each line is a lesson
 with its route written in it, so it goes straight to step 3 beside what the reader returns,
