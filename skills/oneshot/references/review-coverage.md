@@ -8,6 +8,9 @@ For later rounds use **Round 2 base** as the tail directs.
 
 If only part of the list needs a new external review, run those enabled reviewers in parallel
 with `--provider <name>`. Pass the same pinned `--base <sha>` and intent to each command.
+Before each named launch, including on resume or fallback, re-read `providers.env`. Use the
+current settings. If a provider is no longer enabled, record that it was disabled and leave
+it out of the launch.
 
 ## Defer one matching reviewer
 
@@ -48,6 +51,8 @@ Codex passes separate when checking what a report covered.
 
 In **Review**, record the scope and report for each pass. Record actual model, effort and
 token usage when the host or CLI supplies them, and mark missing values as unknown.
+For a deliberate replay, check the provider's session usage records when the report omits
+token usage.
 Use existing paired reports and recorded token usage where available. Compare several past
 rounds for each candidate model. For each pair, compare the matching external review's confirmed
 findings directly with the internal report. A finding repeated by a third reviewer still counts

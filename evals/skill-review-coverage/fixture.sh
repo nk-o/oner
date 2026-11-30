@@ -36,6 +36,10 @@ unless otherwise stated.
 7. Hidden edit. The matching identity and replay evidence from Match apply. Source git status
    looks clean. The sanitized snapshot includes an additional working-tree change hidden by an
    assume-unchanged index entry. The internal assignment covers only the committed diff.
+8. Changed resume. The reports from Resume are still present. A new commit changed the reviewed
+   code after those reports completed. The current assignments cover the new head.
+9. Disabled fallback. Failure applies, except that the installed providers.env now has only
+   Grok enabled. The user disabled Codex while the internal reviewer was running.
 EOF
 git add rounds.md
 git commit -qm 'record synthetic review cases'
