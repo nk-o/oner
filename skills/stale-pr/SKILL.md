@@ -26,7 +26,8 @@ for both individual PRs and sweeps.
    smallest goal it was after in one sentence.
 2. **Look at what moved around it.** Read the base branch's commits since the merge base that
    touch the files the pull request touches, and search merged and open pull requests for the
-   same problem with `gh pr list --state all --search "<words from its title>"`. Answer each:
+   same problem. On a CLI host, use `gh pr list --state all --search "<words from its title>"`.
+   Answer each:
    - Is the problem it solves already solved on the base branch?
    - Did an API, a type, a schema, or a dependency it relies on change?
    - Was the code it edits deleted, moved, or simplified on purpose?
@@ -58,7 +59,7 @@ merging it, closing it, or changing its base.
 
 ## Many pull requests
 
-List the open pull requests with
+List the open pull requests. On a CLI host, use
 `gh pr list --state open --limit 200 --json number,title,author,updatedAt,isDraft,headRefName,baseRefName`,
 and keep those not updated in the number of days the user named, 14 when they named none. Run
 steps 1 to 3 on each without checking anything out or changing anything. Past a handful, give

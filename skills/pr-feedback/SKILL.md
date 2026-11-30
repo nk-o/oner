@@ -11,8 +11,12 @@ allowed-tools: Bash("{{skills_dir_abs}}/pr-feedback/context.sh"), Bash(gh pr vie
 
 # Review feedback triage
 
-In T3 Code, read [PR feedback](references/t3-code.md). On a CLI host, run
-`"{{skills_dir_abs}}/pr-feedback/context.sh"` from the target PR branch.
+In T3 Code, read [PR feedback](references/t3-code.md). Without the native PR tools, use the
+CLI context below.
+
+## CLI context
+
+Run `"{{skills_dir_abs}}/pr-feedback/context.sh"` from the target PR branch.
 
 Skip resolved threads.
 

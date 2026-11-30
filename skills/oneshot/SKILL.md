@@ -252,8 +252,9 @@ section of the series log in its program folder, then follow [`lanes/series.md`]
 from step 5, whichever agent ran it before.
 
 **Never commit or push to the default branch.** When HEAD is the default branch, get off it
-before anything else. In a [T3 Code checkout](references/t3-code.md#checkout), use that
-reference. In a shell-owned checkout where the repository has `.claude/worktree.json`, run
+before anything else. In a T3 Code session, start with its [checkout reference](references/t3-code.md#checkout),
+including when the thread is in the project root. In other sessions where the repository has
+`.claude/worktree.json`, run
 `{{skills_dir}}/worktree/wt.sh new <slug>` and continue the whole run inside the directory it
 prints, because it adds a worktree beside you and leaves this HEAD where it was. Where the file
 is missing, `git switch -c <slug>` here.

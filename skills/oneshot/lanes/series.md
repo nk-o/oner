@@ -158,7 +158,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
 
    | Action | What you do |
    | --- | --- |
-   | `start` | Cut the branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise fetch and switch to the required base in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
+   | `start` | Cut the new stage branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise run `git fetch origin` and `git switch -C <branch> origin/<base>` in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
    | `build` | Work the stage run until its pull request is open. |
    | `restart` | The branch was cut before a stage it needs was merged. Remove it and start again. |
    | `fix` | A fresh delegate handles the [PR event](../../pr-wait/references/events.md) named by `next` in the stage's checkout, and pushes. It does not wait. |

@@ -8,12 +8,12 @@ If the native watcher is unavailable, use the foreground command in
 Delegated children report the PR, head, checks and reviews to their parent and leave
 the watch to it. After a push, follow [PR linking](../../pr/references/t3-code.md) first.
 
-1. Use `pull_request_read` with `summary`, `checks`, and `conversation` before waiting, on
+1. Use `pull_request_read` with `checks`, `threads`, and `comments` in `include` before waiting, on
    each wake, and after each push. For a cross-repository PR pass its repository and number.
    Read additional conversation pages when needed to settle unresolved feedback. If the PR
    is merged, go to [After a merge](release.md#after-a-merge) when the task includes release.
    Report the outcome and stop watching if the PR is merged or closed.
-2. Use the native snapshot to evaluate [Ready](../SKILL.md#ready) for `summary.headSha`.
+2. Use the native snapshot to evaluate [Ready](../SKILL.md#ready) for `headSha`.
    Handle failures or cancellations of gating checks, conflicts, and feedback through
    [PR events](events.md). A check awaiting approval needs a person. A null check list, a
    placeholder check, or an expected check that has not reported cannot establish readiness.

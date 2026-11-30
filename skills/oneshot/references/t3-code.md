@@ -2,12 +2,15 @@
 
 ## Checkout
 
-Create the branch with `git switch -c <slug>` in the thread's current checkout. A worktree
+Create the branch with `git switch -c <slug>` in the thread's current checkout, including
+when the thread is in the project root. A worktree
 made in a shell does not bind to the thread. Adopt a checkout the client created when the
 repository's worktree config requires it.
 
-A series delegate given a client checkout fetches and switches to the required base there
-before opening the stage run. The client owns cleanup of its delegate's checkout and branch.
+A series delegate given a client checkout runs `git fetch origin` and
+`git switch -C <branch> origin/<base>` there before opening a new stage run. The provisional
+stage branch can still point at an older base. The client owns cleanup of its delegate's
+checkout and branch.
 
 ## Delegation
 

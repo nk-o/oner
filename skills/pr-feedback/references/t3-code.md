@@ -1,7 +1,7 @@
 # PR feedback in T3 Code
 
-If native PR tools are absent, collect the CLI context in [PR feedback triage](../SKILL.md).
-Otherwise read the target PR with `pull_request_read` (summary, checks and conversation).
+If native PR tools are absent, go directly to [CLI context](../SKILL.md#cli-context).
+Otherwise read the target PR with `pull_request_read`, including `checks`, `threads`, and `comments`.
 Pass repository and number for a cross-repository PR. Read further pages for unresolved
 threads. When taking on fixes, follow [PR linking](../../pr/references/t3-code.md).
 
