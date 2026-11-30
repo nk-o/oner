@@ -32,7 +32,15 @@ test('every target ships the session references linked from its installed rules 
 });
 
 test('native client calls belong in client reference files', () => {
-  const nativeTool = /\b(?:AskUserQuestion|request_user_input(?:_async)?|spawn_agent|wait_agent|delegate_task|orchestrator_capabilities|t3_[a-z_]+|mcp__ccd_[a-z_]+|watch_pull_request|unwatch_pull_request|link_pull_requests?|pull_request_(?:read|create|update|merge)|html_(?:preview|render)|EnterWorktree|ExitWorktree|workspaceStrategy|run_in_background|CLAUDE_SESSION_ID)\b/;
+  const nativeToolNames = [
+    'AskUserQuestion|request_user_input(?:_async)?',
+    'spawn_agent|wait_agent|delegate_task|orchestrator_capabilities|run_in_background',
+    't3_[a-z_]+|mcp__(?:ccd_[a-z_]+|t3[-_]code__[a-z_]+)',
+    'watch_pull_request|unwatch_pull_request|link_pull_requests?|pull_request_(?:read|create|update|merge)',
+    'ci_(?:logs|rerun)|html_(?:preview|render)',
+    'EnterWorktree|ExitWorktree|workspaceStrategy|CLAUDE_SESSION_ID',
+  ];
+  const nativeTool = new RegExp(`\\b(?:${nativeToolNames.join('|')})\\b`);
   const clientReference = /(?:^|\/)references\/(?:t3(?:-code)?|claude-(?:code|desktop)|codex|cursor)\.md$/;
   const shared = ['AGENTS.md', 'INSTALL.md', 'CLAUDE.md'].map((rel) => ({ abs: resolve(rel), rel }));
   shared.push(...walk(resolve('skills')).filter(({ rel }) => rel.endsWith('.md') && !clientReference.test(rel)));

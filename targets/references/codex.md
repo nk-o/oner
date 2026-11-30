@@ -8,5 +8,6 @@ Take no further action until the user answers, then resume from the progress alr
 A timeout or a preselected option supplies no answer.
 
 For a native `spawn_agent` delegate, pass the brief alone (`fork_turns: "none"`, or the host's
-equivalent). Use `wait_agent` for its result and wait again if the wait returns first. Follow
-the active client's tool rules for any app-managed delegate.
+equivalent). Use `wait_agent` at the longest timeout the session permits, and call it again
+if the wait returns before the result. Wait through that tool without sleeps between calls.
+Follow the active client's tool rules for any app-managed delegate.

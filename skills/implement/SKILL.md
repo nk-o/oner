@@ -55,8 +55,9 @@ do not intersect. A subagent starts with none of this context: give it the spec 
 absolute path, its own task, and the rule that anything outside its file list comes back to
 you unedited. Parallel ones each run in their own worktree, so one task's check never runs
 against another's half-written files. That worktree starts from the default branch with tracked
-files only: commit what the branch holds before they start, put that commit's sha and the install
-command in each brief, and apply each returned diff with
+files only. Commit what the branch holds before they start. Put that commit's sha and the install
+command in each brief. Use `install` from `.claude/worktree.json` when set, otherwise use the
+lockfile's package manager. Apply each returned diff with
 `git -C <worktree> diff --cached | git apply` before the stage's Verify step. A host that cannot
 give each its own worktree runs them one after another. Each starts per **Delegating** in
 `AGENTS.md` as the `oneshot-worker` definition. In [T3 Code](references/t3-code.md) or
