@@ -108,7 +108,8 @@ against two different rubrics cannot be compared.
 Use the default `all` to run the enabled models from `config.json`. The development agent has
 no effect on the list. Set the reviewers and their models through the `configure` skill.
 `oneshot-reviewer` separately reviews the full diff and the run's verification evidence on the
-session's model. It counts as the in-session review. The configured models get their own runs.
+session's model. `oneshot` may count that report toward an external assignment under its
+[review coverage rules](../oneshot/references/review-coverage.md).
 
 ## Exit codes
 

@@ -72,10 +72,10 @@ numbered questions in chat. Skills meant to work in every agent, such as `dev-ti
 ## External review
 
 Turning a review provider on is consent to send it sanitized code from any repository, for every
-review round. Each provider that is on runs on every review while its CLI is installed, and a
-provider that is out of its usage limit is skipped. The build writes the providers into each
-agent's instructions, and adds them to Codex's `auto_review.extra_policy` while keeping the
-policy that was already there.
+review round. By default, the external script tries every enabled provider with an installed CLI.
+`oneshot` can [reuse a report or defer a verified match](../skills/oneshot/references/review-coverage.md).
+The build writes the providers into each agent's instructions and adds them to Codex's
+`auto_review.extra_policy` while keeping the policy that was already there.
 
 Reviewers receive a separate repository with sanitized versions of the baseline, HEAD, and the
 current files. The copy has no original git objects, commit messages, remotes, or hooks.
