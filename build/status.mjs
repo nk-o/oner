@@ -13,7 +13,10 @@ const MANIFEST = '.agent-config-manifest.json';
 export function status(repo) {
   const config = loadConfig(repo);
   const raw = readRawConfig(repo);
-  const onPath = (cli) => spawnSync('sh', ['-c', `command -v ${cli}`], { stdio: 'ignore' }).status === 0;
+  const cursorFound = spawnSync('bash', [join(repo, 'skills/external-review/cursor-cli.sh')], { stdio: 'ignore', timeout: 5_000 }).status === 0;
+  const onPath = (cli) => cli === PROVIDERS.cursor.cli
+    ? cursorFound
+    : spawnSync('sh', ['-c', `command -v ${cli}`], { stdio: 'ignore' }).status === 0;
 
   const targets = Object.entries(TARGETS).map(([name, spec]) => {
     const { enabled, dir } = config.targets[name];

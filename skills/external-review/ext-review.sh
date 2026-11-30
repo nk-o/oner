@@ -9,7 +9,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENABLED="cursor codex claude"
 if [ -f "$here/providers.env" ]; then . "$here/providers.env"; fi
 provider="all"
-cursor_cli="cursor-agent"
 model="${CURSOR_MODEL:-cursor-grok-4.6-low}"
 grok_model="${GROK_MODEL:-grok-4.7}"
 grok_effort="${GROK_EFFORT:-high}"
@@ -51,8 +50,8 @@ find different defects. That is the whole reason to run more than one.
 The voices run at the same time, and each one writes its own file. stdout carries
 the paths and nothing else, so a truncated stream can no longer eat a report.
 
-Each voice has a deadline, 20 minutes for Grok and 15 for the others, unless config.json
-sets externalReview.<voice>.timeoutMinutes. A voice past it is stopped with everything it
+Each voice has a deadline including its login check, 20 minutes for Grok and 15 for the others,
+unless config.json sets externalReview.<voice>.timeoutMinutes. A voice past it is stopped with everything it
 started, its partial output stays in its file, and it is listed as `timeout`.
 
 Exit 0 when every voice that started finished, 1 when a provider or snapshot failed
@@ -105,11 +104,7 @@ available=""
 for voice in $wanted; do
   case "$voice" in
     cursor)
-      # Grok Build also installs an `agent` command. Check the legacy alias before sending code.
-      if ! command -v "$cursor_cli" >/dev/null 2>&1 && command -v agent >/dev/null 2>&1 \
-          && agent --help 2>/dev/null | grep -F 'Start the Cursor Agent' >/dev/null; then
-        cursor_cli=agent
-      fi
+      cursor_cli="$(bash "$here/cursor-cli.sh")" || cursor_cli=cursor-agent
       cli="$cursor_cli" ;;
     grok) cli=grok ;;
     codex) cli=codex ;;
@@ -122,24 +117,18 @@ done
 wanted="${available# }"
 if [ -z "$wanted" ]; then echo 'ext-review: no provider CLI is installed.' >&2; exit 127; fi
 
-logged_out=""
-signed_in=""
-for voice in $wanted; do
-  case "$voice" in
+check_login() {
+  local status_cmd login_cmd out
+  case "$1" in
     cursor) status_cmd="$cursor_cli status"; login_cmd="$cursor_cli login" ;;
     grok) status_cmd="grok models"; login_cmd="grok login" ;;
     codex) status_cmd="codex login status"; login_cmd="codex login" ;;
     claude) status_cmd="claude auth status"; login_cmd="claude auth login" ;;
   esac
-  if out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false'; then
-    signed_in="$signed_in $voice"
-  else
-    logged_out="yes"
-    echo "ext-review: the $voice CLI is not logged in. Run \`$login_cmd\` to enable this reviewer." >&2
-  fi
-done
-wanted="${signed_in# }"
-if [ -z "$wanted" ]; then exit 4; fi
+  if out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false'; then return 0; fi
+  echo "ext-review: the $1 CLI is not logged in. Run \`$login_cmd\` to enable this reviewer." >&2
+  return 1
+}
 
 if [ -z "$base" ]; then
   # A repository with no refs/remotes/origin/HEAD makes this command fail, and a
@@ -368,6 +357,7 @@ ran=0
 failed=0
 limited=0
 timedout=0
+logged_out=""
 lines=""
 
 # The reports run to tens of kilobytes. They used to share one stdout, where
@@ -378,6 +368,12 @@ lines=""
 # server, so the pattern is broader than any one message.
 tally() {
   local status
+  if [ "$1" = login ]; then
+    logged_out="yes"
+    cat "$3" >&2
+    rm -f -- "$3"
+    return
+  fi
   if [ "$1" = timeout ]; then
     timedout=$((timedout + 1)); status="timeout"
     echo "ext-review: the $2 voice ran past its deadline and was stopped, its partial output is in $3" >&2
@@ -432,7 +428,12 @@ set -m
 pending=""
 trap 'stop_voices; exit 130' INT TERM HUP
 launch() {
-  { rc=0; "run_$1" || rc=$?; printf '%s' "$rc" >"$outdir/$1.rc.tmp"; mv -f -- "$outdir/$1.rc.tmp" "$outdir/$1.rc"; } >"$outdir/$1.md" 2>&1 </dev/null &
+  {
+    rc=0
+    if check_login "$1"; then "run_$1" || rc=$?; else rc=login; fi
+    printf '%s' "$rc" >"$outdir/$1.rc.tmp"
+    mv -f -- "$outdir/$1.rc.tmp" "$outdir/$1.rc"
+  } >"$outdir/$1.md" 2>&1 </dev/null &
   printf -v "$1_pid" '%s' "$!"
   disown "$!"
   pending="$pending $1"

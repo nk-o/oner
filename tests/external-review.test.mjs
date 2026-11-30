@@ -213,10 +213,17 @@ test('a generic agent alias is accepted as Cursor only when it identifies itself
   const bin = join(f.dir, 'bin');
   symlinkSync(process.execPath, join(bin, 'node'));
   const env = { PATH: `${bin}:/usr/bin:/bin` };
+  const cursorStatus = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { status } from './build/status.mjs';
+    const result = status(process.cwd());
+    console.log(JSON.stringify(['targets', 'reviewers', 'executors'].map((key) =>
+      result[key].find((entry) => entry.name === 'cursor').cliFound)));
+  `], { encoding: 'utf8', env: { ...process.env, ...env } }));
   writeMock(bin, 'agent', 'console.log("Grok Build TUI")');
   const grok = f.run(['--provider', 'cursor'], env);
   assert.equal(grok.status, 127, grok.stderr);
   assert.match(grok.stderr, /the cursor-agent CLI is not on PATH/);
+  assert.deepEqual(cursorStatus(), [false, false, false]);
 
   writeMock(bin, 'agent', `
 import { readFileSync } from 'node:fs';
@@ -230,6 +237,19 @@ console.log('Cursor reviewed the change');
   const report = cursor.stdout.match(/^cursor\s+ok\s+(.+\.md)$/m)?.[1];
   assert.ok(report, cursor.stdout);
   assert.match(readFileSync(report, 'utf8'), /Cursor reviewed the change/);
+  assert.deepEqual(cursorStatus(), [true, true, true]);
+});
+
+test('a hanging login check does not block other reviewers', (t) => {
+  const f = fixture(t);
+  const bin = join(f.dir, 'bin');
+  writeMock(bin, 'cursor-agent', 'setTimeout(() => process.exit(1), 6000);');
+  writeMock(bin, 'codex', codexMock);
+  writeFileSync(join(f.scripts, 'providers.env'), 'ENABLED="cursor codex"\nCURSOR_TIMEOUT="2"\n');
+  const result = f.run();
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /^cursor\s+timeout\s+/m);
+  assert.match(result.stdout, /^codex\s+ok\s+/m);
 });
 
 const grokSleeper = `
