@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Reviews of one change by models this session is not running, one per provider.
+# Reviews of one change by configured reviewers, one per provider.
 # Each provider gets the contract and the scope, then reads the code its own way.
 # Read-only: every provider is invoked in a mode that cannot write files.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# The build writes providers.env from config.json: which voices are on for this
-# agent, its own vendor already left out, and each voice's model.
+# The build writes providers.env from config.json with the voices and models for this agent.
 ENABLED="cursor codex claude"
 if [ -f "$here/providers.env" ]; then . "$here/providers.env"; fi
 provider="all"
@@ -85,8 +84,7 @@ case "$provider" in
   all)
     wanted="$ENABLED"
     # Claude Code marks its shells with CLAUDECODE. Its copy of providers.env
-    # keeps the Claude voice for the other agents that read it, and asks for
-    # this check; other agents' copies already leave their own voice out.
+    # keeps the Claude voice for the other agents that read it.
     if [ -n "${CHECK_CLAUDECODE:-}" ] && [ -n "${CLAUDECODE:-}" ]; then wanted="$(printf '%s' " $wanted " | sed 's/ claude / /')"; fi
     if [ -n "${CHECK_GROK_SESSION:-}" ] && [ -n "${GROK_SESSION_ID:-}" ]; then wanted="$(printf '%s' " $wanted " | sed 's/ grok / /')"; fi
     ;;

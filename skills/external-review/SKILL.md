@@ -104,15 +104,14 @@ from: its buckets, seams, verdicts, report shape, and rules are steps 2, 3, 7, 8
 there, cut down for a reviewer that runs once and sees no other voice. Two reviewers scored
 against two different rubrics cannot be compared.
 
-## Leave out the vendor this session already is
+## Which reviewers run
 
-`prod-review` runs on the calling session's own model, so a voice from that same vendor is not
-a second opinion, and counting the two as agreeing is worse than having one. The build writes
-`providers.env` beside the script for each agent it installs into, with the voices
-`config.json` turns on and that agent's own voice left out. Claude Code's copy is the exception,
-because OpenCode and Grok Build read it too: it keeps every voice, and the script leaves out
-Claude inside Claude Code and Grok inside Grok Build. The default `all` means that list, so
-pass nothing. Voices and models change through `config.json`, which the `configure` skill edits.
+Use the default `all` to run the reviewers enabled for this session. Codex runs when enabled,
+including from a Codex development session. The built-in review runs separately with the model
+under `externalReview.codex.model`. Cursor and Grok Build omit their own reviewer. Claude
+Code's installed copy is shared with other agents, so the script omits Claude or Grok at run
+time when it detects their session. Set the reviewers and models in `config.json` through
+the `configure` skill.
 
 ## Exit codes
 
