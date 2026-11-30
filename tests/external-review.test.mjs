@@ -216,14 +216,16 @@ test('a generic agent alias is accepted as Cursor only when it identifies itself
   const cursorStatus = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { status } from './build/status.mjs';
     const result = status(process.cwd());
-    console.log(JSON.stringify(['targets', 'reviewers', 'executors'].map((key) =>
-      result[key].find((entry) => entry.name === 'cursor').cliFound)));
+    console.log(JSON.stringify(['targets', 'reviewers', 'executors'].map((key) => {
+      const { cli, cliFound } = result[key].find((entry) => entry.name === 'cursor');
+      return { cli, cliFound };
+    })));
   `], { encoding: 'utf8', env: { ...process.env, ...env } }));
   writeMock(bin, 'agent', 'console.log("Grok Build TUI")');
   const grok = f.run(['--provider', 'cursor'], env);
   assert.equal(grok.status, 127, grok.stderr);
   assert.match(grok.stderr, /the cursor-agent CLI is not on PATH/);
-  assert.deepEqual(cursorStatus(), [false, false, false]);
+  assert.deepEqual(cursorStatus(), [{ cliFound: false }, { cli: 'cursor-agent', cliFound: false }, { cli: 'cursor-agent', cliFound: false }]);
 
   writeMock(bin, 'agent', `
 import { readFileSync } from 'node:fs';
@@ -237,19 +239,35 @@ console.log('Cursor reviewed the change');
   const report = cursor.stdout.match(/^cursor\s+ok\s+(.+\.md)$/m)?.[1];
   assert.ok(report, cursor.stdout);
   assert.match(readFileSync(report, 'utf8'), /Cursor reviewed the change/);
-  assert.deepEqual(cursorStatus(), [true, true, true]);
+  assert.deepEqual(cursorStatus(), [{ cliFound: true }, { cli: 'agent', cliFound: true }, { cli: 'agent', cliFound: true }]);
 });
 
 test('a hanging login check does not block other reviewers', (t) => {
   const f = fixture(t);
   const bin = join(f.dir, 'bin');
-  writeMock(bin, 'cursor-agent', 'setTimeout(() => process.exit(1), 6000);');
-  writeMock(bin, 'codex', codexMock);
+  const started = join(f.dir, 'codex-started');
+  const overlap = join(f.dir, 'overlap');
+  writeMock(bin, 'cursor-agent', `
+import { existsSync, writeFileSync } from 'node:fs';
+const timer = setInterval(() => {
+  if (!existsSync(process.env.CODEX_STARTED)) return;
+  writeFileSync(process.env.OVERLAP, 'Codex started during Cursor login');
+  clearInterval(timer);
+}, 20);
+setTimeout(() => process.exit(1), 6000);
+`);
+  writeMock(bin, 'codex', `
+import { writeFileSync } from 'node:fs';
+if (process.argv[2] === 'login') process.exit(0);
+writeFileSync(process.env.CODEX_STARTED, 'Codex reviewed the change');
+console.log('Codex reviewed the change');
+`);
   writeFileSync(join(f.scripts, 'providers.env'), 'ENABLED="cursor codex"\nCURSOR_TIMEOUT="2"\n');
-  const result = f.run();
+  const result = f.run([], { CODEX_STARTED: started, OVERLAP: overlap });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout, /^cursor\s+timeout\s+/m);
   assert.match(result.stdout, /^codex\s+ok\s+/m);
+  assert.equal(readFileSync(overlap, 'utf8'), 'Codex started during Cursor login');
 });
 
 const grokSleeper = `

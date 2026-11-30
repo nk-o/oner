@@ -104,7 +104,7 @@ available=""
 for voice in $wanted; do
   case "$voice" in
     cursor)
-      cursor_cli="$(bash "$here/cursor-cli.sh")" || cursor_cli=cursor-agent
+      cursor_cli="$(node "$here/cursor-cli.mjs")" || cursor_cli=cursor-agent
       cli="$cursor_cli" ;;
     grok) cli=grok ;;
     codex) cli=codex ;;
