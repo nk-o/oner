@@ -387,6 +387,7 @@ function providersEnv(reviewers, vendor) {
   const lines = [
     '# Written by bin/build.mjs from config.json.',
     `ENABLED="${enabled.join(' ')}"`,
+    ...(vendor === 'codex' ? ['SKIP_CODEX_ARENA=1'] : []),
     ...(vendor === 'claude' ? ['CHECK_CLAUDECODE=1', 'CHECK_GROK_SESSION=1'] : []),
     `CURSOR_MODEL="${reviewers.cursor.model}"`,
     `GROK_MODEL="${reviewers.grok.model}"`,

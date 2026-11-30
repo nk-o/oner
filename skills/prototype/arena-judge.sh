@@ -18,9 +18,13 @@ here="$(cd "$(dirname "$0")" && pwd)"
 ENABLED=''
 if [ -f "$here/../external-review/providers.env" ]; then . "$here/../external-review/providers.env"; fi
 
+if [ -n "${SKIP_CODEX_ARENA:-}" ]; then
+  echo 'skip: this session is Codex'
+  exit 0
+fi
 case " $ENABLED " in
   *' codex '*) ;;
-  *) echo 'skip: codex is off in externalReview, or this session is Codex'; exit 0 ;;
+  *) echo 'skip: codex is off in externalReview'; exit 0 ;;
 esac
 if ! command -v codex >/dev/null 2>&1; then
   echo 'skip: the codex CLI is not on PATH'

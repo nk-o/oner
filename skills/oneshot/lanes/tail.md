@@ -111,8 +111,8 @@ the run log for a review.
   1. `external-review`, by its script per **Reaching the other skills**, started in the
      background because its reviewers walk the repository themselves and take minutes. On a
      review lane pass `--base` with **Base**. Use the default provider selection to run the
-     configured reviewers, including Codex in a Codex session. Report a missing CLI or a
-     configuration that turns every voice off. In T3 Code, where
+     configured reviewers, including Codex in a Codex session. Record which reviewers finished
+     and why any expected reviewer did not run or did not finish. In T3 Code, where
      `t3_background_wait` exists, call it with the script's task ID before a turn ends on it.
   2. `prod-review` on this session's model, in an `oneshot-reviewer` subagent, where the host
      has subagents, started once the script is running and run in the foreground per

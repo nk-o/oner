@@ -326,13 +326,13 @@ run_codex() {
   local rc=0 one log="$outdir/codex.log"
 
   if [ -n "$has_committed" ]; then
-    printf '===== codex: built-in review, %s..HEAD =====\n\n' "$base"
+    printf '===== codex: %s, built-in review, %s..HEAD =====\n\n' "$codex_model" "$base"
     one=0
     codex_review --base "$base" || one=$?
     if [ "$one" != "0" ]; then rc="$one"; fi
   fi
   if [ -n "$has_local" ]; then
-    printf '===== codex: built-in review, uncommitted and untracked =====\n\n'
+    printf '===== codex: %s, built-in review, uncommitted and untracked =====\n\n' "$codex_model"
     one=0
     codex_review --uncommitted || one=$?
     if [ "$one" != "0" ] && [ "$rc" = "0" ]; then rc="$one"; fi

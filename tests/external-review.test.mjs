@@ -63,7 +63,7 @@ process.exit(0);
     run(args = [], env = {}, installed = scripts) {
       return spawnSync('bash', [join(installed, 'ext-review.sh'), '--base', 'main', ...args], {
         cwd: repo, encoding: 'utf8',
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir, CALL_LOG: log, GROK_SESSION_ID: '', ...env },
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir, CALL_LOG: log, GROK_SESSION_ID: '', CLAUDECODE: '', ...env },
       });
     },
   };
@@ -148,7 +148,7 @@ console.log('Astra reviewed the change');
   assert.match(result.stdout, /^grok\s+ok\s+/m);
   const report = result.stdout.match(/^codex\s+ok\s+(.+codex\.md)$/m)?.[1];
   assert.ok(report, result.stdout);
-  assert.match(readFileSync(report, 'utf8'), /Astra reviewed the change/);
+  assert.match(readFileSync(report, 'utf8'), /codex: gpt-6\.2-astra[^\n]*\n\nAstra reviewed the change/);
 
   externalReview.codex.enabled = false;
   build(f.repo, validateConfig({ targets, externalReview }, f.repo), { auto: false });
@@ -176,6 +176,14 @@ test('the build keeps Claude and Grok review routing for shared skills', (t) => 
   assert.match(providers('claude'), /^ENABLED="grok codex claude"$/m);
   assert.match(providers('claude'), /^CHECK_GROK_SESSION=1$/m);
   assert.match(readFileSync(join(f.dir, 'grok/AGENTS.md'), 'utf8'), /recipients: grok, codex, claude/);
+  const bin = join(f.dir, 'bin');
+  writeMock(bin, 'codex', codexMock);
+  writeMock(bin, 'claude', 'process.exit(1)');
+  const result = f.run([], { CLAUDECODE: '1' }, join(f.dir, 'claude/skills/external-review'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^grok\s+ok\s+/m);
+  assert.match(result.stdout, /^codex\s+ok\s+/m);
+  assert.doesNotMatch(result.stdout, /^claude\s+/m);
   targets.claude.enabled = false;
   build(f.repo, validateConfig({ targets, externalReview: { cursor: { enabled: false }, grok: { enabled: true } } }, f.repo), { auto: false });
   assert.match(providers('grok'), /^ENABLED="codex claude"$/m);

@@ -86,8 +86,8 @@ selection. It receives the same sanitized repository, with no custom review prom
 in how it looks, not only in the model behind it. The script gives it `--base` when the branch is
 ahead, `--uncommitted` when the tree is dirty, and both when both are true. Its model and
 effort come from `config.json` and apply to this run only; the defaults are `gpt-6.2-sol` at
-`medium`. `codex.md` holds the review alone. Codex prints its transcript on stderr, which goes to
-`codex.log` beside it and is deleted once the review succeeds. On a failure its last lines are
+`medium`. `codex.md` names the configured model and holds the review. Codex prints its transcript
+on stderr, which goes to `codex.log` and is deleted once the review succeeds. On a failure its last lines are
 copied into `codex.md`, and on a timeout the log stays and `codex.md` names it.
 
 **Claude** gets the same contract as Cursor through `claude -p`, with read tools and read-only
@@ -110,7 +110,8 @@ Use the default `all` to run the reviewers enabled for this session. Codex runs 
 including from a Codex development session. The built-in review runs separately with the model
 under `externalReview.codex.model`. Cursor and Grok Build omit their own reviewer. Claude
 Code's installed copy is shared with other agents, so the script omits Claude or Grok at run
-time when it detects their session. Set the reviewers and models in `config.json` through
+time when it detects their session. In Claude Code, `oneshot` gets its Claude review from
+the `oneshot-reviewer` subagent. Set the external reviewers and models in `config.json` through
 the `configure` skill.
 
 ## Exit codes
