@@ -212,6 +212,8 @@ test('a generic agent alias is accepted as Cursor only when it identifies itself
   const f = fixture(t);
   const bin = join(f.dir, 'bin');
   symlinkSync(process.execPath, join(bin, 'node'));
+  const linked = join(f.dir, 'linked-skills');
+  symlinkSync(f.scripts, linked);
   const env = { PATH: `${bin}:/usr/bin:/bin` };
   const cursorStatus = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { status } from './build/status.mjs';
@@ -234,7 +236,7 @@ if (process.argv[2] === 'status') process.exit(0);
 if (!readFileSync(0, 'utf8').includes('git diff')) process.exit(2);
 console.log('Cursor reviewed the change');
 `);
-  const cursor = f.run(['--provider', 'cursor'], env);
+  const cursor = f.run(['--provider', 'cursor'], env, linked);
   assert.equal(cursor.status, 0, cursor.stderr);
   const report = cursor.stdout.match(/^cursor\s+ok\s+(.+\.md)$/m)?.[1];
   assert.ok(report, cursor.stdout);
@@ -245,10 +247,12 @@ console.log('Cursor reviewed the change');
 test('a hanging login check does not block other reviewers', (t) => {
   const f = fixture(t);
   const bin = join(f.dir, 'bin');
+  const login = join(f.dir, 'cursor-login');
   const started = join(f.dir, 'codex-started');
   const overlap = join(f.dir, 'overlap');
   writeMock(bin, 'cursor-agent', `
 import { existsSync, writeFileSync } from 'node:fs';
+writeFileSync(process.env.CURSOR_LOGIN, 'Cursor login started');
 const timer = setInterval(() => {
   if (!existsSync(process.env.CODEX_STARTED)) return;
   writeFileSync(process.env.OVERLAP, 'Codex started during Cursor login');
@@ -257,13 +261,19 @@ const timer = setInterval(() => {
 setTimeout(() => process.exit(1), 6000);
 `);
   writeMock(bin, 'codex', `
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 if (process.argv[2] === 'login') process.exit(0);
-writeFileSync(process.env.CODEX_STARTED, 'Codex reviewed the change');
-console.log('Codex reviewed the change');
+const timer = setInterval(() => {
+  if (!existsSync(process.env.CURSOR_LOGIN)) return;
+  writeFileSync(process.env.CODEX_STARTED, 'Codex reviewed the change');
+  console.log('Codex reviewed the change');
+  clearInterval(timer);
+  clearTimeout(deadline);
+}, 20);
+const deadline = setTimeout(() => process.exit(2), 6000);
 `);
   writeFileSync(join(f.scripts, 'providers.env'), 'ENABLED="cursor codex"\nCURSOR_TIMEOUT="2"\n');
-  const result = f.run([], { CODEX_STARTED: started, OVERLAP: overlap });
+  const result = f.run([], { CURSOR_LOGIN: login, CODEX_STARTED: started, OVERLAP: overlap });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout, /^cursor\s+timeout\s+/m);
   assert.match(result.stdout, /^codex\s+ok\s+/m);

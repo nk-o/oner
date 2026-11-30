@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export function findCursorCli() {
@@ -9,7 +10,8 @@ export function findCursorCli() {
   return help.status === 0 && help.stdout.includes('Start the Cursor Agent') ? 'agent' : null;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const entry = process.argv[1];
+if (entry && existsSync(entry) && import.meta.url === pathToFileURL(realpathSync(entry)).href) {
   const cli = findCursorCli();
   if (cli) console.log(cli);
   else process.exitCode = 1;
