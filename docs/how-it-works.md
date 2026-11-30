@@ -63,11 +63,10 @@ fallback.
 
 ## Questions to the user
 
-Each agent asks in its own way. Claude Code uses `AskUserQuestion`. Cursor uses a user-input tool
-when its rules allow the question. Codex puts a numbered list of questions in its final response
-and ends the turn, in every mode, and resumes the same task after the answers. Other agents send
-numbered questions in chat. Skills meant to work in every agent, such as `dev-tidy` and
-`worktree`, ask no questions.
+Agents use the [session reference](../targets/references/index.md) for the actual client when
+asking questions. Without a suitable tool, they send numbered questions in chat and resume
+after the answer. Skills meant to work in every agent, such as `dev-tidy` and `worktree`, ask
+no questions.
 
 ## External review
 

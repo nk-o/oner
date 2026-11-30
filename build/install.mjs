@@ -287,6 +287,9 @@ function renderOutputs(ctx, spec, dir, config, writes) {
   const localDir = ctx.local ?? join(ctx.repo, 'local');
   const render = (abs, rel) => renderFile(abs, rel.endsWith('.sh') ? shell : text);
   const out = new Map();
+  for (const f of walk(join(ctx.repo, 'targets', 'references'))) {
+    out.set(join('oner', 'session', f.rel), { data: render(f.abs, f.rel), mode: f.mode });
+  }
 
   const disabled = new Set(config.disabledSkills);
   const core = walk(join(ctx.repo, 'skills'));

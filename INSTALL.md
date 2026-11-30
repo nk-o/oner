@@ -43,11 +43,9 @@ Put the questions below in one message, numbered, each with your recommended ans
 what `bin/status.mjs` found. Ask nothing else, and use the recommendation for anything the user
 skips.
 
-Route questions by the actual host. Claude Code uses `AskUserQuestion`. Cursor uses an available
-user-input tool when its rules permit the question. In Codex, put one numbered list in the final
-response and end the turn in every mode, without using a question tool. Wait for the user's
-numbered answers before continuing. On other hosts, or without a suitable tool, send the same
-list in chat and end the turn.
+Route questions using the [session reference](targets/references/index.md) for the actual host.
+Without a suitable question tool, send the numbered list in chat, end the turn, and wait for
+the user's answers.
 
 1. **Language.** Which language should the agents reply in? Code, commit messages, and pull
    requests stay in English whatever they choose. Recommend the language the user is writing to

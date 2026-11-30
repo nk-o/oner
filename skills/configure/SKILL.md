@@ -86,7 +86,7 @@ each push and so spends that bot's quota.
 
 ## Agent settings
 
-These write into each agent's own settings files, so they hold in every host, T3 Code included.
+These write into each agent's own settings files, so they hold in every host that runs those agents.
 Model, effort, and permission mode are left to the host. Each takes effect in the next session.
 
 - `browser.enabled` adds a rule to Claude Code, Codex, and Cursor to drive the user's Chrome

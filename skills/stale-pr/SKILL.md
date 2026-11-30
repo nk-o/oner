@@ -16,6 +16,9 @@ without conflicts says nothing about whether the change still belongs in the pro
 
 ## One pull request
 
+In T3 Code, follow [native PR operations and linking](../pr/references/t3-code.md)
+for both individual PRs and sweeps.
+
 1. **Pin what it was for.** Read the title, the body, the linked issue, the commits, every
    review thread, and the whole diff. Record its url, author, base branch, head sha, and merge
    base (`git merge-base origin/<base> <head>`). Check it out in a separate worktree with
@@ -23,7 +26,8 @@ without conflicts says nothing about whether the change still belongs in the pro
    smallest goal it was after in one sentence.
 2. **Look at what moved around it.** Read the base branch's commits since the merge base that
    touch the files the pull request touches, and search merged and open pull requests for the
-   same problem with `gh pr list --state all --search "<words from its title>"`. Answer each:
+   same problem. On a CLI host, use `gh pr list --state all --search "<words from its title>"`.
+   Answer each:
    - Is the problem it solves already solved on the base branch?
    - Did an API, a type, a schema, or a dependency it relies on change?
    - Was the code it edits deleted, moved, or simplified on purpose?
@@ -48,15 +52,14 @@ without conflicts says nothing about whether the change still belongs in the pro
    branch's newer rules. A conflict that is a disagreement about the product sends you back to
    step 3. Then check that nothing was lost or brought back: compare the change before and after
    with `diff <(git diff <old merge base> <old head>) <(git diff origin/<base>...HEAD)` and
-   read every hunk that moved. Run `green-repo` and push. In T3 Code, the next call is
-   `link_pull_request` with the pull request's full URL. Then hand the pull request to `pr-wait`.
+   read every hunk that moved. Run `green-repo` and push. In T3 Code, [link the updated PR](../pr/references/t3-code.md). Then hand the pull request to `pr-wait`.
 
 Asking for this on a pull request authorizes updating its branch. It does not authorize
 merging it, closing it, or changing its base.
 
 ## Many pull requests
 
-List the open pull requests with
+List the open pull requests. On a CLI host, use
 `gh pr list --state open --limit 200 --json number,title,author,updatedAt,isDraft,headRefName,baseRefName`,
 and keep those not updated in the number of days the user named, 14 when they named none. Run
 steps 1 to 3 on each without checking anything out or changing anything. Past a handful, give

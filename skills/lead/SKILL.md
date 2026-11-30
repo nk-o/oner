@@ -145,9 +145,8 @@ enabled executor the host can start has failed on the stage, run `series.mjs wai
 "<each executor and its failure>" --stage <id>` and ask the user.
 
 Start each delegate per **Delegating** in `AGENTS.md`. Where the host starts other providers'
-delegates and lists their ids, such as T3 Code's `delegate_task` and `orchestrator_capabilities`,
-map the row's provider, model, and effort to the ids the host lists. A host without that
-reaches only its own provider.
+delegates, map the row's provider, model, and effort to the ids the host lists. In T3 Code, use
+the [executor reference](references/t3-code.md). Other hosts use the providers they support.
 
 ## 5. Run the stages
 

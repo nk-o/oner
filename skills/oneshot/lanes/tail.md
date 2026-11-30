@@ -112,8 +112,8 @@ the run log for a review.
   1. Start the ready external reviewers once in the background, by the script per
      **Reaching the other skills**. Where `oneshot-reviewer` is unavailable, do step 2 inline
      first, then start them here. Record each configured reviewer's outcome and any reason
-     it did not run or finish. In T3 Code, where `t3_background_wait` exists, call it with
-     the script's task ID before a turn ends on it.
+     it did not run or finish. In T3 Code, follow the
+     [background work reference](../references/t3-code.md#background-work) before ending the turn.
   2. Run `prod-review` on this session's model. Run `oneshot-reviewer` in the foreground per
      **Delegating** in `AGENTS.md` when available. Its brief carries the run log's
      **Assumptions** and the results Verify and the step above already have (`break-ui`,
@@ -168,17 +168,14 @@ the run log for a review.
   is quoted in **Gate**, and this step runs again. In a series stage, the stage run returns them
   unanswered in its summary, and the coordinator runs `series.mjs wait review "<the failing
   cases>" --stage <id>` per **Waiting** in `series.md`. Otherwise run `pr`, push the
-  branch, and open the PR with `gh pr create`, naming each screenshot and recording the body
-  shows with `--attach`, as `pr` says, its rule for a host's own pull request tool included.
-  When the branch already has a pull request, push to it
-  and leave its description alone unless the change made it wrong. In T3 Code, the call after
-  `gh pr create` or the push is `link_pull_request` with the pull request's full URL. When the
+  branch, and open the PR using `pr`'s creation and media instructions for the active client.
+  When the branch already has a pull request, push to it, follow the same client's linking
+  instructions, and edit the description only if the change made it wrong. When the
   run log names an issue, update it for the open pull request per the `issue-tracker` skill. Do
   not merge, and do not run `wt finish`.
 - **Watch.** Run `pr-wait` on the pull request until it is ready. Each fix it pushes runs
   `green-repo` first, and a `DECIDE` from a comment follows the **Resolve** rule above. Before
-  a turn that ends to wait for the Claude app's Auto-fix events or T3 Code's
-  `watch_pull_request` wakes, set `Status. waiting` in the run log, and set it back to
+  ending a turn to wait for the client's watcher, set `Status. waiting` in the run log and set it back to
   `running` when an event or a wake arrives. In a series stage, skip this step:
   the series takes the PR from here, per [`series.md`](series.md).
 - **Release.** This install's release setting is `{{oneshot_release}}`. The step runs in an

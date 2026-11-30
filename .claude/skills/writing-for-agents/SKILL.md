@@ -64,9 +64,10 @@ the bottom does not.
 Keep a concept's definition, its rule, and its exception under one heading. A rule split across
 three sections is read in one and missed in the other two.
 
-A step that needs what the host's own tool cannot do, such as attaching files or passing a
-flag, names that tool and says which rule wins, as `pr` does for T3 Code's pull request tool.
-Without that sentence the host's rule drops the step and nothing says so.
+Keep shared instructions portable. Put client-only tool names, parameters, and exceptions in a
+separate reference for that client. Link it from the step that needs it, and keep the shared
+outcome and fallback in that step. The reference names the tool and says which rule wins when
+the tool cannot carry a required attachment or argument.
 
 ## Every step ends on a check
 

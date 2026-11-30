@@ -12,24 +12,14 @@ node {{skills_dir}}/oneshot/compare.mjs --host <host> --out <run folder>/media/c
 
 A new screen has no Before: it goes in as `--shot "<screen>, <width> px" <after.png>`.
 
-Take the first host that fits:
+Use the first applicable capture reference:
 
-- **T3 Code**, where `html_render` exists: `--host t3`. Pass the file's text as `html` to
-  `html_preview`, then to `html_render` at the `contentHeight` the preview measured. Done when
-  the preview's `missingImages` is empty. A recording goes in the reply as
-  `![what it shows](<absolute path>)` alone on its line.
-- **Codex**, where its `visualize` skill is installed: `--host codex`, written into the
-  thread's visualization directory when it is among the writable roots, else the run folder.
-  Copy the line it prints into the report exactly, alone on its line: it carries invisible
-  characters Codex needs to render it. It re-encodes the captures to fit the app's 1 MB limit
-  with `sips` or ImageMagick, and exits non-zero when they still do not fit, so crop them to
-  the part that changed. A recording too large for the limit goes on a `--host file` page
-  linked by its absolute path.
-- **Claude Code**, where the `Artifact` tool exists: `--host artifact`, publish the file, and
-  put its link in the report.
-- **Any other host**: `--host file`, linked by its absolute path, and the captures also as a
-  Before | After table of images where the host renders images.
+- [T3 Code](t3-code.md#captures) with native HTML output.
+- [Codex](codex.md) with the visualization skill installed.
+- [Claude Code](claude-code.md#captures) with artifact output.
 
-Outside T3 Code, a recording joins the same page with `--video <label> <path>`.
+Otherwise use `--host file` and link the absolute path. Where the client renders images, also
+show the captures as a Before | After table. Put each recording on the page with `--video
+<label> <path>` unless the chosen reference gives it another format.
 
 The pull request keeps its own Before | After table, per `pr`, because GitHub runs no script.

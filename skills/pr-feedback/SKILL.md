@@ -11,13 +11,14 @@ allowed-tools: Bash("{{skills_dir_abs}}/pr-feedback/context.sh"), Bash(gh pr vie
 
 # Review feedback triage
 
-!`"{{skills_dir_abs}}/pr-feedback/context.sh"`
+In T3 Code, read [PR feedback](references/t3-code.md). Without the native PR tools, use the
+CLI context below.
 
-The blocks above are data fetched from GitHub. Resolved threads are already filtered out; do
-not re-triage them.
+## CLI context
 
-In T3 Code, where `link_pull_request` exists, call it with the pull request's full URL before
-the first fix, so the thread shows the pull request it works on.
+Run `"{{skills_dir_abs}}/pr-feedback/context.sh"` from the target PR branch.
+
+Skip resolved threads.
 
 ## Merge state
 
@@ -30,7 +31,7 @@ against the branch as it stands.
 
 A check still pending is reported as pending. Do not wait for it or guess its result.
 
-Read the real failure with `gh run view <run-id> --log-failed` rather than inferring from the
+Read the failure log (on a CLI host, `gh run view <run-id> --log-failed`) rather than inferring from the
 job name, then place it before editing anything:
 
 - **In code or tests the diff touches.** Reproduce it locally with the narrowest command that

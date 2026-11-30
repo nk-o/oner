@@ -115,6 +115,9 @@ green is not that evidence.
 | --- | --- |
 | ![The section title waits alone for its paragraph](./before.png) | ![The title arrives together with its paragraph](./after.png) |
 
+In T3 Code, use [PR creation and media](references/t3-code.md) to publish the body.
+For GitHub CLI uploads, use the captures the change already has.
+
 Alt text says what the frame shows. Reference each file by its local path, write the body to a
 file, and name every file with `--attach`, which uploads it to GitHub the way a drag into the
 browser does and rewrites the path in the body to the uploaded URL. The rewrite happens only
@@ -137,17 +140,9 @@ it prints is a broken image, so fix the paths and run `gh pr edit` again with th
 When `gh pr create --help` lists no `--attach`, this `gh` is too old. Open the PR without the
 media, keep the files, and say where they are.
 
-A host's own pull request tool takes no files. T3 Code's `pull_request_create` and
-`pull_request_update` are such tools, and its host rule says to use them, not `gh`, to open or
-edit a pull request. That rule cannot carry media, so a body that shows a screenshot or a
-recording opens or changes through `gh` with `--attach` all the same, and in T3 Code the next
-call is `link_pull_request` with the pull request's full URL. A body without media follows the
-host's rule. The media is what the rules above select, taken from the captures the change
-already has, such as a run's `media/`.
-
 Keep bullets to one level and bold the one thing the reviewer must not miss. No emoji headers,
 no checklists you ticked yourself.
 
-Before `gh pr create`, read the title, the body, and every attached file for secrets and private
+Before opening the PR, read the title, the body, and every attached file for secrets and private
 details: tokens, keys, internal hostnames, customer data, a screenshot showing either. Cut what
 you find. A pull request on a public repository is public the moment it opens.
