@@ -1,11 +1,10 @@
 ---
 name: external-review
 description: >-
-  Reviews the same change with models this session is not running, one voice per provider the
-  user's config turns on and has installed. Each is told what to review and reads the repository through its own harness, so
-  the readings differ in method and not only in model. Use when a change deserves opinions from
-  outside this session. Needs at least one
-  provider CLI on PATH: Cursor's `agent`, `grok`, `codex`, or `claude`.
+  Reviews the same change with every model enabled under externalReview, regardless of which
+  agent wrote the code. Each reviewer uses its own CLI and a sanitized copy of the change.
+  Use when a change needs independent reviews. Needs at least one reviewer CLI on PATH:
+  `cursor-agent`, `grok`, `codex`, or `claude`.
 argument-hint: "[base ref; defaults to this branch's diff]"
 disable-model-invocation: true
 ---
@@ -64,7 +63,7 @@ Cursor and Claude print only when they
 finish, so a stopped one leaves its header alone. The other voices run on, and the script exits
 once every voice has finished or been stopped.
 
-## The voices are not the same reviewer twice
+## How each reviewer runs
 
 **Cursor** gets this repository's own contract from [`PROMPT.md`](PROMPT.md), plus the base ref
 and the three commands that bound the scope: the committed diff, the uncommitted tracked
@@ -106,13 +105,10 @@ against two different rubrics cannot be compared.
 
 ## Which reviewers run
 
-Use the default `all` to run the reviewers enabled for this session. Codex runs when enabled,
-including from a Codex development session. The built-in review runs separately with the model
-under `externalReview.codex.model`. Cursor and Grok Build omit their own reviewer. Claude
-Code's installed copy is shared with other agents, so the script omits Claude or Grok at run
-time when it detects their session. In Claude Code, `oneshot` gets its Claude review from
-the `oneshot-reviewer` subagent. Set the external reviewers and models in `config.json` through
-the `configure` skill.
+Use the default `all` to run the enabled models from `config.json`. The development agent has
+no effect on the list. Set the reviewers and their models through the `configure` skill.
+`oneshot-reviewer` separately reviews the full diff and the run's verification evidence on the
+session's model. It counts as the in-session review. The configured models get their own runs.
 
 ## Exit codes
 
@@ -124,7 +120,7 @@ report that the voice did not finish. `2` a bad argument or base
 ref. `3` nothing in scope, including a change made only of excluded files, and no provider was
 called. `4` a requested voice's CLI is not logged in. Read the reports from any signed-in voices
 that ran. `127` no voice could run: none installed, `config.json` turns every voice off for this
-agent, or every voice was out of its usage limit. On `3` or `127`, report it and keep going with
+installation, or every voice was out of its usage limit. On `3` or `127`, report it and keep going with
 the reviews you have. On `4`, ask the user to run the login commands stderr names. If the diff is
 unchanged after login, keep the completed reports and retry each missing reviewer with
 `--provider <name>` and the original scope.

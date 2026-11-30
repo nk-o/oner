@@ -312,7 +312,7 @@ function renderOutputs(ctx, spec, dir, config, writes) {
   }
   if (out.has(join(spec.skills, 'external-review', 'SKILL.md'))) {
     out.set(join(spec.skills, 'external-review', 'providers.env'), {
-      data: Buffer.from(providersEnv(config.reviewers, spec.vendor)),
+      data: Buffer.from(providersEnv(config, spec.vendor)),
       mode: 0o644,
     });
   }
@@ -381,14 +381,12 @@ function enabledReviewers(config) {
   return Object.keys(PROVIDERS).filter((p) => config.reviewers[p].enabled);
 }
 
-function providersEnv(reviewers, vendor) {
-  const self = vendor === 'cursor' || vendor === 'grok' ? vendor : null;
-  const enabled = Object.keys(PROVIDERS).filter((p) => reviewers[p].enabled && p !== self);
+function providersEnv(config, vendor) {
+  const { reviewers } = config;
   const lines = [
     '# Written by bin/build.mjs from config.json.',
-    `ENABLED="${enabled.join(' ')}"`,
+    `ENABLED="${enabledReviewers(config).join(' ')}"`,
     ...(vendor === 'codex' ? ['SKIP_CODEX_ARENA=1'] : []),
-    ...(vendor === 'claude' ? ['CHECK_CLAUDECODE=1', 'CHECK_GROK_SESSION=1'] : []),
     `CURSOR_MODEL="${reviewers.cursor.model}"`,
     `GROK_MODEL="${reviewers.grok.model}"`,
     `GROK_EFFORT="${reviewers.grok.effort}"`,

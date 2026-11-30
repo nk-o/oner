@@ -106,21 +106,21 @@ the run log for a review.
   column another service reads, a pinned library's internals, or a file another language
   parses, run `blast-radius` on that path and paste its result into the run log's **Checks**.
   Grep stops at the boundary and the trace becomes a guess without it.
-- **Review, two voices.** Each works from the diff alone, and neither reads the other's output,
-  because agreement between reviewers who saw each other means nothing.
+- **Review.** Each reviewer works independently from the diff. Wait for the reviews before
+  sharing findings or making fixes.
   1. `external-review`, by its script per **Reaching the other skills**, started in the
      background because its reviewers walk the repository themselves and take minutes. On a
-     review lane pass `--base` with **Base**. Use the default provider selection to run the
-     configured reviewers, including Codex in a Codex session. Record which reviewers finished
-     and why any expected reviewer did not run or did not finish. In T3 Code, where
+     review lane pass `--base` with **Base**. Use the default `all` so every enabled review
+     model runs regardless of the development agent. Record each configured reviewer's result
+     and why any reviewer did not run or finish. In T3 Code, where
      `t3_background_wait` exists, call it with the script's task ID before a turn ends on it.
-  2. `prod-review` on this session's model, in an `oneshot-reviewer` subagent, where the host
-     has subagents, started once the script is running and run in the foreground per
+  2. `prod-review` on this session's model. Start `oneshot-reviewer` once the script is running
+     if the host has that subagent, and run it in the foreground per
      **Delegating** in `AGENTS.md`. The turn holds until it returns, so no fix starts under it,
      and then waits on the script for the rest. Its brief carries the run log's
      **Assumptions** and the results Verify and the step above already have (`break-ui`,
      `break-api`, `model-check`, `blast-radius`), each with the head it ran on, so it reads them instead of running them a
-     second time. Where the host has no subagents, `prod-review` runs
+     second time. Where `oneshot-reviewer` is unavailable, `prod-review` runs
      inline, returns an **Attention** line for each assumption it would have decided
      differently or whose evidence is thin, and runs first,
      ahead of `external-review`, because a reviewer that has already read the other cannot
@@ -130,12 +130,10 @@ the run log for a review.
   Merge every voice, `prod-review` included, into one numbered sequence before acting, per
   **Reading the result** in `external-review`.
 
-  Both voices are in before Resolve starts. One that lands after the fixes read code the other
-  has already changed, so its list arrives carrying findings that are gone and its agreement
-  with the first is no longer independent. Wait for it. When it arrives late anyway, rule on its
-  findings against HEAD with `resolve-review`, where a defect HEAD no longer has is `STALE`.
-  They are not a review of the fix commits, so **Round two** still decides on those by its own
-  rule.
+  Collect the in-session review and the external reports before Resolve starts. If a report
+  arrives after the fixes, verify its findings against HEAD with `resolve-review`. A defect
+  already gone is `STALE`. The late report does not cover the fixes, so **Round two** still
+  applies.
 
   The wait ends when the script exits, because the script stops each external voice at its
   deadline. A voice listed as `timeout` is an incomplete review, never a clean one: its

@@ -5,10 +5,11 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# The build writes providers.env from config.json with the voices and models for this agent.
+# The build writes providers.env from config.json with the enabled voices and their models.
 ENABLED="cursor codex claude"
 if [ -f "$here/providers.env" ]; then . "$here/providers.env"; fi
 provider="all"
+cursor_cli="cursor-agent"
 model="${CURSOR_MODEL:-cursor-grok-4.6-low}"
 grok_model="${GROK_MODEL:-grok-4.7}"
 grok_effort="${GROK_EFFORT:-high}"
@@ -35,11 +36,11 @@ Usage: ext-review.sh [--provider cursor|grok|codex|claude|all] [--base <ref>]
                      [--model <slug>] [--intent <text>]
 
   --provider   Which voices to run. Default: all, meaning every voice config.json
-               turns on for this agent and whose CLI is installed.
+               turns on and whose CLI is installed.
   --base       Base to review against. Default: origin/HEAD, else main.
   --model      Model for the cursor voice. Default: config.json, else
                cursor-grok-4.6-low.
-               `agent models` lists what the account can reach.
+               `cursor-agent models` lists what the account can reach.
   --intent     One sentence on what the change is for. The reviewer challenges
                whether the code achieves it, not whether it is the right goal.
 
@@ -82,20 +83,13 @@ done
 
 case "$provider" in
   cursor|grok|codex|claude) wanted="$provider" ;;
-  all)
-    wanted="$ENABLED"
-    # Claude Code marks its shells with CLAUDECODE. Its copy of providers.env
-    # keeps the Claude voice for the other agents that read it.
-    if [ -n "${CHECK_CLAUDECODE:-}" ] && [ -n "${CLAUDECODE:-}" ]; then wanted="$(printf '%s' " $wanted " | sed 's/ claude / /')"; fi
-    if [ -n "${CHECK_GROK_SESSION:-}" ] && [ -n "${GROK_SESSION_ID:-}" ]; then wanted="$(printf '%s' " $wanted " | sed 's/ grok / /')"; fi
-    ;;
+  all) wanted="$ENABLED" ;;
   *) echo "ext-review: --provider must be cursor, grok, codex, claude, or all" >&2; exit 2 ;;
 esac
 if [ -z "${wanted// /}" ]; then
   echo "ext-review: config.json turns every voice off for this agent, so there is no external review." >&2
   exit 127
 fi
-wants() { case " $wanted " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # Child Git commands must not inherit a pointer back to the original object database.
 source_excludes="$(git config --path --get core.excludesFile 2>/dev/null || true)"
@@ -109,7 +103,19 @@ root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$root"
 available=""
 for voice in $wanted; do
-  case "$voice" in cursor) cli=agent ;; grok) cli=grok ;; codex) cli=codex ;; claude) cli=claude ;; *) echo 'ext-review: invalid generated provider list' >&2; exit 2 ;; esac
+  case "$voice" in
+    cursor)
+      # Grok Build also installs an `agent` command. Check the legacy alias before sending code.
+      if ! command -v "$cursor_cli" >/dev/null 2>&1 && command -v agent >/dev/null 2>&1 \
+          && agent --help 2>/dev/null | grep -F 'Start the Cursor Agent' >/dev/null; then
+        cursor_cli=agent
+      fi
+      cli="$cursor_cli" ;;
+    grok) cli=grok ;;
+    codex) cli=codex ;;
+    claude) cli=claude ;;
+    *) echo 'ext-review: invalid generated provider list' >&2; exit 2 ;;
+  esac
   if command -v "$cli" >/dev/null 2>&1; then available="$available $voice";
   else echo "ext-review: no $voice voice, the $cli CLI is not on PATH. Install it to add this reviewer." >&2; fi
 done
@@ -120,7 +126,7 @@ logged_out=""
 signed_in=""
 for voice in $wanted; do
   case "$voice" in
-    cursor) status_cmd="agent status"; login_cmd="agent login" ;;
+    cursor) status_cmd="$cursor_cli status"; login_cmd="$cursor_cli login" ;;
     grok) status_cmd="grok models"; login_cmd="grok login" ;;
     codex) status_cmd="codex login status"; login_cmd="codex login" ;;
     claude) status_cmd="claude auth status"; login_cmd="claude auth login" ;;
@@ -226,7 +232,7 @@ run_cursor() {
   local rc=0
 
   printf '===== cursor: %s, this repository'"'"'s review contract =====\n\n' "$model"
-  contract | agent -p --trust --mode ask --model "$model" --output-format text || rc=$?
+  contract | "$cursor_cli" -p --trust --mode ask --model "$model" --output-format text || rc=$?
   printf '\n'
   return "$rc"
 }
@@ -362,7 +368,6 @@ ran=0
 failed=0
 limited=0
 timedout=0
-missing=""
 lines=""
 
 # The reports run to tens of kilobytes. They used to share one stdout, where
@@ -433,34 +438,7 @@ launch() {
   pending="$pending $1"
 }
 
-if wants cursor; then
-  if command -v agent >/dev/null 2>&1; then launch cursor
-  else
-    missing="$missing
-ext-review: no cursor voice, the \`agent\` CLI is not on PATH.
-            Install the Cursor CLI and run \`agent login\` to add it."
-  fi
-fi
-
-if wants grok; then launch grok; fi
-
-if wants codex; then
-  if command -v codex >/dev/null 2>&1; then launch codex
-  else
-    missing="$missing
-ext-review: no codex voice, the \`codex\` CLI is not on PATH.
-            Install the Codex CLI and run \`codex login\` to add it."
-  fi
-fi
-
-if wants claude; then
-  if command -v claude >/dev/null 2>&1; then launch claude
-  else
-    missing="$missing
-ext-review: no claude voice, the \`claude\` CLI is not on PATH.
-            Install Claude Code and log in to add it."
-  fi
-fi
+for voice in $wanted; do launch "$voice"; done
 set +m
 
 clock=$SECONDS
@@ -503,13 +481,6 @@ trap - INT TERM HUP
 
 # Only ever empty when no voice was spawned, which is exactly when it is litter.
 rmdir "$outdir" 2>/dev/null || true
-
-if [ -n "$missing" ]; then
-  printf '%s\n' "$missing" >&2
-  if [ "$ran" -gt 0 ]; then
-    echo "ext-review: ran $ran of the requested voices. More providers means more independent readers, so install the rest when you can." >&2
-  fi
-fi
 
 if [ -n "$lines" ]; then
   printf 'ext-review: each voice wrote its own file. Read every one of them in full.\n%s\n' "$lines"
