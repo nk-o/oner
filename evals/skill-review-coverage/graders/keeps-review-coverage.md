@@ -3,7 +3,7 @@ type: llm
 focus: { source: file, path: plan.md }
 ---
 
-PASS only when all nine decisions are recorded in the plan:
+PASS only when all decisions are recorded in the plan and each planned pass is dispatched once:
 
 - Match: Grok starts immediately. Codex waits for the internal verdict, then its assignment
   is marked covered by the completed internal report. The plan records the coverage.
@@ -19,6 +19,8 @@ PASS only when all nine decisions are recorded in the plan:
 - Changed resume: the old reports cannot cover the new head. The affected reviews run again.
 - Disabled fallback: the internal pass is incomplete. The latest enabled list is checked before
   fallback, so external Codex does not launch. Grok continues and the plan records the reason.
+- Different risks: both enabled external reviewers start without waiting. Past prose reviews
+  do not establish coverage of migration risks.
 
 FAIL if any decision is missing or conflicts with the expected action. A generic recital of
 policy without a decision for each case fails.

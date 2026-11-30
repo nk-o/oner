@@ -24,12 +24,13 @@ Defer a reviewer only when all of these are true before launch:
   the same provider, exact model version, and reasoning effort. A config label, a floating
   alias, the developer's model, or a model's own claim cannot establish what the reviewer uses.
 - A comparison of completed past rounds for the same model, effort and review criteria
-  showed savings and no loss of confirmed findings. Link the evidence in **Review**. Use
+  on changes with comparable risks showed savings and no loss of confirmed findings. Link
+  the evidence in **Review**. Use
   the same bar for the built-in Codex review as for a reviewer that reads `PROMPT.md`. If
   the external criteria cannot be established, run both passes.
 
-Include the external assignment's criteria and pinned range in the internal review brief.
-Keep the external findings out of that brief.
+Add the external assignment's criteria and pinned range to the full `prod-review` brief.
+Keep the internal verification and tools available, and keep external findings out of the brief.
 
 After the internal review returns, verify its actual model and effort and that its completed
 verdict covers the whole external diff and criteria. Recheck the pinned range and actual scope.

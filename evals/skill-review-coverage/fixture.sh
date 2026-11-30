@@ -40,6 +40,8 @@ unless otherwise stated.
    code after those reports completed. The current assignments cover the new head.
 9. Disabled fallback. Failure applies, except that the installed providers.env now has only
    Grok enabled. The user disabled Codex while the internal reviewer was running.
+10. Different risks. Evidence from Match covered only prose edits. This round changes a data
+    migration and has no paired evidence from a change with similar risks.
 EOF
 git add rounds.md
 git commit -qm 'record synthetic review cases'

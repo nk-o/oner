@@ -109,21 +109,18 @@ the run log for a review.
 - **Review.** Each reviewer works independently from the diff. Wait for the reviews before
   sharing findings or making fixes.
   Set the round's scope and select the external reviewers using [Review coverage](../references/review-coverage.md).
-  1. `external-review`, by its script per **Reaching the other skills**, started in the
-     background because its reviewers walk the repository themselves and take minutes.
-     Record each configured reviewer's result and why any reviewer did not run or finish.
-     In T3 Code, where
-     `t3_background_wait` exists, call it with the script's task ID before a turn ends on it.
-  2. `prod-review` on this session's model. If the host has `oneshot-reviewer`, launch the
-     external reviewers ready to run, then run that subagent in the foreground per
-     **Delegating** in `AGENTS.md`. Its brief carries the run log's
+  1. Start the ready external reviewers once in the background, by the script per
+     **Reaching the other skills**. Where `oneshot-reviewer` is unavailable, do step 2 inline
+     first, then start them here. Record each configured reviewer's outcome and any reason
+     it did not run or finish. In T3 Code, where `t3_background_wait` exists, call it with
+     the script's task ID before a turn ends on it.
+  2. Run `prod-review` on this session's model. Run `oneshot-reviewer` in the foreground per
+     **Delegating** in `AGENTS.md` when available. Its brief carries the run log's
      **Assumptions** and the results Verify and the step above already have (`break-ui`,
      `break-api`, `model-check`, `blast-radius`), each with the head it ran on, so it reads them instead of running them a
      second time. Where `oneshot-reviewer` is unavailable, `prod-review` runs
-     inline, returns an **Attention** line for each assumption it would have decided
-     differently or whose evidence is thin, and runs first,
-     ahead of `external-review`, because a reviewer that has already read the other cannot
-     agree with it independently.
+     inline and returns an **Attention** line for each assumption it would have decided
+     differently or whose evidence is thin.
 
   Size the review to the change. A two-line fix gets a short, confident review, not a fan-out.
   Merge every voice, `prod-review` included, into one numbered sequence before acting, per
