@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: skill-review-coverage
+description: >-
+  The oneshot review policy defers a verified model match, falls back when the internal pass
+  fails, and reuses a completed report only for the same inputs.
+context:
+  scaffold_script: fixture.sh

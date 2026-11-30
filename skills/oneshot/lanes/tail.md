@@ -108,29 +108,25 @@ the run log for a review.
   Grep stops at the boundary and the trace becomes a guess without it.
 - **Review.** Each reviewer works independently from the diff. Wait for the reviews before
   sharing findings or making fixes.
-  1. `external-review`, by its script per **Reaching the other skills**, started in the
-     background because its reviewers walk the repository themselves and take minutes. On a
-     review lane pass `--base` with **Base**. Use the default `all` so every enabled review
-     model runs regardless of the development agent. Record each configured reviewer's result
-     and why any reviewer did not run or finish. In T3 Code, where
-     `t3_background_wait` exists, call it with the script's task ID before a turn ends on it.
-  2. `prod-review` on this session's model. Start `oneshot-reviewer` once the script is running
-     if the host has that subagent, and run it in the foreground per
-     **Delegating** in `AGENTS.md`. The turn holds until it returns, so no fix starts under it,
-     and then waits on the script for the rest. Its brief carries the run log's
+  Set the round's scope and select the external reviewers using [Review coverage](../references/review-coverage.md).
+  1. Start the ready external reviewers once in the background, by the script per
+     **Reaching the other skills**. Where `oneshot-reviewer` is unavailable, do step 2 inline
+     first, then start them here. Record each configured reviewer's outcome and any reason
+     it did not run or finish. In T3 Code, where `t3_background_wait` exists, call it with
+     the script's task ID before a turn ends on it.
+  2. Run `prod-review` on this session's model. Run `oneshot-reviewer` in the foreground per
+     **Delegating** in `AGENTS.md` when available. Its brief carries the run log's
      **Assumptions** and the results Verify and the step above already have (`break-ui`,
      `break-api`, `model-check`, `blast-radius`), each with the head it ran on, so it reads them instead of running them a
      second time. Where `oneshot-reviewer` is unavailable, `prod-review` runs
-     inline, returns an **Attention** line for each assumption it would have decided
-     differently or whose evidence is thin, and runs first,
-     ahead of `external-review`, because a reviewer that has already read the other cannot
-     agree with it independently.
+     inline and returns an **Attention** line for each assumption it would have decided
+     differently or whose evidence is thin.
 
   Size the review to the change. A two-line fix gets a short, confident review, not a fan-out.
   Merge every voice, `prod-review` included, into one numbered sequence before acting, per
   **Reading the result** in `external-review`.
 
-  Collect the in-session review and the external reports before Resolve starts. If a report
+  Settle any deferred reviewer before collecting all reports for Resolve. If a report
   arrives after the fixes, verify its findings against HEAD with `resolve-review`. A defect
   already gone is `STALE`. The late report does not cover the fixes, so **Round two** still
   applies.
