@@ -138,7 +138,7 @@ test('a Codex install runs Grok and Codex with the configured Astra model', (t) 
   build(f.repo, validateConfig({ targets, externalReview }, f.repo), { auto: false });
   writeMock(join(f.dir, 'bin'), 'codex', `
 const args = process.argv.slice(2);
-if (args.join(' ') === 'login status') process.exit(0);
+if (args.join(' ') === 'login status') process.exit(process.env.CODEX_LOGGED_OUT ? 1 : 0);
 if (args[0] !== 'review' || !args.includes('model=gpt-6.2-astra') || !args.includes('--uncommitted')) process.exit(2);
 console.log('Astra reviewed the change');
 `);
@@ -149,6 +149,12 @@ console.log('Astra reviewed the change');
   const report = result.stdout.match(/^codex\s+ok\s+(.+codex\.md)$/m)?.[1];
   assert.ok(report, result.stdout);
   assert.match(readFileSync(report, 'utf8'), /codex: gpt-6\.2-astra[^\n]*\n\nAstra reviewed the change/);
+
+  const signedOut = f.run([], { CODEX_LOGGED_OUT: '1' }, installed);
+  assert.equal(signedOut.status, 4, signedOut.stderr);
+  assert.match(signedOut.stderr, /Run `codex login`/);
+  assert.match(signedOut.stdout, /^grok\s+ok\s+/m);
+  assert.doesNotMatch(signedOut.stdout, /^codex\s+/m);
 
   externalReview.codex.enabled = false;
   build(f.repo, validateConfig({ targets, externalReview }, f.repo), { auto: false });

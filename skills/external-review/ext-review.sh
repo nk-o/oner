@@ -56,8 +56,9 @@ started, its partial output stays in its file, and it is listed as `timeout`.
 
 Exit 0 when every voice that started finished, 1 when a provider or snapshot failed
 or a voice ran past its deadline, 2 on a bad argument or base ref, 3 when there is
-nothing to review, 4 when a requested voice's CLI is not logged in, 127 when no
-voice could run: none installed, or every one out of its usage limit.
+nothing to review, 4 when a requested voice's CLI is not logged in. Signed-in voices
+still run with exit 4. Exit 127 when no voice could run: none installed, or every one
+out of its usage limit.
 USAGE
 }
 
@@ -115,10 +116,8 @@ done
 wanted="${available# }"
 if [ -z "$wanted" ]; then echo 'ext-review: no provider CLI is installed.' >&2; exit 127; fi
 
-# A logged-out CLI used to exit non-zero minutes into the run and read as an ordinary
-# provider failure, so callers skipped the review. Each status command is checked
-# before anything starts, and a logout is its own exit code that only the user can fix.
 logged_out=""
+signed_in=""
 for voice in $wanted; do
   case "$voice" in
     cursor) status_cmd="agent status"; login_cmd="agent login" ;;
@@ -126,11 +125,15 @@ for voice in $wanted; do
     codex) status_cmd="codex login status"; login_cmd="codex login" ;;
     claude) status_cmd="claude auth status"; login_cmd="claude auth login" ;;
   esac
-  out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false' && continue
-  logged_out="yes"
-  echo "ext-review: the $voice CLI is not logged in. Run \`$login_cmd\`, then run the review again." >&2
+  if out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false'; then
+    signed_in="$signed_in $voice"
+  else
+    logged_out="yes"
+    echo "ext-review: the $voice CLI is not logged in. Run \`$login_cmd\` to enable this reviewer." >&2
+  fi
 done
-if [ -n "$logged_out" ]; then exit 4; fi
+wanted="${signed_in# }"
+if [ -z "$wanted" ]; then exit 4; fi
 
 if [ -z "$base" ]; then
   # A repository with no refs/remotes/origin/HEAD makes this command fail, and a
@@ -512,6 +515,7 @@ if [ -n "$lines" ]; then
   printf 'ext-review: each voice wrote its own file. Read every one of them in full.\n%s\n' "$lines"
 fi
 
+if [ -n "$logged_out" ]; then exit 4; fi
 if [ "$failed" -gt 0 ] || [ "$timedout" -gt 0 ]; then exit 1; fi
 if [ "$ran" -gt 0 ]; then exit 0; fi
 if [ "$limited" -gt 0 ]; then echo "ext-review: no voice could run, every one is out of its usage limit." >&2

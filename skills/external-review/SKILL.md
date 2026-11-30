@@ -122,8 +122,9 @@ past its deadline. When stdout still lists a voice as `ok`, read its file, name 
 incomplete review, never a clean one: read what its file holds like any other findings, and
 report that the voice did not finish. `2` a bad argument or base
 ref. `3` nothing in scope, including a change made only of excluded files, and no provider was
-called. `4` a requested voice's CLI is not logged in, and no voice was started. `127` no voice
-could run: none installed, `config.json` turns every voice off for this agent, or every voice was
+called. `4` a requested voice's CLI is not logged in. Read the reports from any signed-in voices
+that ran. `127` no voice could run: none installed, `config.json` turns every voice off for this
+agent, or every voice was
 out of its usage limit. Neither `3` nor `127` stops the surrounding work: report it and go on
 with the reviews you do have. `4` does stop it: ask the user to run the login command stderr
 names, and run the review again once they say it is done.
