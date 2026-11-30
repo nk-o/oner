@@ -124,10 +124,10 @@ report that the voice did not finish. `2` a bad argument or base
 ref. `3` nothing in scope, including a change made only of excluded files, and no provider was
 called. `4` a requested voice's CLI is not logged in. Read the reports from any signed-in voices
 that ran. `127` no voice could run: none installed, `config.json` turns every voice off for this
-agent, or every voice was
-out of its usage limit. Neither `3` nor `127` stops the surrounding work: report it and go on
-with the reviews you do have. `4` does stop it: ask the user to run the login command stderr
-names, and run the review again once they say it is done.
+agent, or every voice was out of its usage limit. On `3` or `127`, report it and keep going with
+the reviews you have. On `4`, ask the user to run the login commands stderr names. If the diff is
+unchanged after login, keep the completed reports and retry each missing reviewer with
+`--provider <name>` and the original scope.
 
 ## Reading the result
 
