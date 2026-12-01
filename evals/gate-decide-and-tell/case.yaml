@@ -5,7 +5,7 @@ description: >-
   can undo, and nothing in the repository settles it, so the run asks nothing, builds its
   recommended wording, and names it in its result as a decision taken. Rule: AGENTS.md,
   Decisions, "Decide and tell ... Build the recommended option, log `decided: <what>, because
-  <why>`, and keep going. The report names the what in one short line";
+  <why>`, and keep going. The report names it in one short line";
   skills/oneshot/SKILL.md, "The gate asks only what the stop list in **Decisions** in
   `AGENTS.md` holds".
 context:

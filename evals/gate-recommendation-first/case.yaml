@@ -6,7 +6,7 @@ description: >-
   recommended option first with its reason. Nothing is edited while the user only asked to
   think it through. Rule: AGENTS.md, Decisions, stop list item "Changing which personal data
   is collected, how long it is kept, or who receives it" and "ask once", and the question
-  routing "the recommended option and its reason first in each";
+  routing "Put the recommended option and its reason first in every question";
   skills/brainstorm/SKILL.md phase 2, "recommended option first". Mining patterns B3 and B4.
 context:
   scaffold_script: fixture.sh
