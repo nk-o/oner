@@ -63,7 +63,17 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
   const ghLog = join(root, 'gh.log');
   writeFileSync(ghState, JSON.stringify({ prs: {} }));
   writeFileSync(ghLog, '');
-  const env = { ...process.env, XDG_CACHE_HOME: cache ?? join(root, 'cache'), DEVSERVERS_PRESSURE: 'normal', PATH: `${bin}:${process.env.PATH}`, GH_STATE: ghState, GH_LOG: ghLog };
+  const home = cache ? dirname(cache) : root;
+  const registry = join(home, '.cache', 'oner-series-workers', 'worker-slots.json');
+  const preload = join(root, 'user-home.cjs');
+  writeFileSync(preload, `
+    const os = require('node:os');
+    const user = os.userInfo();
+    os.userInfo = () => ({ ...user, homedir: process.env.SERIES_TEST_HOME });
+    require('node:module').syncBuiltinESMExports();
+  `);
+  const env = { ...process.env, SERIES_TEST_HOME: home, NODE_OPTIONS: `--require=${preload}`,
+    XDG_CACHE_HOME: join(home, '.cache'), DEVSERVERS_STATE: join(root, 'devservers'), DEVSERVERS_PRESSURE: 'normal', PATH: `${bin}:${process.env.PATH}`, GH_STATE: ghState, GH_LOG: ghLog };
 
   const program = join(repo, '.oner', '001-billing');
   mkdirSync(program, { recursive: true });
@@ -165,7 +175,7 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
     assert.equal(stage(id).state, 'done');
     return { ...b, merge: sha };
   };
-  return { root, repo, program, env, g, gh, series, record, writeRecord, stage, build, openPr, merge, production, ship, ghLog };
+  return { root, repo, registry, program, env, g, gh, series, record, writeRecord, stage, build, openPr, merge, production, ship, ghLog };
 }
 
 const kinds = (r, id) => r.actions.filter((a) => a.stage === id).map((a) => a.kind);
@@ -1355,7 +1365,7 @@ test('a reservation survives a second next, binds once, and can be reclaimed', (
   const [retry] = f.series(['next']).actions;
   assert.equal(retry.kind, 'start');
   assert.ok(!retry.detail.includes(attempt));
-  const registry = join(f.env.XDG_CACHE_HOME, 'oner-series-workers', 'worker-slots.json');
+  const { registry } = f;
   const [slot] = JSON.parse(readFileSync(registry, 'utf8'));
   writeFileSync(registry, JSON.stringify([{ ...slot, expires: 0 }]));
   const [fresh] = f.series(['next']).actions;
@@ -1375,6 +1385,71 @@ test('auto waits for normal memory pressure and keeps the reservation across ses
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
   f.env.DEVSERVERS_PRESSURE = 'warning';
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach']);
+});
+
+function mockMemory(f, { psi, meminfo, recoverAfterReap = false } = {}) {
+  const mock = join(f.root, 'memory.cjs');
+  writeFileSync(mock, `
+    const fs = require('node:fs');
+    const child = require('node:child_process');
+    const read = fs.readFileSync;
+    const spawn = child.spawnSync;
+    const recovered = () => ${recoverAfterReap} && fs.existsSync(${JSON.stringify(join(f.root, 'reaped'))});
+    fs.readFileSync = (file, ...args) => {
+      if (file === '/proc/pressure/memory') {
+        if (recovered()) return 'some avg10=0 avg60=0';
+        if (${Boolean(psi)}) return ${JSON.stringify(psi)};
+        throw new Error('PSI unavailable');
+      }
+      if (file === '/proc/meminfo') return ${JSON.stringify(meminfo ?? '')};
+      return read(file, ...args);
+    };
+    child.spawnSync = (command, args, ...rest) => {
+      if (command === 'sysctl') return recovered() ? { stdout: '1', status: 0 }
+        : { stdout: ${JSON.stringify(psi ? '2' : '')}, status: ${psi ? 0 : 1} };
+      return spawn(command, args, ...rest);
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  if (!f.env.NODE_OPTIONS.includes(mock)) f.env.NODE_OPTIONS += ` --require=${mock}`;
+  delete f.env.DEVSERVERS_PRESSURE;
+}
+
+test('auto admits four workers when no memory signal is available', () => {
+  const first = fixture({ reservations: true });
+  const programs = [first, ...Array.from({ length: 4 }, () =>
+    fixture({ reservations: true, cache: first.env.XDG_CACHE_HOME }))];
+  for (const f of programs) mockMemory(f);
+  for (const f of programs.slice(0, 4)) {
+    const [launch] = f.series(['next']).actions;
+    assert.equal(launch.kind, 'start');
+    const attempt = /attempt ([a-f0-9-]+)\)$/.exec(launch.detail)[1];
+    assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker']).status, 0);
+  }
+  assert.deepEqual(kinds(programs[4].series(['next']), 'schema'), ['wait-slot']);
+});
+
+test('a slot can be granted after reaping relieves memory pressure', () => {
+  const f = fixture({ reservations: true });
+  mockMemory(f, { psi: 'some avg10=12 avg60=0', recoverAfterReap: true });
+  writeFileSync(join(f.root, 'bin', 'lsof'), `#!/bin/sh\n[ "$1" = '-v' ] && exit 0\ntouch "${join(f.root, 'reaped')}"\n`, { mode: 0o755 });
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
+});
+
+test('Linux pressure detects a short PSI spike and falls back to MemAvailable', () => {
+  const f = fixture();
+  for (const [input, expected] of [
+    [{ psi: 'some avg10=12 avg60=0' }, 'warning'],
+    [{ psi: 'full avg10=6 avg60=0' }, 'critical'],
+    [{ meminfo: 'MemTotal: 1000 kB\nMemAvailable: 100 kB' }, 'warning'],
+  ]) {
+    mockMemory(f, input);
+    const module = join(dirname(seriesScript), 'pressure.mjs');
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+      `import { pressure } from ${JSON.stringify(module)}; Object.defineProperty(process, 'platform', { value: 'linux' }); console.log(pressure());`],
+    { env: f.env, encoding: 'utf8' });
+    assert.equal(result.stdout.trim(), expected, result.stderr);
+  }
 });
 
 test('a stage waiting on GitHub review resumes when approval appears', () => {
@@ -1455,7 +1530,7 @@ test('two writers interleaved after the comparison both keep their stage waits',
     child.on('error', reject);
     child.on('close', (code) => resolve({ code, stderr }));
   });
-  const first = writer('schema', { ...f.env, NODE_OPTIONS: `--require=${preload}`,
+  const first = writer('schema', { ...f.env, NODE_OPTIONS: `${f.env.NODE_OPTIONS} --require=${preload}`,
     PROGRAM_FILE: join(f.program, 'program.json'), COMPARED: marker, RELEASE: release });
   let second;
   try {
@@ -1532,19 +1607,47 @@ test('two existing branches leave one stage eligible before authorization', () =
   assert.equal(f.stage('api').state, 'pending');
 });
 
-test('an open PR still identifies its attached worker and an expired binding frees capacity', () => {
+test('next shares the same reservation across XDG cache directories', () => {
+  const f = fixture({ reservations: true });
+  const [start] = f.series(['next']).actions;
+  f.env.XDG_CACHE_HOME = join(f.root, 'other-cache');
+  const [next] = f.series(['next']).actions;
+  assert.equal(next.kind, 'attach');
+  assert.ok(next.detail.endsWith(start.detail.slice(start.detail.lastIndexOf(' (attempt '))));
+});
+
+test('a process with the same PID and a different start time does not hold a slot', () => {
+  const f = fixture({ reservations: true });
+  const [start] = f.series(['next']).actions;
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)[1];
+  const bound = f.series(['bind', '--attempt', attempt, '--worker', 'worker-a', '--pid', String(process.pid)]);
+  assert.equal(bound.status, 0, bound.stderr);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach']);
+  const [slot] = JSON.parse(readFileSync(f.registry, 'utf8'));
+  writeFileSync(f.registry, JSON.stringify([{ ...slot, started: 'different process start' }]));
+  const [retry] = f.series(['next']).actions;
+  assert.equal(retry.kind, 'start');
+  assert.ok(!retry.detail.includes(attempt));
+});
+
+test('an expired worker lease keeps the attempt until the host reports it ended', () => {
   const f = fixture({ reservations: true });
   const [start] = f.series(['next']).actions;
   const attempt = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)[1];
   assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  const { registry } = f;
+  const [slot] = JSON.parse(readFileSync(registry, 'utf8'));
+  writeFileSync(registry, JSON.stringify([{ ...slot, expires: 0 }]));
+  const [expired] = f.series(['next']).actions;
+  assert.equal(expired.kind, 'attach');
+  assert.match(expired.detail, new RegExp(`^worker-a: .*bind .*ended .* \\(attempt ${attempt}\\)$`));
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  assert.equal(f.series(['next']).actions[0].detail, `worker-a (attempt ${attempt})`);
   const b = f.build('schema');
   f.openPr(b.branch, b.head, []);
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach', 'wait-checks']);
-  const registry = join(f.env.XDG_CACHE_HOME, 'oner-series-workers', 'worker-slots.json');
-  const [slot] = JSON.parse(readFileSync(registry, 'utf8'));
-  writeFileSync(registry, JSON.stringify([{ ...slot, expires: 0 }]));
+  assert.equal(f.series(['ended', '--attempt', attempt]).status, 0);
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['wait-checks']);
-  assert.deepEqual(JSON.parse(readFileSync(registry, 'utf8')), []);
 });
 
 test('a PR merged during its GitHub review wait enters merge reconciliation', () => {
@@ -1571,6 +1674,11 @@ test('next polls pending checks while their PR still has an attached worker', ()
   writeFileSync(f.ghLog, '');
   assert.deepEqual(kinds(f.series(['next', '--wait', '2']), 'schema'), ['attach', 'wait-checks']);
   assert.ok(readFileSync(f.ghLog, 'utf8').match(/^pr view /gm)?.length >= 2);
+  const [slot] = JSON.parse(readFileSync(f.registry, 'utf8'));
+  writeFileSync(f.registry, JSON.stringify([{ ...slot, expires: 0 }]));
+  writeFileSync(f.ghLog, '');
+  assert.deepEqual(kinds(f.series(['next', '--wait', '2']), 'schema'), ['attach', 'wait-checks']);
+  assert.equal(readFileSync(f.ghLog, 'utf8').match(/^pr view /gm)?.length, 1);
 });
 
 test('coordinators with different TMPDIR values resolve the same default worker registry', () => {

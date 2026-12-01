@@ -4,8 +4,7 @@ import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const cacheRoot = process.env.XDG_CACHE_HOME ?? join(userInfo().homedir, '.cache');
-const slotsDir = join(cacheRoot, 'oner-series-workers');
+const slotsDir = join(userInfo().homedir, '.cache', 'oner-series-workers');
 export const slotsFile = join(slotsDir, 'worker-slots.json');
 
 export function readSlots() {

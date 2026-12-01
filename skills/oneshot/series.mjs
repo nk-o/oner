@@ -22,6 +22,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { NEW, OLD, migrate } from './migrate.mjs';
 
 import { pressure } from './pressure.mjs';
@@ -60,6 +61,12 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 function run(cmd, args, cwd, env = process.env) {
   const r = spawnSync(cmd, args, { cwd, env, encoding: 'utf8', timeout: 120000 });
   return { code: r.status ?? 1, out: r.stdout ?? '', err: (r.stderr ?? '') + (r.error ? r.error.message : '') };
+}
+
+function processStart(pid) {
+  const { code, out, err } = run('ps', ['-p', String(pid), '-o', 'stat=,lstart='], undefined, { ...process.env, LC_ALL: 'C', TZ: 'UTC' });
+  if (code !== 0 && (code !== 1 || err.trim())) throw new Refusal(`Could not inspect worker PID ${pid}: ${lastLine(err)}`);
+  return /^(?!Z)\S+\s+(.+)$/.exec(out.trim())?.[1];
 }
 
 function git(root, args, { ok = false } = {}) {
@@ -146,13 +153,8 @@ function load(dir, { readOnly = false } = {}) {
   const slotRaw = readSlots();
   const slots = (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
     if (slot.program && !existsSync(join(slot.program, 'program.json'))) return false;
-    if (!slot.pid) return slot.expires > Date.now();
-    try {
-      process.kill(slot.pid, 0);
-      return true;
-    } catch (error) {
-      return error.code !== 'ESRCH';
-    }
+    if (slot.pid && slot.started) return processStart(slot.pid) === slot.started;
+    return Boolean(slot.worker) || slot.expires > Date.now();
   });
   return { p, root, raw, slotRaw, slots };
 }
@@ -613,7 +615,12 @@ function pass({ p, root, slots }, dir) {
   const reservation = (s) => slots.find((slot) => slot.program === dir && slot.stage === s.id);
   const attachments = p.stages.flatMap((s) => {
     const slot = reservation(s);
-    return slot ? [act('attach', s, `${slot.worker ?? 'awaiting worker id'} (attempt ${slot.attempt})`)] : [];
+    if (!slot) return [];
+    const refresh = Boolean(slot.worker && slot.expires <= Date.now());
+    const detail = refresh
+      ? `${slot.worker}: lease expired. Run bind again if the host still shows it, or ended if the host confirms it stopped`
+      : slot.worker ?? 'awaiting worker id';
+    return [{ ...act('attach', s, `${detail} (attempt ${slot.attempt})`), refresh }];
   });
   const actions = [...attachments];
   if (p.status === 'waiting') {
@@ -643,7 +650,7 @@ function pass({ p, root, slots }, dir) {
   // A new stage starts only while fewer than `parallel` stages are being built
   // or are open before their merge is approved, and never beside another
   // serial stage that has not merged.
-  const machineLimit = DEFAULT_PARALLEL === 'auto' ? Infinity : DEFAULT_PARALLEL;
+  let memory;
   const parallel = p.parallel ?? Infinity;
   const launched = (s) => s.state !== 'done' && (s.state !== 'pending' || reservation(s));
   let onlyStage = p.authorization ? null : p.stages.find(launched)?.id;
@@ -684,12 +691,21 @@ function pass({ p, root, slots }, dir) {
         if (!LAUNCH.has(a.kind)) {
           actions.push(a);
         } else if (!slot) {
-          const memory = pressure();
           if (onlyStage && onlyStage !== s.id) {
             actions.push(act('hold', s, 'waits for authorization before building another stage'));
             continue;
           }
-          const capacity = memory !== 'normal' ? `memory pressure is ${memory}`
+          if (memory === undefined) {
+            memory = pressure();
+            if (memory === 'warning' || memory === 'critical') {
+              const source = fileURLToPath(new URL('../../bin/devservers.mjs', import.meta.url));
+              const reaper = existsSync(source) ? source : '{{repo_dir_abs}}/bin/devservers.mjs';
+              run(process.execPath, [reaper, 'reap', '--quiet']);
+              memory = pressure();
+            }
+          }
+          const machineLimit = DEFAULT_PARALLEL === 'auto' ? (memory === 'unknown' ? 4 : Infinity) : DEFAULT_PARALLEL;
+          const capacity = memory === 'warning' || memory === 'critical' ? `memory pressure is ${memory}`
             : slots.length >= machineLimit ? 'no worker slot is available'
               : slots.some((entry) => !entry.worker) ? 'waits for the reserved worker to launch' : null;
           if (capacity) {
@@ -754,7 +770,7 @@ function next(dir, wait) {
     // A cleanup the coordinator left for later does not end a wait.
     const waitingStages = new Set(result.actions.filter((a) => WAITS.has(a.kind)).map((a) => a.stage));
     const pollable = result.actions.every((a) => WAITS.has(a.kind) || a.kind === 'cleanup' ||
-      (a.kind === 'attach' && waitingStages.has(a.stage)));
+      (a.kind === 'attach' && !a.refresh && waitingStages.has(a.stage)));
     const needsAnswer = result.p.status === 'waiting' &&
       !(result.p.waiting.stages && result.p.stages.every((s) => !s.waiting || githubReviewWait(s)));
     if (Date.now() >= deadline || needsAnswer || !pollable) return result;
@@ -872,7 +888,12 @@ function main(argv) {
       if (!controls.worker?.trim() || (slot.worker && slot.worker !== controls.worker)) throw new Refusal('Bind requires the reserved worker id.');
       slot.worker = controls.worker;
       slot.expires = Date.now() + WORKER_LEASE_MS;
-      if (pid !== undefined) slot.pid = pid;
+      if (pid !== undefined) {
+        const started = processStart(pid);
+        if (!started) throw new Refusal(`Could not identify the running process ${pid}.`);
+        slot.pid = pid;
+        slot.started = started;
+      }
     });
     console.log(`${command} ${controls.attempt}`);
     return 0;
