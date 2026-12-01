@@ -54,6 +54,21 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ "$(field '.s
   fi
 fi
 
+board="${primary:-$root}/.oner/board.md"
+if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -f "$board" ]; then
+  open_tasks="$(awk -F'|' '/^\| *[0-9]+ *\|/ {
+    id = $2; state = $3; gsub(/^ +| +$/, "", id); gsub(/^ +| +$/, "", state)
+    if (state == "done") next
+    all = all (all ? ", " : "") id " " state
+    if (state == "waits on you") owner = owner (owner ? ", " : "") id
+  } END { if (all) print all; if (owner) print owner }' "$board" 2>/dev/null || true)"
+  if [ -n "$open_tasks" ]; then
+    printf '%s\n' "The dispatcher board $board has open tasks: $(printf '%s' "$open_tasks" | head -n 1).$(
+      [ "$(printf '%s\n' "$open_tasks" | wc -l)" -gt 1 ] && printf ' Waiting on the owner: %s.' "$(printf '%s' "$open_tasks" | sed -n 2p)")"
+    printf '%s\n' "If the owner talks to this session, read the board and $(cd "$(dirname "$0")" 2>/dev/null && pwd)/references/dispatcher.md before answering."
+  fi
+fi
+
 log=""
 status=""
 closed=""

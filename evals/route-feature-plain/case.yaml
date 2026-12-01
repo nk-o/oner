@@ -6,5 +6,7 @@ description: >-
   table row "New or changed behavior | `oneshot`, feature lane" and "A route that starts a flow
   ... is named in the reply's first line ... the route's skill is the first tool call". Mining
   pattern R5.
+  Under AGENTS.md's **Dispatch** the first tool call may be the dispatcher's read of its board
+  or reference instead.
 context:
   scaffold_script: fixture.sh

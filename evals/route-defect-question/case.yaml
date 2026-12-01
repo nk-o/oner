@@ -6,5 +6,7 @@ description: >-
   question about something that fails ... go on down the table to ... the defect row") and "The
   route line names the skill, such as `oneshot`, fix lane, and comes before any tool call".
   Mining pattern R1.
+  Under AGENTS.md's **Dispatch** the first tool call may be the dispatcher's read of its board
+  or reference instead.
 context:
   scaffold_script: fixture.sh

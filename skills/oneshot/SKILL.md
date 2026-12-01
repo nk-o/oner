@@ -74,6 +74,18 @@ outcomes, and otherwise a line in `.oner/requests.md`. A question gets its answe
 note. Tick each line with its commit, `answered`, `declined: <reason>`, or `moved: <where>`.
 The report lists every line not ticked with a commit or `answered`.
 
+**A worker's inbox.** A run whose brief names an inbox is a dispatcher's worker, per
+[the dispatcher reference](references/dispatcher.md), and the owner's messages reach it only
+there. Read the inbox before ticking each **Lane** line and before any irreversible step: a
+merge, a release, a message or an action outside the repository. The lines past the count on
+the log's `Inbox.` line, written under `Status.`, are new; a restart takes the larger of that
+count and its brief's. An ask joins the work per **A
+message during the run**, and one that needs its own pull request goes back in the result
+instead of into `.oner/requests.md`. `hold` stops before the next irreversible step, with
+`Status. waiting` and a result that says where it held. `cancel` sets `Status. stopped:
+cancelled by the owner` and ends the run. Then update the `Inbox.` count. The report is the
+short result the brief asks for.
+
 **Standing consent.** Consent the user gives in words, such as "merge it yourself", goes into
 **Gate** verbatim and covers the actions it names for the rest of the run or series. When the
 host refuses an action it covers, ask once for the allow rule that would let it through, in a

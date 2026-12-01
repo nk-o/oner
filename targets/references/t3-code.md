@@ -8,3 +8,7 @@ for independent parallel writers. T3 Code binds the checkout it provides to the 
 When the delegation tool does not take an agent type, start the task text with the agent
 definition's body. For Markdown use the text below the frontmatter. For a Codex agent use its
 `developer_instructions`. Follow the returned `next` for results and waiting.
+
+A background worker, for **Dispatch** in `AGENTS.md`, is `delegate_task` with `isolation:
+"worktree"` and the slot's attempt id as `clientRequestId`. The returned task id is the worker
+id, its `next` brings the result, and `task_cancel` cancels it.

@@ -251,8 +251,8 @@ usually one small script that imports what the app ships and calls the function 
 - I give a task in plain words, without naming a skill. Pick its route from this table by the
   request alone, before reading any code. The first row that matches wins. A route that starts a
   flow (`oneshot`, `lead`, `brainstorm`, `prototype`) is named in the reply's first
-  line and started in the same turn: the route's skill is the first tool call. That line is how I
-  stop a flow I did not mean.
+  line and started in the same turn: the route's skill is the first tool call, except under
+  **Dispatch**. That line is how I stop a flow I did not mean.
 
   | The request | Route |
   | --- | --- |
@@ -264,10 +264,18 @@ usually one small script that imports what the app ships and calls the function 
 
 - When I say I am away, a route that runs `oneshot` runs as its **Away**. `prototype` still
   stops for my pick.
+- **Dispatch.** Where the session reference names a background worker, the session I talk to
+  routes and does not build. A route that runs `oneshot` or `prototype` starts a background
+  worker that runs it in its own checkout, a follow-up to a running task goes to that task's
+  inbox, and the reply is one line after the launch, with nothing before it, naming each task
+  and its route. Then I hear only answers, results, and stop-list questions. `lead`,
+  `brainstorm`, answers, and one-line edits stay here, never on the default branch or in a file
+  a worker writes. Read [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
+  before the first worker starts. Without a background worker, routes run here.
 
 - The route line names the skill, such as "`oneshot`, fix lane", and comes before any tool
-  call, a search included. An answer and a one-line edit start no flow and get no route line.
-  The reply starts with the answer, or with the edit.
+  call, a search included, except under **Dispatch**. An answer and a one-line edit start no
+  flow and get no route line. The reply starts with the answer, or with the edit.
 - A skill I name wins over the table. A one-line edit, a question about how something works, and
   work already under way in the chat go the ordinary way.
 - A turn ends when the request's goal is met, at a question only I can answer, or at a wait on
@@ -277,8 +285,9 @@ usually one small script that imports what the app ships and calls the function 
   call done, named in the first status note as a target I can change.
 - An ask of mine that this turn will not finish ("after that, look at X", the rest of a list)
   goes into `.oner/requests.md` at the repository root, one short line in my words, because a
-  compaction can drop it from the chat. A report on one of those asks is a status note: the turn
-  goes on to the next line, and ends only at a question that needs me or when the file is empty.
+  compaction can drop it from the chat. Under **Dispatch** it goes on the board instead. A report
+  on one of those asks is a status note: the turn goes on to the next line, and ends only at a
+  question that needs me or when the file is empty.
   Nothing else goes in the file. Delete a line once it is
   done or I drop it, and the file once it is empty. `.oner/` stays in `.gitignore`. Once work
   you ran in this checkout has merged, delete its folder under `.oner/`, except an oneshot
