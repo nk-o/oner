@@ -162,7 +162,7 @@ function liveSlots(slotRaw) {
       const started = processStart(slot.pid);
       return started === undefined || started === slot.started;
     }
-    return Boolean(slot.worker) || slot.expires > Date.now();
+    return Boolean(slot.worker && slot.program) || slot.expires > Date.now();
   });
 }
 

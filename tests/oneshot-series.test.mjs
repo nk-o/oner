@@ -1403,7 +1403,7 @@ test('auto waits for normal memory pressure and keeps the reservation across ses
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach']);
 });
 
-test('a worker outside any series holds a machine slot that series stages wait for, until it ends or its reservation lapses', () => {
+test('a worker outside any series holds a machine slot that series stages wait for, until it ends or stops renewing it', () => {
   const f = fixture({ reservations: true });
   const reserve = (task) => f.series(['reserve', '--task', task], f.root);
   const first = reserve('desk-1');
@@ -1420,9 +1420,15 @@ test('a worker outside any series holds a machine slot that series stages wait f
   assert.equal(reserve('desk-2').status, 0);
   assert.equal(f.series(['ended', '--attempt', attempt], f.root).status, 0);
   assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')).map((slot) => slot.task), ['desk-2']);
-  const [unbound] = JSON.parse(readFileSync(f.registry, 'utf8'));
-  writeFileSync(f.registry, JSON.stringify([{ ...unbound, expires: 0 }]));
+
+  const [second] = JSON.parse(readFileSync(f.registry, 'utf8'));
+  assert.equal(f.series(['bind', '--attempt', second.attempt, '--worker', 'desk-2'], f.root).status, 0);
+  writeFileSync(f.registry, JSON.stringify([{ ...JSON.parse(readFileSync(f.registry, 'utf8'))[0], expires: Date.now() + 1000 }]));
+  assert.equal(f.series(['bind', '--attempt', second.attempt, '--worker', 'desk-2'], f.root).status, 0);
+  assert.ok(JSON.parse(readFileSync(f.registry, 'utf8'))[0].expires > Date.now() + 60 * 60 * 1000);
+  writeFileSync(f.registry, JSON.stringify([{ ...JSON.parse(readFileSync(f.registry, 'utf8'))[0], expires: 0 }]));
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
+  assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')).map((slot) => slot.task ?? slot.stage), ['schema']);
 });
 
 function mockMemory(f, { psi, meminfo, recoverAfterReap = false } = {}) {

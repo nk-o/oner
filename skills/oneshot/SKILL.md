@@ -78,8 +78,8 @@ The report lists every line not ticked with a commit or `answered`.
 [the dispatcher reference](references/dispatcher.md), and the owner's messages reach it only
 there. Read the inbox before ticking each **Lane** line and before any irreversible step: a
 merge, a release, a message or an action outside the repository. The lines past the count on
-the log's `Inbox.` line, written under `Status.` and first taken from a restart's brief, are
-new. An ask joins the work per **A
+the log's `Inbox.` line, written under `Status.`, are new; a restart takes the larger of that
+count and its brief's. An ask joins the work per **A
 message during the run**, and one that needs its own pull request goes back in the result
 instead of into `.oner/requests.md`. `hold` stops before the next irreversible step, with
 `Status. waiting` and a result that says where it held. `cancel` sets `Status. stopped:
