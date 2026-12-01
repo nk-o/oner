@@ -70,16 +70,16 @@ give each its own worktree runs them one after another. Each starts per **Delega
 - The plan conflicts with the spec, or reality invalidates a recorded decision: stop,
   present the conflict, wait for the user.
 - The plan is silent on something a user will notice (wording, behavior on an error, a
-  limit): stop and offer options, recommended first. Silence in the plan is not a
-  delegation.
+  limit): take it by its tier in **Decisions** in `AGENTS.md`. Build the recommended option
+  and add a `decided:` line under Deviations. A stop-list item stops: offer options,
+  recommended first.
 
 ## Unattended
 
-When `oneshot` runs this skill, the third Deviations rule no longer stops. Silence in the plan
-is decided here, except about a behavior that already works, which follows **Everything after
-the gate** in `oneshot`. Each decision is recorded as one line with its reason and its evidence
-under **Assumptions** in the run log (`.oner/NNN-slug/oneshot.md`, the file the hook names),
-and reported at the end when the user might overturn it. That log is the one place assumptions
+When `oneshot` runs this skill, a stop the third Deviations rule calls for follows
+**Everything after the gate** in `oneshot`. Each decision is recorded as one line with its
+reason and its evidence under **Assumptions** in the run log (`.oner/NNN-slug/oneshot.md`, the
+file the hook names), and reported at the end when the user might overturn it. That log is the one place assumptions
 live, so plan.md gets no copy.
 
 Two things still stop, whatever else is running: a conflict with the spec or a contradicted

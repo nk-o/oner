@@ -40,7 +40,7 @@ browser driver the project already has, and reuse its test sign-in rather than b
 one. Sign in once and keep the session in that temp directory, signing in again only when it
 expires: an app that limits sign-in attempts locks out a CLI that signs in on every command.
 When the project has no driver, resolve one from a local harness outside the repository and say
-where in SKILL.md, because a new dependency in the project is the user's decision.
+where in SKILL.md, so the project's own dependencies stay as they are.
 
 When the app runs outside the repository, such as one local server shared by several projects,
 the CLI finds it through an environment variable with a documented default. Only one checkout

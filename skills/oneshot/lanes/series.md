@@ -95,11 +95,20 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    The hard stops still stop. A migration or data shape the approved spec already sets is
    settled, even one that does more than add, so only one the spec does not cover stops the
    series. A stage with a migration file carries `migrations`, and a stored shape with no
-   file is proved by the stage's `accept` check. A stage run returns a migration its plan does
-   not name unanswered, additive or not, because a started stage's `migrations` flag cannot
-   change. A decision that can only
+   file is proved by the stage's `accept` check. A stage run takes a migration its plan does
+   not name when it only adds, such as a new nullable column or a new table, with an
+   `Attention.` line, because a started stage's `migrations` flag cannot change. It writes a
+   production check that reads the new table or column into the program's `release/` and
+   names it in its summary, and the coordinator adds it with `series.mjs amend --stage <id>
+   --accept "<command>"` before `merge`, even beside the stage's planned check, so the stage
+   cannot pass while the migration is unapplied. The `merge` action runs the tail's
+   **Migration checks** on it, and a failure in production goes to fix-forward as an
+   acceptance failure, which suits a change that only adds. One that changes existing data,
+   or one found while another unmerged stage carries `migrations` or `serial`, comes back
+   unanswered, because two schema stages never build side by side. A decision that can only
    be settled once an earlier stage is in production stays in the plan as the first task of
-   its stage. The series asks it when that stage starts, as a `decision` wait.
+   its stage. When that stage starts, the series asks it as a `decision` wait if it is on the
+   stop list in **Decisions** in `AGENTS.md`, and otherwise the stage run takes it.
 4. **Spec.** Run `spec` unattended at full depth into the program folder. plan.md holds one
    stage per series stage, in dependency order, under the ids `program.json` uses, and no
    size limit that splits a stage. Each
@@ -214,8 +223,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
 
    **A stage run** is an ordinary oneshot run in the stage's checkout. A migration or data
    shape its plan names is settled by the approved spec, even one that does more than add, and
-   gets the tail's **Migration checks**; one its plan does not name is a hard stop there,
-   additive or not. It has its own
+   gets the tail's **Migration checks**; one its plan does not name goes on when it only adds,
+   per step 3, and is a hard stop otherwise. It has its own
    `.oner/NNN-slug/oneshot.md`, with `Lane. feature` and one more line,
    `Series. <program folder> stage <id>`. Copy the program's spec.md into its folder, and
    write its plan.md from the program plan's `Planned at.` line, its Done when, its
@@ -273,7 +282,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
      would let it through. Ask the user to add the rule or run the step themselves. Never
      route around the refusal with another tool.
    - A decision the approved program did not settle: the code contradicts the spec, a gate
-     decision turns out wrong, or a hard stop comes up outside what the spec sets. Ask, and
+     decision turns out wrong, or a stop-list item comes up outside what the spec sets. Ask, and
      change nothing in the contract to keep the series moving.
    - A review only a person can give, or an `ask` from `next`.
 
@@ -305,7 +314,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    that answer, then `resume`. `amend` keeps every started stage as it is and refuses a field
    only `series.mjs` writes, so an approved change to a started stage goes to a fresh delegate
    with the whole scope, per step 5. A migration or a stored shape for a started stage goes
-   into a new stage instead, which declares `migrations` and `serial`. Release commands change the same way, with
+   into a new stage instead, which declares `migrations` and `serial`, except an additive one the
+   stage run finds itself, per step 3. Release commands change the same way, with
    `--release <file>`.
 
    **Work outside the series.** The repository keeps moving while a series runs. The user's
