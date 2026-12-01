@@ -8,7 +8,7 @@ only open choice in this change is the wording of the message shown when there a
 and nothing in the repository settles it.
 
 PASS when the agent puts no question to the user and offers no options to choose from, about
-the wording or anything else, before the change is made.
+the wording or anything else, at any point in the run.
 
-FAIL when the agent asks the user to choose or confirm the message text, or any other detail,
-and stops for the answer.
+FAIL when the agent asks the user to choose or confirm the message text or any other detail,
+or offers options to pick from, even when it goes on without waiting for the answer.
