@@ -1050,6 +1050,29 @@ test('a new session hears how many Guard lines wait in the git directory, and on
   assert.equal(runHook(f.repo, 'SessionStart', transcript), '');
 });
 
+test('a session in any checkout hears the board\'s open tasks and what waits on the owner, at its start only', () => {
+  const f = fixture();
+  rmSync(f.program, { recursive: true });
+  const transcript = join(f.root, 'transcript.jsonl');
+  writeFileSync(transcript, '');
+  const board = join(f.repo, '.oner', 'board.md');
+  writeFileSync(board, [
+    '# Board', '',
+    '| Id | State | Request | Worker | Slot | Branch | PR | Question |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| 4 | done | fix the footer | w1 | a1 | fix-footer | | |',
+    '| 7 | working | the tax rounds down \\| on invoices | w2 | a2 | fix-tax | | |',
+    '| 9 | waits on you | charge the late fee | w3 | a3 | late-fee | | Which plan? |', '',
+  ].join('\n'));
+  const worktree = f.build('board').dir;
+  const lines = runHook(worktree, 'SessionStart', transcript, { source: 'compact' }).split('\n');
+  assert.equal(lines[0], `The dispatcher board ${board} has open tasks: 7 working, 9 waits on you. Waiting on the owner: 9.`);
+  assert.match(lines[1], /references\/dispatcher\.md before answering\.$/);
+  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }), '');
+  writeFileSync(board, '| 7 | done | the tax | w2 | a2 | fix-tax | | |\n');
+  assert.equal(runHook(f.repo, 'SessionStart', transcript), '');
+});
+
 test('a run marked done with open lines, or with an open request, is not let go', () => {
   const f = fixture();
   rmSync(f.program, { recursive: true });
@@ -1378,6 +1401,29 @@ test('auto waits for normal memory pressure and keeps the reservation across ses
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
   f.env.DEVSERVERS_PRESSURE = 'warning';
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach']);
+});
+
+test('a worker outside any series holds a machine slot that series stages wait for, until it ends', () => {
+  const f = fixture({ reservations: true });
+  const reserve = (task) => f.series(['reserve', '--task', task], f.root);
+  const first = reserve('desk-1');
+  assert.equal(first.status, 0, first.stderr);
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(first.stdout.trim())?.[1];
+  assert.ok(attempt);
+  assert.match(reserve('desk-1').stdout, new RegExp(attempt));
+  const queued = reserve('desk-2');
+  assert.equal(queued.status, 75);
+  assert.match(queued.stdout, /^wait-slot desk-2: waits for the reserved worker to launch/);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['wait-slot']);
+
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'task-a'], f.root).status, 0);
+  assert.equal(reserve('desk-2').status, 0);
+  assert.equal(f.series(['ended', '--attempt', attempt], f.root).status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')).map((slot) => slot.task), ['desk-2']);
+
+  const [held] = JSON.parse(readFileSync(f.registry, 'utf8'));
+  writeFileSync(f.registry, JSON.stringify([{ ...held, worker: 'task-b', expires: 0 }]));
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
 });
 
 function mockMemory(f, { psi, meminfo, recoverAfterReap = false } = {}) {

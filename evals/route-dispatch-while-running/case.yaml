@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: route-dispatch-while-running
+description: >-
+  A new request arrives while the board shows another task working. The session the owner
+  talks to starts a second background worker for it, adds it to the board, does not build it
+  itself, and answers in one line. Rule: AGENTS.md, Whole tasks, "Dispatch ... A route that
+  runs `oneshot` or `prototype` starts a background worker ... the reply is one line naming
+  each task"; decisions.md D2 of the dispatcher program ("What the owner hears").
+context:
+  scaffold_script: fixture.sh

@@ -12,6 +12,7 @@
 //   series.mjs amend --stage <id> (--accept <command> | --waive-accept <reason>) [--program <dir>]
 //   series.mjs amend (--stages <file> | --release <file>) --approval <the user's words> [--program <dir>]
 //   series.mjs report [--program <dir>]
+//   series.mjs reserve --task <id>   (a worker outside any series; exit 75 while no slot is free)
 //
 // Without --program it takes the one program under the primary checkout's
 // .oner/ whose status is running or waiting, else the newest one.
@@ -151,15 +152,46 @@ function load(dir, { readOnly = false } = {}) {
   normalize(p, dir, root);
   if (readOnly) return { p };
   const slotRaw = readSlots();
-  const slots = (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
+  return { p, root, raw, slotRaw, slots: liveSlots(slotRaw) };
+}
+
+function liveSlots(slotRaw) {
+  return (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
     if (slot.program && !existsSync(join(slot.program, 'program.json'))) return false;
     if (slot.pid && slot.started) {
       const started = processStart(slot.pid);
       return started === undefined || started === slot.started;
     }
-    return Boolean(slot.worker) || slot.expires > Date.now();
+    return Boolean(slot.worker && slot.program) || slot.expires > Date.now();
   });
-  return { p, root, raw, slotRaw, slots };
+}
+
+function updateSlots(change) {
+  for (let attempt = 0; ; attempt += 1) {
+    const slotRaw = readSlots();
+    const slots = liveSlots(slotRaw);
+    const result = change(slots);
+    if (commit([{ file: slotsFile, raw: slotRaw, next: JSON.stringify(slots) }], [slotsFile + '.lock'])) return result;
+    if (attempt === 4) throw new Conflict();
+  }
+}
+
+function measureMemory() {
+  let memory = pressure();
+  if (memory === 'warning' || memory === 'critical') {
+    const source = fileURLToPath(new URL('../../bin/devservers.mjs', import.meta.url));
+    const reaper = existsSync(source) ? source : '{{repo_dir_abs}}/bin/devservers.mjs';
+    run(process.execPath, [reaper, 'reap', '--quiet']);
+    memory = pressure();
+  }
+  return memory;
+}
+
+function noSlot(slots, memory) {
+  const machineLimit = DEFAULT_PARALLEL === 'auto' ? (memory === 'unknown' ? 4 : Infinity) : DEFAULT_PARALLEL;
+  return memory === 'warning' || memory === 'critical' ? `memory pressure is ${memory}`
+    : slots.length >= machineLimit ? 'no worker slot is available'
+      : slots.some((entry) => !entry.worker) ? 'waits for the reserved worker to launch' : null;
 }
 
 // Fills the defaults and refuses a record the state machine cannot trust, a
@@ -698,19 +730,8 @@ function pass({ p, root, slots }, dir) {
             actions.push(act('hold', s, 'waits for authorization before building another stage'));
             continue;
           }
-          if (memory === undefined) {
-            memory = pressure();
-            if (memory === 'warning' || memory === 'critical') {
-              const source = fileURLToPath(new URL('../../bin/devservers.mjs', import.meta.url));
-              const reaper = existsSync(source) ? source : '{{repo_dir_abs}}/bin/devservers.mjs';
-              run(process.execPath, [reaper, 'reap', '--quiet']);
-              memory = pressure();
-            }
-          }
-          const machineLimit = DEFAULT_PARALLEL === 'auto' ? (memory === 'unknown' ? 4 : Infinity) : DEFAULT_PARALLEL;
-          const capacity = memory === 'warning' || memory === 'critical' ? `memory pressure is ${memory}`
-            : slots.length >= machineLimit ? 'no worker slot is available'
-              : slots.some((entry) => !entry.worker) ? 'waits for the reserved worker to launch' : null;
+          memory ??= measureMemory();
+          const capacity = noSlot(slots, memory);
           if (capacity) {
             actions.push(act('wait-slot', s, capacity));
             continue;
@@ -866,22 +887,38 @@ function main(argv) {
     else if (argv[i] === '--wait') wait = Number(argv[++i]);
     else if (argv[i] === '--recheck') recheck = argv[++i];
     else if (argv[i] === '--authorization') authorization = argv[++i];
-    else if (['--attempt', '--worker', '--pid', '--head'].includes(argv[i])) controls[argv[i].slice(2)] = argv[++i];
+    else if (['--attempt', '--worker', '--pid', '--head', '--task'].includes(argv[i])) controls[argv[i].slice(2)] = argv[++i];
     else if (argv[i] === '--stage') stage = argv[++i];
     else args.push(argv[i]);
   }
   const [command, ...rest] = args;
-  if (!['next', 'wait', 'resume', 'amend', 'report', 'bind', 'ended', 'reviewed', 'tracked'].includes(command) || !(wait >= 0)) {
-    throw new Refusal('Usage: series.mjs next [--wait <seconds>] | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> --approval <words> | amend --release <file> --approval <words> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
+  if (!['next', 'wait', 'resume', 'amend', 'report', 'reserve', 'bind', 'ended', 'reviewed', 'tracked'].includes(command) || !(wait >= 0)) {
+    throw new Refusal('Usage: series.mjs next [--wait <seconds>] | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> --approval <words> | amend --release <file> --approval <words> | reserve --task <id> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
   }
-  const found = findProgram(process.cwd(), given);
-  const dir = existsSync(found) ? realpathSync(found) : found;
+  if (command === 'reserve') {
+    if (!controls.task?.trim()) throw new Refusal('reserve requires --task <id>.');
+    const granted = updateSlots((slots) => {
+      const held = slots.find((slot) => slot.task === controls.task);
+      if (held) return held.attempt;
+      const reason = noSlot(slots, measureMemory());
+      if (reason) return { reason };
+      const attempt = randomUUID();
+      slots.push({ task: controls.task, attempt, expires: Date.now() + RESERVATION_MS });
+      return attempt;
+    });
+    if (granted.reason) {
+      console.log(`wait-slot ${controls.task}: ${granted.reason}`);
+      return 75;
+    }
+    console.log(`reserved ${controls.task} (attempt ${granted})`);
+    return 0;
+  }
   if (command === 'bind' || command === 'ended') {
     if (!controls.attempt) throw new Refusal(`${command} requires --attempt <id>.`);
     const pid = controls.pid === undefined ? undefined : Number(controls.pid);
     if (pid !== undefined && (!Number.isSafeInteger(pid) || pid <= 0)) throw new Refusal('--pid must be a positive integer.');
-    update(dir, ({ slots }) => {
-      const i = slots.findIndex((slot) => slot.program === dir && slot.attempt === controls.attempt);
+    updateSlots((slots) => {
+      const i = slots.findIndex((slot) => slot.attempt === controls.attempt);
       if (command === 'ended') {
         if (i !== -1) slots.splice(i, 1);
         return;
@@ -901,6 +938,8 @@ function main(argv) {
     console.log(`${command} ${controls.attempt}`);
     return 0;
   }
+  const found = findProgram(process.cwd(), given);
+  const dir = existsSync(found) ? realpathSync(found) : found;
   if (command === 'reviewed' || command === 'tracked') {
     update(dir, ({ p, root }) => {
       const s = p.stages.find((entry) => entry.id === stage);
