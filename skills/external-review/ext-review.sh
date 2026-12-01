@@ -85,7 +85,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$mode" = consult ]; then
-  if [ ! -f "$question_file" ] || ! question="$(cat -- "$question_file")" || [ -z "${question//[[:space:]]/}" ]; then
+  if [ ! -f "$question_file" ] || ! question="$(cat < "$question_file")" || [ -z "${question//[[:space:]]/}" ]; then
     echo 'ext-review: --ask needs a readable, non-empty question file' >&2
     exit 2
   fi

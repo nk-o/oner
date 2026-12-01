@@ -46,8 +46,9 @@ in a file and run:
 {{skills_dir}}/external-review/ext-review.sh --ask question.md
 ```
 
-Include only context covered by the user's consent. Every enabled voice answers the same
-question using a sanitized copy, even on a clean tree. Use this script for consultations. A
+The question file is sent as written. Include only context covered by the user's consent,
+and get permission before sending context outside that scope. Every enabled voice answers
+the same question using a sanitized copy, even on a clean tree. Use this script for consultations. A
 delegate or subagent on the actual checkout has access beyond the snapshot the consent covers.
 
 Codex uses `codex exec` with the same sandbox settings as review. The other voices receive the
@@ -99,8 +100,9 @@ fails the review even when the CLI exits zero.
 
 **Codex** runs `codex exec review`, its own built-in review, with its own method and its own scope
 selection. It receives its own copy of the sanitized repository, with no custom review prompt. Its shell
-can write inside that copy, with network access and approvals disabled. The CLI ignores the
-user's Codex configuration and execution rules. It differs
+can write inside that copy, with network access and approvals disabled. Instructions limit
+reads to the snapshot. The workspace-write sandbox enforces the write boundary. The CLI
+ignores the user's Codex configuration and execution rules. It differs
 in how it looks, not only in the model behind it. The script gives it `--base` when the branch is
 ahead, `--uncommitted` when the tree is dirty, and both when both are true. Its model and
 effort come from `config.json` and apply to this run only; the defaults are `gpt-6.2-sol` at

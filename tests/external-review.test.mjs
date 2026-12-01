@@ -230,7 +230,8 @@ test('all voices answer the same question from sanitized copies of a clean tree'
   const bin = join(f.dir, 'bin');
   writeFileSync(join(f.repo, 'answer.txt'), 'before\n');
   const question = 'What does answer.txt say?\nQuote its contents.';
-  writeFileSync(join(f.dir, 'question.txt'), question);
+  writeFileSync(join(f.repo, '.git/info/exclude'), '/-\n');
+  writeFileSync(join(f.repo, '-'), question);
   writeFileSync(join(f.scripts, 'providers.env'), 'ENABLED="grok codex claude cursor"\n');
 
   for (const [cli, auth] of [['codex', 'login status'], ['claude', 'auth status'], ['cursor-agent', 'status']]) {
@@ -243,7 +244,7 @@ console.log(JSON.stringify({ args, prompt: readFileSync(0, 'utf8'), answer: read
   }
 
   assert.equal(f.run().status, 3);
-  const result = f.run(['--ask', '../question.txt']);
+  const result = f.run(['--ask', '-']);
   assert.equal(result.status, 0, result.stderr);
   const reports = Object.fromEntries([...result.stdout.matchAll(/^(\w+)\s+ok\s+(.+\.md)$/gm)].map(([, voice, file]) => [voice, file]));
   assert.deepEqual(Object.keys(reports).sort(), ['claude', 'codex', 'cursor', 'grok']);
