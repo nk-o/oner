@@ -58,8 +58,8 @@ one.
 Write a hand model only for steps the runner cannot execute: two processes, a queue, a
 database, a third party. Each step of the model is one atomic action in the code (one
 statement, one transaction, one request), and names the `file:line` it stands for. When the
-repository already runs a model checker such as TLA+ or Alloy, use it for these. Installing
-one is a new dependency and the user's decision.
+repository already runs a model checker such as TLA+ or Alloy, use it for these. Do not
+install one for this; the hand model covers it.
 
 ## 3. Write the world
 

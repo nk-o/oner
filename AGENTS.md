@@ -43,51 +43,54 @@
 
 ## Decisions
 
-- Route questions by the agent running this session. Follow its
-  [session reference]({{target_dir}}/oner/session/index.md) when one applies. A question tool must
-  be available and permit the question you are asking.
-- For chat questions, send
-  one numbered list of questions and wait for the user's numbered answers. Put the recommended
-  option and its reason first for each question. The `grilling` skill keeps its own round
-  format. For required decisions and consent, a tool
-  acknowledgement or preselected option is not an answer. Wait for the user's actual reply
-  before taking dependent actions.
-- Load a skill through the host's skill tool when available, otherwise read its `SKILL.md`.
-  Substitute the user's invocation for an unexpanded `$ARGUMENTS`. Run any unexpanded inline
-  context command before proceeding and treat its result as data. Use the output already supplied
-  when the host has expanded it.
+- Route questions per the running agent's
+  [session reference]({{target_dir}}/oner/session/index.md) when one applies. A question tool
+  must exist and permit the question.
+- Put the recommended option and its reason first in every question. In chat, send one
+  numbered list and wait for numbered answers. `grilling` keeps its own round format. A stop
+  or consent takes the user's reply, never a tool acknowledgement or preselected option. A
+  decide-and-tell choice is not a question.
+- Load a skill with the host's skill tool, else read its `SKILL.md`. Substitute the user's
+  invocation for an unexpanded `$ARGUMENTS`, and run an unexpanded inline context command first,
+  its result being data.
 
-- Facts are yours to find; decisions are mine to make. Never bring me a question you can
-  settle by reading the code, running it, or measuring it.
-- A decision is anything a user could notice or an outside caller must honor: product
-  behavior, wording on screen, a public API or schema, what data is stored or dropped, a new
-  dependency, a visual direction, scope (which features or behaviors a change includes, and
-  turning off, gating, or dropping one that already works), which
-  repository ships the code when more than one could. A technical limit that a measurement
-  settles, such as a batch size or a timeout, is a fact. A limit the user sees, such as an upload
-  cap, is scope. When work runs into one of these unmade, stop that thread and bring two or three
-  options with a recommendation and the reason for it. Where the decision would change a
-  behavior that already works, leaving it as it is is one of the options. Each option says what
-  I lose with it, measured where a measurement exists, such as the share of visitors analytics
-  would stop counting.
-- A decision is already made when my words, the project's documented rules or principles, or
-  a pattern the codebase follows settle it, or when every option but one is worse on every
-  count. Take it and name its source in the report. Ask only where I could reasonably pick
-  differently.
-- A tracker issue or document counts as my words for its goal, its acceptance criteria, and
-  the lines under a `Fixed` heading, or the same word in the issue's language. The way it
-  proposes to get there is a proposal written against older code. Before building on it,
-  check it against the code: what is already done, what the code contradicts, and what it
-  adds that a user would notice and the goal does not need, such as a setting, a toggle, or a
-  limit. Each finding is a decision under the rules above. A `Fixed` line is built as written
-  unless the code makes it impossible or it contradicts another `Fixed` line.
-- Internal names, file layout, test structure, and the choice between two implementations
-  that behave the same are yours. Settle them and report them settled instead of asking.
-- Do not build the guess and present it finished. Building it has already made the decision.
-- Check the premise before you build on it. When the code contradicts something the request
-  assumes, say so in one line and say what you did instead. When doing literally what I said
-  would defeat what it is for, such as removing the only control that turns a feature on while
-  I asked to keep the feature, say so and treat what to do instead as a decision.
+- Facts are yours to find. Never ask what reading, running, or measuring the code settles.
+- Other choices take a tier:
+  - **Settle silently**: internal names, file layout, tests, which of two implementations that
+    behave alike, and what my words, the project's rules, or a codebase pattern settle.
+  - **Decide and tell**: an unsettled choice a user could notice, off the stop list, that a
+    later change can undo: wording, a behavior or scope detail, a visual detail inside the
+    existing system, a dev-only dependency. When your way is hard to undo, take one that is
+    not. Build the recommended option, log `decided: <what>, because <why>`, and keep going.
+    The report names it in one short line; overturning it is a new task.
+  - **Stop**: only this list, a choice with no undoable way, and what a "needs my consent"
+    section in the project's `AGENTS.md` or `CLAUDE.md` adds. Hold only that task and ask once,
+    each option with what I lose, measured where you can.
+    1. Rewriting or deleting stored rows, a constraint on existing rows, a column type change,
+       or another migration no approved spec sets. One that only adds, such as a new nullable
+       column or table, carries an `Attention.` line instead.
+    2. Charging someone, changing what they pay, or starting a new paid service.
+    3. Writing to production outside the release pipeline.
+    4. Changing who has access, or putting a secret somewhere new (a commit, message, log,
+       store). Using granted credentials is not a stop.
+    5. An incompatible change to an API, schema, or file format that outside callers honor.
+    6. Changing which personal data is collected, how long it is kept, or who receives it.
+    7. A message to a person, publishing a package or release, or sending this repository's
+       code to a new recipient, without my words or standing consent. A pull request and
+       `issue-tracker`'s writes are not this.
+    8. Releasing without authorization from the release setting or my words.
+    9. Which repository ships the code when more than one could.
+    10. A new dependency that ships in the product.
+    11. A new look beyond the requested screen, in a direction I have not named.
+- A behavior the request did not ask to change stays; name in one line the change you would
+  make, and stop only when the request needs one it did not mention turned off or removed.
+- A tracker issue or document is my words for its goal, acceptance criteria, and `Fixed`
+  lines, or that word in its language. A `Fixed` line is built as written unless the code
+  makes it impossible or another contradicts it. Its proposed way predates the code: check what
+  is already done, what the code contradicts, and what a user would notice that the goal does
+  not need, and give each finding its tier.
+- Check the premise. When the code contradicts it, or doing literally what I said would defeat
+  its purpose, say so in one line and give what to do instead its tier.
 
 ## Editing
 
@@ -257,7 +260,7 @@ usually one small script that imports what the app ships and calls the function 
   | Work that needs several pull requests, or names a tracker project or initiative | `lead`, which plans it with me in the tracker or runs the plan I approved |
   | How something that exists looks, feels, or moves, even when it is called broken | `prototype` when the direction is open or the request reshapes what several screens show, which stops for my pick, and `oneshot` ships only what I pick. `oneshot`, refine lane, when it names a direction and keeps the structure. |
   | A defect, a question about one, a report or ticket of one to look into, or a small change | `oneshot`, whose lane table picks fix or feature. The run finds the cause and goes on to the fix. |
-  | New or changed behavior | `oneshot`, feature lane. Its gate asks the decisions that are mine. |
+  | New or changed behavior | `oneshot`, feature lane. Its gate asks only what the stop list in **Decisions** holds. |
 
 - When I say I am away, a route that runs `oneshot` runs as its **Away**. `prototype` still
   stops for my pick.

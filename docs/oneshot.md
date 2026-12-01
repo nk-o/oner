@@ -4,8 +4,9 @@
 /oneshot <the feature, the ticket, or the bug>
 ```
 
-`oneshot` carries one task from idea to an open pull request. It stops once, at the gate right
-after the analysis, to settle the decisions that are yours. Everything after the gate runs without
+`oneshot` carries one task from idea to an open pull request. It stops at most once, at the gate right
+after the analysis, and only for what the stop list in **Decisions** in `AGENTS.md` holds. It
+takes every other decision itself and lists each one a user could notice in its report. Everything after the gate runs without
 asking: the spec, the implementation, the checks, verification against the running product, review
 by the session's model and every enabled review model, the fixes the review proves, `gh pr create`, and
 `pr-wait` on the pull request until its checks and review bots are through. It does not merge,
@@ -29,11 +30,11 @@ and a skill you name wins over the table.
   watch. It merges the pull request once it is ready,
   waits for the repository's own pipeline to deploy, and runs the read-only production checks it
   finds. When nothing tells which commit production runs, it merges and reports production as
-  not verified, after watching the deploy. A gate that took its own recommendations while you
+  not verified, after watching the deploy. A run that left a stop-list item undone while you
   were away, or an answer that chose to stop at the pull request, ends the run at the pull
   request, unless you said to merge it. On either setting, a fix, refine, feature, refactor,
   or performance run you told to merge it yourself goes on to the same **Release** step, and so does
-  one you tell after its report. A review run on an existing pull request never merges it. The hard stops still stop, and a series still
+  one you tell after its report. A review run on an existing pull request never merges it. An item on the stop list still stops, and a series still
   asks for its own release authorization, unless the release setting is `production` and you
   answered the gate or approved the plan it runs.
 
@@ -54,15 +55,17 @@ A task that fits none of them gets a lane written for it in the run log.
 
 ## Decisions during the run
 
-Decisions taken after the gate go under **Assumptions** in the run log, each with its evidence,
-and the ones you might overturn appear in the final report. A question the run can answer by running something (behavior on
-an input, timing, what a library returns) is answered that way, not asked. Three kinds of decision
-stop the run wherever they come up: a contract outside the repository, dropping or overwriting
-data a user has, and a migration or stored data shape that does more than add. One that only
-adds is decided, flagged with `Attention.`, and checked right before the merge: it applies to
-existing rows, and the code production runs works on it. A clash with another open pull
-request's migration is noted, and whichever merges second meets it in its own checks. When you say you
-are stepping away, the gate takes its own recommended answers and keeps going.
+Decisions taken go under **Assumptions** in the run log, each with its evidence. Each one a
+user could notice appears in the final report as one short line under one heading, saying what
+was decided. A question the run can answer by running something (behavior on
+an input, timing, what a library returns) is answered that way, not asked. An item on the stop
+list stops the run wherever it comes up. A migration or stored data shape that only adds is
+not on it: it is decided, flagged with `Attention.`, and checked right before the merge: it
+applies to existing rows, and the code production runs works on it. A clash with another open
+pull request's migration is noted, and whichever merges second meets it in its own checks.
+When you say you are stepping away, the run never does a stop-list item and never asks it. It
+writes down what it would do and the consent that needs, finishes the work that does not
+depend on it, and stops when the request cannot be met without it.
 
 ## The run log
 
@@ -190,7 +193,9 @@ stage. A delegate reaches another provider only where the client supports it. Th
 The same run for when you are not watching, carried into production. Starting it by name is
 your authorization to merge and deploy this task, and it differs from `oneshot` in two ways:
 
-- The gate posts its screen and takes its own recommended answers.
+- The gate posts its screen and does not wait. It asks only before changing stored data beyond
+  adding to it or breaking an outside contract. Any other stop-list item is left undone and
+  named in the report, and the run ends there when the task cannot be done without it.
 - After the pull request is ready, the **Release** step runs whatever the release setting says.
   It releases the run as a one-stage series: merge, wait for the repository's own pipeline to
   deploy, then the production checks. When nothing tells which commit production runs, it merges,
