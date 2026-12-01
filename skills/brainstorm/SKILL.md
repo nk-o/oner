@@ -123,6 +123,8 @@ nothing until the user picks.
 
 ## Unattended
 
-When `oneshot` runs this skill, phase 2 is its gate, and the exit does not end the turn. The
+When `oneshot` runs this skill, phase 2 is its gate, and the exit does not end the turn. It
+asks only the ready decisions on the stop list in **Decisions** in `AGENTS.md`, and takes the
+recommended option of every other one as a `decided:` line under **Assumptions**. The
 decisions the user answered go into the run log's **Gate**, anything settled without asking
 goes under **Assumptions**, nothing is offered, and the closing line is left out. The lane's next step follows in the same turn.

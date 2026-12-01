@@ -23,21 +23,22 @@ log as a checklist, and runs the skills already in this set. What it adds is the
 ## The contract
 
 **One stop at most.** The run pauses at the gate and nowhere else, except to ask about a
-tracker issue already in progress elsewhere, per step 1. The gate can take several
+tracker issue already in progress elsewhere, per step 1, and at a stop-list item that comes up
+after the gate, per **Everything after the gate**. The gate can take several
 rounds of questions when many decisions are open, and it is still one stop. In the feature and
 plan lanes the gate is `brainstorm`'s phase 2, and in a series it also approves the stage map
 and the release, per [`lanes/series.md`](lanes/series.md). In the fix, refine, perf, refactor,
-and review lanes it posts one screen holding what the lane's gate step lists. A decision the user's
-words, the project's rules or principles, or the codebase already settle is not open, per
-**Decisions** in `AGENTS.md`: log it under **Assumptions** with its source. A tracker issue in
-scope settles only its goal, its acceptance criteria, and its `Fixed` lines. Check the rest
-against the code before the gate, per the same section, and bring what the check finds to the
-gate like any other decision. With no open
-decision left, post the screen as a status note, say `gate: nothing to settle`, and keep going
-in the same turn. Otherwise ask the open decisions with the question routing in `AGENTS.md`,
-recommended option first. A series' release authorization is consent, not a decision, so
-it is asked even when nothing else is, unless the release setting gives it, per **The
-authorization** in `series.md`.
+and review lanes it posts one screen holding what the lane's gate step lists. The gate asks
+only what the stop list in **Decisions** in `AGENTS.md` holds. Every other decision takes its
+tier there: one already settled goes under **Assumptions** with its source, and one to decide
+and tell is taken with its recommended option and goes under **Assumptions** as a `decided:`
+line. A tracker issue in scope settles only its goal, its acceptance criteria, and its `Fixed`
+lines. Check the rest against the code before the gate, per the same section, and sort what
+the check finds the same way. With no stop-list item left, post the screen as a status note,
+say `gate: nothing to settle`, and keep going in the same turn. Otherwise ask the stop-list
+items with the question routing in `AGENTS.md`, recommended option first. A series' release
+authorization is consent, not a decision, so it is asked even when nothing else is, unless the
+release setting gives it, per **The authorization** in `series.md`.
 
 The first line of the run log's **Gate** records how the gate ended, because the tail's
 **Release** reads it after a resume: `Outcome. nothing to settle`, `Outcome. answered`,
@@ -87,22 +88,23 @@ one. The log records where each secret lives, such as a credential store item or
 path, and never its value, so a later turn reuses it.
 
 **Everything after the gate is decided here, and not silently.** Each decision taken during
-the run goes into the run log's **Assumptions** as one line with its reason, and every one the
-user might overturn is in the final report. One kind is not decided here: turning off, gating,
-narrowing, or dropping a behavior that already works and that the request and the gate did not
-name, such as putting live analytics behind consent or adding a length limit. Leave that
-behavior as it is, and name the change you would make in the report as a line that waits on
-the user. When the request cannot be met while it stays, stop and ask, as at a hard stop.
+the run goes into the run log's **Assumptions** by its tier in **Decisions** in `AGENTS.md`,
+one a user could notice as a `decided: <what>, because <why>` line, and every `decided:` line
+is in the final report. A stop-list item met after the gate stops that run and is asked, as at
+a hard stop. A behavior that already works and that the request and the gate did not name,
+such as live analytics or an input with no length limit, stays as it is: name the change you
+would make in the report as a line that waits on the user. When the request cannot be met
+while it stays, stop and ask, as at a hard stop.
 
 **A fact is not a question.** Before the gate asks anything, settle every open fact by running
 something, as `brainstorm`'s phase 2 does, and log the result under **Assumptions**.
 
 **Away.** When the user says they are stepping away ("going to bed", "run until done", "I will
 read it in the morning"), the gate still posts its screen and does not wait: take the
-recommended option of every question, log each under **Assumptions**, and go on. Where an
-option would turn off, gate, narrow, or drop a behavior that already works, take leaving it as
-it is and report the rest per **Everything after the gate**, or stop when the request cannot be
-met that way. The hard
+recommended option of every question, log each under **Assumptions**, and go on. A stop-list
+item after the gate is taken the same way. Where an option would turn off, gate, narrow, or
+drop a behavior that already works, take leaving it as it is and report the rest per
+**Everything after the gate**, or stop when the request cannot be met that way. The hard
 stops and what only the user can do still stop, and a series' release is never authorized
 this way.
 
@@ -366,9 +368,9 @@ is not a second copy of it. Its length follows the result, per **Talking to me**
   the pull request.
 - **The proof.** The one check the outcome rests on, as the output it printed, only when a line
   below is there too.
-- **Assumptions** the user might overturn, one line each, no evidence attached. They approved
-  the gate and nothing since, so this is the part that is new to them. A part of the request
-  the run left out is one of these.
+- **Decisions taken** for the user, the `decided:` lines from **Assumptions**, one each, no
+  evidence attached. They approved the gate and nothing since, so this is the part that is new
+  to them. A part of the request the run left out is one of these.
 - **What waits on the user**, one line each: a pull request that is not ready and what it
   waits on, a question, a login, a check that could not run, a tracker update that failed. A
   skipped step, an **Attention** line, a `LATER` finding, or a kept workaround goes here only
