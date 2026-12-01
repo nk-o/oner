@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, test } from 'node:test';
 import { NEW, OLD, migrate } from '../skills/oneshot/migrate.mjs';
+import { isolateWorkerRegistry } from './series-worker-registry.mjs';
 
 const seriesScript = resolve('skills/oneshot/series.mjs');
 const hook = resolve('skills/oneshot/hook.sh');
@@ -63,17 +64,9 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
   const ghLog = join(root, 'gh.log');
   writeFileSync(ghState, JSON.stringify({ prs: {} }));
   writeFileSync(ghLog, '');
-  const home = cache ? dirname(cache) : root;
-  const registry = join(home, '.cache', 'oner-series-workers', 'worker-slots.json');
-  const preload = join(root, 'user-home.cjs');
-  writeFileSync(preload, `
-    const os = require('node:os');
-    const user = os.userInfo();
-    os.userInfo = () => ({ ...user, homedir: process.env.SERIES_TEST_HOME });
-    require('node:module').syncBuiltinESMExports();
-  `);
-  const env = { ...process.env, SERIES_TEST_HOME: home, NODE_OPTIONS: `--require=${preload}`,
-    XDG_CACHE_HOME: join(home, '.cache'), DEVSERVERS_STATE: join(root, 'devservers'), DEVSERVERS_PRESSURE: 'normal', PATH: `${bin}:${process.env.PATH}`, GH_STATE: ghState, GH_LOG: ghLog };
+  const { env: registryEnv, registry } = isolateWorkerRegistry(root, cache ? dirname(cache) : root);
+  const env = { ...process.env, ...registryEnv, DEVSERVERS_STATE: join(root, 'devservers'), DEVSERVERS_PRESSURE: 'normal',
+    PATH: `${bin}:${process.env.PATH}`, GH_STATE: ghState, GH_LOG: ghLog };
 
   const program = join(repo, '.oner', '001-billing');
   mkdirSync(program, { recursive: true });
@@ -1628,6 +1621,19 @@ test('a process with the same PID and a different start time does not hold a slo
   const [retry] = f.series(['next']).actions;
   assert.equal(retry.kind, 'start');
   assert.ok(!retry.detail.includes(attempt));
+});
+
+test('the host can end an attempt when ps becomes unavailable', () => {
+  const f = fixture({ reservations: true });
+  const [start] = f.series(['next']).actions;
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)[1];
+  const bound = f.series(['bind', '--attempt', attempt, '--worker', 'worker-a', '--pid', String(process.pid)]);
+  assert.equal(bound.status, 0, bound.stderr);
+  writeFileSync(join(f.root, 'bin', 'ps'), '#!/bin/sh\necho denied >&2\nexit 1\n', { mode: 0o755 });
+  assert.equal(f.series(['next']).actions[0].detail, `worker-a (attempt ${attempt})`);
+  const ended = f.series(['ended', '--attempt', attempt]);
+  assert.equal(ended.status, 0, ended.stderr);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
 });
 
 test('an expired worker lease keeps the attempt until the host reports it ended', () => {

@@ -65,8 +65,8 @@ function run(cmd, args, cwd, env = process.env) {
 
 function processStart(pid) {
   const { code, out, err } = run('ps', ['-p', String(pid), '-o', 'stat=,lstart='], undefined, { ...process.env, LC_ALL: 'C', TZ: 'UTC' });
-  if (code !== 0 && (code !== 1 || err.trim())) throw new Refusal(`Could not inspect worker PID ${pid}: ${lastLine(err)}`);
-  return /^(?!Z)\S+\s+(.+)$/.exec(out.trim())?.[1];
+  if (code !== 0) return code === 1 && !err.trim() ? null : undefined;
+  return /^(?!Z)\S+\s+(.+)$/.exec(out.trim())?.[1] ?? null;
 }
 
 function git(root, args, { ok = false } = {}) {
@@ -153,7 +153,10 @@ function load(dir, { readOnly = false } = {}) {
   const slotRaw = readSlots();
   const slots = (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
     if (slot.program && !existsSync(join(slot.program, 'program.json'))) return false;
-    if (slot.pid && slot.started) return processStart(slot.pid) === slot.started;
+    if (slot.pid && slot.started) {
+      const started = processStart(slot.pid);
+      return started === undefined || started === slot.started;
+    }
     return Boolean(slot.worker) || slot.expires > Date.now();
   });
   return { p, root, raw, slotRaw, slots };

@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { isolateWorkerRegistry } from './series-worker-registry.mjs';
 
 const seriesScript = resolve('skills/oneshot/series.mjs');
 const DEPTH = 4;
@@ -48,11 +49,11 @@ function world() {
   const handMerge = g('rev-parse', 'HEAD');
   g('push', '-q', 'origin', 'main');
   writeFileSync(join(root, 'bin', 'gh'), FAKE_GH, { mode: 0o755 });
-  const env = { ...process.env, XDG_CACHE_HOME: join(root, 'cache'), DEVSERVERS_PRESSURE: 'normal', PATH: `${join(root, 'bin')}:${process.env.PATH}`, GH_DIR: ghDir };
+  const { env: registryEnv, registry } = isolateWorkerRegistry(root);
+  const env = { ...process.env, ...registryEnv, DEVSERVERS_PRESSURE: 'normal', PATH: `${join(root, 'bin')}:${process.env.PATH}`, GH_DIR: ghDir };
   const program = join(repo, '.oner', '001-model');
   mkdirSync(program, { recursive: true });
   const record = join(program, 'program.json');
-  const registry = join(env.XDG_CACHE_HOME, 'oner-series-workers', 'worker-slots.json');
   const prs = { a: 1, b: 2 };
   for (const [id, number] of Object.entries(prs)) {
     writeFileSync(join(ghDir, `list-model-${id}.json`), JSON.stringify([{ number, url: `https://github.test/pull/${number}` }]));
