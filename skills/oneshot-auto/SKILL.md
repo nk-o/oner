@@ -6,7 +6,8 @@ description: >-
   deploy is verified in production. It stops only for a change that destroys data, a
   migration that does more than add or fails its checks, a change that breaks an outside
   contract, and a login only the user can supply. Any other stop-list item, such as a payment
-  or a new product dependency, it leaves undone and names in its report. A tracker issue already in progress
+  or a new product dependency, it leaves undone and names in its report, and it ends there when
+  the task cannot be done without one. A tracker issue already in progress
   elsewhere ends the run before any work, without a pull request. The user starts it by name. For
   a run that ends at a ready pull request, use `oneshot`.
 argument-hint: "[feature idea, ticket, or bug report]"

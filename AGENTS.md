@@ -45,7 +45,7 @@
 
 - Route questions per the running agent's
   [session reference]({{target_dir}}/oner/session/index.md) when one applies. A question tool
-  must be available and permit the question.
+  must exist and permit the question.
 - Put the recommended option and its reason first in every question. In chat, send one
   numbered list and wait for numbered answers. `grilling` keeps its own round format. A stop
   or consent takes the user's reply, never a tool acknowledgement or preselected option. A
@@ -76,14 +76,14 @@
     5. An incompatible change to an API, schema, or file format that outside callers honor.
     6. Changing which personal data is collected, how long it is kept, or who receives it.
     7. A message to a person, publishing a package or release, or sending this repository's
-       code to a new recipient, without my words or a standing consent. A pull request and
+       code to a new recipient, without my words or standing consent. A pull request and
        `issue-tracker`'s writes are not this.
     8. Releasing without authorization from the release setting or my words.
     9. Which repository ships the code when more than one could.
     10. A new dependency that ships in the product.
     11. A new look beyond the requested screen, in a direction I have not named.
-- A behavior the request did not mention stays; name in one line the change you would make,
-  and stop only when the request needs it turned off or removed.
+- A behavior the request did not ask to change stays; name in one line the change you would
+  make, and stop only when the request needs one it did not mention turned off or removed.
 - A tracker issue or document is my words for its goal, acceptance criteria, and `Fixed`
   lines, or that word in its language. A `Fixed` line is built as written unless the code
   makes it impossible or another contradicts it. Its proposed way predates the code: check what

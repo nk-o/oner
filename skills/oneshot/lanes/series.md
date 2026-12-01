@@ -97,10 +97,15 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    series. A stage with a migration file carries `migrations`, and a stored shape with no
    file is proved by the stage's `accept` check. A stage run takes a migration its plan does
    not name when it only adds, such as a new nullable column or a new table, with an
-   `Attention.` line, because a started stage's `migrations` flag cannot change. Its `accept`
-   check then reads the new table or column in production, so the stage cannot pass while the
-   migration is unapplied, and the `merge` action runs the tail's **Migration checks** on it.
-   One that changes existing data comes back unanswered. A decision that can only
+   `Attention.` line, because a started stage's `migrations` flag cannot change. It writes a
+   production check that reads the new table or column into the program's `release/` and
+   names it in its summary, and the coordinator adds it with `series.mjs amend --stage <id>
+   --accept "<command>"` before `merge`, even beside the stage's planned check, so the stage
+   cannot pass while the migration is unapplied. The `merge` action runs the tail's
+   **Migration checks** on it, and a failure in production goes to fix-forward as an
+   acceptance failure, which suits a change that only adds. One that changes existing data,
+   or one found while another unmerged stage carries `migrations` or `serial`, comes back
+   unanswered, because two schema stages never build side by side. A decision that can only
    be settled once an earlier stage is in production stays in the plan as the first task of
    its stage. When that stage starts, the series asks it as a `decision` wait if it is on the
    stop list in **Decisions** in `AGENTS.md`, and otherwise the stage run takes it.

@@ -195,7 +195,7 @@ your authorization to merge and deploy this task, and it differs from `oneshot` 
 
 - The gate posts its screen and does not wait. It asks only before changing stored data beyond
   adding to it or breaking an outside contract. Any other stop-list item is left undone and
-  named in the report.
+  named in the report, and the run ends there when the task cannot be done without it.
 - After the pull request is ready, the **Release** step runs whatever the release setting says.
   It releases the run as a one-stage series: merge, wait for the repository's own pipeline to
   deploy, then the production checks. When nothing tells which commit production runs, it merges,

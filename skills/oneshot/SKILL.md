@@ -108,11 +108,13 @@ something, as `brainstorm`'s phase 2 does, and log the result under **Assumption
 **Away.** When the user says they are stepping away ("going to bed", "run until done", "I will
 read it in the morning"), the gate still posts its screen and does not wait. A stop-list item
 is never performed and never asked, at the gate or after it: log the recommended option and
-the consent it needs under **Assumptions**, report it as a line that waits on the user, and go
-on with the work that does not depend on it. When the request cannot be met without it, set
+the consent it needs under **Assumptions**, set the **Gate**'s line to `Outcome. away` so
+**Release** does not merge, report it as a line that waits on the user, and go on with the
+work that does not depend on it. When the request cannot be met without it, set
 `Status. stopped: <that line>` and report. A behavior that already works stays per
-**Everything after the gate**, and where that section stops and asks, the run stops this way. What only the user can do still stops, and a series' release is never
-authorized this way.
+**Everything after the gate**, and where that section stops and asks, the run stops this
+way. What only the user can do, and a check the tail calls a hard stop, still stop, and a
+series' release is never authorized this way.
 
 **A skipped step stays visible.** A lane step you decide not to run stays in the log's
 **Lane** as `- [x] <title> skip: <reason>`, never dropped. The lane files exist to stop a run
