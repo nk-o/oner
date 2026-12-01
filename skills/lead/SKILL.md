@@ -86,7 +86,7 @@ stage per pull request, from the tracker plan and the code. Then `program.json`:
   Stages of one issue follow each other in plan order.
 - **`serial: true`** for a stage that touches a database schema, a migration, a lockfile, or
   deploy config, and `migrations: true` for one that carries a migration.
-- **`parallel`**: {{orchestration_parallel}}, from config.
+- **`parallel`**: the installed setting is `{{orchestration_parallel}}`. Leave this field out to use the setting.
 
 A blocked-by cycle is a question at the stop. An initiative across several repositories gets
 one program per repository. A stage blocked by work outside its program, in another

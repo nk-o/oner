@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, test } from 'node:test';
 import { NEW, OLD, migrate } from '../skills/oneshot/migrate.mjs';
 
@@ -37,7 +38,7 @@ if (args[0] === 'pr' && args[1] === 'list') {
 } else process.exit(1);
 `;
 
-function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stage' } = {}) {
+function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stage', reservations = false, autoReview = true, cache } = {}) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'series-'));
   fixtures.push(root);
   const repo = join(root, 'repo');
@@ -62,7 +63,7 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
   const ghLog = join(root, 'gh.log');
   writeFileSync(ghState, JSON.stringify({ prs: {} }));
   writeFileSync(ghLog, '');
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_STATE: ghState, GH_LOG: ghLog };
+  const env = { ...process.env, XDG_CACHE_HOME: cache ?? join(root, 'cache'), DEVSERVERS_PRESSURE: 'normal', PATH: `${bin}:${process.env.PATH}`, GH_STATE: ghState, GH_LOG: ghLog };
 
   const program = join(repo, '.oner', '001-billing');
   mkdirSync(program, { recursive: true });
@@ -82,12 +83,23 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
   });
   writeFileSync(join(root, 'deployed'), g('rev-parse', 'HEAD') + '\n');
 
-  const series = (args, cwd = repo) => {
-    const r = spawnSync(process.execPath, [seriesScript, ...args], { cwd, env, encoding: 'utf8' });
+  const series = (args, cwd = repo, entry = seriesScript) => {
+    const r = spawnSync(process.execPath, [entry, ...args], { cwd, env, encoding: 'utf8' });
     const actions = args[0] !== 'next' ? [] : r.stdout.split('\n').slice(2).filter(Boolean).map((line) => {
       const [, kind, stage, detail] = /^(\S+) (\S+): (.*)$/.exec(line);
       return { kind, stage, detail };
     });
+    // These callers finish each launch before starting another pass.
+    if (!reservations) {
+      for (const action of actions) {
+        const match = action.detail.match(/ \(attempt ([a-f0-9-]+)\)$/);
+        if (!match) continue;
+        const programFlag = args.indexOf('--program');
+        const ended = series(['ended', '--attempt', match[1], '--program', programFlag === -1 ? program : args[programFlag + 1]], cwd);
+        assert.equal(ended.status, 0, ended.stderr);
+        action.detail = action.detail.slice(0, match.index);
+      }
+    }
     return { ...r, actions };
   };
   const gh = (update) => {
@@ -118,6 +130,13 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
       s.prs[branch] = { number, url: `https://github.test/fixture/pull/${number}`, state: 'OPEN', headRefOid: head,
         mergeStateStatus: 'CLEAN', reviewDecision: '', statusCheckRollup: rollup, mergeCommit: null };
     });
+    if (autoReview) {
+      const id = record().stages.find((s) => (s.branch ?? `billing-${s.id}`) === branch)?.id;
+      if (id) {
+        const reviewed = series(['reviewed', '--stage', id, '--head', head]);
+        assert.equal(reviewed.status, 0, reviewed.stderr);
+      }
+    }
     return number;
   };
   // What `gh pr merge --squash` does on GitHub: one new commit on main with the branch's tree.
@@ -783,8 +802,8 @@ test('a stage that waits on the user holds only the stages that depend on it', (
   r = f.series(['next']);
   assert.equal(f.record().status, 'waiting', 'nothing can act until the user answers');
   assert.match(f.record().waiting.action, /^stage schema: .*needs an approving review/);
-  assert.deepEqual(r.actions.map((x) => x.kind), ['ask']);
-  assert.match(r.actions[0].detail, /stage schema: .*Ask the user, then run series.mjs resume$/);
+  assert.deepEqual(r.actions.map((x) => x.kind), ['asked']);
+  assert.match(r.actions[0].detail, /needs an approving review$/);
 
   assert.equal(f.series(['resume']).status, 0);
   assert.equal(f.record().status, 'running');
@@ -1052,7 +1071,7 @@ test('the hook keeps the coordinator going until the series is done, once per st
   assert.match(first, /oneshot series in .*001-billing is open, 0 of 2 stages done/);
   assert.equal(runHook(b.dir, 'Stop', transcript), '', 'a turn that changed nothing is let go');
   assert.equal(runHook(b.dir, 'Stop', bystander), '');
-  assert.match(runHook(b.dir, 'SessionStart', bystander), /oneshot series is open in this repository/);
+  assert.match(runHook(b.dir, 'SessionStart', bystander), /read ## Now in .*oneshot\.md, then run/);
   assert.equal(runHook(b.dir, 'UserPromptSubmit', bystander, { prompt: 'hello' }), '');
   assert.equal(runHook(b.dir, 'Stop', transcript), '', 'another session\'s prompt does not re-arm the coordinator');
   const reporter = join(f.root, 'reporter.jsonl');
@@ -1294,4 +1313,169 @@ test('every spelling of an old path on one line is rewritten, and only to an ent
   }
   assert.equal(readFileSync(join(f.program, 'notes.md'), 'utf8'),
     `test -d ~/repo/${NEW}/001-billing && $HOME/repo/${NEW}/001-billing/release/accept.sh\nSee ~/repo/${OLD}/001-billing+old/plan.md.\n`);
+});
+
+test('without release authorization only one independent stage receives a start', () => {
+  const f = fixture({ authorization: null, reservations: true });
+  const p = f.record();
+  p.parallel = 2;
+  p.stages[1].after = [];
+  f.writeRecord(p);
+  assert.deepEqual(f.series(['next']).actions.map(({ kind, stage }) => [kind, stage]), [['start', 'schema'], ['hold', 'api']]);
+  assert.deepEqual(f.series(['next']).actions.map(({ kind, stage }) => [kind, stage]), [['attach', 'schema'], ['hold', 'api']]);
+});
+
+test('a reservation survives a second next, binds once, and can be reclaimed', () => {
+  const f = fixture({ reservations: true });
+  const [start] = f.series(['next']).actions;
+  assert.equal(start.kind, 'start');
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)?.[1];
+  assert.ok(attempt);
+  assert.match(f.series(['next']).actions[0].detail, new RegExp(attempt));
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker-b']).status, 2);
+  assert.match(f.series(['next']).actions[0].detail, /^worker-a /);
+  assert.equal(f.series(['ended', '--attempt', attempt]).status, 0);
+
+  const [retry] = f.series(['next']).actions;
+  assert.equal(retry.kind, 'start');
+  assert.ok(!retry.detail.includes(attempt));
+  const registry = join(f.env.XDG_CACHE_HOME, 'oner', 'worker-slots.json');
+  const [slot] = JSON.parse(readFileSync(registry, 'utf8'));
+  writeFileSync(registry, JSON.stringify([{ ...slot, expires: 0 }]));
+  const [fresh] = f.series(['next']).actions;
+  assert.equal(fresh.kind, 'start');
+  assert.ok(!fresh.detail.includes(slot.attempt));
+});
+
+test('auto waits for normal memory pressure and keeps the reservation across sessions', () => {
+  const f = fixture({ reservations: true });
+  for (const pressure of ['warning', 'critical']) {
+    f.env.DEVSERVERS_PRESSURE = pressure;
+    const r = f.series(['next']);
+    assert.deepEqual(kinds(r, 'schema'), ['hold']);
+    assert.match(r.actions[0].detail, new RegExp(pressure));
+  }
+  f.env.DEVSERVERS_PRESSURE = 'normal';
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
+  f.env.DEVSERVERS_PRESSURE = 'warning';
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach']);
+});
+
+test('a stage waiting on GitHub review resumes when approval appears', () => {
+  const f = fixture({ autoReview: false });
+  const b = f.build('schema');
+  f.openPr(b.branch, b.head);
+  f.gh((s) => { s.prs[b.branch].reviewDecision = 'REVIEW_REQUIRED'; });
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['ask']);
+  assert.equal(f.record().status, 'waiting');
+  f.gh((s) => { s.prs[b.branch].reviewDecision = 'APPROVED'; });
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['review']);
+  assert.equal(f.record().status, 'running');
+  assert.equal(f.stage('schema').waiting, undefined);
+});
+
+test('clean base merges preserve review and a new green change needs review', () => {
+  const f = fixture({ autoReview: false });
+  const b = f.build('schema');
+  f.openPr(b.branch, b.head);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['review']);
+  assert.equal(f.series(['reviewed', '--stage', 'schema', '--head', b.head]).status, 0);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['merge']);
+
+  f.g('commit', '--allow-empty', '-qm', 'Update main');
+  f.g('push', '-q', 'origin', 'main');
+  const inStage = (...args) => execFileSync(git, ['-C', b.dir, ...args], { encoding: 'utf8' }).trim();
+  inStage('merge', '-q', '--no-edit', 'origin/main');
+  const updated = inStage('rev-parse', 'HEAD');
+  f.gh((s) => { s.prs[b.branch].headRefOid = updated; });
+  assert.match(f.series(['next']).actions[0].detail, new RegExp(`--match-head-commit ${updated}$`));
+
+  inStage('commit', '--allow-empty', '-qm', 'New unreviewed change');
+  const changed = inStage('rev-parse', 'HEAD');
+  f.gh((s) => { s.prs[b.branch].headRefOid = changed; });
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['review']);
+  assert.equal(f.series(['reviewed', '--stage', 'schema', '--head', updated]).status, 2);
+  assert.equal(f.stage('schema').approvedHead, undefined);
+});
+
+test('verified production repeats the tracker action until the write is acknowledged', () => {
+  const f = fixture({ autoReview: false });
+  const p = f.record();
+  const sha = f.g('rev-parse', 'HEAD');
+  p.stages = [{ id: 'schema', state: 'done', approvedHead: sha, merge: sha, deployed: sha, verifiedAt: '2026-01-01T00:00:00Z' }];
+  f.writeRecord(p);
+  writeFileSync(join(f.program, 'tracker.json'), '{}');
+  assert.equal(f.series(['report']).status, 1);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['tracker']);
+  assert.equal(f.record().status, 'running');
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['tracker']);
+  assert.equal(f.series(['tracked', '--stage', 'schema']).status, 0);
+  assert.equal(f.series(['next']).actions[0].kind, 'complete');
+  assert.equal(f.series(['report']).status, 0);
+});
+
+test('two writers interleaved after the comparison both keep their stage waits', async () => {
+  const f = fixture();
+  const marker = join(f.root, 'compared');
+  const release = join(f.root, 'release');
+  const preload = join(f.root, 'pause-after-compare.cjs');
+  writeFileSync(preload, `
+    const fs = require('node:fs');
+    const write = fs.writeFileSync;
+    fs.writeFileSync = function (file, ...args) {
+      if (String(file).startsWith(process.env.PROGRAM_FILE + '.') && !fs.existsSync(process.env.COMPARED)) {
+        write(process.env.COMPARED, '');
+        const timer = new Int32Array(new SharedArrayBuffer(4));
+        while (!fs.existsSync(process.env.RELEASE)) Atomics.wait(timer, 0, 0, 10);
+      }
+      return write(file, ...args);
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  const writer = (stage, env) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [seriesScript, 'wait', 'decision', stage, '--stage', stage], { cwd: f.repo, env });
+    let stderr = '';
+    child.stderr.on('data', (data) => { stderr += data; });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stderr }));
+  });
+  const first = writer('schema', { ...f.env, NODE_OPTIONS: `--require=${preload}`,
+    PROGRAM_FILE: join(f.program, 'program.json'), COMPARED: marker, RELEASE: release });
+  let second;
+  try {
+    const deadline = Date.now() + 5000;
+    while (!existsSync(marker) && Date.now() < deadline) await delay(10);
+    assert.ok(existsSync(marker), 'the first writer reached the write after comparing the record');
+    second = writer('api', f.env);
+    await Promise.race([second, delay(1000, undefined, { ref: false })]);
+  } finally {
+    writeFileSync(release, '');
+    const a = await first;
+    assert.equal(a.code, 0, a.stderr);
+  }
+  const b = await second;
+  assert.equal(b.code, 0, b.stderr);
+  assert.deepEqual(f.record().stages.map((s) => s.waiting?.action), ['schema', 'api']);
+});
+
+test('a numeric installed ceiling shares slots across programs', () => {
+  const a = fixture({ reservations: true });
+  const b = fixture({ reservations: true, cache: a.env.XDG_CACHE_HOME });
+  const installed = join(a.root, 'series.mjs');
+  writeFileSync(installed, readFileSync(seriesScript, 'utf8')
+    .replace('{{orchestration_parallel}}', '1')
+    .replace('{{repo_dir_abs}}', resolve('.')));
+  copyFileSync(join(dirname(seriesScript), 'migrate.mjs'), join(a.root, 'migrate.mjs'));
+  const lock = join(dirname(seriesScript), 'state-lock.mjs');
+  if (existsSync(lock)) copyFileSync(lock, join(a.root, 'state-lock.mjs'));
+
+  const [first] = a.series(['next'], a.repo, installed).actions;
+  assert.equal(first.kind, 'start');
+  assert.match(b.series(['next'], b.repo, installed).actions[0].detail, /no worker slot is available/);
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(first.detail)[1];
+  assert.equal(a.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  assert.match(b.series(['next'], b.repo, installed).actions[0].detail, /no worker slot is available/);
+  assert.equal(a.series(['ended', '--attempt', attempt]).status, 0);
+  assert.deepEqual(kinds(b.series(['next'], b.repo, installed), 'schema'), ['start']);
 });

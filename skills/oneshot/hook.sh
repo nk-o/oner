@@ -199,7 +199,7 @@ Set \`Status. running\` and run each one, or tick it as \`- [x] <title> skip: <r
 $driving
 EOF
       message="$message
-Only series.mjs marks a stage done: a finished worker, green local checks, an open or merged pull request, and a started deployment do not. Run \`$series next --program <folder>\` for each series above and take the first action it prints, with any status note in the same message as the tool call. If a stage needs the user, for a decision or a review only they can give, run \`$series wait <reason> \"<pending action>\" --stage <id> --program <folder>\`, hand the other stages' work to background delegates, then ask and end the turn. When every action left is a wait or a question already asked, end the turn. For a lost login, leave out --stage. If the user's last message was about something else, end the turn and leave the series open."
+Only series.mjs marks a stage done: a finished worker, green local checks, an open or merged pull request, and a started deployment do not. Read ## Now in each series log, then run \`$series next --program <folder>\` for each series above and take the first action it prints, with any status note in the same message as the tool call. If a stage needs the user, for a decision or a review only they can give, run \`$series wait <reason> \"<pending action>\" --stage <id> --program <folder>\`, hand the other stages' work to background delegates, then ask and end the turn. When every action left is a wait or a question already asked, end the turn. For a lost login, leave out --stage. If the user's last message was about something else, end the turn and leave the series open."
     elif has_asks && ! held; then
       state="$asks_state"
       tracked="$(cat "$requests" 2>/dev/null)"
@@ -266,7 +266,7 @@ EOF
       if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] || coordinates "$program"; then
         skill=oneshot
         [ -f "$program/tracker.json" ] && skill=lead
-        printf '%s\n' "An oneshot series is open in this repository, status $(pstatus "$program"), $(progress "$program"). Its folder $program holds the approved spec, the plan, and program.json, which is the state. One session coordinates it. If the task at hand is to continue that series, load the $skill SKILL.md and follow lanes/series.md: run \`$series next --program $program\` before anything else. For its state alone, run \`$series report --program $program\`, which changes nothing. While it is waiting, ask the user for what its pending action needs, then run \`$series resume --program $program\`."
+        printf '%s\n' "An oneshot series is open in this repository, status $(pstatus "$program"), $(progress "$program"). Its folder $program holds the approved spec, the plan, and program.json, which is the state. One session coordinates it. If the task at hand is to continue that series, load the $skill SKILL.md and follow lanes/series.md: read ## Now in $program/oneshot.md, then run \`$series next --program $program\`. For its state alone, run \`$series report --program $program\`, which changes nothing. While it is waiting, ask the user for what its pending action needs, then run \`$series resume --program $program\`."
       fi
     done <<EOF
 $programs

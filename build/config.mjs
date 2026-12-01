@@ -156,8 +156,8 @@ export function validateConfig(raw, repoDir) {
 
   const orchestration = objectAt(raw.orchestration, 'orchestration', at);
   onlyKeys(orchestration, ['parallel'], 'orchestration', at);
-  if (orchestration.parallel !== undefined && !(Number.isInteger(orchestration.parallel) && orchestration.parallel >= 1)) {
-    throw at('orchestration.parallel', 'must be a whole number of stages, 1 or more');
+  if (orchestration.parallel !== undefined && orchestration.parallel !== 'auto' && !(Number.isInteger(orchestration.parallel) && orchestration.parallel >= 1)) {
+    throw at('orchestration.parallel', 'must be a whole number of stages, 1 or more, or auto');
   }
 
   const executorsIn = objectAt(raw.executors, 'executors', at);
@@ -214,7 +214,7 @@ export function validateConfig(raw, repoDir) {
     targets[name] = { enabled: t.enabled ?? (spec.alwaysOn || existsSync(dir)), explicit: t.enabled !== undefined, dir };
   }
 
-  return { language: raw.language?.trim() ?? 'English', localRepository, disabledSkills: disabled, effort, reviewers, reviewBots, ...switches, autoCompact: compact.tokens ?? null, oneshotRelease: oneshot.release ?? 'pr', parallel: orchestration.parallel ?? 4, executors, assignments, targets };
+  return { language: raw.language?.trim() ?? 'English', localRepository, disabledSkills: disabled, effort, reviewers, reviewBots, ...switches, autoCompact: compact.tokens ?? null, oneshotRelease: oneshot.release ?? 'pr', parallel: orchestration.parallel ?? 'auto', executors, assignments, targets };
 }
 
 export function listSkills(repoDir) {

@@ -144,8 +144,9 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    whatever else reports. `base` defaults to the remote's default branch, and a stage's
    `branch` to `<slug>-<id>`. `parallel`, a whole number of 1 or more, caps how many stages
    are built at once, counting those whose pull request is open but not yet approved for
-   merge; without it the cap is `{{orchestration_parallel}}`, from `orchestration.parallel` in
-   oner's config. A stage that touches the schema, migrations, a lockfile, or deploy config
+   merge. The installed `orchestration.parallel` is `{{orchestration_parallel}}`. The machine grants
+   slots at normal memory pressure. A numeric installed setting caps workers across series.
+   Without release authorization, the program builds at most one stage. A stage that touches the schema, migrations, a lockfile, or deploy config
    sets `"serial": true`, and never builds beside another serial stage that has not merged.
    Every other field is written by `series.mjs`. After this step
    `program.json` changes only through `series.mjs`, `amend` included, never by hand. Run
@@ -159,6 +160,9 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | Action | What you do |
    | --- | --- |
    | `start` | Cut the new stage branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise run `git fetch origin` and `git switch -C <branch> origin/<base>` in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
+   | `attach` | Rejoin the worker named by the action. An attempt awaiting a worker id is already reserved. When the host confirms the worker ended, run `series.mjs ended --attempt <id>`. |
+   | `review` | Read the stage run's review. If it covers an older head, review the named head. After approval, run `series.mjs reviewed --stage <id> --head <sha>`. |
+   | `tracker` | Update the existing tracker comment and read the write back, then run `series.mjs tracked --stage <id>`. |
    | `build` | Work the stage run until its pull request is open. |
    | `restart` | The branch was cut before a stage it needs was merged. Remove it and start again. |
    | `fix` | A fresh delegate handles the [PR event](../../pr-wait/references/events.md) named by `next` in the stage's checkout, and pushes. It does not wait. |
@@ -171,6 +175,11 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | `asked` | The stage still waits for the answer to a question already asked. Ask it again only if the user has not seen it. |
    | `cleanup` | For a shell-owned worktree, run `wt.sh finish <name>` from outside it, then again with `--yes`. Leave client-owned checkouts and branches to their client, per its reference. If something outside the series still runs there, leave it and name it in the series log's **Now**. `next --wait` does not stop on a cleanup. |
    | `complete` | Go to step 6. |
+
+   Each launch action reserves its slot and prints the attempt id. After launch run
+   `series.mjs bind --attempt <id> --worker <id>` with the host's id. Add `--pid <pid>` for a
+   local process that lives as long as the worker. End the attempt when the host confirms the
+   worker ended. An unbound reservation expires after ten minutes.
 
    **The coordinator drives, and a delegate builds.** The coordinator's context is what
    every later turn pays for, so it holds `next`, merges, production checks, the series log,
@@ -237,7 +246,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    check that proves it: an open pull request whose checks are running, or that summary. The
    coordinator puts either to the user, per
    **Waiting**, and does not settle it for the delegate. `next` prints no more `start` actions
-   than `parallel` leaves room for, and holds the rest until a stage's merge is approved. Merges, deploys, and
+   than the available slots and the program cap allow. Merges, deploys, and
    production checks go one stage at a time whatever else runs, and `next` holds the rest.
    A stage built beside another is
    brought up to date before its merge, so its checks run again on the new head. When the

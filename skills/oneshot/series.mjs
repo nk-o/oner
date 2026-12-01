@@ -19,9 +19,18 @@
 // a lost login: the program is then waiting, with the step that failed as its
 // pending action.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { NEW, OLD, migrate } from './migrate.mjs';
+
+import { commit, read, slotsFile } from './state-lock.mjs';
+
+const repoDir = '{{repo_dir_abs}}';
+const { pressure } = await import(repoDir.startsWith('{')
+  ? '../../bin/devservers.mjs'
+  : pathToFileURL(join(repoDir, 'bin/devservers.mjs')).href);
 
 class Refusal extends Error {}
 class AuthLost extends Error {}
@@ -38,13 +47,15 @@ const REASONS = ['auth', 'permission', 'decision', 'input', 'review'];
 const AUTHORED = ['id', 'title', 'after', 'migrations', 'accept', 'acceptWaived', 'branch', 'serial'];
 const MAX_FIXES = 2;
 // The build writes config.json's orchestration.parallel into this string.
-const DEFAULT_PARALLEL = Number.parseInt('{{orchestration_parallel}}', 10) || 4;
+const DEFAULT_PARALLEL = Number('{{orchestration_parallel}}') || 'auto';
+const RESERVATION_MS = 10 * 60 * 1000;
+const LAUNCH = new Set(['start', 'build', 'restart', 'fix', 'fix-forward']);
 const UNAUTHORIZED = 'the user has not authorized merging and deploying this series';
 const WAITS = new Set(['wait-checks', 'wait-merge', 'wait-deploy', 'wait-verify', 'hold', 'asked']);
 // Actions that leave every stage where it is until the user answers.
 const IDLE = new Set(['ask', 'asked', 'hold', 'cleanup']);
 const ORDER = ['ask', 'fix-forward', 'merge', 'accept', 'cleanup', 'wait-merge', 'wait-deploy', 'wait-verify', 'fix',
-  'update', 'restart', 'wait-checks', 'build', 'start', 'asked', 'hold', 'complete'];
+  'review', 'tracker', 'update', 'restart', 'wait-checks', 'attach', 'build', 'start', 'asked', 'hold', 'complete'];
 
 const short = (sha) => (sha ? sha.slice(0, 9) : 'none');
 const lastLine = (text) => text.trim().split('\n').pop() ?? '';
@@ -123,7 +134,7 @@ function findProgram(cwd, given) {
   return found.dir;
 }
 
-function load(dir) {
+function load(dir, { readOnly = false } = {}) {
   const file = join(dir, 'program.json');
   const root = resolve(dir, '..', '..');
   let raw;
@@ -135,7 +146,20 @@ function load(dir) {
     throw new Refusal(`${file}: ${error.message}`);
   }
   normalize(p, dir, root);
-  return { p, root, raw };
+  if (readOnly) return { p };
+  const slotRaw = read(slotsFile);
+  const slots = (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
+    if (!existsSync(join(slot.program, 'program.json'))) return false;
+    if (!slot.worker) return slot.expires > Date.now();
+    if (!slot.pid) return true;
+    try {
+      process.kill(slot.pid, 0);
+      return true;
+    } catch (error) {
+      return error.code !== 'ESRCH';
+    }
+  });
+  return { p, root, raw, slotRaw, slots };
 }
 
 // Fills the defaults and refuses a record the state machine cannot trust, a
@@ -230,29 +254,39 @@ function refuseStrays(dir, root, p) {
   }
 }
 
-// Saves only over the record this process read. A background `next --wait`
-// and a foreground `wait` or `resume` both write, and the later one must not
-// erase the earlier.
-function save(dir, p, raw) {
-  const file = join(dir, 'program.json');
-  if (readFileSync(file, 'utf8') !== raw) throw new Conflict();
-  writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify(p, null, 2) + '\n');
-  renameSync(`${file}.${process.pid}.tmp`, file);
+function save(dir, loaded, changed = true) {
+  const { p, raw, slots, slotRaw } = loaded;
+  const slotNext = slots.length || slotRaw !== null ? JSON.stringify(slots) : null;
+  const files = [
+    { file: slotsFile, raw: slotRaw, next: slotNext },
+    { file: join(dir, 'program.json'), raw, next: changed ? JSON.stringify(p, null, 2) + '\n' : raw },
+  ];
+  if (!commit(files, [slotsFile + '.lock', join(dir, 'program.json.lock')])) throw new Conflict();
 }
 
-// Reads, changes, and saves the record, again from a fresh read when another
-// process saved in between.
 function update(dir, change) {
   for (let attempt = 0; ; attempt += 1) {
     const loaded = load(dir);
     try {
       const result = change(loaded);
-      save(dir, loaded.p, loaded.raw);
+      save(dir, loaded);
       return { ...loaded, result };
     } catch (error) {
       if (!(error instanceof Conflict) || attempt === 4) throw error;
     }
   }
+}
+
+function reviewCovers(root, reviewed, head, base) {
+  if (!contains(root, reviewed, head)) return false;
+  while (head !== reviewed) {
+    const [first, second, ...other] = git(root, ['show', '-s', '--format=%P', head]).split(' ');
+    if (!second || other.length || !contains(root, second, base)) return false;
+    const tree = git(root, ['merge-tree', '--write-tree', first, second], { ok: true });
+    if (tree !== git(root, ['show', '-s', '--format=%T', head])) return false;
+    head = first;
+  }
+  return true;
 }
 
 // Reduces a pull request's statusCheckRollup to its passing, failing,
@@ -374,12 +408,15 @@ function advance(ctx, s) {
   for (;;) {
     switch (s.state) {
       case 'done':
-        return cleanup(root, s);
+        return [
+          ...(ctx.tracker && !s.trackedAt ? [act('tracker', s, `read back the tracker update, then run series.mjs tracked --stage ${s.id}`)] : []),
+          ...cleanup(root, s),
+        ];
       case 'pending': {
         const open = s.after.filter((id) => ctx.byId[id].state !== 'done');
         if (open.length) return [act('hold', s, `waits for ${open.join(', ')}`)];
         if (!branchExists(s.branch)) {
-          const full = ctx.full(s);
+          const full = ctx.reservation(s) ? null : ctx.full(s);
           if (full) return [act('hold', s, full)];
           const check = s.accept.length || s.acceptWaived ? '' : `; write its production check while you build, ${ctx.amendAccept(s)}`;
           return [act('start', s, `create branch ${s.branch} from origin/${p.base} at ${short(ctx.baseSha)} and build the stage on it${check}`)];
@@ -470,6 +507,9 @@ function advance(ctx, s) {
           return [act('accept', s, `the stage has no production check of its own, so a deploy alone would pass it: ${ctx.amendAccept(s)}`)];
         }
         if (!p.authorization) return ask('input', UNAUTHORIZED);
+        if (s.reviewedPr !== s.pr.number || !reviewCovers(root, s.reviewedHead, v.headRefOid, ctx.baseSha)) {
+          return [act('review', s, `review ${s.pr.url} at ${v.headRefOid}, then run series.mjs reviewed --stage ${s.id} --head ${v.headRefOid}`)];
+        }
         if (s.approvedHead !== v.headRefOid) {
           s.approvedHead = v.headRefOid;
           s.checks = { head: v.headRefOid, at: ctx.now, passed: c.passed };
@@ -532,7 +572,7 @@ function advance(ctx, s) {
         keepLog();
         const { pr, approvedHead, checks, merge, deployed, failure } = s;
         s.history.push({ branch: s.branch, pr, approvedHead, checks, merge, deployed, failure });
-        for (const key of ['pr', 'approvedHead', 'checks', 'merge', 'mergedAt', 'deployed', 'deployedAt', 'verification', 'failure', 'answered']) delete s[key];
+        for (const key of ['pr', 'approvedHead', 'reviewedHead', 'reviewedPr', 'checks', 'merge', 'mergedAt', 'deployed', 'deployedAt', 'verification', 'failure', 'answered']) delete s[key];
         s.branch = fixBranch;
         s.fixes += 1;
         s.base = git(root, ['merge-base', `refs/heads/${fixBranch}`, `refs/remotes/origin/${p.base}`]);
@@ -564,7 +604,13 @@ function holdRelease(ctx, s) {
 
 const stageWait = (s) => ({ reason: s.waiting.reason, action: `stage ${s.id}: ${s.waiting.action}`, since: s.waiting.since });
 
-function pass({ p, root }, dir) {
+function pass({ p, root, slots }, dir) {
+  const previousWait = p.status === 'waiting' && p.waiting.stages && p.stages.some((s) => s.waiting?.reason === 'review')
+    ? p.waiting : null;
+  if (previousWait) {
+    p.status = 'running';
+    delete p.waiting;
+  }
   const actions = [];
   if (p.status === 'waiting') {
     const waits = [...(p.waiting.stages ? [] : [p.waiting]), ...p.stages.filter((s) => s.waiting).map(stageWait)];
@@ -574,13 +620,15 @@ function pass({ p, root }, dir) {
     }
     return { actions, changed: false };
   }
+  const tracker = existsSync(join(dir, 'tracker.json'));
+  if (p.status === 'done' && tracker && p.stages.some((s) => !s.trackedAt)) p.status = 'running';
   if (p.status !== 'running') {
     for (const s of p.stages) actions.push(...cleanup(root, s));
     actions.push({ kind: p.status === 'done' ? 'complete' : 'stopped', stage: '-', detail: 'nothing left to do but cleanup' });
     return { actions, changed: false };
   }
   refuseStrays(dir, root, p);
-  const ctx = { p, root, dir, now: new Date().toISOString(), changed: false, merging: null };
+  const ctx = { p, root, dir, tracker, now: new Date().toISOString(), changed: false, merging: null };
   ctx.amendAccept = (s) => `put the script in ${join(dir, 'release')}/ and run series.mjs amend --stage ${s.id} --accept "<command>", or --waive-accept "<why no read-only check can see it>"`;
   ctx.byId = Object.fromEntries(p.stages.map((s) => [s.id, s]));
   // One stage at a time goes from an approved merge to verified production,
@@ -591,35 +639,64 @@ function pass({ p, root }, dir) {
   // A new stage starts only while fewer than `parallel` stages are being built
   // or are open before their merge is approved, and never beside another
   // serial stage that has not merged.
-  const parallel = p.parallel ?? DEFAULT_PARALLEL;
-  const starting = new Set();
+  const machineLimit = DEFAULT_PARALLEL === 'auto' ? Infinity : DEFAULT_PARALLEL;
+  const parallel = p.authorization ? Math.min(p.parallel ?? Infinity, machineLimit) : 1;
+  const reservation = (s) => slots.find((slot) => slot.program === dir && slot.stage === s.id);
+  ctx.reservation = reservation;
   ctx.asked = [];
+  const granted = [];
   ctx.full = (s) => {
-    const open = p.stages.filter((o) => o !== s && (starting.has(o.id) || ['building', 'pr-open'].includes(o.state) ||
+    const open = p.stages.filter((o) => o !== s && (reservation(o) || ['building', 'pr-open'].includes(o.state) ||
       (o.state === 'failed' && !o.waiting) ||
       (o.state === 'pending' && git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${o.branch}`], { ok: true }) !== null)));
     const serial = s.serial && open.find((o) => o.serial);
     if (serial) return `${serial.id} is serial too and is still being built or fixed; serial stages build one at a time`;
     const building = open.filter((o) => !(o.state === 'pr-open' && (o.approvedHead || o.waiting?.release)));
     if (building.length >= parallel) return `${building.map((o) => o.id).join(', ')} are being built, and parallel is ${parallel}`;
-    starting.add(s.id);
     return null;
   };
   try {
     git(root, ['fetch', '--quiet', 'origin', p.base]);
     ctx.baseSha = git(root, ['rev-parse', `refs/remotes/origin/${p.base}`]);
     for (const s of p.stages) {
+      if (s.waiting?.reason === 'review') {
+        const [pr] = gh(root, ['pr', 'list', '--head', s.branch, '--state', 'all', '--limit', '1', '--json', 'number,url']);
+        if (pr && gh(root, ['pr', 'view', String(pr.number), '--json', 'reviewDecision']).reviewDecision === 'APPROVED') {
+          delete s.waiting;
+          ctx.changed = true;
+        }
+      }
       if (s.waiting) holdRelease(ctx, s);
+      const slot = reservation(s);
       const found = s.waiting
         ? [act('asked', s, `the user has been asked (${s.waiting.reason}): ${s.waiting.action}. Run series.mjs resume --stage ${s.id} with the answer`)]
-        : advance(ctx, s);
+        : s.state === 'pending' && !slot && !p.authorization && ctx.full(s)
+          ? [act('hold', s, 'waits for authorization before building another stage')]
+          : advance(ctx, s);
       if (!['pending', 'done'].includes(s.state)) keepRun(ctx, s);
-      actions.push(...found);
+      for (const a of found) {
+        if (!LAUNCH.has(a.kind)) {
+          actions.push(a);
+        } else if (slot) {
+          actions.push(act('attach', s, `${slot.worker ?? slot.attempt} (attempt ${slot.attempt})`));
+        } else {
+          const memory = pressure();
+          if (memory !== 'normal' || slots.length >= machineLimit) {
+            actions.push(act('hold', s, memory !== 'normal' ? `memory pressure is ${memory}` : 'no worker slot is available'));
+            continue;
+          }
+          const attempt = randomUUID();
+          slots.push({ program: dir, stage: s.id, attempt, expires: Date.now() + RESERVATION_MS });
+          granted.push(attempt);
+          actions.push({ ...a, detail: `${a.detail} (attempt ${attempt})` });
+        }
+      }
     }
   } catch (error) {
     if (!(error instanceof AuthLost)) throw error;
     // A question this pass raised was never printed, so the next pass asks it again.
     for (const s of ctx.asked) delete s.waiting;
+    for (const attempt of granted) slots.splice(slots.findIndex((slot) => slot.attempt === attempt), 1);
     p.status = 'waiting';
     p.waiting = { reason: 'auth', action: `run series.mjs next again once the login is back; it stopped at ${error.message}`, since: ctx.now };
     return { actions: [], changed: true, error };
@@ -629,15 +706,18 @@ function pass({ p, root }, dir) {
   if (waiting.length && actions.every((a) => IDLE.has(a.kind))) {
     p.status = 'waiting';
     p.waiting = { ...stageWait(waiting[0]), stages: waiting.map((s) => s.id) };
+    if (previousWait && !ctx.changed) {
+      return { actions: waiting.map((s) => act('asked', s, s.waiting.action)), changed: false };
+    }
     const asks = waiting.map((s) => actions.find((a) => a.stage === s.id && a.kind === 'ask') ?? act('ask', s, s.waiting.action));
     return { actions: asks, changed: true };
   }
-  if (p.stages.every((s) => s.state === 'done')) {
+  if (p.stages.every((s) => s.state === 'done' && (!tracker || s.trackedAt))) {
     p.status = 'done';
     ctx.changed = true;
     actions.push({ kind: 'complete', stage: '-', detail: 'every stage is done; run series.mjs report' });
   }
-  return { actions, changed: ctx.changed };
+  return { actions, changed: ctx.changed || Boolean(previousWait) };
 }
 
 function next(dir, wait) {
@@ -649,8 +729,7 @@ function next(dir, wait) {
       const r = pass(loaded, dir);
       try {
         // A pass whose record changed under it acts on stale state, saved or not.
-        if (r.changed) save(dir, loaded.p, loaded.raw);
-        else if (readFileSync(join(dir, 'program.json'), 'utf8') !== loaded.raw) throw new Conflict();
+        save(dir, loaded, r.changed);
       } catch (error) {
         if (error instanceof Conflict && attempt < 4) continue;
         throw error;
@@ -661,7 +740,7 @@ function next(dir, wait) {
     }
     result.actions.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
     // A cleanup the coordinator left for later does not end a wait.
-    if (Date.now() >= deadline || result.p.status === 'waiting' || !result.actions.every((a) => WAITS.has(a.kind) || a.kind === 'cleanup')) return result;
+    if (Date.now() >= deadline || (result.p.status === 'waiting' && !(result.p.waiting.stages && result.p.stages.every((s) => !s.waiting || s.waiting.reason === 'review'))) || !result.actions.every((a) => WAITS.has(a.kind) || a.kind === 'cleanup')) return result;
     sleep(Math.min(30000, deadline - Date.now()));
   }
 }
@@ -678,7 +757,7 @@ function readJson(file, what) {
 // production check, the stages not started yet, or the release commands. The
 // state of a started stage is never touched, and a change to the plan carries
 // the user's words approving it.
-function amendProgram({ p, root }, dir, stageId, a) {
+function amendProgram({ p, root, slots }, dir, stageId, a) {
   if (!['running', 'waiting'].includes(p.status)) throw new Refusal(`The program is ${p.status}.`);
   const now = new Date().toISOString();
   if (stageId) {
@@ -701,7 +780,7 @@ function amendProgram({ p, root }, dir, stageId, a) {
       const listed = readJson(a.stages, 'Stages file');
       if (!Array.isArray(listed)) throw new Refusal(`${a.stages} must hold a list of stages.`);
       // A pending stage whose branch exists has work on it, so it counts as started.
-      const started = p.stages.filter((s) => s.state !== 'pending' ||
+      const started = p.stages.filter((s) => s.state !== 'pending' || slots.some((slot) => slot.program === dir && slot.stage === s.id) ||
         git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${s.branch}`], { ok: true }) !== null);
       for (const s of listed) {
         const extra = Object.keys(s ?? {}).filter((k) => !AUTHORED.includes(k));
@@ -744,20 +823,62 @@ function main(argv) {
   let authorization;
   let stage;
   const amend = {};
+  const controls = {};
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--program') given = argv[++i];
     else if (['--accept', '--waive-accept', '--stages', '--release', '--approval'].includes(argv[i])) amend[argv[i].slice(2)] = argv[++i];
     else if (argv[i] === '--wait') wait = Number(argv[++i]);
     else if (argv[i] === '--recheck') recheck = argv[++i];
     else if (argv[i] === '--authorization') authorization = argv[++i];
+    else if (['--attempt', '--worker', '--pid', '--head'].includes(argv[i])) controls[argv[i].slice(2)] = argv[++i];
     else if (argv[i] === '--stage') stage = argv[++i];
     else args.push(argv[i]);
   }
   const [command, ...rest] = args;
-  if (!['next', 'wait', 'resume', 'amend', 'report'].includes(command) || !(wait >= 0)) {
-    throw new Refusal('Usage: series.mjs next [--wait <seconds>] | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> --approval <words> | amend --release <file> --approval <words> | report [--program <dir>]');
+  if (!['next', 'wait', 'resume', 'amend', 'report', 'bind', 'ended', 'reviewed', 'tracked'].includes(command) || !(wait >= 0)) {
+    throw new Refusal('Usage: series.mjs next [--wait <seconds>] | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> --approval <words> | amend --release <file> --approval <words> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
   }
-  const dir = findProgram(process.cwd(), given);
+  const dir = realpathSync(findProgram(process.cwd(), given));
+  if (command === 'bind' || command === 'ended') {
+    if (!controls.attempt) throw new Refusal(`${command} requires --attempt <id>.`);
+    const pid = controls.pid === undefined ? undefined : Number(controls.pid);
+    if (pid !== undefined && (!Number.isSafeInteger(pid) || pid <= 0)) throw new Refusal('--pid must be a positive integer.');
+    update(dir, ({ slots }) => {
+      const i = slots.findIndex((slot) => slot.program === dir && slot.attempt === controls.attempt);
+      if (command === 'ended') {
+        if (i !== -1) slots.splice(i, 1);
+        return;
+      }
+      if (i === -1) throw new Refusal('The reservation is no longer active.');
+      const slot = slots[i];
+      if (!controls.worker?.trim() || (slot.worker && slot.worker !== controls.worker)) throw new Refusal('Bind requires the reserved worker id.');
+      slot.worker = controls.worker;
+      if (pid !== undefined) slot.pid = pid;
+    });
+    console.log(`${command} ${controls.attempt}`);
+    return 0;
+  }
+  if (command === 'reviewed' || command === 'tracked') {
+    update(dir, ({ p, root }) => {
+      const s = p.stages.find((entry) => entry.id === stage);
+      if (!s) throw new Refusal(`No stage ${stage ?? '(missing)'}.`);
+      if (command === 'reviewed') {
+        if (!/^[a-f0-9]{40}$/.test(controls.head ?? '')) throw new Refusal('--head must be a full commit SHA.');
+        const [pr] = gh(root, ['pr', 'list', '--head', s.branch, '--state', 'open', '--limit', '1', '--json', 'number']);
+        const view = pr && gh(root, ['pr', 'view', String(pr.number), '--json', 'state,headRefOid']);
+        if (view?.state !== 'OPEN' || view.headRefOid !== controls.head) {
+          throw new Refusal('The reviewed head is no longer the open pull request head.');
+        }
+        s.reviewedHead = controls.head;
+        s.reviewedPr = pr.number;
+      } else {
+        if (s.state !== 'done' || !existsSync(join(dir, 'tracker.json'))) throw new Refusal('Tracking requires a verified stage and tracker.json.');
+        s.trackedAt ??= new Date().toISOString();
+      }
+    });
+    console.log(`${command} ${stage}`);
+    return 0;
+  }
   if (command === 'next') {
     const { p, actions } = next(dir, wait);
     console.log([summary(dir, p), ...actions.map((a) => `${a.kind} ${a.stage}: ${a.detail}`)].join('\n'));
@@ -850,11 +971,11 @@ function main(argv) {
     console.log(`${summary(dir, p)}\namended. Run series.mjs next.`);
     return 0;
   }
-  const { p } = load(dir);
+  const { p } = load(dir, { readOnly: true });
   const lines = p.stages.map((s) =>
     `${s.id} ${s.state} ${s.pr?.url ?? 'no PR'} merge ${short(s.merge)} deployed ${short(s.deployed)} verified ${s.verifiedAt ?? 'no'}` +
     (s.fixes ? ` fixes ${s.fixes}` : '') + (s.waiting ? ` waits for ${s.waiting.reason}: ${s.waiting.action}` : ''));
-  const open = p.stages.filter((s) => s.state !== 'done');
+  const open = p.stages.filter((s) => s.state !== 'done' || (existsSync(join(dir, 'tracker.json')) && !s.trackedAt));
   console.log([summary(dir, p, 'series report'), ...lines, ...(open.length ? [`incomplete: ${open.map((s) => `${s.id} (${s.state})`).join(', ')}`] : [])].join('\n'));
   return open.length ? 1 : 0;
 }
@@ -863,7 +984,7 @@ try {
   process.exitCode = main(process.argv.slice(2));
 } catch (error) {
   if (error instanceof AuthLost) {
-    console.error(`Login lost: ${error.message}\nThe program is waiting. Ask the user to restore access, then run series.mjs resume.`);
+    console.error(`Login lost: ${error.message}\nAsk the user to restore access, then run series.mjs resume if the program is waiting.`);
     process.exitCode = 3;
   } else if (error instanceof Refusal || error instanceof Conflict) {
     console.error(error instanceof Conflict ? 'program.json kept changing under this process; run it again.' : error.message);

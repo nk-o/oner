@@ -253,10 +253,9 @@
       "additionalProperties": false,
       "properties": {
         "parallel": {
-          "description": "How many stages a series builds at once, counting those open before their merge is approved. A program.json can set its own.",
-          "type": "integer",
-          "minimum": 1,
-          "default": 4
+          "description": "Start workers at normal memory pressure. A positive integer also caps active workers across series.",
+          "anyOf": [{ "const": "auto" }, { "type": "integer", "minimum": 1 }],
+          "default": "auto"
         }
       }
     },

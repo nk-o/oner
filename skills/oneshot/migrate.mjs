@@ -15,6 +15,8 @@ import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSyn
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { commit } from './state-lock.mjs';
+
 export const OLD = '.specs';
 export const NEW = '.oner';
 
@@ -92,10 +94,10 @@ function rewrite(path, targets, warn) {
     const text = buffer.toString('utf8');
     const next = rewriteText(text, targets);
     if (next === text) return 0;
+    if (path.endsWith('/program.json')) return commit([{ file: path, raw: text, next }], [path + '.lock']) ? 0 : 1;
     const tmp = `${path}.${process.pid}.migrate.tmp`;
     writeFileSync(tmp, next);
     chmodSync(tmp, stat.mode & 0o7777);
-    // series.mjs may have saved the file since it was read; the next run rewrites that version.
     if (!readFileSync(path).equals(buffer)) {
       rmSync(tmp);
       return 1;

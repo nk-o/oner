@@ -5,7 +5,7 @@
 // stand-in's files, so each state is explored by restoring those files.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -48,10 +48,11 @@ function world() {
   const handMerge = g('rev-parse', 'HEAD');
   g('push', '-q', 'origin', 'main');
   writeFileSync(join(root, 'bin', 'gh'), FAKE_GH, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, GH_DIR: ghDir };
+  const env = { ...process.env, XDG_CACHE_HOME: join(root, 'cache'), DEVSERVERS_PRESSURE: 'normal', PATH: `${join(root, 'bin')}:${process.env.PATH}`, GH_DIR: ghDir };
   const program = join(repo, '.oner', '001-model');
   mkdirSync(program, { recursive: true });
   const record = join(program, 'program.json');
+  const registry = join(env.XDG_CACHE_HOME, 'oner', 'worker-slots.json');
   const prs = { a: 1, b: 2 };
   for (const [id, number] of Object.entries(prs)) {
     writeFileSync(join(ghDir, `list-model-${id}.json`), JSON.stringify([{ number, url: `https://github.test/pull/${number}` }]));
@@ -63,16 +64,20 @@ function world() {
       status: 'running',
       authorization: 'Yes',
       release: { checks: ['test'], deployed: 'git rev-parse origin/main', accept: [], timeoutMinutes: 60 },
-      stages: [{ id: 'a', accept: ['true'] }, { id: 'b', accept: ['true'] }, { id: 'c', after: ['a'], accept: ['true'] }],
+      stages: [{ id: 'a', accept: ['true'], reviewedHead: head, reviewedPr: prs.a },
+        { id: 'b', accept: ['true'], reviewedHead: head, reviewedPr: prs.b }, { id: 'c', after: ['a'], accept: ['true'] }],
     }),
     gh: { a: pr(true), b: pr(true) },
   };
   const restore = (state) => {
+    if (state.slots) writeFileSync(registry, state.slots);
+    else rmSync(registry, { force: true });
     writeFileSync(record, state.program);
     for (const [id, view] of Object.entries(state.gh)) writeFileSync(join(ghDir, `view-${prs[id]}.json`), JSON.stringify(view));
   };
   const read = () => ({
     program: readFileSync(record, 'utf8'),
+    slots: existsSync(registry) ? readFileSync(registry, 'utf8') : null,
     gh: Object.fromEntries(Object.keys(prs).map((id) => [id, JSON.parse(readFileSync(join(ghDir, `view-${prs[id]}.json`), 'utf8'))])),
   });
   const series = (...args) => spawnSync(process.execPath, [seriesScript, ...args], { cwd: repo, env, encoding: 'utf8' });
@@ -104,7 +109,7 @@ function world() {
   };
   const fingerprint = () => {
     const p = JSON.parse(readFileSync(record, 'utf8'));
-    return JSON.stringify([p, read().gh], (k, v) => (['since', 'at', 'startedAt', 'waits', 'logs'].includes(k) ? undefined : v));
+    return JSON.stringify([p, read().gh, JSON.parse(read().slots ?? '[]').map((slot) => slot.stage)], (k, v) => (['since', 'at', 'startedAt', 'waits', 'logs'].includes(k) ? undefined : v));
   };
   return { root, initial, restore, read, step, events, fingerprint, record, actions: () => actions, gh: () => read().gh };
 }
