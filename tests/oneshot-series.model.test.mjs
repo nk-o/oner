@@ -52,7 +52,7 @@ function world() {
   const program = join(repo, '.oner', '001-model');
   mkdirSync(program, { recursive: true });
   const record = join(program, 'program.json');
-  const registry = join(env.XDG_CACHE_HOME, 'oner', 'worker-slots.json');
+  const registry = join(env.XDG_CACHE_HOME, 'oner-series-workers', 'worker-slots.json');
   const prs = { a: 1, b: 2 };
   for (const [id, number] of Object.entries(prs)) {
     writeFileSync(join(ghDir, `list-model-${id}.json`), JSON.stringify([{ number, url: `https://github.test/pull/${number}` }]));

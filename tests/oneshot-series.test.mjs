@@ -746,30 +746,43 @@ test('an open stage\'s run folder is copied into the program folder on every pas
 });
 
 test('a series builds no more stages at once than parallel allows, and one serial stage at a time', () => {
-  const f = fixture();
+  const f = fixture({ reservations: true });
   const p = f.record();
   p.parallel = 2;
   p.stages = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, accept: ['true'] }));
   f.writeRecord(p);
+  const start = (r, id) => {
+    const action = r.actions.find((a) => a.stage === id && a.kind === 'start');
+    assert.ok(action);
+    return /attempt ([a-f0-9-]+)\)$/.exec(action.detail)[1];
+  };
+  const bind = (id, attempt) => assert.equal(f.series(['bind', '--attempt', attempt, '--worker', id]).status, 0);
+  const end = (attempt) => assert.equal(f.series(['ended', '--attempt', attempt]).status, 0);
   let r = f.series(['next']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.actions.filter((a) => a.kind === 'start').map((a) => a.stage), ['a', 'b']);
+  const attemptA = start(r, 'a');
+  assert.match(r.actions.find((a) => a.stage === 'b').detail, /waits for the reserved worker to launch/);
+  bind('worker-a', attemptA);
+  const attemptB = start(f.series(['next']), 'b');
+  bind('worker-b', attemptB);
+  r = f.series(['next']);
   assert.deepEqual(r.actions.filter((a) => a.kind === 'hold').map((a) => a.stage), ['c', 'd', 'e', 'f']);
   assert.match(r.actions.find((a) => a.stage === 'c').detail, /a, b are being built, and parallel is 2/);
 
-  // A pull request whose merge is approved no longer holds a build slot.
   const a = f.build('a');
   f.openPr(a.branch, a.head);
   r = f.series(['next']);
-  assert.deepEqual(kinds(r, 'a'), ['merge']);
-  assert.deepEqual(r.actions.filter((x) => x.kind === 'start').map((x) => x.stage), ['b', 'c']);
+  assert.deepEqual(kinds(r, 'a'), ['attach', 'merge']);
+  const attemptC = start(r, 'c');
+  for (const attempt of [attemptA, attemptB, attemptC]) end(attempt);
 
   const q = f.record();
   delete q.parallel;
   q.stages = [{ id: 'schema', serial: true, accept: ['true'] }, { id: 'lockfile', serial: true, accept: ['true'] }, { id: 'ui', accept: ['true'] }];
   f.writeRecord(q);
   r = f.series(['next']);
-  assert.deepEqual(r.actions.map((x) => [x.stage, x.kind]), [['schema', 'start'], ['ui', 'start'], ['lockfile', 'hold']]);
+  bind('worker-schema', start(r, 'schema'));
+  r = f.series(['next']);
+  assert.deepEqual(r.actions.map((x) => [x.stage, x.kind]), [['schema', 'attach'], ['ui', 'start'], ['lockfile', 'hold']]);
   assert.match(r.actions.find((x) => x.stage === 'lockfile').detail, /schema is serial too/);
 
   for (const [field, value, message] of [['parallel', 0, /parallel must be a whole number/], ['serial', 'yes', /stage schema serial must be true or false/]]) {
@@ -1069,6 +1082,8 @@ test('the hook keeps the coordinator going until the series is done, once per st
 
   const first = runHook(b.dir, 'Stop', transcript);
   assert.match(first, /oneshot series in .*001-billing is open, 0 of 2 stages done/);
+  assert.match(first, /take every action it prints, in order/);
+  assert.match(first, /An ask action already recorded the wait/);
   assert.equal(runHook(b.dir, 'Stop', transcript), '', 'a turn that changed nothing is let go');
   assert.equal(runHook(b.dir, 'Stop', bystander), '');
   assert.match(runHook(b.dir, 'SessionStart', bystander), /read ## Now in .*oneshot\.md, then run/);
@@ -1340,7 +1355,7 @@ test('a reservation survives a second next, binds once, and can be reclaimed', (
   const [retry] = f.series(['next']).actions;
   assert.equal(retry.kind, 'start');
   assert.ok(!retry.detail.includes(attempt));
-  const registry = join(f.env.XDG_CACHE_HOME, 'oner', 'worker-slots.json');
+  const registry = join(f.env.XDG_CACHE_HOME, 'oner-series-workers', 'worker-slots.json');
   const [slot] = JSON.parse(readFileSync(registry, 'utf8'));
   writeFileSync(registry, JSON.stringify([{ ...slot, expires: 0 }]));
   const [fresh] = f.series(['next']).actions;
@@ -1353,7 +1368,7 @@ test('auto waits for normal memory pressure and keeps the reservation across ses
   for (const pressure of ['warning', 'critical']) {
     f.env.DEVSERVERS_PRESSURE = pressure;
     const r = f.series(['next']);
-    assert.deepEqual(kinds(r, 'schema'), ['hold']);
+    assert.deepEqual(kinds(r, 'schema'), ['wait-slot']);
     assert.match(r.actions[0].detail, new RegExp(pressure));
   }
   f.env.DEVSERVERS_PRESSURE = 'normal';
@@ -1464,11 +1479,12 @@ test('a numeric installed ceiling shares slots across programs', () => {
   const b = fixture({ reservations: true, cache: a.env.XDG_CACHE_HOME });
   const installed = join(a.root, 'series.mjs');
   writeFileSync(installed, readFileSync(seriesScript, 'utf8')
-    .replace('{{orchestration_parallel}}', '1')
-    .replace('{{repo_dir_abs}}', resolve('.')));
+    .replace('{{orchestration_parallel}}', '1'));
   copyFileSync(join(dirname(seriesScript), 'migrate.mjs'), join(a.root, 'migrate.mjs'));
-  const lock = join(dirname(seriesScript), 'state-lock.mjs');
-  if (existsSync(lock)) copyFileSync(lock, join(a.root, 'state-lock.mjs'));
+  for (const name of ['state-lock.mjs', 'pressure.mjs']) {
+    const source = join(dirname(seriesScript), name);
+    if (existsSync(source)) copyFileSync(source, join(a.root, name));
+  }
 
   const [first] = a.series(['next'], a.repo, installed).actions;
   assert.equal(first.kind, 'start');
@@ -1477,5 +1493,124 @@ test('a numeric installed ceiling shares slots across programs', () => {
   assert.equal(a.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
   assert.match(b.series(['next'], b.repo, installed).actions[0].detail, /no worker slot is available/);
   assert.equal(a.series(['ended', '--attempt', attempt]).status, 0);
-  assert.deepEqual(kinds(b.series(['next'], b.repo, installed), 'schema'), ['start']);
+  const [next] = b.series(['next'], b.repo, installed).actions;
+  assert.equal(next.kind, 'start');
+  const heldByB = /attempt ([a-f0-9-]+)\)$/.exec(next.detail)[1];
+  assert.equal(b.series(['ended', '--attempt', heldByB]).status, 0);
+
+  const p = a.record();
+  p.parallel = 2;
+  p.stages[1].after = [];
+  a.writeRecord(p);
+  const branch = a.build('schema');
+  a.openPr(branch.branch, branch.head, []);
+  const admitted = a.series(['next'], a.repo, installed);
+  assert.deepEqual(kinds(admitted, 'schema'), ['wait-checks']);
+  assert.deepEqual(kinds(admitted, 'api'), ['start']);
+});
+
+test('GitHub approval leaves the coordinator waiting for acceptance of a QA failure', () => {
+  const f = fixture();
+  const b = f.build('schema');
+  f.openPr(b.branch, b.head);
+  f.gh((s) => { s.prs[b.branch].reviewDecision = 'APPROVED'; });
+  assert.equal(f.series(['wait', 'review', 'accept the failing QA case', '--stage', 'schema']).status, 0);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['ask']);
+  assert.equal(f.stage('schema').waiting.action, 'accept the failing QA case');
+  assert.equal(f.series(['resume', '--stage', 'schema']).status, 0);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['merge']);
+});
+
+test('two existing branches leave one stage eligible before authorization', () => {
+  const f = fixture({ authorization: null, reservations: true });
+  const p = f.record();
+  p.stages[1].after = [];
+  f.writeRecord(p);
+  f.build('schema');
+  f.build('api');
+  assert.deepEqual(f.series(['next']).actions.map(({ kind, stage }) => [kind, stage]), [['build', 'schema'], ['hold', 'api']]);
+  assert.equal(f.stage('api').state, 'pending');
+});
+
+test('an open PR still identifies its attached worker and an expired binding frees capacity', () => {
+  const f = fixture({ reservations: true });
+  const [start] = f.series(['next']).actions;
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)[1];
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  const b = f.build('schema');
+  f.openPr(b.branch, b.head, []);
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach', 'wait-checks']);
+  const registry = join(f.env.XDG_CACHE_HOME, 'oner-series-workers', 'worker-slots.json');
+  const [slot] = JSON.parse(readFileSync(registry, 'utf8'));
+  writeFileSync(registry, JSON.stringify([{ ...slot, expires: 0 }]));
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['wait-checks']);
+  assert.deepEqual(JSON.parse(readFileSync(registry, 'utf8')), []);
+});
+
+test('a PR merged during its GitHub review wait enters merge reconciliation', () => {
+  const f = fixture();
+  const b = f.build('schema');
+  f.openPr(b.branch, b.head);
+  f.gh((s) => { s.prs[b.branch].reviewDecision = 'REVIEW_REQUIRED'; });
+  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['ask']);
+  f.merge(b.branch, b.head);
+  f.gh((s) => { s.prs[b.branch].reviewDecision = 'APPROVED'; });
+  const result = f.series(['next']);
+  assert.deepEqual(kinds(result, 'schema'), ['ask']);
+  assert.match(result.actions[0].detail, /was merged at/);
+  assert.equal(f.stage('schema').waiting.reason, 'decision');
+});
+
+test('next polls pending checks while their PR still has an attached worker', () => {
+  const f = fixture({ reservations: true });
+  const [start] = f.series(['next']).actions;
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)[1];
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  const b = f.build('schema');
+  f.openPr(b.branch, b.head, []);
+  writeFileSync(f.ghLog, '');
+  assert.deepEqual(kinds(f.series(['next', '--wait', '2']), 'schema'), ['attach', 'wait-checks']);
+  assert.ok(readFileSync(f.ghLog, 'utf8').match(/^pr view /gm)?.length >= 2);
+});
+
+test('coordinators with different TMPDIR values resolve the same default worker registry', () => {
+  const f = fixture();
+  const env = { ...f.env };
+  delete env.XDG_CACHE_HOME;
+  const lock = join(dirname(seriesScript), 'state-lock.mjs');
+  const registry = (dir) => execFileSync(process.execPath, ['--input-type=module', '-e',
+    `import { slotsFile } from ${JSON.stringify(lock)}; console.log(slotsFile)`], {
+    env: { ...env, TMPDIR: dir }, encoding: 'utf8',
+  }).trim();
+  assert.equal(registry(f.root), registry(f.repo));
+});
+
+test('free worker capacity wakes an independent stage during another stage wait', () => {
+  const a = fixture({ reservations: true });
+  const b = fixture({ reservations: true, cache: a.env.XDG_CACHE_HOME });
+  const p = a.record();
+  p.stages[1].after = [];
+  a.writeRecord(p);
+  assert.equal(a.series(['wait', 'decision', 'name the column', '--stage', 'schema']).status, 0);
+  const [reservation] = b.series(['next']).actions;
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(reservation.detail)[1];
+  assert.deepEqual(kinds(a.series(['next']), 'api'), ['wait-slot']);
+  assert.equal(a.record().status, 'running');
+  assert.equal(b.series(['bind', '--attempt', attempt, '--worker', 'worker-b']).status, 0);
+  assert.deepEqual(kinds(a.series(['next']), 'api'), ['start']);
+  assert.equal(a.stage('schema').waiting.action, 'name the column');
+});
+
+test('a resumed manual wait still identifies its attached worker', () => {
+  const f = fixture({ reservations: true });
+  const [start] = f.series(['next']).actions;
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)[1];
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  assert.equal(f.series(['wait', 'review', 'accept the failing QA case', '--stage', 'schema']).status, 0);
+  for (let pass = 0; pass < 2; pass += 1) {
+    const r = f.series(['next']);
+    assert.match(r.actions[0].detail, /^worker-a /);
+    assert.equal(r.actions[0].kind, 'attach');
+    assert.equal(f.record().status, 'waiting');
+  }
 });

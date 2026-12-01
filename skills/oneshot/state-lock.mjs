@@ -1,12 +1,23 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const slotsFile = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'oner', 'worker-slots.json');
+const cacheRoot = process.env.XDG_CACHE_HOME ?? join(userInfo().homedir, '.cache');
+const slotsDir = join(cacheRoot, 'oner-series-workers');
+export const slotsFile = join(slotsDir, 'worker-slots.json');
 
-export function read(file) {
+export function readSlots() {
+  mkdirSync(slotsDir, { recursive: true, mode: 0o700 });
+  const stat = lstatSync(slotsDir);
+  if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o022)) {
+    throw new Error(`The worker registry directory must be owned by this user and writable only by its owner: ${slotsDir}`);
+  }
+  return read(slotsFile);
+}
+
+function read(file) {
   try {
     return readFileSync(file, 'utf8');
   } catch (error) {
@@ -23,7 +34,7 @@ export function commit(changes, locks) {
   const [cmd, ...args] = [...locks.flatMap((lock) => [...command, lock]), process.execPath, fileURLToPath(import.meta.url)];
   const result = spawnSync(cmd, args, { input: JSON.stringify(changes), encoding: 'utf8' });
   if (result.status === 42) return false;
-  if (result.status !== 0) throw new Error(result.error?.message ?? (result.stderr.trim() || `Could not lock ${locks.join(", ")}`));
+  if (result.status !== 0) throw new Error(result.error?.message ?? (result.stderr.trim() || `Could not lock ${locks.join(', ')}`));
   return true;
 }
 

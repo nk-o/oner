@@ -160,7 +160,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | Action | What you do |
    | --- | --- |
    | `start` | Cut the new stage branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise run `git fetch origin` and `git switch -C <branch> origin/<base>` in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
-   | `attach` | Rejoin the worker named by the action. An attempt awaiting a worker id is already reserved. When the host confirms the worker ended, run `series.mjs ended --attempt <id>`. |
+   | `attach` | Check the named worker through its host. An attempt awaiting a worker id is already reserved. When the host confirms the worker ended, run `series.mjs ended --attempt <id>`. |
    | `review` | Read the stage run's review. If it covers an older head, review the named head. After approval, run `series.mjs reviewed --stage <id> --head <sha>`. |
    | `tracker` | Update the existing tracker comment and read the write back, then run `series.mjs tracked --stage <id>`. |
    | `build` | Work the stage run until its pull request is open. |
@@ -169,7 +169,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | `update` | Merge the default branch into the stage's branch, run `green-repo`, and push. `next` asks for this whenever the head lacks a stage merged since the branch was cut, whatever GitHub's own setting. |
    | `merge` | A stage that carries a migration or a stored shape runs the tail's **Migration checks** first, per their merge-time rule. With a local gate, the action names it: run it first in the stage's checkout, and when it fails, stop the merge and work the failure as a `fix`. Run the printed `gh pr merge` command exactly, as a command of its own, then `next`. `--match-head-commit` lets the merge through only for the head whose checks `next` verified. |
    | `accept` | Record the production check the stage run wrote, with `series.mjs amend --stage <id> --accept "<command>"`, once its log shows the check failing on production as it is. When the stage run wrote none, a fresh delegate writes it. When no read-only check can see the stage, record `--waive-accept "<reason>"` instead. |
-   | `wait-checks`, `wait-merge`, `wait-deploy`, `wait-verify`, `hold` | Run `series.mjs next --wait 1800`. It returns once an action other than a wait appears. Where the client wakes the session when background work ends, run it in the background and follow the client's handoff before ending the turn. In T3 Code, read [background work](../references/t3-code.md#background-work). Otherwise run one foreground command and wait with the longest timeout the host allows. |
+   | `wait-checks`, `wait-merge`, `wait-deploy`, `wait-verify`, `wait-slot`, `hold` | Run `series.mjs next --wait 1800`. It returns once an action other than a wait appears. Where the client wakes the session when background work ends, run it in the background and follow the client's handoff before ending the turn. In T3 Code, read [background work](../references/t3-code.md#background-work). Otherwise run one foreground command and wait with the longest timeout the host allows. |
    | `fix-forward` | Cut the branch it names from the updated default branch and run a stage run there with `Lane. fix`, on the failure it quotes. The stage stays open until the fix passes production. |
    | `ask` | The stage it names now waits on the user. The stages after it wait with it, and so does every merge while it holds the release. Hand the other stages' work to background delegates first, then ask the user what it names, per **Waiting**, and end the turn. A foreground `next --wait` waits until the user has answered. |
    | `asked` | The stage still waits for the answer to a question already asked. Ask it again only if the user has not seen it. |
@@ -177,9 +177,12 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | `complete` | Go to step 6. |
 
    Each launch action reserves its slot and prints the attempt id. After launch run
-   `series.mjs bind --attempt <id> --worker <id>` with the host's id. Add `--pid <pid>` for a
-   local process that lives as long as the worker. End the attempt when the host confirms the
-   worker ended. An unbound reservation expires after ten minutes.
+   `series.mjs bind --attempt <id> --worker <id>` with the host's id, then run `next` to sample
+   capacity for another launch. Add `--pid <pid>` for a local process that lives as long as the
+   worker. End the attempt when the host confirms the worker ended, including when a PR is
+   already open. An unbound reservation expires after ten minutes. A binding without a local
+   PID holds for two hours. Rebind the same id after confirming the worker is still running to
+   renew it.
 
    **The coordinator drives, and a delegate builds.** The coordinator's context is what
    every later turn pays for, so it holds `next`, merges, production checks, the series log,
@@ -234,9 +237,9 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    template a script reads, stays and goes into the series log's **Now** with the stage that
    needs it.
 
-   **Parallel stages.** When `next` prints `start` or `build` for more than one stage, those
-   stages wait for nothing in each other. Hand each to its own background `general-purpose`
-   delegate at once. Its brief opens with the instruction to load `oneshot` and read **A stage
+   **Parallel stages.** Independent stages can run together. Bind each launch before running
+   `next` to admit another worker. Each stage has its own background `general-purpose`
+   delegate. Its brief opens with the instruction to load `oneshot` and read **A stage
    run** in `lanes/series.md`, then holds the program folder's absolute path, the stage id, its
    branch and checkout, the rule that it runs the stage run above through Ship and never
    touches `program.json`, merges, or deploys, the rule that a question at one of the

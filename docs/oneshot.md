@@ -116,14 +116,18 @@ on evidence it saw, and prints what to do next. It never merges or deploys by it
 it again after a crash or a resume repeats nothing.
 
 Each stage runs as an ordinary `oneshot` run in its own worktree, up to its open pull request.
-Independent stages build in parallel, up to `orchestration.parallel` in the config at once (4 by
-default, or the program's own `parallel`), and a stage marked `serial` never builds beside another
-serial one. Merges, deploys, and production checks go one stage at a time. A stage is done only when all of these hold:
+Independent stages build in parallel once release is authorized. The default
+`orchestration.parallel: "auto"` starts workers at normal memory pressure. A positive integer
+also caps active workers across series. A program can set its own cap on open stages, and a
+stage marked `serial` waits for any other serial stage to merge. Merges, deploys, and production
+checks go one stage at a time. A stage is done when all of these hold:
 
-- every check on the pull request's current head passed, and the head that merged is that head;
+- a review covers the pull request head, its checks passed, and that head merged;
 - the merge commit is on the default branch;
 - production runs that commit or a descendant of it;
 - the stage's migrations and production checks passed against it.
+
+A series with a tracker finishes once the coordinator reads back every stage's tracker update.
 
 A missing or pending check means the stage is unfinished, and a required check that only skipped
 stops the series with a question. A deploy that still runs an older commit is unfinished, and so

@@ -12,6 +12,9 @@ A series delegate given a client checkout runs `git fetch origin` and
 stage branch can still point at an older base. The client owns cleanup of its delegate's
 checkout and branch.
 
+Pass the launch action's attempt id as `delegate_task.clientRequestId`. Bind the returned
+task id to that attempt.
+
 ## Delegation
 
 Follow the [session reference]({{target_dir}}/oner/session/t3-code.md). When sending a plan

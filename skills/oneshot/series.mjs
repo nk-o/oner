@@ -20,17 +20,12 @@
 // pending action.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
 import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { NEW, OLD, migrate } from './migrate.mjs';
 
-import { commit, read, slotsFile } from './state-lock.mjs';
-
-const repoDir = '{{repo_dir_abs}}';
-const { pressure } = await import(repoDir.startsWith('{')
-  ? '../../bin/devservers.mjs'
-  : pathToFileURL(join(repoDir, 'bin/devservers.mjs')).href);
+import { pressure } from './pressure.mjs';
+import { commit, readSlots, slotsFile } from './state-lock.mjs';
 
 class Refusal extends Error {}
 class AuthLost extends Error {}
@@ -48,14 +43,15 @@ const AUTHORED = ['id', 'title', 'after', 'migrations', 'accept', 'acceptWaived'
 const MAX_FIXES = 2;
 // The build writes config.json's orchestration.parallel into this string.
 const DEFAULT_PARALLEL = Number('{{orchestration_parallel}}') || 'auto';
+const WORKER_LEASE_MS = 2 * 60 * 60 * 1000;
 const RESERVATION_MS = 10 * 60 * 1000;
 const LAUNCH = new Set(['start', 'build', 'restart', 'fix', 'fix-forward']);
 const UNAUTHORIZED = 'the user has not authorized merging and deploying this series';
-const WAITS = new Set(['wait-checks', 'wait-merge', 'wait-deploy', 'wait-verify', 'hold', 'asked']);
+const WAITS = new Set(['wait-checks', 'wait-merge', 'wait-deploy', 'wait-verify', 'wait-slot', 'hold', 'asked']);
 // Actions that leave every stage where it is until the user answers.
 const IDLE = new Set(['ask', 'asked', 'hold', 'cleanup']);
-const ORDER = ['ask', 'fix-forward', 'merge', 'accept', 'cleanup', 'wait-merge', 'wait-deploy', 'wait-verify', 'fix',
-  'review', 'tracker', 'update', 'restart', 'wait-checks', 'attach', 'build', 'start', 'asked', 'hold', 'complete'];
+const ORDER = ['attach', 'ask', 'fix-forward', 'merge', 'accept', 'cleanup', 'wait-merge', 'wait-deploy', 'wait-verify', 'fix',
+  'review', 'tracker', 'update', 'restart', 'wait-checks', 'build', 'start', 'asked', 'wait-slot', 'hold', 'complete'];
 
 const short = (sha) => (sha ? sha.slice(0, 9) : 'none');
 const lastLine = (text) => text.trim().split('\n').pop() ?? '';
@@ -147,11 +143,10 @@ function load(dir, { readOnly = false } = {}) {
   }
   normalize(p, dir, root);
   if (readOnly) return { p };
-  const slotRaw = read(slotsFile);
+  const slotRaw = readSlots();
   const slots = (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
-    if (!existsSync(join(slot.program, 'program.json'))) return false;
-    if (!slot.worker) return slot.expires > Date.now();
-    if (!slot.pid) return true;
+    if (slot.program && !existsSync(join(slot.program, 'program.json'))) return false;
+    if (!slot.pid) return slot.expires > Date.now();
     try {
       process.kill(slot.pid, 0);
       return true;
@@ -391,8 +386,8 @@ function advance(ctx, s) {
   };
   // The wait is the stage's own. A stage whose merge is already out holds the
   // release while it waits, so no other stage merges past it.
-  const ask = (reason, detail) => {
-    s.waiting = { reason, action: detail, since: ctx.now, ...(ctx.merging === s.id ? { release: true } : {}) };
+  const ask = (reason, detail, source) => {
+    s.waiting = { reason, action: detail, since: ctx.now, ...(source ? { source } : {}), ...(ctx.merging === s.id ? { release: true } : {}) };
     ctx.asked.push(s);
     ctx.changed = true;
     return [act('ask', s, detail)];
@@ -499,7 +494,7 @@ function advance(ctx, s) {
           return [act('update', s, `bring ${s.branch} up to date with origin/${p.base} and push${behind.length ? `; it lacks ${behind.map((o) => o.id).join(', ')}` : ''}`)];
         }
         if (c.pending.length) return [act('wait-checks', s, `on ${short(v.headRefOid)}: ${c.pending.join(', ')}`)];
-        if (v.reviewDecision === 'REVIEW_REQUIRED') return ask('review', `${s.pr.url} needs an approving review`);
+        if (v.reviewDecision === 'REVIEW_REQUIRED') return ask('review', `${s.pr.url} needs an approving review`, 'github');
         if (!['CLEAN', 'HAS_HOOKS'].includes(v.mergeStateStatus)) {
           return [act('wait-checks', s, `GitHub reports merge state ${v.mergeStateStatus} for ${s.pr.url}`)];
         }
@@ -602,16 +597,25 @@ function holdRelease(ctx, s) {
   ctx.merging ??= s.id;
 }
 
+const githubReviewWait = (s) => s.waiting?.reason === 'review' && (
+  s.waiting.source === 'github' ||
+  (s.waiting.source === undefined && s.pr?.url && s.waiting.action === `${s.pr.url} needs an approving review`)
+);
 const stageWait = (s) => ({ reason: s.waiting.reason, action: `stage ${s.id}: ${s.waiting.action}`, since: s.waiting.since });
 
 function pass({ p, root, slots }, dir) {
-  const previousWait = p.status === 'waiting' && p.waiting.stages && p.stages.some((s) => s.waiting?.reason === 'review')
+  const previousWait = p.status === 'waiting' && p.waiting.stages && p.stages.some(githubReviewWait)
     ? p.waiting : null;
   if (previousWait) {
     p.status = 'running';
     delete p.waiting;
   }
-  const actions = [];
+  const reservation = (s) => slots.find((slot) => slot.program === dir && slot.stage === s.id);
+  const attachments = p.stages.flatMap((s) => {
+    const slot = reservation(s);
+    return slot ? [act('attach', s, `${slot.worker ?? 'awaiting worker id'} (attempt ${slot.attempt})`)] : [];
+  });
+  const actions = [...attachments];
   if (p.status === 'waiting') {
     const waits = [...(p.waiting.stages ? [] : [p.waiting]), ...p.stages.filter((s) => s.waiting).map(stageWait)];
     for (const w of waits) {
@@ -640,13 +644,14 @@ function pass({ p, root, slots }, dir) {
   // or are open before their merge is approved, and never beside another
   // serial stage that has not merged.
   const machineLimit = DEFAULT_PARALLEL === 'auto' ? Infinity : DEFAULT_PARALLEL;
-  const parallel = p.authorization ? Math.min(p.parallel ?? Infinity, machineLimit) : 1;
-  const reservation = (s) => slots.find((slot) => slot.program === dir && slot.stage === s.id);
+  const parallel = p.parallel ?? Infinity;
+  const launched = (s) => s.state !== 'done' && (s.state !== 'pending' || reservation(s));
+  let onlyStage = p.authorization ? null : p.stages.find(launched)?.id;
   ctx.reservation = reservation;
   ctx.asked = [];
   const granted = [];
   ctx.full = (s) => {
-    const open = p.stages.filter((o) => o !== s && (reservation(o) || ['building', 'pr-open'].includes(o.state) ||
+    const open = p.stages.filter((o) => o !== s && o.state !== 'done' && (reservation(o) || ['building', 'pr-open'].includes(o.state) ||
       (o.state === 'failed' && !o.waiting) ||
       (o.state === 'pending' && git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${o.branch}`], { ok: true }) !== null)));
     const serial = s.serial && open.find((o) => o.serial);
@@ -659,9 +664,9 @@ function pass({ p, root, slots }, dir) {
     git(root, ['fetch', '--quiet', 'origin', p.base]);
     ctx.baseSha = git(root, ['rev-parse', `refs/remotes/origin/${p.base}`]);
     for (const s of p.stages) {
-      if (s.waiting?.reason === 'review') {
-        const [pr] = gh(root, ['pr', 'list', '--head', s.branch, '--state', 'all', '--limit', '1', '--json', 'number,url']);
-        if (pr && gh(root, ['pr', 'view', String(pr.number), '--json', 'reviewDecision']).reviewDecision === 'APPROVED') {
+      if (githubReviewWait(s) && s.pr) {
+        const v = gh(root, ['pr', 'view', String(s.pr.number), '--json', 'state,reviewDecision']);
+        if (['MERGED', 'CLOSED'].includes(v.state) || (v.state === 'OPEN' && v.reviewDecision === 'APPROVED')) {
           delete s.waiting;
           ctx.changed = true;
         }
@@ -670,23 +675,30 @@ function pass({ p, root, slots }, dir) {
       const slot = reservation(s);
       const found = s.waiting
         ? [act('asked', s, `the user has been asked (${s.waiting.reason}): ${s.waiting.action}. Run series.mjs resume --stage ${s.id} with the answer`)]
-        : s.state === 'pending' && !slot && !p.authorization && ctx.full(s)
+        : s.state === 'pending' && onlyStage && onlyStage !== s.id
           ? [act('hold', s, 'waits for authorization before building another stage')]
           : advance(ctx, s);
       if (!['pending', 'done'].includes(s.state)) keepRun(ctx, s);
+      if (!p.authorization && launched(s)) onlyStage ??= s.id;
       for (const a of found) {
         if (!LAUNCH.has(a.kind)) {
           actions.push(a);
-        } else if (slot) {
-          actions.push(act('attach', s, `${slot.worker ?? slot.attempt} (attempt ${slot.attempt})`));
-        } else {
+        } else if (!slot) {
           const memory = pressure();
-          if (memory !== 'normal' || slots.length >= machineLimit) {
-            actions.push(act('hold', s, memory !== 'normal' ? `memory pressure is ${memory}` : 'no worker slot is available'));
+          if (onlyStage && onlyStage !== s.id) {
+            actions.push(act('hold', s, 'waits for authorization before building another stage'));
+            continue;
+          }
+          const capacity = memory !== 'normal' ? `memory pressure is ${memory}`
+            : slots.length >= machineLimit ? 'no worker slot is available'
+              : slots.some((entry) => !entry.worker) ? 'waits for the reserved worker to launch' : null;
+          if (capacity) {
+            actions.push(act('wait-slot', s, capacity));
             continue;
           }
           const attempt = randomUUID();
           slots.push({ program: dir, stage: s.id, attempt, expires: Date.now() + RESERVATION_MS });
+          if (!p.authorization) onlyStage ??= s.id;
           granted.push(attempt);
           actions.push({ ...a, detail: `${a.detail} (attempt ${attempt})` });
         }
@@ -703,14 +715,14 @@ function pass({ p, root, slots }, dir) {
   }
   // The program waits only once no stage can act without the user.
   const waiting = p.stages.filter((s) => s.waiting);
-  if (waiting.length && actions.every((a) => IDLE.has(a.kind))) {
+  if (waiting.length && actions.every((a) => IDLE.has(a.kind) || (a.kind === 'attach' && ctx.byId[a.stage].waiting))) {
     p.status = 'waiting';
     p.waiting = { ...stageWait(waiting[0]), stages: waiting.map((s) => s.id) };
     if (previousWait && !ctx.changed) {
-      return { actions: waiting.map((s) => act('asked', s, s.waiting.action)), changed: false };
+      return { actions: [...attachments, ...waiting.map((s) => act('asked', s, s.waiting.action))], changed: false };
     }
     const asks = waiting.map((s) => actions.find((a) => a.stage === s.id && a.kind === 'ask') ?? act('ask', s, s.waiting.action));
-    return { actions: asks, changed: true };
+    return { actions: [...attachments, ...asks], changed: true };
   }
   if (p.stages.every((s) => s.state === 'done' && (!tracker || s.trackedAt))) {
     p.status = 'done';
@@ -740,7 +752,12 @@ function next(dir, wait) {
     }
     result.actions.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
     // A cleanup the coordinator left for later does not end a wait.
-    if (Date.now() >= deadline || (result.p.status === 'waiting' && !(result.p.waiting.stages && result.p.stages.every((s) => !s.waiting || s.waiting.reason === 'review'))) || !result.actions.every((a) => WAITS.has(a.kind) || a.kind === 'cleanup')) return result;
+    const waitingStages = new Set(result.actions.filter((a) => WAITS.has(a.kind)).map((a) => a.stage));
+    const pollable = result.actions.every((a) => WAITS.has(a.kind) || a.kind === 'cleanup' ||
+      (a.kind === 'attach' && waitingStages.has(a.stage)));
+    const needsAnswer = result.p.status === 'waiting' &&
+      !(result.p.waiting.stages && result.p.stages.every((s) => !s.waiting || githubReviewWait(s)));
+    if (Date.now() >= deadline || needsAnswer || !pollable) return result;
     sleep(Math.min(30000, deadline - Date.now()));
   }
 }
@@ -838,7 +855,8 @@ function main(argv) {
   if (!['next', 'wait', 'resume', 'amend', 'report', 'bind', 'ended', 'reviewed', 'tracked'].includes(command) || !(wait >= 0)) {
     throw new Refusal('Usage: series.mjs next [--wait <seconds>] | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> --approval <words> | amend --release <file> --approval <words> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
   }
-  const dir = realpathSync(findProgram(process.cwd(), given));
+  const found = findProgram(process.cwd(), given);
+  const dir = existsSync(found) ? realpathSync(found) : found;
   if (command === 'bind' || command === 'ended') {
     if (!controls.attempt) throw new Refusal(`${command} requires --attempt <id>.`);
     const pid = controls.pid === undefined ? undefined : Number(controls.pid);
@@ -853,6 +871,7 @@ function main(argv) {
       const slot = slots[i];
       if (!controls.worker?.trim() || (slot.worker && slot.worker !== controls.worker)) throw new Refusal('Bind requires the reserved worker id.');
       slot.worker = controls.worker;
+      slot.expires = Date.now() + WORKER_LEASE_MS;
       if (pid !== undefined) slot.pid = pid;
     });
     console.log(`${command} ${controls.attempt}`);
@@ -897,7 +916,7 @@ function main(argv) {
       }
       const s = p.stages.find((x) => x.id === stage) ?? (() => { throw new Refusal(`No stage ${stage}.`); })();
       // Only that stage waits; next sets the program waiting once no other stage can act.
-      s.waiting = { reason, action: action.join(' '), since };
+      s.waiting = { reason, action: action.join(' '), since, ...(reason === 'review' ? { source: 'manual' } : {}) };
       return stageWait(s);
     });
     console.log(`${summary(dir, p)}\nwaiting for ${reason}: ${pending.action}${stage ? `\nRun series.mjs next: the stages that do not depend on ${stage} go on.` : ''}`);
@@ -976,7 +995,7 @@ function main(argv) {
     `${s.id} ${s.state} ${s.pr?.url ?? 'no PR'} merge ${short(s.merge)} deployed ${short(s.deployed)} verified ${s.verifiedAt ?? 'no'}` +
     (s.fixes ? ` fixes ${s.fixes}` : '') + (s.waiting ? ` waits for ${s.waiting.reason}: ${s.waiting.action}` : ''));
   const open = p.stages.filter((s) => s.state !== 'done' || (existsSync(join(dir, 'tracker.json')) && !s.trackedAt));
-  console.log([summary(dir, p, 'series report'), ...lines, ...(open.length ? [`incomplete: ${open.map((s) => `${s.id} (${s.state})`).join(', ')}`] : [])].join('\n'));
+  console.log([summary(dir, p, 'series report'), ...lines, ...(open.length ? [`incomplete: ${open.map((s) => `${s.id} (${s.state === 'done' ? 'tracker pending' : s.state})`).join(', ')}`] : [])].join('\n'));
   return open.length ? 1 : 0;
 }
 
