@@ -251,8 +251,8 @@ usually one small script that imports what the app ships and calls the function 
 - I give a task in plain words, without naming a skill. Pick its route from this table by the
   request alone, before reading any code. The first row that matches wins. A route that starts a
   flow (`oneshot`, `lead`, `brainstorm`, `prototype`) is named in the reply's first
-  line and started in the same turn: the route's skill is the first tool call. That line is how I
-  stop a flow I did not mean.
+  line and started in the same turn: the route's skill is the first tool call, except under
+  **Dispatch**. That line is how I stop a flow I did not mean.
 
   | The request | Route |
   | --- | --- |

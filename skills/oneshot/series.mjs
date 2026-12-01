@@ -162,7 +162,7 @@ function liveSlots(slotRaw) {
       const started = processStart(slot.pid);
       return started === undefined || started === slot.started;
     }
-    return Boolean(slot.worker && slot.program) || slot.expires > Date.now();
+    return Boolean(slot.worker) || slot.expires > Date.now();
   });
 }
 
@@ -1069,7 +1069,7 @@ try {
     console.error(`Login lost: ${error.message}\nAsk the user to restore access, then run series.mjs resume if the program is waiting.`);
     process.exitCode = 3;
   } else if (error instanceof Refusal || error instanceof Conflict) {
-    console.error(error instanceof Conflict ? 'program.json kept changing under this process; run it again.' : error.message);
+    console.error(error instanceof Conflict ? 'program.json or the worker registry kept changing under this process; run it again.' : error.message);
     process.exitCode = 2;
   } else {
     throw error;

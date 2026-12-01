@@ -9,5 +9,6 @@ active client's tool rules.
 
 A background worker, for **Dispatch** in `AGENTS.md`, is `Agent` with `subagent_type:
 "general-purpose"`, `run_in_background: true`, and `isolation: "worktree"`, unless the active
-client names its own. The returned agent id is the worker id, its result arrives as a
-notification, and `TaskStop` cancels it.
+client names its own. A restart in an existing checkout leaves out `isolation`. The returned
+agent id is the worker id, its result arrives as a notification, `TaskStop` cancels it, and it
+ends with the session that started it.

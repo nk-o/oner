@@ -1403,7 +1403,7 @@ test('auto waits for normal memory pressure and keeps the reservation across ses
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach']);
 });
 
-test('a worker outside any series holds a machine slot that series stages wait for, until it ends', () => {
+test('a worker outside any series holds a machine slot that series stages wait for, until it ends or its reservation lapses', () => {
   const f = fixture({ reservations: true });
   const reserve = (task) => f.series(['reserve', '--task', task], f.root);
   const first = reserve('desk-1');
@@ -1420,9 +1420,8 @@ test('a worker outside any series holds a machine slot that series stages wait f
   assert.equal(reserve('desk-2').status, 0);
   assert.equal(f.series(['ended', '--attempt', attempt], f.root).status, 0);
   assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')).map((slot) => slot.task), ['desk-2']);
-
-  const [held] = JSON.parse(readFileSync(f.registry, 'utf8'));
-  writeFileSync(f.registry, JSON.stringify([{ ...held, worker: 'task-b', expires: 0 }]));
+  const [unbound] = JSON.parse(readFileSync(f.registry, 'utf8'));
+  writeFileSync(f.registry, JSON.stringify([{ ...unbound, expires: 0 }]));
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
 });
 
