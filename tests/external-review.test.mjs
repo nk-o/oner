@@ -133,7 +133,8 @@ test('a Codex install runs Grok and Codex with the configured Astra model', (t) 
   writeMock(join(f.dir, 'bin'), 'codex', `
 const args = process.argv.slice(2);
 if (args.join(' ') === 'login status') process.exit(process.env.CODEX_LOGGED_OUT ? 1 : 0);
-if (args[0] !== 'review' || !args.includes('model=gpt-6.2-astra') || !args.includes('--uncommitted')) process.exit(2);
+if (args[0] !== 'exec' || !args.includes('review') || !args.includes('model=gpt-6.2-astra') || !args.includes('--uncommitted')) process.exit(2);
+console.log(JSON.stringify(args));
 console.log('Astra reviewed the change');
 `);
   const installed = join(f.dir, 'codex/skills/external-review');
@@ -142,7 +143,9 @@ console.log('Astra reviewed the change');
   assert.match(result.stdout, /^grok\s+ok\s+/m);
   const report = result.stdout.match(/^codex\s+ok\s+(.+codex\.md)$/m)?.[1];
   assert.ok(report, result.stdout);
-  assert.match(readFileSync(report, 'utf8'), /codex: gpt-6\.2-astra[^\n]*\n\nAstra reviewed the change/);
+  const output = readFileSync(report, 'utf8');
+  assert.match(output, /Astra reviewed the change/);
+  assertCodexSandbox(JSON.parse(output.split('\n').find((line) => line.startsWith('['))));
 
   const signedOut = f.run([], { CODEX_LOGGED_OUT: '1' }, installed);
   assert.equal(signedOut.status, 4, signedOut.stderr);
@@ -207,6 +210,71 @@ console.log('Reviewed with ${model}');
       assert.match(readFileSync(reviews.claude, 'utf8'), /Reviewed with sonnet/);
       assert.match(readFileSync(reviews.cursor, 'utf8'), /Reviewed with cursor-review-model/);
     });
+  }
+});
+
+function assertCodexSandbox(args) {
+  assert.ok(args.includes('--ignore-user-config'));
+  assert.ok(args.includes('--ignore-rules'));
+  const config = Object.fromEntries(args.flatMap((arg, index) => arg === '-c' ? [args[index + 1].split('=')] : []));
+  assert.equal(config.sandbox_mode, 'workspace-write');
+  assert.equal(config.approval_policy, 'never');
+  assert.equal(config['sandbox_workspace_write.network_access'], 'false');
+  assert.equal(config['sandbox_workspace_write.writable_roots'], '[]');
+  assert.equal(config['sandbox_workspace_write.exclude_slash_tmp'], 'true');
+  assert.equal(config['sandbox_workspace_write.exclude_tmpdir_env_var'], 'true');
+}
+
+test('all voices answer the same question from sanitized copies of a clean tree', (t) => {
+  const f = fixture(t);
+  const bin = join(f.dir, 'bin');
+  writeFileSync(join(f.repo, 'answer.txt'), 'before\n');
+  const question = 'What does answer.txt say?\nQuote its contents.';
+  writeFileSync(join(f.dir, 'question.txt'), question);
+  writeFileSync(join(f.scripts, 'providers.env'), 'ENABLED="grok codex claude cursor"\n');
+
+  for (const [cli, auth] of [['codex', 'login status'], ['claude', 'auth status'], ['cursor-agent', 'status']]) {
+    writeMock(bin, cli, `
+import { existsSync, readFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args.join(' ') === ${JSON.stringify(auth)}) process.exit(0);
+console.log(JSON.stringify({ args, prompt: readFileSync(0, 'utf8'), answer: readFileSync('answer.txt', 'utf8'), cwd: process.cwd(), secret: existsSync('.env') }));
+`);
+  }
+
+  assert.equal(f.run().status, 3);
+  const result = f.run(['--ask', '../question.txt']);
+  assert.equal(result.status, 0, result.stderr);
+  const reports = Object.fromEntries([...result.stdout.matchAll(/^(\w+)\s+ok\s+(.+\.md)$/gm)].map(([, voice, file]) => [voice, file]));
+  assert.deepEqual(Object.keys(reports).sort(), ['claude', 'codex', 'cursor', 'grok']);
+  const calls = Object.fromEntries(Object.entries(reports).map(([voice, file]) => [
+    voice,
+    JSON.parse(voice === 'grok' ? readFileSync(f.log, 'utf8') : readFileSync(file, 'utf8').split('\n').find((line) => line.startsWith('{'))),
+  ]));
+  for (const call of Object.values(calls)) {
+    assert.ok(call.prompt.endsWith(question + '\n'));
+    assert.equal(call.prompt, calls.grok.prompt);
+    assert.equal(call.answer, 'before\n');
+    assert.equal(call.secret, false);
+    assert.notEqual(call.cwd, f.repo);
+  }
+  assert.notEqual(calls.codex.cwd, calls.grok.cwd);
+  assert.deepEqual(calls.grok.diffs, {});
+  assert.equal(calls.grok.args[calls.grok.args.indexOf('--tools') + 1], 'read_file,list_dir,grep');
+  assert.equal(calls.codex.args[0], 'exec');
+  assert.equal(calls.codex.args.at(-1), '-');
+  assert.ok(!calls.codex.args.includes('review'));
+  assertCodexSandbox(calls.codex.args);
+});
+
+test('a missing or blank question fails before any provider runs', (t) => {
+  const f = fixture(t);
+  writeFileSync(join(f.dir, 'blank.txt'), '  \n');
+  for (const question of ['../missing.txt', '../blank.txt']) {
+    const result = f.run(['--ask', question]);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /--ask needs a readable, non-empty question file/);
+    assert.equal(existsSync(f.log), false);
   }
 });
 

@@ -81,8 +81,12 @@ current files. The copy has no original git objects, commit messages, remotes, o
 Environment files, common credential files, keys, certificates, dumps, and ignored files are left
 out of every version. Symlinks and submodules are left out too, while regular committed files stay.
 The script lists every exclusion on stderr. This controls which files reviewers get, and each
-provider's instructions require its reads to stay inside the copy. It is not a filesystem
-sandbox. Reports stay after the copy is removed.
+provider's instructions require its reads to stay inside the copy. Codex commands run with
+network access and approvals disabled, and can write only inside a dedicated snapshot copy.
+Reports stay after the copy is removed.
+
+Use `ext-review.sh --ask question.md` to consult the enabled providers using the same snapshot
+boundary and report format. Consultations also run on a clean tree.
 
 ## Moving from the older setup
 
