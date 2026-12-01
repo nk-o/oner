@@ -94,7 +94,8 @@ The worker gets this and nothing from the chat:
   `prototype` worker returns its variants and asks for the pick instead.
 - The request, in the owner's words, verbatim.
 - The board's **Decisions** lines whose scope covers the task, as text.
-- The absolute path of its inbox, and the branch to create, which the row holds.
+- The absolute path of its inbox, and the branch to create, a name no branch has yet, which
+  the row holds.
 - For a restart: every inbox line as text, their count, and the checkout that held the
   branch. The worker commits that checkout's uncommitted work on the branch as one
   work-in-progress commit, copies its run folder under `.oner/` here, runs `git -C <old
@@ -121,6 +122,6 @@ worker** from its area step, after `ended` on the old attempt.
 ## After a compaction or in a new session
 
 Read the board again. A `working` row whose worker the host reports ended without a result
-gets `ended` and a restart. A row whose worker this session cannot ask about stays as it is:
-its run log in its checkout tells its state when the owner asks, and a slot its worker stops
-renewing frees itself.
+gets `ended` and a restart. So does one whose worker this session cannot ask about once the run
+log in its checkout has not changed for two hours. Until then it stays as it is, and its run
+log tells its state when the owner asks.
