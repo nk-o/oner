@@ -37,6 +37,24 @@ other than `origin/HEAD`, `--model <slug>` for the Cursor voice.
 voice reviews the fix commits alone. There is no way to hand in a prepared patch, on purpose: a
 patch file is a diff somebody assembled by hand, which is the thing this skill stopped doing.
 
+## Consult on a question
+
+To ask another provider to evaluate a design, decision, or finished result, write the question
+in a file and run:
+
+```
+{{skills_dir}}/external-review/ext-review.sh --ask question.md
+```
+
+The question file is sent as written. Include only context covered by the user's consent,
+and get permission before sending context outside that scope. Every enabled voice answers
+the same question using a sanitized copy, even on a clean tree. Use this script for consultations. A
+delegate or subagent on the actual checkout has access beyond the snapshot the consent covers.
+
+Codex uses `codex exec` with the same sandbox settings as review. The other voices receive the
+question with their existing read-only setup. Deadlines, report paths, and exit codes work as
+in review mode, with exit 3 reserved for reviews.
+
 ## Review an independent copy
 
 Each provider is given the contract, the intent, and the scope. It reads a sanitized repository,
@@ -50,7 +68,7 @@ is one no external voice reviewed. Agent runtime directories and MCP configurati
 them, so a change confined to those files needs the in-session review.
 
 The cost is time. A reviewer that walks the repository takes minutes rather than seconds. The
-providers are read-only and share nothing, so they run at once and the wall clock is the slower
+providers run at once and the wall clock is the slower
 of them rather than their sum. It is still longer than a foreground command may take, so start
 this in the background and do the next thing while it works.
 
@@ -80,8 +98,11 @@ staged, and working diffs and the untracked file list to files, and Grok reads t
 Its review is static, so execution-dependent claims remain unproven. A cancelled response
 fails the review even when the CLI exits zero.
 
-**Codex** runs `codex review`, its own built-in review, with its own method and its own scope
-selection. It receives the same sanitized repository, with no custom review prompt. It differs
+**Codex** runs `codex exec review`, its own built-in review, with its own method and its own scope
+selection. It receives its own copy of the sanitized repository, with no custom review prompt. Its shell
+can write inside that copy, with network access and approvals disabled. Instructions limit
+reads to the snapshot. The workspace-write sandbox enforces the write boundary. The CLI
+ignores the user's Codex configuration and execution rules. It differs
 in how it looks, not only in the model behind it. The script gives it `--base` when the branch is
 ahead, `--uncommitted` when the tree is dirty, and both when both are true. Its model and
 effort come from `config.json` and apply to this run only; the defaults are `gpt-6.2-sol` at
@@ -118,7 +139,7 @@ past its deadline. When stdout still lists a voice as `ok`, read its file, name 
 `timeout` voice in the report, and do not run the finished ones again. A `timeout` voice is an
 incomplete review, never a clean one: read what its file holds like any other findings, and
 report that the voice did not finish. `2` a bad argument or base
-ref. `3` nothing in scope, including a change made only of excluded files, and no provider was
+ref. `3` in review mode, nothing in scope, including a change made only of excluded files, and no provider was
 called. `4` a requested voice's CLI is not logged in. Read the reports from any signed-in voices
 that ran. `127` no voice could run: none installed, `config.json` turns every voice off for this
 installation, or every voice was out of its usage limit. On `3` or `127`, report it and keep going with

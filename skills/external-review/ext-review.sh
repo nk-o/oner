@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Reviews of one change by configured reviewers, one per provider.
 # Each provider gets the contract and the scope, then reads the code its own way.
-# Read-only: every provider is invoked in a mode that cannot write files.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,11 +27,13 @@ codex_timeout="${CODEX_TIMEOUT:-900}"
 claude_timeout="${CLAUDE_TIMEOUT:-900}"
 base=""
 intent=""
+mode=review
+question=""
 
 usage() {
   cat <<'USAGE'
 Usage: ext-review.sh [--provider cursor|grok|codex|claude|all] [--base <ref>]
-                     [--model <slug>] [--intent <text>]
+                     [--model <slug>] [--intent <text>] [--ask <file>]
 
   --provider   Which voices to run. Default: all, meaning every voice config.json
                turns on and whose CLI is installed.
@@ -42,6 +43,8 @@ Usage: ext-review.sh [--provider cursor|grok|codex|claude|all] [--base <ref>]
                `cursor-agent models` lists what the account can reach.
   --intent     One sentence on what the change is for. The reviewer challenges
                whether the code achieves it, not whether it is the right goal.
+  --ask        Answer a question from a file instead of reviewing a diff. The file
+               must be readable and non-empty. A clean tree is accepted.
 
 No diff is assembled here. Each provider is told what to review and reads the
 repository through its own harness, because two agents that go looking differently
@@ -75,10 +78,19 @@ while [ $# -gt 0 ]; do
     --base) need_value "$1" $#; base="$2"; shift 2 ;;
     --model) need_value "$1" $#; model="$2"; shift 2 ;;
     --intent) need_value "$1" $#; intent="$2"; shift 2 ;;
+    --ask) need_value "$1" $#; mode=consult; question_file="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ext-review: unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [ "$mode" = consult ]; then
+  if [ ! -f "$question_file" ] || ! question="$(cat < "$question_file")" || [ -z "${question//[[:space:]]/}" ]; then
+    echo 'ext-review: --ask needs a readable, non-empty question file' >&2
+    exit 2
+  fi
+  base="${base:-HEAD}"
+fi
 
 case "$provider" in
   cursor|grok|codex|claude) wanted="$provider" ;;
@@ -157,11 +169,11 @@ tmp="${TMPDIR:-/tmp}"
 outdir="$(mktemp -d "${tmp%/}/ext-review.XXXXXX")"
 snapshot="$outdir/repository"
 # A Grok voice stopped at its deadline or from outside never ran its own cleanup.
-cleanup() { rm -rf -- "$snapshot" "$outdir/grok-home" "$outdir/grok-input" "$outdir/grok.jsonl"; rmdir "$outdir" 2>/dev/null || true; }
+cleanup() { rm -rf -- "$snapshot" "$outdir/codex-repository" "$outdir/grok-home" "$outdir/grok-input" "$outdir/grok.jsonl"; rmdir "$outdir" 2>/dev/null || true; }
 trap cleanup EXIT
 rc=0
 node "$here/snapshot.mjs" "$root" "$base" "$snapshot" || rc=$?
-if [ "$rc" != 0 ]; then rmdir "$outdir" 2>/dev/null || true; exit "$rc"; fi
+if [ "$rc" != 0 ] && ! { [ "$mode" = consult ] && [ "$rc" = 3 ]; }; then exit "$rc"; fi
 root="$snapshot"
 base="review-base"
 unset ONESHOT_REVIEW_EXCLUDES ONESHOT_REVIEW_ATTRIBUTES ONESHOT_REVIEW_AUTOCRLF
@@ -175,7 +187,7 @@ has_local=""
 if [ -n "$(git status --porcelain 2>/dev/null)" ]; then has_local="yes"; fi
 
 # The voices share this answer, so it is settled once, before any is spawned.
-if [ -z "$has_committed" ] && [ -z "$has_local" ]; then
+if [ "$mode" = review ] && [ -z "$has_committed" ] && [ -z "$has_local" ]; then
   echo "ext-review: nothing to review against ${base}" >&2
   exit 3
 fi
@@ -190,7 +202,12 @@ contract_head() {
   printf '\n## Scope\n\nRepository root: %s\n\n' "$root"
 }
 
+consult_contract() {
+  printf 'Answer the question below using only this sanitized repository as context. Read no files outside it.\n\n%s\n' "$question"
+}
+
 contract() {
+  if [ "$mode" = consult ]; then consult_contract; return; fi
   contract_head
   printf 'Review everything this branch changes against `%s`:\n\n' "$base"
   printf -- "- \`git diff '%s'...HEAD\` for the committed work.\n" "$base"
@@ -201,6 +218,7 @@ contract() {
 }
 
 grok_contract() {
+  if [ "$mode" = consult ]; then consult_contract; return; fi
   local file
   contract_head
   printf 'Unlike what the section above says, you have no shell. The change against `%s` is already\n' "$base"
@@ -220,14 +238,14 @@ grok_contract() {
 run_cursor() {
   local rc=0
 
-  printf '===== cursor: %s, this repository'"'"'s review contract =====\n\n' "$model"
+  printf '===== cursor: %s, %s =====\n\n' "$model" "$mode"
   contract | "$cursor_cli" -p --trust --mode ask --model "$model" --output-format text || rc=$?
   printf '\n'
   return "$rc"
 }
 
 run_grok() (
-  local rc=0 vendor feature input
+  local rc=0 vendor feature input rules
   export GROK_AUTH_PATH="${GROK_AUTH_PATH:-${GROK_HOME:-$HOME/.grok}/auth.json}"
   export GROK_HOME="$outdir/grok-home"
   mkdir -p "$GROK_HOME"
@@ -243,18 +261,22 @@ run_grok() (
   # as its docs describe. The voice gets no shell: the script writes the git output
   # to files, and Grok reads them. Give the shell back once Grok refuses and continues.
   input="$outdir/grok-input"
-  mkdir -p "$input"
-  if [ -n "$has_committed" ]; then git diff --no-color "$base"...HEAD >"$input/committed.diff"; fi
-  if ! git diff --cached --quiet; then git diff --no-color --cached >"$input/staged.diff"; fi
-  if ! git diff --quiet; then git diff --no-color >"$input/working.diff"; fi
-  git ls-files --others --exclude-standard >"$input/untracked.txt"
-  if [ ! -s "$input/untracked.txt" ]; then rm -f -- "$input/untracked.txt"; fi
+  rules='Perform static analysis with read_file, list_dir and grep. You have no shell. Report execution-dependent claims as unproven.'
+  if [ "$mode" = review ]; then
+    rules='Perform a static, read-only review with read_file, list_dir and grep. You have no shell. Report execution-dependent claims as unproven and complete the review from the available evidence.'
+    mkdir -p "$input"
+    if [ -n "$has_committed" ]; then git diff --no-color "$base"...HEAD >"$input/committed.diff"; fi
+    if ! git diff --cached --quiet; then git diff --no-color --cached >"$input/staged.diff"; fi
+    if ! git diff --quiet; then git diff --no-color >"$input/working.diff"; fi
+    git ls-files --others --exclude-standard >"$input/untracked.txt"
+    if [ ! -s "$input/untracked.txt" ]; then rm -f -- "$input/untracked.txt"; fi
+  fi
 
-  printf '===== grok: %s (%s), this repository'"'"'s review contract =====\n\n' "$grok_model" "$grok_effort"
+  printf '===== grok: %s (%s), %s =====\n\n' "$grok_model" "$grok_effort" "$mode"
   grok --model "$grok_model" --effort "$grok_effort" --output-format streaming-json \
     --prompt-file <(grok_contract "$input") --no-subagents --disable-web-search --sandbox read-only \
     --permission-mode dontAsk --tools read_file,list_dir,grep \
-    --rules 'Perform a static, read-only review with read_file, list_dir and grep. You have no shell. Report execution-dependent claims as unproven and complete the review from the available evidence.' \
+    --rules "$rules" \
     --allow Read --allow Grep --allow Glob >"$outdir/grok.jsonl" || rc=$?
   if [ "$rc" = 0 ]; then grok_text "$outdir/grok.jsonl" || rc=$?
   else grok_text "$outdir/grok.jsonl" --errors || true; fi
@@ -304,7 +326,7 @@ grok_text() {
 run_claude() {
   local rc=0
 
-  printf '===== claude: %s, this repository'"'"'s review contract =====\n\n' "$claude_model"
+  printf '===== claude: %s, %s =====\n\n' "$claude_model" "$mode"
   contract | claude -p --model "$claude_model" --effort "$claude_effort" --output-format text \
     --permission-mode dontAsk --setting-sources "" --settings '{"disableAllHooks":true}' \
     --allowedTools Read Grep Glob "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git ls-files:*)" "Bash(git status:*)" \
@@ -323,26 +345,42 @@ run_claude() {
 run_codex() {
   local rc=0 one log="$outdir/codex.log"
 
-  if [ -n "$has_committed" ]; then
+  if [ "$mode" = consult ]; then
+    printf '===== codex: %s, consultation =====\n\n' "$codex_model"
+    consult_contract | codex_run - || rc=$?
+  fi
+  if [ "$mode" = review ] && [ -n "$has_committed" ]; then
     printf '===== codex: %s, built-in review, %s..HEAD =====\n\n' "$codex_model" "$base"
     one=0
-    codex_review --base "$base" || one=$?
+    codex_run review --base "$base" || one=$?
     if [ "$one" != "0" ]; then rc="$one"; fi
   fi
-  if [ -n "$has_local" ]; then
+  if [ "$mode" = review ] && [ -n "$has_local" ]; then
     printf '===== codex: %s, built-in review, uncommitted and untracked =====\n\n' "$codex_model"
     one=0
-    codex_review --uncommitted || one=$?
+    codex_run review --uncommitted || one=$?
     if [ "$one" != "0" ] && [ "$rc" = "0" ]; then rc="$one"; fi
   fi
   if [ "$rc" = 0 ]; then rm -f -- "$log"; fi
   return "$rc"
 }
 
-codex_review() {
+codex_run() {
   local one=0 mark=0 log="$outdir/codex.log"
   if [ -f "$log" ]; then mark="$(wc -l <"$log" | tr -d ' ')"; fi
-  codex review -c model="$codex_model" -c model_reasoning_effort="$codex_effort" "$@" 2>>"$log" || one=$?
+  local copy="$outdir/codex-repository"
+  rm -rf -- "$copy" || return
+  cp -R "$root" "$copy" || return
+  (
+    cd "$copy" || exit
+    codex exec --ignore-user-config --ignore-rules \
+      -c model="$codex_model" -c model_reasoning_effort="$codex_effort" \
+      -c sandbox_mode=workspace-write -c approval_policy=never \
+      -c sandbox_workspace_write.network_access=false \
+      -c 'sandbox_workspace_write.writable_roots=[]' \
+      -c sandbox_workspace_write.exclude_slash_tmp=true \
+      -c sandbox_workspace_write.exclude_tmpdir_env_var=true "$@"
+  ) 2>>"$log" || one=$?
   printf '\n'
   if [ "$one" != 0 ]; then
     printf '===== codex: last lines of its transcript, %s =====\n\n' "$log"
@@ -470,7 +508,7 @@ while [ -n "${pending// /}" ]; do
       file="$outdir/$voice.md"
       limit="${voice}_timeout"; limit="${!limit}"
       if [ "$voice" = grok ] && [ -f "$outdir/grok.jsonl" ]; then grok_text "$outdir/grok.jsonl" >>"$file" 2>/dev/null || true; fi
-      printf '\n===== %s: stopped at its %s-second deadline, this review is incomplete =====\n' "$voice" "$limit" >>"$file"
+      printf '\n===== %s: stopped at its %s-second deadline, this %s is incomplete =====\n' "$voice" "$limit" "$mode" >>"$file"
       if [ "$voice" = codex ] && [ -f "$outdir/codex.log" ]; then printf 'Its transcript so far is in %s.\n' "$outdir/codex.log" >>"$file"; fi
       tally timeout "$voice" "$file"
     done
