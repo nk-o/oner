@@ -24,9 +24,8 @@ gate that bear on this task, and the check that proves it. The rules in `AGENTS.
 - Where the plan is silent on something a user would notice, do not ask. A reading that turns
   off, gates, or narrows a behavior that already works, or one on the stop list in
   **Decisions** in `AGENTS.md`, stays unbuilt and comes back as an open decision. For anything
-  else, when the brief says it comes from an oneshot run, take the reading that matches the
-  surrounding code and name it under Assumptions as a `decided:` line, and otherwise leave it
-  unbuilt and return it as an open decision.
+  else, take the reading that matches the surrounding code and name it under Assumptions as a
+  `decided:` line.
 
 Return, in this order, and nothing in place of any part of it:
 

@@ -368,8 +368,8 @@ is not a second copy of it. Its length follows the result, per **Talking to me**
   the pull request.
 - **The proof.** The one check the outcome rests on, as the output it printed, only when a line
   below is there too.
-- **Decisions taken** for the user, each line under **Assumptions** a user could notice, as
-  `decided: <what>, because <why>`, no evidence attached. They approved the gate and nothing since, so this is the part that is new
+- **Decisions taken** for the user, each `decided:` line under **Assumptions**, the answers
+  **Away** took included, no evidence attached. They approved the gate and nothing since, so this is the part that is new
   to them. A part of the request the run left out is one of these.
 - **What waits on the user**, one line each: a pull request that is not ready and what it
   waits on, a question, a login, a check that could not run, a tracker update that failed. A

@@ -64,7 +64,9 @@ What decides it:
   recur gets no Guard.
 - `DECIDE` is rare. When the intent, the spec, or the existing contract pins the right
   behavior, that is a `FIX`; do not hand work back as questions. So is a fix that needs a
-  choice off the stop list: build the recommended option and name it as a `decided:` line.
+  choice off the stop list: build the recommended option and name it as a `decided:` line. A
+  fix that would turn off, gate, narrow, or drop a behavior that works today is not made; name
+  that change in one line, per **Decisions** in `AGENTS.md`.
 
 ## Fix, then check
 
