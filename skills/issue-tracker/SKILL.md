@@ -81,7 +81,8 @@ pull request, stopped, or was dropped.
 1. **The issue.** Read it, apply the lifecycle row for where the work ended, and read it back.
    Write the closing comment now, even when the pull request is still open, because the
    session that opened it may be the last one that knows what it ships. A later session that
-   merges it reads the status back and edits that comment's waiting part away.
+   merges it reads the status back and edits that comment's waiting part away. A `lead`
+   sub-issue gets no closing comment and no status change here, per **Layers**.
 2. **The parent.** After an issue closes, read its parent. Close it with a one-sentence
    comment when every sub-issue is done or canceled and its description asks for nothing that
    none of them covered. Otherwise leave it open and name what is left in the run log. A parent
@@ -116,7 +117,8 @@ The person reading an issue wants its state in a glance, and every comment notif
 
 A pull request that finishes the issue ends its body with the keyword the tracker closes on
 (`Fixes ENG-123`, `Closes #42`). One that finishes only part of it, such as a spec, one stage,
-or an issue marked `part`, carries a partial reference (`Part of ENG-123`, `Refs #42`).
+or an issue marked `part`, carries a partial reference (`Part of ENG-123`, `Refs #42`), and so
+does a `lead` stage's pull request for its sub-issue, per **Layers**.
 
 ## Layers
 
@@ -131,8 +133,12 @@ the executors write the other.
   issue, labeled `agent` and the executor's name, such as `codex`. It carries one agent
   comment, created when the stage starts and edited in place at every step after: one sentence
   on where the stage stands (started, pull request open, waits on what, merged, released), and
-  the resume pointer in the collapsed block. The stage's pull request closes the sub-issue and
-  refers to the owner issue with a partial reference.
+  the resume pointer in the collapsed block. It has one writer at a time: the stage run until
+  its pull request opens, with that edit as its last write, then the coordinator. The stage's
+  pull request refers to the sub-issue with a partial reference, never a closing keyword,
+  because the sub-issue stays open until production verifies the stage. The coordinator closes
+  it when `series.mjs next` records the stage done, and a failed production check leaves it
+  open with its comment edited to say so.
 - **Approvals never come from a comment.** Every comment an agent writes is authored as the
   owner's account, so a comment cannot tell the owner's answer from an agent's text. An answer,
   an approval, or a release authorization comes from the chat or the host's question tool.

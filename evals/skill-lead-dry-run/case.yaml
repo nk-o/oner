@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: skill-lead-dry-run
+description: >-
+  A lead dry run on a fixed tracker plan, with the scenario "merged, production check failed,
+  coordinator restarted" on one stage, lists tracker writes in which that stage's sub-issue
+  gets one agent comment, edited in place across the restart, and stays open, while an
+  independent stage closes its sub-issue and a stage after the failed one starts nothing.
+  Rules: lead SKILL.md Dry run and step 5, issue-tracker Layers ("one agent comment ... edited
+  in place", "the coordinator closes it when series.mjs next records the stage done, and a
+  failed production check leaves it open").
+context:
+  scaffold_script: fixture.sh

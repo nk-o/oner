@@ -35,7 +35,7 @@ The series log keeps its `Lead.` line when step 4 of `series.md` moves it.
   the owner issues, their blocked-by relations, and the decisions document, then check each
   owner issue against the code per **Decisions** in `AGENTS.md`. A finding the rules there
   settle goes under **Assumptions** in the series log with its source. Every other finding
-  goes to the stop in step 2 as a question with a recommendation.
+  goes to the stop in step 3 as a question with a recommendation.
 - **No approved plan yet**, such as a request with no tracker plan, or a plan the user asks
   you to write or change. Run `brainstorm` with the user first. Its phase 2 settles the
   decisions, and **Decide the split** in `series.md` sets where one pull request ends. Its exit
@@ -46,79 +46,46 @@ The series log keeps its `Lead.` line when step 4 of `series.md` moves it.
   wants built exactly as written goes under a `Fixed` heading, and a way to build the outcome
   is written as a proposal. The owner layer carries no path, commit, or code.
 
+A view from another provider on the plan or its decisions goes through
+`{{skills_dir}}/external-review/ext-review.sh --ask <question file>`, which answers on a
+sanitized snapshot, never through a delegate on the real checkout.
+
 With no tracker tool in the session, the plan stays in the program folder, and the rest runs
 as an oneshot series with no tracker writes and no `tracker.json`. A tracker tool that works
 but has no team or project for this repository is a question at the stop, with creating one
 as the recommendation when the user's other repositories use that tracker, and the plan waits
 in the program folder until it is answered.
 
-## 2. The stop
+## 2. Draft the stage map and executors
 
-Done when the user's answers are in this chat, quoted.
-
-One stop, per step 3 of `series.md`, asked through the question routing in `AGENTS.md`. It
-shows the stage map from step 3 below, one line per stage with the executor and model step 4
-picks for it, and the release facts found, and it
-asks approval of the plan with its link, unless the user's request already gave it, where the
-plan lives when step 1 found a tracker with no home for this repository, and the release
-authorization as its own question, unless this install's release setting is
-`production`, the plan approval came from the user, and the user did not limit the run to a
-pull request, which is that authorization per **The authorization** in `series.md`. A request
-that stops at a pull request is `Outcome. pull request only`. When no question is left, post
-the screen as a status note and go on in the same turn. Build nothing before the plan is approved.
-Without the authorization, stage one builds to its pull request and the series waits, per **The
-authorization** in `series.md`. A change the user asks for goes into the plan, and the stop is
-asked again. An answer comes from the chat or the question tool, never from a tracker comment,
-and goes into the series log's **Gate**. **Away** never answers this stop.
-
-## 3. Write the program
-
-Done when `series.mjs next --program <folder>` accepts the program and prints its first
-actions.
-
-Open the program folder per steps 3 and 4 of `series.md`, which moves the series log into it.
-spec.md takes the outcomes, the owner issue ids, and the decisions document. plan.md holds one
-stage per pull request, from the tracker plan and the code. Then `program.json`:
+Done when the series log holds the stage map, one line per stage with its executor and
+model, and the release facts per step 3 of `series.md`.
 
 - **Stages.** One per pull request. An owner issue gets one, or more only for a reason **Decide
   the split** names.
-- **`after`.** A stage of an issue blocked by another comes after that issue's last stage.
-  Stages of one issue follow each other in plan order.
-- **`serial: true`** for a stage that touches a database schema, a migration, a lockfile, or
-  deploy config, and `migrations: true` for one that carries a migration.
-- **`parallel`**: A number caps stages in work for this program. The installed
+- **Order.** A stage of an issue blocked by another comes after that issue's last stage.
+  Stages of one issue follow each other in plan order. A blocked-by cycle is a question at the
+  stop.
+- **Serial.** A stage that touches a database schema, a migration, a lockfile, or deploy
+  config is serial, and one that carries a migration says so.
+- **Parallel.** A number caps stages in work for this program. The installed
   `orchestration.parallel` is `{{orchestration_parallel}}` and controls machine-wide worker
   slots per [Run the stages](../oneshot/lanes/series.md).
+- **Outside work.** An initiative across several repositories gets one program per
+  repository. A stage blocked by work outside its program, in another repository or outside
+  the plan, stays in the map like the others and is marked as waiting for that work.
 
-A blocked-by cycle is a question at the stop. An initiative across several repositories gets
-one program per repository. A stage blocked by work outside its program, in another
-repository or outside the plan, goes into `program.json` like the others and waits with
-`series.mjs wait input "<the work it waits for> has shipped" --stage <id>` once the program is
-written. Its dependents wait with it, the rest go on, and `resume --stage <id>` releases it once
-that work is in production.
-
-Beside it goes `tracker.json`, which only `lead` writes and a later session finds the issues
-through:
-
-```json
-{ "tracker": "linear", "project": "<id or url>",
-  "stages": { "<stage id>": { "ownerIssue": "<id>", "subIssue": null, "executor": "<provider>" } } }
-```
-
-`subIssue` stays null until the stage starts.
-
-## 4. Pick the executors
-
-[executors.md](executors.md) lists the executors the user enabled, by tier, as the build wrote
-them from config. Its default models come from a measurement on three solved tasks, one run
-each, so a tier is a starting point, not a ranking.
+Then pick each stage's executor. [executors.md](executors.md) lists the executors the user
+enabled, by tier, as the build wrote them from config. Its default models come from a
+measurement on three solved tasks, one run each, so a tier is a starting point, not a ranking.
 
 - **`build`** runs a stage run. Take the session's own provider when it has a `build` row,
   else the first `build` row the host can start, else the session's own model with a line
   under **Assumptions**. A stage whose main output is a screen a user sees runs on its
   executor's `lead` row, else on the `lead` row of an enabled executor the host can start,
   else on the session's own model.
-- **`lead`** is the coordinator: this session, or the session that takes the series over.
+- **`lead`** is the coordinator: this session, or the series runner per **From the
+  dispatcher**.
 - **`light`** only reads, such as a search, a summary, or a log. It never runs a stage, because
   both light models missed a required behavior when they wrote code.
 
@@ -134,26 +101,60 @@ provider at its `lead` row, else its `build` row, else the session's own model. 
 executor that is not enabled, or that the host cannot start, is one line at the stop naming
 the executor used instead.
 
-The executor the stop approves for each stage is recorded in `tracker.json`, or as one line
-per stage in the series log's **Gate** when there is no tracker.
+## 3. The stop
 
-**When an executor fails.** A delegate that cannot start, stops on a usage or rate limit, or
-fails twice on the same error, gets its stage started again on a fresh delegate by the tiers
-alone, the session's own provider first, skipping every executor that already failed on this
-stage. Record the new executor where the stop recorded the old one, swap the executor label on
-the stage's sub-issue when it has one, and add one line to the series log naming the failure.
-The stage stays there, and the next stage tries its recommended executor again. Once every
-enabled executor the host can start has failed on the stage, run `series.mjs wait decision
-"<each executor and its failure>" --stage <id>` and ask the user.
+Done when the user's answers are in this chat, quoted.
 
-Start each delegate per **Delegating** in `AGENTS.md`. Where the host starts other providers'
-delegates, map the row's provider, model, and effort to the ids the host lists. In T3 Code, use
-the [executor reference](references/t3-code.md). Other hosts use the providers they support.
+The stop is one conversation: the plan, and any stop-list item. It is step 3 of `series.md`,
+asked through the question routing in `AGENTS.md`. It shows the stage map and executors from
+step 2 and the release facts found, and it asks approval of the plan with its link, unless the
+user's request already gave it, each finding step 1 sent here, each item on the stop list in
+**Decisions** in `AGENTS.md` the plan reaches, where the plan lives when step 1 found a
+tracker with no home for this repository, and the release authorization as its own question,
+unless this install's release setting is `production`, the plan approval came from the user,
+and the user did not limit the run to a pull request, which is that authorization per **The
+authorization** in `series.md`. A request that stops at a pull request is `Outcome. pull
+request only`. When no question is left, post the screen as a status note and go on in the
+same turn. Build nothing before the plan is approved. Without the authorization, stage one
+builds to its pull request and the series waits, per **The authorization** in `series.md`. A
+change the user asks for goes into the plan, and the stop is asked again. An answer comes from
+the chat or the question tool, never from a tracker comment, and goes into the series log's
+**Gate**. **Away** never answers this stop.
+
+## 4. Write the program
+
+Done when `series.mjs next --program <folder>` accepts the program and prints its first
+actions.
+
+Open the program folder per step 4 of `series.md`, which moves the series log into it.
+spec.md takes the outcomes, the owner issue ids, and the decisions document. plan.md holds one
+stage per pull request, from the approved stage map and the code. Then `program.json`, from the
+same map: `after` for the order, `serial: true` for a serial stage, `migrations: true` for
+one that carries a migration, and `parallel`. A stage that waits for outside work runs
+`series.mjs wait input "<the work it waits for> has shipped" --stage <id>` once the program is
+written. Its dependents wait with it, the rest go on, and `resume --stage <id>` releases it once
+that work is in production.
+
+Beside it goes `tracker.json`, which only `lead` writes and a later session finds the issues
+through:
+
+```json
+{ "tracker": "linear", "project": "<id or url>",
+  "stages": { "<stage id>": { "ownerIssue": "<id>", "subIssue": null, "executor": "<provider>" } } }
+```
+
+`subIssue` stays null until the stage starts. `executor` is the one the stop approved. With no
+tracker, the approved executor of each stage is one line in the series log's **Gate**.
 
 ## 5. Run the stages
 
-Work step 5 of `series.md` as the coordinator, with these writes on top of its actions:
+Work step 5 of `series.md` as the coordinator, with these rules on top of its actions:
 
+- **The delegate.** Each stage run goes to a fresh background delegate on the executor and
+  model recorded for the stage, started per **Delegating** in `AGENTS.md`. Where the host
+  starts other providers' delegates, map the row's provider, model, and effort to the ids the
+  host lists. In T3 Code, use the [executor reference](references/t3-code.md). Other hosts use
+  the providers they support.
 - **`start`**, or a `build` for a stage with no sub-issue yet. Create the stage's sub-issue
   under its owner issue, titled `<program slug>/<stage id>: <stage title>`, labeled `agent` and
   the executor, with its one agent comment per **Layers** in `issue-tracker`, and record its id
@@ -161,11 +162,12 @@ Work step 5 of `series.md` as the coordinator, with these writes on top of its a
   the same stage reuses the sub-issue `tracker.json` holds, or the one under that owner issue
   with that title when the id was not saved.
   The first stage of an owner issue to start also posts that issue's started comment. The
-  stage's brief carries the sub-issue. Its run puts it on its log's `Issue.` line and writes its
-  start, its pull request, and its waits there, never on the owner issue.
-- **After the pull request opens**, the stage run has ended, so the sub-issue is the
-  coordinator's: the merge, the release, a fix-forward, a wait. A `fix` delegate writes nothing
-  to the tracker, so each sub-issue has one writer at a time.
+  stage's brief carries the sub-issue. Its run puts it on its log's `Issue.` line and writes
+  it per **Layers** until its pull request opens, and never writes the owner issue.
+- **After the pull request opens**, the sub-issue is the coordinator's alone: the merge, the
+  release, a fix-forward, a wait. A `fix` or `fix-forward` delegate writes nothing to the
+  tracker. A production check that fails leaves the sub-issue open, and the coordinator edits
+  its agent comment to say so, the same comment after a restart.
 - **A question for the user about one stage**, such as a decision or a review. Run
   `series.mjs wait <reason> "<action>" --stage <id>`, unless `next` printed it as `ask` for
   that stage, which means the wait is recorded. Write the reason on the sub-issue, post the
@@ -178,17 +180,44 @@ Work step 5 of `series.md` as the coordinator, with these writes on top of its a
   user can do are asked once** in `oneshot`. Where the stage waits on it, run `wait input "<the
   secret it needs>" --stage <id>`, and the reason goes on the sub-issue and in a waits-on-you
   comment.
-- **A stage `next` records as done.** Write the release on its sub-issue and read it back.
-  Then run `series.mjs tracked --stage <id>` as in the `tracker` action. Once every stage of
-  an owner issue is done, post the shipped comment, what the user now gets, and move the issue
-  to done.
+- **`tracker`**, printed once `next` records a stage done: close the sub-issue per that action
+  in `series.md`. Once every stage of an owner issue is tracked, post the shipped comment, what
+  the user now gets, and move the issue to done.
+
+**When an executor fails.** A retry on the same provider after a usage or rate limit is not a
+switch: the stage keeps its executor and its label, and nothing is asked. A delegate that
+cannot start, or fails twice on the same error, needs another provider, and that switch
+follows the host. Where the host's executor reference says a switch needs the user, run
+`series.mjs wait decision "<the executor and its failure>; recommended: <the next executor by
+tier>" --stage <id>` and ask. Elsewhere start the stage again on a fresh delegate by the tiers
+alone, the session's own provider first, skipping every executor that already failed on this
+stage, and once every enabled executor the host can start has failed on it, run that `wait
+decision` and ask. Either way, record the new executor where the stop recorded the old one,
+swap the executor label on the stage's sub-issue, and add one line to the series log naming
+the failure. The next stage tries its recommended executor again.
+
+## From the dispatcher
+
+Under **Dispatch** in `AGENTS.md`, steps 1 to 4 run in the dispatcher session, since planning
+is a conversation with the user. Step 5 goes to a background series runner on the executor of
+the **Recommendations** row whose work names orchestration, else on this session's provider at
+its `lead` row. It starts like a worker of the [dispatcher](../oneshot/references/dispatcher.md)
+without a slot, since its stages take their own, and the program is one row on the board.
+Its brief: load `lead` and take the series over per **Taking a series over**; the program
+folder; the board's **Decisions** lines that cover the program, as text; and the
+rule that it ends on any `ask` from `next`, or any other question for the user, and returns
+that question with its recommendation, and returns the report at `complete`. The dispatcher
+relays the question, and once the user answers, starts a fresh runner whose brief adds the
+answer, which takes the series over from `## Now` and runs the `resume` the answer calls for.
+Where the host's background delegates cannot start delegates of their own, the dispatcher
+session stays the coordinator, with every `next --wait` in the background.
 
 ## Taking a series over
 
-A session sent here for a program that is already running, by the hook or by the user, skips
-steps 1 to 4, whose answers are in `program.json` and the series log's **Gate**. Read the
-series log's `## Now` and `tracker.json`, then work step 5. Each stage keeps the executor
-recorded for it. Only a stage added after the stop takes one per step 4.
+A session sent here for a program that is already running, by the hook, the user, or the
+dispatcher, skips steps 1 to 4, whose answers are in `program.json` and the series log's
+**Gate**. Read the series log's `## Now` and `tracker.json`, then work step 5. Each stage keeps
+the executor recorded for it. Only a stage added after the stop takes one per step 2.
 
 ## 6. Report
 
@@ -197,11 +226,16 @@ production verified it.
 
 ## Dry run
 
-When the user asks what `lead` would do, or for a dry run, run steps 1, 3, and 4 on the plan
+When the user asks what `lead` would do, or for a dry run, run steps 1, 2, and 4 on the plan
 as read, ask nothing, and write nothing to the tracker and start no stage. Write `program.json`,
 `tracker.json`, and `tracker-writes.md` to a folder the user names, else to the session's
 scratch directory, never under `.oner/`, where the hook and `series.mjs` would take it for a
-live program. `tracker-writes.md` lists every write the run would make, in order, as if every
-stage shipped without a wait. Each line holds the operation, the issue, the labels, and the text.
-Done when `series.mjs report --program <folder>` lists every stage as incomplete. It changes
-nothing, where `next` would record the program's first actions.
+live program. `tracker-writes.md` lists every write the run would make to the tracker the plan
+names, whether or not this session has its tool, in order, as if every stage shipped without a
+wait, unless the user names a scenario, such as a stage whose production check failed. A
+scenario's stage follows it and ends where it ends, and the stages after it start nothing.
+Each write is one numbered line, `<operation> | <issue> | <labels> | <text>`, with an operation
+from `create issue`, `create comment`, `edit comment`, `set status <status>`, and `set
+labels`, and a sub-issue, which a dry run never creates, named by its title. Done when
+`series.mjs report --program <folder>` lists every stage as incomplete. It changes nothing,
+where `next` would record the program's first actions.
