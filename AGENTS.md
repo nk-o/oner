@@ -61,12 +61,12 @@
 - Every other choice has a tier:
   - **Settle silently**: internal names, file layout, tests, which of two implementations that
     behave the same, and what my words, the project's rules, or a codebase pattern settle.
-  - **Decide and tell**: a choice a user could notice that a later change can undo, such as
-    wording, a behavior or scope detail, or a visual detail inside the existing system. Build
+  - **Decide and tell**: every other choice a user could notice, such as wording, a behavior
+    or scope detail, a visual detail inside the existing system, or a dev-only dependency. Build
     the recommended option and present it as a decision taken, never as a fact: one line in
     the result, `decided: <what>, because <why>`.
   - **Stop**: only this list, plus what a "needs my consent" section in the project's
-    `AGENTS.md` adds. Hold only that task and ask once, the recommended option first with its
+    `AGENTS.md` or `CLAUDE.md` adds. Hold only that task and ask once, the recommended option first with its
     reason, each option with what I lose, measured where you can.
     1. Rewriting or deleting stored data, a constraint on existing rows, a type change, or a
        migration the approved spec does not set. An additive change is not a stop.

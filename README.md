@@ -84,8 +84,9 @@ A one-line edit, a question about how something works, and work already under wa
 route line. A skill you name, such as `/oneshot <the feature, the ticket, or the bug>`, wins over
 the table.
 
-`oneshot` reads the code, then stops once to ask the decisions that are yours to make. Everything
-after that runs without asking: the spec, the implementation, the project's checks, verification
+`oneshot` reads the code, then stops once, only for what the stop list in **Decisions** holds,
+such as stored data, money, or access. It takes every other decision itself and lists each one
+in its report. Everything after that runs without asking: the spec, the implementation, the project's checks, verification
 in the running product, review by several models, fixes for what the review proves, the pull
 request, and a watch on it until checks and review bots are through. By default it does not
 merge unless you tell it to. Set `oneshot.release` to `production` in `config.json` and a run also merges the pull

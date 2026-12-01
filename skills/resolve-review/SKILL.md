@@ -27,7 +27,7 @@ check, and only its verdict is left to rule.
 | `WRONG` | The code does not say what the finding says. Quote the `file:line` that disproves it |
 | `STALE` | The code it quotes is already gone from this branch |
 | `LATER` | Real, but the diff never touched it, or its fix would stand as its own PR |
-| `DECIDE` | Real, but the fix means choosing behavior the branch's intent does not pin. Options to the user, recommended first, and no edit |
+| `DECIDE` | Real, but the fix means a choice on the stop list in **Decisions** in `AGENTS.md`. Options to the user, recommended first, and no edit |
 
 What decides it:
 
@@ -63,7 +63,8 @@ What decides it:
   in this branch, per **Mistakes that recur** in `AGENTS.md`. A defect with no mechanism to
   recur gets no Guard.
 - `DECIDE` is rare. When the intent, the spec, or the existing contract pins the right
-  behavior, that is a `FIX`; do not hand work back as questions.
+  behavior, that is a `FIX`; do not hand work back as questions. So is a fix that needs a
+  choice off the stop list: build the recommended option and name it as a `decided:` line.
 
 ## Fix, then check
 

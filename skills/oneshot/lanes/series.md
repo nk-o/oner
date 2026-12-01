@@ -99,7 +99,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    not name unanswered, additive or not, because a started stage's `migrations` flag cannot
    change. A decision that can only
    be settled once an earlier stage is in production stays in the plan as the first task of
-   its stage. The series asks it when that stage starts, as a `decision` wait.
+   its stage. When that stage starts, the series asks it as a `decision` wait if it is on the
+   stop list in **Decisions** in `AGENTS.md`, and otherwise the stage run takes it.
 4. **Spec.** Run `spec` unattended at full depth into the program folder. plan.md holds one
    stage per series stage, in dependency order, under the ids `program.json` uses, and no
    size limit that splits a stage. Each
@@ -261,7 +262,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
      would let it through. Ask the user to add the rule or run the step themselves. Never
      route around the refusal with another tool.
    - A decision the approved program did not settle: the code contradicts the spec, a gate
-     decision turns out wrong, or a hard stop comes up outside what the spec sets. Ask, and
+     decision turns out wrong, or a stop-list item comes up outside what the spec sets. Ask, and
      change nothing in the contract to keep the series moving.
    - A review only a person can give, or an `ask` from `next`.
 

@@ -4,8 +4,9 @@
 /oneshot <the feature, the ticket, or the bug>
 ```
 
-`oneshot` carries one task from idea to an open pull request. It stops once, at the gate right
-after the analysis, to settle the decisions that are yours. Everything after the gate runs without
+`oneshot` carries one task from idea to an open pull request. It stops at most once, at the gate right
+after the analysis, and only for what the stop list in **Decisions** in `AGENTS.md` holds. It
+takes every other decision itself and lists each one in its report. Everything after the gate runs without
 asking: the spec, the implementation, the checks, verification against the running product, review
 by the session's model and every enabled review model, the fixes the review proves, `gh pr create`, and
 `pr-wait` on the pull request until its checks and review bots are through. It does not merge,
@@ -54,11 +55,12 @@ A task that fits none of them gets a lane written for it in the run log.
 
 ## Decisions during the run
 
-Decisions taken after the gate go under **Assumptions** in the run log, each with its evidence,
-and the ones you might overturn appear in the final report. A question the run can answer by running something (behavior on
-an input, timing, what a library returns) is answered that way, not asked. Three kinds of decision
-stop the run wherever they come up: a contract outside the repository, dropping or overwriting
-data a user has, and a migration or stored data shape that does more than add. One that only
+Decisions taken go under **Assumptions** in the run log, each with its evidence, and the ones
+you might overturn appear in the final report as `decided:` lines. A question the run can answer by running something (behavior on
+an input, timing, what a library returns) is answered that way, not asked. An item on the stop
+list stops the run wherever it comes up. Three of them stop it even when you are away: a
+contract outside the repository, dropping or overwriting data a user has, and a migration or
+stored data shape that does more than add. One that only
 adds is decided, flagged with `Attention.`, and checked right before the merge: it applies to
 existing rows, and the code production runs works on it. A clash with another open pull
 request's migration is noted, and whichever merges second meets it in its own checks. When you say you

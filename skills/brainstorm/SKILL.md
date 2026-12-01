@@ -88,7 +88,7 @@ outside the repository, and report the result in one line. What remains is the u
 product behavior, wording, scope, a visual direction, a new dependency, which repository ships
 the code when more than one could.
 
-Then take out the ones already answered, per **Decisions** in `AGENTS.md`: by the user's
+Then take out the ones already answered: by the user's
 words, the project's documented rules or principles, a pattern the codebase follows, or one
 option that beats the rest on every count. Each goes into the decision record with its
 source, and none is asked. What is left is what a reasonable user could answer differently.

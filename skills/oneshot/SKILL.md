@@ -29,10 +29,10 @@ rounds of questions when many decisions are open, and it is still one stop. In t
 plan lanes the gate is `brainstorm`'s phase 2, and in a series it also approves the stage map
 and the release, per [`lanes/series.md`](lanes/series.md). In the fix, refine, perf, refactor,
 and review lanes it posts one screen holding what the lane's gate step lists. The gate asks
-only what the stop list in **Decisions** in `AGENTS.md` holds. Every other decision takes its
-tier there: one already settled goes under **Assumptions** with its source, and one to decide
-and tell is taken with its recommended option and goes under **Assumptions** as a `decided:`
-line. A tracker issue in scope settles only its goal, its acceptance criteria, and its `Fixed`
+only what the stop list in **Decisions** in `AGENTS.md` holds, and working behavior stays per
+the same section. Every other decision takes its tier there: one already settled goes under
+**Assumptions** with its source, and one to decide and tell is taken with its recommended
+option and goes under **Assumptions** as a `decided:` line. A tracker issue in scope settles only its goal, its acceptance criteria, and its `Fixed`
 lines. Check the rest against the code before the gate, per the same section, and sort what
 the check finds the same way. With no stop-list item left, post the screen as a status note,
 say `gate: nothing to settle`, and keep going in the same turn. Otherwise ask the stop-list
@@ -311,7 +311,7 @@ exists, put this branch on each **Planned** line that names the
 folder, so the next pass knows the rows are being built. When the run ends `stopped`, take
 those lines out of **Planned**, so the next pass can raise the rows again. The plan's
 **Decisions** are the gate: copy them into **Gate**. The lane's gate step posts its screen as a
-status note and asks only what a user would notice that the Decisions leave open. In the
+status note and asks only the stop-list items the Decisions leave open. In the
 feature lane, **Ground and gate** and **Spec** are ticked `skip: approved improve-code plan <path>`
 and **Build** runs `implement` on the moved plan.md. In the fix, refactor, and perf lanes,
 the lane's own steps build it, with plan.md's tasks as their list, ticked as each lands.
@@ -368,8 +368,8 @@ is not a second copy of it. Its length follows the result, per **Talking to me**
   the pull request.
 - **The proof.** The one check the outcome rests on, as the output it printed, only when a line
   below is there too.
-- **Decisions taken** for the user, the `decided:` lines from **Assumptions**, one each, no
-  evidence attached. They approved the gate and nothing since, so this is the part that is new
+- **Decisions taken** for the user, each line under **Assumptions** a user could notice, as
+  `decided: <what>, because <why>`, no evidence attached. They approved the gate and nothing since, so this is the part that is new
   to them. A part of the request the run left out is one of these.
 - **What waits on the user**, one line each: a pull request that is not ready and what it
   waits on, a question, a login, a check that could not run, a tracker update that failed. A
