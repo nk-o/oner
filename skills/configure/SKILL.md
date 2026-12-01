@@ -62,8 +62,9 @@ managed policy or grant filesystem or network permissions.
 or `production`, where a run also merges its own pull request and checks production when its
 gate allows it, per **Release** in `{{skills_dir}}/oneshot/lanes/tail.md`. It takes effect in the next session.
 
-`orchestration.parallel` (4 by default) caps how many stages of a series build at once. A
-`program.json` can set its own `parallel`.
+`orchestration.parallel` defaults to `auto`, which starts workers at normal memory pressure.
+A positive integer also caps active workers across series. A `program.json` can cap its own
+open stages with `parallel`.
 
 ## Executors
 

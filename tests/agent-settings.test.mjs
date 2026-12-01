@@ -129,15 +129,16 @@ test('oneshot release defaults to pr, takes production, refuses anything else, a
   assert.equal(renderText('release: {{oneshot_release}}', values), 'release: production');
 });
 
-test('orchestration.parallel defaults to 4, refuses anything below one stage, and reaches series.mjs', () => {
+test('orchestration.parallel defaults to auto, accepts a numeric ceiling, and reaches series.mjs', () => {
   const repo = resolve('.');
-  assert.equal(validateConfig({}, repo).parallel, 4);
+  assert.equal(validateConfig({}, repo).parallel, 'auto');
+  assert.equal(validateConfig({ orchestration: { parallel: 'auto' } }, repo).parallel, 'auto');
   for (const parallel of [0, 1.5, '2']) {
     assert.throws(() => validateConfig({ orchestration: { parallel } }, repo), /orchestration\.parallel: must be a whole number/);
   }
   const config = validateConfig({ orchestration: { parallel: 2 } }, repo);
   const rendered = renderFile(resolve('skills/oneshot/series.mjs'), tokenValues(Object.fromEntries(['skills_dir', 'agents_dir', 'repo_dir', 'target_dir'].map((t) => [t, repo])), 'tilde', config)).toString();
-  assert.match(rendered, /Number\.parseInt\('2', 10\)/);
+  assert.match(rendered, /Number\('2'\)/);
 });
 
 test('executors default to the measured tiers, take a tier override, and refuse an unknown provider, tier, or effort', () => {

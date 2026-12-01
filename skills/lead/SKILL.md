@@ -86,7 +86,9 @@ stage per pull request, from the tracker plan and the code. Then `program.json`:
   Stages of one issue follow each other in plan order.
 - **`serial: true`** for a stage that touches a database schema, a migration, a lockfile, or
   deploy config, and `migrations: true` for one that carries a migration.
-- **`parallel`**: {{orchestration_parallel}}, from config.
+- **`parallel`**: A number caps stages in work for this program. The installed
+  `orchestration.parallel` is `{{orchestration_parallel}}` and controls machine-wide worker
+  slots per [Run the stages](../oneshot/lanes/series.md).
 
 A blocked-by cycle is a question at the stop. An initiative across several repositories gets
 one program per repository. A stage blocked by work outside its program, in another
@@ -176,7 +178,8 @@ Work step 5 of `series.md` as the coordinator, with these writes on top of its a
   user can do are asked once** in `oneshot`. Where the stage waits on it, run `wait input "<the
   secret it needs>" --stage <id>`, and the reason goes on the sub-issue and in a waits-on-you
   comment.
-- **A stage `next` records as done.** Write the release on its sub-issue. Once every stage of
+- **A stage `next` records as done.** Write the release on its sub-issue and read it back.
+  Then run `series.mjs tracked --stage <id>` as in the `tracker` action. Once every stage of
   an owner issue is done, post the shipped comment, what the user now gets, and move the issue
   to done.
 

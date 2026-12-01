@@ -9,12 +9,16 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { pressure } from '../skills/oneshot/pressure.mjs';
+
+export { pressure };
+
 const USAGE = `Usage: devservers.mjs <command> [--idle <duration>] [--root <dir>]... [--quiet]
 
 Commands:
   status            every dev server in a linked worktree: checkout, port, memory, clients, idle time
   reap [--dry-run]  stop the servers idle past the limit for the current memory pressure
-  gate [--wait <s>] stop idle servers under pressure and exit 0 unless pressure is critical.
+  gate [--wait <s>] stop idle servers under pressure and exit 0 if no warning or critical pressure remains.
                     Then wait up to <s> seconds (default 120) for it to drop, and exit 75 if it has not
   hook              for agent hooks: start a background reap, at most once a minute
   preview --port <n> [--wait <s>] -- <command>...
@@ -75,25 +79,6 @@ function duration(text) {
   const m = /^(\d+)(s|m|h)?$/.exec(text ?? '');
   if (!m) throw new Error(`Not a duration: ${text}. Use a number of seconds, or 30s, 10m, 1h.`);
   return Number(m[1]) * { s: 1, m: 60, h: 3600 }[m[2] ?? 's'];
-}
-
-export function pressure() {
-  const forced = process.env.DEVSERVERS_PRESSURE;
-  if (forced) return forced;
-  if (process.platform === 'darwin') {
-    const level = Number(run('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']).stdout);
-    return level >= 4 ? 'critical' : level >= 2 ? 'warning' : 'normal';
-  }
-  try {
-    const psi = readFileSync('/proc/pressure/memory', 'utf8');
-    const avg = (kind) => Number(new RegExp(`^${kind} avg10=\\S+ avg60=(\\S+)`, 'm').exec(psi)?.[1] ?? 0);
-    const info = readFileSync('/proc/meminfo', 'utf8');
-    const kb = (key) => Number(new RegExp(`^${key}:\\s+(\\d+)`, 'm').exec(info)?.[1] ?? 0);
-    const available = kb('MemAvailable') / (kb('MemTotal') || 1);
-    if (avg('full') >= 5 || available < 0.05) return 'critical';
-    if (avg('some') >= 10 || available < 0.15) return 'warning';
-  } catch {}
-  return 'normal';
 }
 
 function cpuSeconds(text) {
@@ -408,21 +393,27 @@ function status({ roots }) {
   console.log(`log: ${join(STATE, 'reaped.log')}`);
 }
 
-function gate(opts) {
+function gate(opts, canDiscover) {
   const deadline = Date.now() + opts.wait * 1000;
-  let level = pressure();
+  let level;
+  const pressured = () => level === 'warning' || level === 'critical';
   for (;;) {
-    if (level !== 'normal') locked(() => reap({ ...opts, quiet: true }, level));
-    if (level !== 'critical') {
+    level = pressure();
+    if (pressured() && canDiscover) {
+      locked(() => reap({ ...opts, quiet: true }, level));
+      level = pressure();
+    }
+    if (!pressured()) {
       console.log(`ok memory pressure ${level}`);
       return 0;
     }
     if (Date.now() >= deadline) break;
     sleep(Math.min(5000, deadline - Date.now()));
-    level = pressure();
   }
   console.log(`memory pressure is ${level}. Defer the dev server, build, full test run, or browser test, and stop the servers this task started.`);
-  for (const s of discover(opts.roots).servers) console.log(`  running ${describe(s)} ${s.clients} client(s)`);
+  if (canDiscover) {
+    for (const s of discover(opts.roots).servers) console.log(`  running ${describe(s)} ${s.clients} client(s)`);
+  }
   return EXIT_PRESSURE;
 }
 
@@ -530,16 +521,15 @@ function main(argv) {
   }
   const opts = parseArgs(argv);
   if (opts.command === 'hook') return hook();
-  if (run('lsof', ['-v']).error) {
-    console.error('lsof is not installed, so dev servers cannot be found.');
-    return opts.command === 'gate' ? 0 : 1;
-  }
+  const canDiscover = !run('lsof', ['-v']).error;
+  if (!canDiscover) console.error('lsof is not installed, so dev servers cannot be found.');
+  if (opts.command === 'gate') return gate(opts, canDiscover);
+  if (!canDiscover) return 1;
   if (opts.command === 'status') return status(opts), 0;
   if (opts.command === 'reap') {
     if (locked(() => reap(opts)) === null && !opts.quiet) console.log('another reap is running');
     return 0;
   }
-  if (opts.command === 'gate') return gate(opts);
   if (opts.command === 'preview') return preview(opts);
   throw new Error(`Unknown command ${opts.command}\n\n${USAGE}`);
 }

@@ -153,8 +153,11 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    whatever else reports. `base` defaults to the remote's default branch, and a stage's
    `branch` to `<slug>-<id>`. `parallel`, a whole number of 1 or more, caps how many stages
    are built at once, counting those whose pull request is open but not yet approved for
-   merge; without it the cap is `{{orchestration_parallel}}`, from `orchestration.parallel` in
-   oner's config. A stage that touches the schema, migrations, a lockfile, or deploy config
+   merge. The installed `orchestration.parallel` is `{{orchestration_parallel}}` and controls
+   worker slots across the machine. At `auto`, the machine grants a slot at normal memory
+   pressure and caps live slots at four when no pressure signal is available. A number sets
+   the machine-wide cap. Warning or critical pressure queues launches after the idle-server reap.
+   Without release authorization, the program builds at most one stage. A stage that touches the schema, migrations, a lockfile, or deploy config
    sets `"serial": true`, and never builds beside another serial stage that has not merged.
    Every other field is written by `series.mjs`. After this step
    `program.json` changes only through `series.mjs`, `amend` included, never by hand. Run
@@ -168,18 +171,30 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | Action | What you do |
    | --- | --- |
    | `start` | Cut the new stage branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise run `git fetch origin` and `git switch -C <branch> origin/<base>` in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
+   | `attach` | The detail names the worker or says `awaiting worker id` and ends with the attempt in parentheses. Rejoin a worker the host still shows and launch nothing. If the lease expired, run `bind` again for that attempt and worker. For `awaiting worker id`, bind the worker just launched before the ten-minute reservation lapses. Run `series.mjs ended --attempt <id>` only once the host confirms the worker stopped, including when its pull request is already open. |
+   | `review` | Check the pull request at the named head, then run `series.mjs reviewed --stage <id> --head <full sha>` once the review passes. A conflict-free update from the base keeps the review. |
+   | `tracker` | Find the stage's sub-issue in `tracker.json`. Create its agent comment if missing or replace its text if present. Read it back and compare the text, then run `series.mjs tracked --stage <id>`. A retry updates the same comment. |
    | `build` | Work the stage run until its pull request is open. |
    | `restart` | The branch was cut before a stage it needs was merged. Remove it and start again. |
    | `fix` | A fresh delegate handles the [PR event](../../pr-wait/references/events.md) named by `next` in the stage's checkout, and pushes. It does not wait. |
    | `update` | Merge the default branch into the stage's branch, run `green-repo`, and push. `next` asks for this whenever the head lacks a stage merged since the branch was cut, whatever GitHub's own setting. |
    | `merge` | A stage that carries a migration or a stored shape runs the tail's **Migration checks** first, per their merge-time rule. With a local gate, the action names it: run it first in the stage's checkout, and when it fails, stop the merge and work the failure as a `fix`. Run the printed `gh pr merge` command exactly, as a command of its own, then `next`. `--match-head-commit` lets the merge through only for the head whose checks `next` verified. |
    | `accept` | Record the production check the stage run wrote, with `series.mjs amend --stage <id> --accept "<command>"`, once its log shows the check failing on production as it is. When the stage run wrote none, a fresh delegate writes it. When no read-only check can see the stage, record `--waive-accept "<reason>"` instead. |
-   | `wait-checks`, `wait-merge`, `wait-deploy`, `wait-verify`, `hold` | Run `series.mjs next --wait 1800`. It returns once an action other than a wait appears. Where the client wakes the session when background work ends, run it in the background and follow the client's handoff before ending the turn. In T3 Code, read [background work](../references/t3-code.md#background-work). Otherwise run one foreground command and wait with the longest timeout the host allows. |
+   | `wait-checks`, `wait-merge`, `wait-deploy`, `wait-verify`, `wait-slot`, `hold` | Run `series.mjs next --wait 1800`. It returns once an action other than a wait appears. Where the client wakes the session when background work ends, run it in the background and follow the client's handoff before ending the turn. In T3 Code, read [background work](../references/t3-code.md#background-work). Otherwise run one foreground command and wait with the longest timeout the host allows. |
    | `fix-forward` | Cut the branch it names from the updated default branch and run a stage run there with `Lane. fix`, on the failure it quotes. The stage stays open until the fix passes production. |
    | `ask` | The stage it names now waits on the user. The stages after it wait with it, and so does every merge while it holds the release. Hand the other stages' work to background delegates first, then ask the user what it names, per **Waiting**, and end the turn. A foreground `next --wait` waits until the user has answered. |
    | `asked` | The stage still waits for the answer to a question already asked. Ask it again only if the user has not seen it. |
    | `cleanup` | For a shell-owned worktree, run `wt.sh finish <name>` from outside it, then again with `--yes`. Leave client-owned checkouts and branches to their client, per its reference. If something outside the series still runs there, leave it and name it in the series log's **Now**. `next --wait` does not stop on a cleanup. |
    | `complete` | Go to step 6. |
+
+   The launch actions `start`, `build`, `restart`, `fix`, and `fix-forward` reserve a slot
+   and print the attempt id in parentheses at the end of the line. Run
+   `series.mjs bind --attempt <id> --worker <id>` with the host's id. Add `--pid <pid>` for a
+   local process that lives as long as the worker. After `bind`, run `next` to sample memory
+   pressure and capacity again before another launch.
+
+   GitHub approval clears a review wait recorded by `next` for `REVIEW_REQUIRED`, while
+   a manual review wait clears only through `resume`.
 
    **The coordinator drives, and a delegate builds.** The coordinator's context is what
    every later turn pays for, so it holds `next`, merges, production checks, the series log,
@@ -234,9 +249,9 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    template a script reads, stays and goes into the series log's **Now** with the stage that
    needs it.
 
-   **Parallel stages.** When `next` prints `start` or `build` for more than one stage, those
-   stages wait for nothing in each other. Hand each to its own background `general-purpose`
-   delegate at once. Its brief opens with the instruction to load `oneshot` and read **A stage
+   **Parallel stages.** Independent stages can run together. Bind each launch before running
+   `next` to admit another worker. Each stage has its own background `general-purpose`
+   delegate. Its brief opens with the instruction to load `oneshot` and read **A stage
    run** in `lanes/series.md`, then holds the program folder's absolute path, the stage id, its
    branch and checkout, the rule that it runs the stage run above through Ship and never
    touches `program.json`, merges, or deploys, the rule that a question at one of the
@@ -246,7 +261,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    check that proves it: an open pull request whose checks are running, or that summary. The
    coordinator puts either to the user, per
    **Waiting**, and does not settle it for the delegate. `next` prints no more `start` actions
-   than `parallel` leaves room for, and holds the rest until a stage's merge is approved. Merges, deploys, and
+   than the available slots and the program cap allow. Merges, deploys, and
    production checks go one stage at a time whatever else runs, and `next` holds the rest.
    A stage built beside another is
    brought up to date before its merge, so its checks run again on the new head. When the
@@ -341,8 +356,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    - what the next coordinator reads first, in order.
 
    No separate handoff file. A new coordinator, on any host, reads `## Now`, then runs `next`.
-   After a resume or in a new session, a `build` stage gets a fresh delegate with the same
-   brief, plus the user's answer to the stage's wait when it had one, when the host shows its delegate ended, or cannot show it and the checkout's head and
+   If `next` prints a launch for a stage whose delegate the host still shows, bind that
+   delegate to the printed attempt. After a resume or in a new session, a `build` stage gets
+   a fresh delegate with the same brief and any answer to the stage's wait if the host shows
+   its delegate ended, or if the host cannot show it and the checkout's head and
    run log are unchanged since `## Now` was written. The stage run resumes from its own log per
    **Resume before you open** in the skill. When the checkout changed and the host cannot show
    its delegate, write the head and log state seen into `## Now`, and the next resume or
