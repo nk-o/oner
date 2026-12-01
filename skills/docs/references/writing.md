@@ -112,15 +112,20 @@ the rules marked _(lint)_, with the rule id in brackets.
 - When the reader picks among three or more layouts, presets, or values, a table with one
   column per option and one row per thing to weigh comes before the details, and marks the
   default or the recommended one when there is one.
-- "Important." opens a paragraph that sits right before the step the reader cannot undo:
-  losing changes, removing a section, publishing. "Tip." opens a paragraph right after the
-  step it helps. A callout that holds the main point means the main point is in the wrong
-  place.
+- A callout carries one condition, consequence, or shortcut the reader must not miss, and sits
+  next to the step it concerns: right before a step the reader cannot undo (losing changes,
+  removing a section, publishing), right after a step a shortcut helps. Where the platform
+  has callout blocks, pick one by its role: `<Info>` for context the step depends on, `<Tip>`
+  for a better way, `<Warning>` for what can go wrong, `<Danger>` for lost data or money.
+  Where it has none, the paragraph opens with "Important." or "Tip." in plain text. A routine
+  step stays a step, never a callout. A callout that holds the main point means the main point
+  is in the wrong place.
 - A callout block (`<Info>`, `<Tip>`, `<Note>`, `<Warning>`, `<Danger>`, `<Check>`) holds prose,
   never a bulleted or numbered list _(lint: callout-list)_. A list with no paragraph before it
   renders as bare bullets in a box. Several conditions become sentences in one or two
   paragraphs. A callout's `title` is optional: add one only when the callout reads worse
-  without it, and never by habit, such as "Before you start" on every prerequisite.
+  without it, and never by habit, such as "Before you start" on every prerequisite, or to
+  repeat the heading of the section it sits in.
 - The article reads the same with every image removed. An image confirms, it never carries,
   and the text never points at one as the example _(lint: image-pointer)_.
 - Link to another article by its title, at the first mention, inside the sentence. A related
