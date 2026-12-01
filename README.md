@@ -78,7 +78,7 @@ so you can stop it:
 | Work that takes several pull requests, or a tracker project | `lead`, which plans it with you or runs the plan you approved |
 | How something looks, feels, or moves | `prototype`, and the build after you pick, or `oneshot`'s refine lane when you name the direction |
 | A bug, a question or ticket about one, or a small change | `oneshot`, on to the fix |
-| A new or changed behavior | `oneshot`, which stops at its gate for your decisions |
+| A new or changed behavior | `oneshot`, which stops at its gate only for what the stop list holds |
 
 A one-line edit, a question about how something works, and work already under way in the chat go the ordinary way, with no
 route line. A skill you name, such as `/oneshot <the feature, the ticket, or the bug>`, wins over

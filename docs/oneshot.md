@@ -55,16 +55,17 @@ A task that fits none of them gets a lane written for it in the run log.
 
 ## Decisions during the run
 
-Decisions taken go under **Assumptions** in the run log, each with its evidence, and the ones
-you might overturn appear in the final report as `decided:` lines. A question the run can answer by running something (behavior on
+Decisions taken go under **Assumptions** in the run log, each with its evidence. Each one a
+user could notice appears in the final report as one short line under one heading, saying what
+was decided. A question the run can answer by running something (behavior on
 an input, timing, what a library returns) is answered that way, not asked. An item on the stop
-list stops the run wherever it comes up. Three of them stop it even when you are away: a
-contract outside the repository, dropping or overwriting data a user has, and a migration or
-stored data shape that does more than add. One that only
-adds is decided, flagged with `Attention.`, and checked right before the merge: it applies to
-existing rows, and the code production runs works on it. A clash with another open pull
-request's migration is noted, and whichever merges second meets it in its own checks. When you say you
-are stepping away, the gate takes its own recommended answers and keeps going.
+list stops the run wherever it comes up. A migration or stored data shape that only adds is
+not on it: it is decided, flagged with `Attention.`, and checked right before the merge: it
+applies to existing rows, and the code production runs works on it. A clash with another open
+pull request's migration is noted, and whichever merges second meets it in its own checks.
+When you say you are stepping away, the run never does a stop-list item and never asks it. It
+writes down what it would do and the consent that needs, finishes the work that does not
+depend on it, and stops when the request cannot be met without it.
 
 ## The run log
 

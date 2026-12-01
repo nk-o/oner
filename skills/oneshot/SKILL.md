@@ -42,7 +42,7 @@ release setting gives it, per **The authorization** in `series.md`.
 
 The first line of the run log's **Gate** records how the gate ended, because the tail's
 **Release** reads it after a resume: `Outcome. nothing to settle`, `Outcome. answered`,
-`Outcome. away` when **Away** took any of the recommendations, even beside answers,
+`Outcome. away` when **Away** left any stop-list item unasked, even beside answers,
 `Outcome. pull request only` when the user's answer chose to stop at the pull request, or
 `Outcome. approved <path>` when the lane took its decisions from a plan the user approved
 earlier.
@@ -89,35 +89,31 @@ path, and never its value, so a later turn reuses it.
 
 **Everything after the gate is decided here, and not silently.** Each decision taken during
 the run goes into the run log's **Assumptions** by its tier in **Decisions** in `AGENTS.md`,
-one a user could notice as a `decided: <what>, because <why>` line, and every `decided:` line
-is in the final report. A stop-list item met after the gate stops that run and is asked, as at
-a hard stop. A behavior that already works and that the request and the gate did not name,
-such as live analytics or an input with no length limit, stays as it is: name the change you
-would make in the report as a line that waits on the user. When the request cannot be met
-while it stays, stop and ask, as at a hard stop.
+one a user could notice as a `decided: <what>, because <why>` line. The stop list there holds
+after the gate as it does at the gate: an item on it is a hard stop wherever it comes up, and
+the run asks it. A migration or stored data shape that only adds (a new table, a new column
+that is nullable or has a constant default, a non-unique index built without blocking writes
+where the database can, a new optional field in a stored record) is not one: take it, log it
+under **Assumptions** as a line that starts with `Attention.`, and pass the tail's **Migration
+checks** before the merge. A unique index, a foreign key, a check or any other constraint on
+existing rows, an existing column made required, a rename, a type change, or a rewrite of rows
+does more than add. A behavior that already works and that the request and the gate did not
+name, such as live analytics or an input with no length limit, stays as it is: name the change
+you would make in the report as a line that waits on the user. When the request cannot be met
+without turning it off or removing it, stop and ask, as at a hard stop.
 
 **A fact is not a question.** Before the gate asks anything, settle every open fact by running
 something, as `brainstorm`'s phase 2 does, and log the result under **Assumptions**.
 
 **Away.** When the user says they are stepping away ("going to bed", "run until done", "I will
-read it in the morning"), the gate still posts its screen and does not wait: take the
-recommended option of every question, log each under **Assumptions**, and go on. A stop-list
-item after the gate is taken the same way. Where an option would turn off, gate, narrow, or
-drop a behavior that already works, take leaving it as it is and report the rest per
-**Everything after the gate**, or stop when the request cannot be met that way. The hard
-stops and what only the user can do still stop, and a series' release is never authorized
-this way.
-
-**Three hard stops survive the gate.** Stop and ask, whatever else is running, when the choice
-in front of you changes a contract something outside this repository already depends on, drops
-or overwrites data a user has, or sets a migration or a stored data shape that does more than
-add. These are expensive to unwind after the fact, which is the whole reason the rest are not.
-One that only adds (a new table, a new column that is nullable or has a constant default, a
-non-unique index built without blocking writes where the database can, a new optional field in
-a stored record) is a decision: take it, log it under **Assumptions** as a line that starts
-with `Attention.`, and pass the tail's **Migration checks** before the merge. A unique index, a
-foreign key, a check or any other constraint on existing rows, an existing column made
-required, a rename, a type change, or a rewrite of rows does more than add.
+read it in the morning"), the gate still posts its screen and does not wait. A stop-list item
+is never performed and never asked, at the gate or after it: log the recommended option and
+the consent it needs under **Assumptions**, report it as a line that waits on the user, and go
+on with the work that does not depend on it. When the request cannot be met without it, set
+`Status. stopped: <that line>` and report. A behavior that already works stays per
+**Everything after the gate**, and when the request cannot be met while it stays, the run
+stops the same way. What only the user can do still stops, and a series' release is never
+authorized this way.
 
 **A skipped step stays visible.** A lane step you decide not to run stays in the log's
 **Lane** as `- [x] <title> skip: <reason>`, never dropped. The lane files exist to stop a run
@@ -368,9 +364,9 @@ is not a second copy of it. Its length follows the result, per **Talking to me**
   the pull request.
 - **The proof.** The one check the outcome rests on, as the output it printed, only when a line
   below is there too.
-- **Decisions taken** for the user, each `decided:` line under **Assumptions**, the answers
-  **Away** took included, no evidence attached. They approved the gate and nothing since, so this is the part that is new
-  to them. A part of the request the run left out is one of these.
+- **Decided for you**, one heading with one short line per `decided:` line under
+  **Assumptions**: the what alone, its reason left in the log. A choice a user could not
+  notice never reaches the report. A part of the request the run left out is one of these.
 - **What waits on the user**, one line each: a pull request that is not ready and what it
   waits on, a question, a login, a check that could not run, a tracker update that failed. A
   skipped step, an **Attention** line, a `LATER` finding, or a kept workaround goes here only

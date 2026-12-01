@@ -84,17 +84,18 @@ which stage unblocks it, and leave it.
 Then take the facts out of the ready list. A question is a fact when running something answers
 it: how the code behaves on an input, how long a step takes, what a layout looks like, what a
 library returns. Settle it yourself, with the code, a small script, or a throwaway prototype
-outside the repository, and report the result in one line. What remains is the user's:
-product behavior, wording, scope, a visual direction, a new dependency, which repository ships
-the code when more than one could.
+outside the repository, and report the result in one line.
 
 Then take out the ones already answered: by the user's
 words, the project's documented rules or principles, a pattern the codebase follows, or one
 option that beats the rest on every count. Each goes into the decision record with its
-source, and none is asked. What is left is what a reasonable user could answer differently.
-When nothing is left, say so in one line and go to the exit.
+source, and none is asked. Each one left takes its tier in **Decisions** in `AGENTS.md`: a
+decide-and-tell choice, such as wording or a behavior detail, is taken with its recommended
+option and goes into the record as a `decided:` line. Ask only what that section leaves to the
+user: the goal when the request leaves it open, a stop-list item, and the one approval of a plan
+of several pull requests. When nothing is left to ask, say so in one line and go to the exit.
 
-Take the ready decisions:
+Take the decisions left to ask:
 
 - Three or fewer, independent of each other: ask them directly using the question routing in `AGENTS.md`,
   recommended option first.

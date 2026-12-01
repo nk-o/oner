@@ -9,8 +9,8 @@ replies, and linking after a push.
 - On a GitHub CLI host, read failed checks with `gh run view <run-id> --log-failed` and
   start the one allowed rerun with `gh run rerun <run-id> --failed`.
 - For a conflict, fetch the upstream base, merge it into the PR branch, run `green-repo`,
-  commit, and push without rewriting branch history. Keep the intent of both sides. Ask if
-  resolution needs a product decision. A branch that is merely behind waits for an authorized merge.
+  commit, and push without rewriting branch history. Keep the intent of both sides. A
+  resolution that needs a choice takes its tier in **Decisions** in `AGENTS.md`. A branch that is merely behind waits for an authorized merge.
 - For new comments and reviews, verify the findings against the code. Fix each `FIX`, run
   the checks, commit, and push. Reply only in the relevant threads. State what changed and
   the commit, or cite the line that addresses the finding. Resolve a bot's thread after

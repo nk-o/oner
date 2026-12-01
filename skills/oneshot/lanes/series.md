@@ -95,9 +95,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    The hard stops still stop. A migration or data shape the approved spec already sets is
    settled, even one that does more than add, so only one the spec does not cover stops the
    series. A stage with a migration file carries `migrations`, and a stored shape with no
-   file is proved by the stage's `accept` check. A stage run returns a migration its plan does
-   not name unanswered, additive or not, because a started stage's `migrations` flag cannot
-   change. A decision that can only
+   file is proved by the stage's `accept` check. A stage run takes a migration its plan does
+   not name when it only adds, such as a new nullable column or a new table, with an
+   `Attention.` line, and its `accept` check proves it applied, because a started stage's
+   `migrations` flag cannot change. One that changes existing data comes back unanswered. A decision that can only
    be settled once an earlier stage is in production stays in the plan as the first task of
    its stage. When that stage starts, the series asks it as a `decision` wait if it is on the
    stop list in **Decisions** in `AGENTS.md`, and otherwise the stage run takes it.
@@ -203,8 +204,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
 
    **A stage run** is an ordinary oneshot run in the stage's checkout. A migration or data
    shape its plan names is settled by the approved spec, even one that does more than add, and
-   gets the tail's **Migration checks**; one its plan does not name is a hard stop there,
-   additive or not. It has its own
+   gets the tail's **Migration checks**; one its plan does not name goes on when it only adds,
+   per step 3, and is a hard stop otherwise. It has its own
    `.oner/NNN-slug/oneshot.md`, with `Lane. feature` and one more line,
    `Series. <program folder> stage <id>`. Copy the program's spec.md into its folder, and
    write its plan.md from the program plan's `Planned at.` line, its Done when, its

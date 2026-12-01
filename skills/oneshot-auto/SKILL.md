@@ -35,14 +35,15 @@ authorization that `program.json` quotes.
 
 ## The gate does not wait
 
-Run as `oneshot`'s **Away** from the first step: the gate posts its screen as a status note,
-takes the recommended option of every question, and logs each under **Assumptions**.
+Run as `oneshot`'s **Away** from the first step: the gate posts its screen as a status note
+and does not wait, except at a hard stop below.
 
 ## Hard stops
 
-`oneshot`'s **Three hard stops** hold as written there: an additive migration is a decision
-with its checks, not a stop. One more becomes a decision here: a change to an outside contract
-that every existing caller survives. Take it, log it under **Assumptions** as a line that starts
+The hard stops in `oneshot`'s **Everything after the gate** hold at the gate and after it, and
+are asked rather than left as **Away** leaves them: an additive migration is a decision with
+its checks, not a stop. One more becomes a decision here: a change to an outside contract that
+every existing caller survives. Take it, log it under **Assumptions** as a line that starts
 with `Attention.`, and go on. When a hard stop comes up, set `Status. waiting` and ask through the host's question tool, with the pull
 request link, what blocks, and the options with the recommended one first.
 
