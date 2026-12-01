@@ -46,9 +46,9 @@
 - Route questions per the running agent's
   [session reference]({{target_dir}}/oner/session/index.md) when one applies. A question tool
   must be available and permit the question.
-- For chat questions, send one numbered list and wait for numbered answers, the recommended
-  option and its reason first in each. `grilling` keeps its own round format. A stop or consent
-  takes the user's actual reply, never a tool acknowledgement or preselected option. A
+- Put the recommended option and its reason first in every question. In chat, send one
+  numbered list and wait for numbered answers. `grilling` keeps its own round format. A stop
+  or consent takes the user's reply, never a tool acknowledgement or preselected option. A
   decide-and-tell choice is not a question.
 - Load a skill with the host's skill tool, else read its `SKILL.md`. Substitute the user's
   invocation for an unexpanded `$ARGUMENTS`, and run an unexpanded inline context command first,
@@ -60,19 +60,19 @@
     behave alike, and what my words, the project's rules, or a codebase pattern settle.
   - **Decide and tell**: an unsettled choice a user could notice, off the stop list, that a
     later change can undo: wording, a behavior or scope detail, a visual detail inside the
-    existing system, a dev-only dependency. When your way is hard to undo, find one that is
-    not, else stop. Build the recommended option, log `decided: <what>, because <why>`, and
-    keep going. The report names the what in one short line; overturning it is a new task.
-  - **Stop**: only this list, plus what a "needs my consent" section in the project's
-    `AGENTS.md` or `CLAUDE.md` adds. Hold only that task and ask once, each option with what I
-    lose, measured where you can.
+    existing system, a dev-only dependency. When your way is hard to undo, take one that is
+    not. Build the recommended option, log `decided: <what>, because <why>`, and keep going.
+    The report names it in one short line; overturning it is a new task.
+  - **Stop**: only this list, a choice with no undoable way, and what a "needs my consent"
+    section in the project's `AGENTS.md` or `CLAUDE.md` adds. Hold only that task and ask once,
+    each option with what I lose, measured where you can.
     1. Rewriting or deleting stored rows, a constraint on existing rows, a column type change,
-       or another migration no approved spec sets. A new nullable column or table only carries
-       an `Attention.` line.
+       or another migration no approved spec sets. One that only adds, such as a new nullable
+       column or table, carries an `Attention.` line instead.
     2. Charging someone, changing what they pay, or starting a new paid service.
     3. Writing to production outside the release pipeline.
-    4. Changing who has access, or putting a secret somewhere new (a commit, a message, a log,
-       a store). Using granted credentials is not a stop.
+    4. Changing who has access, or putting a secret somewhere new (a commit, message, log,
+       store). Using granted credentials is not a stop.
     5. An incompatible change to an API, schema, or file format that outside callers honor.
     6. Changing which personal data is collected, how long it is kept, or who receives it.
     7. A message to a person, publishing a package or release, or sending this repository's
@@ -82,14 +82,14 @@
     9. Which repository ships the code when more than one could.
     10. A new dependency that ships in the product.
     11. A new look beyond the requested screen, in a direction I have not named.
-- A behavior the request did not ask to change stays; name in one line the change you would
-  make. Stop only when the request needs one it did not mention turned off or removed.
+- A behavior the request did not mention stays; name in one line the change you would make,
+  and stop only when the request needs it turned off or removed.
 - A tracker issue or document is my words for its goal, acceptance criteria, and `Fixed`
   lines, or that word in its language. A `Fixed` line is built as written unless the code
   makes it impossible or another contradicts it. Its proposed way predates the code: check what
   is already done, what the code contradicts, and what a user would notice that the goal does
-  not need, such as a setting or limit, and give each finding its tier.
-- When the code contradicts the request's premise, or doing literally what I said would defeat
+  not need, and give each finding its tier.
+- Check the premise. When the code contradicts it, or doing literally what I said would defeat
   its purpose, say so in one line and give what to do instead its tier.
 
 ## Editing

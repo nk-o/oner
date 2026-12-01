@@ -6,7 +6,7 @@
 
 `oneshot` carries one task from idea to an open pull request. It stops at most once, at the gate right
 after the analysis, and only for what the stop list in **Decisions** in `AGENTS.md` holds. It
-takes every other decision itself and lists each one in its report. Everything after the gate runs without
+takes every other decision itself and lists each one a user could notice in its report. Everything after the gate runs without
 asking: the spec, the implementation, the checks, verification against the running product, review
 by the session's model and every enabled review model, the fixes the review proves, `gh pr create`, and
 `pr-wait` on the pull request until its checks and review bots are through. It does not merge,
@@ -30,11 +30,11 @@ and a skill you name wins over the table.
   watch. It merges the pull request once it is ready,
   waits for the repository's own pipeline to deploy, and runs the read-only production checks it
   finds. When nothing tells which commit production runs, it merges and reports production as
-  not verified, after watching the deploy. A gate that took its own recommendations while you
+  not verified, after watching the deploy. A run that left a stop-list item undone while you
   were away, or an answer that chose to stop at the pull request, ends the run at the pull
   request, unless you said to merge it. On either setting, a fix, refine, feature, refactor,
   or performance run you told to merge it yourself goes on to the same **Release** step, and so does
-  one you tell after its report. A review run on an existing pull request never merges it. The hard stops still stop, and a series still
+  one you tell after its report. A review run on an existing pull request never merges it. An item on the stop list still stops, and a series still
   asks for its own release authorization, unless the release setting is `production` and you
   answered the gate or approved the plan it runs.
 
@@ -193,7 +193,9 @@ stage. A delegate reaches another provider only where the client supports it. Th
 The same run for when you are not watching, carried into production. Starting it by name is
 your authorization to merge and deploy this task, and it differs from `oneshot` in two ways:
 
-- The gate posts its screen and takes its own recommended answers.
+- The gate posts its screen and does not wait. It asks only before changing stored data beyond
+  adding to it or breaking an outside contract. Any other stop-list item is left undone and
+  named in the report.
 - After the pull request is ready, the **Release** step runs whatever the release setting says.
   It releases the run as a one-stage series: merge, wait for the repository's own pipeline to
   deploy, then the production checks. When nothing tells which commit production runs, it merges,

@@ -140,7 +140,7 @@ the run log for a review.
   here: the spec, the plan, or the gate pins the behavior, or the decision is taken and logged
   under **Assumptions**, or it narrows a behavior that already works and stays out per
   **Everything after the gate** in `oneshot`, or it is on the stop list in **Decisions** in
-  `AGENTS.md` and the run pauses. Its own
+  `AGENTS.md` and the run pauses, or under **Away** leaves it as that paragraph says. Its own
   `prod-review` of the fixes runs only for a fix past a few lines when round two below will
   skip. Re-run
   `green-repo` after the fixes, then commit them. A fix that changes what an After capture

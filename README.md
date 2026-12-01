@@ -86,7 +86,7 @@ the table.
 
 `oneshot` reads the code, then stops at most once, only for what the stop list in **Decisions** holds,
 such as stored data, money, or access. It takes every other decision itself and lists each one
-in its report. Everything after that runs without asking: the spec, the implementation, the project's checks, verification
+a user could notice in its report. Everything after that runs without asking: the spec, the implementation, the project's checks, verification
 in the running product, review by several models, fixes for what the review proves, the pull
 request, and a watch on it until checks and review bots are through. By default it does not
 merge unless you tell it to. Set `oneshot.release` to `production` in `config.json` and a run also merges the pull

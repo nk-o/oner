@@ -97,8 +97,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    series. A stage with a migration file carries `migrations`, and a stored shape with no
    file is proved by the stage's `accept` check. A stage run takes a migration its plan does
    not name when it only adds, such as a new nullable column or a new table, with an
-   `Attention.` line, and its `accept` check proves it applied, because a started stage's
-   `migrations` flag cannot change. One that changes existing data comes back unanswered. A decision that can only
+   `Attention.` line, because a started stage's `migrations` flag cannot change. Its `accept`
+   check then reads the new table or column in production, so the stage cannot pass while the
+   migration is unapplied, and the `merge` action runs the tail's **Migration checks** on it.
+   One that changes existing data comes back unanswered. A decision that can only
    be settled once an earlier stage is in production stays in the plan as the first task of
    its stage. When that stage starts, the series asks it as a `decision` wait if it is on the
    stop list in **Decisions** in `AGENTS.md`, and otherwise the stage run takes it.
@@ -295,7 +297,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    that answer, then `resume`. `amend` keeps every started stage as it is and refuses a field
    only `series.mjs` writes, so an approved change to a started stage goes to a fresh delegate
    with the whole scope, per step 5. A migration or a stored shape for a started stage goes
-   into a new stage instead, which declares `migrations` and `serial`. Release commands change the same way, with
+   into a new stage instead, which declares `migrations` and `serial`, except an additive one the
+   stage run finds itself, per step 3. Release commands change the same way, with
    `--release <file>`.
 
    **Work outside the series.** The repository keeps moving while a series runs. The user's

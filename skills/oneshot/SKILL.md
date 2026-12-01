@@ -111,8 +111,7 @@ is never performed and never asked, at the gate or after it: log the recommended
 the consent it needs under **Assumptions**, report it as a line that waits on the user, and go
 on with the work that does not depend on it. When the request cannot be met without it, set
 `Status. stopped: <that line>` and report. A behavior that already works stays per
-**Everything after the gate**, and when the request cannot be met while it stays, the run
-stops the same way. What only the user can do still stops, and a series' release is never
+**Everything after the gate**, and where that section stops and asks, the run stops this way. What only the user can do still stops, and a series' release is never
 authorized this way.
 
 **A skipped step stays visible.** A lane step you decide not to run stays in the log's

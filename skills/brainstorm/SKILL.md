@@ -91,9 +91,8 @@ words, the project's documented rules or principles, a pattern the codebase foll
 option that beats the rest on every count. Each goes into the decision record with its
 source, and none is asked. Each one left takes its tier in **Decisions** in `AGENTS.md`: a
 decide-and-tell choice, such as wording or a behavior detail, is taken with its recommended
-option and goes into the record as a `decided:` line. Ask only what that section leaves to the
-user: the goal when the request leaves it open, a stop-list item, and the one approval of a plan
-of several pull requests. When nothing is left to ask, say so in one line and go to the exit.
+option and goes into the record as a `decided:` line. Ask only the goal when the request
+leaves it open, a stop-list item, and the one approval of a plan of several pull requests. When nothing is left to ask, say so in one line and go to the exit.
 
 Take the decisions left to ask:
 
@@ -126,6 +125,7 @@ nothing until the user picks.
 
 When `oneshot` runs this skill, phase 2 is its gate, and the exit does not end the turn. It
 asks only the ready decisions on the stop list in **Decisions** in `AGENTS.md`, and takes the
-recommended option of every other one as a `decided:` line under **Assumptions**. The
+recommended option of every other one as a `decided:` line under **Assumptions**. Under
+`oneshot`'s **Away** it asks nothing and leaves each stop-list item as that paragraph says. The
 decisions the user answered go into the run log's **Gate**, anything settled without asking
 goes under **Assumptions**, nothing is offered, and the closing line is left out. The lane's next step follows in the same turn.
