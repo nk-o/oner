@@ -263,7 +263,7 @@ usually one small script that imports what the app ships and calls the function 
 
 - **Dispatch** is the default in Claude Code and T3 Code, including Codex inside T3 Code.
   When `oneshot` is installed, the session I talk to reads [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
-  for a new ask. Resume an open run on its branch and run an assigned stage brief here.
+  for a new ask before it reads code or runs anything for that ask. Resume an open run on its branch and run an assigned stage brief here.
   Give each new implementation or prototype
   task a background worker in its own checkout. Report its route and task id after launch.
   A follow-up goes to the existing task. A delegate carrying a task brief does that task
@@ -275,9 +275,9 @@ usually one small script that imports what the app ships and calls the function 
   | --- | --- |
   | "Brainstorm X", or an explanation that asks for no defect investigation | Run `brainstorm` when named. Otherwise answer here. |
   | One-line edit | Edit here on a branch, outside files a worker owns. |
-  | A tracker initiative or several PRs that depend on each other | Run `lead`. Plan here and hand the approved series to its runner per **From the dispatcher**. |
+  | A tracker initiative or several PRs that depend on each other | Run `lead` before asking anything, since its plan carries the questions. Plan here and hand the approved series to its runner per **From the dispatcher**. |
   | An open visual direction or a redesign across screens | Run `prototype`, wait for my pick, then ship it with `oneshot`. |
-  | Other implementation work, including a reported failure or a question about one | Use `oneshot`. Pick its lane from the request, such as fix for a defect, refine for a named visual change, or feature for new behavior. Independently requested changes that can ship in any order get separate tasks. |
+  | Other implementation work, including a reported failure or a question about one | Use `oneshot`. Pick its lane from the request, such as fix for a defect, refine for how something that exists looks, feels, or moves in a direction I name, even when I call it broken, or feature for new behavior. Independently requested changes that can ship in any order get separate tasks. |
 
 - An answer or one-line edit needs no route announcement. When I say I am away, follow
   **Away** in `oneshot`. A prototype still waits for my pick.
