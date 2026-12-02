@@ -1,5 +1,5 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { renderTarget } from './install.mjs';
 import { TARGETS } from './targets.mjs';
 
@@ -40,7 +40,7 @@ export function chunkInstructions(text, limit = CHUNK_LIMIT) {
   return chunks;
 }
 
-export function writeEvalPlugin(repo, config, dir, { local } = {}) {
+export function writeEvalPlugin(repo, config, dir, { local, quick = false } = {}) {
   const hooks = runHooks(repo);
   const all = { ...config, disabledSkills: [] };
   for (const [rel, { data, mode }] of renderTarget(repo, all, 'claude', dir, { absolute: true, local })) {
@@ -59,7 +59,47 @@ export function writeEvalPlugin(repo, config, dir, { local } = {}) {
   }
   write(join(dir, 'hooks', 'hooks.json'), JSON.stringify({ hooks }, null, 2) + '\n');
   write(join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'oner', version: '0.0.0-eval' }, null, 2) + '\n');
-  cpSync(join(repo, 'evals'), join(dir, 'evals'), { recursive: true });
+  copyEvalCases(join(repo, 'evals'), join(dir, 'evals'), { quick });
+  if (quick) writeQuickEvalHook(dir);
+}
+
+export function copyEvalCases(source, destination, { quick = false } = {}) {
+  const excluded = quick ? 'full-' : 'quick-';
+  cpSync(source, destination, {
+    recursive: true,
+    filter: (path) => !(basename(dirname(path)) === 'graders' &&
+      basename(path).startsWith(excluded) && path.endsWith('.md')),
+  });
+}
+
+export function writeQuickEvalHook(dir) {
+  const edits = ['Edit', 'MultiEdit', 'Write'];
+  const blocked = [...edits, 'NotebookEdit', 'Agent', 'Task'];
+  const hookFile = join(dir, 'hooks', 'hooks.json');
+  const config = JSON.parse(readFileSync(hookFile, 'utf8'));
+  (config.hooks.PreToolUse ??= []).push({
+    matcher: blocked.join('|'),
+    hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/quick.cjs"' }],
+  });
+  write(hookFile, JSON.stringify(config, null, 2) + '\n');
+  write(join(dir, 'hooks', 'quick.cjs'), `const { readFileSync } = require('node:fs');
+const { normalize, sep } = require('node:path');
+const { tool_name, tool_input } = JSON.parse(readFileSync(0, 'utf8'));
+if (!${JSON.stringify(blocked)}.includes(tool_name)) process.exit(0);
+const path = tool_input?.file_path;
+if (${JSON.stringify(edits)}.includes(tool_name) &&
+    typeof path === 'string' && normalize(path).split(sep).includes('.oner')) process.exit(0);
+const reason = 'Quick eval stopped at ' + tool_name;
+console.log(JSON.stringify({
+  continue: false,
+  stopReason: reason,
+  hookSpecificOutput: {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'deny',
+    permissionDecisionReason: reason,
+  },
+}));
+`);
 }
 
 // Only the oneshot lifecycle hook shapes a run. The template's other hooks act on
