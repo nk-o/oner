@@ -1878,3 +1878,23 @@ test('a resumed manual wait still identifies its attached worker', () => {
     assert.equal(f.record().status, 'waiting');
   }
 });
+
+test('a confined plugin eval keeps the worker registry in the run home', () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'series-eval-home-'));
+  const userHome = join(root, 'user');
+  const runHome = join(root, 'run');
+  const isolated = isolateWorkerRegistry(root, userHome);
+  const registry = (extra) => execFileSync(process.execPath, [
+    '--input-type=module', '-e', `import { slotsFile } from ${JSON.stringify(join(dirname(seriesScript), 'state-lock.mjs'))}; console.log(slotsFile);`,
+  ], { encoding: 'utf8', env: { ...process.env, ...isolated.env, HOME: runHome, ...extra } }).trim();
+  try {
+    assert.equal(registry({}), join(userHome, '.cache', 'oner-series-workers', 'worker-slots.json'));
+    assert.equal(registry({ CLAUDE_CODE_EVAL_CONFINED: '1' }), join(runHome, '.cache', 'oner-series-workers', 'worker-slots.json'));
+    const written = execFileSync(process.execPath, [
+      '--input-type=module', '-e', `import { commit, slotsFile } from ${JSON.stringify(join(dirname(seriesScript), 'state-lock.mjs'))}; import { readFileSync } from 'node:fs'; commit([{ file: slotsFile, raw: null, next: '[]' }], [slotsFile + '.lock']); console.log(readFileSync(slotsFile, 'utf8'));`,
+    ], { encoding: 'utf8', env: { ...process.env, ...isolated.env, SERIES_TEST_HOME: runHome, HOME: runHome, CLAUDE_CODE_EVAL_CONFINED: '1', PATH: '' } }).trim();
+    assert.equal(written, '[]', 'a confined run writes its registry without starting lockf or flock');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -47,7 +47,10 @@ for (let i = 0; i < own.length; i++) {
   else if (a === '--quick') quick = true;
   else if (a === '--keep') keep = true;
   else if (a === '--runs' && own[i + 1]) runs = own[++i];
-  else if ((a === '--case' || a === '--tag') && own[i + 1]) forwarded.push(a, own[++i]);
+  else if (a === '--case' && forwarded.includes('--case')) {
+    console.error('eval: --case takes one glob, because claude plugin eval keeps only the last one');
+    process.exit(2);
+  } else if ((a === '--case' || a === '--tag') && own[i + 1]) forwarded.push(a, own[++i]);
   else {
     console.error(`eval: unknown argument ${a}\n\n${USAGE}`);
     process.exit(2);
@@ -76,7 +79,9 @@ const configRepo = existsSync(join(repo, 'config.json')) || !primary ? repo : pr
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const out = join(repo, '.oner', 'evals', stamp);
 const path = [toolPath('git'), toolPath('node'), process.env.PATH].filter(Boolean).join(delimiter);
-const tmp = mkdtempSync(join(tmpdir(), 'oner-eval-'));
+// The plugin eval sandbox lets the agent read /tmp but not macOS's per-user $TMPDIR, and the
+// agent reads the plugin's skill references by absolute path.
+const tmp = mkdtempSync(join(process.platform === 'darwin' ? realpathSync('/tmp') : tmpdir(), 'oner-eval-'));
 const local = join(configRepo, 'local');
 const plugin = join(tmp, 'oner');
 const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();

@@ -120,6 +120,9 @@ process.exitCode = score ? 0 : 1;
     '--ablation', 'none', '--output-dir', '--report', '--json',
   ]);
   assert.equal(git('worktree', 'list', '--porcelain'), originalWorktrees);
+  const twoCases = run('--case', 'a', '--case', 'b');
+  assert.equal(twoCases.status, 2, twoCases.stderr);
+  assert.match(twoCases.stderr, /--case takes one glob/);
   const invalidQuick = run('--quick', '--baseline');
   assert.equal(invalidQuick.status, 2, invalidQuick.stderr);
   assert.match(invalidQuick.stderr, /--quick and --baseline cannot be combined/);
@@ -260,4 +263,8 @@ test('toolPath skips the xcrun git and version-manager shims', () => {
   writeFileSync(join(realDir, 'git'), '');
   assert.equal(toolPath('git', [shimDir, xcrunDir, realDir].join(delimiter)), realDir);
   assert.equal(toolPath('git', [shimDir, xcrunDir].join(delimiter)), null);
+  const linkDir = join(root, 'link');
+  mkdirSync(linkDir);
+  symlinkSync(join(realDir, 'git'), join(linkDir, 'git'));
+  assert.equal(toolPath('git', [xcrunDir, linkDir].join(delimiter)), linkDir, 'the plugin eval sandbox runs a linked tool from its PATH directory, not from its target');
 });
