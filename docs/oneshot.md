@@ -4,14 +4,9 @@
 /oneshot <the feature, the ticket, or the bug>
 ```
 
-`oneshot` carries one task from idea to an open pull request. It stops at most once, at the gate right
-after the analysis, and only for what the stop list in **Decisions** in `AGENTS.md` holds. It
-takes every other decision itself and lists each one a user could notice in its report. Everything after the gate runs without
-asking: the spec, the implementation, the checks, verification against the running product, review
-by the session's model and every enabled review model, the fixes the review proves, `gh pr create`, and
-`pr-wait` on the pull request until its checks and review bots are through. It does not merge,
-unless the work becomes a series and you authorize its release, or the release setting below is
-`production`.
+`oneshot` carries one task through implementation, checks and review to a ready pull request
+or the release you authorized. It asks for outstanding consent and steps only you can take,
+and reports the reversible decisions you could notice.
 
 Describe the work in plain words. In Claude Code and T3 Code the dispatcher sends the
 request and its lane to a background worker. Standalone sessions run it directly. Give a

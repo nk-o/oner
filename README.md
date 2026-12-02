@@ -81,9 +81,9 @@ the same work in the current session.
 
 A skill you name takes precedence. Follow-ups go to the task already working on them.
 
-`oneshot` reads the code, then stops at most once, only for what the stop list in **Decisions** holds,
-such as stored data, money, or access. It takes every other decision itself and lists each one
-a user could notice in its report. Everything after that runs without asking: the spec, the implementation, the project's checks, verification
+`oneshot` reads the code and asks for outstanding consent on the stop list in **Decisions**,
+such as stored data, money, or access. It takes reversible decisions and reports those you
+could notice. It then runs the spec, the implementation, the project's checks, verification
 in the running product, review by several models, fixes for what the review proves, the pull
 request, and a watch on it until checks and review bots are through. By default it does not
 merge unless you tell it to. Set `oneshot.release` to `production` in `config.json` and a run also merges the pull

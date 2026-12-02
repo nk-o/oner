@@ -5,8 +5,9 @@ reference describes how to start, find and cancel workers.
 
 ## Each message
 
-Read the board in the primary checkout (the first `git worktree list` entry). A missing
-`.oner/board.md` is an empty board. Route each ask using **Whole tasks** in `AGENTS.md`.
+Use the primary checkout (the first `git worktree list` entry) as the board root. Outside
+a checkout, use the absolute path of the folder where the owner started this session. Keep
+that root across repository changes and restarts. A missing `.oner/board.md` there is an empty board. Route each ask using **Whole tasks** in `AGENTS.md`.
 
 - Answer a status request from the board and run log. Send a follow-up, answer or design
   pick to the existing task’s inbox per **The inbox**.
@@ -56,8 +57,7 @@ launches while its worker starts.
    Until those exist, its area is the folder that holds what its request is about, found by a
    name search, such as `src/mail` for an order email beside `src/billing` for an invoice. A
    new task in a working task's area waits as `queued`.
-2. **The slot.** Run `{{skills_dir}}/oneshot/series.mjs reserve --task <primary checkout
-   path>#<id>`, the task key. For a series runner use `reserve --program <folder>`. Its stages
+2. **The slot.** Run `{{skills_dir}}/oneshot/series.mjs reserve --task "<absolute board root>#<id>"`, the task key. For a series runner use `reserve --program <folder>`. Its stages
    take their own worker slots. Exit 0 prints the attempt. Exit 75 with an existing attempt
    goes to **Checking an existing worker**. Exit 75 for capacity leaves the task `queued`.
    If the host can wake this session and no worker on this board is running, use its background
@@ -70,8 +70,8 @@ launches while its worker starts.
    `series.mjs bind --attempt <attempt> --worker <host worker id>`. The worker id is the one
    its host can look up. If the host explicitly refused to start the worker, run `ended`
    and leave the row queued. An ambiguous launch result goes to **Checking an existing worker**.
-   Where the host supports background work but refuses a separate checkout, use this checkout
-   only while no other worker uses it, record the fallback on the board, and hold one-line
+   Where the host supports background work but refuses a separate checkout, use the task
+   repository's checkout only while no other worker uses it, record the fallback on the board, and hold one-line
    edits here until that worker ends.
 
 When a worker's result or the host's report confirms it ended, run
@@ -79,6 +79,14 @@ When a worker's result or the host's report confirms it ended, run
 then try each `queued` row again. A worker that never registered its id still holds its slot
 after `launch`. Once a worker is bound, the time since its last `bind` is a prompt to check
 the host. The slot stays held until the worker is known to have ended.
+
+In T3 Code, when the child returns an open PR, the dispatcher owns its watch. Read the
+current head and follow [the T3 watch rules](../../pr-wait/references/t3-code.md) for
+pending checks or reviews. On a failure or actionable feedback, append it to the task's
+inbox and queue the same task for repair. Once ready, queue it with a `resume Release`
+inbox line if the run log meets the tail's **Release** conditions. Otherwise report the ready PR. Apply
+the same rules on the first read and on each wake. Keep an existing queued or working
+attempt and honor holds and cancellations before restarting. A series runner handles its stages' PRs.
 
 ## The brief
 
