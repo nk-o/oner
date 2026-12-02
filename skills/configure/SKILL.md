@@ -62,9 +62,8 @@ managed policy or grant filesystem or network permissions.
 or `production`, where a run also merges its own pull request and checks production when its
 gate allows it, per **Release** in `{{skills_dir}}/oneshot/lanes/tail.md`. With `oneshot` enabled and
 `production` selected, the build records consent in each agent's instructions and Codex's
-`auto_review.extra_policy`. It covers a PR the agent opened for the user's task in that
-session, once required checks pass and review is resolved, and the existing deploy pipeline.
-A resumed dispatcher task verifies the original worker opened that PR in the host history.
+`auto_review.extra_policy`. It covers merging a PR opened by a coding agent for the user's task
+once required checks pass and review is resolved, and the existing deployment pipeline that merge triggers.
 The host still enforces its own permission rules.
 
 `orchestration.parallel` defaults to `auto`, which starts workers at normal memory pressure.

@@ -21,9 +21,8 @@ prototype. Explanations and one-line edits stay in the current session.
 - `production`. A fix, refine, feature, refactor, or performance run whose gate had nothing to ask,
   got your answers, or follows a plan you approved goes on to a **Release** step after the
   watch. With `oneshot` enabled, the setting authorizes the agent to merge a pull request
-  it opened for your task once required checks pass and review is resolved. A restarted
-  dispatcher task verifies the original worker opened that same PR in the session history. It
-  waits for the repository's own pipeline to deploy, and runs the read-only production checks it
+  opened by a coding agent for your task once required checks pass and review is resolved.
+  The agent waits for the repository's own pipeline to deploy and runs the read-only production checks it
   finds. When nothing tells which commit production runs, it merges and reports production as
   not verified, after watching the deploy. A run that left a stop-list item undone while you
   were away, or an answer that chose to stop at the pull request, ends the run at the pull

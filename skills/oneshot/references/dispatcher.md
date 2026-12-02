@@ -80,14 +80,10 @@ then try each `queued` row again. A worker that never registered its id still ho
 after `launch`. Once a worker is bound, the time since its last `bind` is a prompt to check
 the host. The slot stays held until the worker is known to have ended.
 
-In T3 Code, the dispatcher watches an open PR returned by a child. On the first handoff,
-verify the host record of the worker opening that PR and append its reference and the PR
-URL to the task's inbox. Follow [the T3 watch rules](../../pr-wait/references/t3-code.md)
-on the first read and each wake. For a failed check or actionable feedback, append it to
-the inbox and queue the same task for repair. Once ready, recover a missing opener reference from host history. Append
-`resume Release` and queue the task if the opener is verified and the run meets the tail's **Release**
-conditions. Otherwise report the ready PR and any missing proof. Keep an existing queued
-or working attempt and honor holds and cancellations. A series runner handles its stages' PRs.
+When a T3 worker returns an open PR, [watch pending checks or reviews](../../pr-wait/references/t3-code.md).
+Add failed checks or actionable feedback to the inbox and restart the task. Once the PR is ready,
+restart with `resume Release` in the inbox if the run log meets [the tail's **Release** conditions](../lanes/tail.md).
+Otherwise report the ready PR. Honor holds and cancellations. A series runner handles its stages' PRs.
 
 ## The brief
 
