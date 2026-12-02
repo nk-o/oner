@@ -81,7 +81,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
 
    Show the stage map once as a status note. Record the user's words authorizing this
    series, including a resumed run's existing `Auto.` authorization, unless withdrawn.
-   With this install's `{{oneshot_release}}` setting at `production`, record
+   Outside **Away**, when this install's `{{oneshot_release}}` setting is `production`, record
    `oneshot.release: production` for `Outcome. nothing to settle`, `answered`, or
    `approved <path>`. Honor a request to stop at the PR. If release is still undecided, ask once
    unless the user is away. Without authorization, leave it out of

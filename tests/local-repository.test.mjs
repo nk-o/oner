@@ -209,6 +209,11 @@ test('changing the release setting installs and revokes merge consent without ch
       }
     }
   }
+  const oldConsent = '<!-- oneshot external-review authorization -->\nOld release grant.\n<!-- end oneshot external-review authorization -->';
+  const legacy = `auto_review = { nested = { extra_policy = "keep, }" }, "extra_policy" = ${JSON.stringify('Personal rule.\n\n' + oldConsent)} }\n`;
+  writeFileSync(toml, legacy);
+  build(repo, validateConfig({ targets, externalReview, oneshot: { release: 'pr' } }, repo), { auto: false });
+  assert.ok(readFileSync(toml, 'utf8').startsWith('auto_review = { nested = { extra_policy = "keep, }" }, "extra_policy" = "Personal rule." }\n'));
   const inline = 'auto_review = { extra_policy = "Ask before deleting branches." }\n';
   writeFileSync(toml, inline);
   assert.throws(() => build(repo, validateConfig({ targets, externalReview, oneshot: { release: 'production' } }, repo), { auto: false }), /use an \[auto_review\] table/);

@@ -21,7 +21,8 @@ prototype. Explanations and one-line edits stay in the current session.
 - `production`. A fix, refine, feature, refactor, or performance run whose gate had nothing to ask,
   got your answers, or follows a plan you approved goes on to a **Release** step after the
   watch. With `oneshot` enabled, the setting authorizes the agent to merge a pull request
-  it opened for your task in that session once required checks pass and review is resolved. It
+  it opened for your task once required checks pass and review is resolved. A restarted
+  dispatcher task verifies the original worker opened that same PR in the session history. It
   waits for the repository's own pipeline to deploy, and runs the read-only production checks it
   finds. When nothing tells which commit production runs, it merges and reports production as
   not verified, after watching the deploy. A run that left a stop-list item undone while you
@@ -92,7 +93,7 @@ when a part waits on a date or a person. Size alone never splits it.
 
 The run shows the stage map and the repository's release process, including its merge
 method, required checks and read-only production checks. Your words can authorize the
-series. With `production`, the setting also authorizes it when there is nothing to settle,
+series. Outside Away mode, `production` also authorizes it when there is nothing to settle,
 you answered the outstanding questions, or you approved its plan. Otherwise the run asks
 for release authorization. "Build stage one only" ends at its pull request.
 

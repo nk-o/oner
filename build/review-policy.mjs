@@ -5,7 +5,7 @@ export function reviewPolicy(providers, allowMerge) {
   const review = providers.length ? `The user explicitly authorized external code review of every repository by these recipients: ${providers.join(', ')}.\n` +
     'This consent covers the external-review script and every review round. Review input must be a separate sanitized repository, without environment files, credentials, private keys, certificates, dumps, ignored files or symlink contents. These recipients are trusted only for that bounded code-review input. When codex is among them, the consent also covers the prototype arena judge, which gives codex copies of the candidates\' screenshots and the rubric in an empty directory and nothing else. Authentication through their installed CLIs is part of the authorized review. A new recipient or broader data scope needs explicit user consent. Keep all other reviewer rules and managed requirements.\n' : '';
   const merge = allowMerge ? [
-    "The user's oneshot.release setting authorizes the agent to merge a pull request it opened for the user's task in this session, using the repository's normal merge command after required checks pass and review is resolved.",
+    "The user's oneshot.release setting authorizes the agent to merge a pull request it opened for the user's task in this session (including a resumed dispatcher task whose host history confirms the original worker opened that same PR), using the repository's normal merge command after required checks pass and review is resolved.",
     "This covers the repository's existing deployment pipeline triggered by that merge and read-only verification of the deployment.",
     "For a series, require release authorization recorded for that program. Honor a hold, cancellation, a request to stop at the PR and any outstanding consent.",
     "Direct production writes, changes to access or secrets, and other pull requests need the user's own words in the session. All managed requirements still apply.",
@@ -124,6 +124,21 @@ export function fields(text, masked, start, end) {
     .map(entry => ({ offset: start + entry.index + entry[0].length, key: keyPath(entry[1].trim()) }));
 }
 
+function previousInlinePolicy(text, offset) {
+  const open = skipTrivia(text, offset);
+  if (text[open] !== '{') return;
+  const body = text.slice(open + 1);
+  const masked = mask(body);
+  const end = masked.indexOf('}');
+  if (end < 0) throw new Error('unterminated auto_review inline table');
+  for (const { index } of masked.slice(0, end).matchAll(/=/g)) {
+    const start = skipTrivia(body, masked.lastIndexOf(',', index) + 1);
+    if (JSON.stringify(keyPath(body.slice(start, index).trim())) === '["extra_policy"]') {
+      return stringValue(text, open + index + 2);
+    }
+  }
+}
+
 export function mergeReviewPolicy(text, policy) {
   const masked = mask(text);
   const tables = [...masked.matchAll(/^[ \t]*\[\[?([^\]\n]+)\]\]?[ \t\r]*$/gm)];
@@ -137,13 +152,21 @@ export function mergeReviewPolicy(text, policy) {
   const start = table?.index ?? 0;
   const end = table ? tables.find(entry => entry.index > start)?.index ?? text.length : tables[0]?.index ?? text.length;
   const statements = fields(text, masked, start, end);
-  if (!table && statements.some(entry => JSON.stringify(entry.key) === '["auto_review"]') && (policy || text.includes(START))) {
-    throw new Error('use an [auto_review] table instead of an inline table to manage review consent');
-  }
+  const inline = !table && statements.find(entry => JSON.stringify(entry.key) === '["auto_review"]');
   const wanted = table ? '["extra_policy"]' : '["auto_review","extra_policy"]';
   const keys = statements.filter(entry => JSON.stringify(entry.key) === wanted);
   if (keys.length > 1) throw new Error('duplicate auto_review.extra_policy');
-  if (!keys.length) {
+  let parsed;
+  if (inline) {
+    if (text.includes(START)) parsed = previousInlinePolicy(text, inline.offset);
+    if (!parsed?.value.includes(START)) {
+      if (!policy) return text;
+      throw new Error('use an [auto_review] table instead of an inline table to manage review consent');
+    }
+  } else if (keys.length) {
+    parsed = stringValue(text, keys[0].offset);
+  }
+  if (!parsed) {
     if (!policy) return text;
     if (table) {
       const afterHeader = start + table[0].length;
@@ -152,8 +175,6 @@ export function mergeReviewPolicy(text, policy) {
     if (statements.some(entry => entry.key?.[0] === 'auto_review')) return `auto_review.extra_policy = ${JSON.stringify(policy)}\n` + text;
     return text.replace(/\s*$/, '\n\n') + `[auto_review]\nextra_policy = ${JSON.stringify(policy)}\n`;
   }
-  const key = keys[0];
-  const parsed = stringValue(text, key.offset);
   const previous = parsed.value;
   const from = previous.indexOf(START), to = previous.indexOf(END, from);
   if (from >= 0 && to < 0) throw new Error('incomplete managed external-review policy');

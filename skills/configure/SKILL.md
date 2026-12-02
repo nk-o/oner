@@ -64,6 +64,7 @@ gate allows it, per **Release** in `{{skills_dir}}/oneshot/lanes/tail.md`. With 
 `production` selected, the build records consent in each agent's instructions and Codex's
 `auto_review.extra_policy`. It covers a PR the agent opened for the user's task in that
 session, once required checks pass and review is resolved, and the existing deploy pipeline.
+A resumed dispatcher task verifies the original worker opened that PR in the host history.
 The host still enforces its own permission rules.
 
 `orchestration.parallel` defaults to `auto`, which starts workers at normal memory pressure.

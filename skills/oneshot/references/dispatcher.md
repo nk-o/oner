@@ -84,8 +84,9 @@ In T3 Code, when the child returns an open PR, the dispatcher owns its watch. Re
 current head and follow [the T3 watch rules](../../pr-wait/references/t3-code.md) for
 pending checks or reviews. On a failure or actionable feedback, append it to the task's
 inbox and queue the same task for repair. Once ready, queue it with a `resume Release`
-inbox line if the run log meets the tail's **Release** conditions. Otherwise report the ready PR. Apply
-the same rules on the first read and on each wake. Keep an existing queued or working
+inbox line if the run log meets the tail's **Release** conditions. Include the original
+worker's host record of opening that PR in the restart brief so the new worker can verify
+the task and PR. Otherwise report the ready PR. Apply the same rules on the first read and on each wake. Keep an existing queued or working
 attempt and honor holds and cancellations before restarting. A series runner handles its stages' PRs.
 
 ## The brief
