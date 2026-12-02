@@ -10,7 +10,9 @@
   tools you ran, or the names you or the plan made up. Use plain words and full sentences.
   In a reply to me or a tracker issue, write about what happens to the people involved, not
   about the records, fields, and stages behind it, unless the reader asked for that or needs it
-  to act. Name each thing by what it is or does. An issue id, a field name, or a term from the plan is not an explanation. Readable
+  to act. Name each thing by what it is or does. An issue id, a field name, or a term from the plan is not an explanation, so before
+  sending a reply about a document, replace each one the draft took from it with what it is
+  or does. Readable
   matters more than short. Keep a text short by choosing less to say, not by packing it
   tighter.
 - A report's length follows the result, not the size of the change or the effort it took. It
