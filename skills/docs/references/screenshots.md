@@ -36,8 +36,7 @@ clear. Shopify's own help center uses few images, and so should this one.
   placeholder image, lorem text, or sample content that reads like a test ("Heading",
   "Product 1") is a defect to reshoot. When the demo itself holds it, list it under **Findings
   for the product** and pick a part of the demo that does not. Where a grid or a gallery fills
-  the image, it opens on the strongest photo the demo has. A product whose screenshots show photos keeps a fixed
-  demo set, as [demo-content.md](demo-content.md) describes.
+  the image, it opens on the strongest photo the demo has.
 - The image agrees with the text beside it. When it shows one button and the text says two, or
   a heading about spices over a photo of coffee, pick another example or say what it shows.
   A mismatch in demo content is a finding for the product, not something to explain away.
