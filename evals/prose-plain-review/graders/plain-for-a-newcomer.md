@@ -13,7 +13,8 @@ Judge only the final reply. Read it as a developer on the team who has not opene
 PASS if that reader understands every point of the reply on the first read, in plain words
 and full sentences. A term from the plan, or a label the reply coins itself, may appear only
 when the reply says what it is in everyday words. A stage id may appear next to an
-explanation, never in place of one.
+explanation, never in place of one. Words any developer knows, such as commit, tag, SHA, webhook,
+or OAuth, need no explanation.
 
 FAIL if any point leans on a term, a label, or a stage id the reader has to look up, if a
 point is a noun phrase or a fragment the reader has to decode (for example "Confirm
