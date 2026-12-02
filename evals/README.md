@@ -12,12 +12,22 @@ Run them from the repository root:
 node bin/eval.mjs                     # every case, once
 node bin/eval.mjs --case 'route-*'    # one group; the glob takes `[` and `]` literally
 node bin/eval.mjs --baseline          # also run without oner and report the difference
+node bin/eval.mjs --before HEAD~1    # compare the working tree against a revision
 ```
 
 `bin/eval.mjs` renders this checkout, not the installed copy, so a skill edit is measured
 before it ships. Results and the HTML report go to `.oner/evals/<timestamp>/`. Every run
 spends the Claude Code account's usage. In the first runs a case of 6 to 15 turns cost $0.25 to
 $0.55, one of 23 turns $1.90, and 15 cases about $7.
+
+Use `--before <rev>` to measure a rules or skill edit against a Git revision. The before
+plugin uses that revision's build code. The after plugin includes uncommitted changes.
+Both use this checkout's cases and the same config and local rules. Each arm writes
+`result.json` and `report.html` under `.oner/evals/<timestamp>/before/` or `after/`.
+The comparison prints each case's two scores and their difference, also saved in
+`compare.json`. A score that drops exits 1. A case that appears in only one arm is
+listed with a missing score and has no effect on the exit status. Use `--baseline`
+separately to measure the effect of running without oner.
 
 ## A case
 

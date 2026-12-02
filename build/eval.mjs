@@ -7,6 +7,16 @@ import { TARGETS } from './targets.mjs';
 // eval sandbox will not let the agent read, so the instructions go in smaller pieces.
 export const CHUNK_LIMIT = 8000;
 
+export function compareEvalResults(before, after) {
+  const beforeScores = new Map(before.cases.map(({ name, aggregates }) => [name, aggregates.score]));
+  const afterScores = new Map(after.cases.map(({ name, aggregates }) => [name, aggregates.score]));
+  return [...new Set([...beforeScores.keys(), ...afterScores.keys()])].map((name) => {
+    const before = beforeScores.get(name) ?? null;
+    const after = afterScores.get(name) ?? null;
+    return { name, before, after, difference: before === null || after === null ? null : after - before };
+  });
+}
+
 export function chunkInstructions(text, limit = CHUNK_LIMIT) {
   const chunks = [];
   let cur = '';
