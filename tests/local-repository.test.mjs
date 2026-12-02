@@ -188,9 +188,6 @@ test('changing the release setting installs and revokes merge consent without ch
   const formats = [
     '[auto_review]\n# oner: start (written by bin/build.mjs)\n["analytics"]\nenabled = false\n# oner: end\n',
     `[auto_review]\n${personal}\n`,
-    `auto_review = { nested = { values = ["}", ","] }, ${personal} }\n`,
-    'auto_review = {\n  # local rule\n  extra_policy =\n  "Ask before deleting branches.",\n}\n',
-    'auto_review = {}\n',
     server,
   ];
   for (const policy of formats) {
@@ -203,7 +200,6 @@ test('changing the release setting installs and revokes merge consent without ch
         assert.equal([...settings.matchAll(/\bextra_policy\s*=/g)].length, 1);
       }
       if (policy === server) assert.ok(settings.startsWith(server));
-      if (policy.includes('nested')) assert.ok(settings.includes('nested = { values = ["}", ","] }'));
       const rules = readFileSync(join(targets.codex.dir, TARGETS.codex.instructions), 'utf8');
       for (const installed of [settings, rules]) {
         assert.equal(installed.includes('merge its own pull request once checks pass and review is resolved'), release === 'production');
@@ -211,6 +207,10 @@ test('changing the release setting installs and revokes merge consent without ch
       }
     }
   }
+  const inline = 'auto_review = { extra_policy = "Ask before deleting branches." }\n';
+  writeFileSync(toml, inline);
+  assert.throws(() => build(repo, validateConfig({ targets, externalReview, oneshot: { release: 'production' } }, repo), { auto: false }), /use an \[auto_review\] table/);
+  assert.equal(readFileSync(toml, 'utf8'), inline);
 });
 
 test('an automatic build reports a skipped agent every time until the conflict is gone', t => {
