@@ -28,9 +28,8 @@ prototype. Explanations and one-line edits stay in the current session.
   were away, or an answer that chose to stop at the pull request, ends the run at the pull
   request, unless you said to merge it. On either setting, a fix, refine, feature, refactor,
   or performance run you told to merge it yourself goes on to the same **Release** step, and so does
-  one you tell after its report. A review run on an existing pull request never merges it. An item on the stop list still stops, and a series still
-  asks for its own release authorization, unless the release setting is `production` and you
-  answered the gate or approved the plan it runs.
+  one you tell after its report. A review run on an existing pull request never merges it. A series records its release authorization
+  at the gate as described below.
 
 ## Lanes
 
@@ -91,13 +90,11 @@ request. It becomes a series when one change has to be in production before the 
 on what an earlier one shows in production, when a part's failure must not roll back the rest, or
 when a part waits on a date or a person. Size alone never splits it.
 
-A series still stops once, at the gate. That stop shows the decisions, the stage map, and the
-release process found in the repository: the merge method, the checks GitHub must report, the
-command that prints the commit production runs, the command that proves migrations applied, and
-the read-only production checks. It then asks for release authorization as a separate question, unless the release setting is
-`production` and you answered the gate or approved the plan it runs.
-"Build stage one only" turns the run back into an ordinary one. Stepping away never answers this
-question.
+The run shows the stage map and the repository's release process, including its merge
+method, required checks and read-only production checks. Your words can authorize the
+series. With `production`, the setting also authorizes it when there is nothing to settle,
+you answered the outstanding questions, or you approved its plan. Otherwise the run asks
+for release authorization. "Build stage one only" ends at its pull request.
 
 The authorization covers this series and nothing else: merging each stage's pull request with
 `gh pr merge --match-head-commit`, waiting for the repository's own pipeline to deploy and
