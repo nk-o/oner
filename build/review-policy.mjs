@@ -170,12 +170,15 @@ export function mergeReviewPolicy(text, policy) {
   if (keys.length > 1) throw new Error('duplicate auto_review.extra_policy');
   if (!keys.length) {
     if (!policy) return text;
-    if (table) return text.slice(0, end).replace(/\s*$/, '\n') + `extra_policy = ${JSON.stringify(policy)}\n` + text.slice(end);
+    if (table) {
+      const afterHeader = start + table[0].length;
+      return text.slice(0, afterHeader) + `\nextra_policy = ${JSON.stringify(policy)}` + (text.slice(afterHeader) || '\n');
+    }
     if (inline) {
       const field = `extra_policy = ${JSON.stringify(policy)}${inline.entries.length ? ', ' : ''}`;
       return text.slice(0, inline.start) + field + text.slice(inline.start);
     }
-    if (statements.some(entry => entry.key?.[0] === 'auto_review')) return text.slice(0, end).replace(/\s*$/, '\n') + `auto_review.extra_policy = ${JSON.stringify(policy)}\n` + text.slice(end);
+    if (statements.some(entry => entry.key?.[0] === 'auto_review')) return `auto_review.extra_policy = ${JSON.stringify(policy)}\n` + text;
     return text.replace(/\s*$/, '\n\n') + `[auto_review]\nextra_policy = ${JSON.stringify(policy)}\n`;
   }
   const key = keys[0];

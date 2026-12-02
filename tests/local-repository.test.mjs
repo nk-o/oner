@@ -186,6 +186,7 @@ test('changing the release setting installs and revokes merge consent without ch
   const personal = 'extra_policy = "Ask before deleting branches."';
   const server = 'mcp_servers = {\n  auto_review = { command = "example" },\n}\n';
   const formats = [
+    '[auto_review]\n# oner: start (written by bin/build.mjs)\n["analytics"]\nenabled = false\n# oner: end\n',
     `[auto_review]\n${personal}\n`,
     `auto_review = { nested = { values = ["}", ","] }, ${personal} }\n`,
     'auto_review = {\n  # local rule\n  extra_policy =\n  "Ask before deleting branches.",\n}\n',
@@ -194,7 +195,7 @@ test('changing the release setting installs and revokes merge consent without ch
   ];
   for (const policy of formats) {
     writeFileSync(toml, policy);
-    for (const release of ['pr', 'production', 'pr']) {
+    for (const release of ['production', 'production', 'pr']) {
       build(repo, validateConfig({ targets, externalReview, oneshot: { release } }, repo), { auto: false });
       const settings = readFileSync(toml, 'utf8');
       if (policy.includes('Ask before')) {
