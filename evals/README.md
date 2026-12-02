@@ -42,6 +42,10 @@ tools run as usual. Edit, MultiEdit, and Write can also update files under `.one
 so routing cases can reach the decision to delegate. A `tool_used` grader can count
 the blocked call.
 
+A quick case costs about $0.25 to $0.45 and takes under a minute. Most of that is the model
+writing the rules and the session's opening context to its cache, which every new session does
+again, so a shorter case saves little.
+
 ## A case
 
 ```
@@ -68,6 +72,10 @@ output).
 `user.email eval@example.invalid` and `user.name eval`, writes small files with heredocs, and
 commits. It runs with a temporary HOME and no network, so it installs nothing. Everything in it
 is invented: no real product, company, person, store, order, or key.
+
+The agent's sandbox lets git create branches and commits but not worktrees, so a background
+worker started with its own checkout cannot run in a full eval. Grade the decision to start
+it, or what the session the user talks to leaves behind.
 
 ## Graders
 
