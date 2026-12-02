@@ -124,19 +124,17 @@ export function fields(text, masked, start, end) {
     .map(entry => ({ offset: start + entry.index + entry[0].length, key: keyPath(entry[1].trim()) }));
 }
 
-function previousInlinePolicy(text, offset) {
+function expandInlineReview(text, offset) {
   const open = skipTrivia(text, offset);
   if (text[open] !== '{') return;
   const body = text.slice(open + 1);
   const masked = mask(body);
-  const end = masked.indexOf('}');
-  if (end < 0) throw new Error('unterminated auto_review inline table');
-  for (const { index } of masked.slice(0, end).matchAll(/=/g)) {
-    const start = skipTrivia(body, masked.lastIndexOf(',', index) + 1);
-    if (JSON.stringify(keyPath(body.slice(start, index).trim())) === '["extra_policy"]') {
-      return stringValue(text, open + index + 2);
-    }
-  }
+  const close = masked.indexOf('}');
+  if (close < 0) throw new Error('unterminated auto_review inline table');
+  const entries = body.slice(0, close).replace(/,/g, (comma, i) => masked[i] === ',' ? '\n' : comma);
+  const line = text.lastIndexOf('\n', offset - 1) + 1;
+  const rest = text.slice(0, line) + body.slice(close + 1);
+  return rest.trimEnd() + '\n\n[auto_review]\n' + entries.trim() + '\n';
 }
 
 export function mergeReviewPolicy(text, policy) {
@@ -156,17 +154,16 @@ export function mergeReviewPolicy(text, policy) {
   const wanted = table ? '["extra_policy"]' : '["auto_review","extra_policy"]';
   const keys = statements.filter(entry => JSON.stringify(entry.key) === wanted);
   if (keys.length > 1) throw new Error('duplicate auto_review.extra_policy');
-  let parsed;
   if (inline) {
-    if (text.includes(START)) parsed = previousInlinePolicy(text, inline.offset);
-    if (!parsed?.value.includes(START)) {
-      if (!policy) return text;
-      throw new Error('use an [auto_review] table instead of an inline table to manage review consent');
+    const expanded = expandInlineReview(text, inline.offset);
+    if (expanded) {
+      const revoked = mergeReviewPolicy(expanded, '');
+      if (revoked !== expanded) return policy ? mergeReviewPolicy(revoked, policy) : revoked;
     }
-  } else if (keys.length) {
-    parsed = stringValue(text, keys[0].offset);
+    if (!policy) return text;
+    throw new Error('use an [auto_review] table instead of an inline table to manage review consent');
   }
-  if (!parsed) {
+  if (!keys.length) {
     if (!policy) return text;
     if (table) {
       const afterHeader = start + table[0].length;
@@ -175,6 +172,7 @@ export function mergeReviewPolicy(text, policy) {
     if (statements.some(entry => entry.key?.[0] === 'auto_review')) return `auto_review.extra_policy = ${JSON.stringify(policy)}\n` + text;
     return text.replace(/\s*$/, '\n\n') + `[auto_review]\nextra_policy = ${JSON.stringify(policy)}\n`;
   }
+  const parsed = stringValue(text, keys[0].offset);
   const previous = parsed.value;
   const from = previous.indexOf(START), to = previous.indexOf(END, from);
   if (from >= 0 && to < 0) throw new Error('incomplete managed external-review policy');
