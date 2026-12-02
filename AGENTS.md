@@ -230,7 +230,7 @@ usually one small script that imports what the app ships and calls the function 
 - Start a delegate with the host's own mechanism and a self-contained brief. Read its
   [session reference]({{target_dir}}/oner/session/index.md) for tool calls and waiting.
 - A `lead` stage run takes its provider and model from `{{skills_dir}}/lead/executors.md`,
-  which lists only the executors I enabled, per step 4 of the `lead` skill. Other delegates keep
+  which lists only the executors I enabled, per step 2 of the `lead` skill. Other delegates keep
   the session's provider and the model their own rules give.
 
 ## Worktrees

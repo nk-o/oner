@@ -173,7 +173,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | `start` | Cut the new stage branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise run `git fetch origin` and `git switch -C <branch> origin/<base>` in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
    | `attach` | The detail names the worker or says `awaiting worker id` and ends with the attempt in parentheses. Rejoin a worker the host still shows and launch nothing. If the lease expired, run `bind` again for that attempt and worker. For `awaiting worker id`, bind the worker just launched before the ten-minute reservation lapses. Run `series.mjs ended --attempt <id>` only once the host confirms the worker stopped, including when its pull request is already open. |
    | `review` | Check the pull request at the named head, then run `series.mjs reviewed --stage <id> --head <full sha>` once the review passes. A conflict-free update from the base keeps the review. |
-   | `tracker` | Find the stage's sub-issue in `tracker.json`. Create its agent comment if missing or replace its text if present. Read it back and compare the text, then run `series.mjs tracked --stage <id>`. A retry updates the same comment. |
+   | `tracker` | Find the stage's sub-issue in `tracker.json`. Edit its agent comment to say the stage is released, creating it only when missing, and move the sub-issue to done, since only the coordinator closes it. Read both back and compare, then run `series.mjs tracked --stage <id>`. A retry edits the same comment. |
    | `build` | Work the stage run until its pull request is open. |
    | `restart` | The branch was cut before a stage it needs was merged. Remove it and start again. |
    | `fix` | A fresh delegate handles the [PR event](../../pr-wait/references/events.md) named by `next` in the stage's checkout, and pushes. It does not wait. |
@@ -199,13 +199,19 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    **The coordinator drives, and a delegate builds.** The coordinator's context is what
    every later turn pays for, so it holds `next`, merges, production checks, the series log,
    and the user's questions, and hands out the rest. Each stage run goes to a fresh
-   background `general-purpose` delegate with the brief under **Parallel stages**, and so
-   does long browser or provider work, such as a production canary in a dashboard. It starts
-   per **Delegating** in `AGENTS.md`, with a separate checkout for a stage run. The
-   delegate returns its pull request and a summary of a few lines. Read the pull request's
-   `--stat` and the stage log's **Review** and **Checks**, not its transcript. The stage's
-   tail already gave the diff two readers who did not write it, so open code only where the
-   review left an **Attention** line or a deferred finding.
+   background delegate on the stage's executor, the one `lead` recorded for it, else this
+   session's provider, with the brief under **Parallel stages**, and so does long browser or
+   provider work, such as a production canary in a dashboard. It starts per **Delegating** in
+   `AGENTS.md`, with a separate checkout for a stage run. The delegate returns its pull
+   request and a summary of a few lines. Read the pull request's `--stat` and the stage log's
+   **Review** and **Checks**, not its transcript. The stage's tail already gave the diff two
+   readers who did not write it, so open code only where the review left an **Attention** line
+   or a deferred finding, and do not repeat that review with the same voices. Rule on the
+   decisions the stage run reports. Consult another provider only when a decision needs a view
+   the stage's reviewers did not give, such as a different model or running code, and then
+   through `{{skills_dir}}/external-review/ext-review.sh --ask <question file>` on its
+   sanitized snapshot, with a question file that follows that skill's rule on context, never
+   through a delegate on the real checkout.
 
    **Waiting costs a pass over the whole context.** Every wait is one long call: `next
    --wait` for GitHub and production, and the host's wait on a delegate with the longest
@@ -217,7 +223,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    message to the finished one. The coordinator writes no code on a stage branch, and nothing
    into a running delegate's checkout. A delegate gone stale is cancelled and replaced. The one
    commit it makes on a stage branch is an `update` that merges without a conflict. Where the
-   host has no subagents, the coordinator builds the stages itself, one after another.
+   host can start no delegate, the coordinator still builds nothing: it runs `series.mjs ended
+   --attempt <id>` for the launch's unused reservation, then `series.mjs wait input "a session
+   for stage <id>" --stage <id>`, gives the user the stage's brief to start in a new session in
+   the stage's checkout, and takes the pull request from there.
 
    **A commit after the review reopens it.** A stage branch that gains a commit after its
    review round, a fix or a merge of the default branch with conflicts resolved by hand, runs
@@ -239,7 +248,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    production as it is, and logs that it fails there, or why no read-only check can see
    the stage. Its Report is a status note in the message
    that carries the next tool call, because the series goes on. An open pull request
-   finishes the stage run. It does not finish the stage.
+   finishes the stage run. It does not finish the stage. A stage run whose brief carries a
+   tracker sub-issue writes it per **Layers** in `issue-tracker` until its pull request opens,
+   and never after. A `fix-forward` run of a stage with a sub-issue writes no issue: its brief
+   says so, and its `Issue.` line reads `none (the coordinator writes <sub-issue>)`.
 
    **What a stage creates for its checks, it removes.** A local database, a container, a
    bucket, or a temporary directory a stage run makes to test or rehearse is named with the
@@ -250,10 +262,12 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    needs it.
 
    **Parallel stages.** Independent stages can run together. Bind each launch before running
-   `next` to admit another worker. Each stage has its own background `general-purpose`
-   delegate. Its brief opens with the instruction to load `oneshot` and read **A stage
+   `next` to admit another worker. Each stage has its own background delegate on its
+   executor. Its brief opens with the instruction to load `oneshot` and read **A stage
    run** in `lanes/series.md`, then holds the program folder's absolute path, the stage id, its
-   branch and checkout, the rule that it runs the stage run above through Ship and never
+   branch and checkout, the decision lines that bear on the stage as text (the series log's
+   **Gate** and `decided:` lines, and the board's **Decisions** lines that cover the program),
+   the rule that it runs the stage run above through Ship and never
    touches `program.json`, merges, or deploys, the rule that a question at one of the
    hard stops, or the failing cases of a QA pass still `Not approve` at Ship, comes back
    unanswered in its summary, the rule that it removes what it
