@@ -36,7 +36,8 @@ and defaults to four concurrent runs. Use `--case` to narrow the selection or pa
 `--before` and requires its own run apart from `--baseline` or `--tag`.
 
 Quick mode records the first Agent, Task, Edit, MultiEdit, Write, or NotebookEdit call
-that it blocks, then ends the run without executing that call. Bash and read-only
+that it blocks, then ends the run without executing that call. Other calls the agent sent in
+the same turn still run before the run ends. Bash and read-only
 tools run as usual. Edit, MultiEdit, and Write can also update files under `.oner/`
 so routing cases can reach the decision to delegate. A `tool_used` grader can count
 the blocked call.
