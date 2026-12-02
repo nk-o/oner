@@ -250,8 +250,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    that carries the next tool call, because the series goes on. An open pull request
    finishes the stage run. It does not finish the stage. A stage run whose brief carries a
    tracker sub-issue writes it per **Layers** in `issue-tracker` until its pull request opens,
-   and never after. A `fix-forward` run writes no issue: its brief says so, and its `Issue.`
-   line reads `none (the coordinator writes <sub-issue>)`.
+   and never after. A `fix-forward` run of a stage with a sub-issue writes no issue: its brief
+   says so, and its `Issue.` line reads `none (the coordinator writes <sub-issue>)`.
 
    **What a stage creates for its checks, it removes.** A local database, a container, a
    bucket, or a temporary directory a stage run makes to test or rehearse is named with the

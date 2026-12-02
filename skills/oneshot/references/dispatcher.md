@@ -125,5 +125,6 @@ worker** from its area step, after `ended` on the old attempt.
 
 Read the board again. A `working` row whose worker the host reports ended without a result
 gets `ended` and a restart. So does one whose worker this session cannot ask about once the run
-log in its checkout has not changed for two hours. Until then it stays as it is, and its run
+log in its checkout has not changed for two hours, which for a series runner is the series log
+in its program folder. Until then it stays as it is, and its run
 log tells its state when the owner asks.
