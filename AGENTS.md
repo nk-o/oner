@@ -233,9 +233,18 @@ usually one small script that imports what the app ships and calls the function 
   would finish, and do not delegate checking your own work.
 - Start a delegate with the host's own mechanism and a self-contained brief. Read its
   [session reference]({{target_dir}}/oner/session/index.md) for tool calls and waiting.
-- A `lead` stage run takes its provider and model from `{{skills_dir}}/lead/executors.md`,
-  which lists only the executors I enabled, per step 2 of the `lead` skill. Other delegates keep
-  the session's provider and the model their own rules give.
+- Every delegate, a dispatcher worker and a side task included, runs on the executor that
+  `{{skills_dir}}/lead/executors.md` gives its work. That file lists only the executors I
+  enabled, and its **Recommendations** rows are my standing request for which provider takes
+  which kind of work, so a delegate a row sends to another provider is a switch I asked for.
+  Judge the work by what the brief leaves open. A task that leaves a design, interface, or
+  wording decision open takes that row. A task whose brief settles every decision and names
+  the files, the expected result, and the check that proves it is routine, even when it touches
+  a screen, so settle those decisions here and send the rest as routine. A task no row fits
+  stays on the session's provider and model, and my words in the session win over a row. On the
+  chosen executor, take its `lead` tier for a screen, a design, copy, or a plan, its `light`
+  tier for a search, summary, or log that writes nothing, and its `build` tier for the rest. A
+  `lead` stage run follows step 2 of the `lead` skill instead.
 
 ## Worktrees
 

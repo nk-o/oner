@@ -65,7 +65,8 @@ launches while its worker starts.
    queued. Record the error and ask for help if the host cannot grant the registry access.
 3. **The launch.** Write the attempt and branch on the board, then run
    `series.mjs launch --attempt <attempt>` immediately before asking the host to start a
-   background worker in its own checkout with the brief below. Launch only on exit 0.
+   background worker in its own checkout with the brief below, on the executor **Delegating**
+   in `AGENTS.md` picks for the request. Launch only on exit 0.
    Record the host's worker id in the working row and run
    `series.mjs bind --attempt <attempt> --worker <host worker id>`. The worker id is the one
    its host can look up. If the host explicitly refused to start the worker, run `ended`

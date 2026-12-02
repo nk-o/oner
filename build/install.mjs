@@ -421,7 +421,7 @@ export function executorsTable(executors, assignments = []) {
       : `${name} is enabled with no build model, so it runs no stage. Set \`executors.${name}.build.model\` in config.json to use it.`, '');
   }
   if (assignments.length) {
-    lines.push('## Recommendations', '', 'The user\'s preferred split of work, from `executors.assign` in config.json. They guide step 2 of the lead skill, which decides.', '',
+    lines.push('## Recommendations', '', 'The user\'s preferred split of work, from `executors.assign` in config.json. They route every delegate per **Delegating** in AGENTS.md, and each lead stage per step 2 of the lead skill.', '',
       '| Work | Executor |', '| --- | --- |', ...assignments.map((a) => `| ${a.work} | ${a.executor} |`), '');
     for (const name of new Set(assignments.map((a) => a.executor))) {
       const { enabled, tiers } = executors[name];
