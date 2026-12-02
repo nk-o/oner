@@ -83,10 +83,9 @@
     10. A new dependency that ships in the product.
     11. A new look beyond the requested screen, in a direction I have not named.
 
-    My explicit request or standing consent settles the action it names. Ask only about
-    additional actions on this list. Permission to deploy through an existing pipeline, for
-    example, covers a deployment through that pipeline. Changing who can deploy needs its
-    own authorization.
+    My request authorizes the listed actions it names or plainly requires. For example,
+    "set up auto-deploy" covers creating a deploy role scoped to that deployment. Ask about
+    any additional listed action unless my standing consent covers it.
 - A behavior the request did not ask to change stays; name in one line the change you would
   make, and stop only when the request needs one it did not mention turned off or removed.
 - A tracker issue or document is my words for its goal, acceptance criteria, and `Fixed`

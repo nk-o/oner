@@ -181,6 +181,8 @@ test('changing the release setting installs and revokes merge consent without ch
   cpSync(resolve('targets'), join(repo, 'targets'), { recursive: true });
   const targets = Object.fromEntries(Object.keys(TARGETS).map(name => [name, { enabled: name === 'codex', dir: join(root, name) }]));
   mkdirSync(targets.codex.dir);
+  mkdirSync(join(repo, 'skills', 'oneshot'), { recursive: true });
+  cpSync(resolve('skills/oneshot/SKILL.md'), join(repo, 'skills/oneshot/SKILL.md'));
   const toml = join(targets.codex.dir, 'config.toml');
   const externalReview = Object.fromEntries(['grok', 'claude', 'codex', 'cursor'].map(name => [name, { enabled: false }]));
   const personal = 'extra_policy = "Ask before deleting branches."';
@@ -192,8 +194,8 @@ test('changing the release setting installs and revokes merge consent without ch
   ];
   for (const policy of formats) {
     writeFileSync(toml, policy);
-    for (const release of ['production', 'production', 'pr']) {
-      build(repo, validateConfig({ targets, externalReview, oneshot: { release } }, repo), { auto: false });
+    for (const [release, disabled] of [['production', []], ['production', ['oneshot']], ['production', []], ['pr', []]]) {
+      build(repo, validateConfig({ targets, externalReview, skills: { disabled }, oneshot: { release } }, repo), { auto: false });
       const settings = readFileSync(toml, 'utf8');
       if (policy.includes('Ask before')) {
         assert.match(settings, /Ask before deleting branches\./);
@@ -202,7 +204,7 @@ test('changing the release setting installs and revokes merge consent without ch
       if (policy === server) assert.ok(settings.startsWith(server));
       const rules = readFileSync(join(targets.codex.dir, TARGETS.codex.instructions), 'utf8');
       for (const installed of [settings, rules]) {
-        assert.equal(installed.includes('merge its own pull request once checks pass and review is resolved'), release === 'production');
+        assert.equal(installed.includes('a pull request it opened'), release === 'production' && !disabled.length);
         assert.doesNotMatch(installed, /authorized external code review of every repository/);
       }
     }

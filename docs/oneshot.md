@@ -25,7 +25,8 @@ prototype. Explanations and one-line edits stay in the current session.
 - `pr`, the default. The run ends at a pull request that is ready to merge.
 - `production`. A fix, refine, feature, refactor, or performance run whose gate had nothing to ask,
   got your answers, or follows a plan you approved goes on to a **Release** step after the
-  watch. It merges the pull request once it is ready,
+  watch. With `oneshot` enabled, the setting authorizes the agent to merge a pull request
+  it opened for your task in that session once required checks pass and review is resolved. It
   waits for the repository's own pipeline to deploy, and runs the read-only production checks it
   finds. When nothing tells which commit production runs, it merges and reports production as
   not verified, after watching the deploy. A run that left a stop-list item undone while you
