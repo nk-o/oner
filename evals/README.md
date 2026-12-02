@@ -13,6 +13,7 @@ node bin/eval.mjs                     # every case, once
 node bin/eval.mjs --case 'route-*'    # one group; the glob takes `[` and `]` literally
 node bin/eval.mjs --baseline          # also run without oner and report the difference
 node bin/eval.mjs --before HEAD~1    # compare the working tree against a revision
+node bin/eval.mjs --quick            # run just the cases tagged quick
 ```
 
 `bin/eval.mjs` renders this checkout, not the installed copy, so a skill edit is measured
@@ -28,6 +29,18 @@ The comparison prints each case's two scores and their difference, also saved in
 `compare.json`. A score that drops exits 1. A case that appears in only one arm is
 listed with a missing score and has no effect on the exit status. Use `--baseline`
 separately to measure the effect of running without oner.
+
+Use `--quick` to grade the agent's first decision. It runs only cases tagged `quick`
+and defaults to four concurrent runs. Use `--case` to narrow the selection or pass
+`-- --concurrency 2` to change concurrency. Quick mode works with `--runs` and
+`--before` and requires its own run apart from `--baseline` or `--tag`.
+
+Quick mode records the first Agent, Task, Edit, MultiEdit, Write, or NotebookEdit call
+that it blocks, then ends the run without executing that call. Other calls the agent sent in
+the same turn still run before the run ends. Bash and read-only
+tools run as usual. Edit, MultiEdit, and Write can also update files under `.oner/`
+so routing cases can reach the decision to delegate. A `tool_used` grader can count
+the blocked call.
 
 ## A case
 
@@ -73,6 +86,10 @@ sees only the first and last 12 transcript messages, and the first ones are the 
 one line. Under `--baseline` a `tool_used: Skill` grader stops
 counting and shows whether the plugin fired, because the run without oner has no skill to call.
 Score both runs on what the agent left behind.
+
+Name graders for a quick decision `quick-*.md` and graders that need the full run
+`full-*.md`. Quick runs skip `full-*.md` and full runs skip `quick-*.md`.
+Graders with neither prefix run in both modes.
 
 To check that something comes first, anchor at the start of the transcript:
 `^(?:(?!"type":"tool_use")[\s\S])*"type":"tool_use","id":"[^"]*","name":"Skill"` passes only when

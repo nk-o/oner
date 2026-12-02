@@ -77,6 +77,7 @@ const score = instructions.includes('Committed revision instructions') ? 1 : 0;
 mkdirSync(output, { recursive: true });
 writeFileSync(join(output, 'observed.json'), JSON.stringify({
   instructions, files, plugin: manifest.name, options: args.slice(3).filter((arg) => !arg.startsWith(output)),
+  quickHook: readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8').includes('quick.cjs'),
 }));
 writeFileSync(option('--json'), JSON.stringify({
   partial: false,
@@ -119,6 +120,67 @@ process.exitCode = score ? 0 : 1;
     '--ablation', 'none', '--output-dir', '--report', '--json',
   ]);
   assert.equal(git('worktree', 'list', '--porcelain'), originalWorktrees);
+  const invalidQuick = run('--quick', '--baseline');
+  assert.equal(invalidQuick.status, 2, invalidQuick.stderr);
+  assert.match(invalidQuick.stderr, /--quick and --baseline cannot be combined/);
+
+  const quick = run('--quick', '--before', 'HEAD', '--runs', '3');
+  assert.equal(quick.status, 1, quick.stderr);
+  const latest = join(outputs, readdirSync(outputs).sort().at(-1));
+  for (const arm of ['before', 'after']) {
+    const observed = JSON.parse(readFileSync(join(latest, arm, 'observed.json'), 'utf8'));
+    assert.equal(observed.quickHook, true);
+    assert.match(observed.options.join(' '), /--runs 3 --tag quick -j 4 --ablation none/);
+  }
+  const custom = run('--quick', '--', '--concurrency=2');
+  assert.equal(custom.status, 1, custom.stderr);
+  const customDir = join(outputs, readdirSync(outputs).sort().at(-1));
+  const observed = JSON.parse(readFileSync(join(customDir, 'observed.json'), 'utf8'));
+  assert.deepEqual(observed.options.filter((arg) => /^(?:-j|--concurrency)/.test(arg)), ['--concurrency=2']);
+  assert.equal(git('worktree', 'list', '--porcelain'), originalWorktrees);
+});
+
+test('quick eval keeps shared graders and stops at edits outside the run bookkeeping directory', () => {
+  const fixture = join(root, 'quick-fixture');
+  const graders = join('evals', 'synthetic', 'graders');
+  mkdirSync(join(fixture, graders), { recursive: true });
+  for (const dir of ['agents', 'skills', 'targets']) symlinkSync(join(repo, dir), join(fixture, dir));
+  writeFileSync(join(fixture, 'AGENTS.md'), 'Synthetic instructions.');
+  writeFileSync(join(fixture, 'evals', 'synthetic', 'prompt.md'), 'Use Edit to change sample.txt.');
+  for (const name of ['full-edit.md', 'quick-attempt.md', 'shared.md']) {
+    writeFileSync(join(fixture, graders, name), '---\ntype: tool_used\ntool: Edit\n---\n');
+  }
+  const quickPlugin = join(root, 'quick-plugin');
+  const fullPlugin = join(root, 'full-plugin');
+  const config = validateConfig({}, fixture);
+  writeEvalPlugin(fixture, config, quickPlugin, { quick: true });
+  writeEvalPlugin(fixture, config, fullPlugin);
+  assert.deepEqual(readdirSync(join(quickPlugin, graders)).sort(), ['quick-attempt.md', 'shared.md']);
+  assert.deepEqual(readdirSync(join(fullPlugin, graders)).sort(), ['full-edit.md', 'shared.md']);
+
+  const { hooks } = JSON.parse(readFileSync(join(quickPlugin, 'hooks', 'hooks.json'), 'utf8'));
+  const { matcher, hooks: [{ command }] } = hooks.PreToolUse.find((entry) =>
+    entry.hooks.some((hook) => hook.command.includes('/quick.cjs')));
+  const call = (tool_name, tool_input = {}) => execFileSync('sh', ['-c', command], {
+    encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_ROOT: quickPlugin },
+    input: JSON.stringify({ tool_name, tool_input }),
+  });
+  for (const name of ['Read', 'Bash', 'FutureTool']) assert.equal(call(name), '');
+  assert.equal(call('Write', { file_path: '/case/.oner/board.md' }), '');
+  for (const [tool, input] of [
+    ['Write', { file_path: '/case/src/a.js' }],
+    ['Edit', { file_path: '.oner/../src/a.js' }],
+    ['MultiEdit', { file_path: '/case/src/a.js' }],
+    ['NotebookEdit', { notebook_path: '/case/notebook.ipynb' }],
+    ['Agent', {}],
+    ['Task', {}],
+  ]) {
+    assert.ok(matcher.split('|').includes(tool));
+    const output = JSON.parse(call(tool, input));
+    assert.equal(output.continue, false);
+    assert.equal(output.hookSpecificOutput.hookEventName, 'PreToolUse');
+    assert.equal(output.hookSpecificOutput.permissionDecision, 'deny');
+  }
 });
 
 test('the eval plugin carries skills, the instructions as hooks, and the cases', () => {

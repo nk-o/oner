@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BuildError, loadConfig } from '../build/config.mjs';
-import { compareEvalResults, toolPath, writeEvalPlugin } from '../build/eval.mjs';
+import { compareEvalResults, copyEvalCases, toolPath, writeEvalPlugin, writeQuickEvalHook } from '../build/eval.mjs';
 
-const USAGE = `Usage: node bin/eval.mjs [--case <glob>] [--tag <tag>] [--runs <n>] [--baseline | --before <rev>] [--keep] [-- <claude plugin eval options>]
+const USAGE = `Usage: node bin/eval.mjs [--case <glob>] [--tag <tag> | --quick] [--runs <n>] [--baseline | --before <rev>] [--keep] [-- <claude plugin eval options>]
 
 Renders this checkout's skills, agents, and AGENTS.md into a temporary Claude Code
 plugin and runs \`claude plugin eval\` on evals/. Results and the HTML report go to
@@ -21,6 +21,7 @@ when a case scores below 1.
   --baseline     Also run every case without oner and report the difference
   --before <rev> Compare this checkout against a Git revision using the current cases.
                  Exit 1 if any case scores lower than in that revision.
+  --quick        Run the quick-tagged cases and stop at the first blocked tool call.
   --keep         Keep the temporary plugin and the run directories
 
 Every run spends the Claude Code account's usage.`;
@@ -37,11 +38,13 @@ const forwarded = [];
 let runs = '1';
 let baseline = false;
 let before;
+let quick = false;
 let keep = false;
 for (let i = 0; i < own.length; i++) {
   const a = own[i];
   if (a === '--baseline') baseline = true;
   else if (a === '--before' && own[i + 1] && !own[i + 1].startsWith('-')) before = own[++i];
+  else if (a === '--quick') quick = true;
   else if (a === '--keep') keep = true;
   else if (a === '--runs' && own[i + 1]) runs = own[++i];
   else if ((a === '--case' || a === '--tag') && own[i + 1]) forwarded.push(a, own[++i]);
@@ -50,9 +53,19 @@ for (let i = 0; i < own.length; i++) {
     process.exit(2);
   }
 }
-if (before && baseline) {
-  console.error(`eval: --before and --baseline cannot be combined\n\n${USAGE}`);
+const conflict = baseline && before ? '--before and --baseline'
+  : baseline && quick ? '--quick and --baseline'
+  : quick && (forwarded.includes('--tag') || passThrough.some((arg) => /^--tag(?:=|$)/.test(arg))) ? '--quick and --tag'
+  : null;
+if (conflict) {
+  console.error(`eval: ${conflict} cannot be combined\n\n${USAGE}`);
   process.exit(2);
+}
+if (quick) {
+  forwarded.push('--tag', 'quick');
+  if (!passThrough.some((arg) => /^(?:-j(?:[=\d]|$)|--concurrency(?:=|$))/.test(arg))) {
+    forwarded.push('-j', '4');
+  }
 }
 
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -83,7 +96,7 @@ async function runEval(dir, output) {
     '--runs', runs,
     ...(keep ? ['--keep-temp'] : []),
     ...forwarded,
-    ...(before ? [...passThrough, ...resultOptions] : [...resultOptions, ...passThrough]),
+    ...(before || quick ? [...passThrough, ...resultOptions] : [...resultOptions, ...passThrough]),
   ], { stdio: 'inherit', env: { ...process.env, PATH: path } });
   let interrupted;
   const interrupt = (signal) => {
@@ -118,7 +131,7 @@ function readResult(arm, status) {
 
 async function main() {
   if (!before) {
-    writeEvalPlugin(repo, loadConfig(configRepo), plugin, { local });
+    writeEvalPlugin(repo, loadConfig(configRepo), plugin, { local, quick });
     const status = await runEval(plugin, out);
     console.log(`eval: results in ${out}`);
     return status;
@@ -138,8 +151,9 @@ async function main() {
   const beforePlugin = join(tmp, 'before');
   previous.writeEvalPlugin(worktree, previousConfig.loadConfig(configRepo), beforePlugin, { local });
   rmSync(join(beforePlugin, 'evals'), { recursive: true, force: true });
-  cpSync(join(repo, 'evals'), join(beforePlugin, 'evals'), { recursive: true });
-  writeEvalPlugin(repo, loadConfig(configRepo), plugin, { local });
+  copyEvalCases(join(repo, 'evals'), join(beforePlugin, 'evals'), { quick });
+  if (quick) writeQuickEvalHook(beforePlugin);
+  writeEvalPlugin(repo, loadConfig(configRepo), plugin, { local, quick });
 
   const beforeResult = readResult('before', await runEval(beforePlugin, join(out, 'before')));
   const afterResult = readResult('after', await runEval(plugin, join(out, 'after')));
