@@ -180,9 +180,13 @@ Coordinates come from the shot's boxes, each measured for the mark it feeds:
   panel, lower that box's `pad` to half the gap, so the edge falls in the gap and never on the
   neighbor.
 - An Area takes a box of its own with `pad: 8`, as a drawn outline does.
-- A Pointer's or a Marker's point sits on the edge of the default box, in the empty space
-  beside the control, because a Marker draws a solid badge centred on its point, and so does a
-  Pointer on a phone: the box's room keeps the badge off the control.
+- A Pointer's or a Marker's point sits in empty space beside the control, inside the same
+  panel or toolbar, because a Marker draws a solid badge centred on its point, and so does a
+  Pointer on a phone. For a sidebar control, put it just inside the panel's edge, level with
+  the control; for a toolbar icon, in the toolbar's empty space next to it. The default box's
+  padded edge is only where to start: when that edge falls outside the panel, such as on the
+  canvas beside a sidebar or on the content above a toolbar, move the point back inside, or the
+  line reads as pointing at something else.
 - An Arrow takes a box with `pad: 4`, so its tip lands on the control and not a spotlight's
   margin away. The tip sits on that box's edge facing its tail, and its tail in empty space on
   the side the pixel rules below name.
