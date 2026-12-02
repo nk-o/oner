@@ -91,6 +91,7 @@ function world() {
   const checks = (id, pending) => view(id, (v) => { v.statusCheckRollup = pr(pending).statusCheckRollup; });
   const events = {
     'coordinator runs next': () => {},
+    'owner cancels the program': () => series('cancel'),
     'a: checks pass': () => checks('a', false),
     'a: review required': () => view('a', (v) => { v.reviewDecision = 'REVIEW_REQUIRED'; }),
     'a: review approved': () => view('a', (v) => { v.reviewDecision = 'APPROVED'; }),
@@ -123,6 +124,8 @@ const upstream = (p, id) => {
 const inRelease = (s) => s.waiting?.release || ['merged', 'deployed', 'failed'].includes(s.state) || (s.state === 'pr-open' && s.approvedHead);
 
 const properties = {
+  'cancellation only reports stopped': (p, actions) =>
+    p.status !== 'stopped' || (actions.length === 1 && actions[0][0] === 'stopped' && !p.waiting),
   // Merges go one stage at a time, whatever waits.
   'merges go one at a time': (p, actions, gh) => {
     const merges = actions.filter(([kind]) => kind === 'merge');
@@ -171,6 +174,7 @@ test('per-stage waits: a waiting stage blocks only its dependents, and running m
     // The exploration reached the states the properties are about.
     const reached = [...seen.keys()].map((k) => JSON.parse(k)[0]);
     assert.ok(reached.some((p) => p.status === 'waiting'), 'some path sets the program waiting');
+    assert.ok(reached.some((p) => p.status === 'stopped'), 'some path cancels the program');
     assert.ok(reached.some((p) => p.status === 'running' && p.stages.some((s) => s.waiting)), 'some path keeps it running beside a wait');
     console.log(`explored ${seen.size} states, ${transitions} transitions, depth ${DEPTH}`);
   } finally {

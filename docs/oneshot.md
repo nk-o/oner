@@ -146,6 +146,18 @@ again. The hook keeps the coordinating session going while the series runs, once
 state, and stays silent while it waits. The series is finished when `series.mjs report` exits 0,
 which needs every stage done with its evidence.
 
+When you cancel a program, the dispatcher records it as stopped. The hook stops prompting
+you to continue it. Any worker that might still be running keeps its slot until the host
+or you confirm it stopped. A quiet worker can still be waiting on a check or review.
+
+## Dispatcher clients
+
+The dispatcher starts a worker and returns control to you. It relies on the client to deliver
+the worker's result and report when it stops. Claude Code and T3 Code provide that workflow.
+Standalone Codex and Cursor follow the ordinary `oneshot` and `lead` flows. They can run
+agents in separate worktrees, but Oner has no integration that delivers their results back to
+the dispatcher. Codex inside T3 Code uses T3 Code's background worker.
+
 ## /lead
 
 `lead` runs an initiative of several pull requests from the tracker, and the route table starts
