@@ -4,7 +4,10 @@ import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const slotsDir = join(userInfo().homedir, '.cache', 'oner-series-workers');
+// claude plugin eval gives each run its own HOME and denies the user's real cache.
+const confined = Boolean(process.env.CLAUDE_CODE_EVAL_CONFINED);
+const home = confined ? process.env.HOME : userInfo().homedir;
+const slotsDir = join(home, '.cache', 'oner-series-workers');
 export const slotsFile = join(slotsDir, 'worker-slots.json');
 
 export function readSlots() {
@@ -30,7 +33,9 @@ export function commit(changes, locks) {
     ? ['lockf', '-k', '-t', '10']
     : ['flock', '-w', '10'];
   for (const lock of locks) mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
-  const [cmd, ...args] = [...locks.flatMap((lock) => [...command, lock]), process.execPath, fileURLToPath(import.meta.url)];
+  // claude plugin eval refuses to start lockf and flock, and a confined run's registry has no other writer.
+  const held = confined ? [] : locks.flatMap((lock) => [...command, lock]);
+  const [cmd, ...args] = [...held, process.execPath, fileURLToPath(import.meta.url)];
   const result = spawnSync(cmd, args, { input: JSON.stringify(changes), encoding: 'utf8' });
   if (result.status === 42) return false;
   if (result.status !== 0) throw new Error(result.error?.message ?? (result.stderr.trim() || `Could not lock ${locks.join(', ')}`));

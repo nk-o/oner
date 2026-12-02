@@ -125,7 +125,7 @@ export function toolPath(name, path = process.env.PATH ?? '') {
     if (!entry || !existsSync(bin)) continue;
     const real = realpathSync(bin);
     if (real === '/usr/bin/git' || /\/shims?\//.test(real) || real.endsWith('/mise')) continue;
-    return dirname(real);
+    return entry;
   }
   return null;
 }
