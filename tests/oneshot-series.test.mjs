@@ -1156,6 +1156,77 @@ test('the hook keeps a lead coordinator going, and a new session continues a lea
   assert.match(runHook(f.repo, 'SessionStart', bystander), /load the lead SKILL\.md/);
 });
 
+test('cancelling a waiting program stops next and both coordinator reminders', () => {
+  const f = fixture({ reservations: true });
+  const waiting = f.series(['wait', 'input', 'pick a release time', '--stage', 'schema']);
+  const transcript = join(f.root, 'lead.jsonl');
+  writeFileSync(transcript, `<command-name>/lead</command-name>\n${waiting.stdout}`);
+  assert.match(runHook(f.repo, 'SessionStart', transcript), /series is open/);
+  assert.match(f.series(['cancel', '--program']).stderr, /--program requires a directory/);
+  assert.match(f.series(['cancel', '--stage', 'schema']).stderr, /Usage: series.mjs cancel/);
+  assert.equal(f.record().status, 'waiting');
+
+  const cancelled = f.series(['cancel']);
+  assert.equal(cancelled.status, 0, cancelled.stderr);
+  assert.equal(f.record().status, 'stopped');
+  assert.equal(f.record().waiting, undefined);
+  assert.deepEqual(f.series(['next', '--wait', '60']).actions.map(({ kind }) => kind), ['stopped']);
+  assert.match(f.series(['resume', '--stage', 'schema']).stderr, /program is stopped/);
+  assert.doesNotMatch(f.series(['report']).stdout, /waits for/);
+  assert.equal(runHook(f.repo, 'SessionStart', transcript), '');
+  assert.equal(runHook(f.repo, 'Stop', transcript), '');
+  const stopped = f.record();
+  assert.equal(f.series(['cancel']).status, 0);
+  assert.deepEqual(f.record(), stopped);
+});
+
+test('cancel blocks an unstarted launch and keeps a started attempt for host reconciliation', () => {
+  const f = fixture({ reservations: true });
+  const runner = /attempt ([a-f0-9-]+)\)$/.exec(f.series(['reserve', '--program', f.program]).stdout.trim())?.[1];
+  assert.ok(runner);
+  assert.equal(f.series(['launch', '--attempt', runner]).status, 0);
+  const [start] = f.series(['next', '--attempt', runner]).actions;
+  assert.equal(start.kind, 'start');
+  const stage = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)[1];
+
+  const cancelled = f.series(['cancel', '--program', f.program]);
+  assert.equal(cancelled.status, 0, cancelled.stderr);
+  assert.match(cancelled.stdout, new RegExp(`series runner.*${runner}`));
+  assert.equal(f.series(['launch', '--attempt', stage]).status, 2);
+  assert.equal(f.series(['reserve', '--program', f.program]).status, 2);
+  assert.equal(f.series(['bind', '--attempt', runner, '--worker', 'runner-a']).status, 0);
+  assert.deepEqual(f.series(['next']).actions.map(({ kind }) => kind), ['stopped']);
+  assert.equal(f.series(['ended', '--attempt', runner]).status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')), []);
+});
+
+test('a series runner reserves one attempt per program without using a worker slot', () => {
+  const f = fixture({ reservations: true });
+  const reserve = () => f.series(['reserve', '--program', f.program]);
+  const first = reserve();
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(reserve().stdout, first.stdout);
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(first.stdout.trim())[1];
+  assert.equal(f.series(['launch', '--attempt', attempt]).status, 0);
+  assert.equal(f.series(['launch', '--attempt', attempt]).status, 2);
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'runner-a']).status, 0);
+  writeFileSync(f.registry, JSON.stringify([{ ...JSON.parse(readFileSync(f.registry, 'utf8'))[0], expires: 0 }]));
+  const duplicate = reserve();
+  assert.equal(duplicate.status, 75, duplicate.stdout);
+  assert.match(duplicate.stdout, /runner-a.*ask the owner to confirm/i);
+  const bystander = f.series(['next', '--attempt', 'another-runner']);
+  const [attached] = bystander.actions;
+  assert.equal(attached.kind, 'attach');
+  assert.match(attached.detail, /series runner: runner-a/);
+  const transcript = join(f.root, 'bystander.jsonl');
+  writeFileSync(transcript, `<command-name>/lead</command-name>\n${bystander.stdout}`);
+  assert.equal(runHook(f.repo, 'Stop', transcript), '');
+  assert.deepEqual(kinds(f.series(['next', '--attempt', attempt]), 'schema'), ['start']);
+  assert.equal(f.series(['ended', '--attempt', attempt]).status, 0);
+  assert.match(f.series(['next', '--attempt', attempt]).stderr, /runner has no active launch/);
+  assert.notEqual(reserve().stdout, first.stdout);
+});
+
 test('the hook names every open series in the repository, not only the first', () => {
   const f = fixture();
   const other = join(f.repo, '.oner', '002-search');
@@ -1403,7 +1474,7 @@ test('auto waits for normal memory pressure and keeps the reservation across ses
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach']);
 });
 
-test('a worker outside any series holds a machine slot that series stages wait for, until it ends or stops renewing it', () => {
+test('a dispatcher worker holds its slot through silence and cannot be reserved again', () => {
   const f = fixture({ reservations: true });
   const reserve = (task) => f.series(['reserve', '--task', task], f.root);
   const first = reserve('desk-1');
@@ -1427,8 +1498,29 @@ test('a worker outside any series holds a machine slot that series stages wait f
   assert.equal(f.series(['bind', '--attempt', second.attempt, '--worker', 'desk-2'], f.root).status, 0);
   assert.ok(JSON.parse(readFileSync(f.registry, 'utf8'))[0].expires > Date.now() + 60 * 60 * 1000);
   writeFileSync(f.registry, JSON.stringify([{ ...JSON.parse(readFileSync(f.registry, 'utf8'))[0], expires: 0 }]));
+  const duplicate = reserve('desk-2');
+  assert.equal(duplicate.status, 75, duplicate.stdout);
+  assert.match(duplicate.stdout, /desk-2.*ask the owner to confirm/i);
+  assert.equal(f.series(['ended', '--attempt', second.attempt]).status, 0);
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
   assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')).map((slot) => slot.task ?? slot.stage), ['schema']);
+});
+
+test('a launch without a recorded worker survives reservation expiry and rejects a second launch', () => {
+  const f = fixture({ reservations: true });
+  const [start] = f.series(['next']).actions;
+  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(start.detail)[1];
+  assert.equal(f.series(['launch', '--attempt', attempt]).status, 0);
+  const [slot] = JSON.parse(readFileSync(f.registry, 'utf8'));
+  writeFileSync(f.registry, JSON.stringify([{ ...slot, expires: 0 }]));
+
+  const [attachment] = f.series(['next']).actions;
+  assert.equal(attachment.kind, 'attach');
+  assert.match(attachment.detail, /ask the owner to confirm/i);
+  assert.match(attachment.detail, new RegExp(attempt));
+  assert.equal(f.series(['launch', '--attempt', attempt]).status, 2);
+  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  assert.equal(f.series(['next']).actions[0].detail, `worker-a (attempt ${attempt})`);
 });
 
 function mockMemory(f, { psi, meminfo, recoverAfterReap = false } = {}) {
@@ -1610,7 +1702,10 @@ test('a numeric installed ceiling shares slots across programs', () => {
   assert.match(b.series(['next'], b.repo, installed).actions[0].detail, /no worker slot is available/);
   const attempt = /attempt ([a-f0-9-]+)\)$/.exec(first.detail)[1];
   assert.equal(a.series(['bind', '--attempt', attempt, '--worker', 'worker-a']).status, 0);
+  const [slot] = JSON.parse(readFileSync(a.registry, 'utf8'));
+  writeFileSync(a.registry, JSON.stringify([{ ...slot, expires: 0 }]));
   assert.match(b.series(['next'], b.repo, installed).actions[0].detail, /no worker slot is available/);
+  assert.equal(a.series(['next'], a.repo, installed).actions[0].kind, 'attach');
   assert.equal(a.series(['ended', '--attempt', attempt]).status, 0);
   const [next] = b.series(['next'], b.repo, installed).actions;
   assert.equal(next.kind, 'start');
@@ -1747,7 +1842,8 @@ test('coordinators with different TMPDIR values resolve the same default worker 
     `import { slotsFile } from ${JSON.stringify(lock)}; console.log(slotsFile)`], {
     env: { ...env, TMPDIR: dir }, encoding: 'utf8',
   }).trim();
-  assert.equal(registry(f.root), registry(f.repo));
+  assert.equal(registry(f.root), f.registry);
+  assert.equal(registry(f.repo), f.registry);
 });
 
 test('free worker capacity wakes an independent stage during another stage wait', () => {

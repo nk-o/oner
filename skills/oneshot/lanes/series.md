@@ -163,7 +163,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    `program.json` changes only through `series.mjs`, `amend` included, never by hand. Run
    `series.mjs next`. A record it refuses names the field.
 5. **Run the stages.** Run `next`, take every action it prints, from the first line down, and
-   run `next` again, until it prints `complete`. Read its whole output: a pipe through
+   run `next` again, until it prints `complete` or `stopped`. Read its whole output: a pipe through
    `head`, `tail`, or `sed` drops the actions sorted last. Its `--wait` is the only wait, per
    **Waiting costs a pass over the whole context**. One session coordinates a series. Another session that only needs its state runs `series.mjs report`, which changes
    nothing.
@@ -171,7 +171,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | Action | What you do |
    | --- | --- |
    | `start` | Cut the new stage branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise run `git fetch origin` and `git switch -C <branch> origin/<base>` in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
-   | `attach` | The detail names the worker or says `awaiting worker id` and ends with the attempt in parentheses. Rejoin a worker the host still shows and launch nothing. If the lease expired, run `bind` again for that attempt and worker. For `awaiting worker id`, bind the worker just launched before the ten-minute reservation lapses. Run `series.mjs ended --attempt <id>` only once the host confirms the worker stopped, including when its pull request is already open. |
+   | `attach` | Reconcile the existing attempt per [Checking an existing worker](../references/dispatcher.md#checking-an-existing-worker), including when its pull request is already open. If the detail names a series runner, leave the program with that runner. |
    | `review` | Check the pull request at the named head, then run `series.mjs reviewed --stage <id> --head <full sha>` once the review passes. A conflict-free update from the base keeps the review. |
    | `tracker` | Find the stage's sub-issue in `tracker.json`. Edit its agent comment to say the stage is released, creating it only when missing, and move the sub-issue to done, since only the coordinator closes it. Read both back and compare, then run `series.mjs tracked --stage <id>`. A retry edits the same comment. |
    | `build` | Work the stage run until its pull request is open. |
@@ -186,12 +186,14 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | `asked` | The stage still waits for the answer to a question already asked. Ask it again only if the user has not seen it. |
    | `cleanup` | For a shell-owned worktree, run `wt.sh finish <name>` from outside it, then again with `--yes`. Leave client-owned checkouts and branches to their client, per its reference. If something outside the series still runs there, leave it and name it in the series log's **Now**. `next --wait` does not stop on a cleanup. |
    | `complete` | Go to step 6. |
+   | `stopped` | The program was cancelled. Confirm the end of any stage delegates you started through the host, then release their attempts with `ended` and return. |
 
    The launch actions `start`, `build`, `restart`, `fix`, and `fix-forward` reserve a slot
    and print the attempt id in parentheses at the end of the line. Run
-   `series.mjs bind --attempt <id> --worker <id>` with the host's id. Add `--pid <pid>` for a
-   local process that lives as long as the worker. After `bind`, run `next` to sample memory
-   pressure and capacity again before another launch.
+   `series.mjs launch --attempt <id>` immediately before starting the delegate and launch
+   only on exit 0. Bind the host's id with `series.mjs bind --attempt <id> --worker <id>`.
+   Add `--pid <pid>` for a local process that lives as long as the worker. After `bind`,
+   run `next` to sample memory pressure and capacity again before another launch.
 
    GitHub approval clears a review wait recorded by `next` for `REVIEW_REQUIRED`, while
    a manual review wait clears only through `resume`.
@@ -221,8 +223,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    A fix for a stage after its delegate finished, a red check, review feedback,
    or a scope change goes to a fresh delegate with the whole scope, never as a second
    message to the finished one. The coordinator writes no code on a stage branch, and nothing
-   into a running delegate's checkout. A delegate gone stale is cancelled and replaced. The one
-   commit it makes on a stage branch is an `update` that merges without a conflict. Where the
+   into a running delegate's checkout. Confirm that a cancelled delegate ended before replacing
+   it. The one commit it makes on a stage branch is an `update` that merges without a conflict. Where the
    host can start no delegate, the coordinator still builds nothing: it runs `series.mjs ended
    --attempt <id>` for the launch's unused reservation, then `series.mjs wait input "a session
    for stage <id>" --stage <id>`, gives the user the stage's brief to start in a new session in

@@ -207,29 +207,36 @@ Under **Dispatch** in `AGENTS.md`, steps 1 to 4 run in the dispatcher session, s
 is a conversation with the user. There step 4 is done when `series.mjs report --program
 <folder>` reads the program without a refusal, listing every stage as incomplete, and no
 release command calls a file outside the program folder, which only `next` checks. The
-dispatcher runs no other `series.mjs` command on the program, because a session that runs
-`next` or `wait` is taken for the coordinator and its launches reserve slots the runner cannot
-bind. Step 5 goes to a background series runner on the executor of the **Recommendations**
+dispatcher reserves or cancels the program. The runner owns `next`, `wait`, and `resume`.
+Step 5 goes to a background series runner on the executor of the **Recommendations**
 row whose work names orchestration, else on this session's provider at its `lead` row. Every
 start of a runner, a restart included, follows **Starting a worker** in the [dispatcher
-reference](../oneshot/references/dispatcher.md) without `reserve` or `bind`, with `none:
-series runner` in its row's **Slot**, since its stages take their own slots.
+reference](../oneshot/references/dispatcher.md). The reservation is for the program folder.
 
 Its brief: load `lead` and take the series over per **Taking a series over**; the program
-folder; the board's **Decisions** lines that cover the program, as text; for the first runner
+folder and the attempt to pass as `--attempt <id>` to every `next`; the board's **Decisions**
+lines that cover the program, as text; for the first runner
 only, each stage that waits for outside work, whose `wait input` it runs before its first
 `next`; its inbox, read per **A worker's inbox** in `oneshot` before every `merge` and every
 `next`; and the rule that it ends
 on any `ask` from `next`, or any other question for the user, and returns that question with
 its recommendation, and returns the report at `complete`. A `hold` ends it before the next
-merge with `## Now` written. A `cancel` stops each stage delegate it started through the host
-and runs `ended` for its attempt, then runs `series.mjs wait input "the owner cancelled the
-program"`, so no session drives the series on, and ends. A restart, after an answer in its
-inbox, is a fresh runner whose brief adds every inbox line, with no checkout to hand over: it
-takes the series over from `## Now` and runs the `resume` the answer calls for. Where the
-host's background delegates cannot start delegates of their own, the dispatcher session stays
-the coordinator and runs step 5 itself, those outside-work waits first, with every `next
---wait` in the background.
+merge with `## Now` written. A restart after an answer in the inbox is a fresh runner. Its
+brief adds every inbox line. It takes the series over from `## Now` and runs the `resume`
+the answer calls for.
+
+Where background delegates cannot start delegates of their own, the dispatcher coordinates
+step 5 itself. It takes the same program reservation, records `launch`, and binds its own
+session id if the host provides one. Pass its attempt to every `next` and run each
+`next --wait` in the background. Release the attempt when the dispatcher finishes driving
+the program.
+
+On cancellation, append `cancel` to the inbox and run `series.mjs cancel --program
+<folder>`. This stops the program and lists any attempts the host still needs to reconcile.
+A runner that reads `cancel` or gets `stopped` from `next` cancels its stage delegates
+through the host, runs `ended` for each one confirmed stopped, and returns any unresolved
+attempts. If the runner already ended, the dispatcher takes those steps. Keep unresolved
+attempts on the board and use **Checking an existing worker**. A cancelled program stays stopped.
 
 ## Taking a series over
 

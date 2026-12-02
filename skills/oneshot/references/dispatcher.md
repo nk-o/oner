@@ -47,8 +47,9 @@ dispatcher took.
 ```
 
 - **State** is one of `queued`, `working`, `waits on you`, `ready` (a pull request waits on
-  the owner or on checks), `done`. Delete a `done` row and its inbox once its result reached
-  the owner.
+  the owner or on checks), `done`. Keep the attempt in **Slot** while a worker may still be
+  running, including when a status question is open. Delete a `done` row and its inbox once
+  its result reached the owner and its worker has ended.
 - **Question** holds a stop-list question or a prototype's pick the worker returned, then
   ` (shown)` once a reply carried it. A question not yet shown goes in the next reply.
 - **Decisions** holds each correction or standing rule the owner gave, with the tasks it
@@ -56,8 +57,8 @@ dispatcher took.
 
 ## Starting a worker
 
-Start tasks one at a time, each through all three steps, because a reservation not yet bound
-holds every other launch on the machine.
+Start tasks one at a time, each through all three steps. A new reservation holds other worker
+launches while its worker starts.
 
 1. **The area.** Two tasks that write the same files never run at once. A working task's
    files are its plan.md file lists, or its diff so far in the checkout that holds its branch.
@@ -65,24 +66,28 @@ holds every other launch on the machine.
    name search, such as `src/mail` for an order email beside `src/billing` for an invoice. A
    new task in a working task's area waits as `queued`.
 2. **The slot.** Run `{{skills_dir}}/oneshot/series.mjs reserve --task <primary checkout
-   path>#<id>`, the task key. Exit 0 prints the attempt id the next steps use. Exit 75 leaves
-   the task `queued`; when no worker of this board is running, also start a background command
-   that repeats every minute until the row is no longer `queued` on the board or `reserve`
-   exits 0. Its end starts a turn that launches only rows still `queued`. The series engine
-   counts the same machine-wide slots. When `reserve` fails for another reason, such as a
-   sandbox that will not let it write the registry, launch anyway and write `none: <reason>`
-   in the row's **Slot**.
-3. **The launch.** Start a background worker per the session reference, in its own checkout,
-   with the brief below, then run `series.mjs bind --attempt <attempt> --worker <task key>`
-   and write the row as `working` with the host's worker id. The slot lasts two hours past
-   each `bind`, and the worker renews it. Where the host refuses a separate checkout, the
-   worker runs in this one while the branch checked out here is no `working` row's branch, and
-   one-line edits here wait for it. Either fallback is noted on the row and left out of the
-   reply.
+   path>#<id>`, the task key. For a series runner use `reserve --program <folder>`. Its stages
+   take their own worker slots. Exit 0 prints the attempt. Exit 75 with an existing attempt
+   goes to **Checking an existing worker**. Exit 75 for capacity leaves the task `queued`.
+   If the host can wake this session and no worker on this board is running, use its background
+   wait to retry queued work when capacity returns. A registry error also leaves the task
+   queued. Record the error and ask for help if the host cannot grant the registry access.
+3. **The launch.** Write the attempt and branch on the board, then run
+   `series.mjs launch --attempt <attempt>` immediately before asking the host to start a
+   background worker in its own checkout with the brief below. Launch only on exit 0.
+   Record the host's worker id in the working row and run
+   `series.mjs bind --attempt <attempt> --worker <host worker id>`. The worker id is the one
+   its host can look up. If the host explicitly refused to start the worker, run `ended`
+   and leave the row queued. An ambiguous launch result goes to **Checking an existing worker**.
+   Where the host supports background work but refuses a separate checkout, use this checkout
+   only while no other worker uses it, record the fallback on the board, and hold one-line
+   edits here until that worker ends.
 
-When a worker ends, its result or the host's report of its end arrives as a new turn. Run
+When a worker's result or the host's report confirms it ended, run
 `series.mjs ended --attempt <attempt>`, update the row, tell the owner per **Each message**,
-then try each `queued` row again.
+then try each `queued` row again. A worker that never registered its id still holds its slot
+after `launch`. Once a worker is bound, the time since its last `bind` is a prompt to check
+the host. The slot stays held until the worker is known to have ended.
 
 ## The brief
 
@@ -90,8 +95,7 @@ The worker gets this and nothing from the chat:
 
 - "Load `<the route's skill>` and run this task in this checkout, per the release setting. You
   are a dispatcher worker: the owner never reads your messages. Read your inbox per **A
-  worker's inbox** in `{{skills_dir}}/oneshot/SKILL.md`, and renew your slot with `<the bind
-  command>` each time you read it. Return a short result (the pull request link, its state, the
+  worker's inbox** in `{{skills_dir}}/oneshot/SKILL.md`. Return a short result (the pull request link, its state, the
   `decided:` lines), or one stop-list question with your recommendation, and nothing else." A
   `prototype` worker returns its variants and asks for the pick instead.
 - The request, in the owner's words, verbatim.
@@ -99,10 +103,12 @@ The worker gets this and nothing from the chat:
 - The absolute path of its inbox, and the branch to create, a name no branch has yet, which
   the row holds.
 - For a restart: every inbox line as text, their count, and the checkout that held the
-  branch. The worker commits that checkout's uncommitted work on the branch as one
-  work-in-progress commit, copies its run folder under `.oner/` here, runs `git -C <old
-  checkout> switch --detach`, switches here to the branch, and resumes that run log with
-  `Status. running`. When the old checkout is gone, it starts from the branch.
+  branch. Once the old worker has ended, inspect its tracked changes and new task files,
+  commit them on the task branch as one work-in-progress commit, and copy its run folder
+  under `.oner/` to the new checkout. Run `git -C <old checkout> switch --detach` before
+  switching the new checkout to that branch. Keep the old checkout until the new worker has
+  read back the commit and the log. When the old checkout is gone, resume from the branch and
+  tell the owner if uncommitted work may have been lost.
 
 ## The inbox
 
@@ -112,7 +118,7 @@ a live worker.
 
 - A follow-up adds one line in the owner's words.
 - `hold` stops the worker before its next irreversible step. A later go-ahead restarts it.
-- `cancel` ends the run.
+- `cancel` ends the run. For a program, follow **From the dispatcher** in `lead`.
 - A follow-up that contradicts work already done adds `cancel` and cancels the worker through
   the host. When its end arrives, a restart carries the whole scope.
 - A worker that returned a stop-list question or a prototype's variants has ended. The owner's
@@ -121,10 +127,16 @@ a live worker.
 A restart is a fresh worker with the restart lines of **The brief**, started per **Starting a
 worker** from its area step, after `ended` on the old attempt.
 
-## After a compaction or in a new session
+## Checking an existing worker
 
-Read the board again. A `working` row whose worker the host reports ended without a result
-gets `ended` and a restart. So does one whose worker this session cannot ask about once the run
-log in its checkout has not changed for two hours, which for a series runner is the series log
-in its program folder. Until then it stays as it is, and its run
-log tells its state when the owner asks.
+After compaction or in a new session, read the board again. Look up a working row through the
+host, using its worker id or the attempt of an ambiguous launch. If the host confirms the
+worker is active, keep the same attempt and bind or renew it when needed. If the host confirms
+the worker ended or never started, run `ended`, record the result if there is one, and retry
+only work that is still requested.
+
+When the host cannot tell and the worker id was never recorded, the lease expired, or a
+restart was requested, ask the owner to confirm that the previous worker stopped or never
+started. Keep its attempt while awaiting the answer. A quiet run log or a cancellation
+request is insufficient evidence to release the slot or start a replacement. This applies
+to series runners as well as task workers.

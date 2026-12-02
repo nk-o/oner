@@ -6,13 +6,15 @@
 // prints the next actions. It never merges, pushes, or deploys, so running it
 // twice, or again after a crash or a resume, repeats no mutation.
 //
-//   series.mjs next [--wait <seconds>] [--program <dir>]
+//   series.mjs next [--wait <seconds>] [--program <dir>] [--attempt <runner attempt>]
+//   series.mjs cancel [--program <dir>]
 //   series.mjs wait <auth|permission|decision|input|review> <pending action> [--stage <id>] [--program <dir>]
 //   series.mjs resume [--stage <id>] [--recheck <stage>] [--authorization <the user's words>] [--program <dir>]
 //   series.mjs amend --stage <id> (--accept <command> | --waive-accept <reason>) [--program <dir>]
 //   series.mjs amend (--stages <file> | --release <file>) --approval <the user's words> [--program <dir>]
 //   series.mjs report [--program <dir>]
-//   series.mjs reserve --task <id>   (a worker outside any series; exit 75 while no slot is free)
+//   series.mjs reserve (--task <id> | --program <dir>)
+//   series.mjs launch --attempt <id>
 //
 // Without --program it takes the one program under the primary checkout's
 // .oner/ whose status is running or waiting, else the newest one.
@@ -138,6 +140,11 @@ function findProgram(cwd, given) {
   return found.dir;
 }
 
+function programDir(given) {
+  const found = findProgram(process.cwd(), given);
+  return existsSync(found) ? realpathSync(found) : found;
+}
+
 function load(dir, { readOnly = false } = {}) {
   const file = join(dir, 'program.json');
   const root = resolve(dir, '..', '..');
@@ -157,13 +164,21 @@ function load(dir, { readOnly = false } = {}) {
 
 function liveSlots(slotRaw) {
   return (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
-    if (slot.program && !existsSync(join(slot.program, 'program.json'))) return false;
+    if (!slot.worker && !slot.launching && slot.program && !existsSync(join(slot.program, 'program.json'))) return false;
     if (slot.pid && slot.started) {
       const started = processStart(slot.pid);
       return started === undefined || started === slot.started;
     }
-    return Boolean(slot.worker && slot.program) || slot.expires > Date.now();
+    return Boolean(slot.worker || slot.launching) || slot.expires > Date.now();
   });
+}
+
+function workerDetail(slot) {
+  const confirm = 'If the host cannot report it, ask the owner to confirm whether the worker stopped';
+  if (slot.launching) return `launch recorded, worker id unknown. Find the worker by its attempt, or confirm that it never started. ${confirm}`;
+  if (!slot.worker) return 'awaiting worker id';
+  if (slot.expires > Date.now()) return slot.worker;
+  return `${slot.worker}: lease expired. Run bind again if the host still shows it, or ended if the host confirms it stopped. ${confirm}`;
 }
 
 function updateSlots(change) {
@@ -189,9 +204,23 @@ function measureMemory() {
 
 function noSlot(slots, memory) {
   const machineLimit = DEFAULT_PARALLEL === 'auto' ? (memory === 'unknown' ? 4 : Infinity) : DEFAULT_PARALLEL;
+  const workers = slots.filter((slot) => slot.task || slot.stage);
   return memory === 'warning' || memory === 'critical' ? `memory pressure is ${memory}`
-    : slots.length >= machineLimit ? 'no worker slot is available'
-      : slots.some((entry) => !entry.worker) ? 'waits for the reserved worker to launch' : null;
+    : workers.length >= machineLimit ? 'no worker slot is available'
+      : workers.some((entry) => !entry.worker && entry.expires > Date.now()) ? 'waits for the reserved worker to launch' : null;
+}
+
+function reserve(slots, key) {
+  const held = slots.find((slot) => !slot.stage && slot.task === key.task && slot.program === key.program);
+  if (held) {
+    if (held.worker || held.launching) return { reason: `${workerDetail(held)} (attempt ${held.attempt})` };
+    return { attempt: held.attempt };
+  }
+  const reason = key.task && noSlot(slots, measureMemory());
+  if (reason) return { reason };
+  const attempt = randomUUID();
+  slots.push({ ...key, attempt, expires: Date.now() + RESERVATION_MS });
+  return { attempt };
 }
 
 // Fills the defaults and refuses a record the state machine cannot trust, a
@@ -640,7 +669,19 @@ const githubReviewWait = (s) => s.waiting?.reason === 'review' && (
 );
 const stageWait = (s) => ({ reason: s.waiting.reason, action: `stage ${s.id}: ${s.waiting.action}`, since: s.waiting.since });
 
-function pass({ p, root, slots }, dir) {
+function pass({ p, root, slots }, dir, runnerAttempt) {
+  if (p.status === 'stopped') {
+    return { actions: [{ kind: 'stopped', stage: '-', detail: 'the program was cancelled' }], changed: false };
+  }
+  const runner = slots.find((slot) => slot.program === dir && !slot.stage);
+  if (runner && runner.attempt !== runnerAttempt) {
+    return {
+      actions: [{ kind: 'attach', stage: '-', detail: `series runner: ${workerDetail(runner)} (attempt ${runner.attempt})` }],
+      changed: false,
+      label: 'series runner',
+    };
+  }
+  if (runnerAttempt && !(runner?.worker || runner?.launching)) throw new Refusal('The series runner has no active launch.');
   const previousWait = p.status === 'waiting' && p.waiting.stages && p.stages.some(githubReviewWait)
     ? p.waiting : null;
   if (previousWait) {
@@ -651,11 +692,8 @@ function pass({ p, root, slots }, dir) {
   const attachments = p.stages.flatMap((s) => {
     const slot = reservation(s);
     if (!slot) return [];
-    const refresh = Boolean(slot.worker && slot.expires <= Date.now());
-    const detail = refresh
-      ? `${slot.worker}: lease expired. Run bind again if the host still shows it, or ended if the host confirms it stopped`
-      : slot.worker ?? 'awaiting worker id';
-    return [{ ...act('attach', s, `${detail} (attempt ${slot.attempt})`), refresh }];
+    const refresh = Boolean(slot.launching || (slot.worker && slot.expires <= Date.now()));
+    return [{ ...act('attach', s, `${workerDetail(slot)} (attempt ${slot.attempt})`), refresh }];
   });
   const actions = [...attachments];
   if (p.status === 'waiting') {
@@ -670,7 +708,7 @@ function pass({ p, root, slots }, dir) {
   if (p.status === 'done' && tracker && p.stages.some((s) => !s.trackedAt)) p.status = 'running';
   if (p.status !== 'running') {
     for (const s of p.stages) actions.push(...cleanup(root, s));
-    actions.push({ kind: p.status === 'done' ? 'complete' : 'stopped', stage: '-', detail: 'nothing left to do but cleanup' });
+    actions.push({ kind: 'complete', stage: '-', detail: 'nothing left to do but cleanup' });
     return { actions, changed: false };
   }
   refuseStrays(dir, root, p);
@@ -772,13 +810,13 @@ function pass({ p, root, slots }, dir) {
   return { actions, changed: ctx.changed || Boolean(previousWait) };
 }
 
-function next(dir, wait) {
+function next(dir, wait, runnerAttempt) {
   const deadline = Date.now() + wait * 1000;
   for (;;) {
     let result;
     for (let attempt = 0; ; attempt += 1) {
       const loaded = load(dir);
-      const r = pass(loaded, dir);
+      const r = pass(loaded, dir, runnerAttempt);
       try {
         // A pass whose record changed under it acts on stale state, saved or not.
         save(dir, loaded, r.changed);
@@ -787,7 +825,7 @@ function next(dir, wait) {
         throw error;
       }
       if (r.error) throw r.error;
-      result = { p: loaded.p, actions: r.actions };
+      result = { p: loaded.p, actions: r.actions, label: r.label };
       break;
     }
     result.actions.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
@@ -882,8 +920,10 @@ function main(argv) {
   const amend = {};
   const controls = {};
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--program') given = argv[++i];
-    else if (['--accept', '--waive-accept', '--stages', '--release', '--approval'].includes(argv[i])) amend[argv[i].slice(2)] = argv[++i];
+    if (argv[i] === '--program') {
+      given = argv[++i];
+      if (!given?.trim() || given.startsWith('--')) throw new Refusal('--program requires a directory.');
+    } else if (['--accept', '--waive-accept', '--stages', '--release', '--approval'].includes(argv[i])) amend[argv[i].slice(2)] = argv[++i];
     else if (argv[i] === '--wait') wait = Number(argv[++i]);
     else if (argv[i] === '--recheck') recheck = argv[++i];
     else if (argv[i] === '--authorization') authorization = argv[++i];
@@ -892,28 +932,27 @@ function main(argv) {
     else args.push(argv[i]);
   }
   const [command, ...rest] = args;
-  if (!['next', 'wait', 'resume', 'amend', 'report', 'reserve', 'bind', 'ended', 'reviewed', 'tracked'].includes(command) || !(wait >= 0)) {
-    throw new Refusal('Usage: series.mjs next [--wait <seconds>] | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> --approval <words> | amend --release <file> --approval <words> | reserve --task <id> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
+  if (!['next', 'cancel', 'wait', 'resume', 'amend', 'report', 'reserve', 'launch', 'bind', 'ended', 'reviewed', 'tracked'].includes(command) || !(wait >= 0)) {
+    throw new Refusal('Usage: series.mjs next [--wait <seconds>] [--attempt <runner attempt>] | cancel | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> --approval <words> | amend --release <file> --approval <words> | reserve (--task <id> | --program <dir>) | launch --attempt <id> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
   }
   if (command === 'reserve') {
-    if (!controls.task?.trim()) throw new Refusal('reserve requires --task <id>.');
-    const granted = updateSlots((slots) => {
-      const held = slots.find((slot) => slot.task === controls.task);
-      if (held) return held.attempt;
-      const reason = noSlot(slots, measureMemory());
-      if (reason) return { reason };
-      const attempt = randomUUID();
-      slots.push({ task: controls.task, attempt, expires: Date.now() + RESERVATION_MS });
-      return attempt;
-    });
+    if (Boolean(controls.task?.trim()) === Boolean(given?.trim())) {
+      throw new Refusal('reserve requires either --task <id> or --program <dir>.');
+    }
+    const task = controls.task?.trim();
+    const label = task || programDir(given);
+    const granted = task ? updateSlots((slots) => reserve(slots, { task })) : update(label, ({ p, slots }) => {
+      if (!['running', 'waiting'].includes(p.status)) throw new Refusal(`The program is ${p.status}.`);
+      return reserve(slots, { program: label });
+    }).result;
     if (granted.reason) {
-      console.log(`wait-slot ${controls.task}: ${granted.reason}`);
+      console.log(`wait-slot ${label}: ${granted.reason}`);
       return 75;
     }
-    console.log(`reserved ${controls.task} (attempt ${granted})`);
+    console.log(`reserved ${label} (attempt ${granted.attempt})`);
     return 0;
   }
-  if (command === 'bind' || command === 'ended') {
+  if (command === 'launch' || command === 'bind' || command === 'ended') {
     if (!controls.attempt) throw new Refusal(`${command} requires --attempt <id>.`);
     const pid = controls.pid === undefined ? undefined : Number(controls.pid);
     if (pid !== undefined && (!Number.isSafeInteger(pid) || pid <= 0)) throw new Refusal('--pid must be a positive integer.');
@@ -925,8 +964,14 @@ function main(argv) {
       }
       if (i === -1) throw new Refusal('The reservation is no longer active.');
       const slot = slots[i];
+      if (command === 'launch') {
+        if (slot.worker || slot.launching) throw new Refusal(workerDetail(slot));
+        slot.launching = true;
+        return;
+      }
       if (!controls.worker?.trim() || (slot.worker && slot.worker !== controls.worker)) throw new Refusal('Bind requires the reserved worker id.');
       slot.worker = controls.worker;
+      delete slot.launching;
       slot.expires = Date.now() + WORKER_LEASE_MS;
       if (pid !== undefined) {
         const started = processStart(pid);
@@ -938,8 +983,27 @@ function main(argv) {
     console.log(`${command} ${controls.attempt}`);
     return 0;
   }
-  const found = findProgram(process.cwd(), given);
-  const dir = existsSync(found) ? realpathSync(found) : found;
+  if (command === 'cancel' && argv.length !== (given ? 3 : 1)) {
+    throw new Refusal('Usage: series.mjs cancel [--program <dir>].');
+  }
+  const dir = programDir(given);
+  if (command === 'cancel') {
+    const { p, result: attempts } = update(dir, ({ p, slots }) => {
+      if (p.status === 'done') throw new Refusal('The program is already done.');
+      p.status = 'stopped';
+      delete p.waiting;
+      for (let i = slots.length - 1; i >= 0; i -= 1) {
+        const slot = slots[i];
+        if (slot.program === dir && !slot.worker && !slot.launching) slots.splice(i, 1);
+      }
+      return slots.filter((slot) => slot.program === dir);
+    });
+    console.log([
+      summary(dir, p, 'series cancelled'),
+      ...attempts.map((slot) => `confirm stop for ${slot.stage ?? 'series runner'}: ${workerDetail(slot)} (attempt ${slot.attempt})`),
+    ].join('\n'));
+    return 0;
+  }
   if (command === 'reviewed' || command === 'tracked') {
     update(dir, ({ p, root }) => {
       const s = p.stages.find((entry) => entry.id === stage);
@@ -962,8 +1026,8 @@ function main(argv) {
     return 0;
   }
   if (command === 'next') {
-    const { p, actions } = next(dir, wait);
-    console.log([summary(dir, p), ...actions.map((a) => `${a.kind} ${a.stage}: ${a.detail}`)].join('\n'));
+    const { p, actions, label } = next(dir, wait, controls.attempt);
+    console.log([summary(dir, p, label), ...actions.map((a) => `${a.kind} ${a.stage}: ${a.detail}`)].join('\n'));
     return 0;
   }
   if (command === 'wait') {
@@ -1056,7 +1120,7 @@ function main(argv) {
   const { p } = load(dir, { readOnly: true });
   const lines = p.stages.map((s) =>
     `${s.id} ${s.state} ${s.pr?.url ?? 'no PR'} merge ${short(s.merge)} deployed ${short(s.deployed)} verified ${s.verifiedAt ?? 'no'}` +
-    (s.fixes ? ` fixes ${s.fixes}` : '') + (s.waiting ? ` waits for ${s.waiting.reason}: ${s.waiting.action}` : ''));
+    (s.fixes ? ` fixes ${s.fixes}` : '') + (s.waiting && p.status !== 'stopped' ? ` waits for ${s.waiting.reason}: ${s.waiting.action}` : ''));
   const open = p.stages.filter((s) => s.state !== 'done' || (existsSync(join(dir, 'tracker.json')) && !s.trackedAt));
   console.log([summary(dir, p, 'series report'), ...lines, ...(open.length ? [`incomplete: ${open.map((s) => `${s.id} (${s.state === 'done' ? 'tracker pending' : s.state})`).join(', ')}`] : [])].join('\n'));
   return open.length ? 1 : 0;
