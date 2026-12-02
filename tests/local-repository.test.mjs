@@ -210,21 +210,24 @@ test('changing the release setting installs and revokes merge consent without ch
     }
   }
   const oldConsent = '<!-- oneshot external-review authorization -->\nOld release grant.\n<!-- end oneshot external-review authorization -->';
-  const encoded = JSON.stringify('Personal rule.\n\n' + oldConsent).replaceAll('<', '\\u003C');
-  writeFileSync(toml, `auto_review = { nested = { extra_policy = "keep, }" }, "extra_policy" = ${encoded} } # user settings\n[other]\nvalue = 1\n`);
+  const encoded = JSON.stringify('Personal rule.\x7f\n\n' + oldConsent).replace('\x7f', '\\u007F').replaceAll('<', '\\u003C');
+  writeFileSync(toml, `auto_review = { nested = { extra_policy = "keep, }" }, "extra_policy" = ${encoded} }# oner: start personal comment\n[other]\nvalue = 1\n`);
   for (const release of ['pr', 'production', 'pr']) {
     build(repo, validateConfig({ targets, externalReview, oneshot: { release } }, repo), { auto: false });
     const settings = readFileSync(toml, 'utf8');
-    assert.match(settings, /# user settings\n\[other\]\nvalue = 1/);
-    assert.match(settings, /\[auto_review\]\nnested = \{ extra_policy = "keep, }" }/);
-    assert.ok(settings.includes('Personal rule.'));
+    assert.match(settings, / # oner: start personal comment\n\[other\]\nvalue = 1/);
+    assert.match(settings, /\[auto_review\]\n *nested = \{ extra_policy = "keep, }" }/);
+    assert.ok(settings.includes('Personal rule.\\u007f'));
     assert.ok(!settings.includes('Old release grant.'));
     assert.equal(settings.includes('a pull request it opened'), release === 'production');
   }
-  const inline = 'auto_review = { extra_policy = "Ask before deleting branches." }\n';
+  const inline = 'auto_review = { extra_policy = "Personal \\e and \\x1b escapes" }\n';
   writeFileSync(toml, inline);
+  build(repo, validateConfig({ targets, externalReview, oneshot: { release: 'pr' } }, repo), { auto: false });
+  const unmodified = readFileSync(toml, 'utf8');
+  assert.ok(unmodified.startsWith(inline));
   assert.throws(() => build(repo, validateConfig({ targets, externalReview, oneshot: { release: 'production' } }, repo), { auto: false }), /use an \[auto_review\] table/);
-  assert.equal(readFileSync(toml, 'utf8'), inline);
+  assert.equal(readFileSync(toml, 'utf8'), unmodified);
 });
 
 test('an automatic build reports a skipped agent every time until the conflict is gone', t => {

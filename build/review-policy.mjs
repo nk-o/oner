@@ -84,10 +84,10 @@ function stringValue(text, offset) {
       const continuation = multi && /^[ \t]*\r?\n[ \t\r\n]*/.exec(value.slice(i + 1));
       if (continuation) { i += continuation[0].length; continue; }
       const escape = value[++i];
-      const simple = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
+      const simple = { e: '\x1b', b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
       if (escape in simple) decoded += simple[escape];
-      else if (escape === 'u' || escape === 'U') {
-        const length = escape === 'u' ? 4 : 8;
+      else if (['x', 'u', 'U'].includes(escape)) {
+        const length = { x: 2, u: 4, U: 8 }[escape];
         const code = value.slice(i + 1, i + 1 + length);
         if (!new RegExp(`^[0-9a-fA-F]{${length}}$`).test(code)) throw new Error('invalid TOML Unicode escape');
         decoded += String.fromCodePoint(parseInt(code, 16)); i += length;
@@ -131,10 +131,10 @@ function expandInlineReview(text, offset) {
   const masked = mask(body);
   const close = masked.indexOf('}');
   if (close < 0) throw new Error('unterminated auto_review inline table');
-  const entries = body.slice(0, close).replace(/,/g, (comma, i) => masked[i] === ',' ? '\n' : comma);
+  const entries = body.slice(0, close).replace(/,/g, (comma, i) => masked[i] === ',' ? '\n ' : comma);
   const line = text.lastIndexOf('\n', offset - 1) + 1;
-  const rest = text.slice(0, line) + body.slice(close + 1);
-  return rest.trimEnd() + '\n\n[auto_review]\n' + entries.trim() + '\n';
+  const rest = text.slice(0, line) + ' ' + body.slice(close + 1);
+  return rest.trimEnd() + '\n\n[auto_review]\n ' + entries.trim() + '\n';
 }
 
 export function mergeReviewPolicy(text, policy) {
@@ -180,5 +180,5 @@ export function mergeReviewPolicy(text, policy) {
   const personal = from >= 0 ? previous.slice(0, separator) + previous.slice(to + END.length) : previous;
   const next = policy ? personal + (personal ? '\n\n' : '') + policy : personal;
   if (next === previous) return text;
-  return text.slice(0, parsed.start) + JSON.stringify(next) + text.slice(parsed.end);
+  return text.slice(0, parsed.start) + JSON.stringify(next).replace(/\x7f/g, '\\u007f') + text.slice(parsed.end);
 }

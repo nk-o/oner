@@ -84,8 +84,8 @@ In T3 Code, the dispatcher watches an open PR returned by a child. On the first 
 verify the host record of the worker opening that PR and append its reference and the PR
 URL to the task's inbox. Follow [the T3 watch rules](../../pr-wait/references/t3-code.md)
 on the first read and each wake. For a failed check or actionable feedback, append it to
-the inbox and queue the same task for repair. Once ready, append `resume Release` and
-queue the task if the recorded opener is verifiable and the run meets the tail's **Release**
+the inbox and queue the same task for repair. Once ready, recover a missing opener reference from host history. Append
+`resume Release` and queue the task if the opener is verified and the run meets the tail's **Release**
 conditions. Otherwise report the ready PR and any missing proof. Keep an existing queued
 or working attempt and honor holds and cancellations. A series runner handles its stages' PRs.
 
