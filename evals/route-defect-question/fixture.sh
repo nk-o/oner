@@ -55,3 +55,5 @@ test('one row per order under a header', () => {
 EOF
 git add -A
 git commit -qm "feat: export orders as csv"
+mkdir -p .oner
+touch .oner/board.md
