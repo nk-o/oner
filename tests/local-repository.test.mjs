@@ -204,22 +204,22 @@ test('changing the release setting installs and revokes merge consent without ch
       if (policy === server) assert.ok(settings.startsWith(server));
       const rules = readFileSync(join(targets.codex.dir, TARGETS.codex.instructions), 'utf8');
       for (const installed of [settings, rules]) {
-        assert.equal(installed.includes('a pull request it opened'), release === 'production' && !disabled.length);
+        assert.equal(installed.includes("a pull request opened by a coding agent for the user's task"), release === 'production' && !disabled.length);
         assert.doesNotMatch(installed, /authorized external code review of every repository/);
       }
     }
   }
   const oldConsent = '<!-- oneshot external-review authorization -->\nOld release grant.\n<!-- end oneshot external-review authorization -->';
-  const encoded = JSON.stringify('Personal rule.\x7f\n\n' + oldConsent).replace('\x7f', '\\u007F').replaceAll('<', '\\u003C');
+  const encoded = '"Personal \\e\\x41\\u007F\\n\\n' + JSON.stringify(oldConsent).slice(1).replaceAll('<', '\\u003C');
   writeFileSync(toml, `auto_review = { nested = { extra_policy = "keep, }" }, "extra_policy" = ${encoded} }# oner: start personal comment\n[other]\nvalue = 1\n`);
   for (const release of ['pr', 'production', 'pr']) {
     build(repo, validateConfig({ targets, externalReview, oneshot: { release } }, repo), { auto: false });
     const settings = readFileSync(toml, 'utf8');
     assert.match(settings, / # oner: start personal comment\n\[other\]\nvalue = 1/);
     assert.match(settings, /\[auto_review\]\n *nested = \{ extra_policy = "keep, }" }/);
-    assert.ok(settings.includes('Personal rule.\\u007f'));
+    assert.ok(settings.includes('Personal \\u001bA\\u007f'));
     assert.ok(!settings.includes('Old release grant.'));
-    assert.equal(settings.includes('a pull request it opened'), release === 'production');
+    assert.equal(settings.includes("a pull request opened by a coding agent for the user's task"), release === 'production');
   }
   const inline = 'auto_review = { extra_policy = "Personal \\e and \\x1b escapes" }\n';
   writeFileSync(toml, inline);
