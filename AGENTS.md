@@ -82,6 +82,11 @@
     9. Which repository ships the code when more than one could.
     10. A new dependency that ships in the product.
     11. A new look beyond the requested screen, in a direction I have not named.
+
+    My explicit request or standing consent settles the action it names. Ask only about
+    additional actions on this list. Permission to deploy through an existing pipeline, for
+    example, covers a deployment through that pipeline. Changing who can deploy needs its
+    own authorization.
 - A behavior the request did not ask to change stays; name in one line the change you would
   make, and stop only when the request needs one it did not mention turned off or removed.
 - A tracker issue or document is my words for its goal, acceptance criteria, and `Fixed`
@@ -248,36 +253,24 @@ usually one small script that imports what the app ships and calls the function 
 
 ## Whole tasks
 
-- I give a task in plain words, without naming a skill. Pick its route from this table by the
-  request alone, before reading any code. The first row that matches wins. A route that starts a
-  flow (`oneshot`, `lead`, `brainstorm`, `prototype`) is named in the reply's first
-  line and started in the same turn: the route's skill is the first tool call, except under
-  **Dispatch**. That line is how I stop a flow I did not mean.
+- **Dispatch** is the default in Claude Code and T3 Code, including Codex inside T3 Code.
+  In the session I talk to, read [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
+  before loading a route or investigating the code. Give each new implementation or prototype
+  task a background worker in its own checkout. Report its route and task id after launch.
+  A follow-up goes to the existing task. A delegate carrying a task brief does that task
+  itself. In standalone Codex and Cursor, run the route here and name it before loading it.
+- A skill I name takes precedence. For a request in plain words, use the first matching row.
 
-  | The request | Route |
+  | Request | Action |
   | --- | --- |
-  | A question about how something works or why it is built this way, an analysis, "brainstorm X" | an answer, or `brainstorm` for "brainstorm X". Nothing is written. A question about something that fails, such as "why does X break?", and a report or ticket of a failure to look into, go on down the table to the first row their subject fits: the look-and-feel row, else the defect row. |
-  | Work that needs several pull requests, or names a tracker project or initiative | `lead`, which plans it with me in the tracker or runs the plan I approved |
-  | How something that exists looks, feels, or moves, even when it is called broken | `prototype` when the direction is open or the request reshapes what several screens show, which stops for my pick, and `oneshot` ships only what I pick. `oneshot`, refine lane, when it names a direction and keeps the structure. |
-  | A defect, a question about one, a report or ticket of one to look into, or a small change | `oneshot`, whose lane table picks fix or feature. The run finds the cause and goes on to the fix. |
-  | New or changed behavior | `oneshot`, feature lane. Its gate asks only what the stop list in **Decisions** holds. |
+  | “Brainstorm X”, or an explanation that asks for no defect investigation | Run `brainstorm` when named. Otherwise answer here. |
+  | One-line edit | Edit here on a branch, outside files a worker owns. |
+  | A tracker initiative or several PRs that depend on each other | Run `lead`. Plan here and hand the approved series to its runner per **From the dispatcher**. |
+  | An open visual direction or a redesign across screens | Run `prototype`, wait for my pick, then ship it with `oneshot`. |
+  | Other implementation work, including a reported failure or a question about one | Use `oneshot`. Pick its lane from the request, such as fix for a defect, refine for a named visual change, or feature for new behavior. Independently requested changes that can ship in any order get separate tasks. |
 
-- When I say I am away, a route that runs `oneshot` runs as its **Away**. `prototype` still
-  stops for my pick.
-- **Dispatch.** Where the session reference names a background worker, the session I talk to
-  routes and does not build. A route that runs `oneshot` or `prototype` starts a background
-  worker that runs it in its own checkout, a follow-up to a running task goes to that task's
-  inbox, and the reply is one line after the launch, with nothing before it, naming each task
-  and its route. Then I hear only answers, results, and stop-list questions. `lead`,
-  `brainstorm`, answers, and one-line edits stay here, never on the default branch or in a file
-  a worker writes. Read [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
-  before the first worker starts. Without a background worker, routes run here.
-
-- The route line names the skill, such as "`oneshot`, fix lane", and comes before any tool
-  call, a search included, except under **Dispatch**. An answer and a one-line edit start no
-  flow and get no route line. The reply starts with the answer, or with the edit.
-- A skill I name wins over the table. A one-line edit, a question about how something works, and
-  work already under way in the chat go the ordinary way.
+- An answer or one-line edit needs no route announcement. When I say I am away, follow
+  **Away** in `oneshot`. A prototype still waits for my pick.
 - A turn ends when the request's goal is met, at a question only I can answer, or at a wait on
   work it started. A finished step or a partial finding is a status note, and the next step
   follows in the same turn. A request with no measurable end, such as "find why it is slow and

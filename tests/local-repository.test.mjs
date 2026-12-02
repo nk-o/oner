@@ -175,6 +175,27 @@ test('manual builds install downloaded skills and automatic builds use disk with
   assert.match(readFileSync(installed, 'utf8'), /Remote update/);
 });
 
+test('changing the release setting installs and revokes merge consent without changing personal policy', t => {
+  const { root, repo } = fixture(t);
+  writeFileSync(join(repo, 'AGENTS.md'), 'Shared rules.\n');
+  cpSync(resolve('targets'), join(repo, 'targets'), { recursive: true });
+  const targets = Object.fromEntries(Object.keys(TARGETS).map(name => [name, { enabled: name === 'codex', dir: join(root, name) }]));
+  mkdirSync(targets.codex.dir);
+  const toml = join(targets.codex.dir, 'config.toml');
+  writeFileSync(toml, '[auto_review]\nextra_policy = "Ask before deleting branches."\n');
+  const externalReview = Object.fromEntries(['grok', 'claude', 'codex', 'cursor'].map(name => [name, { enabled: false }]));
+  for (const release of ['pr', 'production', 'pr']) {
+    build(repo, validateConfig({ targets, externalReview, oneshot: { release } }, repo), { auto: false });
+    const settings = readFileSync(toml, 'utf8');
+    assert.match(settings, /Ask before deleting branches\./);
+    const rules = readFileSync(join(targets.codex.dir, TARGETS.codex.instructions), 'utf8');
+    for (const installed of [settings, rules]) {
+      assert.equal(installed.includes('merge its own pull request once checks pass and review is resolved'), release === 'production');
+      assert.doesNotMatch(installed, /authorized external code review of every repository/);
+    }
+  }
+});
+
 test('an automatic build reports a skipped agent every time until the conflict is gone', t => {
   const f = fixture(t);
   writeFileSync(join(f.repo, 'AGENTS.md'), 'Shared rules.\n');

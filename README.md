@@ -68,21 +68,18 @@ skills also use `jq`, `lsof`, and the GitHub CLI `gh`.
 
 ## Give a task
 
-Write the task in plain words, without a skill name. The agent picks a route from the table in
-`AGENTS.md` **Whole tasks**. When the route starts a flow, the first line of the reply names it,
-so you can stop it:
+Describe the task in plain words. In Claude Code and T3 Code, the dispatcher starts a
+background worker and replies with the task id and lane. Standalone Codex and Cursor run
+the same work in the current session.
 
-| You write | The agent starts |
+| You ask for | What happens |
 | --- | --- |
-| A question about how something works, or "brainstorm X" | an answer, or `brainstorm`, with nothing written |
-| Work that takes several pull requests, or a tracker project | `lead`, which plans it with you or runs the plan you approved |
-| How something looks, feels, or moves | `prototype`, and the build after you pick, or `oneshot`'s refine lane when you name the direction |
-| A bug, a question or ticket about one, or a small change | `oneshot`, on to the fix |
-| A new or changed behavior | `oneshot`, which stops at its gate only for what the stop list holds |
+| An explanation or a one-line edit | The agent handles it in the current session. |
+| A defect, a reported failure, a feature, or a specific visual change | The dispatcher picks an `oneshot` lane. Changes that can ship independently get separate tasks. |
+| Visual alternatives or a redesign across screens | A `prototype` worker brings back options. Your pick goes to implementation. |
+| A tracker initiative or dependent pull requests | `lead` plans with you and hands the approved series to its runner. |
 
-A one-line edit, a question about how something works, and work already under way in the chat go the ordinary way, with no
-route line. A skill you name, such as `/oneshot <the feature, the ticket, or the bug>`, wins over
-the table.
+A skill you name takes precedence. Follow-ups go to the task already working on them.
 
 `oneshot` reads the code, then stops at most once, only for what the stop list in **Decisions** holds,
 such as stored data, money, or access. It takes every other decision itself and lists each one
@@ -105,9 +102,8 @@ issues get three short comments: started, waits on you, and shipped. `executors`
 `config.json` sets which providers build the stages and on which models, and only the ones you
 turn on are used.
 
-`/oneshot-auto` is the same run for when you are not watching. The gate takes its own
-recommended answers, and the pull request is merged once it is ready and checked in production
-after the deploy. It stops only for a change that destroys data or breaks an outside contract.
+Tell the agent when you are away. It continues the work it can do under your existing
+permissions and records any decision that still needs you.
 
 [docs/oneshot.md](docs/oneshot.md) covers the lanes, the run log, and the series.
 
@@ -161,7 +157,6 @@ a new project.
 | | `/resolve-review` | acts on a review already in hand: fixes what is real, refutes the rest |
 | | `/external-review` | the same change reviewed by every provider turned on in `config.json` |
 | Ship | `/oneshot` | one task from idea to open pull request |
-| | `/oneshot-auto` | one task from idea to production, with nobody watching |
 | | `/lead` | an initiative of several pull requests, from a plan in the tracker to production |
 | | `/commit-message` | a Conventional Commits message for the staged change |
 | | `/pr` | a pull request title and body written for a person |
@@ -177,7 +172,7 @@ a new project.
 | | `/deslop` | slims a project: narrating comments, tests that guard nothing, unreached code, and copied helpers go |
 
 An agent also loads a skill on its own when a task calls for it. `/deslop`,
-`/external-review`, `/improve-code`, `/improve-ui`, and `/oneshot-auto` are the exceptions
+`/external-review`, `/improve-code`, and `/improve-ui` are the exceptions
 and run only when you start them.
 
 ## Agents
@@ -222,7 +217,7 @@ the rules in `AGENTS.md`.
 | [obra/superpowers](https://github.com/obra/superpowers) | the test bar in `AGENTS.md`, from `writing-good-tests` |
 | [blader/humanizer](https://github.com/blader/humanizer) | `humanizer`, built on Wikipedia's "Signs of AI writing" |
 | [emilkowalski/skills](https://github.com/emilkowalski/skills) | `prototype`; the field map, catalog, and failure signatures in `break-ui` |
-| [t3dotgg/tstack](https://github.com/t3dotgg/tstack) | `pr-wait`, from `babysit-pr` and its `pr-wait` script; `stale-pr`, from `modernize`; `oneshot-auto`, from `full-send`; the extra review round for security, access, data loss, and concurrency in `oneshot`, from `sol-loop`; the secrets check in `pr`, from `file-pr` |
+| [t3dotgg/tstack](https://github.com/t3dotgg/tstack) | `pr-wait`, from `babysit-pr` and its `pr-wait` script; `stale-pr`, from `modernize`; the original unattended mode, from `full-send`; the extra review round for security, access, data loss, and concurrency in `oneshot`, from `sol-loop`; the secrets check in `pr`, from `file-pr` |
 | [jakubkrehel/skills](https://github.com/jakubkrehel/skills) | The rendered interaction checks and compositing hint caveat in `design-review` |
 | [shadcn/improve](https://github.com/shadcn/improve) | the name of `improve-code`, its one table across kinds of finding, and its ledger of rejected findings |
 | [anthropics/skills](https://github.com/anthropics/skills) | `frontend-design`, extended with a branch for screens inside an existing product; the fresh-reader check in `docs`, from `doc-coauthoring` |

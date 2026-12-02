@@ -1,12 +1,9 @@
 ---
 name: lead
 description: >-
-  Runs an initiative that needs several pull requests. Plans it with the user in the tracker
-  (a project, milestones as user outcomes, one owner issue per outcome, a decisions document),
-  or takes a tracker plan the user approved, then ships it as an oneshot series with one stage
-  and one `agent` sub-issue per pull request. Use when work needs several pull requests, or
-  when the user names a tracker project, milestone, or initiative to plan or run. Work that
-  fits one pull request goes to `oneshot`.
+  Plans a tracker initiative or runs related pull requests that depend on each other.
+  Use when the user names a tracker project, milestone, or initiative to plan or run.
+  Independent changes go to separate oneshot workers.
 ---
 
 # Lead
@@ -14,7 +11,8 @@ description: >-
 `lead` coordinates an initiative and writes no code. It plans with the user, writes the
 program, hands each stage to an executor, and keeps the tracker's two layers current. Each
 stage is an oneshot stage run, and `{{skills_dir}}/oneshot/series.mjs` holds the program's
-state. Read `{{skills_dir}}/oneshot/lanes/series.md` before step 2. The steps below name its
+state. In the owner’s dispatcher session, follow **From the dispatcher** before running the program.
+Read `{{skills_dir}}/oneshot/lanes/series.md` before step 2. The steps below name its
 steps and add only what the tracker and the executors change. **Layers** in the
 `issue-tracker` skill says what each tracker write holds.
 
@@ -34,8 +32,8 @@ The series log keeps its `Lead.` line when step 4 of `series.md` moves it.
   the plan's outcomes, their order, and its `Fixed` lines, not every step it proposes. Read
   the owner issues, their blocked-by relations, and the decisions document, then check each
   owner issue against the code per **Decisions** in `AGENTS.md`. A finding the rules there
-  settle goes under **Assumptions** in the series log with its source. Every other finding
-  goes to the stop in step 3 as a question with a recommendation.
+  settle goes under **Assumptions** in the series log with its source. Record user-visible reversible choices as
+  `decided:` and continue. Only an outstanding stop-list item goes to step 3.
 - **No approved plan yet**, such as a request with no tracker plan, or a plan the user asks
   you to write or change. Run `brainstorm` with the user first. Its phase 2 settles the
   decisions, and **Decide the split** in `series.md` sets where one pull request ends. Its exit
@@ -105,18 +103,12 @@ the executor used instead.
 
 ## 3. The stop
 
-Done when the user's answers are in this chat, quoted.
+Done when the plan has approval and the log records any outstanding release consent.
 
-The stop is one conversation: the plan, and any stop-list item. It is step 3 of `series.md`,
-asked through the question routing in `AGENTS.md`. It shows the stage map and executors from
-step 2 and the release facts found, and it asks approval of the plan with its link, unless the
-user's request already gave it, each finding step 1 sent here, each item on the stop list in
-**Decisions** in `AGENTS.md` the plan reaches, where the plan lives when step 1 found a
-tracker with no home for this repository, and the release authorization as its own question,
-unless this install's release setting is `production`, the plan approval came from the user,
-and the user did not limit the run to a pull request, which is that authorization per **The
-authorization** in `series.md`. A request that stops at a pull request is `Outcome. pull
-request only`. When no question is left, post the screen as a status note and go on in the
+Show the stage map, executors and release facts. Ask once for any missing plan approval,
+unsettled tracker home, stop-list consent or release authorization per **The authorization**
+in `series.md`. A request to run an approved plan supplies plan approval. Record a request
+to stop at the PR as `Outcome. pull request only`. With nothing left to ask, continue in the
 same turn. Build nothing before the plan is approved. Without the authorization, stage one
 builds to its pull request and the series waits, per **The authorization** in `series.md`. A
 change the user asks for goes into the plan, and the stop is asked again. An answer comes from
