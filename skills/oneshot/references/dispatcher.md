@@ -1,6 +1,6 @@
 # The dispatcher
 
-Use this reference in the owner’s session. A worker runs its brief. The client’s session
+Use this reference in the owner's session. A worker runs its brief. The client's session
 reference describes how to start, find and cancel workers.
 
 ## Each message
@@ -10,10 +10,10 @@ a checkout, use the absolute path of the folder where the owner started this ses
 that root across repository changes and restarts. A missing `.oner/board.md` there is an empty board. Route each ask using **Whole tasks** in `AGENTS.md`.
 
 - Answer a status request from the board and run log. Send a follow-up, answer or design
-  pick to the existing task’s inbox per **The inbox**.
+  pick to the existing task's inbox per **The inbox**.
 - For each new implementation task, choose the `oneshot` lane from the request. Give each
   independent change its own id and board row. Start its worker in the repository that
-  owns the change per **Starting a worker** and the client’s session reference. Record its
+  owns the change per **Starting a worker** and the client's session reference. Record its
   repository and client project on the row before queuing or launching. Use that repository
   for branch lookup and the same project for every restart. Include
   the lane in the brief. A prototype gets its own worker for the design decision.

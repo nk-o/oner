@@ -18,9 +18,9 @@ brief in this checkout. Otherwise, in the owner's Claude Code or T3 Code session
 
 **Gate.** Use the decision tiers in `AGENTS.md` before and after the gate. Check the facts,
 log user-visible reversible choices under **Assumptions** as `decided:` lines, and ask only for outstanding
-consent or something only the user can supply. In feature and plan lanes use `brainstorm`’s
+consent or something only the user can supply. In feature and plan lanes use `brainstorm`'s
 phase 2. In a series include its stage map and release authorization per
-[`lanes/series.md`](lanes/series.md). Otherwise show the lane’s gate. With no question left,
+[`lanes/series.md`](lanes/series.md). Otherwise show the lane's gate. With no question left,
 record `gate: nothing to settle` and continue in the same turn.
 
 The first line of the run log's **Gate** records how the gate ended, because the tail's

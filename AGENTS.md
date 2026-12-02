@@ -264,7 +264,7 @@ usually one small script that imports what the app ships and calls the function 
 
   | Request | Action |
   | --- | --- |
-  | “Brainstorm X”, or an explanation that asks for no defect investigation | Run `brainstorm` when named. Otherwise answer here. |
+  | "Brainstorm X", or an explanation that asks for no defect investigation | Run `brainstorm` when named. Otherwise answer here. |
   | One-line edit | Edit here on a branch, outside files a worker owns. |
   | A tracker initiative or several PRs that depend on each other | Run `lead`. Plan here and hand the approved series to its runner per **From the dispatcher**. |
   | An open visual direction or a redesign across screens | Run `prototype`, wait for my pick, then ship it with `oneshot`. |

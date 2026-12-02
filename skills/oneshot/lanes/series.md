@@ -65,7 +65,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
      host's permission mode before the gate, as a dry run where the step has one. List each
      refusal with the allow rule or the credential it needs, so the user grants them all at
      this stop instead of one per stage.
-   - **The authorization**, asked only when the user’s words and the release setting leave it open,
+   - **The authorization**, asked only when the user's words and the release setting leave it open,
      per the paragraph below. The options are: authorize the
      series' release; build stage one only and end at its pull request, which is the
      ordinary run; or change the split.

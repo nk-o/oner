@@ -676,7 +676,7 @@ function renderSkills() {
           el("div", {}, el("div", { class: "title" }, k.name), el("div", { class: "sub", title: k.description }, k.description))))));
   }).filter(Boolean);
   $("skills").replaceChildren(...(cards.length ? cards
-    : [el("div", { class: "card empty" }, `No skill matches “${$("filter").value}”.`)]));
+    : [el("div", { class: "card empty" }, `No skill matches "${$("filter").value}".`)]));
 }
 
 function render() {
