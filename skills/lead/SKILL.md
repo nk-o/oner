@@ -48,7 +48,8 @@ The series log keeps its `Lead.` line when step 4 of `series.md` moves it.
 
 A view from another provider on the plan or its decisions goes through
 `{{skills_dir}}/external-review/ext-review.sh --ask <question file>`, which answers on a
-sanitized snapshot, never through a delegate on the real checkout.
+sanitized snapshot, never through a delegate on the real checkout. The question file follows
+that skill's rule on what context it may carry.
 
 With no tracker tool in the session, the plan stays in the program folder, and the rest runs
 as an oneshot series with no tracker writes and no `tracker.json`. A tracker tool that works
@@ -59,7 +60,8 @@ in the program folder until it is answered.
 ## 2. Draft the stage map and executors
 
 Done when the series log holds the stage map, one line per stage with its executor and
-model, and the release facts per step 3 of `series.md`.
+model, and the release facts per step 3 of `series.md`. A dry run holds them in its
+`program.json` and `tracker.json` instead.
 
 - **Stages.** One per pull request. An owner issue gets one, or more only for a reason **Decide
   the split** names.
@@ -166,7 +168,7 @@ Work step 5 of `series.md` as the coordinator, with these rules on top of its ac
   it per **Layers** until its pull request opens, and never writes the owner issue.
 - **After the pull request opens**, the sub-issue is the coordinator's alone: the merge, the
   release, a fix-forward, a wait. A `fix` or `fix-forward` delegate writes nothing to the
-  tracker. A production check that fails leaves the sub-issue open, and the coordinator edits
+  tracker, and a `fix-forward` brief says so, per **A stage run** in `series.md`. A production check that fails leaves the sub-issue open, and the coordinator edits
   its agent comment to say so, the same comment after a restart.
 - **A question for the user about one stage**, such as a decision or a review. Run
   `series.mjs wait <reason> "<action>" --stage <id>`, unless `next` printed it as `ask` for
@@ -184,31 +186,38 @@ Work step 5 of `series.md` as the coordinator, with these rules on top of its ac
   in `series.md`. Once every stage of an owner issue is tracked, post the shipped comment, what
   the user now gets, and move the issue to done.
 
-**When an executor fails.** A retry on the same provider after a usage or rate limit is not a
-switch: the stage keeps its executor and its label, and nothing is asked. A delegate that
-cannot start, or fails twice on the same error, needs another provider, and that switch
-follows the host. Where the host's executor reference says a switch needs the user, run
-`series.mjs wait decision "<the executor and its failure>; recommended: <the next executor by
-tier>" --stage <id>` and ask. Elsewhere start the stage again on a fresh delegate by the tiers
-alone, the session's own provider first, skipping every executor that already failed on this
-stage, and once every enabled executor the host can start has failed on it, run that `wait
-decision` and ask. Either way, record the new executor where the stop recorded the old one,
-swap the executor label on the stage's sub-issue, and add one line to the series log naming
-the failure. The next stage tries its recommended executor again.
+**When an executor fails.** A usage or rate limit is waited out: once it resets, the stage
+starts again on a fresh delegate on the same provider. That retry is not a switch, keeps the
+stage's executor and label, and asks nothing. A delegate that cannot start, or fails twice on
+the same error outside a limit, needs another provider, and that switch follows the host.
+Where the host's executor reference says a switch needs the user, run `series.mjs wait
+decision "<the executor and its failure>; recommended: <the next executor by tier>" --stage
+<id>` and ask. Elsewhere start the stage again on a fresh delegate by the tiers alone, the
+session's own provider first, skipping every executor that already failed on this stage, and
+once every enabled executor the host can start has failed on it, run that `wait decision` and
+ask. Record the executor the stage actually moves to, the tier's or the one the user picked,
+only once it starts: where the stop recorded the old one, as the executor label on the stage's
+sub-issue, and in one line in the series log naming the failure. The next stage tries its
+recommended executor again.
 
 ## From the dispatcher
 
 Under **Dispatch** in `AGENTS.md`, steps 1 to 4 run in the dispatcher session, since planning
-is a conversation with the user. Step 5 goes to a background series runner on the executor of
-the **Recommendations** row whose work names orchestration, else on this session's provider at
-its `lead` row. It starts like a worker of the [dispatcher](../oneshot/references/dispatcher.md)
-without a slot, since its stages take their own, and the program is one row on the board.
-Its brief: load `lead` and take the series over per **Taking a series over**; the program
-folder; the board's **Decisions** lines that cover the program, as text; and the
-rule that it ends on any `ask` from `next`, or any other question for the user, and returns
-that question with its recommendation, and returns the report at `complete`. The dispatcher
-relays the question, and once the user answers, starts a fresh runner whose brief adds the
-answer, which takes the series over from `## Now` and runs the `resume` the answer calls for.
+is a conversation with the user. There step 4 is done when `series.mjs report --program
+<folder>` accepts the program, and the dispatcher runs no other `series.mjs` command on it,
+because a session that runs `next` is taken for the coordinator and its launches reserve slots
+the runner cannot bind. Step 5 goes to a background series runner on the executor of the
+**Recommendations** row whose work names orchestration, else on this session's provider at its
+`lead` row. It starts per **Starting a worker** in the [dispatcher
+reference](../oneshot/references/dispatcher.md) without `reserve` or `bind`, with `none:
+series runner` in its row's **Slot**, since its stages take their own slots. Its brief: load
+`lead` and take the series over per **Taking a series over**; the program folder; the board's
+**Decisions** lines that cover the program, as text; its inbox, read per **A worker's inbox**
+in `oneshot` before every `merge` and every `next`; and the rule that it ends on any `ask`
+from `next`, or any other question for the user, and returns that question with its
+recommendation, and returns the report at `complete`. A restart of the runner, after an
+answer in its inbox, is a fresh runner whose brief adds every inbox line, with no checkout to
+hand over: it takes the series over from `## Now` and runs the `resume` the answer calls for.
 Where the host's background delegates cannot start delegates of their own, the dispatcher
 session stays the coordinator, with every `next --wait` in the background.
 

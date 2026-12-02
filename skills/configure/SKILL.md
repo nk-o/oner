@@ -75,8 +75,8 @@ and Cursor has no default models. Turn on only the providers the user pays for. 
 writes the enabled ones into `{{skills_dir}}/lead/executors.md`. `light` stays read-only
 whatever model it names. `executors.assign` holds the user's preferred split of work, a list of
 `{ "work": "...", "executor": "..." }`, also editable on the settings page. `lead` follows it as a
-recommendation in every session, and falls back to the tiers for a stage it fits poorly or an
-executor that is off, out of limits, or failing. Without it `lead` picks by tier, which keeps a
+recommendation in every session, sets it aside for a stage it fits poorly, and handles an
+executor that is off, out of limits, or failing per its **When an executor fails**. Without it `lead` picks by tier, which keeps a
 stage on the session's own provider whenever that provider has a `build` model.
 
 ## Review bots

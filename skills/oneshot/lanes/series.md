@@ -210,7 +210,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    decisions the stage run reports. Consult another provider only when a decision needs a view
    the stage's reviewers did not give, such as a different model or running code, and then
    through `{{skills_dir}}/external-review/ext-review.sh --ask <question file>` on its
-   sanitized snapshot, never through a delegate on the real checkout.
+   sanitized snapshot, with a question file that follows that skill's rule on context, never
+   through a delegate on the real checkout.
 
    **Waiting costs a pass over the whole context.** Every wait is one long call: `next
    --wait` for GitHub and production, and the host's wait on a delegate with the longest
@@ -222,9 +223,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    message to the finished one. The coordinator writes no code on a stage branch, and nothing
    into a running delegate's checkout. A delegate gone stale is cancelled and replaced. The one
    commit it makes on a stage branch is an `update` that merges without a conflict. Where the
-   host can start no delegate, the coordinator still builds nothing: it runs `series.mjs wait
-   input "a session for stage <id>" --stage <id>`, gives the user the stage's brief to start in
-   a new session in the stage's checkout, and takes the pull request from there.
+   host can start no delegate, the coordinator still builds nothing: it runs `series.mjs ended
+   --attempt <id>` for the launch's unused reservation, then `series.mjs wait input "a session
+   for stage <id>" --stage <id>`, gives the user the stage's brief to start in a new session in
+   the stage's checkout, and takes the pull request from there.
 
    **A commit after the review reopens it.** A stage branch that gains a commit after its
    review round, a fix or a merge of the default branch with conflicts resolved by hand, runs
@@ -248,7 +250,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    that carries the next tool call, because the series goes on. An open pull request
    finishes the stage run. It does not finish the stage. A stage run whose brief carries a
    tracker sub-issue writes it per **Layers** in `issue-tracker` until its pull request opens,
-   and never after.
+   and never after. A `fix-forward` run writes no issue: its brief says so, and its `Issue.`
+   line reads `none (the coordinator writes <sub-issue>)`.
 
    **What a stage creates for its checks, it removes.** A local database, a container, a
    bucket, or a temporary directory a stage run makes to test or rehearse is named with the

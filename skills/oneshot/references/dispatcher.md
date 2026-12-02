@@ -17,7 +17,9 @@ anything else, then sort each ask in the message, since one message can hold sev
 - **A follow-up**: an ask that names a task on the board or plainly continues one, an answer
   to a question a task returned, or a prototype's pick. It goes to that task's inbox, per
   **The inbox**.
-- **A program**: `lead`, planned with the owner here, since planning is a conversation.
+- **A program**: `lead`, planned with the owner here, since planning is a conversation. Its
+  series then runs in a background runner per **From the dispatcher** in `lead`, one row on
+  the board.
 
 Then try each `queued` row again, per **Starting a worker**. A `queued` row whose branch
 already exists is a restart.
