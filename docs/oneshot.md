@@ -13,12 +13,10 @@ by the session's model and every enabled review model, the fixes the review prov
 unless the work becomes a series and you authorize its release, or the release setting below is
 `production`.
 
-You do not have to name it. Write a bug, a change, or a feature in plain words, and the route
-table in `AGENTS.md` **Whole tasks** starts `oneshot`, naming the route in the first line of the
-reply. A question about something that fails starts it too, unless it is about how
-something looks, feels, or moves, which starts `prototype`, or the refine lane when it names the direction. A question about how something
-works, a one-line edit, and work already under way in the chat go the ordinary way,
-and a skill you name wins over the table.
+Describe the work in plain words. In Claude Code and T3 Code the dispatcher sends the
+request and its lane to a background worker. Standalone sessions run it directly. Give a
+specific visual direction to use the refine lane, or ask for alternatives to start a
+prototype. Explanations and one-line edits stay in the current session.
 
 ## Release setting
 
@@ -161,7 +159,7 @@ the dispatcher. Codex inside T3 Code uses T3 Code's background worker.
 ## /lead
 
 `lead` runs an initiative of several pull requests from the tracker, and the route table starts
-it for work that needs several pull requests or names a tracker project. Given a project,
+it for dependent pull requests or a named tracker initiative. Independent changes get separate workers. Given a project,
 milestone, or issue to run, it takes the plan written there as approved. Otherwise it
 brainstorms with you and writes the plan into the tracker: a project, a milestone per outcome a
 user gets, one owner issue per outcome with blocked-by relations for the order, and the
@@ -199,23 +197,3 @@ Sonnet with high effort is a cheaper `build` model that was correct on all three
 slower. Haiku and Luna missed a required behavior when they wrote code, so `light` never runs a
 stage. A delegate reaches another provider only where the client supports it. The
 [session reference](../targets/references/index.md) links to the client-specific steps.
-
-## /oneshot-auto
-
-```
-/oneshot-auto <the feature, the ticket, or the bug>
-```
-
-The same run for when you are not watching, carried into production. Starting it by name is
-your authorization to merge and deploy this task, and it differs from `oneshot` in two ways:
-
-- The gate posts its screen and does not wait. It asks only before changing stored data beyond
-  adding to it or breaking an outside contract. Any other stop-list item is left undone and
-  named in the report, and the run ends there when the task cannot be done without it.
-- After the pull request is ready, the **Release** step runs whatever the release setting says.
-  It releases the run as a one-stage series: merge, wait for the repository's own pipeline to
-  deploy, then the production checks. When nothing tells which commit production runs, it merges,
-  watches the deploy, and reports production as not verified.
-
-It still stops for a login only you can supply, a review only a person can give, and the
-failures a series asks about.

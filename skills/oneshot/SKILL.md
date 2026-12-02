@@ -1,44 +1,27 @@
 ---
 name: oneshot
 description: >-
-  Carries one task from idea to an open pull request in one run, stopping at most once, early,
-  for decisions the user could answer differently, and on into production when the release
-  setting says so. Work whose parts must reach production in order becomes a series of pull
-  requests. Use when the user hands over a defect, a small change, a change to how a working
-  screen looks, feels, or moves in a direction they name, a new behavior, or work that needs
-  several pull requests, by name or in plain words, a question about something that fails
-  included. A question about how something works, a one-line edit, a review of shipped code, or
-  work already under way in the chat goes the ordinary way.
+  Runs the default implementation workflow for a defect, feature, named visual change,
+  refactor, or performance fix. Picks a lane and carries the work through checks and review
+  to a ready pull request or the configured release. Use for failure reports, including
+  questions about a failure. Explanations and one-line edits stay in the current session.
 argument-hint: "[feature idea, ticket, bug report, or question]"
 ---
 
 # Oneshot
 
-The task is whatever the user typed after the skill name, the request the route table in
-**Whole tasks** of `AGENTS.md` sent here, or the task under discussion.
-
-This skill implements nothing itself. It picks a lane, writes that lane's steps into the run
-log as a checklist, and runs the skills already in this set. What it adds is the contract below.
+In the owner’s Claude Code or T3 Code session, hand the task to a background worker per
+[the dispatcher reference](references/dispatcher.md). A worker with a task brief, or a
+standalone session, runs the assigned lane here. Resume an open run from its log.
 
 ## The contract
 
-**One stop at most.** The run pauses at the gate and nowhere else, except to ask about a
-tracker issue already in progress elsewhere, per step 1, and at a stop-list item that comes up
-after the gate, per **Everything after the gate**. The gate can take several
-rounds of questions when many decisions are open, and it is still one stop. In the feature and
-plan lanes the gate is `brainstorm`'s phase 2, and in a series it also approves the stage map
-and the release, per [`lanes/series.md`](lanes/series.md). In the fix, refine, perf, refactor,
-and review lanes it posts one screen holding what the lane's gate step lists. The gate asks
-only what the stop list in **Decisions** in `AGENTS.md` holds, and working behavior stays per
-the same section. Every other decision takes its tier there: one already settled goes under
-**Assumptions** with its source, and one to decide and tell is taken with its recommended
-option and goes under **Assumptions** as a `decided:` line. A tracker issue in scope settles only its goal, its acceptance criteria, and its `Fixed`
-lines. Check the rest against the code before the gate, per the same section, and sort what
-the check finds the same way. With no stop-list item left, post the screen as a status note,
-say `gate: nothing to settle`, and keep going in the same turn. Otherwise ask the stop-list
-items with the question routing in `AGENTS.md`, recommended option first. A series' release
-authorization is consent, not a decision, so it is asked even when nothing else is, unless the
-release setting gives it, per **The authorization** in `series.md`.
+**Gate.** Use the decision tiers in `AGENTS.md` before and after the gate. Check the facts,
+log user-visible reversible choices under **Assumptions** as `decided:` lines, and ask only for outstanding
+consent or something only the user can supply. In feature and plan lanes use `brainstorm`’s
+phase 2. In a series include its stage map and release authorization per
+[`lanes/series.md`](lanes/series.md). Otherwise show the lane’s gate. With no question left,
+record `gate: nothing to settle` and continue in the same turn.
 
 The first line of the run log's **Gate** records how the gate ended, because the tail's
 **Release** reads it after a resume: `Outcome. nothing to settle`, `Outcome. answered`,
@@ -88,8 +71,8 @@ short result the brief asks for.
 
 **Standing consent.** Consent the user gives in words, such as "merge it yourself", goes into
 **Gate** verbatim and covers the actions it names for the rest of the run or series. When the
-host refuses an action it covers, ask once for the allow rule that would let it through, in a
-series with `series.mjs wait permission`, and treat the consent as given. Consent to a series'
+host refuses a covered action, report the specific host requirement. Continue independent
+work and use `series.mjs wait permission` for a blocked series action. Consent to a series'
 release becomes its `authorization` per **The authorization** in `series.md`: in `program.json`
 when step 4 writes it, later only as the answer to that section's `wait input`.
 
@@ -113,9 +96,6 @@ does more than add. A behavior that already works and that the request and the g
 name, such as live analytics or an input with no length limit, stays as it is: name the change
 you would make in the report as a line that waits on the user. When the request cannot be met
 without turning it off or removing it, stop and ask, as at a hard stop.
-
-**A fact is not a question.** Before the gate asks anything, settle every open fact by running
-something, as `brainstorm`'s phase 2 does, and log the result under **Assumptions**.
 
 **Away.** When the user says they are stepping away ("going to bed", "run until done", "I will
 read it in the morning"), the gate still posts its screen and does not wait. A stop-list item
@@ -232,7 +212,7 @@ and go on with the rest of the lane.
 | A review to act on: a pull request's threads and checks, or findings pasted or handed over | [`lanes/review.md`](lanes/review.md) |
 | A feature to think through and plan, with no code in this run | [`lanes/plan.md`](lanes/plan.md) |
 
-Say which lane you picked in one line before doing anything else. A feature that needs several
+Use the lane in the brief when it fits. In a standalone run, name the lane before starting. A feature that needs several
 pull requests becomes a series inside the feature lane, per its step 1. A task that names a
 `.oner/` folder whose plan.md carries a `Source. improve-code` line, or `Source. improve` from
 before that skill's rename, takes the lane its `Lane.` line names, per **An improve-code plan**
@@ -253,9 +233,8 @@ The investigation lane writes nothing, so it skips this step.
 line in its **Lane**, and re-read that step in the lane file the `Lane.` line names. A log with
 a `Program.` line is in its **Release** step: continue that program with `--program`. Never open
 a second folder for the same task. When the task the user typed is not that run, set the old
-log's `Status. stopped: superseded`, say so in one line, and open a new folder. A log with an
-`Auto.` line was opened by `oneshot-auto`: read `{{skills_dir}}/oneshot-auto/SKILL.md` too,
-because its rules hold for the whole run. A log with a `Lead.` line was opened by `lead`, and
+log's `Status. stopped: superseded`, say so in one line, and open a new folder. For an existing log with an
+`Auto.` line, finish under [its original unattended terms](references/legacy-auto.md). A log with a `Lead.` line was opened by `lead`, and
 its open steps are that skill's: read `{{skills_dir}}/lead/SKILL.md`, and take a series log
 with that line over per its **Taking a series over**. When
 the hook names an open series in this repository and the task is that series, read the `## Now`

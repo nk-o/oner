@@ -194,7 +194,7 @@ test('a recommendation reaches the executor table, and one to an executor that r
 
 test('a disabled skill that was merged or renamed keeps the config valid, and an unknown one still fails', () => {
   const repo = resolve('.');
-  assert.deepEqual(validateConfig({ skills: { disabled: ['gardener', 'architecture-scan', 'deslop'] } }, repo).disabledSkills, ['deslop']);
+  assert.deepEqual(validateConfig({ skills: { disabled: ['gardener', 'architecture-scan', 'oneshot-auto', 'deslop'] } }, repo).disabledSkills, ['deslop']);
   assert.deepEqual(validateConfig({ skills: { disabled: ['improve'] } }, repo).disabledSkills, ['improve-code']);
   assert.throws(() => validateConfig({ skills: { disabled: ['nope'] } }, repo), /no skill named "nope"/);
 });

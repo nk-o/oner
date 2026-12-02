@@ -65,7 +65,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
      host's permission mode before the gate, as a dry run where the step has one. List each
      refusal with the allow rule or the credential it needs, so the user grants them all at
      this stop instead of one per stage.
-   - **The authorization**, asked as its own question unless the release setting gives it,
+   - **The authorization**, asked only when the user’s words and the release setting leave it open,
      per the paragraph below. The options are: authorize the
      series' release; build stage one only and end at its pull request, which is the
      ordinary run; or change the split.
@@ -80,9 +80,9 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    the host asks to confirm when it happens.
 
    **Away** does not reach this question. An authorization is consent, never a recommended
-   default. A run `oneshot-auto` opened already has one: the user started it by name, and
-   `authorization` quotes the log's `Auto.` line. So does an install whose release setting is
-   `production` (this one's is `{{oneshot_release}}`) when the gate ended `Outcome. answered`, or
+   default. Quote any explicit consent to release this series, including a resumed run’s existing
+   `Auto.` authorization, unless the user has withdrawn it. The `production` setting (this install uses
+   `{{oneshot_release}}`) also authorizes a series when the gate ended `Outcome. answered`, or
    `approved <path>` for a plan the user approved, such as the tracker plan `lead` runs: the user
    chose to ship settled work, so `authorization` quotes `oneshot.release: production` and the
    question is not asked. A gate with nothing else to settle still asks it, so the user sees the

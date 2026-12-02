@@ -38,7 +38,7 @@ export function readRawConfig(repoDir) {
 }
 
 const ONESHOT_RELEASES = ['pr', 'production'];
-const MERGED_INTO_IMPROVE_CODE = new Set(['architecture-scan', 'gardener']);
+const RETIRED_SKILLS = new Set(['architecture-scan', 'gardener', 'oneshot-auto']);
 const RENAMED = { improve: 'improve-code' };
 
 // Returns the config with every default filled in and every dir absolute:
@@ -89,7 +89,7 @@ export function validateConfig(raw, repoDir) {
   if (!Array.isArray(listed) || listed.some((s) => typeof s !== 'string')) {
     throw at('skills.disabled', 'must be a list of skill names');
   }
-  const disabled = listed.filter((name) => !MERGED_INTO_IMPROVE_CODE.has(name)).map((name) => RENAMED[name] ?? name);
+  const disabled = listed.filter((name) => !RETIRED_SKILLS.has(name)).map((name) => RENAMED[name] ?? name);
   const known = new Set(listSkills(repoDir));
   for (const name of disabled) {
     if (!known.has(name)) throw at('skills.disabled', `no skill named "${name}" in skills/`);

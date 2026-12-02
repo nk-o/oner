@@ -60,7 +60,10 @@ managed policy or grant filesystem or network permissions.
 
 `oneshot.release` sets where an `oneshot` run ends: `pr` (the default) at a ready pull request,
 or `production`, where a run also merges its own pull request and checks production when its
-gate allows it, per **Release** in `{{skills_dir}}/oneshot/lanes/tail.md`. It takes effect in the next session.
+gate allows it, per **Release** in `{{skills_dir}}/oneshot/lanes/tail.md`. With `production` the
+build also writes the consent to merge and deploy through the repository's own pipeline into
+each agent's instructions and Codex's `auto_review.extra_policy` for the next session.
+The host still enforces its own permission rules.
 
 `orchestration.parallel` defaults to `auto`, which starts workers at normal memory pressure.
 A positive integer also caps active workers across series. A `program.json` can cap its own

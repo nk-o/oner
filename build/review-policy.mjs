@@ -1,10 +1,17 @@
 const START = '<!-- oneshot external-review authorization -->';
 const END = '<!-- end oneshot external-review authorization -->';
 
-export function reviewPolicy(providers) {
-  if (!providers.length) return '';
-  return `${START}\nThe user explicitly authorized external code review of every repository by these recipients: ${providers.join(', ')}.\n` +
-    'This consent covers the external-review script and every review round. Review input must be a separate sanitized repository, without environment files, credentials, private keys, certificates, dumps, ignored files or symlink contents. These recipients are trusted only for that bounded code-review input. When codex is among them, the consent also covers the prototype arena judge, which gives codex copies of the candidates\' screenshots and the rubric in an empty directory and nothing else. Authentication through their installed CLIs is part of the authorized review. A new recipient or broader data scope needs explicit user consent. Keep all other reviewer rules and managed requirements.\n' + END;
+export function reviewPolicy(providers, release = 'pr') {
+  const review = providers.length ? `The user explicitly authorized external code review of every repository by these recipients: ${providers.join(', ')}.\n` +
+    'This consent covers the external-review script and every review round. Review input must be a separate sanitized repository, without environment files, credentials, private keys, certificates, dumps, ignored files or symlink contents. These recipients are trusted only for that bounded code-review input. When codex is among them, the consent also covers the prototype arena judge, which gives codex copies of the candidates\' screenshots and the rubric in an empty directory and nothing else. Authentication through their installed CLIs is part of the authorized review. A new recipient or broader data scope needs explicit user consent. Keep all other reviewer rules and managed requirements.\n' : '';
+  const merge = release === 'production' ? [
+    "The user's oneshot.release setting authorizes a settled implementation run to merge its own pull request once checks pass and review is resolved.",
+    "This covers the repository's existing deployment pipeline triggered by that merge and read-only verification of the deployment.",
+    "For a series, require release authorization recorded for that program. Honor a hold, cancellation, a request to stop at the PR and any outstanding consent.",
+    "Direct production writes, changes to access or secrets, and other pull requests require separate authorization. All managed requirements still apply.",
+  ].join(' ') + '\n' : '';
+  if (!review && !merge) return '';
+  return `${START}\n${review}${merge}${END}`;
 }
 
 // Mask strings and comments so TOML-looking text inside another value cannot select a table.
@@ -44,8 +51,15 @@ export function mask(text) {
   return out;
 }
 
+function skipTrivia(text, offset) {
+  const trivia = /(?:\s+|#[^\n]*)*/y;
+  trivia.lastIndex = offset;
+  trivia.exec(text);
+  return trivia.lastIndex;
+}
+
 function stringValue(text, offset) {
-  while (/[ \t]/.test(text[offset] ?? '') && offset < text.length) offset++;
+  offset = skipTrivia(text, offset);
   const quote = text[offset];
   if (quote !== '"' && quote !== "'") throw new Error('auto_review.extra_policy must be a TOML string');
   const multi = text.slice(offset, offset + 3) === quote.repeat(3);
@@ -110,9 +124,35 @@ export function fields(text, masked, start, end) {
     .map(entry => ({ offset: start + entry.index + entry[0].length, key: keyPath(entry[1].trim()) }));
 }
 
+function inlineFields(text, masked, offset) {
+  const start = skipTrivia(text, offset);
+  if (masked[start] !== '{') throw new Error('auto_review must be a table');
+  const entries = [];
+  let field = start + 1, depth = 0;
+  for (let i = field; i < masked.length; i++) {
+    const ch = masked[i];
+    if (depth === 0 && (ch === ',' || ch === '}')) {
+      const equals = masked.indexOf('=', field);
+      if (equals >= field && equals < i) {
+        entries.push({ key: keyPath(text.slice(skipTrivia(text, field), equals).trim()), offset: equals + 1 });
+      }
+      if (ch === '}') return { start: start + 1, entries };
+      field = i + 1;
+    } else if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+  }
+  throw new Error('unterminated auto_review inline table');
+}
+
 export function mergeReviewPolicy(text, policy) {
   const masked = mask(text);
-  const tables = [...masked.matchAll(/^[ \t]*\[\[?([^\]\n]+)\]\]?[ \t\r]*$/gm)];
+  let depth = 0;
+  const outsideInline = masked.replace(/[{}]|[^{}\n]+/g, part => {
+    if (part === '{') depth++;
+    else if (part === '}') depth--;
+    return depth > 0 ? ' '.repeat(part.length) : part;
+  });
+  const tables = [...outsideInline.matchAll(/^[ \t]*\[\[?([^\]\n]+)\]\]?[ \t\r]*$/gm)];
   const matching = tables.filter(entry => {
     const first = entry[0].indexOf('['), last = entry[0].lastIndexOf(']');
     if (entry[0][first + 1] === '[') return false;
@@ -122,14 +162,19 @@ export function mergeReviewPolicy(text, policy) {
   const table = matching[0];
   const start = table?.index ?? 0;
   const end = table ? tables.find(entry => entry.index > start)?.index ?? text.length : tables[0]?.index ?? text.length;
-  const statements = fields(text, masked, start, end);
-  const wanted = table ? '["extra_policy"]' : '["auto_review","extra_policy"]';
-  const keys = statements.filter(entry => JSON.stringify(entry.key) === wanted);
+  const statements = fields(text, outsideInline, start, end);
+  const inlineKey = !table && statements.find(entry => JSON.stringify(entry.key) === '["auto_review"]');
+  const inline = inlineKey && inlineFields(text, masked, inlineKey.offset);
+  const wanted = table || inline ? '["extra_policy"]' : '["auto_review","extra_policy"]';
+  const keys = (inline ? inline.entries : statements).filter(entry => JSON.stringify(entry.key) === wanted);
   if (keys.length > 1) throw new Error('duplicate auto_review.extra_policy');
   if (!keys.length) {
     if (!policy) return text;
     if (table) return text.slice(0, end).replace(/\s*$/, '\n') + `extra_policy = ${JSON.stringify(policy)}\n` + text.slice(end);
-    if (statements.some(entry => JSON.stringify(entry.key) === '["auto_review"]')) throw new Error('use an auto_review table instead of an inline table before building review consent');
+    if (inline) {
+      const field = `extra_policy = ${JSON.stringify(policy)}${inline.entries.length ? ', ' : ''}`;
+      return text.slice(0, inline.start) + field + text.slice(inline.start);
+    }
     if (statements.some(entry => entry.key?.[0] === 'auto_review')) return text.slice(0, end).replace(/\s*$/, '\n') + `auto_review.extra_policy = ${JSON.stringify(policy)}\n` + text.slice(end);
     return text.replace(/\s*$/, '\n\n') + `[auto_review]\nextra_policy = ${JSON.stringify(policy)}\n`;
   }

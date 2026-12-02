@@ -134,7 +134,7 @@ function install(ctx, spec, dir, auto, config) {
   let policyAfter = policyBefore;
   if (policyPath) {
     try {
-      reviewed = mergeReviewPolicy(policyBefore, reviewPolicy(config.disabledSkills.includes('external-review') ? [] : enabledReviewers(config)));
+      reviewed = mergeReviewPolicy(policyBefore, reviewPolicy(reviewersOf(config), config.oneshotRelease));
       policyAfter = mergeTopKeys(mergeTables(reviewed, writes.toml.tables), writes.toml.keys, old?.toml);
     } catch (error) {
       throw new TargetError(`${policyPath}: ${error.message}`);
@@ -218,7 +218,7 @@ function install(ctx, spec, dir, auto, config) {
   if (migrate.length) parts.push(`replaced symlinks: ${migrate.join(', ')}`);
   if (written || removed) parts.push(`${written} written, ${removed} removed`);
   if (settingsChanged) parts.push(`${spec.settings.file} updated`);
-  if (reviewed !== policyBefore) parts.push('config.toml external-review authorization updated');
+  if (reviewed !== policyBefore) parts.push('config.toml saved consent updated');
   if (policyAfter !== reviewed) parts.push('config.toml settings updated');
   for (const e of extra) if (e.changed) parts.push(`${e.file} updated`);
   // Only a change to the hooks themselves needs approving again.
@@ -350,9 +350,8 @@ function renderOutputs(ctx, spec, dir, config, writes) {
   const personal = join(localDir, 'AGENTS.md');
   if (existsSync(personal)) instructions += '\n' + render(personal, 'AGENTS.md').toString('utf8');
   for (const rule of writes.rules) instructions += '\n' + rule + '\n';
-  if (!config.disabledSkills.includes('external-review') && enabledReviewers(config).length) {
-    instructions += '\n## Saved external review consent\n\n' + reviewPolicy(enabledReviewers(config)) + '\n';
-  }
+  const consent = reviewPolicy(reviewersOf(config), config.oneshotRelease);
+  if (consent) instructions += '\n## Saved consent\n\n' + consent + '\n';
   out.set(spec.instructions, { data: Buffer.from(instructions), mode: 0o644 });
   return out;
 }
@@ -378,6 +377,10 @@ function deepMerge(base, extra) {
     out[key] = isObject(value) && isObject(out[key]) ? deepMerge(out[key], value) : structuredClone(value);
   }
   return out;
+}
+
+function reviewersOf(config) {
+  return config.disabledSkills.includes('external-review') ? [] : enabledReviewers(config);
 }
 
 function enabledReviewers(config) {

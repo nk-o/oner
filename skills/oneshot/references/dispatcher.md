@@ -1,34 +1,25 @@
 # The dispatcher
 
-The session the owner talks to routes every message and runs no task itself, per **Dispatch**
-in `AGENTS.md`. Each task runs in a background worker. The board and one inbox per task are
-the state, because the chat is compacted and workers outlive it. How to launch, find, and
-cancel a worker is in the session reference for this client.
+Use this reference in the owner’s session. A worker runs its brief. The client’s session
+reference describes how to start, find and cancel workers.
 
 ## Each message
 
-Read `.oner/board.md` in the primary checkout (the first `git worktree list` entry) before
-anything else, then sort each ask in the message, since one message can hold several:
+Read the board in the primary checkout (the first `git worktree list` entry). A missing
+`.oner/board.md` is an empty board. Route each ask using **Whole tasks** in `AGENTS.md`.
 
-- **Answer in place**: a question, a status ("where is the tax fix?", read from the board and
-  the task's run log), or a one-line edit to a file no working task writes, made on a branch.
-- **A new task**: a defect, a change, new behavior, or a look to prototype. It gets the next
-  id on the board and a worker, per **Starting a worker**.
-- **A follow-up**: an ask that names a task on the board or plainly continues one, an answer
-  to a question a task returned, or a prototype's pick. It goes to that task's inbox, per
-  **The inbox**.
-- **A program**: `lead`, planned with the owner here, since planning is a conversation. Its
-  series then runs in a background runner per **From the dispatcher** in `lead`, one row on
-  the board.
+- Answer a status request from the board and run log. Send a follow-up, answer or design
+  pick to the existing task’s inbox per **The inbox**.
+- For each new implementation task, choose the `oneshot` lane from the request. Give each
+  independent change its own id and board row. Start its worker in the repository that
+  owns the change per **Starting a worker** and the client’s session reference. Record its
+  repository and client project on the row before queuing or launching. Use that repository
+  for branch lookup and the same project for every restart. Include
+  the lane in the brief. A prototype gets its own worker for the design decision.
+- For a `lead` initiative use one row and follow **From the dispatcher** in `lead`.
 
-Then try each `queued` row again, per **Starting a worker**. A `queued` row whose branch
-already exists is a restart.
-
-Write nothing to the owner between tool calls. The reply, after the launches, is one line
-per message that started or joined work, each task with its route and id, such as
-"`oneshot`, fix lane: 7, invoice tax; added to 5". An answer is given in full. A workaround a
-launch needed goes on the task's row, not into the reply. Then end the turn, with no wait on a
-worker in the foreground.
+Retry queued rows. An existing branch means a restart. After launching or joining work,
+reply once with the route, task id and subject of each ask, then return control to the owner.
 
 ## The board
 
@@ -38,9 +29,9 @@ dispatcher took.
 ```markdown
 # Board
 
-| Id | State | Request | Worker | Slot | Branch | PR | Question |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 7 | working | <the request in the owner's words> | <worker id> | <attempt> | fix-invoice-tax | | |
+| Id | State | Request | Worker | Slot | Branch | PR | Question | Repository / project |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 7 | working | <the request in the owner's words> | <worker id> | <attempt> | fix-invoice-tax | | | <repository and client project> |
 
 ## Decisions
 - <a decided line or a correction, in the owner's words where they gave it> (scope: all | <area> | 7)
