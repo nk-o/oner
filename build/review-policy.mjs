@@ -1,14 +1,14 @@
 const START = '<!-- oneshot external-review authorization -->';
 const END = '<!-- end oneshot external-review authorization -->';
 
-export function reviewPolicy(providers, release = 'pr') {
+export function reviewPolicy(providers, allowMerge) {
   const review = providers.length ? `The user explicitly authorized external code review of every repository by these recipients: ${providers.join(', ')}.\n` +
     'This consent covers the external-review script and every review round. Review input must be a separate sanitized repository, without environment files, credentials, private keys, certificates, dumps, ignored files or symlink contents. These recipients are trusted only for that bounded code-review input. When codex is among them, the consent also covers the prototype arena judge, which gives codex copies of the candidates\' screenshots and the rubric in an empty directory and nothing else. Authentication through their installed CLIs is part of the authorized review. A new recipient or broader data scope needs explicit user consent. Keep all other reviewer rules and managed requirements.\n' : '';
-  const merge = release === 'production' ? [
-    "The user's oneshot.release setting authorizes a settled implementation run to merge its own pull request once checks pass and review is resolved.",
+  const merge = allowMerge ? [
+    "The user's oneshot.release setting authorizes the agent to merge a pull request it opened for the user's task in this session (including a resumed dispatcher task whose host history confirms the original worker opened that same PR), using the repository's normal merge command after required checks pass and review is resolved.",
     "This covers the repository's existing deployment pipeline triggered by that merge and read-only verification of the deployment.",
     "For a series, require release authorization recorded for that program. Honor a hold, cancellation, a request to stop at the PR and any outstanding consent.",
-    "Direct production writes, changes to access or secrets, and other pull requests require separate authorization. All managed requirements still apply.",
+    "Direct production writes, changes to access or secrets, and other pull requests need the user's own words in the session. All managed requirements still apply.",
   ].join(' ') + '\n' : '';
   if (!review && !merge) return '';
   return `${START}\n${review}${merge}${END}`;
@@ -16,7 +16,7 @@ export function reviewPolicy(providers, release = 'pr') {
 
 // Mask strings and comments so TOML-looking text inside another value cannot select a table.
 export function mask(text) {
-  let out = '', quote = '', multi = false, arrayDepth = 0, awaitingValue = false;
+  let out = '', quote = '', multi = false, valueDepth = 0, awaitingValue = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (quote) {
@@ -36,12 +36,12 @@ export function mask(text) {
       quote = ch; multi = text.slice(i, i + 3) === ch.repeat(3);
       const width = multi ? 3 : 1;
       out += ' '.repeat(width); i += width - 1;
-    } else if (arrayDepth) {
-      if (ch === '[') arrayDepth++;
-      if (ch === ']') arrayDepth--;
+    } else if (valueDepth) {
+      if (ch === '[' || ch === '{') valueDepth++;
+      if (ch === ']' || ch === '}') valueDepth--;
       out += ch === '\n' ? '\n' : ' ';
-    } else if (ch === '[' && awaitingValue) {
-      arrayDepth = 1; awaitingValue = false; out += ' ';
+    } else if ((ch === '[' || ch === '{') && awaitingValue) {
+      valueDepth = 1; awaitingValue = false; out += ' ';
     } else {
       out += ch;
       if (ch === '=') awaitingValue = true;
@@ -84,10 +84,10 @@ function stringValue(text, offset) {
       const continuation = multi && /^[ \t]*\r?\n[ \t\r\n]*/.exec(value.slice(i + 1));
       if (continuation) { i += continuation[0].length; continue; }
       const escape = value[++i];
-      const simple = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
+      const simple = { e: '\x1b', b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
       if (escape in simple) decoded += simple[escape];
-      else if (escape === 'u' || escape === 'U') {
-        const length = escape === 'u' ? 4 : 8;
+      else if (['x', 'u', 'U'].includes(escape)) {
+        const length = { x: 2, u: 4, U: 8 }[escape];
         const code = value.slice(i + 1, i + 1 + length);
         if (!new RegExp(`^[0-9a-fA-F]{${length}}$`).test(code)) throw new Error('invalid TOML Unicode escape');
         decoded += String.fromCodePoint(parseInt(code, 16)); i += length;
@@ -124,35 +124,22 @@ export function fields(text, masked, start, end) {
     .map(entry => ({ offset: start + entry.index + entry[0].length, key: keyPath(entry[1].trim()) }));
 }
 
-function inlineFields(text, masked, offset) {
-  const start = skipTrivia(text, offset);
-  if (masked[start] !== '{') throw new Error('auto_review must be a table');
-  const entries = [];
-  let field = start + 1, depth = 0;
-  for (let i = field; i < masked.length; i++) {
-    const ch = masked[i];
-    if (depth === 0 && (ch === ',' || ch === '}')) {
-      const equals = masked.indexOf('=', field);
-      if (equals >= field && equals < i) {
-        entries.push({ key: keyPath(text.slice(skipTrivia(text, field), equals).trim()), offset: equals + 1 });
-      }
-      if (ch === '}') return { start: start + 1, entries };
-      field = i + 1;
-    } else if (ch === '{') depth++;
-    else if (ch === '}') depth--;
-  }
-  throw new Error('unterminated auto_review inline table');
+function expandInlineReview(text, offset) {
+  const open = skipTrivia(text, offset);
+  if (text[open] !== '{') return;
+  const body = text.slice(open + 1);
+  const masked = mask(body);
+  const close = masked.indexOf('}');
+  if (close < 0) throw new Error('unterminated auto_review inline table');
+  const entries = body.slice(0, close).replace(/,/g, (comma, i) => masked[i] === ',' ? '\n ' : comma);
+  const line = text.lastIndexOf('\n', offset - 1) + 1;
+  const rest = text.slice(0, line) + ' ' + body.slice(close + 1);
+  return rest.trimEnd() + '\n\n[auto_review]\n ' + entries.trim() + '\n';
 }
 
 export function mergeReviewPolicy(text, policy) {
   const masked = mask(text);
-  let depth = 0;
-  const outsideInline = masked.replace(/[{}]|[^{}\n]+/g, part => {
-    if (part === '{') depth++;
-    else if (part === '}') depth--;
-    return depth > 0 ? ' '.repeat(part.length) : part;
-  });
-  const tables = [...outsideInline.matchAll(/^[ \t]*\[\[?([^\]\n]+)\]\]?[ \t\r]*$/gm)];
+  const tables = [...masked.matchAll(/^[ \t]*\[\[?([^\]\n]+)\]\]?[ \t\r]*$/gm)];
   const matching = tables.filter(entry => {
     const first = entry[0].indexOf('['), last = entry[0].lastIndexOf(']');
     if (entry[0][first + 1] === '[') return false;
@@ -162,24 +149,30 @@ export function mergeReviewPolicy(text, policy) {
   const table = matching[0];
   const start = table?.index ?? 0;
   const end = table ? tables.find(entry => entry.index > start)?.index ?? text.length : tables[0]?.index ?? text.length;
-  const statements = fields(text, outsideInline, start, end);
-  const inlineKey = !table && statements.find(entry => JSON.stringify(entry.key) === '["auto_review"]');
-  const inline = inlineKey && inlineFields(text, masked, inlineKey.offset);
-  const wanted = table || inline ? '["extra_policy"]' : '["auto_review","extra_policy"]';
-  const keys = (inline ? inline.entries : statements).filter(entry => JSON.stringify(entry.key) === wanted);
+  const statements = fields(text, masked, start, end);
+  const inline = !table && statements.find(entry => JSON.stringify(entry.key) === '["auto_review"]');
+  const wanted = table ? '["extra_policy"]' : '["auto_review","extra_policy"]';
+  const keys = statements.filter(entry => JSON.stringify(entry.key) === wanted);
   if (keys.length > 1) throw new Error('duplicate auto_review.extra_policy');
+  if (inline) {
+    const expanded = expandInlineReview(text, inline.offset);
+    if (expanded) {
+      const revoked = mergeReviewPolicy(expanded, '');
+      if (revoked !== expanded) return policy ? mergeReviewPolicy(revoked, policy) : revoked;
+    }
+    if (!policy) return text;
+    throw new Error('use an [auto_review] table instead of an inline table to manage review consent');
+  }
   if (!keys.length) {
     if (!policy) return text;
-    if (table) return text.slice(0, end).replace(/\s*$/, '\n') + `extra_policy = ${JSON.stringify(policy)}\n` + text.slice(end);
-    if (inline) {
-      const field = `extra_policy = ${JSON.stringify(policy)}${inline.entries.length ? ', ' : ''}`;
-      return text.slice(0, inline.start) + field + text.slice(inline.start);
+    if (table) {
+      const afterHeader = start + table[0].length;
+      return text.slice(0, afterHeader) + `\nextra_policy = ${JSON.stringify(policy)}` + (text.slice(afterHeader) || '\n');
     }
-    if (statements.some(entry => entry.key?.[0] === 'auto_review')) return text.slice(0, end).replace(/\s*$/, '\n') + `auto_review.extra_policy = ${JSON.stringify(policy)}\n` + text.slice(end);
+    if (statements.some(entry => entry.key?.[0] === 'auto_review')) return `auto_review.extra_policy = ${JSON.stringify(policy)}\n` + text;
     return text.replace(/\s*$/, '\n\n') + `[auto_review]\nextra_policy = ${JSON.stringify(policy)}\n`;
   }
-  const key = keys[0];
-  const parsed = stringValue(text, key.offset);
+  const parsed = stringValue(text, keys[0].offset);
   const previous = parsed.value;
   const from = previous.indexOf(START), to = previous.indexOf(END, from);
   if (from >= 0 && to < 0) throw new Error('incomplete managed external-review policy');
@@ -187,5 +180,5 @@ export function mergeReviewPolicy(text, policy) {
   const personal = from >= 0 ? previous.slice(0, separator) + previous.slice(to + END.length) : previous;
   const next = policy ? personal + (personal ? '\n\n' : '') + policy : personal;
   if (next === previous) return text;
-  return text.slice(0, parsed.start) + JSON.stringify(next) + text.slice(parsed.end);
+  return text.slice(0, parsed.start) + JSON.stringify(next).replace(/\x7f/g, '\\u007f') + text.slice(parsed.end);
 }

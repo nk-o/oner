@@ -134,7 +134,7 @@ function install(ctx, spec, dir, auto, config) {
   let policyAfter = policyBefore;
   if (policyPath) {
     try {
-      reviewed = mergeReviewPolicy(policyBefore, reviewPolicy(reviewersOf(config), config.oneshotRelease));
+      reviewed = mergeReviewPolicy(policyBefore, savedConsent(config));
       policyAfter = mergeTopKeys(mergeTables(reviewed, writes.toml.tables), writes.toml.keys, old?.toml);
     } catch (error) {
       throw new TargetError(`${policyPath}: ${error.message}`);
@@ -350,7 +350,7 @@ function renderOutputs(ctx, spec, dir, config, writes) {
   const personal = join(localDir, 'AGENTS.md');
   if (existsSync(personal)) instructions += '\n' + render(personal, 'AGENTS.md').toString('utf8');
   for (const rule of writes.rules) instructions += '\n' + rule + '\n';
-  const consent = reviewPolicy(reviewersOf(config), config.oneshotRelease);
+  const consent = savedConsent(config);
   if (consent) instructions += '\n## Saved consent\n\n' + consent + '\n';
   out.set(spec.instructions, { data: Buffer.from(instructions), mode: 0o644 });
   return out;
@@ -379,8 +379,9 @@ function deepMerge(base, extra) {
   return out;
 }
 
-function reviewersOf(config) {
-  return config.disabledSkills.includes('external-review') ? [] : enabledReviewers(config);
+function savedConsent(config) {
+  const reviewers = config.disabledSkills.includes('external-review') ? [] : enabledReviewers(config);
+  return reviewPolicy(reviewers, !config.disabledSkills.includes('oneshot') && config.oneshotRelease === 'production');
 }
 
 function enabledReviewers(config) {

@@ -40,7 +40,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
 2. **Open the program.** Set `Lane. series` in the run log, and make its **Lane** the feature
    lane's first step followed by this lane's steps from this one on. The log stays where it is, with `Status.
    running`, until step 4 moves it, so the hook keeps reminding through the gate and the spec.
-3. **Gate.** `brainstorm`'s phase 2 is the gate, and the same stop carries three more things.
+3. **Gate.** Present these items during `brainstorm`'s phase 2.
    - **The stage map**, one line per stage: what it ships, which stages it waits for, the
      reason from step 1 that makes it a stage of its own, and whether it carries a migration.
    - **The release.** The merge method the repository uses, the checks GitHub must report
@@ -65,7 +65,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
      host's permission mode before the gate, as a dry run where the step has one. List each
      refusal with the allow rule or the credential it needs, so the user grants them all at
      this stop instead of one per stage.
-   - **The authorization**, asked only when the user’s words and the release setting leave it open,
+   - **The authorization**, asked only when the user's words and the release setting leave it open,
      per the paragraph below. The options are: authorize the
      series' release; build stage one only and end at its pull request, which is the
      ordinary run; or change the split.
@@ -79,15 +79,12 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    write here), a new external reviewer, dropping data the spec does not drop, or an action
    the host asks to confirm when it happens.
 
-   **Away** does not reach this question. An authorization is consent, never a recommended
-   default. Quote any explicit consent to release this series, including a resumed run’s existing
-   `Auto.` authorization, unless the user has withdrawn it. The `production` setting (this install uses
-   `{{oneshot_release}}`) also authorizes a series when the gate ended `Outcome. answered`, or
-   `approved <path>` for a plan the user approved, such as the tracker plan `lead` runs: the user
-   chose to ship settled work, so `authorization` quotes `oneshot.release: production` and the
-   question is not asked. A gate with nothing else to settle still asks it, so the user sees the
-   stage map once. `away` and `pull request only` get no authorization from the setting. Without
-   one, leave `authorization` out of
+   Show the stage map once as a status note. Record the user's words authorizing this
+   series, including a resumed run's existing `Auto.` authorization, unless withdrawn.
+   Outside **Away**, when this install's `{{oneshot_release}}` setting is `production`, record
+   `oneshot.release: production` for `Outcome. nothing to settle`, `answered`, or
+   `approved <path>`. Honor a request to stop at the PR. If release is still undecided, ask once
+   unless the user is away. Without authorization, leave it out of
    `program.json`, build stage one to its pull request, and run `series.mjs wait input
    "authorize the release of <program folder>"`. When the user answers, run `series.mjs resume
    --authorization "<their words>"`, which is the only way the field is written later.

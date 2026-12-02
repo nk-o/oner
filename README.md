@@ -23,8 +23,8 @@ something that worked the day before. Read it and take what helps. There is no s
 
 - **Rules.** `AGENTS.md` loads into every session and sets how the agent talks, decides, edits,
   checks its work, and treats review comments.
-- **`/oneshot`.** It takes a feature or a bug from idea to an open pull request and stops at most
-  once, early, for what only you can decide.
+- **`/oneshot`.** It takes a feature or bug through review to a ready pull request or an
+  authorized release. It asks when a decision or action needs you.
 - **`/lead`.** It runs an initiative of several pull requests from a plan in your tracker, which
   it writes with you first when there is none.
 - **Review by other vendors' models.** Codex, Cursor, Claude, and Grok review a change through
@@ -81,9 +81,9 @@ the same work in the current session.
 
 A skill you name takes precedence. Follow-ups go to the task already working on them.
 
-`oneshot` reads the code, then stops at most once, only for what the stop list in **Decisions** holds,
-such as stored data, money, or access. It takes every other decision itself and lists each one
-a user could notice in its report. Everything after that runs without asking: the spec, the implementation, the project's checks, verification
+`oneshot` reads the code and asks for outstanding consent on the stop list in **Decisions**,
+such as stored data, money, or access. It takes reversible decisions and reports those you
+could notice. It then runs the spec, the implementation, the project's checks, verification
 in the running product, review by several models, fixes for what the review proves, the pull
 request, and a watch on it until checks and review bots are through. By default it does not
 merge unless you tell it to. Set `oneshot.release` to `production` in `config.json` and a run also merges the pull

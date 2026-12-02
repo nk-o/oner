@@ -10,17 +10,17 @@ argument-hint: "[feature idea, ticket, bug report, or question]"
 
 # Oneshot
 
-In the owner’s Claude Code or T3 Code session, hand the task to a background worker per
-[the dispatcher reference](references/dispatcher.md). A worker with a task brief, or a
-standalone session, runs the assigned lane here. Resume an open run from its log.
+Resume an open run on this branch from its log. Run a dispatcher brief or a series stage
+brief in this checkout. Otherwise, in the owner's Claude Code or T3 Code session, follow
+[the dispatcher reference](references/dispatcher.md). In a standalone session run the lane here.
 
 ## The contract
 
 **Gate.** Use the decision tiers in `AGENTS.md` before and after the gate. Check the facts,
 log user-visible reversible choices under **Assumptions** as `decided:` lines, and ask only for outstanding
-consent or something only the user can supply. In feature and plan lanes use `brainstorm`’s
+consent or something only the user can supply. In feature and plan lanes use `brainstorm`'s
 phase 2. In a series include its stage map and release authorization per
-[`lanes/series.md`](lanes/series.md). Otherwise show the lane’s gate. With no question left,
+[`lanes/series.md`](lanes/series.md). Otherwise show the lane's gate. With no question left,
 record `gate: nothing to settle` and continue in the same turn.
 
 The first line of the run log's **Gate** records how the gate ended, because the tail's
@@ -71,8 +71,8 @@ short result the brief asks for.
 
 **Standing consent.** Consent the user gives in words, such as "merge it yourself", goes into
 **Gate** verbatim and covers the actions it names for the rest of the run or series. When the
-host refuses a covered action, report the specific host requirement. Continue independent
-work and use `series.mjs wait permission` for a blocked series action. Consent to a series'
+host refuses a covered action, continue independent work and wait on the owner for the
+specific allow rule or credential the host requires. Record a series wait with `series.mjs wait permission`. Consent to a series'
 release becomes its `authorization` per **The authorization** in `series.md`: in `program.json`
 when step 4 writes it, later only as the answer to that section's `wait input`.
 
@@ -307,9 +307,8 @@ The fix lane still reproduces the defect, the refactor lane still pins behavior,
 perf lane still measures each task before and after.
 
 Fill the `Issue.` line with **Find the issue before the work** in `issue-tracker`, before
-the lane's first step. An issue in progress elsewhere is asked at once, the one stop besides
-the gate, with waiting as its recommendation, so an away run ends `stopped:` there rather than
-duplicating that work. Move each issue to started once the gate is settled, not before.
+the lane's first step. If the issue is in progress elsewhere, recommend waiting and ask
+before duplicating the work. An away run records `stopped:` there. Move each issue to started once the gate is settled, not before.
 
 This file is the state. It makes an unattended run auditable and lets another session pick it
 up where it stopped. Each section holds what is true now: a later run of the same check

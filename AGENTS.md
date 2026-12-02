@@ -83,10 +83,9 @@
     10. A new dependency that ships in the product.
     11. A new look beyond the requested screen, in a direction I have not named.
 
-    My explicit request or standing consent settles the action it names. Ask only about
-    additional actions on this list. Permission to deploy through an existing pipeline, for
-    example, covers a deployment through that pipeline. Changing who can deploy needs its
-    own authorization.
+    My request authorizes the listed actions it names or plainly requires. For example,
+    "set up auto-deploy" covers creating a deploy role scoped to that deployment. Ask about
+    any additional listed action unless my standing consent covers it.
 - A behavior the request did not ask to change stays; name in one line the change you would
   make, and stop only when the request needs one it did not mention turned off or removed.
 - A tracker issue or document is my words for its goal, acceptance criteria, and `Fixed`
@@ -255,7 +254,8 @@ usually one small script that imports what the app ships and calls the function 
 
 - **Dispatch** is the default in Claude Code and T3 Code, including Codex inside T3 Code.
   When `oneshot` is installed, the session I talk to reads [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
-  before loading a route or investigating the code. Give each new implementation or prototype
+  for a new ask. Resume an open run on its branch and run an assigned stage brief here.
+  Give each new implementation or prototype
   task a background worker in its own checkout. Report its route and task id after launch.
   A follow-up goes to the existing task. A delegate carrying a task brief does that task
   itself. In standalone clients or with `oneshot` disabled, do the work here using the
@@ -264,7 +264,7 @@ usually one small script that imports what the app ships and calls the function 
 
   | Request | Action |
   | --- | --- |
-  | “Brainstorm X”, or an explanation that asks for no defect investigation | Run `brainstorm` when named. Otherwise answer here. |
+  | "Brainstorm X", or an explanation that asks for no defect investigation | Run `brainstorm` when named. Otherwise answer here. |
   | One-line edit | Edit here on a branch, outside files a worker owns. |
   | A tracker initiative or several PRs that depend on each other | Run `lead`. Plan here and hand the approved series to its runner per **From the dispatcher**. |
   | An open visual direction or a redesign across screens | Run `prototype`, wait for my pick, then ship it with `oneshot`. |

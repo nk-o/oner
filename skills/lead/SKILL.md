@@ -11,7 +11,7 @@ description: >-
 `lead` coordinates an initiative and writes no code. It plans with the user, writes the
 program, hands each stage to an executor, and keeps the tracker's two layers current. Each
 stage is an oneshot stage run, and `{{skills_dir}}/oneshot/series.mjs` holds the program's
-state. In the owner’s dispatcher session, follow **From the dispatcher** before running the program.
+state. In the owner's dispatcher session, follow **From the dispatcher** before running the program.
 Read `{{skills_dir}}/oneshot/lanes/series.md` before step 2. The steps below name its
 steps and add only what the tracker and the executors change. **Layers** in the
 `issue-tracker` skill says what each tracker write holds.
