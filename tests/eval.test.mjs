@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { validateConfig } from '../build/config.mjs';
-import { CHUNK_LIMIT, chunkInstructions, toolPath, writeEvalPlugin } from '../build/eval.mjs';
+import { CHUNK_LIMIT, chunkInstructions, compareEvalResults, toolPath, writeEvalPlugin } from '../build/eval.mjs';
 import { walk } from '../build/render.mjs';
 
 const repo = resolve('.');
@@ -20,6 +20,105 @@ test('chunks break at section headings, stay under the hook limit, and rejoin', 
   for (const c of chunks) assert.ok(c.length <= CHUNK_LIMIT, `chunk of ${c.length}`);
   assert.ok(chunks[1].startsWith('## B'), 'a section that fits is never split');
   assert.ok(chunks.at(-1).endsWith(section('D', 100)));
+});
+
+test('comparison reports drops, gains, ties, and cases missing from either arm', () => {
+  const result = (scores) => ({
+    cases: Object.entries(scores).map(([name, score]) => ({ name, aggregates: { score } })),
+  });
+  assert.deepEqual(compareEvalResults(
+    result({ drop: 1, gain: 0, tie: 0.5, removed: 1 }),
+    result({ drop: 0, gain: 1, tie: 0.5, added: 0 }),
+  ), [
+    { name: 'drop', before: 1, after: 0, difference: -1 },
+    { name: 'gain', before: 0, after: 1, difference: 1 },
+    { name: 'tie', before: 0.5, after: 0.5, difference: 0 },
+    { name: 'removed', before: 1, after: null, difference: null },
+    { name: 'added', before: null, after: 0, difference: null },
+  ]);
+});
+
+test('--before renders committed rules, grades current cases, and removes its detached worktree', () => {
+  const fixture = join(root, 'comparison');
+  const executables = join(root, 'comparison-bin');
+  mkdirSync(fixture);
+  mkdirSync(executables);
+  const git = (...args) => execFileSync('git', ['-C', fixture, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('-c', 'user.name=eval', '-c', 'user.email=eval@example.invalid', 'commit', '-qm', 'Before the runner', '--allow-empty');
+  for (const dir of ['agents', 'bin', 'build', 'skills', 'targets']) {
+    cpSync(join(repo, dir), join(fixture, dir), { recursive: true });
+  }
+  mkdirSync(join(fixture, 'evals'));
+  writeFileSync(join(fixture, 'evals', 'old.txt'), 'old case');
+  writeFileSync(join(fixture, 'AGENTS.md'), 'Committed revision instructions');
+  const renderer = join(fixture, 'build', 'eval.mjs');
+  const currentRenderer = readFileSync(renderer, 'utf8');
+  writeFileSync(renderer, currentRenderer.replace("name: 'oner'", "name: 'oner-historical'"));
+  git('add', '.');
+  git('-c', 'user.name=eval', '-c', 'user.email=eval@example.invalid', 'commit', '-qm', 'Add eval runner');
+  writeFileSync(renderer, currentRenderer);
+  writeFileSync(join(fixture, 'AGENTS.md'), 'Working tree instructions');
+  rmSync(join(fixture, 'evals', 'old.txt'));
+  writeFileSync(join(fixture, 'evals', 'current.txt'), 'current case');
+
+  writeFileSync(join(executables, 'claude'), `#!/usr/bin/env node
+const { join } = require('node:path');
+const { readdirSync, readFileSync, mkdirSync, writeFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+const plugin = args[2];
+const option = (name) => args[args.indexOf(name) + 1];
+const instructionDir = join(plugin, 'context');
+const instructions = readdirSync(instructionDir).map((file) => readFileSync(join(instructionDir, file), 'utf8')).join('');
+const files = readdirSync(join(plugin, 'evals'));
+const manifest = JSON.parse(readFileSync(join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'));
+const output = option('--output-dir');
+const score = instructions.includes('Committed revision instructions') ? 1 : 0;
+mkdirSync(output, { recursive: true });
+writeFileSync(join(output, 'observed.json'), JSON.stringify({
+  instructions, files, plugin: manifest.name, options: args.slice(3).filter((arg) => !arg.startsWith(output)),
+}));
+writeFileSync(option('--json'), JSON.stringify({
+  partial: false,
+  cases: [{ name: 'synthetic', aggregates: { score }, arms: { with: [{ error: null }] } }],
+}));
+process.exitCode = score ? 0 : 1;
+`, { mode: 0o755 });
+
+  const run = (...args) => spawnSync(process.execPath, ['bin/eval.mjs', ...args], {
+    cwd: fixture, encoding: 'utf8', env: { ...process.env, PATH: executables + delimiter + process.env.PATH },
+  });
+  const originalWorktrees = git('worktree', 'list', '--porcelain');
+  const old = run('--before', 'HEAD^');
+  assert.equal(old.status, 2, old.stderr);
+  assert.match(old.stderr, /predates the eval runner/);
+  assert.equal(git('worktree', 'list', '--porcelain'), originalWorktrees);
+  const conflicting = run('--baseline', '--before', 'HEAD');
+  assert.equal(conflicting.status, 2, conflicting.stderr);
+  assert.match(conflicting.stderr, /Usage:/);
+
+  const result = run('--before', 'HEAD', '--runs', '2', '--case', 'synthetic', '--tag', 'test', '--', '--model', 'haiku');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /^synthetic\t1\t0\t-1$/m);
+  const outputs = join(fixture, '.oner', 'evals');
+  const output = join(outputs, readdirSync(outputs)[0]);
+  const read = (...parts) => JSON.parse(readFileSync(join(output, ...parts), 'utf8'));
+  assert.deepEqual(read('compare.json'), [{ name: 'synthetic', before: 1, after: 0, difference: -1 }]);
+  const before = read('before', 'observed.json');
+  const after = read('after', 'observed.json');
+  assert.match(before.instructions, /Committed revision instructions/);
+  assert.match(after.instructions, /Working tree instructions/);
+  assert.equal(before.plugin, 'oner-historical');
+  assert.equal(after.plugin, 'oner');
+  assert.deepEqual(before.files, ['current.txt']);
+  assert.deepEqual(after.files, ['current.txt']);
+  assert.deepEqual(before.options, after.options);
+  assert.deepEqual(before.options, [
+    '--scaffold', '--trust-plugin', '--no-publish', '--allow-tools', 'Bash', 'Edit', 'Write',
+    '--runs', '2', '--case', 'synthetic', '--tag', 'test', '--model', 'haiku',
+    '--ablation', 'none', '--output-dir', '--report', '--json',
+  ]);
+  assert.equal(git('worktree', 'list', '--porcelain'), originalWorktrees);
 });
 
 test('the eval plugin carries skills, the instructions as hooks, and the cases', () => {
