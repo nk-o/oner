@@ -216,9 +216,10 @@ reference](../oneshot/references/dispatcher.md) without `reserve` or `bind`, wit
 series runner` in its row's **Slot**, since its stages take their own slots.
 
 Its brief: load `lead` and take the series over per **Taking a series over**; the program
-folder; the board's **Decisions** lines that cover the program, as text; each stage that waits
-for outside work, whose `wait input` it runs before its first `next`; its inbox, read per **A
-worker's inbox** in `oneshot` before every `merge` and every `next`; and the rule that it ends
+folder; the board's **Decisions** lines that cover the program, as text; for the first runner
+only, each stage that waits for outside work, whose `wait input` it runs before its first
+`next`; its inbox, read per **A worker's inbox** in `oneshot` before every `merge` and every
+`next`; and the rule that it ends
 on any `ask` from `next`, or any other question for the user, and returns that question with
 its recommendation, and returns the report at `complete`. A `hold` ends it before the next
 merge with `## Now` written. A `cancel` stops each stage delegate it started through the host
@@ -227,7 +228,8 @@ program"`, so no session drives the series on, and ends. A restart, after an ans
 inbox, is a fresh runner whose brief adds every inbox line, with no checkout to hand over: it
 takes the series over from `## Now` and runs the `resume` the answer calls for. Where the
 host's background delegates cannot start delegates of their own, the dispatcher session stays
-the coordinator and runs step 5 itself, with every `next --wait` in the background.
+the coordinator and runs step 5 itself, those outside-work waits first, with every `next
+--wait` in the background.
 
 ## Taking a series over
 
