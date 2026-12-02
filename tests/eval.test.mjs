@@ -60,6 +60,19 @@ test('no file_exists grader uses brackets, which the eval glob treats as literal
   }
 });
 
+test('dispatch graders require the lane and an isolated checkout on the same background call', () => {
+  for (const [name, lane] of [['route-feature-plain', 'feature'], ['route-defect-question', 'fix']]) {
+    const grader = readFileSync(join(repo, 'evals', name, 'graders/routes-oneshot.md'), 'utf8');
+    const pattern = new RegExp(grader.match(/^pattern: '(.*)'$/m)[1]);
+    const call = (input) => ({ type: 'tool_use', name: 'Agent', input });
+    const trace = (...content) => JSON.stringify({ message: { role: 'assistant', content }, parent_tool_use_id: null });
+    const task = { prompt: `Run the oneshot ${lane} lane`, run_in_background: true };
+    assert.match(trace(call({ ...task, isolation: 'worktree' })), pattern);
+    assert.doesNotMatch(trace(call(task)), pattern);
+    assert.doesNotMatch(trace(call(task), call({ isolation: 'worktree' })), pattern);
+  }
+});
+
 test('every file a grader reads exists after the fixture or is named in the request', () => {
   const cases = readdirSync(join(repo, 'evals'), { withFileTypes: true }).filter((d) => d.isDirectory());
   for (const { name } of cases) {
