@@ -12,7 +12,9 @@ Read the board in the primary checkout (the first `git worktree list` entry). A 
   pick to the existing task’s inbox per **The inbox**.
 - For each new implementation task, choose the `oneshot` lane from the request. Give each
   independent change its own id and board row. Start its worker in the repository that
-  owns the change per **Starting a worker** and the client’s session reference. Include
+  owns the change per **Starting a worker** and the client’s session reference. Record its
+  repository and client project on the row before queuing or launching. Use that repository
+  for branch lookup and the same project for every restart. Include
   the lane in the brief. A prototype gets its own worker for the design decision.
 - For a `lead` initiative use one row and follow **From the dispatcher** in `lead`.
 
@@ -27,9 +29,9 @@ dispatcher took.
 ```markdown
 # Board
 
-| Id | State | Request | Worker | Slot | Branch | PR | Question |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 7 | working | <the request in the owner's words> | <worker id> | <attempt> | fix-invoice-tax | | |
+| Id | State | Request | Worker | Slot | Branch | PR | Question | Repository / project |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 7 | working | <the request in the owner's words> | <worker id> | <attempt> | fix-invoice-tax | | | <repository and client project> |
 
 ## Decisions
 - <a decided line or a correction, in the owner's words where they gave it> (scope: all | <area> | 7)

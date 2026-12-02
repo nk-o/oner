@@ -254,11 +254,12 @@ usually one small script that imports what the app ships and calls the function 
 ## Whole tasks
 
 - **Dispatch** is the default in Claude Code and T3 Code, including Codex inside T3 Code.
-  In the session I talk to, read [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
+  When `oneshot` is installed, the session I talk to reads [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
   before loading a route or investigating the code. Give each new implementation or prototype
   task a background worker in its own checkout. Report its route and task id after launch.
   A follow-up goes to the existing task. A delegate carrying a task brief does that task
-  itself. In standalone Codex and Cursor, run the route here and name it before loading it.
+  itself. In standalone clients or with `oneshot` disabled, do the work here using the
+  available skills.
 - A skill I name takes precedence. For a request in plain words, use the first matching row.
 
   | Request | Action |

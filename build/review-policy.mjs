@@ -117,6 +117,26 @@ export function fields(text, masked, start, end) {
     .map(entry => ({ offset: start + entry.index + entry[0].length, key: keyPath(entry[1].trim()) }));
 }
 
+function inlineFields(text, masked, offset) {
+  const start = masked.indexOf('{', offset);
+  if (start < 0 || text.slice(offset, start).trim()) throw new Error('auto_review must be a table');
+  const entries = [];
+  let field = start + 1, depth = 0;
+  for (let i = field; i < masked.length; i++) {
+    const ch = masked[i];
+    if (depth === 0 && (ch === ',' || ch === '}')) {
+      const equals = masked.indexOf('=', field);
+      if (equals >= field && equals < i) {
+        entries.push({ key: keyPath(text.slice(field, equals).trim()), offset: equals + 1 });
+      }
+      if (ch === '}') return { start: start + 1, entries };
+      field = i + 1;
+    } else if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+  }
+  throw new Error('unterminated auto_review inline table');
+}
+
 export function mergeReviewPolicy(text, policy) {
   const masked = mask(text);
   const tables = [...masked.matchAll(/^[ \t]*\[\[?([^\]\n]+)\]\]?[ \t\r]*$/gm)];
@@ -130,13 +150,18 @@ export function mergeReviewPolicy(text, policy) {
   const start = table?.index ?? 0;
   const end = table ? tables.find(entry => entry.index > start)?.index ?? text.length : tables[0]?.index ?? text.length;
   const statements = fields(text, masked, start, end);
-  const wanted = table ? '["extra_policy"]' : '["auto_review","extra_policy"]';
-  const keys = statements.filter(entry => JSON.stringify(entry.key) === wanted);
+  const inlineKey = !table && statements.find(entry => JSON.stringify(entry.key) === '["auto_review"]');
+  const inline = inlineKey && inlineFields(text, masked, inlineKey.offset);
+  const wanted = table || inline ? '["extra_policy"]' : '["auto_review","extra_policy"]';
+  const keys = (inline ? inline.entries : statements).filter(entry => JSON.stringify(entry.key) === wanted);
   if (keys.length > 1) throw new Error('duplicate auto_review.extra_policy');
   if (!keys.length) {
     if (!policy) return text;
     if (table) return text.slice(0, end).replace(/\s*$/, '\n') + `extra_policy = ${JSON.stringify(policy)}\n` + text.slice(end);
-    if (statements.some(entry => JSON.stringify(entry.key) === '["auto_review"]')) throw new Error('use an auto_review table instead of an inline table before building review consent');
+    if (inline) {
+      const field = `extra_policy = ${JSON.stringify(policy)}${inline.entries.length ? ', ' : ''}`;
+      return text.slice(0, inline.start) + field + text.slice(inline.start);
+    }
     if (statements.some(entry => entry.key?.[0] === 'auto_review')) return text.slice(0, end).replace(/\s*$/, '\n') + `auto_review.extra_policy = ${JSON.stringify(policy)}\n` + text.slice(end);
     return text.replace(/\s*$/, '\n\n') + `[auto_review]\nextra_policy = ${JSON.stringify(policy)}\n`;
   }

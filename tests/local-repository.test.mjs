@@ -182,16 +182,20 @@ test('changing the release setting installs and revokes merge consent without ch
   const targets = Object.fromEntries(Object.keys(TARGETS).map(name => [name, { enabled: name === 'codex', dir: join(root, name) }]));
   mkdirSync(targets.codex.dir);
   const toml = join(targets.codex.dir, 'config.toml');
-  writeFileSync(toml, '[auto_review]\nextra_policy = "Ask before deleting branches."\n');
   const externalReview = Object.fromEntries(['grok', 'claude', 'codex', 'cursor'].map(name => [name, { enabled: false }]));
-  for (const release of ['pr', 'production', 'pr']) {
-    build(repo, validateConfig({ targets, externalReview, oneshot: { release } }, repo), { auto: false });
-    const settings = readFileSync(toml, 'utf8');
-    assert.match(settings, /Ask before deleting branches\./);
-    const rules = readFileSync(join(targets.codex.dir, TARGETS.codex.instructions), 'utf8');
-    for (const installed of [settings, rules]) {
-      assert.equal(installed.includes('merge its own pull request once checks pass and review is resolved'), release === 'production');
-      assert.doesNotMatch(installed, /authorized external code review of every repository/);
+  const personal = 'extra_policy = "Ask before deleting branches."';
+  for (const policy of [`[auto_review]\n${personal}\n`, `auto_review = { nested = { values = ["}", ","] }, ${personal} }\n`, 'auto_review = {}\n']) {
+    writeFileSync(toml, policy);
+    for (const release of ['pr', 'production', 'pr']) {
+      build(repo, validateConfig({ targets, externalReview, oneshot: { release } }, repo), { auto: false });
+      const settings = readFileSync(toml, 'utf8');
+      if (policy.includes(personal)) assert.match(settings, /Ask before deleting branches\./);
+      if (policy.includes('nested')) assert.ok(settings.includes('nested = { values = ["}", ","] }'));
+      const rules = readFileSync(join(targets.codex.dir, TARGETS.codex.instructions), 'utf8');
+      for (const installed of [settings, rules]) {
+        assert.equal(installed.includes('merge its own pull request once checks pass and review is resolved'), release === 'production');
+        assert.doesNotMatch(installed, /authorized external code review of every repository/);
+      }
     }
   }
 });
