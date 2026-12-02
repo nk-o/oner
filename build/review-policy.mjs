@@ -51,8 +51,15 @@ export function mask(text) {
   return out;
 }
 
+function skipTrivia(text, offset) {
+  const trivia = /(?:\s+|#[^\n]*)*/y;
+  trivia.lastIndex = offset;
+  trivia.exec(text);
+  return trivia.lastIndex;
+}
+
 function stringValue(text, offset) {
-  while (/[ \t]/.test(text[offset] ?? '') && offset < text.length) offset++;
+  offset = skipTrivia(text, offset);
   const quote = text[offset];
   if (quote !== '"' && quote !== "'") throw new Error('auto_review.extra_policy must be a TOML string');
   const multi = text.slice(offset, offset + 3) === quote.repeat(3);
@@ -118,8 +125,8 @@ export function fields(text, masked, start, end) {
 }
 
 function inlineFields(text, masked, offset) {
-  const start = masked.indexOf('{', offset);
-  if (start < 0 || text.slice(offset, start).trim()) throw new Error('auto_review must be a table');
+  const start = skipTrivia(text, offset);
+  if (masked[start] !== '{') throw new Error('auto_review must be a table');
   const entries = [];
   let field = start + 1, depth = 0;
   for (let i = field; i < masked.length; i++) {
@@ -127,7 +134,7 @@ function inlineFields(text, masked, offset) {
     if (depth === 0 && (ch === ',' || ch === '}')) {
       const equals = masked.indexOf('=', field);
       if (equals >= field && equals < i) {
-        entries.push({ key: keyPath(text.slice(field, equals).trim()), offset: equals + 1 });
+        entries.push({ key: keyPath(text.slice(skipTrivia(text, field), equals).trim()), offset: equals + 1 });
       }
       if (ch === '}') return { start: start + 1, entries };
       field = i + 1;
@@ -139,7 +146,13 @@ function inlineFields(text, masked, offset) {
 
 export function mergeReviewPolicy(text, policy) {
   const masked = mask(text);
-  const tables = [...masked.matchAll(/^[ \t]*\[\[?([^\]\n]+)\]\]?[ \t\r]*$/gm)];
+  let depth = 0;
+  const outsideInline = masked.replace(/[{}]|[^{}\n]+/g, part => {
+    if (part === '{') depth++;
+    else if (part === '}') depth--;
+    return depth > 0 ? ' '.repeat(part.length) : part;
+  });
+  const tables = [...outsideInline.matchAll(/^[ \t]*\[\[?([^\]\n]+)\]\]?[ \t\r]*$/gm)];
   const matching = tables.filter(entry => {
     const first = entry[0].indexOf('['), last = entry[0].lastIndexOf(']');
     if (entry[0][first + 1] === '[') return false;
@@ -149,7 +162,7 @@ export function mergeReviewPolicy(text, policy) {
   const table = matching[0];
   const start = table?.index ?? 0;
   const end = table ? tables.find(entry => entry.index > start)?.index ?? text.length : tables[0]?.index ?? text.length;
-  const statements = fields(text, masked, start, end);
+  const statements = fields(text, outsideInline, start, end);
   const inlineKey = !table && statements.find(entry => JSON.stringify(entry.key) === '["auto_review"]');
   const inline = inlineKey && inlineFields(text, masked, inlineKey.offset);
   const wanted = table || inline ? '["extra_policy"]' : '["auto_review","extra_policy"]';

@@ -184,12 +184,24 @@ test('changing the release setting installs and revokes merge consent without ch
   const toml = join(targets.codex.dir, 'config.toml');
   const externalReview = Object.fromEntries(['grok', 'claude', 'codex', 'cursor'].map(name => [name, { enabled: false }]));
   const personal = 'extra_policy = "Ask before deleting branches."';
-  for (const policy of [`[auto_review]\n${personal}\n`, `auto_review = { nested = { values = ["}", ","] }, ${personal} }\n`, 'auto_review = {}\n']) {
+  const server = 'mcp_servers = {\n  auto_review = { command = "example" },\n}\n';
+  const formats = [
+    `[auto_review]\n${personal}\n`,
+    `auto_review = { nested = { values = ["}", ","] }, ${personal} }\n`,
+    'auto_review = {\n  # local rule\n  extra_policy =\n  "Ask before deleting branches.",\n}\n',
+    'auto_review = {}\n',
+    server,
+  ];
+  for (const policy of formats) {
     writeFileSync(toml, policy);
     for (const release of ['pr', 'production', 'pr']) {
       build(repo, validateConfig({ targets, externalReview, oneshot: { release } }, repo), { auto: false });
       const settings = readFileSync(toml, 'utf8');
-      if (policy.includes(personal)) assert.match(settings, /Ask before deleting branches\./);
+      if (policy.includes('Ask before')) {
+        assert.match(settings, /Ask before deleting branches\./);
+        assert.equal([...settings.matchAll(/\bextra_policy\s*=/g)].length, 1);
+      }
+      if (policy === server) assert.ok(settings.startsWith(server));
       if (policy.includes('nested')) assert.ok(settings.includes('nested = { values = ["}", ","] }'));
       const rules = readFileSync(join(targets.codex.dir, TARGETS.codex.instructions), 'utf8');
       for (const installed of [settings, rules]) {
