@@ -1158,7 +1158,10 @@ test('the hook keeps a lead coordinator going, and a new session continues a lea
 
 test('cancelling a waiting program stops next and both coordinator reminders', () => {
   const f = fixture({ reservations: true });
-  const waiting = f.series(['wait', 'input', 'pick a release time', '--stage', 'schema']);
+  const stageWait = f.series(['wait', 'input', 'pick a release time', '--stage', 'schema']);
+  assert.equal(stageWait.status, 0, stageWait.stderr);
+  const waiting = f.series(['next']);
+  assert.match(waiting.stdout, /^status waiting,/m);
   const transcript = join(f.root, 'lead.jsonl');
   writeFileSync(transcript, `<command-name>/lead</command-name>\n${waiting.stdout}`);
   assert.match(runHook(f.repo, 'SessionStart', transcript), /series is open/);
