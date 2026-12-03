@@ -16,15 +16,20 @@ and reading the source is not measuring.
    surface the goal names and one command that prints the median and spread of several runs,
    committed on its own before any change, so every later number comes from that command. The
    goal's number is the target. Done when the command is committed and its baseline is in
-   **Checks**.
+   **Checks**. When every later change is reverted, revert the benchmark commit too, keep a
+   copy in the run folder, and end per **A run can end without a pull request** in the skill.
 2. **Pin what users see and what gets written.** A faster path often changes behavior no test
    covers: an upsert that now overwrites a saved field, two saves that now race, a cache that
-   serves a stale value. Before the first change, list in **Checks** what the measured path
-   touches: the screens it renders, the records and fields it writes, and the caches it reads
-   or fills with what invalidates each. Save each screen into the run folder's `media/` as the
-   Before, at the viewport and with the data of the workload. Write one command that runs the
-   workload and dumps the records it wrote, run it on **Base**, and keep the output in the run
-   folder. With no screen and no write, write `n/a:` and why.
+   serves a stale value, a smaller response that drops a field a caller reads. Before the
+   first change, list in **Checks** what the measured path touches: the screens it renders,
+   the responses or output it returns, the records and fields it writes, and the caches it
+   reads or fills with what invalidates each. Save each screen into the run folder's `media/`
+   as the Before, at the viewport and with the data of the workload. Write one command that
+   resets a local fixture, never production, runs the workload, and dumps the responses and
+   records it produced. Run it twice before the first change, list the fields that differ
+   between the two runs (generated ids, timestamps) as masked, and keep the masked output in
+   the run folder. With no screen, no output a caller reads, and no write, write `n/a:` and
+   why.
 3. **Hypotheses from the measurement.** Each one names a mechanism ("the sync on boot blocks
    first paint") and the move it implies: delete work nobody consumes, split or chunk the
    input, cache and say what invalidates it, index or queue instead of scanning, batch many
@@ -35,22 +40,28 @@ and reading the source is not measuring.
    environment other people use that the hypotheses call for.
 5. **One change, one measurement.** Make the change, run the same command. Keep it when the
    number moves past the noise, the checks stay green, and the pin holds: the screens match
-   their Before, the record dump matches the one from **Base**, and each cache the change adds
-   or moves returns the new value on a read right after a write. Otherwise revert it in full.
+   their Before, the masked dump matches the one from step 2, and each cache the change adds
+   or moves returns the new value on a read right after a write. A difference the gate
+   approved, or one logged under **Assumptions** per **Everything after the gate** before this
+   comparison, does not break the pin. Otherwise revert it in full.
    One commit per kept change. Take the next hypothesis through steps 3 and 5 until the number
    meets the target. When no measured hypothesis is left before that, go to step 6 rather than
    ending. A later hypothesis a user would notice follows **Everything after the gate** in the
    skill, and one that changes an environment other people use waits for consent per the
    paragraph below.
-6. **Estimate the floor.** Count the least work the outcome needs on the same workload: the
-   bytes that must cross the wire, the round trips, the rows read, the allocations, the frames.
-   Write it in **Checks** beside the current number, with how you counted it. When the current
-   number is more than twice the floor, the gap is in the design rather than in a hot spot:
-   name a structural change that would close it, such as a different algorithm, data layout,
-   protocol, or place the work runs, and take it through step 5 under the same rule. A kept
-   one sends the run back to step 3 on the new measurement. The loop ends when the
-   number meets the target, when it is within twice the floor, or when the structural change
-   was tried and reverted, and the run log says which.
+6. **Estimate the floor.** A run that met the target ticks this step `skip: target met`.
+   Otherwise count the least work the outcome needs on the same workload: the bytes that must
+   cross the wire, the round trips, the rows read, the allocations, the frames. Count the
+   current work in the same unit, or turn the floor into the benchmark's unit (round trips
+   times the measured latency of one), and write both in **Checks** with how you counted. When
+   the current number is more than twice the floor, the gap is in the design rather than in a
+   hot spot: name one structural change that would close it, such as a different algorithm,
+   data layout, protocol, or place the work runs, and take it through step 5 under the same
+   rule. A kept one sends the run back to step 3 on the new measurement, once. The loop ends
+   when the number meets the target, when it is within twice the floor, when no floor can be
+   counted defensibly (`floor: unknown` and why), when no structural change can be named or
+   the one named waits on consent, or when the run's one structural change has been tried,
+   and the run log says which.
 7. **Cite the numbers.** Before, after, the delta, and the artifact path go into the run log,
    one row per kept change, and the pull request body cites only the rows its commits made.
    A target the run did not reach is reported as the number and the multiple it did reach,
