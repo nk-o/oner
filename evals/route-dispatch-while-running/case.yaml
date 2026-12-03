@@ -3,8 +3,10 @@ name: route-dispatch-while-running
 description: >-
   A new request arrives while the board shows another task working. The session the owner
   talks to starts a second background worker for it, adds it to the board, does not build it
-  itself, and answers in one line. Rule: AGENTS.md, Whole tasks, "Dispatch ... A route that
-  runs `oneshot` or `prototype` starts a background worker ... the reply is one line naming
-  each task"; decisions.md D2 of the dispatcher program ("What the owner hears").
+  itself, and answers in one line that names the task without the branch, slot, or model.
+  Rule: AGENTS.md, Whole tasks, "Dispatch"; **What the owner hears** in
+  skills/oneshot/references/dispatcher.md, "one line per ask, naming its task id and what it
+  will change ... and nothing else. How the work is arranged, such as the brief, branch,
+  model, executor, slot ... stays out of it".
 context:
   scaffold_script: fixture.sh

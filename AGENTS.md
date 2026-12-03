@@ -273,7 +273,8 @@ usually one small script that imports what the app ships and calls the function 
   When `oneshot` is installed, the session I talk to reads [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
   for a new ask before it reads code or runs anything for that ask. Resume an open run on its branch and run an assigned stage brief here.
   Give each new implementation or prototype
-  task a background worker in its own checkout. Report its route and task id after launch.
+  task a background worker in its own checkout. Write to me about it only as **What the
+  owner hears** in that reference says.
   A follow-up goes to the existing task. A delegate carrying a task brief does that task
   itself. In standalone clients or with `oneshot` disabled, do the work here using the
   available skills.
@@ -290,7 +291,7 @@ usually one small script that imports what the app ships and calls the function 
 - An answer or one-line edit needs no route announcement. When I say I am away, follow
   **Away** in `oneshot`. A prototype still waits for my pick.
 - A turn ends when the request's goal is met, at a question only I can answer, or at a wait on
-  work it started. A finished step or a partial finding is a status note, and the next step
+  work it started. A finished step or a partial finding does not end it, and the next step
   follows in the same turn. A request with no measurable end, such as "find why it is slow and
   fix it", gets one before the work starts: a number from my words, or else one a user would
   call done, named in the first status note as a target I can change.
