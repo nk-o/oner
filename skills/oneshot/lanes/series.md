@@ -59,7 +59,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
      tool's own folder, or a temporary directory, because the agent that continues the series
      may run on another host. `series.mjs` refuses a command that calls a file under the home
      directory outside the program folder. Run each one once before the gate, against
-     production as it is, and show what it printed.
+     production as it is, and show what it printed. For a table-grant check, query
+     `has_table_privilege('<role>', '<schema.table>', '<privilege>')` for the target
+     role and include a known grant as a positive control. The caller's view of
+     `information_schema.role_table_grants` can hide the target role's grants.
    - **The operator steps.** Any step the plan runs against a provider outside the pipeline,
      such as copying stored files or reading a recovery bucket, is tried once under the
      host's permission mode before the gate, as a dry run where the step has one. List each

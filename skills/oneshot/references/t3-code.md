@@ -9,8 +9,10 @@ repository's worktree config requires it.
 
 A series delegate given a client checkout runs `git fetch origin` and
 `git switch -C <branch> origin/<base>` there before opening a new stage run. The provisional
-stage branch can still point at an older base. The client owns cleanup of its delegate's
-checkout and branch.
+stage branch can still point at an older base. Before launching a dependent stage,
+check that the checkout T3 will copy contains every prerequisite merge. A current
+remote-tracking ref alone does not update that checkout. The client owns cleanup
+of its delegate's checkout and branch.
 
 Pass the launch action's attempt id as `delegate_task.clientRequestId`. Bind the returned
 task id to that attempt.

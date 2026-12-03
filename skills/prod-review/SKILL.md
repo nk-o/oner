@@ -28,7 +28,9 @@ Two shapes, and the target decides which:
   baseline is what the code promises: its callers, its tests, its docs, the data it already
   stores. Every step below still runs, with the substitution each one names.
 
-Name the shape beside the rung when you size the job. A defect in shipped code already reaches
+Name the shape beside the rung when you size the job. For migration-version
+checks, use the published default branch even when an unpublished commit is
+the requested diff base. A defect in shipped code already reaches
 users, so it outranks anything that would only merge badly.
 
 ## 1. Size the job
