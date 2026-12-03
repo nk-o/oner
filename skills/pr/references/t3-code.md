@@ -4,6 +4,11 @@ Use the listed native PR tools to create, read, list, update, and close PRs. Use
 target repository and PR number when working across repositories. If native tools are
 absent, use the CLI instructions in [Pull request description](../SKILL.md).
 
+Push the branch with `git push` before calling `pull_request_create`. When the tool has to push
+the branch itself, T3 can hold the call until the user approves running the repository's git
+hooks, and in a delegated thread nobody sees that request. On a branch already pushed, the
+tool opens the PR at once.
+
 `pull_request_create` links the PR it returns. When taking over an existing PR or after
 pushing to one, make `link_pull_request` with its full URL the next call. For a stack,
 link every layer with `link_pull_requests`. Report a linking failure. Skip read-only reviews.
