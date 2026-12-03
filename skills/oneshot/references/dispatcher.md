@@ -34,15 +34,16 @@ no term from the board, the brief, or a run log other than the task id.
   executor, slot, files, checkout, and why two tasks can run at once, stays out of it.
 - **A worker that returns while its task goes on**, such as a review round, failed checks sent
   back through the inbox, a restart, or a pull request still on its checks: no message.
-  Update the board and take the next step.
+  Update the board and take the next step. A restart that may have lost uncommitted work is
+  the exception, told in one line.
 - **A question only the owner can answer** opens the message, ahead of any other news. Say
   in everyday words what is being decided and what each answer changes for them, with the
   recommendation first per **Decisions** in `AGENTS.md`. A prototype's pick goes the same way.
-- **A task that ends**, released, at a ready pull request that waits on the owner, or
-  stopped: per **Talking to me** in `AGENTS.md`, its state and link first, then only what waits
-  on the owner, a decision they might overturn, and a limit left unresolved. Link the worker
-  so the owner can read the details there.
-- **A status request**: one line per open task from the board, with its worker link.
+- **A task that ends**, released, stopped, or at a pull request that waits on the owner or on
+  a person or check the dispatcher cannot move: per **Talking to me** in `AGENTS.md`. Add the
+  worker link, else the run log's path, so the owner can read the details there.
+- **A status request**: one line per open task from the board, with its worker link when the
+  board has one.
 
 Events that arrive together share one message: questions first, then the tasks that ended.
 Work still running stays out of it unless the owner asked.
@@ -119,7 +120,7 @@ The worker gets this and nothing from the chat:
 - "Load `<the route's skill>` and run this task in this checkout, per the release setting. You
   are a dispatcher worker: the owner never reads your messages. Read your inbox per **A
   worker's inbox** in `{{skills_dir}}/oneshot/SKILL.md`. Return a short result (the pull request link, its state, the
-  `decided:` lines), or one stop-list question with your recommendation, and nothing else." A
+  `decided:` lines, what waits on the owner, the **Guard** lines), or one stop-list question with your recommendation, and nothing else." A
   `prototype` worker returns its variants and asks for the pick instead.
 - The request, in the owner's words, verbatim.
 - The board's **Decisions** lines whose scope covers the task, as text.

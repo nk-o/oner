@@ -288,8 +288,7 @@ usually one small script that imports what the app ships and calls the function 
   | An open visual direction or a redesign across screens | Run `prototype`, wait for my pick, then ship it with `oneshot`. |
   | Other implementation work, including a reported failure or a question about one | Use `oneshot`. Pick its lane from the request, such as fix for a defect, refine for how something that exists looks, feels, or moves in a direction I name, even when I call it broken, or feature for new behavior. Independently requested changes that can ship in any order get separate tasks. |
 
-- An answer or one-line edit needs no route announcement. When I say I am away, follow
-  **Away** in `oneshot`. A prototype still waits for my pick.
+- When I say I am away, follow **Away** in `oneshot`. A prototype still waits for my pick.
 - A turn ends when the request's goal is met, at a question only I can answer, or at a wait on
   work it started. A finished step or a partial finding does not end it, and the next step
   follows in the same turn. A request with no measurable end, such as "find why it is slow and
