@@ -220,8 +220,9 @@ the answer calls for.
 Where background delegates cannot start delegates of their own, the dispatcher coordinates
 step 5 itself. It takes the same program reservation, records `launch`, and binds its own
 session id if the host provides one. Pass its attempt to every `next` and run each
-`next --wait` in the background. Release the attempt when the dispatcher finishes driving
-the program.
+`next --wait` in the background. A stage's Report goes to the series log instead of the
+chat, and the owner hears per **What the owner hears** in the dispatcher reference. Release
+the attempt when the dispatcher finishes driving the program.
 
 On cancellation, append `cancel` to the inbox and run `series.mjs cancel --program
 <folder>`. This stops the program and lists any attempts the host still needs to reconcile.
