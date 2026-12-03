@@ -34,9 +34,11 @@ stays out of the page, so a capture holds the page alone.
    bsk screenshot --out <run>/media/raw/<name>.png --json --session <id> --context <ctx> --observation <obs>
    node {{skills_dir}}/docs/scripts/shoot.mjs --crop <run>/media/raw/<name>.png --page-width 1440 \
      [--box x,y,w,h] [--spotlight x,y,w,h]... [--highlight x,y,w,h]... [--arrow x,y,w,h,from[,length]]... \
-     [--marker n,x,y,w,h,at]... [--redact x,y,w,h]... [--mark name,x,y,w,h]... --out <run>/media/<name>.webp
+     [--marker n,x,y,w,h,at]... [--redact x,y,w,h]... [--mark name,x,y,w,h]... \
+     (--even 32 | --panel | --balance | --screen) --out <run>/media/<name>.webp
    ```
-   The capture must be 2880 by 1800; `--crop` refuses a source under 2x. Repeated `--spotlight`
+   The capture must be 2880 by 1800; `--crop` refuses a source under 2x, and a crop without a
+   framing flag, which **Framing** in [screenshots.md](screenshots.md) picks. Repeated `--spotlight`
    boxes join into one bright area that holds them all; a second, separate area is
    `--spotlight-also`. `--mark name,x,y,w,h[,pad]` draws nothing and writes `<name>.json` with
    the box in percent of the finished image, grown by `--pad` or its own pad: on the
