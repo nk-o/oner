@@ -100,6 +100,12 @@
 
 ## Editing
 
+- To compare a file with another revision, read it with `git show <ref>:<path>`. If you need a
+  stash, verify that the push created the entry you intend to use and save its object ID
+  before applying it. Never pass an empty stash argument to apply or drop.
+- For scripted edits to nested code, require an exact, unique match for the region you replace.
+  Check the resulting diff and, for test edits, the test count.
+
 - Make the smallest change that solves the request. A diff larger than that is a defect.
 - Leave working code you were not asked to change. Renames, extracted helpers, reordered
   imports, and style-only edits need the task to require them.

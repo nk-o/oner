@@ -89,7 +89,9 @@ Before you start a dev server, a full build, a full test run, or a browser test,
 exit 75 stops it. Exit 0 means go. Exit 75 means memory pressure stayed
 critical after it stopped the idle servers. Then stop the servers this task started, do the work
 that needs neither, and run the gate again before the heavy step. The report says which check
-waited and for how long.
+waited and for how long. When delegate stacks compete for memory, stagger the heavy
+steps. If the repository provides a workflow that runs the same check, dispatch it for the
+branch when local capacity stays unavailable.
 
 ## When a repository is not set up
 

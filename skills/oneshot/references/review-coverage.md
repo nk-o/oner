@@ -4,7 +4,9 @@ Keep the full in-session `prod-review` in each round. Start the external script 
 default `all` unless the round can reuse a completed report or has a verified match to defer.
 Take the enabled list and requested models and effort from the installed
 `{{skills_dir}}/external-review/providers.env`. On the review lane pass **Base** to `--base`.
-For later rounds use **Round 2 base** as the tail directs.
+For later rounds use **Round 2 base** as the tail directs. Resolve the merge base to a commit
+before launch. Keep HEAD, the index and the working tree unchanged until external-review prints
+that the sanitized repository is ready.
 
 If only part of the list needs a new external review, run those enabled reviewers in parallel
 with `--provider <name>`. Pass the same pinned `--base <sha>` and intent to each command.
