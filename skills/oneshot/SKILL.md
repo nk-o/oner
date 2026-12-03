@@ -208,7 +208,7 @@ and go on with the rest of the lane.
 | A defect that exists now and can be made to happen | [`lanes/fix.md`](lanes/fix.md) |
 | New or changed behavior | [`lanes/feature.md`](lanes/feature.md) |
 | A behavior-preserving change of shape | [`lanes/refactor.md`](lanes/refactor.md) |
-| A measured slowness, or a goal for time, bytes, or memory | [`lanes/perf.md`](lanes/perf.md) |
+| A measured slowness, or a goal to cut a resource cost (time, bytes, memory, queries) or raise throughput | [`lanes/perf.md`](lanes/perf.md) |
 | A review to act on: a pull request's threads and checks, or findings pasted or handed over | [`lanes/review.md`](lanes/review.md) |
 | A feature to think through and plan, with no code in this run | [`lanes/plan.md`](lanes/plan.md) |
 
