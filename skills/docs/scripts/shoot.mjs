@@ -5,9 +5,11 @@
 //   node shoot.mjs --crop <image> --page-width <css px> [--box x,y,w,h] [--balance] [--pad <css px>]
 //     [--spotlight x,y,w,h]... [--spotlight-also x,y,w,h]... [--highlight x,y,w,h]... [--arrow x,y,w,h,from]...
 //     [--marker n,x,y,w,h,at]... [--redact x,y,w,h]... [--erase x,y,w,h]... [--mark name,x,y,w,h[,pad]]...
-//     [--even <css px> [--open top,right,bottom,left]] [--panel] --out <file>
+//     (--even <css px> [--open top,right,bottom,left] | --balance | --panel | --screen) --out <file>
 //     crops and annotates a 2x viewport screenshot taken elsewhere (`bsk screenshot` in the user's
-//     own browser); a source under 2x fails.
+//     own browser); a source under 2x fails. The framing flag is required: --even for anything on a
+//     page (a gallery, a carousel, a card, a section), --panel for an editor sidebar, --screen only
+//     for a crop cut through an app screen on purpose.
 //     Repeated --spotlight boxes join into one bright area; each --spotlight-also is an area of its own.
 //     --mark writes no pixels: <out>.json gets the box in percent of the finished image, grown by
 //     --pad (or its own pad), for a help center that draws annotations itself.
@@ -697,12 +699,18 @@ const flag = (name) => {
 };
 const all = (name) => args.flatMap((arg, index) => (arg === name ? [args[index + 1]] : []));
 const values = (value) => value.split(',').map((part) => (part === '' || Number.isNaN(Number(part)) ? part : Number(part)));
-const usage = 'Usage: node shoot.mjs <shots.json> [--out <dir>] [--only <name>] | --login <url> | --crop <image> --page-width <px> [--box x,y,w,h] [--balance] [--pad <px>] [--spotlight x,y,w,h]... [--spotlight-also x,y,w,h]... [--highlight x,y,w,h]... [--arrow x,y,w,h,from[,length]]... [--marker n,x,y,w,h,at]... [--redact x,y,w,h]... [--mark name,x,y,w,h[,pad]]... --out <file>. Repeated --spotlight boxes join into one area; --spotlight-also adds a separate one.';
+const usage = 'Usage: node shoot.mjs <shots.json> [--out <dir>] [--only <name>] | --login <url> | --crop <image> --page-width <px> [--box x,y,w,h] [--balance] [--pad <px>] [--spotlight x,y,w,h]... [--spotlight-also x,y,w,h]... [--highlight x,y,w,h]... [--arrow x,y,w,h,from[,length]]... [--marker n,x,y,w,h,at]... [--redact x,y,w,h]... [--mark name,x,y,w,h[,pad]]... (--even <px> [--open sides] | --balance | --panel | --screen) --out <file>. Repeated --spotlight boxes join into one area; --spotlight-also adds a separate one.';
 if (flag('--login')) {
   await login(flag('--login'));
 } else if (flag('--crop')) {
   if (!(Number(flag('--page-width')) > 0)) {
     console.error('--crop needs --page-width, the page width in CSS pixels');
+    process.exit(2);
+  }
+  if (!['--even', '--balance', '--panel', '--screen'].some((name) => args.includes(name))) {
+    console.error(
+      '--crop needs a framing flag. --even 32 for anything on a page, such as a gallery, a carousel, a card or a section: it keeps 32 CSS px of page around it and fails when the box cuts it. --panel for an editor sidebar. --balance for a section whose box is its own. --screen only for a crop cut through an app screen on purpose, such as the left half of an editor.',
+    );
     process.exit(2);
   }
   const spotlights = all('--spotlight').map(values);

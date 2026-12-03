@@ -70,7 +70,13 @@ clear. Shopify's own help center uses few images, and so should this one.
 Open each image at the size the reader gets it, and once more at 358 px wide, the width of a
 phone. Retake it when it shows any of these:
 
-- Uneven space around the subject, or the subject pressed against an edge.
+- Uneven space around the subject, or the subject pressed against an edge. Anything on a page,
+  such as a gallery, a carousel, a card or a section, keeps at least 32 CSS px of the page's
+  own background on every side. A slide, an arrow, a dot or a thumbnail flush with the border
+  reads as cut off, even when the rest of the image is right. Shoot it with `even: 32` (or
+  `--even 32` with `--crop`), which finds the content inside the box and fails the shot when
+  the box cuts it, instead of a box chosen by eye. Images of one kind across an article, or
+  across a help center, carry the same room.
 - An edge of something outside the subject: a neighboring panel's border, a scrollbar, a strip
   of the admin's menu.
 - A word or a line cut through at the top or the left.
@@ -180,13 +186,16 @@ Coordinates come from the shot's boxes, each measured for the mark it feeds:
   panel, lower that box's `pad` to half the gap, so the edge falls in the gap and never on the
   neighbor.
 - An Area takes a box of its own with `pad: 8`, as a drawn outline does.
-- A Pointer's or a Marker's point sits in empty space beside the control, inside the same
-  panel or toolbar, because a Marker draws a solid badge centred on its point, and so does a
-  Pointer on a phone. For a sidebar control, put it just inside the panel's edge, level with
-  the control; for a toolbar icon, in the toolbar's empty space next to it. The default box's
-  padded edge is only where to start: when that edge falls outside the panel, such as on the
-  canvas beside a sidebar or on the content above a toolbar, move the point back inside, or the
-  line reads as pointing at something else.
+- A Pointer's label sits outside the screenshot, in the frame's margin, so its point decides
+  what the line crosses. For a control in a sidebar at the image's side, the point goes on that
+  edge of the image, level with the control (`x` about 97 for the right edge, `side="right"`;
+  about 3 for the left, `side="left"`), so the line runs from the margin straight to it and
+  covers nothing. For a toolbar button or anything on the canvas, the point goes on the
+  element's top edge with `side="top"`, or its bottom edge with `side="bottom"` when the
+  element sits low, so the line drops onto it from the margin. Never a point in the middle of
+  the picture with a sideways label, whose line crosses the content.
+- A Marker's point sits in empty space beside the control, inside the same panel or toolbar,
+  because it draws a solid badge centred on its point, and so does a Pointer on a phone.
 - An Arrow takes a box with `pad: 4`, so its tip lands on the control and not a spotlight's
   margin away. The tip sits on that box's edge facing its tail, and its tail in empty space on
   the side the pixel rules below name.
