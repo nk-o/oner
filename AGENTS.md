@@ -273,8 +273,8 @@ usually one small script that imports what the app ships and calls the function 
   When `oneshot` is installed, the session I talk to reads [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
   for a new ask before it reads code or runs anything for that ask. Resume an open run on its branch and run an assigned stage brief here.
   Give each new implementation or prototype
-  task a background worker in its own checkout. Write to me about it only as **What the
-  owner hears** in that reference says.
+  task a background worker in its own checkout. Write to me about it only as
+  **Messages to the owner** in that reference says.
   A follow-up goes to the existing task. A delegate carrying a task brief does that task
   itself. In standalone clients or with `oneshot` disabled, do the work here using the
   available skills.

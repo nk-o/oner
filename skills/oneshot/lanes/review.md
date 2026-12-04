@@ -10,7 +10,7 @@ agent, or a list the user pasted. Each one is a claim to check.
    When the review was pasted or handed over as a file, number its items yourself, in the order
    given. When both exist, the pull request's items come first and the pasted ones continue the
    numbering. One list either way, and every later step answers in its numbers.
-2. **Verdict everything, edit nothing.** Run `resolve-review` on the list as far as its verdict
+2. **Rule on every finding, edit nothing.** Run `resolve-review` on the list as far as its verdict
    table and no further: open the code each finding points at and rule `FIX`, `WRONG`, `STALE`,
    `LATER`, or `DECIDE`. On a pull request, `pr-feedback`'s two rulings apply on top: a thread
    GitHub marks outdated is `STALE`, and a comment only its author can settle gets a drafted

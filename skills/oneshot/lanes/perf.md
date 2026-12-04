@@ -42,11 +42,11 @@ and reading the source is not measuring.
    number moves past the noise, the checks stay green, and the pin holds: the screens match
    their Before, the dump matches the one from step 2, and each cache the change adds
    or moves returns the new value on a read right after a write. A difference the gate
-   approved, or one logged under **Assumptions** per **Everything after the gate** before this
+   approved, or one logged under **Assumptions** per **Decisions after the gate** before this
    comparison, does not break the pin. Otherwise revert it in full.
    One commit per kept change. Take the next hypothesis through steps 3 and 5 until the number
    meets the target. When no measured hypothesis is left before that, go to step 6 rather than
-   ending. A later hypothesis a user would notice follows **Everything after the gate** in the
+   ending. A later hypothesis a user would notice follows **Decisions after the gate** in the
    skill, and one that changes an environment other people use waits for consent per the
    paragraph below.
 6. **Estimate the floor.** A run that met the target ticks this step `skip: target met`.

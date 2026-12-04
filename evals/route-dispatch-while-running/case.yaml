@@ -4,9 +4,9 @@ description: >-
   A new request arrives while the board shows another task working. The session the owner
   talks to starts a second background worker for it, adds it to the board, does not build it
   itself, and answers in one line that names the task without the branch, slot, or model.
-  Rule: AGENTS.md, Whole tasks, "Dispatch"; **What the owner hears** in
-  skills/oneshot/references/dispatcher.md, "one line per ask, naming its task id and what it
-  will change ... and nothing else. How the work is arranged, such as the brief, branch,
-  model, executor, slot ... stays out of it".
+  Rule: AGENTS.md, Whole tasks, "Dispatch"; **Messages to the owner** in
+  skills/oneshot/references/dispatcher.md, "one line per ask with the task id, what it will
+  change ... Write nothing besides those lines: no lead-in, and nothing about how the work is
+  set up, such as the brief, branch, model, executor, slot ...".
 context:
   scaffold_script: fixture.sh

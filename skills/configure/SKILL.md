@@ -128,7 +128,7 @@ Start `node {{repo_dir}}/bin/ui.mjs` in the background and give the user the `Se
 prints. It runs until that process stops, and a second start finds the running one. The page changes
 the same `config.json` and rebuilds on save.
 
-## Two effects to mention when they apply
+## What to tell the user after a change
 
 - The rules and the language load when a session starts, so they take effect in the next
   session, not this one.

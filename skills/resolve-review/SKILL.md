@@ -15,7 +15,7 @@ allowed-tools: Bash(git status*), Bash(git log*), Bash(git diff*), Bash(git show
 - Scope: !`d=$(git rev-parse --abbrev-ref --verify -q origin/HEAD 2>/dev/null || echo main); git diff "$d"...HEAD --shortstat 2>/dev/null || echo "no diff"`
 - Uncommitted: !`git status --porcelain 2>/dev/null | wc -l | tr -d ' '` file(s)
 
-## Verdict everything before editing anything
+## Rule on every finding before editing anything
 
 Open the code each finding points at. One fix can invalidate the next finding, so decide the
 whole list first. A finding this session already verified against a line it quoted keeps that
