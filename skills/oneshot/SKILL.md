@@ -30,7 +30,7 @@ The first line of the run log's **Gate** records how the gate ended, because the
 `Outcome. approved <path>` when the lane took its decisions from a plan the user approved
 earlier.
 
-**A turn ends only where the run waits.** A message with no tool call ends the turn, and the
+**When a turn ends.** A message with no tool call ends the turn, and the
 run stands still until someone types, who may be asleep. After the gate, none of these ends a
 turn: a summary that names the next step instead of taking it, an offer to go on unless the
 user objects, a list of decisions none of which blocks the rest (take each and log it under
@@ -44,7 +44,7 @@ user, set `Status. waiting` in the run log, and back to `running` when the answe
 While it reads `running`, the host's lifecycle hook catches a turn that ends with steps still
 open in the log's **Lane**, and names them.
 
-**A called skill's ending is not the run's.** Its Report, its closing line, its offer, its
+**After a called skill finishes.** Its Report, its closing line, its offer, its
 "then stop", and its "leave pushing to the user" are for when the user runs it alone. Here its
 output goes where the lane step says, usually the run log, and the next step follows.
 
@@ -82,7 +82,7 @@ other people use, goes into one message that lists them all, and the run waits o
 one. The log records where each secret lives, such as a credential store item or an env file
 path, and never its value, so a later turn reuses it.
 
-**Everything after the gate is decided here, and not silently.** Each decision taken during
+**Decisions after the gate.** Each decision taken during
 the run goes into the run log's **Assumptions** by its tier in **Decisions** in `AGENTS.md`,
 one a user could notice as a `decided: <what>, because <why>` line. The stop list there holds
 after the gate as it does at the gate: an item on it is a hard stop wherever it comes up, and
@@ -104,7 +104,7 @@ the consent it needs under **Assumptions**, set the **Gate**'s line to `Outcome.
 **Release** does not merge, report it as a line that waits on the user, and go on with the
 work that does not depend on it. When the request cannot be met without it, set
 `Status. stopped: <that line>` and report. A behavior that already works stays per
-**Everything after the gate**, and where that section stops and asks, the run stops this
+**Decisions after the gate**, and where that section stops and asks, the run stops this
 way. What only the user can do, and a check the tail calls a hard stop, still stop, and a
 series' release is never authorized this way.
 
@@ -123,7 +123,7 @@ to the tail's **Release** step, which merges and checks production, and so does 
 run: the coordinator takes the actions `next` prints next, per step 5 of `series.md`, and
 does not end the turn with a report.
 
-**The code's author is not its only reader.** Delegate and review the returned diff, or write it
+**A second reader for the code.** Delegate and review the returned diff, or write it
 yourself and let the review stage read it. Which one is your call. See **Delegating the work**.
 
 ## Delegating the work
@@ -175,7 +175,7 @@ checkout. Give parallel writers separate checkouts and let each follow `implemen
 step. Set `Status. waiting` before ending a turn while work is outstanding, and set it back to
 `running` on return.
 
-**No subagents available changes how a step runs, not whether it runs.** Write the code
+**Without subagents**, every step still runs. Write the code
 yourself, then review it in a separate pass whose only input is the diff, and say so. `external-review`
 is unaffected: it starts separate processes.
 

@@ -77,7 +77,7 @@ give each its own worktree runs them one after another. Each starts per **Delega
 ## Unattended
 
 When `oneshot` runs this skill, a stop the third Deviations rule calls for follows
-**Everything after the gate** in `oneshot`. Each decision is recorded as one line with its
+**Decisions after the gate** in `oneshot`. Each decision is recorded as one line with its
 reason and its evidence under **Assumptions** in the run log (`.oner/NNN-slug/oneshot.md`, the
 file the hook names), and reported at the end when the user might overturn it. That log is the one place assumptions
 live, so plan.md gets no copy.

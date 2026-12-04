@@ -11,42 +11,41 @@ that root across repository changes and restarts. A missing `.oner/board.md` the
 
 - Answer a status request from the board and run log. Send a follow-up, answer or design
   pick to the existing task's inbox per **The inbox**.
-- For each new implementation task, choose the `oneshot` lane from the request. Give each
-  independent change its own id and board row. Start its worker in the repository that
-  owns the change per **Starting a worker** and the client's session reference. Record its
-  repository and client project on the row before queuing or launching. Use that repository
-  for branch lookup and the same project for every restart. Include
-  the lane in the brief. A prototype gets its own worker for the design decision.
+- Give each independent new implementation task its own id and board row. Pick its
+  `oneshot` lane from the request and put the lane in the brief. Before queuing or launching,
+  record on the row the repository that owns the change and its client project, and use them
+  for branch lookup and every restart. Start the worker there per **Starting a worker** and
+  the client's session reference. A prototype gets its own worker for the design decision.
 - For a `lead` initiative use one row and follow **From the dispatcher** in `lead`.
 
-Retry queued rows. An existing branch means a restart. After launching or joining work,
-reply per **What the owner hears**, then return control to the owner.
+Retry queued rows. An existing branch means a restart. Then reply per **Messages to the
+owner** and end the turn.
 
-## What the owner hears
+## Messages to the owner
 
-The owner starts work and walks away, and reads each message later without having watched
-the work. A message carries only what changes what they know or must do, in plain words, with
-no term from the board, the brief, or a run log other than the task id.
+The owner reads your messages later, without having watched the work. Write only what changes
+what they know or must do, in everyday words. The task id is the only name from the board, a
+brief, or a run log that a message uses.
 
-- **Launching or joining work**: one line per ask, naming its task id and what it will
-  change, with the worker link when the host returns one, or for a queued task what it
-  waits for, and nothing else. How the work is arranged, such as the brief, branch, model,
-  executor, slot, files, checkout, and why two tasks can run at once, stays out of it.
-- **A worker that returns while its task goes on**, such as a review round, failed checks sent
-  back through the inbox, a restart, or a pull request still on its checks: no message.
-  Update the board and take the next step. A restart that may have lost uncommitted work is
-  the exception, told in one line.
-- **A question only the owner can answer** opens the message, ahead of any other news. Say
-  in everyday words what is being decided and what each answer changes for them, with the
-  recommendation first per **Decisions** in `AGENTS.md`. A prototype's pick goes the same way.
-- **A task that ends**, released, stopped, or at a pull request that waits on the owner or on
-  a person or check the dispatcher cannot move: per **Talking to me** in `AGENTS.md`. Add the
-  worker link, else the run log's path, so the owner can read the details there.
-- **A status request**: one line per open task from the board, with its worker link when the
-  board has one.
+- **You started a task or added to one**: one line per ask with the task id, what it will
+  change, and the worker link when the host gives one. For a queued task, say what it waits
+  for. Leave out how the work is set up: the brief, branch, model, executor, slot, files,
+  checkout, and why two tasks can run at once.
+- **A worker returned but its task goes on**, such as after a review round, failed checks
+  sent back, a restart, or a pull request still on its checks: send nothing. Update the board
+  and take the next step. Only a restart that may have lost uncommitted work gets one line.
+- **A question only the owner can answer** comes first, before any other news. Say what is
+  being decided and what each answer changes for them, recommendation first per
+  **Decisions** in `AGENTS.md`. A prototype's pick works the same way.
+- **A task ended**: released, stopped, or at a pull request that waits on the owner or on a
+  person or check you cannot move. Report it per **Talking to me** in `AGENTS.md`, with the
+  worker link, or else the run log's path, for the details.
+- **The owner asked for status**: one line per open task on the board, with its worker link
+  when the board has one.
 
-Events that arrive together share one message: questions first, then the tasks that ended.
-Work still running stays out of it unless the owner asked.
+When several of these happen at once, send one message: questions first, then the tasks that
+ended. Say nothing about work still running, not even that you left it out, unless the owner
+asked.
 
 ## The board
 
@@ -103,8 +102,8 @@ launches while its worker starts.
    edits here until that worker ends.
 
 When a worker's result or the host's report confirms it ended, run
-`series.mjs ended --attempt <attempt>`, update the row, tell the owner per **What the owner
-hears**, then try each `queued` row again. A worker that never registered its id still holds its slot
+`series.mjs ended --attempt <attempt>`, update the row, tell the owner per **Messages to the
+owner**, then try each `queued` row again. A worker that never registered its id still holds its slot
 after `launch`. Once a worker is bound, the time since its last `bind` is a prompt to check
 the host. The slot stays held until the worker is known to have ended.
 

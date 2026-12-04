@@ -29,7 +29,7 @@ Git, T3, Docker, WordPress and macOS are optional. Do not infer their presence f
 Use --root for projects outside the discovered folders. Read --help for flags and the relevant
 section of [the command reference](dev-tidy.md) for implementation details or scheduling.
 
-## Cleanup contract
+## How to clean up
 
 1. Measure the problem, then choose only the applicable modules. A capability report is not a
    cleanup preview. Scope actual previews with the flags in the selected guidance.
