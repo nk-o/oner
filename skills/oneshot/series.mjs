@@ -11,7 +11,7 @@
 //   series.mjs wait <auth|permission|decision|input|review> <pending action> [--stage <id>] [--program <dir>]
 //   series.mjs resume [--stage <id>] [--recheck <stage>] [--authorization <the user's words>] [--program <dir>]
 //   series.mjs amend --stage <id> (--accept <command> | --waive-accept <reason>) [--program <dir>]
-//   series.mjs amend (--stages <file> | --release <file>) --approval <the user's words> [--program <dir>]
+//   series.mjs amend (--stages <file> [--drop <id>]... | --release <file>) --approval <the user's words> [--program <dir>]
 //   series.mjs report [--program <dir>]
 //   series.mjs reserve (--task <id> | --program <dir>)
 //   series.mjs launch --attempt <id>
@@ -882,7 +882,14 @@ function amendProgram({ p, root, slots }, dir, stageId, a) {
         if (extra.length) throw new Refusal(`Stage ${s?.id} sets ${extra.join(', ')}, which only series.mjs writes.`);
         if (started.some((x) => x.id === s.id)) throw new Refusal(`Stage ${s.id} has started; it stays as it is.`);
       }
-      const before = p.stages.filter((s) => !started.includes(s)).map((s) => s.id);
+      const removed = p.stages
+        .filter((s) => !started.includes(s) && !listed.some((next) => next.id === s.id))
+        .map((s) => s.id);
+      const drops = a.drop ?? [];
+      const extraDrops = drops.filter((id) => !removed.includes(id));
+      if (extraDrops.length) throw new Refusal(`Stages ${extraDrops.join(', ')} are not being removed.`);
+      const missingDrops = removed.filter((id) => !drops.includes(id));
+      if (missingDrops.length) throw new Refusal(`Keep these stages in the file or explicitly pass ${missingDrops.map((id) => `--drop ${id}`).join(' ')}.`);
       // A kept stage keeps its open question, and next derives the program's wait again.
       const asked = Object.fromEntries(p.stages.filter((s) => !started.includes(s) && s.waiting).map((s) => [s.id, s.waiting]));
       p.stages = [...started, ...listed.map((s) => ({ ...s, ...(asked[s.id] ? { waiting: asked[s.id] } : {}) }))];
@@ -890,7 +897,7 @@ function amendProgram({ p, root, slots }, dir, stageId, a) {
         p.status = 'running';
         delete p.waiting;
       }
-      Object.assign(record, { removed: before.filter((id) => !listed.some((s) => s.id === id)), stages: listed.map((s) => s.id) });
+      Object.assign(record, { removed, stages: listed.map((s) => s.id) });
     }
     if (a.release) {
       p.release = readJson(a.release, 'Release file');
@@ -923,6 +930,10 @@ function main(argv) {
     if (argv[i] === '--program') {
       given = argv[++i];
       if (!given?.trim() || given.startsWith('--')) throw new Refusal('--program requires a directory.');
+    } else if (argv[i] === '--drop') {
+      const id = argv[++i];
+      if (!id?.trim() || id.startsWith('--')) throw new Refusal('--drop requires a stage id.');
+      (amend.drop ??= []).push(id);
     } else if (['--accept', '--waive-accept', '--stages', '--release', '--approval'].includes(argv[i])) amend[argv[i].slice(2)] = argv[++i];
     else if (argv[i] === '--wait') wait = Number(argv[++i]);
     else if (argv[i] === '--recheck') recheck = argv[++i];
@@ -932,8 +943,11 @@ function main(argv) {
     else args.push(argv[i]);
   }
   const [command, ...rest] = args;
+  if (amend.drop && (command !== 'amend' || !amend.stages || stage)) {
+    throw new Refusal('--drop requires amend --stages.');
+  }
   if (!['next', 'cancel', 'wait', 'resume', 'amend', 'report', 'reserve', 'launch', 'bind', 'ended', 'reviewed', 'tracked'].includes(command) || !(wait >= 0)) {
-    throw new Refusal('Usage: series.mjs next [--wait <seconds>] [--attempt <runner attempt>] | cancel | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> --approval <words> | amend --release <file> --approval <words> | reserve (--task <id> | --program <dir>) | launch --attempt <id> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
+    throw new Refusal('Usage: series.mjs next [--wait <seconds>] [--attempt <runner attempt>] | cancel | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> [--drop <id>]... --approval <words> | amend --release <file> --approval <words> | reserve (--task <id> | --program <dir>) | launch --attempt <id> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
   }
   if (command === 'reserve') {
     if (Boolean(controls.task?.trim()) === Boolean(given?.trim())) {

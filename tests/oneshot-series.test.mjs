@@ -710,10 +710,35 @@ test('amend replaces the stages not started yet, keeps started ones, and records
   writeFileSync(file, JSON.stringify([{ id: 'ui', state: 'done' }]));
   assert.match(f.series(['amend', '--stages', file, '--approval', 'skip']).stderr, /sets state, which only series.mjs writes/);
   writeFileSync(file, JSON.stringify([{ id: 'api', after: ['missing'] }]));
-  r = f.series(['amend', '--stages', file, '--approval', 'broken']);
+  r = f.series(['amend', '--stages', file, '--drop', 'ui', '--approval', 'broken']);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /comes after missing/);
   assert.deepEqual(f.record().stages.map((s) => s.id), ['schema', 'ui', 'api']);
+});
+
+test('amend requires each removed pending stage to be named', () => {
+  const f = fixture();
+  const before = f.record();
+  before.stages.push({ id: 'ui', after: ['schema'], accept: ['true'] });
+  f.writeRecord(before);
+  const file = join(f.root, 'stages.json');
+  writeFileSync(file, JSON.stringify(before.stages.slice(0, 1)));
+  const amend = ['amend', '--stages', file, '--approval', 'Keep only the schema stage'];
+
+  const missing = f.series(amend);
+  assert.equal(missing.status, 2, missing.stderr);
+  assert.match(missing.stderr, /--drop api --drop ui/);
+  assert.deepEqual(f.record(), before);
+
+  const extra = f.series([...amend, '--drop', 'api', '--drop', 'ui', '--drop', 'schema']);
+  assert.equal(extra.status, 2, extra.stderr);
+  assert.match(extra.stderr, /schema.*not being removed/);
+  assert.deepEqual(f.record(), before);
+
+  const approved = f.series([...amend, '--drop', 'api', '--drop', 'ui']);
+  assert.equal(approved.status, 0, approved.stderr);
+  assert.deepEqual(f.record().stages.map((s) => s.id), ['schema']);
+  assert.deepEqual(f.record().amendments[0].removed, ['api', 'ui']);
 });
 
 test('release commands that call files outside the program folder are refused until moved in', () => {

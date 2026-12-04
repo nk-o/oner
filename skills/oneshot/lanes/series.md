@@ -322,9 +322,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
 
    **Changing the plan.** A stage that grows while it is built is not split, per step 1.
    When the user revises the program while it runs, rewrite `spec.md` and `plan.md` in the
-   program folder, write the stages not started yet to a file, in the shape of
+   program folder, write the full list of stages that should remain pending to a file, in the shape of
    `program.json`'s `stages`, and run `series.mjs amend --stages <file> --approval "<the
-   user's words, verbatim>"`. When the user's own message asks for the new stage, that message
+   user's words, verbatim>"`. Pass `--drop <id>` for each pending stage the user approved removing.
+   When the user's own message asks for the new stage, that message
    is the approval: amend without asking, and show the new stage map in a status note. Ask
    first only when the change alters a started stage or a gate decision, drops data, touches
    payments, or reaches one of `oneshot`'s hard stops, which the first authorization never
