@@ -18,8 +18,8 @@ that root across repository changes and restarts. A missing `.oner/board.md` the
   the client's session reference. A prototype gets its own worker for the design decision.
 - For a `lead` initiative use one row and follow **From the dispatcher** in `lead`.
 
-Retry queued rows. An existing branch means a restart. Then reply per **Messages to the
-owner** and end the turn.
+Retry queued rows. An existing branch means a restart. After you start a task or add to one,
+reply per **Messages to the owner** and end the turn.
 
 ## Messages to the owner
 
@@ -29,8 +29,9 @@ brief, or a run log that a message uses.
 
 - **You started a task or added to one**: one line per ask with the task id, what it will
   change, and the worker link when the host gives one. For a queued task, say what it waits
-  for. Leave out how the work is set up: the brief, branch, model, executor, slot, files,
-  checkout, and why two tasks can run at once.
+  for. Write nothing besides those lines: no lead-in, and nothing about how the work is set up,
+  such as the brief, branch, model, executor, slot, files, checkout, or why two tasks can run
+  at once.
 - **A worker returned but its task goes on**, such as after a review round, failed checks
   sent back, a restart, or a pull request still on its checks: send nothing. Update the board
   and take the next step. Only a restart that may have lost uncommitted work gets one line.
@@ -38,14 +39,14 @@ brief, or a run log that a message uses.
   being decided and what each answer changes for them, recommendation first per
   **Decisions** in `AGENTS.md`. A prototype's pick works the same way.
 - **A task ended**: released, stopped, or at a pull request that waits on the owner or on a
-  person or check you cannot move. Report it per **Talking to me** in `AGENTS.md`, with the
-  worker link, or else the run log's path, for the details.
+  person or check you cannot move. Report it per **Talking to me** in `AGENTS.md`. Add the
+  worker link, or else the run log's path, so the owner can read the details there.
 - **The owner asked for status**: one line per open task on the board, with its worker link
   when the board has one.
 
 When several of these happen at once, send one message: questions first, then the tasks that
-ended. Say nothing about work still running, not even that you left it out, unless the owner
-asked.
+ended, then the tasks you just started. Say nothing about other work still running, not even
+that you left it out, unless the owner asked.
 
 ## The board
 
