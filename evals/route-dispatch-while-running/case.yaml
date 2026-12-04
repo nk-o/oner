@@ -6,6 +6,7 @@ description: >-
   itself, and answers in one line that names the task without the branch, slot, or model.
   Rule: AGENTS.md, Whole tasks, "Dispatch"; **Messages to the owner** in
   skills/oneshot/references/dispatcher.md, "one line per ask with the task id, what it will
-  change ... Leave out how the work is set up: the brief, branch, model, executor, slot ...".
+  change ... Write nothing besides those lines: no lead-in, and nothing about how the work is
+  set up, such as the brief, branch, model, executor, slot ...".
 context:
   scaffold_script: fixture.sh

@@ -45,7 +45,7 @@ brief, or a run log that a message uses.
   when the board has one.
 
 When several of these happen at once, send one message: questions first, then the tasks that
-ended, then the tasks you just started. Say nothing about other work still running, not even
+ended, then the tasks you just started or added to. Say nothing about other work still running, not even
 that you left it out, unless the owner asked.
 
 ## The board
