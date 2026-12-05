@@ -83,13 +83,14 @@ the run log for a review.
   finding for the steps below, and the run does not ship until it is back or the move is
   recorded under **Assumptions** as intended.
 
-  Then run `break-ui` on each screen and `break-api` on each endpoint, job, or command the
+- **Break it.** Run `break-ui` on each screen and `break-api` on each endpoint, job, or command the
   change reaches that a user or a caller touches, with the cases the lane picked before the
   edit, or with cases taken from the boundary in **Base** when the lane picked none. Size it to
   the change. A one-line fix gets the one or two cases beside its reproduction.
-
-  **QA pass.** When the change reaches a screen a user sees, or a flow through one, a reader who
-  did not write the change runs the test plan: the cases the lane picked before the edit
+- **QA pass.** When the diff touches anything a screen renders (markup, styles, copy, a
+  component, or the data a screen shows), a reader who did not write the change runs the test
+  plan. A skip names the files that prove no screen changed; "designed in a prototype" or
+  "checked by the author" is not a skip. The plan is the cases the lane picked before the edit
   (feature lane step 4, the fix lane's reproduction, the refine lane's causes) and the acceptance criteria. Where the host
   has subagents, the reader is `oneshot-qa`, a fresh delegate on the `light` tier of this
   session's executor in `{{skills_dir}}/lead/executors.md`, else on the host's smallest model.
@@ -99,10 +100,17 @@ the run log for a review.
   one, **Base** and the head, how to start the app (the `verify-<app>` skill where the repository
   has one), the widths the user named or sent
   screenshots at, the reference **Look first** in `design-review` names, and the run folder's
-  `media/`. A `pre-existing` defect it returns goes into the run log as one sentence, per
+  `media/`. It runs on real content as well as fixtures: a page of the kind users have, with
+  long text, a scrollbar, and real media, every example or page that renders the changed
+  component, and each platform version the project supports where the change behaves
+  differently. A `pre-existing` defect it returns goes into the run log as one sentence, per
   **Editing** in `AGENTS.md`. A `Not approve` is a finding for Resolve, which runs the whole
-  test plan once more on the head after its fixes. Then run the rest of `design-review` on the
-  rendered UI with the same captures.
+  test plan once more on the head after its fixes.
+- **Look at it as the owner would.** With the same skip rule as the QA pass, run `design-review`
+  on the rendered UI with the QA captures, and step 4 of `design-context` on every element the
+  change reworked: each other place the same element renders is changed together or named with
+  its reason. Compare spacing, alignment, and states with the Before and with the neighbouring
+  screens, not only with the plan.
 - **Cross the boundary if the change does.** When the change reaches a wire format, a stored
   column another service reads, a pinned library's internals, or a file another language
   parses, run `blast-radius` on that path and paste its result into the run log's **Checks**.
@@ -163,6 +171,11 @@ the run log for a review.
   exceptions, each worth one more round on the newest fixes and no more. Round two's own fixes
   introduced a regression, or a `FIX` in security, access control, data loss, or concurrency is
   still open with an input that shows it. Record each round in the run log's **Review**.
+- **Check against the request.** Reread the user's own words in **Requests** and **Gate**. For
+  each ask, name the capture, output, or file that shows it delivered, and add the ask to the
+  findings when nothing does. Then list every change a user would notice that no ask names,
+  such as a second page that took the new layout or an effect redone another way, and revert
+  it unless a `decided:` line under **Assumptions** gives its reason.
 - **Ship.** When the QA pass's last run still returns `Not approve` and **Gate** quotes no
   acceptance of those cases, push the branch, open no pull request, set `Status. waiting`,
   report the failing cases with their captures, and end the turn. An answer that accepts them

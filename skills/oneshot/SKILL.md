@@ -111,7 +111,8 @@ way. What only the user can do, and a check the tail calls a hard stop, still st
 series' release is never authorized this way.
 
 **A skipped step stays visible.** A lane step you decide not to run stays in the log's
-**Lane** as `- [x] <title> skip: <reason>`, never dropped. The lane files exist to stop a run
+**Lane** as `- [x] <title> skip: <reason>`, never dropped. Tick or skip one line at a time,
+after its step ran or its reason was checked, never several lines in one edit. The lane files exist to stop a run
 from reading a lane, then writing a bespoke plan that loses half of it.
 
 **A run can end without a pull request.** When the lane itself ends the work (the fix lane
