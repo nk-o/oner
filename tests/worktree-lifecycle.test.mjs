@@ -171,6 +171,12 @@ if (kind === 'buildx' && action === 'version') { process.exit(s.noBuildx ? 1 : 0
 if (kind === 'buildx' && action === 'imagetools') {
   const reference = args.at(-1);
   fs.appendFileSync(file + '.registry', reference + '\\n');
+  if (s.aliasOnRegistry) {
+    const { imageId, digest } = s.aliasOnRegistry;
+    s.image.find(image => image.Id === imageId).RepoDigests.push(digest);
+    delete s.aliasOnRegistry;
+    fs.writeFileSync(file, JSON.stringify(s));
+  }
   process.exit((s.registryDigests || []).includes(reference) ? 0 : 1);
 }
 if (s.fail === action || s.fail === kind + '-' + action) { console.error('fixture failure'); process.exit(1); }
@@ -326,6 +332,20 @@ test('manual Docker image cleanup refuses a plan when a container has an image m
   assert.equal(preview.status, 1);
   assert.match(preview.stderr, /image mounts do not expose their pinned image IDs/);
   assert.equal(existsSync(d.plan), false);
+});
+
+
+test('manual Docker image cleanup keeps an image that gains a digest alias during registry verification', () => {
+  const d = publicImageFixture(fixture());
+  assert.equal(d.run().status, 0);
+  const state = d.read();
+  const digest = `private-mirror/node@sha256:${'a'.repeat(64)}`;
+  state.aliasOnRegistry = { imageId: d.publicId, digest };
+  d.write(state);
+  const apply = d.run('--yes');
+  assert.equal(apply.status, 1);
+  assert.match(apply.stderr, /references changed\. Preview again/);
+  assert.ok(d.read().image.find(image => image.Id === d.publicId)?.RepoDigests.includes(digest));
 });
 
 function serverRange(dir, port, names = ['web']) {
