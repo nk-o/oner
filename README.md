@@ -170,6 +170,7 @@ a new project.
 | | `/dev-tidy` | clears merged worktrees, stale dev servers, and old build caches from the machine |
 | | `/reflect` | turns what went wrong in a session into rules, applied only on your approval |
 | | `/deslop` | slims a project: narrating comments, tests that guard nothing, unreached code, and copied helpers go |
+| | `/deslop --audit [path]` | reports evidence for cleanup candidates, unique tests, and gaps without editing the project |
 
 An agent also loads a skill on its own when a task calls for it. `/deslop`,
 `/external-review`, `/improve-code`, and `/improve-ui` are the exceptions

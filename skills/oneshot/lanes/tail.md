@@ -9,8 +9,9 @@ the run log for a review.
   off and that file is missing, read **Editing**, **Shaping code**, and **Verifying** in
   `AGENTS.md` instead, and leave what they do not settle as it is.
   Remove what the criteria name in every kind, with the proof each kind asks for, plus options
-  nothing uses and edits outside the task. An item they mark `DECIDE` stays as it is and goes
-  into the report. Give the comments to a subagent when you wrote them. A relaxed gate, a behavior
+  nothing uses and edits outside the task. Record consequential coverage gaps as findings.
+  An item they mark `DECIDE` stays as it is and goes into the report. Give the comments to a
+  subagent when you wrote them. A relaxed gate, a behavior
   change, and a workaround whose cause the change could reach are findings for the steps
   below, not cleanups. A second change a user would notice is a follow-up for the report, per
   **Commits and pull requests** in `AGENTS.md`.

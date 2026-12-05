@@ -123,10 +123,13 @@
   reach is a defect, however well its comment explains it. One that already stands with such a
   comment stays until its cause is gone.
 - Report an unrelated problem in one sentence instead of fixing it.
-- Commit a test where the task asks for one, or where the change adds or alters risky logic (a
-  branch, a parser, money, access, a data write, a bug fix) and a test runner the project
-  already uses can reach it. Size it like the tests beside it, roughly one per behavior. Other
-  checks stay scratch.
+- For a fix, run a targeted check through the affected behavior and observe it fail before the
+  fix and pass after. That proof can stay in scratch. Add or keep a permanent test when the
+  task asks for one or when it catches a concrete, plausible regression with a meaningful
+  consequence for a user or a contract that the remaining checks would miss. Keep unique
+  protection against rare, high-impact failures too. A deterministic low-level or property
+  test can protect such a behavior. Follow the repository's existing gates and test
+  requirements. Size permanent tests like the ones beside them, roughly one per behavior.
 
 ## Shaping code
 
