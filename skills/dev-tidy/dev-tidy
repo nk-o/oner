@@ -1220,7 +1220,7 @@ cache_owned() {
   [ -z "$nested" ]
 }
 
-cache_untracked() {
+cache_reclaimable() {
   local dir="$1" cache="$2" rel tracked
   rel="${cache#"$dir/"}"
   [ "$rel" != "$cache" ] || return 1
@@ -1228,7 +1228,8 @@ cache_untracked() {
   cache_owned "$dir" "$cache" || return 1
   git -C "$dir" check-ignore -q -- "$rel" 2>/dev/null || return 1
   tracked="$(git -C "$dir" ls-files -- "$rel" 2>/dev/null)" || return 1
-  [ -z "$tracked" ]
+  [ -z "$tracked" ] || return 1
+  python3 -c 'import os,sys; sys.exit(os.stat(sys.argv[1]).st_dev != os.lstat(sys.argv[2]).st_dev)' "$dir" "$cache"
 }
 
 if [ "$reclaim_caches" = true ] && [ "$ports_only" = false ]; then
@@ -1262,7 +1263,7 @@ if [ "$reclaim_caches" = true ] && [ "$ports_only" = false ]; then
         caches="$(find "$dir" -xdev -name .git -prune -o -type d \( -name node_modules -o -name .next \) -print -prune 2>/dev/null)"
         while IFS= read -r cache; do
           case "$cache" in */node_modules|*/.next) ;; *) continue ;; esac
-          cache_untracked "$dir" "$cache" || continue
+          cache_reclaimable "$dir" "$cache" || continue
           kb="$(du -sk "$cache" 2>/dev/null | cut -f1)"
           [ -n "$kb" ] && [ "$kb" -gt 0 ] || continue
           if [ "$apply" = true ] && ! printf '%s\n' "$approved_caches" | grep -qxF -- "$cache"; then
@@ -1295,8 +1296,7 @@ except OSError as error:
     dir="${cache_dirs[i]}"
     kb="${cache_sizes[i]}"
     if [ "$apply" = true ]; then
-      cache_untracked "$dir" "$cache" || continue
-      python3 -c 'import os,sys; sys.exit(os.stat(sys.argv[1]).st_dev != os.lstat(sys.argv[2]).st_dev)' "$dir" "$cache" || continue
+      cache_reclaimable "$dir" "$cache" || continue
       resource_idle "$dir" idle || { kept "cache $cache" "activity changed since measurement"; continue; }
       if ! rm "${cache_rm_args[@]}" "$cache"; then
         had_errors=1
