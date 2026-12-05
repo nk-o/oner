@@ -37,7 +37,9 @@ section of [the command reference](dev-tidy.md) for implementation details or sc
    is uncertain. Completion follows PR content and task records, never age or SHA alone.
 3. Report what will be removed and apply the same scope with --yes when authorized. Existing
    authorization carries forward. If apply adds an unpreviewed item, stop and report the drift.
-4. Compare free space and repeat the preview. Report what changed, what remains and why.
+4. Compare free space and repeat the preview. If it reports nothing reclaimable, measure the
+   largest remaining directories and separately check ignored dependency caches in nested
+   repositories of finished T3 tasks. Report what changed, what remains and why.
 
 Use the shipped scripts for cleanup. Do not reconstruct Git, Docker or process deletion by hand.
 One apply runs at a time. Active work, source files, histories, unknown ownership and --keep

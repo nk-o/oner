@@ -62,7 +62,7 @@ function fixture() {
   return { root, repo, env, sha, runGit, worktree, launch, run };
 }
 
-function t3State(f, dir, { settled = true, running = false, session = false, custom = false, subagent = false, shared = false } = {}) {
+function t3State(f, dir, { settled = true, running = false, session = false, custom = false, subagent = false, shared = false, enclosing = null } = {}) {
   const userdata = join(f.env.DEV_TIDY_T3_HOME, 'userdata');
   mkdirSync(userdata, { recursive: true });
   writeFileSync(join(userdata, 'settings.json'), JSON.stringify(custom ? { worktreesDirectory: join(f.root, 'custom-checkouts') } : {}));
@@ -70,6 +70,7 @@ function t3State(f, dir, { settled = true, running = false, session = false, cus
     deletedAt: null, archivedAt: null, settledAt: settled ? '2026-01-01T00:00:00Z' : null,
     lineage: { parentThreadId: null, relationshipToParent: null } };
   const threads = [thread];
+  if (enclosing) threads.push({ ...thread, id: 'enclosing', worktreePath: enclosing });
   if (subagent) threads.push({ ...thread, id: 'child', settledAt: null, lineage: { parentThreadId: 'thread', relationshipToParent: 'subagent' } });
   if (shared) threads.push({ ...thread, id: 'independent', settledAt: null });
   const result = spawnSync('python3', ['-c', `
@@ -766,6 +767,15 @@ test('forced cleanup removes a settled T3 checkout and says it kept the branch T
   assert.match(result.stderr, /Kept branch feature/); assert.equal(f.runGit('rev-parse', 'feature'), f.sha);
 });
 
+function cacheArgs(f) {
+  return ['--reclaim-caches', join(f.root, 'caches.plan'), '--skip-git', '--skip-turbo', '--skip-docker', '--skip-wp-env', '--root', f.repo];
+}
+
+function previewCaches(f) {
+  const result = f.run(tidy, cacheArgs(f));
+  assert.equal(result.status, 0, result.stderr);
+}
+
 test('cache reclamation preserves work while removing ignored caches only when idle', async () => {
   const f = fixture(); const dir = f.worktree('feature');
   f.runGit('config', 'core.excludesFile', join(f.root, 'excludes'));
@@ -775,7 +785,7 @@ test('cache reclamation preserves work while removing ignored caches only when i
   mkdirSync(cache, { recursive: true }); mkdirSync(next, { recursive: true });
   writeFileSync(join(cache, 'index.js'), 'cached dependency'); writeFileSync(join(next, 'build'), 'cached build');
   writeFileSync(join(dir, 'draft'), 'uncommitted work');
-  const args = ['--reclaim-caches', '--skip-git', '--skip-turbo', '--skip-docker', '--skip-wp-env', '--root', f.repo];
+  const args = cacheArgs(f);
   const dry = f.run(tidy, args); assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /rebuildable/); assert.ok(existsSync(cache));
   const kept = f.run(tidy, ['--yes', '--keep', dir, ...args]); assert.equal(kept.status, 0, kept.stderr);
@@ -805,7 +815,8 @@ test('cache reclamation preserves symlink targets, tracked files and unknown tas
   symlinkSync(shared, join(dir, 'node_modules'));
   mkdirSync(join(dir, '.next')); writeFileSync(join(dir, '.next/source'), 'tracked');
   f.runGit('-C', dir, 'add', '-f', '.next/source');
-  const args = ['--yes', '--reclaim-caches', '--skip-git', '--skip-turbo', '--skip-docker', '--skip-wp-env', '--root', f.repo];
+  const args = ['--yes', ...cacheArgs(f)];
+  previewCaches(f);
   assert.equal(f.run(tidy, args).status, 0);
   assert.equal(readFileSync(join(shared, 'package'), 'utf8'), 'shared');
   assert.equal(readFileSync(join(dir, '.next/source'), 'utf8'), 'tracked');
@@ -826,7 +837,8 @@ test('cache reclamation preserves nested repository code and nested worktree run
     mkdirSync(join(nested, '.next')); writeFileSync(join(nested, '.next/source'), 'tracked source');
     f.runGit('-C', nested, 'add', '.next/source');
     writeFileSync(join(nested, '.next/source'), 'uncommitted source');
-    const result = f.run(tidy, ['--yes', '--reclaim-caches', '--skip-git', '--skip-turbo', '--skip-docker', '--skip-wp-env', '--root', f.repo]);
+    previewCaches(f);
+    const result = f.run(tidy, ['--yes', ...cacheArgs(f)]);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(join(nested, '.next/source'), 'utf8'), 'uncommitted source', kind);
   }
@@ -837,7 +849,8 @@ test('cache reclamation finishes its own traversal before checking active proces
   writeFileSync(join(f.repo, '.git/info/exclude'), 'node_modules/\n');
   mkdirSync(join(dir, 'node_modules')); writeFileSync(join(dir, 'node_modules/package'), 'rebuildable');
   writeFileSync(join(f.root, 'bin/find'), '#!/bin/sh\n/usr/bin/find "$@"\ncase " $* " in *" -xdev "*) cd "$1" && sleep 2 ;; esac\n', { mode: 0o755 });
-  const result = f.run(tidy, ['--yes', '--reclaim-caches', '--skip-git', '--skip-turbo', '--skip-docker', '--skip-wp-env', '--root', f.repo]);
+  previewCaches(f);
+  const result = f.run(tidy, ['--yes', ...cacheArgs(f)]);
   assert.equal(result.status, 0, result.stderr); assert.equal(existsSync(join(dir, 'node_modules')), false);
 });
 
@@ -846,6 +859,7 @@ test('cache reclamation rechecks activity after either ownership scan', () => {
     const f = fixture(); const dir = f.worktree('feature'); t3State(f, dir);
     writeFileSync(join(f.repo, '.git/info/exclude'), 'node_modules/\n');
     const cache = join(dir, 'node_modules'); mkdirSync(cache); writeFileSync(join(cache, 'package'), 'rebuildable');
+    previewCaches(f);
     writeFileSync(join(f.root, 'bin/find'), `#!/bin/sh
 /usr/bin/find "$@" || exit $?
 if [ "$(basename "$1")" = node_modules ]; then
@@ -856,10 +870,55 @@ if [ "$(basename "$1")" = node_modules ]; then
   fi
 fi
 `, { mode: 0o755 });
-    const result = f.run(tidy, ['--yes', '--reclaim-caches', '--skip-git', '--skip-turbo', '--skip-docker', '--skip-wp-env', '--root', f.repo], f.repo,
+    const result = f.run(tidy, ['--yes', ...cacheArgs(f)], f.repo,
       { SCAN_PHASE: String(phase), SCAN_COUNT: join(f.root, 'count'), SCAN_DB: join(f.env.DEV_TIDY_T3_HOME, 'userdata/statev2.sqlite') });
     assert.equal(result.status, 0, result.stderr); assert.ok(existsSync(join(cache, 'package')), `ownership scan ${phase}`);
   }
+});
+
+test('cache reclamation aborts before removing a previewed cache when another task becomes idle', () => {
+  const f = fixture();
+  const dir = f.worktree('feature');
+  const later = f.worktree('later');
+  writeFileSync(join(f.repo, '.git/info/exclude'), 'node_modules/\n');
+  for (const checkout of [dir, later]) {
+    mkdirSync(join(checkout, 'node_modules'));
+    writeFileSync(join(checkout, 'node_modules/package'), 'rebuildable');
+  }
+  t3State(f, dir);
+  previewCaches(f);
+  t3State(f, dir, { enclosing: later });
+  const result = f.run(tidy, ['--yes', ...cacheArgs(f)]);
+  assert.ok(existsSync(join(dir, 'node_modules/package')), 'previewed cache survives candidate drift');
+  assert.ok(existsSync(join(later, 'node_modules/package')), 'unpreviewed cache survives candidate drift');
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /not in the approved cache plan/);
+});
+
+test('cache reclamation respects open oneshot runs in the enclosing T3 task', () => {
+  const f = fixture();
+  const enclosing = join(f.env.DEV_TIDY_T3_HOME, 'worktrees/project/task');
+  mkdirSync(enclosing, { recursive: true });
+  const dir = join(enclosing, 'local');
+  f.runGit('worktree', 'add', '-qb', 'feature', dir);
+  t3State(f, dir, { enclosing });
+  writeFileSync(join(f.repo, '.git/info/exclude'), 'node_modules/\n');
+  const cache = join(dir, 'node_modules');
+  mkdirSync(cache);
+  writeFileSync(join(cache, 'package'), 'rebuildable');
+  const log = join(enclosing, '.oner/001/oneshot.md');
+  mkdirSync(join(log, '..'), { recursive: true });
+  previewCaches(f);
+  for (const status of ['waiting', 'running']) {
+    writeFileSync(log, `Status. ${status}\n`);
+    const result = f.run(tidy, ['--yes', ...cacheArgs(f)]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(existsSync(join(cache, 'package')), status);
+  }
+  writeFileSync(log, 'Status. done\n');
+  const result = f.run(tidy, ['--yes', ...cacheArgs(f)]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(cache), false);
 });
 
 test('wp-env stop preserves data and unused image cleanup preserves referenced images', () => {
