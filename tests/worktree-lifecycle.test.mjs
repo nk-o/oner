@@ -167,6 +167,7 @@ const [kind, action, ...args] = process.argv.slice(2);
 const key = kind === 'volume' ? 'Name' : 'Id';
 const out = value => process.stdout.write(value + '\\n');
 if (kind === 'info') { out(s.engine || 'fixture-engine'); process.exit(0); }
+if (kind === 'buildx' && action === 'version') { process.exit(s.noBuildx ? 1 : 0); }
 if (kind === 'buildx' && action === 'imagetools') {
   const reference = args.at(-1);
   fs.appendFileSync(file + '.registry', reference + '\\n');
@@ -178,6 +179,11 @@ else if (action === 'inspect') out(JSON.stringify(s[kind].filter(x => args.inclu
 else if (action === 'rm') {
   const id = args.at(-1);
   if (kind === 'image') {
+    if (s.retagOnRemove) {
+      const { from, to, tag } = s.retagOnRemove;
+      s.image.find(x => x.Id === from).RepoTags = [];
+      s.image.push({ Id: to, RepoTags: [tag], RepoDigests: [] });
+    }
     s.image = s.image.filter(x => {
       if (x.Id === id) return false;
       x.RepoTags = (x.RepoTags || []).filter(tag => tag !== id);
@@ -203,20 +209,27 @@ function publicImageFixture(f) {
   const usedId = imageId('4');
   const digest = `docker.io/library/node@${imageId('a')}`;
   const usedDigest = `docker.io/library/redis@${imageId('b')}`;
+  const multiDigest = `docker.io/library/php@${imageId('e')}`;
   const initial = {
     volume: [],
     container: [{ Id: 'stopped-container', Image: usedId }],
     image: [
-      { Id: publicId, RepoTags: ['node:22', 'node:22-slim'], RepoDigests: [digest] },
+      { Id: publicId, RepoTags: ['node:22'], RepoDigests: [digest] },
       { Id: localId, RepoTags: ['private-compose:latest'], RepoDigests: [`private-compose@${imageId('c')}`] },
       { Id: missingId, RepoTags: ['ubuntu:expired'], RepoDigests: [`ubuntu@${imageId('d')}`] },
       { Id: usedId, RepoTags: ['redis:latest'], RepoDigests: [usedDigest] },
+      { Id: imageId('5'), RepoTags: ['php:8.3', 'php:latest'], RepoDigests: [multiDigest] },
     ],
-    registryDigests: [digest, usedDigest],
+    registryDigests: [digest, usedDigest, multiDigest],
   };
   d.write(initial);
   const plan = join(f.root, 'docker-image-plan.json');
   return { ...d, initial, publicId, plan,
+    runThroughLink: () => {
+      const link = join(f.root, 'bin', 'dev-tidy');
+      symlinkSync(tidy, link);
+      return f.run(link, ['--reclaim-docker-images', plan], f.repo);
+    },
     run: (...args) => f.run(tidy, ['--reclaim-docker-images', plan, ...args], f.repo) };
 }
 
@@ -262,6 +275,35 @@ test('manual Docker image cleanup preserves a digest that became unavailable and
   assert.equal(apply.status, 0, apply.stderr);
   assert.match(apply.stdout, /Held 1 with unavailable digests/);
   assert.deepEqual(d.read().image, state.image.filter(image => image.Id !== ubuntu.Id));
+});
+
+test('manual Docker image cleanup keeps a replacement image assigned the same tag during removal', () => {
+  const d = publicImageFixture(fixture());
+  assert.equal(d.run().status, 0);
+  const state = d.read();
+  const replacement = `sha256:${'6'.repeat(64)}`;
+  state.retagOnRemove = { from: d.publicId, to: replacement, tag: 'node:22' };
+  d.write(state);
+  const apply = d.run('--yes');
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.deepEqual(d.read().image.find(image => image.Id === replacement)?.RepoTags, ['node:22']);
+  assert.equal(d.read().image.some(image => image.Id === d.publicId), false);
+});
+
+test('manual Docker image cleanup resolves the helper through a PATH symlink', () => {
+  const d = publicImageFixture(fixture());
+  const preview = d.runThroughLink();
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Would remove 1 reproducible Docker image/);
+});
+
+test('manual Docker image cleanup reports missing Buildx without writing a preview', () => {
+  const d = publicImageFixture(fixture());
+  d.write({ ...d.initial, noBuildx: true });
+  const preview = d.run();
+  assert.equal(preview.status, 1);
+  assert.match(preview.stderr, /Docker Buildx is required/);
+  assert.equal(existsSync(d.plan), false);
 });
 
 function serverRange(dir, port, names = ['web']) {

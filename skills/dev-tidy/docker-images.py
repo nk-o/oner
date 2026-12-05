@@ -75,12 +75,19 @@ def references(row):
         if repository and DIGEST.fullmatch(digest):
             digests.setdefault(repository, set()).add(repository + "@" + digest)
     tags = image_tags(row)
-    if not tags:
+    if len(tags) != 1:
         return {}
     repositories = {public_repository(tag.rsplit(":", 1)[0]) for tag in tags}
     if not repositories <= digests.keys():
         return {}
     return {repository: sorted(digests[repository]) for repository in sorted(repositories)}
+
+
+def require_buildx():
+    try:
+        docker("buildx", "version")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise ValueError("Docker Buildx is required to verify published image digests") from error
 
 
 def first_published(digests):
@@ -100,6 +107,7 @@ def verified_references(candidates):
 
 
 def preview(path):
+    require_buildx()
     identity = engine()
     used = images_in_use()
     eligible = {image_id: references(row) for image_id, row in image_rows().items() if image_id not in used}
@@ -142,7 +150,7 @@ def read_plan(path):
             raise ValueError("Invalid or repeated Docker image ID in preview")
         seen.add(image_id)
         tags = entry["tags"]
-        if not isinstance(tags, list) or not tags or tags != sorted(set(tags)):
+        if not isinstance(tags, list) or len(tags) != 1:
             raise ValueError("Invalid Docker tags in preview")
         digests = entry["digests"]
         repositories = {public_repository(tag.rsplit(":", 1)[0]) for tag in tags}
@@ -171,6 +179,8 @@ def apply(path):
         }:
             raise ValueError("Docker image tags or container references changed; preview again")
         planned.append(entry)
+    if planned:
+        require_buildx()
     published = verified_references([digest] for entry in planned for digest in entry["digests"])
     removed = held = 0
     for entry in planned:
@@ -178,16 +188,14 @@ def apply(path):
             print("  kept       ", ", ".join(entry["tags"]), "(published digest unavailable)", flush=True)
             held += 1
             continue
-        remaining = list(entry["tags"])
-        while remaining:
-            if engine() != plan["engine"] or entry["id"] in images_in_use():
-                raise ValueError("Docker engine or container references changed; preview again")
-            (row,) = json.loads(docker("image", "inspect", entry["id"]))
-            if row["Id"] != entry["id"] or image_tags(row) != remaining:
-                raise ValueError("Docker image tags changed; preview again")
-            tag = remaining.pop(0)
-            docker("image", "rm", "--no-prune", "--", tag)
-            print("  removed   ", tag, flush=True)
+        image_id = entry["id"]
+        if engine() != plan["engine"] or image_id in images_in_use():
+            raise ValueError("Docker engine or container references changed; preview again")
+        (row,) = json.loads(docker("image", "inspect", image_id))
+        if row["Id"] != image_id or image_tags(row) != entry["tags"]:
+            raise ValueError("Docker image tags changed; preview again")
+        docker("image", "rm", "--no-prune", "--", image_id)
+        print("  removed   ", entry["tags"][0], flush=True)
         removed += 1
     print(f"Removed {removed} reproducible Docker image(s). Held {held} with unavailable digests.")
 

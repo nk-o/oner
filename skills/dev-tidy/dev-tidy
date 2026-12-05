@@ -117,7 +117,8 @@ fi
 SELF="$(cd "$(dirname "$0")" 2>/dev/null && /bin/pwd -P)/$(basename "$0")"
 if [ "${1:-}" = --reclaim-docker-images ]; then
   shift
-  exec python3 "$(dirname "$SELF")/docker-images.py" "$@"
+  helper="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().with_name("docker-images.py"))' "$0")" || exit 1
+  exec python3 "$helper" "$@"
 fi
 
 T3_HELPER="$(dirname "$SELF")/t3-state.py"

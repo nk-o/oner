@@ -22,7 +22,8 @@ preview. Choose a new plan path. Apply it with `dev-tidy --reclaim-docker-images
 The plan is tied to its Docker engine and lists only unused tags backed by reachable public
 digests. Local Compose builds can have repository digests too. A digest is useful only after
 the registry confirms it. Apply keeps images with unavailable digests and stops on changes to
-planned tags or container references. A subsequent pull can restore a removed image by digest.
+planned tags or container references. It removes single-tag images by image ID, leaving images
+with multiple tags in place. A subsequent pull can restore a removed image by digest.
 
 OrbStack stores Docker data in a sparse file. Measure its allocated blocks and host free space
 before and after cleanup. The file's apparent size and the sum of Docker image sizes include
