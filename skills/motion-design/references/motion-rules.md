@@ -62,6 +62,10 @@ reduced motion and the supported pointer types. For a reported performance probl
 actual frames or rendering work under the relevant load. Slow playback can expose a timing
 problem but does not prove normal-speed performance.
 
+An animation that follows the pointer computes progress from the frame's own timestamps or
+clamps it at zero: a `requestAnimationFrame` timestamp can be earlier than a
+`performance.now()` read in an event handler of the same frame, and a negative step stalls it.
+
 For a scroll or page effect, record `requestAnimationFrame` frame deltas while it runs and
 compare them with the same scroll with the effect off. Report the numbers. Headless numbers
 are a floor, not what the user's 120 Hz display shows, and the report says so.
