@@ -111,7 +111,8 @@ way. What only the user can do, and a check the tail calls a hard stop, still st
 series' release is never authorized this way.
 
 **A skipped step stays visible.** A lane step you decide not to run stays in the log's
-**Lane** as `- [x] <title> skip: <reason>`, never dropped. The lane files exist to stop a run
+**Lane** as `- [x] <title> skip: <reason>`, never dropped. Tick or skip one line at a time,
+after its step ran or its reason was checked, never several lines in one edit. The lane files exist to stop a run
 from reading a lane, then writing a bespoke plan that loses half of it.
 
 **A run can end without a pull request.** When the lane itself ends the work (the fix lane
@@ -274,7 +275,7 @@ Issue. <each tracker issue's id, link, status before the run, and `part` when th
 Status. running | waiting | done | stopped: <reason> | series
 
 ## Requests
-- [ ] <each request in the user's words, when the task holds several>
+- [ ] <each request in the user's words, or the one request verbatim>
 
 ## Lane
 - [ ] <each step's bold title, the lane's then the tail's, in order>
@@ -334,7 +335,8 @@ When the task holds several requests (a numbered feedback list, one message with
 items the user raised earlier in the conversation and expects in this run), copy each into
 **Requests** in the same step, and move in the lines of `.oner/requests.md` this run takes
 on, deleting them there. Write and tick them per **A message during the run**. A compaction's
-summary drops items; this list does not. Leave the section out when the task is one request.
+summary drops items; this list does not. A task that is one request gets one line holding it
+verbatim.
 
 ## Report
 

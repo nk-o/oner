@@ -42,8 +42,8 @@ reference. Then run the geometry script per **Composition** in
 
 The look is done by a reader who did not build the change. Where the host has subagents, a
 fresh delegate gets the captures, the reference, and the task, and not the diff or the
-author's notes. Otherwise it is a separate pass whose only input is those three. In the
-Verify step of an oneshot run, the **QA pass** in `{{skills_dir}}/oneshot/lanes/tail.md` is
+author's notes. Otherwise it is a separate pass whose only input is those three. In an
+oneshot run, the **QA pass** in `{{skills_dir}}/oneshot/lanes/tail.md` is
 that reader. A look already done on the same captures and reference is reused. The reader is
 skeptical: a screen passes only when its line names nothing that reads worse than the reference or breaks the brief.
 
