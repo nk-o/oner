@@ -23,7 +23,9 @@ The plan is tied to its Docker engine and lists only unused tags backed by reach
 digests. Local Compose builds can have repository digests too. A digest is useful only after
 the registry confirms it. Apply keeps images with unavailable digests and stops on changes to
 planned tags or container references. It removes single-tag images by image ID, leaving images
-with multiple tags in place. A subsequent pull can restore a removed image by digest.
+with aliases across repositories or multiple tags in place. Image mounts block this mode
+while Docker cannot expose their pinned IDs. A subsequent pull can restore a removed image by
+digest.
 
 OrbStack stores Docker data in a sparse file. Measure its allocated blocks and host free space
 before and after cleanup. The file's apparent size and the sum of Docker image sizes include

@@ -60,6 +60,10 @@ def images_in_use():
     rows = json.loads(docker("container", "inspect", *sorted(ids)))
     if {row["Id"] for row in rows} != ids or any(not DIGEST.fullmatch(row["Image"]) for row in rows):
         raise ValueError("Docker container inventory changed or could not be verified")
+    for row in rows:
+        mount_sets = (row.get("Mounts"), row.get("HostConfig", {}).get("Mounts"))
+        if any(mount.get("Type") == "image" for mounts in mount_sets for mount in mounts or []):
+            raise ValueError("Docker image mounts do not expose their pinned image IDs. Cleanup skipped.")
     return {row["Image"] for row in rows}
 
 
@@ -68,19 +72,19 @@ def image_tags(row):
 
 
 def references(row):
-    digests = {}
-    for value in row.get("RepoDigests") or []:
-        name, _, digest = value.partition("@")
-        repository = public_repository(name)
-        if repository and DIGEST.fullmatch(digest):
-            digests.setdefault(repository, set()).add(repository + "@" + digest)
     tags = image_tags(row)
     if len(tags) != 1:
         return {}
-    repositories = {public_repository(tag.rsplit(":", 1)[0]) for tag in tags}
-    if not repositories <= digests.keys():
+    repository = public_repository(tags[0].rsplit(":", 1)[0])
+    if not repository:
         return {}
-    return {repository: sorted(digests[repository]) for repository in sorted(repositories)}
+    digests = set()
+    for value in row.get("RepoDigests") or []:
+        name, _, digest = value.partition("@")
+        if public_repository(name) != repository or not DIGEST.fullmatch(digest):
+            return {}
+        digests.add(repository + "@" + digest)
+    return {repository: sorted(digests)} if digests else {}
 
 
 def require_buildx():
@@ -177,7 +181,7 @@ def apply(path):
         if image_id in used or image_tags(row) != entry["tags"] or not set(entry["digests"]) <= {
             digest for choices in references(row).values() for digest in choices
         }:
-            raise ValueError("Docker image tags or container references changed; preview again")
+            raise ValueError("Docker image tags or container references changed. Preview again.")
         planned.append(entry)
     if planned:
         require_buildx()
@@ -190,10 +194,12 @@ def apply(path):
             continue
         image_id = entry["id"]
         if engine() != plan["engine"] or image_id in images_in_use():
-            raise ValueError("Docker engine or container references changed; preview again")
+            raise ValueError("Docker engine or container references changed. Preview again.")
         (row,) = json.loads(docker("image", "inspect", image_id))
-        if row["Id"] != image_id or image_tags(row) != entry["tags"]:
-            raise ValueError("Docker image tags changed; preview again")
+        if row["Id"] != image_id or image_tags(row) != entry["tags"] or not set(entry["digests"]) <= {
+            digest for choices in references(row).values() for digest in choices
+        }:
+            raise ValueError("Docker image references changed. Preview again.")
         docker("image", "rm", "--no-prune", "--", image_id)
         print("  removed   ", entry["tags"][0], flush=True)
         removed += 1

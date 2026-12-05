@@ -255,7 +255,7 @@ test('manual Docker image cleanup rejects tags or container references added aft
     d.write(state);
     const apply = d.run('--yes');
     assert.equal(apply.status, 1);
-    assert.match(apply.stderr, /changed; preview again/);
+    assert.match(apply.stderr, /changed\. Preview again/);
     assert.deepEqual(d.read().image, state.image);
   }
 });
@@ -303,6 +303,28 @@ test('manual Docker image cleanup reports missing Buildx without writing a previ
   const preview = d.run();
   assert.equal(preview.status, 1);
   assert.match(preview.stderr, /Docker Buildx is required/);
+  assert.equal(existsSync(d.plan), false);
+});
+
+test('manual Docker image cleanup keeps images with digest aliases in another repository', () => {
+  const d = publicImageFixture(fixture());
+  const state = d.read();
+  state.image[0].RepoDigests.push(`private-mirror/node@sha256:${'a'.repeat(64)}`);
+  d.write(state);
+  const preview = d.run();
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(d.plan)).images, []);
+  assert.deepEqual(d.read().image, state.image);
+});
+
+test('manual Docker image cleanup refuses a plan when a container has an image mount', () => {
+  const d = publicImageFixture(fixture());
+  const state = d.read();
+  state.container[0].Mounts = [{ Type: 'image', Source: '/var/lib/docker/rootfs/overlayfs/probe' }];
+  d.write(state);
+  const preview = d.run();
+  assert.equal(preview.status, 1);
+  assert.match(preview.stderr, /image mounts do not expose their pinned image IDs/);
   assert.equal(existsSync(d.plan), false);
 });
 
