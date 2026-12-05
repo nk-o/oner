@@ -167,12 +167,29 @@ const [kind, action, ...args] = process.argv.slice(2);
 const key = kind === 'volume' ? 'Name' : 'Id';
 const out = value => process.stdout.write(value + '\\n');
 if (kind === 'info') { out(s.engine || 'fixture-engine'); process.exit(0); }
+if (kind === 'buildx' && action === 'version') { process.exit(s.noBuildx ? 1 : 0); }
+if (kind === 'buildx' && action === 'imagetools') {
+  const reference = args.at(-1);
+  fs.appendFileSync(file + '.registry', reference + '\\n');
+  if (s.aliasOnRegistry) {
+    const { imageId, digest } = s.aliasOnRegistry;
+    s.image.find(image => image.Id === imageId).RepoDigests.push(digest);
+    delete s.aliasOnRegistry;
+    fs.writeFileSync(file, JSON.stringify(s));
+  }
+  process.exit((s.registryDigests || []).includes(reference) ? 0 : 1);
+}
 if (s.fail === action || s.fail === kind + '-' + action) { console.error('fixture failure'); process.exit(1); }
 if (action === 'ls') out(s[kind].map(x => x[key]).join('\\n'));
 else if (action === 'inspect') out(JSON.stringify(s[kind].filter(x => args.includes(x[key]))));
 else if (action === 'rm') {
   const id = args.at(-1);
   if (kind === 'image') {
+    if (s.retagOnRemove) {
+      const { from, to, tag } = s.retagOnRemove;
+      s.image.find(x => x.Id === from).RepoTags = [];
+      s.image.push({ Id: to, RepoTags: [tag], RepoDigests: [] });
+    }
     s.image = s.image.filter(x => {
       if (x.Id === id) return false;
       x.RepoTags = (x.RepoTags || []).filter(tag => tag !== id);
@@ -184,8 +201,152 @@ else if (action === 'rm') {
 fs.writeFileSync(file, JSON.stringify(s));
 `, { mode: 0o755 });
   return { home, dir, initial, read: () => JSON.parse(readFileSync(file)), write: value => writeFileSync(file, JSON.stringify(value)),
+    registryRequests: () => readFileSync(file + '.registry', 'utf8').trim().split('\n'),
     run: (...args) => f.run(tidy, ['--purge-wp-env', ...args], f.repo, { WP_ENV_HOME: home }) };
 }
+
+
+function publicImageFixture(f) {
+  const d = purgeFixture(f, false);
+  const imageId = value => `sha256:${value.repeat(64)}`;
+  const publicId = imageId('1');
+  const localId = imageId('2');
+  const missingId = imageId('3');
+  const usedId = imageId('4');
+  const digest = `docker.io/library/node@${imageId('a')}`;
+  const usedDigest = `docker.io/library/redis@${imageId('b')}`;
+  const multiDigest = `docker.io/library/php@${imageId('e')}`;
+  const initial = {
+    volume: [],
+    container: [{ Id: 'stopped-container', Image: usedId }],
+    image: [
+      { Id: publicId, RepoTags: ['node:22'], RepoDigests: [digest] },
+      { Id: localId, RepoTags: ['private-compose:latest'], RepoDigests: [`private-compose@${imageId('c')}`] },
+      { Id: missingId, RepoTags: ['ubuntu:expired'], RepoDigests: [`ubuntu@${imageId('d')}`] },
+      { Id: usedId, RepoTags: ['redis:latest'], RepoDigests: [usedDigest] },
+      { Id: imageId('5'), RepoTags: ['php:8.3', 'php:latest'], RepoDigests: [multiDigest] },
+    ],
+    registryDigests: [digest, usedDigest, multiDigest],
+  };
+  d.write(initial);
+  const plan = join(f.root, 'docker-image-plan.json');
+  return { ...d, initial, publicId, plan,
+    runThroughLink: () => {
+      const link = join(f.root, 'bin', 'dev-tidy');
+      symlinkSync(tidy, link);
+      return f.run(link, ['--reclaim-docker-images', plan], f.repo);
+    },
+    run: (...args) => f.run(tidy, ['--reclaim-docker-images', plan, ...args], f.repo) };
+}
+
+test('manual Docker image cleanup keeps local builds, unavailable digests and stopped container images', () => {
+  const d = publicImageFixture(fixture());
+  const preview = d.run();
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Would remove 1 reproducible Docker image/);
+  assert.deepEqual(d.read().image, d.initial.image);
+  const apply = d.run('--yes');
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.deepEqual(d.read().image, d.initial.image.filter(image => image.Id !== d.publicId));
+  assert.ok(d.registryRequests().every(ref => !ref.includes('private-compose')));
+});
+
+test('manual Docker image cleanup rejects tags or container references added after preview', () => {
+  for (const change of ['tag', 'container']) {
+    const d = publicImageFixture(fixture());
+    assert.equal(d.run().status, 0);
+    const state = d.read();
+    if (change === 'tag') state.image[0].RepoTags.push('node:new-tag');
+    else state.container.push({ Id: 'new-container', Image: d.publicId });
+    d.write(state);
+    const apply = d.run('--yes');
+    assert.equal(apply.status, 1);
+    assert.match(apply.stderr, /changed\. Preview again/);
+    assert.deepEqual(d.read().image, state.image);
+  }
+});
+
+
+test('manual Docker image cleanup preserves a digest that became unavailable and removes the other image', () => {
+  const d = publicImageFixture(fixture());
+  const state = d.read();
+  const ubuntu = state.image.find(image => image.RepoTags.includes('ubuntu:expired'));
+  const ubuntuDigest = ubuntu.RepoDigests[0].replace('ubuntu@', 'docker.io/library/ubuntu@');
+  state.registryDigests.push(ubuntuDigest);
+  d.write(state);
+  assert.equal(d.run().status, 0);
+  state.registryDigests = [ubuntuDigest];
+  d.write(state);
+  const apply = d.run('--yes');
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.match(apply.stdout, /Held 1 with unavailable digests/);
+  assert.deepEqual(d.read().image, state.image.filter(image => image.Id !== ubuntu.Id));
+});
+
+test('manual Docker image cleanup keeps a replacement image assigned the same tag during removal', () => {
+  const d = publicImageFixture(fixture());
+  assert.equal(d.run().status, 0);
+  const state = d.read();
+  const replacement = `sha256:${'6'.repeat(64)}`;
+  state.retagOnRemove = { from: d.publicId, to: replacement, tag: 'node:22' };
+  d.write(state);
+  const apply = d.run('--yes');
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.deepEqual(d.read().image.find(image => image.Id === replacement)?.RepoTags, ['node:22']);
+  assert.equal(d.read().image.some(image => image.Id === d.publicId), false);
+});
+
+test('manual Docker image cleanup resolves the helper through a PATH symlink', () => {
+  const d = publicImageFixture(fixture());
+  const preview = d.runThroughLink();
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Would remove 1 reproducible Docker image/);
+});
+
+test('manual Docker image cleanup reports missing Buildx without writing a preview', () => {
+  const d = publicImageFixture(fixture());
+  d.write({ ...d.initial, noBuildx: true });
+  const preview = d.run();
+  assert.equal(preview.status, 1);
+  assert.match(preview.stderr, /Docker Buildx is required/);
+  assert.equal(existsSync(d.plan), false);
+});
+
+test('manual Docker image cleanup keeps images with digest aliases in another repository', () => {
+  const d = publicImageFixture(fixture());
+  const state = d.read();
+  state.image[0].RepoDigests.push(`private-mirror/node@sha256:${'a'.repeat(64)}`);
+  d.write(state);
+  const preview = d.run();
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(d.plan)).images, []);
+  assert.deepEqual(d.read().image, state.image);
+});
+
+test('manual Docker image cleanup refuses a plan when a container has an image mount', () => {
+  const d = publicImageFixture(fixture());
+  const state = d.read();
+  state.container[0].Mounts = [{ Type: 'image', Source: '/var/lib/docker/rootfs/overlayfs/probe' }];
+  d.write(state);
+  const preview = d.run();
+  assert.equal(preview.status, 1);
+  assert.match(preview.stderr, /image mounts do not expose their pinned image IDs/);
+  assert.equal(existsSync(d.plan), false);
+});
+
+
+test('manual Docker image cleanup keeps an image that gains a digest alias during registry verification', () => {
+  const d = publicImageFixture(fixture());
+  assert.equal(d.run().status, 0);
+  const state = d.read();
+  const digest = `private-mirror/node@sha256:${'a'.repeat(64)}`;
+  state.aliasOnRegistry = { imageId: d.publicId, digest };
+  d.write(state);
+  const apply = d.run('--yes');
+  assert.equal(apply.status, 1);
+  assert.match(apply.stderr, /references changed\. Preview again/);
+  assert.ok(d.read().image.find(image => image.Id === d.publicId)?.RepoDigests.includes(digest));
+});
 
 function serverRange(dir, port, names = ['web']) {
   const range = [Math.max(1024, port - 10), Math.min(65535, port + 10)];
