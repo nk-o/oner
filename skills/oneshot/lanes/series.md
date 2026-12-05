@@ -387,6 +387,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    Paste its output into the series log's **Checks**, because it holds each stage's merge
    commit, the commit production ran, and when it was verified. Then set the series log's
    `Status. done` and report per the skill's Report section, with one line per stage in place
-   of the single link: what it shipped, its pull request, and whether production verified it.
-   A series that stops short reports the same lines, with each open stage and the action `next`
-   printed for it.
+   of the single link: what it changed for the people who use the product, with its pull
+   request as a link. Commits and verification times stay in **Checks**; a stage production
+   did not verify says so. A series that stops short reports the same lines, and each open
+   stage says in plain words what it waits on.

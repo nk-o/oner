@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: prose-natural-status
+description: >-
+  A status question about finished work gets a short answer a colleague would write, not a
+  form. Rule: AGENTS.md Talking to me ("Address me the way I address you", "no bold labels that
+  turn it into a form", "The words these rules and the skills use are yours, not mine", "The
+  proof is a short fact ... not pasted output") and its end-of-work shape. Correction the user
+  made more than once: replies built from bold slots, Guard lines, stage vocabulary, and pasted
+  check output, which the user could not follow and asked to have explained simpler.
+context:
+  scaffold_script: fixture.sh

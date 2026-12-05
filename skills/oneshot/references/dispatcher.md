@@ -120,7 +120,7 @@ The worker gets this and nothing from the chat:
 - "Load `<the route's skill>` and run this task in this checkout, per the release setting. You
   are a dispatcher worker: the owner never reads your messages. Read your inbox per **A
   worker's inbox** in `{{skills_dir}}/oneshot/SKILL.md`. Return a short result (the pull request link, its state, the
-  `decided:` lines, what waits on the owner, the **Guard** lines), or one stop-list question with your recommendation, and nothing else." A
+  `decided:` lines, what waits on the owner; **Guard** lines go to the guard ledger), or one stop-list question with your recommendation, and nothing else." A
   `prototype` worker returns its variants and asks for the pick instead.
 - The request, in the owner's words, verbatim.
 - The board's **Decisions** lines whose scope covers the task, as text.

@@ -222,7 +222,7 @@ reject, with your recommendation first. A rejected decision goes to **Rejected**
 and the default branch's head. Apply the picked ones as one more round, steps 4 and 5, and add
 their pairs to the report.
 
-In chat: what changed, counted by surface and level, before and after. What you ran and what it
-printed. The decisions still open. What stayed unverified, such as WebKit, real devices, or a
-state the CLI could not reach. The changes stay staged on the run's branch. When the user asks
+In chat, per **Talking to me** in `AGENTS.md`: what changed for the people who use it, with the
+report's path, the decisions still open, and what stayed unverified when the user would
+otherwise trust it, such as WebKit, real devices, or a state the CLI could not reach. The changes stay staged on the run's branch. When the user asks
 for a pull request, commit them per `commit-message` and open it per `pr`.

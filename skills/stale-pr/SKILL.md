@@ -71,6 +71,6 @@ which to rework, and which to close, by the question routing in `AGENTS.md`.
 
 ## Report
 
-Lead with the verdict and its reason. Then what changed on the base branch that mattered, the
-conflicts or that there were none, the merge and push, the checks with their output, and what
-is left, with the pull request's link. Say what you could not verify.
+Lead with the verdict, its reason, and the pull request's link. Then, in a few sentences, what
+changed on the base branch that mattered, the conflicts, whether the checks pass, and what is
+left, including what you could not verify.

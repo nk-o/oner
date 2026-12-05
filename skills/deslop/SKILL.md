@@ -113,7 +113,8 @@ a **Guard** line per **Mistakes that recur** in `AGENTS.md`. `improve-code` plan
 
 ## 5. Report
 
-Whether the pass is complete or `partial`, with its slice and candidate counts. The pull
-request link, the line counts before and after for code and tests, the check output the pass
-ended on, the `DECIDE` list, the gaps, the rename and refactor candidates the comment kind
-named, and the **Guard** lines.
+The end-of-work reply in **Talking to me** in `AGENTS.md`: the pull request link, whether the
+pass is complete or partial and how much is left, and the line counts before and after for
+code and tests. Then each `DECIDE` as a question per **Decisions**, and the gaps and the rename
+or refactor candidates only when the user would act on them. The rest is in the pull request
+body, and **Guard** lines go to the guard ledger.

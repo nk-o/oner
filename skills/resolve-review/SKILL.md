@@ -84,9 +84,9 @@ before you report.
 
 One pass per call, then stop. Not finding much to change is the success case.
 
-Answer in the numbers the review used so each line matches its finding: number, verdict, and
-what you did or why you did not. Close with the check output you actually got,
-`git diff --shortstat` for the fixes so the reader sees what the pass cost, the `LATER` list,
-the Guards, and each `DECIDE` with its options. Committing, pushing, replying, and resolving
+Answer in the numbers the review used so each line matches its finding: number, verdict in
+plain words, and what you did or why you did not. Then, in a few sentences, whether the checks
+you ran pass, how many lines the fixes changed, the findings left for later, and each `DECIDE`
+as a question per **Decisions** in `AGENTS.md`. Guards go to the guard ledger. Committing, pushing, replying, and resolving
 threads belong to the skill or lane that called this one. Run on its own, it stops at the
 report and leaves them to the user.

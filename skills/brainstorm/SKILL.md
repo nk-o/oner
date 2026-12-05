@@ -98,9 +98,9 @@ Take the decisions left to ask:
 
 - Three or fewer, independent of each other: ask them directly using the question routing in `AGENTS.md`,
   recommended option first.
-- More than three, or decisions that depend on each other: invoke the `grilling` skill and
-  run its design-tree method on them: frontier rounds, numbered questions, recommended
-  answer first.
+- More than three, or decisions that depend on each other: ask in rounds. Each round asks
+  only the frontier, the decisions whose prerequisites are already answered, in the format of
+  **Decisions** in `AGENTS.md`, and the next round waits for the answers.
 
 ## Exit
 
