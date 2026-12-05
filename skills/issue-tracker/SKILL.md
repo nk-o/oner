@@ -108,7 +108,8 @@ The person reading an issue wants its state in a glance, and every comment notif
   step, checks run) goes below those sentences in one collapsed block, titled in the comment's
   language: `>>> Title` and a closing `>>>` line in Linear, `<details><summary>Title</summary>`
   on GitHub, and a last paragraph under that title where the tracker has no collapsed block.
-  Nothing technical goes above it.
+  Nothing technical goes above it. Link the pull request and the issues, and leave local
+  paths, such as a run log's absolute path, out of every comment.
 - One closing comment per issue per session. A later write in the same session edits it
   instead of adding one. A waiting comment stays a comment of its own, because it has to
   notify, and the comments of **Layers** follow their own rule.

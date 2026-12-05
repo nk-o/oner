@@ -67,6 +67,9 @@ A dev server runs only while a step needs the running app, to verify a change or
 screen or a design edit after edit. Start only the apps that step needs, with the project's
 `verify-<app>` start command when it has one. Reuse a server only after confirming that its
 listener belongs to this checkout, and record which processes you started and which you reused.
+Write its log to the session scratchpad, never under the repository, since a dev server that
+watches the log's folder reloads in a loop. Stop this checkout's dev servers and watchers
+before a full check or build, because they rewrite generated files the check reads.
 
 When that step ends, including on failure, stop the servers you started, other than a preview,
 before you move on to review, a pull request, or waiting for CI, and confirm their listeners are

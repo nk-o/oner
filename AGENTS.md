@@ -44,8 +44,8 @@ to act on it or to trust it. The rest stays in the run log, the PR body, or a fi
 When work that changed something ends:
 
 - The first sentence says what now works or what happened, with the link, in words that make
-  the state plain: merged and live, waiting on me for something named, waiting on checks or a
-  review, or stopped and why. Check the state before writing it, with `git status`, the
+  the state plain, so I know whether I can close the session: merged and live with nothing
+  left, waiting on me for something named, waiting on checks or a review, or stopped and why. Check the state before writing it, with `git status`, the
   commits not pushed, the pull request's state, and each issue read back. The reply gives the
   state, not the checks behind it.
 - When nothing waits on me, you decided nothing I might want to change, and nothing the result
@@ -159,7 +159,9 @@ and the end-of-work shape is for chat only.
   comment stays until its cause is gone.
 - Report an unrelated problem in one sentence instead of fixing it.
 - For a fix, run a targeted check through the affected behavior and observe it fail before the
-  fix and pass after. That proof can stay in scratch. Add or keep a permanent test when the
+  fix and pass after. A targeted run counts only when its output names the test you meant.
+  That proof can stay in the session scratchpad, outside the repository, since test runners
+  also collect files from ignored folders. Add or keep a permanent test when the
   task asks for one or when it catches a concrete, plausible regression with a meaningful
   consequence for a user or a contract that the remaining checks would miss. Keep unique
   protection against rare, high-impact failures too. A deterministic low-level or property
