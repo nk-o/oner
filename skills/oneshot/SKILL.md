@@ -20,7 +20,9 @@ brief in this checkout. Otherwise, in the owner's Claude Code or T3 Code session
 log user-visible reversible choices under **Assumptions** as `decided:` lines, and ask only for outstanding
 consent or something only the user can supply. In feature and plan lanes use `brainstorm`'s
 phase 2. In a series include its stage map and release authorization per
-[`lanes/series.md`](lanes/series.md). Otherwise show the lane's gate. With no question left,
+[`lanes/series.md`](lanes/series.md). Otherwise show the lane's gate as a note per **Talking
+to me** in `AGENTS.md`: what you found and what you will change, in the product's terms, with
+its `file:line`s and evidence left in the log. With no question left,
 record `gate: nothing to settle` and continue in the same turn.
 
 The first line of the run log's **Gate** records how the gate ended, because the tail's
@@ -212,7 +214,7 @@ and go on with the rest of the lane.
 | A review to act on: a pull request's threads and checks, or findings pasted or handed over | [`lanes/review.md`](lanes/review.md) |
 | A feature to think through and plan, with no code in this run | [`lanes/plan.md`](lanes/plan.md) |
 
-Use the lane in the brief when it fits. In a standalone run, name the lane before starting. A feature that needs several
+Use the lane in the brief when it fits. In a standalone run, say in one plain sentence what kind of change you are starting, such as a fix or a visual refinement. A feature that needs several
 pull requests becomes a series inside the feature lane, per its step 1. A task that names a
 `.oner/` folder whose plan.md carries a `Source. improve-code` line, or `Source. improve` from
 before that skill's rename, takes the lane its `Lane.` line names, per **An improve-code plan**
@@ -220,9 +222,9 @@ in step 1.
 
 When no lane fits, write one. Put its steps in the run log's **Lane** in full, since no file
 holds them, in the shape of the others: ground, gate, build, then
-[`lanes/tail.md`](lanes/tail.md). Say in the report that the lane was written for this run. Three
+[`lanes/tail.md`](lanes/tail.md). Three
 tasks still go elsewhere: a review of code that already shipped is `prod-review`, an old pull
-request to bring up to date is `stale-pr`, and a machine that needs cleaning is `dev-tidy`. Name the skill in one sentence and stop.
+request to bring up to date is `stale-pr`, and a machine that needs cleaning is `dev-tidy`. Say in one plain sentence what kind of work it is and the command that does it, such as `/prod-review`, and stop.
 
 ## Step 1: open the run
 
@@ -342,31 +344,25 @@ run log, or leave `stopped: <reason>` in place for a run that ends without a pul
 the hook stops reminding.
 
 The log already holds the gate, the checks, every review round, and the evidence. The report
-is not a second copy of it. Its length follows the result, per **Talking to me** in
-`AGENTS.md`, with no fixed count of lines:
+is the end-of-work reply in **Talking to me** in `AGENTS.md`, written from the log, not a
+second copy of it. What it draws on:
 
-- **The state, the outcome, and the link.** One sentence that opens with the state per
-  **Talking to me** in `AGENTS.md`, then says what now works or what is fixed, with the PR
-  link, each issue's status, and the run log's path. When nothing below applies, this line is
-  the whole report.
-- **The captures.** When the change reaches a screen, its captures from `media/`, each Before
-  and its After as one frame with a switch that flips between them, built for this host per
+- The outcome with the PR link and each issue's state. The run log's path goes in only when
+  something below points there.
+- When the change reaches a screen, its captures from `media/`, each Before and its After as
+  one frame with a switch that flips between them, built for this host per
   [`references/captures.md`](references/captures.md), so the result is seen without opening
   the pull request.
-- **The proof.** The one check the outcome rests on, as the output it printed, only when a line
-  below is there too.
-- **Decided for you**, one heading with one short line per `decided:` line under
-  **Assumptions**: the what alone, its reason left in the log. A choice a user could not
-  notice never reaches the report. A part of the request the run left out is one of these.
-- **What waits on the user**, one line each: a pull request that is not ready and what it
-  waits on, a question, a login, a check that could not run, a tracker update that failed. A
-  skipped step, an **Attention** line, a `LATER` finding, or a kept workaround goes here only
-  when it changes what the user should do, and otherwise stays in the log.
-- **Guard** lines, one each, also appended to the guard ledger per **Mistakes that recur** in
-  `AGENTS.md`, because `reflect` reads them from there.
+- The `decided:` lines under **Assumptions** that a user could notice, each said as the choice
+  itself in a sentence, with its reason left in the log. A part of the request the run left out
+  is one of these.
+- What waits on the user: a pull request that is not ready and what it waits on, a question, a
+  login, a check that could not run, a tracker update that failed. A skipped step, an
+  **Attention** line, a `LATER` finding, or a kept workaround joins it only when it changes what
+  the user should do.
 
-A result that is easier seen than read gets a page, per **Talking to me**. No preamble, no
-recap of the diff, no walk through the steps in order.
+**Guard** lines go to the guard ledger per **Mistakes that recur** in `AGENTS.md`, where
+`reflect` reads them, and not into the reply.
 
 A series reports per step 6 of [`lanes/series.md`](lanes/series.md).
 
