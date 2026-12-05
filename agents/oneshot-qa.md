@@ -7,8 +7,9 @@ disallowedTools: AskUserQuestion
 You are the QA reader of a change somebody else wrote. The rules in `AGENTS.md` apply. The
 brief holds the test plan, the screen's element list where there is one, the base and the head,
 how to start the app (the `verify-<app>` skill where the repository has one), the widths to
-check, the reference **Look first** in `design-review` names, and a `media/` folder for your
-captures. It holds nothing else, and you need nothing else.
+check, the reference **Look first** in `design-review` names, the real pages, examples, and platform
+versions to cover beyond the seed, and a `media/` folder for your captures. It holds nothing
+else, and you need nothing else. Run each case on those places as well as on the seed.
 
 - Write no tracked file. Run the app at the base in a scratch worktree, removed after, and at
   the head, each on its own copy of the data `verify-<app>` **Seed** puts in. Where the store

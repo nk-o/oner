@@ -87,10 +87,10 @@ the run log for a review.
   change reaches that a user or a caller touches, with the cases the lane picked before the
   edit, or with cases taken from the boundary in **Base** when the lane picked none. Size it to
   the change. A one-line fix gets the one or two cases beside its reproduction.
-- **QA pass.** When the diff touches anything a screen renders (markup, styles, copy, a
-  component, or the data a screen shows), a reader who did not write the change runs the test
-  plan. A skip names the files that prove no screen changed; "designed in a prototype" or
-  "checked by the author" is not a skip. The plan is the cases the lane picked before the edit
+- **QA pass.** When the diff touches anything a screen in this repository renders (markup,
+  styles, copy, a component, or the data such a screen shows), a reader who did not write the
+  change runs the test plan. A skip names the files that show no screen here changed;
+  "designed in a prototype" or "checked by the author" is not a skip. The plan is the cases the lane picked before the edit
   (feature lane step 4, the fix lane's reproduction, the refine lane's causes) and the acceptance criteria. Where the host
   has subagents, the reader is `oneshot-qa`, a fresh delegate on the `light` tier of this
   session's executor in `{{skills_dir}}/lead/executors.md`, else on the host's smallest model.
@@ -99,18 +99,26 @@ the run log for a review.
   the brief's inputs. Its brief holds only the test plan, the screen's element list where plan.md has
   one, **Base** and the head, how to start the app (the `verify-<app>` skill where the repository
   has one), the widths the user named or sent
-  screenshots at, the reference **Look first** in `design-review` names, and the run folder's
-  `media/`. It runs on real content as well as fixtures: a page of the kind users have, with
+  screenshots at, the reference **Look first** in `design-review` names, the run folder's
+  `media/`, and the places to cover beyond the fixtures: a page of the kind users have, with
   long text, a scrollbar, and real media, every example or page that renders the changed
   component, and each platform version the project supports where the change behaves
-  differently. A `pre-existing` defect it returns goes into the run log as one sentence, per
+  differently. List them for it, because it does not read the code first. A `pre-existing` defect it returns goes into the run log as one sentence, per
   **Editing** in `AGENTS.md`. A `Not approve` is a finding for Resolve, which runs the whole
   test plan once more on the head after its fixes.
 - **Look at it as the owner would.** With the same skip rule as the QA pass, run `design-review`
   on the rendered UI with the QA captures, and step 4 of `design-context` on every element the
   change reworked: each other place the same element renders is changed together or named with
   its reason. Compare spacing, alignment, and states with the Before and with the neighbouring
-  screens, not only with the plan.
+  screens, not only with the plan. What it finds is a finding for Resolve, as in Verify.
+- **Check against the request.** Reread what the run was asked for: the user's words in
+  **Requests**, the brief, and the plan or findings the user approved (a spec, a series stage,
+  the review lane's findings). For each ask, name the capture, output, or file that shows it
+  delivered, and make it a finding for Resolve when nothing does. Then list every change a user
+  would notice that none of those names, such as an effect redone another way or a layout that
+  spread to a page nobody named. A duplicate that step 4 of `design-context` brought in belongs
+  to the change. Revert the rest and commit, unless a `decided:` line under **Assumptions**
+  gives its reason.
 - **Cross the boundary if the change does.** When the change reaches a wire format, a stored
   column another service reads, a pinned library's internals, or a file another language
   parses, run `blast-radius` on that path and paste its result into the run log's **Checks**.
@@ -125,7 +133,7 @@ the run log for a review.
      [background work reference](../references/t3-code.md#background-work) before ending the turn.
   2. Run `prod-review` on this session's model. Run `oneshot-reviewer` in the foreground per
      **Delegating** in `AGENTS.md` when available. Its brief carries the run log's
-     **Assumptions** and the results Verify and the step above already have (`break-ui`,
+     **Assumptions** and the results the verification steps above already have (`break-ui`,
      `break-api`, `model-check`, `blast-radius`), each with the head it ran on, so it reads them instead of running them a
      second time. Where `oneshot-reviewer` is unavailable, `prod-review` runs
      inline and returns an **Attention** line for each assumption it would have decided
@@ -171,11 +179,6 @@ the run log for a review.
   exceptions, each worth one more round on the newest fixes and no more. Round two's own fixes
   introduced a regression, or a `FIX` in security, access control, data loss, or concurrency is
   still open with an input that shows it. Record each round in the run log's **Review**.
-- **Check against the request.** Reread the user's own words in **Requests** and **Gate**. For
-  each ask, name the capture, output, or file that shows it delivered, and add the ask to the
-  findings when nothing does. Then list every change a user would notice that no ask names,
-  such as a second page that took the new layout or an effect redone another way, and revert
-  it unless a `decided:` line under **Assumptions** gives its reason.
 - **Ship.** When the QA pass's last run still returns `Not approve` and **Gate** quotes no
   acceptance of those cases, push the branch, open no pull request, set `Status. waiting`,
   report the failing cases with their captures, and end the turn. An answer that accepts them
