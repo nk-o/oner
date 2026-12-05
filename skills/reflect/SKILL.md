@@ -59,6 +59,9 @@ Open the target file for each one.
 
 - Already covered there: reject. The failure was execution, not the text. If the text is
   buried or easy to skip past, propose moving or tightening it instead.
+- Stale: the code, flow, or approach it names is gone or now works another way, which `git log`
+  since the line's date shows. Reject it; a lesson that still holds for the new code is
+  rewritten for that code before its verdict.
 - Seen once, with no reason to recur: reject.
 - A type, a lint rule, or a check could enforce it: route it to that, not to prose. Name the
   rule and the code from the session it must fail on.
