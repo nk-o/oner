@@ -20,7 +20,7 @@ Use the host's transcript file when it keeps one. In Claude Code, use its
 [transcript reference](references/claude-code.md). Otherwise, or when no file matches, write a digest of the
 session to a temp file and use that instead.
 The guard ledger, `oner/guards.md` in the directory `git rev-parse --path-format=absolute
---git-common-dir` prints, holds the **Guard** lines of earlier reports. Each line is a lesson
+--git-common-dir` prints, holds the **Guard** lines of earlier runs. Each line is a lesson
 with its route written in it, so it goes straight to step 3 beside what the reader returns,
 and a reader's lesson that repeats a ledger line is that one lesson. In a session opened only
 for the ledger, skip step 2.
@@ -36,8 +36,8 @@ preference of the user's. The route follows **Mistakes that recur** in `AGENTS.m
 about one codebase goes to that codebase. It looks
 for corrections the user made, a skill step that was skipped or misread, a check that was
 self-reported instead of run, a fact the agent was handed that it could have looked up, and a
-tool or command quirk that cost time. Every **Guard** line a report in the transcript carries
-is a lesson already, with its route written in it. Three more, each routed to the project:
+tool or command quirk that cost time. Every **Guard** line in the transcript, and every lesson an end-of-work reply names, is a
+lesson already. Three more, each routed to the project:
 
 - A fact the agent could not reach at all, such as the dev server's log, a service's state,
   or a third-party response, so it guessed or asked. The route is the project's

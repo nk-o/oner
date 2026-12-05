@@ -214,7 +214,7 @@ and go on with the rest of the lane.
 | A review to act on: a pull request's threads and checks, or findings pasted or handed over | [`lanes/review.md`](lanes/review.md) |
 | A feature to think through and plan, with no code in this run | [`lanes/plan.md`](lanes/plan.md) |
 
-Use the lane in the brief when it fits. In a standalone run, name the lane before starting. A feature that needs several
+Use the lane in the brief when it fits. In a standalone run, say in one plain sentence what kind of change you are starting, such as a fix or a visual refinement. A feature that needs several
 pull requests becomes a series inside the feature lane, per its step 1. A task that names a
 `.oner/` folder whose plan.md carries a `Source. improve-code` line, or `Source. improve` from
 before that skill's rename, takes the lane its `Lane.` line names, per **An improve-code plan**
@@ -224,7 +224,7 @@ When no lane fits, write one. Put its steps in the run log's **Lane** in full, s
 holds them, in the shape of the others: ground, gate, build, then
 [`lanes/tail.md`](lanes/tail.md). Three
 tasks still go elsewhere: a review of code that already shipped is `prod-review`, an old pull
-request to bring up to date is `stale-pr`, and a machine that needs cleaning is `dev-tidy`. Say in one plain sentence what kind of work it is and stop.
+request to bring up to date is `stale-pr`, and a machine that needs cleaning is `dev-tidy`. Say in one plain sentence what kind of work it is and the command that does it, such as `/prod-review`, and stop.
 
 ## Step 1: open the run
 

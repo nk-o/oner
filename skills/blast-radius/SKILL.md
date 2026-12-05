@@ -44,8 +44,9 @@ prove them by running code.
 ## Report
 
 - **What it does.** What changed, including the part that is not obvious from the diff.
-- **The one fact it is safe because of.** State it, name the rung it reached, and show the
-  proof. If you could not prove it, write unproven.
+- **The one fact it is safe because of.** State it, say in plain words how far its proof got
+  (read in the code, walked through, run, or reproduced in the app), and show the proof. If
+  you could not prove it, say plainly that it is not verified.
 - **Risks.** Only the real ones. Each names how it breaks, the `file:line`, how likely, how
   bad, and how to check.
 - **Cleared.** What you checked and why it is fine.

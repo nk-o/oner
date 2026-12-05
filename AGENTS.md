@@ -48,8 +48,8 @@ When work that changed something ends:
   review, or stopped and why. Check the state before writing it, with `git status`, the
   commits not pushed, the pull request's state, and each issue read back. The reply gives the
   state, not the checks behind it.
-- When nothing waits on me and you decided nothing I might want to change, that sentence is
-  the whole reply.
+- When nothing waits on me, you decided nothing I might want to change, and nothing the result
+  rests on is unverified, that sentence is the whole reply.
 - Otherwise add a sentence for each of these that exists: what waits on me; a choice you made
   that I might overturn; something the result rests on that you could not verify. The proof
   is a short fact, such as "all 102 tests pass" or what you saw in the running app, not pasted
@@ -84,7 +84,7 @@ and the end-of-work shape is for chat only.
   must exist and permit the question.
 - Put the recommended option and its reason first in every question. In chat, ask one
   decision as one plain question. Several go in one short numbered list, most important first,
-  so I can answer by number. `grilling` keeps its own round format when I invoke it. A stop or
+  so I can answer by number. `grilling` keeps its own round format. A stop or
   consent takes the user's reply, never a tool acknowledgement or preselected option. A
   decide-and-tell choice is not a question.
 - Load a skill with the host's skill tool, else read its `SKILL.md`. Substitute the user's
@@ -216,7 +216,8 @@ Inside a task the second fix is a **Guard** line, not part of the diff: one date
 guard ledger, `oner/guards.md` in the directory `git rev-parse --path-format=absolute
 --git-common-dir` prints, so it outlasts the chat and every worktree. Append it with the shell,
 creating `oner/` first, since editors refuse `.git/`, and skip a lesson the file already holds.
-Where the sandbox refuses the write, tell me the lesson in one plain sentence instead.
+When a task adds a lesson, its end-of-work reply says so in one plain sentence. Where the
+sandbox refuses the write, that sentence carries the lesson itself.
 `reflect` applies guards and deletes each line it settles. One exception: a correction I make a second time has
 recurred already. When it is about how the product looks or reads, write it into the project's
 `DESIGN.md` in the change that applies it, as a general rule for future screens,
@@ -224,9 +225,10 @@ and what one screen holds or does goes to the product's specs.
 
 ## Verifying
 
-- Run the checks that cover what you changed and record their real output in the run log, or
-  in the reply when there is no log.
-- Say plainly when a check failed, or when you skipped one I would assume ran. Never describe
+- Run the checks that cover what you changed and record their real output in the run log. With
+  no log, the reply gives the result as a short fact and the output when I ask.
+- Say plainly when a check failed or you skipped it: in the run log, and in the reply whenever I
+  would otherwise assume it passed. Never describe
   an expected result as something you observed. A failure you meet in production, such as a 403 or a blank page, is
   a production failure until a second check or the provider's logs show otherwise. Routing
   around it with a signed-in browser or a preview URL hides it.
