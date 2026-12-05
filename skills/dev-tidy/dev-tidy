@@ -43,6 +43,7 @@
 # Options:
 #   --yes            Actually apply. Without it, only report.
 #   --capabilities   Report optional cleanup modules without changing anything.
+#   --reclaim-docker-images PLAN  Standalone preview or apply verified unused public images.
 #   --chrome-clones  Remove only unused macOS Chrome code-sign clones.
 #   --ports-only     Stop completed-task servers and release launch reservations.
 #                    Keep every worktree, branch, and working file.
@@ -114,6 +115,11 @@ if [ "${1:-}" = "--fetch-index" ]; then
 fi
 
 SELF="$(cd "$(dirname "$0")" 2>/dev/null && /bin/pwd -P)/$(basename "$0")"
+if [ "${1:-}" = --reclaim-docker-images ]; then
+  shift
+  exec python3 "$(dirname "$SELF")/docker-images.py" "$@"
+fi
+
 T3_HELPER="$(dirname "$SELF")/t3-state.py"
 T3_HOME="${DEV_TIDY_T3_HOME:-$HOME/.t3}"
 

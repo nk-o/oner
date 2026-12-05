@@ -167,6 +167,11 @@ const [kind, action, ...args] = process.argv.slice(2);
 const key = kind === 'volume' ? 'Name' : 'Id';
 const out = value => process.stdout.write(value + '\\n');
 if (kind === 'info') { out(s.engine || 'fixture-engine'); process.exit(0); }
+if (kind === 'buildx' && action === 'imagetools') {
+  const reference = args.at(-1);
+  fs.appendFileSync(file + '.registry', reference + '\\n');
+  process.exit((s.registryDigests || []).includes(reference) ? 0 : 1);
+}
 if (s.fail === action || s.fail === kind + '-' + action) { console.error('fixture failure'); process.exit(1); }
 if (action === 'ls') out(s[kind].map(x => x[key]).join('\\n'));
 else if (action === 'inspect') out(JSON.stringify(s[kind].filter(x => args.includes(x[key]))));
@@ -184,8 +189,80 @@ else if (action === 'rm') {
 fs.writeFileSync(file, JSON.stringify(s));
 `, { mode: 0o755 });
   return { home, dir, initial, read: () => JSON.parse(readFileSync(file)), write: value => writeFileSync(file, JSON.stringify(value)),
+    registryRequests: () => readFileSync(file + '.registry', 'utf8').trim().split('\n'),
     run: (...args) => f.run(tidy, ['--purge-wp-env', ...args], f.repo, { WP_ENV_HOME: home }) };
 }
+
+
+function publicImageFixture(f) {
+  const d = purgeFixture(f, false);
+  const imageId = value => `sha256:${value.repeat(64)}`;
+  const publicId = imageId('1');
+  const localId = imageId('2');
+  const missingId = imageId('3');
+  const usedId = imageId('4');
+  const digest = `docker.io/library/node@${imageId('a')}`;
+  const usedDigest = `docker.io/library/redis@${imageId('b')}`;
+  const initial = {
+    volume: [],
+    container: [{ Id: 'stopped-container', Image: usedId }],
+    image: [
+      { Id: publicId, RepoTags: ['node:22', 'node:22-slim'], RepoDigests: [digest] },
+      { Id: localId, RepoTags: ['private-compose:latest'], RepoDigests: [`private-compose@${imageId('c')}`] },
+      { Id: missingId, RepoTags: ['ubuntu:expired'], RepoDigests: [`ubuntu@${imageId('d')}`] },
+      { Id: usedId, RepoTags: ['redis:latest'], RepoDigests: [usedDigest] },
+    ],
+    registryDigests: [digest, usedDigest],
+  };
+  d.write(initial);
+  const plan = join(f.root, 'docker-image-plan.json');
+  return { ...d, initial, publicId, plan,
+    run: (...args) => f.run(tidy, ['--reclaim-docker-images', plan, ...args], f.repo) };
+}
+
+test('manual Docker image cleanup keeps local builds, unavailable digests and stopped container images', () => {
+  const d = publicImageFixture(fixture());
+  const preview = d.run();
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Would remove 1 reproducible Docker image/);
+  assert.deepEqual(d.read().image, d.initial.image);
+  const apply = d.run('--yes');
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.deepEqual(d.read().image, d.initial.image.filter(image => image.Id !== d.publicId));
+  assert.ok(d.registryRequests().every(ref => !ref.includes('private-compose')));
+});
+
+test('manual Docker image cleanup rejects tags or container references added after preview', () => {
+  for (const change of ['tag', 'container']) {
+    const d = publicImageFixture(fixture());
+    assert.equal(d.run().status, 0);
+    const state = d.read();
+    if (change === 'tag') state.image[0].RepoTags.push('node:new-tag');
+    else state.container.push({ Id: 'new-container', Image: d.publicId });
+    d.write(state);
+    const apply = d.run('--yes');
+    assert.equal(apply.status, 1);
+    assert.match(apply.stderr, /changed; preview again/);
+    assert.deepEqual(d.read().image, state.image);
+  }
+});
+
+
+test('manual Docker image cleanup preserves a digest that became unavailable and removes the other image', () => {
+  const d = publicImageFixture(fixture());
+  const state = d.read();
+  const ubuntu = state.image.find(image => image.RepoTags.includes('ubuntu:expired'));
+  const ubuntuDigest = ubuntu.RepoDigests[0].replace('ubuntu@', 'docker.io/library/ubuntu@');
+  state.registryDigests.push(ubuntuDigest);
+  d.write(state);
+  assert.equal(d.run().status, 0);
+  state.registryDigests = [ubuntuDigest];
+  d.write(state);
+  const apply = d.run('--yes');
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.match(apply.stdout, /Held 1 with unavailable digests/);
+  assert.deepEqual(d.read().image, state.image.filter(image => image.Id !== ubuntu.Id));
+});
 
 function serverRange(dir, port, names = ['web']) {
   const range = [Math.max(1024, port - 10), Math.min(65535, port + 10)];
