@@ -45,9 +45,10 @@ When work that changed something ends:
 
 - The first sentence says what now works or what happened, with the link, in words that make
   the state plain, so I know whether I can close the session: merged and live with nothing
-  left, waiting on me for something named, waiting on checks or a review, or stopped and why. Check the state before writing it, with `git status`, the
-  commits not pushed, the pull request's state, and each issue read back. The reply gives the
-  state, not the checks behind it.
+  left, waiting on me for something named, waiting on checks or a review, or stopped and why.
+  Check the state before writing it, with `git status`, the commits not pushed, the pull
+  request's state, and each issue read back. The reply gives the state, not the checks behind
+  it.
 - When nothing waits on me, you decided nothing I might want to change, and nothing the result
   rests on is unverified, that sentence is the whole reply.
 - Otherwise add a sentence for each of these that exists: what waits on me; a choice you made
