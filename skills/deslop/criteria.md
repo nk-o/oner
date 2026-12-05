@@ -47,13 +47,14 @@ Goes:
 
 Stays: the protection named in the permanent-test rule in **Editing** in `AGENTS.md`.
 
-Proof for a test that claims to guard behavior: for each distinct outcome it asserts,
-introduce the stated regression in scratch and confirm that the candidate fails on it.
-Run the remaining checks against the same regression. A failure on the same behavior proves
-overlap for that outcome. When the remaining checks pass, the candidate is unique. If you
-cannot run the probe, leave the claim unproven. List a consequential path as a gap when its
-checks miss a concrete regression, including paths covered only by mirrors or mocked
-internal calls.
+Proof for a test that claims to guard behavior: first confirm the candidate and the relevant
+remaining checks pass on the unmodified scratch copy. For each distinct input class and
+outcome the candidate protects, introduce a regression specific to that behavior and confirm
+the candidate fails. Run the remaining checks against that same regression. A failure on that
+behavior proves overlap. When the remaining checks pass, the candidate is unique. If a probe
+cannot establish the transition, leave the claim unproven. List a consequential path as a gap
+when its checks miss a concrete regression, including paths covered only by mirrors or
+mocked internal calls.
 
 Never delete a test because it fails.
 

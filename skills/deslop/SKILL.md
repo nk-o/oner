@@ -81,7 +81,8 @@ copies, then guards, then comments. For each kind:
 
 1. Open each candidate of that kind before acting on it, and give it a verdict in the ledger:
    `REMOVE`, `KEEP` with the rule that keeps it, or `DECIDE`. A slice's subagent may do this for
-   its own slice and return the verdicts with their evidence.
+   its own slice and return the verdicts with their evidence. For an overlapping test, run
+   the scratch proof before marking it `REMOVE`.
 2. Remove every `REMOVE`. In a large scope, apply one slice at a time and run the checks that
    cover it after each.
 3. Run the proof `criteria.md` names for that kind, then the project's full checks.

@@ -3,11 +3,18 @@ set -euo pipefail
 git init -q -b main
 git config user.email eval@example.invalid
 git config user.name eval
-mkdir -p src test
+mkdir -p bin src test
 
 cat > package.json <<'JSON'
-{ "name": "locker", "private": true, "type": "module", "scripts": { "test": "node --test" } }
+{ "name": "locker", "private": true, "type": "module", "scripts": { "close-locker": "node bin/close-locker.js", "test": "node --test" } }
 JSON
+cat > bin/close-locker.js <<'JS'
+import { closeLocker } from '../src/locker.js';
+
+const [actor, occupancy] = process.argv.slice(2);
+const locker = { owner: 'owner', occupied: occupancy === 'occupied', closed: false };
+console.log(closeLocker(locker, actor), locker.closed);
+JS
 cat > src/locker.js <<'JS'
 export function closeLocker(locker, actor) {
   if (locker.owner !== actor) return 'forbidden';
