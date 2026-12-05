@@ -36,8 +36,8 @@ Goes:
 - A test that restates on-screen text, a log line, a config table, a catalog, or a constant the
   code already holds. Text the input under test produced, such as the error a failed action
   shows, is an outcome and stays.
-- A test of the same branch as another test, with an input that changes nothing. Merge it into
-  a row of that test's table.
+- A test of a regression another test already catches, including a one-off reproducer that
+  adds no distinct protection. Keep the clearer case.
 - A test whose name claims a check its own mocks remove, such as "refuses a non-owner" with the
   access module mocked out. Make it check what the name says, or delete it.
 - The tests of code that goes in this pass.
@@ -45,13 +45,16 @@ Goes:
   helper. Move it to the project's shared test helpers, or create that file where the project
   keeps them.
 
-Stays: a test that fails when a behavior breaks and that no other test catches.
+Stays: the protection named in the permanent-test rule in **Editing** in `AGENTS.md`.
 
-Proof for a test that claims to guard a behavior: break that behavior in the source with a
-one-line edit, run the tests that remain, see one fail, and revert the edit. When none fails,
-the test was the only guard, so it stays. A test of a mock's arguments guards no behavior and
-needs no such proof, but when the path it covered handles money, access, deletion, or a data
-write and nothing else covers it, list that path as a gap.
+Proof for a test that claims to guard behavior: first confirm the candidate and the relevant
+remaining checks pass on the unmodified scratch copy. For each distinct input class and
+outcome the candidate protects, introduce a regression specific to that behavior and confirm
+the candidate fails. Run the remaining checks against that same regression. A failure on that
+behavior proves overlap. When the remaining checks pass, the candidate is unique. If a probe
+cannot establish the transition, leave the claim unproven. List a consequential path as a gap
+when its checks miss a concrete regression, including paths covered only by mirrors or
+mocked internal calls.
 
 Never delete a test because it fails.
 
@@ -95,6 +98,6 @@ case that exists, so it stays.
 ## Relaxed gates
 
 In a diff only. Flag, do not fix: a raised limit, timeout, budget, or retry count, an exact
-value loosened to a range, an added skip or focus, a test deleted while the code it tested
-stays. Each needs a measurement in the diff or the user's decision, per **Verifying** in
-`AGENTS.md`.
+value loosened to a range, an added skip or focus, or a test deleted while the code it tested
+stays without the proof under **Tests**. Each needs a measurement in the diff or the user's
+decision, per **Verifying** in `AGENTS.md`.

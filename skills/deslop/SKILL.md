@@ -2,20 +2,44 @@
 name: deslop
 description: >-
   Slims a project without changing what it does. Removes comments that narrate, tests that
-  guard nothing, code nothing reaches, and copies of helpers the repository already has, then
-  opens one pull request with a commit per kind. Works on the whole repository or on a path.
+  guard nothing, code nothing reaches, and copies of helpers the repository already has.
+  Opens a cleanup pull request by default. Use --audit for a read-only report.
   The user starts it by name. To forbid patterns merged since the last pass, use `improve-code`.
 disable-model-invocation: true
-argument-hint: "[path or package; defaults to the whole repository]"
+argument-hint: "[--audit] [path]"
 ---
 
 # Deslop
 
-Scope: $ARGUMENTS, or the whole repository when that is empty.
+Use $ARGUMENTS to select the mode and scope. With no path, use the whole repository.
 
 What counts as slop, what stays, and the proof each removal needs are in
-[criteria.md](criteria.md). Read it before the sweep. Everything this pass removes leaves
-behavior as it was, and the checks prove it.
+[criteria.md](criteria.md). Read it for either mode.
+
+Let the test runner execute the cases. For a delegated inventory, give each read-only reviewer
+a related slice of code and tests. Use the existing executor's `light` tier per **Delegating**
+in `AGENTS.md`, with the user's overrides. When the host cannot use that model, review the
+slice in this session and report the limitation. The agent running the pass checks executable
+evidence before recommending or applying an uncertain or consequential removal.
+
+## Audit mode
+
+When the user passes `--audit`, inspect tracked product files and their tests under the given
+path. Leave generated files, vendored code, lockfiles, migrations, recorded fixtures, and
+snapshots out. Follow callers and checks outside the path as needed to establish coverage.
+Use read-only commands in the checkout. If a probe needs to write files or run a mutation,
+copy the needed tracked files to a temporary directory outside the checkout and run it there.
+Leave the checkout and Git state untouched. Skip the applying steps below.
+
+Return a short list with locations and evidence for proven cleanup candidates, unique test
+protection worth keeping, and missing checks for consequential behavior. For a test claim,
+name the regression and what happens when the test and the remaining checks run against it.
+Mark anything the evidence could not settle as unproven. State the scope inspected and any
+parts left out. End at the report.
+
+## Applying mode
+
+Everything this pass removes leaves behavior as it was, and the checks prove it.
 
 A pass covers the whole scope, not a sample of it. When the user asks for a lighter pass,
 name before the sweep which slices or kinds it leaves out, and report them as not covered.
@@ -57,7 +81,8 @@ copies, then guards, then comments. For each kind:
 
 1. Open each candidate of that kind before acting on it, and give it a verdict in the ledger:
    `REMOVE`, `KEEP` with the rule that keeps it, or `DECIDE`. A slice's subagent may do this for
-   its own slice and return the verdicts with their evidence.
+   its own slice and return the verdicts with their evidence. For an overlapping test, run
+   the scratch proof before marking it `REMOVE`.
 2. Remove every `REMOVE`. In a large scope, apply one slice at a time and run the checks that
    cover it after each.
 3. Run the proof `criteria.md` names for that kind, then the project's full checks.

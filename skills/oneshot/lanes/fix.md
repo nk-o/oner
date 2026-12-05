@@ -20,9 +20,8 @@
 5. **Fix.** Per `diagnose` steps 5 and 6: the smallest change the evidence justifies, at the
    layer where the cause is, then the cleanup. Yours to write, or a delegate's per **Delegating
    the work**.
-6. **Order the commits so the diff tells the story.** Where a test runner the project already
-   uses reaches this code and runs cheaply here, the failing test lands before the fix. Where it
-   does not, say so in one line rather than building an integration harness to satisfy the
-   shape.
+6. **Order the commits so the diff tells the story.** When the permanent-test rule under
+   **Editing** in `AGENTS.md` calls for a new test, commit the failing test before the fix.
+   Otherwise keep the observed failure and pass in the run log.
 
 Then [`tail.md`](tail.md).

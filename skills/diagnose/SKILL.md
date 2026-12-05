@@ -66,7 +66,7 @@ recording with timestamps), or permission to add temporary instrumentation where
 Confirm the loop shows the failure the user described, not a different one nearby. Then cut
 inputs, callers, config, data, and steps one at a time, re-running after each cut, and keep
 only what the failure needs. Done when removing any remaining element turns the loop green.
-The minimal case shrinks the space of causes and becomes the regression test.
+The minimal case shrinks the space of causes and gives you a targeted check for the fix.
 
 ## 3. Hypotheses
 
@@ -97,11 +97,9 @@ probe output that showed it.
 Fix at the layer where the cause is, in the smallest change the evidence justifies, not with a
 guard that hides the symptom.
 
-Where a test runner the project already uses reaches the layer the bug actually goes through,
-turn the minimal case into a test at that layer, watch it fail, apply the fix, and watch it
-pass. A test at a layer too shallow to reach the bug's real chain, such as one caller when the
-bug needs two, proves nothing about this bug. When no such layer exists, say so in the report, since that is a
-finding about the code's structure. Then run the original, unminimised loop from step 1 again.
+Run the minimal case through the affected behavior before and after the edit. Record its
+failure and its pass. Use the permanent-test rule under **Editing** in `AGENTS.md` to decide
+what to keep in the suite. Then run the original, unminimised loop from step 1 again.
 
 ## 6. Clean up
 
