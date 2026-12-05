@@ -56,7 +56,8 @@
 #   --skip-wp-env    Leave wp-env stacks alone.
 #   --skip-git       Leave worktrees, servers, and branches alone.
 #   --skip-turbo     Leave Turborepo caches alone.
-#   --reclaim-caches Remove ignored node_modules and .next from idle T3 worktrees.
+#   --reclaim-caches PLAN  Preview ignored node_modules and .next in idle T3 worktrees.
+#                    Apply with --yes and the approved plan.
 #                    Keep code and task history. Dependencies must be reinstalled.
 #   --stop-wp-env    Stop idle wp-env containers, preserving databases and uploads.
 #   --purge-wp-env   Remove all wp-env containers, volumes, images and runtime files.
@@ -142,6 +143,7 @@ skip_wp_env=false
 skip_git=false
 skip_turbo=false
 reclaim_caches=false
+cache_plan=""
 stop_wp_env=false
 purge_wp_env=false
 cache_kb=0
@@ -174,7 +176,9 @@ while [ $# -gt 0 ]; do
     --skip-wp-env) skip_wp_env=true; shift ;;
     --skip-git) skip_git=true; shift ;;
     --skip-turbo) skip_turbo=true; shift ;;
-    --reclaim-caches) reclaim_caches=true; shift ;;
+    --reclaim-caches)
+      [ -n "${2:-}" ] && [[ "$2" != -* ]] || { echo "--reclaim-caches requires a plan file." >&2; exit 1; }
+      reclaim_caches=true; cache_plan="$2"; shift 2 ;;
     --stop-wp-env) stop_wp_env=true; shift ;;
     --purge-wp-env) purge_wp_env=true; shift ;;
     --root)
@@ -234,8 +238,8 @@ if [ "$capabilities" = true ] || [ "$chrome_clones" = true ]; then
 fi
 
 if [ "$purge_wp_env" = true ]; then
-  if [ "$ports_only" = true ] || [ "$stop_wp_env" = true ] || [ "$skip_wp_env" = true ] || [ -n "$keep_dirs$mode" ]; then
-    echo "--purge-wp-env cannot be combined with port, stop, keep, inspect, drop, or skip-wp-env modes." >&2
+  if [ "$ports_only" = true ] || [ "$stop_wp_env" = true ] || [ "$skip_wp_env" = true ] || [ "$reclaim_caches" = true ] || [ -n "$keep_dirs$mode" ]; then
+    echo "--purge-wp-env cannot be combined with port, stop, keep, inspect, drop, skip-wp-env, or cache reclamation modes." >&2
     exit 1
   fi
   purge_args=(python3 "$(dirname "$SELF")/wp-env.py" "${WP_ENV_HOME:-$HOME/.wp-env}")
@@ -1118,6 +1122,7 @@ drop_target() {
 }
 
 if [ -n "$mode" ]; then
+  [ "$reclaim_caches" = false ] || { echo "Cache reclamation cannot be combined with inspect or drop." >&2; exit 1; }
   resolve_target
   case "$mode" in
     inspect) inspect_target ;;
@@ -1126,7 +1131,7 @@ if [ -n "$mode" ]; then
   exit 0
 fi
 
-if [ "$skip_git" = false ]; then
+tidy_git() {
   if command -v gh >/dev/null 2>&1; then
     load_procs
     say "Checkouts"
@@ -1177,14 +1182,22 @@ if [ "$skip_git" = false ]; then
     load_procs
     tidy_zombies
   fi
-fi
-# --- wp-env ---------------------------------------------------------------
+}
 
 resource_idle() {
-  local dir="$1" state pid cwd
+  local dir="$1" required="${2:-}" state enclosing pid cwd
   open_run_in "$dir" && return 1
   state="$(t3_query idle "$dir")"
   case "$state" in idle|none) ;; *) return 1 ;; esac
+  if [ "$required" = idle ]; then
+    [ "$state" = idle ] || return 1
+    enclosing="$(t3_query checkout "$(dirname "$dir")")"
+    case "$enclosing" in
+      /*) open_run_in "$enclosing" && return 1 ;;
+      none) ;;
+      *) return 1 ;;
+    esac
+  fi
   ps -p "$$" >/dev/null 2>&1 || return 1
   local cwds
   cwds="$(lsof -a -d cwd -Fpn -u "$(id -un)" 2>/dev/null)" || return 1
@@ -1207,9 +1220,32 @@ cache_owned() {
   [ -z "$nested" ]
 }
 
+cache_untracked() {
+  local dir="$1" cache="$2" rel tracked
+  rel="${cache#"$dir/"}"
+  [ "$rel" != "$cache" ] || return 1
+  [ "$(cd "$cache" 2>/dev/null && /bin/pwd -P)" = "$cache" ] || return 1
+  cache_owned "$dir" "$cache" || return 1
+  git -C "$dir" check-ignore -q -- "$rel" 2>/dev/null || return 1
+  tracked="$(git -C "$dir" ls-files -- "$rel" 2>/dev/null)" || return 1
+  [ -z "$tracked" ]
+}
+
 if [ "$reclaim_caches" = true ] && [ "$ports_only" = false ]; then
+  cache_plan_header='dev-tidy cache plan 1'
+  if [ "$apply" = true ]; then
+    if [ ! -f "$cache_plan" ] || [ -L "$cache_plan" ] ||
+       ! approved_caches="$(cat -- "$cache_plan")" ||
+       [ "${approved_caches%%$'\n'*}" != "$cache_plan_header" ]; then
+      echo "Cannot read an approved cache plan: $cache_plan" >&2
+      exit 1
+    fi
+  fi
   load_procs
   seen_caches=""
+  cache_paths=()
+  cache_dirs=()
+  cache_sizes=()
   cache_rm_args=(-rf --one-file-system)
   [ "$(uname)" != Darwin ] || cache_rm_args=(-rfx)
   for root in "${roots[@]}"; do
@@ -1222,37 +1258,59 @@ if [ "$reclaim_caches" = true ] && [ "$ports_only" = false ]; then
 "
         [ "$(t3_query idle "$dir")" = idle ] || continue
         printf '%s' "$keep_dirs" | grep -qxF "$dir" && continue
-        resource_idle "$dir" || { kept "caches $dir" "task, process, or oneshot run still active"; continue; }
+        resource_idle "$dir" idle || { kept "caches $dir" "task, process, or oneshot run still active or unknown"; continue; }
         caches="$(find "$dir" -xdev -name .git -prune -o -type d \( -name node_modules -o -name .next \) -print -prune 2>/dev/null)"
         while IFS= read -r cache; do
-          [ -n "$cache" ] || continue
-          rel="${cache#"$dir/"}"
-          cache_owned "$dir" "$cache" || continue
-          git -C "$dir" check-ignore -q -- "$rel" 2>/dev/null || continue
-          tracked="$(git -C "$dir" ls-files -- "$rel" 2>/dev/null)" || continue
-          [ -z "$tracked" ] || continue
+          case "$cache" in */node_modules|*/.next) ;; *) continue ;; esac
+          cache_untracked "$dir" "$cache" || continue
           kb="$(du -sk "$cache" 2>/dev/null | cut -f1)"
           [ -n "$kb" ] && [ "$kb" -gt 0 ] || continue
-          changed "  cache     ${cache/#$HOME/~}  ($((kb / 1024))M rebuildable)"
-          if [ "$apply" = true ]; then
-            [ -d "$cache" ] && [ ! -L "$cache" ] || continue
-            cache_owned "$dir" "$cache" || continue
-            python3 -c 'import os,sys; sys.exit(os.stat(sys.argv[1]).st_dev != os.lstat(sys.argv[2]).st_dev)' "$dir" "$cache" || continue
-            tracked="$(git -C "$dir" ls-files -- "$rel" 2>/dev/null)" || continue
-            [ -z "$tracked" ] || continue
-            git -C "$dir" check-ignore -q -- "$rel" 2>/dev/null || continue
-            resource_idle "$dir" || { kept "cache $cache" "activity changed since measurement"; continue; }
-            if ! rm "${cache_rm_args[@]}" "$cache"; then
-              had_errors=1
-              continue
-            fi
+          if [ "$apply" = true ] && ! printf '%s\n' "$approved_caches" | grep -qxF -- "$cache"; then
+            echo "Cache not in the approved cache plan: $cache. Run a new preview." >&2
+            exit 1
           fi
-          cache_kb=$((cache_kb + kb))
+          cache_paths+=("$cache")
+          cache_dirs+=("$dir")
+          cache_sizes+=("$kb")
         done < <(printf '%s\n' "$caches")
       done < <(git -C "$(dirname "$gitdir")" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0, 10)}')
     done < <(printf '%s\n' "$cache_gitdirs")
   done
+  if [ "$apply" = false ]; then
+    {
+      printf '%s\n' "$cache_plan_header"
+      for i in "${!cache_paths[@]}"; do printf '%s\n' "${cache_paths[i]}"; done
+    } | python3 -c '
+import os, shutil, sys
+try:
+    fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as plan:
+        shutil.copyfileobj(sys.stdin.buffer, plan)
+except OSError as error:
+    sys.exit(f"Cannot write a new cache plan: {error}")
+' "$cache_plan" || exit 1
+  fi
+  for i in "${!cache_paths[@]}"; do
+    cache="${cache_paths[i]}"
+    dir="${cache_dirs[i]}"
+    kb="${cache_sizes[i]}"
+    if [ "$apply" = true ]; then
+      cache_untracked "$dir" "$cache" || continue
+      python3 -c 'import os,sys; sys.exit(os.stat(sys.argv[1]).st_dev != os.lstat(sys.argv[2]).st_dev)' "$dir" "$cache" || continue
+      resource_idle "$dir" idle || { kept "cache $cache" "activity changed since measurement"; continue; }
+      if ! rm "${cache_rm_args[@]}" "$cache"; then
+        had_errors=1
+        continue
+      fi
+    fi
+    changed "  cache     ${cache/#$HOME/~}  ($((kb / 1024))M rebuildable)"
+    cache_kb=$((cache_kb + kb))
+  done
 fi
+
+[ "$skip_git" = true ] || tidy_git
+
+# --- wp-env ---------------------------------------------------------------
 
 # wp-env keeps a whole WordPress install, a compose file, and four built images
 # per project under ~/.wp-env, and mounts the plugin from the checkout it was

@@ -47,7 +47,7 @@ Always worth reading the report first. The list is usually longer than expected.
 | `--skip-docker` | Leave Docker images and build cache alone. |
 | `--skip-wp-env` | Leave wp-env stacks alone. |
 | `--skip-git` | Leave worktrees, servers, and branches alone. |
-| `--reclaim-caches` | Remove ignored `node_modules` and `.next` directories from known idle T3 worktrees, preserving code and task history. |
+| `--reclaim-caches PLAN` | Preview ignored `node_modules` and `.next` directories in idle T3 worktrees and apply the approved plan with `--yes`. |
 | `--stop-wp-env` | Stop idle wp-env containers whose plugin sources are within the roots. Preserve databases and uploads. |
 | `--purge-wp-env` | Standalone removal of all wp-env containers, volumes, image references and runtime directories after explicit consent to discard databases and uploads. |
 | `--kept` | Also print what was left alone, and the reason. |
