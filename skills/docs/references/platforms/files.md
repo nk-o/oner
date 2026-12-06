@@ -46,8 +46,9 @@ stays in the file.
 
 `body.mjs` writes one `path` into every article that links the target, and one reference into
 every article that shows an image, so both take a form that resolves from any folder: a path
-from the site's root (`/reports/schedule-reports`, `/img/export-menu.webp`) or from the docs
-root where the generator resolves one. A relative path such as `../schedule-reports.md` is
+from the site's root (`/reports/schedule-reports`, `/img/export-menu.webp`), with the base path
+the site is served under when the generator does not add it, or from the docs root where the
+generator resolves one. A relative path such as `../schedule-reports.md` is
 right from one folder only.
 
 ## Finding the articles a change touches
@@ -80,8 +81,9 @@ stop does on a hosted help center.
    of its own rather than replace it, unless the run retakes that same image.
 3. **Prepare.** `node {{skills_dir}}/docs/scripts/body.mjs <run>` writes `upload/<slug>.md` and
    `upload/<slug>.edits.json`, with images and links filled.
-4. **Check for drift.** `git diff --quiet <commit> -- <file>` exits 0 when the file in the
-   working tree, staged or not, is the one the run read at `commit`. Exit 1 means someone
+4. **Check for drift.** `git diff --quiet <commit> -- <file>` and `git diff --cached --quiet
+   <commit> -- <file>` both exit 0 when the working tree and the index hold the file the run
+   read at `commit`; add `product-refs.json` when the docs keep one. Exit 1 means someone
    changed it: read it again; edits still apply when every `oldText` still matches, and a whole
    body stops until the user sees what changed. After the run commits its own write, set
    `commit` to that commit, as each write on a hosted help center replaces its marker. A pull
