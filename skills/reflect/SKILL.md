@@ -59,6 +59,11 @@ Open the target file for each one.
 
 - Already covered there: reject. The failure was execution, not the text. If the text is
   buried or easy to skip past, propose moving or tightening it instead.
+- The whole class is already caught by a test, type, or check the project runs: reject. A
+  regression test for the one bug does not cover its class.
+- Routed to a skill or `AGENTS.md` in this set but true of one project only, such as a rule
+  that names a product, a repository, or a stack the skill does not detect first: route it to
+  that project, or rewrite it as the rule that holds on any project.
 - Stale: the code, flow, or approach it names is gone or now works another way, which `git log`
   since the line's date shows. Reject it; a lesson that still holds for the new code is
   rewritten for that code before its verdict.
