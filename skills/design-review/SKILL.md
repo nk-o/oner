@@ -27,7 +27,8 @@ For Figma, run `figma-design`'s structural audit on the changed frames and inspe
 
 Capture each changed screen at the width the user views it: the width they named or sent
 screenshots at, else 1280 and the widest layout the product supports. Output that renders in
-both an editor and a front end, such as a block, an embed, or a widget, is captured in both.
+more than one host, such as an editor preview and the live page, or an embed on another site, is
+captured in each.
 Open each capture and look at it beside a reference: the product's best neighboring screen,
 an external screen the user or `design-context` named, else, for a change that keeps the
 screen's design, its own capture from before the change. A screen with none of these is
@@ -113,7 +114,7 @@ once. Escalate a remaining material problem rather than reporting it passed.
 **A defect is a class.** Before fixing a defect the user reported or the look found, list
 every page and component that renders the same cause, then fix it at the owner they share:
 the component, the block's stylesheet, or the token. A page-scoped override, such as a
-`body.page-id-*` selector, `!important`, or a per-page stylesheet, leaves the other pages
+selector keyed to one page's id or route, `!important`, or a per-page stylesheet, leaves the other pages
 broken, so fix the owner instead. When the list reaches pages outside the task's scope, bring
 the owner fix and the list to the user before editing the owner.
 

@@ -43,7 +43,7 @@ the primary checkout, the first entry of `git worktree list`. Keep `.oner/` out 
 - **Complaints.** Each thing the user named in the argument is a row in `run.md` before the
   first capture, in their words. Every one ends `resolved` or as a decision. None is dropped
   because a measurement found nothing. A constraint on markup or content, such as "other
-  plugins extend these screens", limits what the DOM holds, not how CSS lays it out. Write it
+  code extends these screens", limits what the DOM holds, not how CSS lays it out. Write it
   as the selectors and hooks that must keep working, and recompose inside it.
 - **References.** Name one to three reference screens: the ones the user calls good, else the
   ones `DESIGN.md` holds up, else the most used. Measure each on the rendered page at 1280 and
@@ -108,7 +108,7 @@ not a look. Then, before any defect check, run four passes:
   least P2, unless `DESIGN.md` gives that surface its own frame for a reason it states.
 - **Purpose.** For each card, panel, and widget, write one line: what it tells the user and
   what they do next. One you cannot write is a finding. Its fix says what the block is and the
-  next step, or folds it away when it is reference material or kept for agents.
+  next step, or folds it away when it is reference material.
 - **Arrival.** In one session, reach each surface the way a user does: from the navigation,
   after scrolling another page, and back. A page opens at its top. Content does not shift
   sideways or jump when data, images, or a scrollbar arrive, so measure the content's left

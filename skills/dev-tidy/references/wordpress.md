@@ -19,17 +19,24 @@ A private engine-bound journal preserves ownership across partial failure. Retry
 same engine. After an intentional engine replacement, remove the old journal before previewing
 again. Never schedule purge. Read [the command reference](../dev-tidy.md) for exact mode conflicts.
 
-## Archived volumes on OrbStack
+## Archived volumes
 
 When the user authorizes a local archive, inventory detached WordPress Compose volumes by role.
 The `mysql-test` and `mysql` roles hold test and development databases. Keep running and stopped
 container references, foreign labels, and ambiguous ownership outside the plan. Export each
-selected volume with `orbctl docker volume export` into a private directory. Record volume
-identity, Compose labels and archive checksum, and check the archive against the source volume.
-Restore a sample into a temporary volume with `orbctl docker volume import` before removing any
-originals. Verify file contents, ownership, permissions and Compose labels. Recheck the archive,
-source identity and Docker references before removing any approved original.
+selected volume into a private directory. Record volume identity, Compose labels and archive
+checksum, and check the archive against the source volume. Restore a sample into a temporary
+volume before removing any originals. Verify file contents, ownership, permissions and Compose
+labels. Recheck the archive, source identity and Docker references before removing any approved
+original.
 
-If OrbStack cannot import directly from the archive directory, copy the archive into a private
-temporary directory under `/private/tmp` for the restore, then remove the temporary copy. Keep
-the original archive for recovery. See [OrbStack volume export and import](https://docs.orbstack.dev/docker/file-sharing).
+On OrbStack, export with `orbctl docker volume export` and restore with `orbctl docker volume
+import`, which carry the volume's metadata. If it cannot import directly from the archive
+directory, copy the archive into a private temporary directory under `/private/tmp` for the
+restore, then remove the temporary copy. Keep the original archive for recovery. See [OrbStack
+volume export and import](https://docs.orbstack.dev/docker/file-sharing).
+
+On a runtime with no volume export, archive the volume's files with `tar` from a throwaway
+container and store the recorded Compose labels beside the archive. A restore creates the
+volume with those labels before it unpacks the files, and the label check reads them from the
+restored volume.

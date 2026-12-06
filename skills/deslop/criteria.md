@@ -83,7 +83,7 @@ Goes: a helper that re-implements one the repository already has. Move its calle
 existing one when both return the same for every input those callers send, and the checks stay
 green. Copies that differ in one detail often differ on purpose, so read the difference first.
 
-Logic copied across a boundary, such as PHP and JavaScript, a free and a paid edition, or
+Logic copied across a boundary, such as a server and its client, two editions of one product, or
 migration SQL and application code, held together by a "keep in sync" comment, gets one source
 or a test that compares both copies. When neither is in reach, it is a `DECIDE`.
 
