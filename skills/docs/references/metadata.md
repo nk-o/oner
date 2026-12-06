@@ -2,8 +2,8 @@
 
 A new article's draft opens with this frontmatter. `lint.mjs` checks each field's presence and
 length. An update's `edits/<slug>.json` carries in `meta` only the fields the change is about,
-under the same names, and `meta.mjs` sends only those that differ from `live/<slug>.json`, so a
-value the user edited in the dashboard stays.
+under the same names, and only those that differ from `live/<slug>.json` are written (on Poise,
+`scripts/poise/meta.mjs` prepares them), so a value the user edited since the read stays.
 
 ```yaml
 ---
@@ -87,4 +87,4 @@ finds articles by their text, not by this field.
 ## date and version
 
 Only for an entry in `updates/`: the release's date as `YYYY-MM-DD`, which orders the entries,
-and its version, such as `2.4.0`. `meta.mjs` sends both with the entry's other fields.
+and its version, such as `2.4.0`. They are written with the entry's other fields.

@@ -40,9 +40,15 @@ the generator has no key for, often `excerpt` or `seo_title`, stays out of the f
 
 Work on a branch of the product's repository, never on its default branch. For each article the
 job touches, write `live/<slug>.json` with the file (`file`, its path in the repository), the
-link other articles use for it (`path`: a relative file path or a site path, whichever the
-articles already there use), its `url` on the site when there is one, its `productRefs`, and
-`commit`, the output of `git rev-parse HEAD` when the run read it. The body stays in the file.
+link every other article uses for it (`path`), its `url` on the site when there is one, its
+`productRefs`, and `commit`, the output of `git rev-parse HEAD` when the run read it. The body
+stays in the file.
+
+`body.mjs` writes one `path` into every article that links the target, and one reference into
+every article that shows an image, so both take a form that resolves from any folder: a path
+from the site's root (`/reports/schedule-reports`, `/img/export-menu.webp`) or from the docs
+root where the generator resolves one. A relative path such as `../schedule-reports.md` is
+right from one folder only.
 
 ## Finding the articles a change touches
 
@@ -61,26 +67,33 @@ Reports screen. Where the generator refuses a key it does not know, keep one
 ## Writing
 
 There is no stop before writing: the pull request is where the user sees every new article,
-update, and structure change, and step 7 of `SKILL.md` names them in its body.
+update, and structure change, and step 7 of `SKILL.md` names them in its body. A pull request
+that adds an article or changes the structure waits for the user's yes before its merge, as the
+stop does on a hosted help center.
 
 1. **New articles first.** Choose each new article's file name and place from the tree, and
    write its `live/<slug>.json` with `file` and `path`, so every link target has a path before
    any body is written.
-2. **Media.** Copy each `media/<file>` the run uses into `media`, keeping its name, and write
-   into `images.json` the reference an article uses for it, in the form the articles already
-   there use.
+2. **Media.** Copy each `media/<file>` the run uses into `media`, and write into
+   `images.json` the reference articles use for it, in the root form above. A name `media`
+   already holds for a different image is taken by another article: give the new file a name
+   of its own rather than replace it, unless the run retakes that same image.
 3. **Prepare.** `node {{skills_dir}}/docs/scripts/body.mjs <run>` writes `upload/<slug>.md` and
    `upload/<slug>.edits.json`, with images and links filled.
-4. **Check for drift.** `git log --oneline <commit>..HEAD -- <file>` and `git diff --quiet --
-   <file>` print nothing when nobody changed the article since the run read it. Otherwise read
-   it again: edits still apply when every `oldText` still matches, and a whole body stops until
-   the user sees what changed.
+4. **Check for drift.** `git diff --quiet <commit> -- <file>` exits 0 when the file in the
+   working tree, staged or not, is the one the run read at `commit`. Exit 1 means someone
+   changed it: read it again; edits still apply when every `oldText` still matches, and a whole
+   body stops until the user sees what changed. After the run commits its own write, set
+   `commit` to the new head, as each write on a hosted help center replaces its marker.
 5. **Write.** An update runs `node {{skills_dir}}/docs/scripts/apply-edits.mjs
    <run>/upload/<slug>.edits.json <file>`, which applies every fragment or none. A metadata
    change is an edit of the frontmatter line, in the same file. A whole body is a frontmatter
    block, written with the keys `frontmatter` maps and ending in `---` and a blank line, into
-   `upload/<slug>.head.md`, then `cat <run>/upload/<slug>.head.md <run>/upload/<slug>.md >
-   <file> && echo >> <file>`, since `body.mjs` trims the final newline. Update the navigation file when the generator has one.
+   `<run>/heads/<slug>.md`, outside `upload/`, which `body.mjs` clears, then `cat
+   <run>/heads/<slug>.md <run>/upload/<slug>.md > <file> && echo >> <file>`, since `body.mjs`
+   trims the final newline. Either way the article leaves with the draft's whole
+   `product_refs` list, in its frontmatter or in `product-refs.json`. Update the navigation
+   file when the generator has one.
 6. **Check the site.** Run the site's build or link check when the repository has one, open
    each new or changed page in the built site, and look at its images there. Commit, push, and
    open the pull request with the `pr` skill, its body listing each article with what changed.

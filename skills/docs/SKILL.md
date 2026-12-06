@@ -75,7 +75,7 @@ The product's repository holds one contract, `.claude/docs.json`. Read it first.
 | `product` | the product's name as readers know it |
 | `audience` | one sentence on who reads the docs and what they already know |
 | `language` | the article language |
-| `platform` | `poise`, `files`, or the path of a platform file in the repository; a file without it that has a `helpCenter` is Poise |
+| `platform` | `poise`, `files`, or the path of a platform file in the repository; without it the help center is Poise, as in every file written before this key |
 | `helpCenter` | where the articles live, in the shape the platform file gives: `{ workspace, id, url }` in Poise, `{ dir, media, url, frontmatter }` for files |
 | `inventory` | the command that prints every user-facing setting, screen, or option with its interface label, as JSON |
 | `serve` | `{ command, url }` to run the product for screenshots |
@@ -99,7 +99,7 @@ how it does these operations, and the steps below use these names:
 | --- | --- |
 | List the tree | collections and their articles in reading order, into `run.md` |
 | Find | every article that holds an exact text or names a product reference, never a search ranked by meaning |
-| Read | an article's body, its metadata, and its version marker, into `live/<slug>.json` |
+| Read | an article's body for the run to read, and its metadata and version marker into `live/<slug>.json` |
 | Edit a fragment | every fragment of an edits file applied, or none |
 | Write a whole body | `upload/<slug>.md` stored as sent |
 | Drafts | whether a write stays unseen until a publish, and the link that shows a draft |
@@ -119,7 +119,7 @@ model, how to compare two models on writing, and how the fresh reader scales are
 | A new article, or one rewritten | **Article** |
 | A product change, a code change, or a release range that made articles wrong | **Update** |
 | Collections, order, or article titles to change | **Structure** |
-| Release notes to publish in the help center | **Changelog**: take the entry `changelog` wrote for this release, or run `changelog` first when there is none, then shape it as the changelog section of [references/article-types.md](references/article-types.md) says: **Article** for a new Updates entry |
+| Release notes to publish in the help center | **Changelog**: take the entry `changelog` wrote for this release, or run `changelog` first when there is none, then shape it as the changelog section of [references/article-types.md](references/article-types.md) says: **Article** for a new entry where the platform has a release feed (Poise's Updates), else **Update** of the one changelog article |
 | Docs for a whole product, or a rebuild of all of them | **Full build**: read [references/full-build.md](references/full-build.md) and follow it instead of the steps below |
 
 Open the run folder and write `run.md`. Done when its checklist names every article the job
@@ -193,8 +193,8 @@ For **Update**, change only the sentences the product change made wrong, as `edi
 Each `oldText` is copied from a line the lookup or the read returned, as short as still occurs
 once in the article, and each `newText` is what replaces it. Every other line stays as it is, so
 the edits are the whole diff. Write the article as `articles/<slug>.md` with its `id` only when
-the change rewrites most of it; its images that stay keep their URLs, which `verify.mjs` checks
-by file name. `meta` holds a field only when the change is about it, and `product_refs` the
+the change rewrites most of it; its images that stay keep their URLs, which the platform's verify
+checks by file name. `meta` holds a field only when the change is about it, and `product_refs` the
 article's full list.
 
 ## 5. Screenshots
