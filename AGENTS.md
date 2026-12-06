@@ -370,7 +370,7 @@ usually one small script that imports what the app ships and calls the function 
 - Use the commit-message skill before every commit, mine or a run's.
 - Use the pr skill before opening a pull request.
 - Treat every repository as one that may become public. No file, commit message, or PR body
-  carries business data: sales, revenue, counts of customers, orders, or accounts, real
+  carries business data: sales, revenue, counts of customers, orders, accounts, keys or activations, real
   customer records even with names removed, real store, order, account or license ids, real keys. A
   fixture is synthetic, and a check run on real data reports pass or fail without those
   numbers. Product names and public list prices are fine. The data stays in the tracker or in
