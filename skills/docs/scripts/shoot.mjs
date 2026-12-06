@@ -560,10 +560,7 @@ async function shoot(listPath, out, only) {
         await scope.addStyleTag({ content: `${hide.join(',')}{visibility:hidden !important}` });
       }
       // Isolate leaves only the target's section visible, so the room grow adds around it is the
-      // page's own background rather than the edges of the sections next to it. `true` hides the
-      // siblings of the target's section (the child of <main> that holds it, else its nearest
-      // <section>, else the target itself) and of each of its ancestors; a selector hides each
-      // element it matches that neither holds nor sits inside a target.
+      // page's own background rather than the edges of the sections next to it.
       if (shot.target && shot.isolate) {
         await scope.evaluate(({ selectors, only }) => {
           const targets = selectors.map((selector) => document.querySelector(selector)).filter(Boolean);
