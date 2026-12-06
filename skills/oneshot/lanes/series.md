@@ -163,7 +163,10 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    `series.mjs next`. A record it refuses names the field.
 5. **Run the stages.** Run `next`, take every action it prints, from the first line down, and
    run `next` again, until it prints `complete` or `stopped`. Read its whole output: a pipe through
-   `head`, `tail`, or `sed` drops the actions sorted last. Its `--wait` is the only wait, per
+   `head`, `tail`, or `sed` drops the actions sorted last. In T3 Code, [link every stage PR to
+   the top-level thread](../../pr/references/t3-code.md#link-a-delegated-pr) as soon as its URL is
+   available, using `series.mjs report` to recover URLs on takeover or before waiting on a stage PR.
+   For series checks and production, `next --wait` is the only wait, per
    **Waiting costs a pass over the whole context**. One session coordinates a series. Another session that only needs its state runs `series.mjs report`, which changes
    nothing.
 

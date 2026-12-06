@@ -12,6 +12,7 @@ tool opens the PR at once.
 `pull_request_create` links the PR it returns. When taking over an existing PR or after
 pushing to one, make `link_pull_request` with its full URL the next call. For a stack,
 link every layer with `link_pull_requests`. Report a linking failure. Skip read-only reviews.
+Before returning, a delegate [links any PR it opened or updated to the top-level thread](#link-a-delegated-pr).
 
 For media, use already uploaded URLs in the native body. Use the CLI attachment workflow
 if native PR tools are absent or the active client's rules permit it as an attachment fallback.
@@ -20,7 +21,14 @@ captures, create or update the PR without local image links, and report their pa
 
 ## Link a delegated PR
 
-Links are stored per thread. From the parent thread, call `link_pull_request` with the full
-PR URL returned by the worker, even if the worker has already linked it in its own thread.
-For several PRs, use `link_pull_requests` with every URL, including each stack layer. An
-existing link counts as success. Report any links the tool could not add.
+Links are stored per thread. Start at the current thread. If its ID is unknown,
+get `currentThreadId` from `t3_thread_list` with `limit: 1`. Read its lineage with
+`t3_thread_read`. Follow `parentThreadId` while `relationshipToParent` is `subagent`, or follow
+`delegatedFrom` across linked environments using its `environmentId` and `threadId`. A fork
+starts a separate chain. The first thread with no delegation parent is the destination.
+
+Pass the destination `threadId` (and `environmentId` on a linked environment) to
+`link_pull_request` with the worker's full PR URL, even if it is already linked in a child
+thread. For several PRs, pass the same destination and every URL to `link_pull_requests`, including each stack layer.
+An existing link counts as success. Report failures and return any unresolved URLs so the
+delegating thread can retry.
