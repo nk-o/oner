@@ -541,7 +541,7 @@ async function shoot(listPath, out, only) {
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
       await page.goto(url, { waitUntil: 'load', timeout: 60000 });
-      // A missing session redirects to a sign-in or a store password page, which would
+      // A missing session redirects to a sign-in or a site password page, which would
       // otherwise come back as a clean shot of the wrong screen.
       const asked = new URL(url);
       const landed = new URL(page.url());

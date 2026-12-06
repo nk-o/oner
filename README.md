@@ -147,7 +147,7 @@ a new project.
 | | `/diagnose` | builds a command that fails on the bug first, then rules out causes until one is left |
 | | `/humanizer` | removes AI tells from a blog post, a README, or other published copy |
 | | `/changelog` | a release entry from commit history, keeping only what users would notice |
-| | `/docs` | help-center articles with screenshots from the running product, published through Poise |
+| | `/docs` | help articles with screenshots from the running product, published to a docs folder in the repository, Poise, or another help center |
 | Check | `/prod-review` | reviews a change or shipped code by what it will do in production |
 | | `/blast-radius` | what a change breaks outside its own diff, with the key safety fact proven by running code |
 | | `/break-ui` | renders a screen with the worst data it can get, and gives a fix for each break |

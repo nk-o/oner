@@ -7,16 +7,16 @@ value the user edited in the dashboard stays.
 
 ```yaml
 ---
-title: Hero section
-slug: hero-section
+title: Export settings
+slug: export-settings
 type: reference
-collection: Sections
-seo_title: Hero section settings and presets | Acme
-seo_description: Set the height, layout, image and video of Acme's hero section, and pick one of its three presets for the top of your home page.
-excerpt: The large opening section with a heading, a photo or video, and buttons.
-keywords: banner, slideshow, header image
-product_refs: section:hero, setting:hero_height, setting:hero_video_url
-sources: sections/hero.liquid, locales/en.default.schema.json
+collection: Reports
+seo_title: Export settings for reports, CSV and PDF | Acme
+seo_description: Choose the file format, date range and columns of an Acme report export, and send the file to your inbox when it is too large to download.
+excerpt: The options for the file a report downloads as: format, dates, and columns.
+keywords: download, spreadsheet, excel
+product_refs: screen:reports, setting:export_format, setting:export_columns
+sources: src/reports/export-menu.tsx, src/locales/en.json
 ---
 ```
 
@@ -30,14 +30,14 @@ would search for it there, no "How to", no "Guide to", no colon subtitles.
 
 Optional. The article's name in the help center's sidebar, where titles sit in a narrow column
 next to each other, at most 32 characters. Write one only when the title is longer than that
-or reads badly in a list: "Show the header over your hero image" becomes "Header over the hero".
+or reads badly in a list: "Send a report to your team every week" becomes "Weekly report email".
 It names the same thing as the title in fewer words, never something else, and drops what the
-collection already says: under **Sections**, "Hero section" is "Hero".
+collection already says: under **Reports**, "Report export settings" is "Export settings".
 
 ## slug
 
 Lowercase words and single hyphens, 3 to 48 characters. Built from the title without stop
-words or the product name: `change-theme-colors`. A published slug is a URL other pages and
+words or the product name: `schedule-report-email`. A published slug is a URL other pages and
 search engines hold. Changing it is a rename and stops for approval.
 
 ## seo_title
@@ -62,15 +62,15 @@ and never a copy of the article's first paragraph: a reader who clicks has alrea
 ## keywords
 
 Hidden search terms, comma-separated: the words a reader types that the article does not use,
-such as "banner" for an article titled "Hero section", or the name a competing product gives
+such as "spreadsheet" for an article titled "Export settings", or the name a competing product gives
 the feature. At most 30, each at most 60 characters. Never a word the title or text already
 has, because the search finds that without help.
 
 ## product_refs
 
 The parts of the product the article describes, comma-separated `kind:identifier`, taken from
-`inventory.json` as [poise.md](poise.md) says: every setting a step changes or a table lists,
-and the section, block, or screen the article is about. At most 100. They are how the next
+`inventory.json` as the platform file says: every setting a step changes or a table lists,
+and the screen, section, or component the article is about. At most 100. They are how the next
 **Update** run finds this article, so an article without them is found only by its text.
 
 ## collection
