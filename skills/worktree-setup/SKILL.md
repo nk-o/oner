@@ -46,10 +46,7 @@ bootstrap; its own allocator does not run.
 
 ## 2. Reserve a port block
 
-`{{repo_dir}}/local/ports.md` is the machine-wide registry. When it does not exist yet, restore
-the one this checkout tracked before it moved to `local/`, if there was one:
-`git -C {{repo_dir}} show "$(git -C {{repo_dir}} rev-list -n 1 HEAD -- ports.md)^:ports.md"`.
-When that prints nothing, create it with a table of `Block`, `Project`, `Path`, and `Layout` columns. Take the next free block and
+`{{repo_dir}}/local/ports.md` is the machine-wide registry. When it does not exist yet, create it with a table of `Block`, `Project`, `Path`, and `Layout` columns. Take the next free block and
 add a row with the project and what each port in it is for. One hundred ports per project is the
 working size for parallel sessions. Reserve fixed primary and test ports, then size
 worktree ranges for every server a checkout starts. Existing projects keep their
@@ -94,7 +91,7 @@ list it with no `portRange`. It still lands in `.claude/launch.json`, it just ge
 assigned port.
 
 ```json
-{ "servers": [{ "name": "theme", "command": "npm start" }] }
+{ "servers": [{ "name": "docs", "command": "npm start" }] }
 ```
 
 A library with no dev server gets no `servers` key at all. Say so in the report rather

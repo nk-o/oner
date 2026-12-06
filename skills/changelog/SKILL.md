@@ -16,7 +16,7 @@ with three real lines is a release with three lines.
 ## 1. Find where the entry goes
 
 Look for the file before asking for it, in this order: `CHANGELOG.md` at the root,
-`release-notes.md` (a Shopify theme's notes for the Theme Store), a plugin readme
+`release-notes.md` or another notes file a marketplace requires, a plugin readme
 (`readme.txt` or `readme.md`), a docs site page under `content/**/changelog.*`, a changelog
 route in the app. Then search the repository for the previous version string. Two files often
 carry the same entries, and both are part of the release.
@@ -41,8 +41,8 @@ diff with `git show <sha>` before deciding.
 
 The code and the changelog do not always live in the same repository. One release of a shared
 library can feed several changelogs. The entry above yours tells you whether a second
-repository feeds this file. A block for a paid tier, or lines about a shared framework, means
-those changes come from somewhere else. Run the same range there.
+repository feeds this file. A section for another edition or package, or lines about a shared
+dependency, means those changes come from somewhere else. Run the same range there.
 
 ## 3. Decide what survives
 

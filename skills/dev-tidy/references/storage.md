@@ -29,7 +29,7 @@ preview needs. Then reduce workers or defer this task's next build, full test ru
 test. Keep unrelated agents and healthy parallel work running. Per-command worker limits
 multiply across checkouts.
 
-For Next.js, read the installed version's memory and Turbopack guides. Compare cache settings
+For a framework with its own dev cache, such as Next.js or Vite, read the installed version's memory and cache guides. Compare cache settings
 with the same routes and edits, cold and warm runs, idle memory, and restart latency before
 changing defaults. Keep persistent caches when stopping servers. A Node.js heap limit does
 not bound native compiler allocations or the whole process tree.

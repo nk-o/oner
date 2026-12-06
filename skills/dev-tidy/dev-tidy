@@ -21,8 +21,8 @@
 #              worktree. All worktrees of a repository write into the primary
 #              checkout's cache, which grows by gigabytes a day.
 #   docker     untagged images, stale build cache, and superseded versions of
-#              images that are re-pulled on every CLI upgrade (supabase/*,
-#              postgres, redis and friends keep every version ever pulled).
+#              images a dev CLI re-pulls on every upgrade (local database and
+#              service stacks keep every version ever pulled).
 #
 # A worktree or branch is removed on any of three proofs. Its tip is exactly
 # the commit the pull request carried. Or it has commits of its own and every
