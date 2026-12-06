@@ -84,7 +84,8 @@ stop does on a hosted help center.
    working tree, staged or not, is the one the run read at `commit`. Exit 1 means someone
    changed it: read it again; edits still apply when every `oldText` still matches, and a whole
    body stops until the user sees what changed. After the run commits its own write, set
-   `commit` to the new head, as each write on a hosted help center replaces its marker.
+   `commit` to that commit, as each write on a hosted help center replaces its marker. A pull
+   or a merge into the branch brings changes the run never read: read the articles again.
 5. **Write.** An update runs `node {{skills_dir}}/docs/scripts/apply-edits.mjs
    <run>/upload/<slug>.edits.json <file>`, which applies every fragment or none. A metadata
    change is an edit of the frontmatter line, in the same file. A whole body is a frontmatter

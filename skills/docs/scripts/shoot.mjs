@@ -572,7 +572,7 @@ async function shoot(listPath, out, only) {
             }
           } else {
             for (const one of targets) {
-              for (let node = one.closest('section, header, footer') ?? one; node.parentElement && node !== document.body; node = node.parentElement) {
+              for (let node = one.closest('main > *') ?? one.closest('section, header, footer') ?? one; node.parentElement && node !== document.body; node = node.parentElement) {
                 for (const sibling of node.parentElement.children) {
                   if (sibling !== node && !targets.some((t) => sibling.contains(t) || t.contains(sibling))) others.push(sibling);
                 }
@@ -595,7 +595,7 @@ async function shoot(listPath, out, only) {
           const clear = document.createElement('style');
           clear.textContent = '::backdrop{background:transparent !important}';
           document.head.append(clear);
-        }, { selectors: [shot.target].flat(), only: typeof shot.isolate === 'string' ? shot.isolate : list.isolate ?? null });
+        }, { selectors: [shot.target].flat(), only: typeof shot.isolate === 'string' ? shot.isolate : typeof list.isolate === 'string' ? list.isolate : null });
       }
       if (shot.target) await scope.locator([shot.target].flat()[0]).first().scrollIntoViewIfNeeded();
       await settle(scope);
