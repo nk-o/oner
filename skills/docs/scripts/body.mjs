@@ -37,7 +37,7 @@ const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 const images = JSON.parse(read(join(run, 'images.json')) ?? '{}');
 
 const live = (slug) => JSON.parse(read(join(run, 'live', `${slug}.json`)) ?? '{}');
-const from = (file, to) => relative(dirname(file), to).split('\\').join('/');
+const from = (file, to) => relative(dirname(file), to).split(/[\\/]/).map(encodeURIComponent).join('/');
 
 function fill(markdown, problems, slug) {
   const source = live(slug).file;

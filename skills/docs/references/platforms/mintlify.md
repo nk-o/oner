@@ -11,9 +11,10 @@ name and nothing else.
 
 ## Layout
 
-- Mintlify's `docs.json` is the tree: `navigation` holds groups, each a `group` label and a
-  `pages` list of file paths without the extension (`reports/export`). A new article is a new
-  entry there, and a move is a moved entry. A large file may split into others through `$ref`.
+- Mintlify's `docs.json` is the tree: `navigation` holds groups, often under tabs, anchors,
+  or versions, each group a `group` label and a `pages` list of file paths without the
+  extension (`reports/export`). A new article is a new entry there, and a move is a moved
+  entry. A large file may split into others through `$ref`.
 - Links between pages start from the site's root, without the extension
   (`/reports/schedule-reports`), so set that as `path` in `live/<slug>.json`. A link without
   the leading `/` resolves from the page's own folder.

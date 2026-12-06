@@ -17,7 +17,8 @@ files.md gives, `dir` being the space's root.
   (`summary`, by default `SUMMARY.md`). Read it first: every path below is relative to `root`.
 - `SUMMARY.md` is the tree: a `# Summary` heading, `##` headings for groups, and nested list
   links for pages, each file listed once. A new article is a new line there, and a move is a
-  moved line.
+  moved line. Without the file, GitBook takes the tree from the folders: keep it that way, since
+  a summary that lists only some pages drops the rest from the sidebar.
 - Images uploaded in GitBook land in `.gitbook/assets/`. Put the run's images there too, and
   write their repository paths into `images.json`, so `body.mjs` makes each one relative to its
   article.
@@ -30,8 +31,8 @@ files.md gives, `dir` being the space's root.
   in its head, after the frontmatter. That H1 is the platform's and stays out of the draft,
   which `lint.mjs` keeps free of one.
 - The frontmatter takes `description`, the line under the title, which takes the draft's
-  `excerpt`. Keep `product_refs` in the frontmatter unless the sync rejects it, then in
-  `product-refs.json` as files.md says.
+  `excerpt`. Keep `product_refs` in `product-refs.json`, as files.md says, until one edit in
+  GitBook's editor on a test page shows the key survives the sync back.
 
 ## Blocks
 
@@ -41,7 +42,8 @@ GitBook writes its blocks as template tags in the Markdown:
   `success` for the other roles.
 - Steps: `{% stepper %}`, each stage in `{% step %}` … `{% endstep %}`, closed by
   `{% endstepper %}`.
-- Tabs: `{% tabs %}`, each in `{% tab title="…" %}` … `{% endtab %}`.
+- Tabs: `{% tabs %}`, each in `{% tab title="…" %}` … `{% endtab %}`, closed by
+  `{% endtabs %}`.
 
 GitBook draws no marks on an image, so the runner draws them into the pixels.
 

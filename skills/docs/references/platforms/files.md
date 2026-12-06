@@ -44,10 +44,11 @@ job touches, write `live/<slug>.json` with the file (`file`, its path in the rep
 `url` on the site when there is one, its `productRefs`, and `commit`, the output of
 `git rev-parse HEAD` when the run read it. The body stays in the file.
 
-Links and images take the form the articles already there use. For relative links, leave
-`path` out: `body.mjs` writes the path from each linking article's `file` to the target's
-`file`, and turns an `images.json` value that is a path in the repository into the path from
-each article to it. For links from the site's root, set `path` (`/reports/schedule-reports`),
+Links and images take the form the articles already there use. For relative links to files,
+such as `../account/roles.md`, which the generator resolves, leave `path` out: `body.mjs`
+writes the path from each linking article's `file` to the target's `file`, and turns an `images.json` value that is a path in the repository into the path from
+each article to it. For links by URL, which a Next.js app or Astro Starlight needs, set `path` from the site's root
+(`/reports/schedule-reports`),
 with the base path the site is served under when the generator does not add it, and give
 images their root path (`/img/export-menu.webp`).
 
