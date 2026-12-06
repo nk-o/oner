@@ -104,7 +104,7 @@ launches while its worker starts.
 
 When a worker's result or the host's report confirms it ended, run
 `series.mjs ended --attempt <attempt>` and update the row. When a T3 worker returns a PR it
-opened or updated, [link it to the parent thread](../../pr/references/t3-code.md#link-a-delegated-pr)
+opened or updated, [link it to the top-level thread](../../pr/references/t3-code.md#link-a-delegated-pr)
 before checking its status or sending the completion message. Tell the owner per **Messages to
 the owner**, then try each `queued` row again. A worker that never registered its id still holds
 its slot after `launch`. Once a worker is bound, the time since its last `bind` is a prompt to

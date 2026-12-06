@@ -20,7 +20,14 @@ captures, create or update the PR without local image links, and report their pa
 
 ## Link a delegated PR
 
-Links are stored per thread. From the parent thread, call `link_pull_request` with the full
-PR URL returned by the worker, even if the worker has already linked it in its own thread.
-For several PRs, use `link_pull_requests` with every URL, including each stack layer. An
-existing link counts as success. Report any links the tool could not add.
+Links are stored per thread. Start at the thread coordinating the work. If its ID is unknown,
+get `currentThreadId` from `t3_thread_list` with `limit: 1`. Read its lineage with
+`t3_thread_read`. Follow `parentThreadId` while `relationshipToParent` is `subagent`, or follow
+`delegatedFrom` across linked environments using its `environmentId` and `threadId`. A fork
+starts a separate chain. The first thread with no delegation parent is the destination.
+
+Pass the destination `threadId` (and `environmentId` on a linked environment) to
+`link_pull_request` with the worker's full PR URL, even if it is already linked in a child
+thread. For several PRs, use `link_pull_requests` with every URL, including each stack layer.
+An existing link counts as success. Report if the destination could not be resolved or if a
+link could not be added.
