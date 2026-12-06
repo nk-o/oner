@@ -75,7 +75,7 @@ The product's repository holds one contract, `.claude/docs.json`. Read it first.
 | `product` | the product's name as readers know it |
 | `audience` | one sentence on who reads the docs and what they already know |
 | `language` | the article language |
-| `platform` | `poise`, `files`, or the path of a platform file in the repository; without it the help center is Poise, as in every file written before this key |
+| `platform` | `poise`, `files`, `gitbook`, `mintlify`, `docspress`, or the path of a platform file in the repository; without it the help center is Poise, as in every file written before this key |
 | `helpCenter` | where the articles live, in the shape the platform file gives: `{ workspace, id, url }` in Poise, `{ dir, media, url, frontmatter }` for files |
 | `inventory` | the command that prints every user-facing setting, screen, or option with its interface label, as JSON |
 | `serve` | `{ command, url }` to run the product for screenshots |
@@ -88,10 +88,10 @@ center when the repository shows none, and for the audience.
 
 ## The platform
 
-Read the platform's file before step 1:
-[references/platforms/poise.md](references/platforms/poise.md) for Poise,
-[references/platforms/files.md](references/platforms/files.md) for Markdown in the repository,
-or the file `platform` names. For a platform with no file yet, write one first, as
+Read the platform's file in [references/platforms/](references/platforms/) before step 1:
+`poise.md`, `files.md` for Markdown or MDX in the repository (a docs folder, a Next.js app, a
+static site generator), `gitbook.md`, `mintlify.md`, `docspress.md`, or the file `platform`
+names. For a platform with no file yet, write one first, as
 [references/platforms/other.md](references/platforms/other.md) says. Each platform file names
 how it does these operations, and the steps below use these names:
 

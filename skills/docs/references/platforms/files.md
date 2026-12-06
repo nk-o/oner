@@ -1,8 +1,9 @@
 # Docs kept as Markdown in the repository
 
-The help center is a folder of Markdown files the product's repository builds into a site: a
-`docs/` folder, a Docusaurus, VitePress, MkDocs, or Astro Starlight site, or plain Markdown a
-host renders. Git does what a help center's tools do elsewhere: the branch is the draft, the
+The help center is a folder of Markdown or MDX files the product's repository builds into a
+site: a `docs/` folder, pages inside a Next.js app, a Docusaurus, VitePress, MkDocs, or Astro
+Starlight site, or plain Markdown a host renders. A hosted service that builds the site from the
+repository has its own file beside this one: [gitbook.md](gitbook.md), [mintlify.md](mintlify.md). Git does what a help center's tools do elsewhere: the branch is the draft, the
 pull request is the review, the merge publishes, and the history shows drift.
 
 `.claude/docs.json` names it:
@@ -39,17 +40,16 @@ the generator has no key for, often `excerpt` or `seo_title`, stays out of the f
 ## Reading
 
 Work on a branch of the product's repository, never on its default branch. For each article the
-job touches, write `live/<slug>.json` with the file (`file`, its path in the repository), the
-link every other article uses for it (`path`), its `url` on the site when there is one, its
-`productRefs`, and `commit`, the output of `git rev-parse HEAD` when the run read it. The body
-stays in the file.
+job touches, write `live/<slug>.json` with the file (`file`, its path in the repository), its
+`url` on the site when there is one, its `productRefs`, and `commit`, the output of
+`git rev-parse HEAD` when the run read it. The body stays in the file.
 
-`body.mjs` writes one `path` into every article that links the target, and one reference into
-every article that shows an image, so both take a form that resolves from any folder: a path
-from the site's root (`/reports/schedule-reports`, `/img/export-menu.webp`), with the base path
-the site is served under when the generator does not add it, or from the docs root where the
-generator resolves one. A relative path such as `../schedule-reports.md` is
-right from one folder only.
+Links and images take the form the articles already there use. For relative links, leave
+`path` out: `body.mjs` writes the path from each linking article's `file` to the target's
+`file`, and turns an `images.json` value that is a path in the repository into the path from
+each article to it. For links from the site's root, set `path` (`/reports/schedule-reports`),
+with the base path the site is served under when the generator does not add it, and give
+images their root path (`/img/export-menu.webp`).
 
 ## Finding the articles a change touches
 
@@ -73,10 +73,10 @@ that adds an article or changes the structure waits for the user's yes before it
 stop does on a hosted help center.
 
 1. **New articles first.** Choose each new article's file name and place from the tree, and
-   write its `live/<slug>.json` with `file` and `path`, so every link target has a path before
-   any body is written.
+   write its `live/<slug>.json` with `file`, and `path` for root links, so every link target
+   resolves before any body is written.
 2. **Media.** Copy each `media/<file>` the run uses into `media`, and write into
-   `images.json` the reference articles use for it, in the root form above. A name `media`
+   `images.json` its path in the repository, or its root path, as above. A name `media`
    already holds for a different image is taken by another article: give the new file a name
    of its own rather than replace it, unless the run retakes that same image.
 3. **Prepare.** `node {{skills_dir}}/docs/scripts/body.mjs <run>` writes `upload/<slug>.md` and

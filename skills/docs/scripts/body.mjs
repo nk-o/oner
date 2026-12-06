@@ -8,11 +8,14 @@
 // For edits/<slug>.json it writes upload/<slug>.edits.json, the same edits with each newText filled.
 // Filling: `media/<file>` becomes the URL in <run>/images.json; `[text](article:<slug>)` becomes the
 // target's `path` in live/<slug>.json, the link the platform file says the article answers to, with
-// its `#anchor` kept. A `<!-- lint-ignore -->` line is dropped: a help center may show an HTML
+// its `#anchor` kept. For an article kept as a file, whose live/<slug>.json holds its `file` in the
+// repository, a target with no `path` gets the relative path from that file to the target's `file`,
+// and an image whose images.json value is a repository path, neither a URL nor starting with `/`,
+// gets the relative path from that file to it. A `<!-- lint-ignore -->` line is dropped: a help center may show an HTML
 // comment as text. A missing image or link target exits 1.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 const [run, ...only] = process.argv.slice(2);
 if (!run) {
@@ -33,18 +36,25 @@ function split(text) {
 const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 const images = JSON.parse(read(join(run, 'images.json')) ?? '{}');
 
-const pathOf = (slug) => JSON.parse(read(join(run, 'live', `${slug}.json`)) ?? '{}').path;
+const live = (slug) => JSON.parse(read(join(run, 'live', `${slug}.json`)) ?? '{}');
+const from = (file, to) => relative(dirname(file), to).split('\\').join('/');
 
-function fill(markdown, problems) {
+function fill(markdown, problems, slug) {
+  const source = live(slug).file;
+  const image = (file) => {
+    const value = images[file];
+    return source && value && !/^([a-z][a-z0-9+.-]*:|\/)/i.test(value) ? from(source, value) : value;
+  };
+  const pathOf = (target) => live(target).path ?? (source && live(target).file ? from(source, live(target).file) : undefined);
   return markdown
     .replace(/^[ \t]*<!--\s*lint-ignore\b[^>]*-->[ \t]*\n?/gm, '')
     .replace(/(!\[[^\]]*\]\()(?:\.\.\/)?media\/([^)\s]+)/g, (all, start, file) => {
       if (!images[file]) problems.push(`image not uploaded: ${file}`);
-      return `${start}${images[file] ?? `media/${file}`}`;
+      return `${start}${image(file) ?? `media/${file}`}`;
     })
     .replace(/(<(?:Video|File)\b[^>]*\bsrc=")(?:\.\.\/)?media\/([^"]+)/g, (all, start, file) => {
       if (!images[file]) problems.push(`file not uploaded: ${file}`);
-      return `${start}${images[file] ?? `media/${file}`}`;
+      return `${start}${image(file) ?? `media/${file}`}`;
     })
     .replace(/\[([^\]]+)\]\(article:([a-z0-9-]+)(#[^)]*)?\)/g, (all, label, target, anchor = '') => {
       const path = pathOf(target);
@@ -64,7 +74,7 @@ let failed = 0;
 // An Updates entry lives in updates/, beside the articles; both become upload/<slug>.md.
 for (const [dir, slug] of ['articles', 'updates'].flatMap((dir) => list(dir, '.md').map((slug) => [dir, slug]))) {
   const problems = [];
-  const markdown = Buffer.from(fill(split(readFileSync(join(run, dir, `${slug}.md`), 'utf8')).body, problems).trim(), 'utf8');
+  const markdown = Buffer.from(fill(split(readFileSync(join(run, dir, `${slug}.md`), 'utf8')).body, problems, slug).trim(), 'utf8');
   if (problems.length) {
     console.error(`${slug}: ${problems.join('; ')}`);
     failed++;
@@ -77,7 +87,7 @@ for (const [dir, slug] of ['articles', 'updates'].flatMap((dir) => list(dir, '.m
 for (const slug of list('edits', '.json')) {
   const problems = [];
   const draft = JSON.parse(readFileSync(join(run, 'edits', `${slug}.json`), 'utf8'));
-  const edits = draft.edits.map((edit) => ({ ...edit, newText: fill(edit.newText, problems) }));
+  const edits = draft.edits.map((edit) => ({ ...edit, newText: fill(edit.newText, problems, slug) }));
   if (problems.length) {
     console.error(`${slug}: ${problems.join('; ')}`);
     failed++;

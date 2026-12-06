@@ -1,7 +1,7 @@
 # Writing a platform file
 
-A help center other than Poise or a folder of Markdown files gets its own platform file before
-the run's step 1, in the shape of [poise.md](poise.md) and [files.md](files.md). Put it in the
+A help center with no file in this folder gets its own platform file before the run's step 1,
+in the shape of [poise.md](poise.md) and [files.md](files.md). Put it in the
 product's repository, such as `.claude/docs-platform.md`, and set `platform` in
 `.claude/docs.json` to its path. Read the platform's API or MCP tool descriptions, not a blog
 post about them, and try each operation once on a test article before a run depends on it.
