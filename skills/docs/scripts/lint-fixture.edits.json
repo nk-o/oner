@@ -4,10 +4,10 @@
  "edits": [
   {
    "oldText": "Click on **Save**.",
-   "newText": "Select **Save**.\n\nThe hero is a stunning banner."
+   "newText": "Select **Save**.\n\nThe export is a stunning file."
   },
   {
-   "oldText": "![Hero](hero.webp)",
+   "oldText": "![Export](export.webp)",
    "newText": "<Frame>\n![Editor with an arrow on Save](editor.webp)\n<Pointer x={40} y={40}>Save</Pointer>\n</Frame>"
   },
   {
@@ -28,15 +28,15 @@
  ],
  "meta": {
   "title": "Hi",
-  "slug": "Hero_Section",
+  "slug": "Report_Export",
   "seo_description": "Too short.",
   "keywords": [
-   "hero",
-   "banner"
+   "export",
+   "csv"
   ],
   "product_refs": [
-   "section:hero",
-   "hero"
+   "screen:reports",
+   "reports"
   ]
  }
 }

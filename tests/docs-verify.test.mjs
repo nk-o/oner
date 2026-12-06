@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('../skills/docs/scripts/verify.mjs', import.meta.url));
+const script = fileURLToPath(new URL('../skills/docs/scripts/poise/verify.mjs', import.meta.url));
 
 function verify(t, draft, html) {
   const run = mkdtempSync(join(tmpdir(), 'oner-docs-verify-'));

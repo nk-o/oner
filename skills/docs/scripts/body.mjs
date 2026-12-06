@@ -2,14 +2,14 @@
 // Prepares what a write sends, so no body passes through a model on its way to the help center.
 //   node body.mjs <run> [slug...]
 // For articles/<slug>.md and updates/<slug>.md it writes upload/<slug>.md, the body without frontmatter, and prints
-// `<sha256> <bytes> <file>`: the checksum is the `markdownSha256` Poise answers when it stored the
-// Markdown as sent. Poise trims the stored Markdown and turns CRLF into LF, so the file does too.
+// `<sha256> <bytes> <file>`: a platform that answers a checksum, such as Poise's `markdownSha256`,
+// matches it when it stored the Markdown as sent. Poise trims the stored Markdown and turns CRLF
+// into LF, so the file does too.
 // For edits/<slug>.json it writes upload/<slug>.edits.json, the same edits with each newText filled.
 // Filling: `media/<file>` becomes the URL in <run>/images.json; `[text](article:<slug>)` becomes the
-// target's `path` in live/<slug>.json, which Poise assigns when the draft is created, with its
-// `#anchor` kept. A path, not the full URL, because Poise opens full URLs in a new tab. A
-// `<!-- lint-ignore -->` line is dropped: Poise shows an HTML comment as text. A missing image or
-// link target exits 1.
+// target's `path` in live/<slug>.json, the link the platform file says the article answers to, with
+// its `#anchor` kept. A `<!-- lint-ignore -->` line is dropped: a help center may show an HTML
+// comment as text. A missing image or link target exits 1.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

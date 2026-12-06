@@ -52,8 +52,8 @@ function localize(text) {
   });
 }
 
-// Poise's image blocks show as their plain images with their captions: the marks are the help
-// center's to draw. A video or a file shows as its name, since the preview plays and serves none.
+// Image blocks (Poise's Frame and Gallery) show as their plain images with their captions: the
+// marks are the help center's to draw. A video or a file shows as its name, since the preview plays and serves none.
 const render = (text) =>
   localize(String(text ?? ''))
     .replace(/^([ \t]*)<(Frame|Gallery)\b([^>]*)>([\s\S]*?)^[ \t]*<\/\2>[ \t]*$/gm, (all, indent, tag, attrs, inner) => {
