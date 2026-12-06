@@ -1,14 +1,14 @@
 # Screens behind a sign-in
 
-An admin screen, such as a theme editor, and a store behind a password need the user's
-session. A shot that comes back as a sign-in or password page is the sign.
+An admin screen, such as a settings page or an editor, and a site behind a password need the
+user's session. A shot that comes back as a sign-in or password page is the sign.
 
 Take these shots in the user's own Chrome through the `browser-skill` skill and its `bsk` CLI.
 Read that skill first: every untargeted command needs the `context_id` and a fresh
 `observation_id` from `bsk cooperate sync`, and refs come from that sync. The user is already
-signed in, and nobody types a password. A fresh browser that signs in by itself often stops at
-a bot check (Shopify's admin answers "Just a moment..." to Playwright), so the user's browser is
-the first choice, not the fallback. The Agent Window works in the background, and its overlay
+signed in, and nobody types a password. A fresh browser that signs in by itself often stops at a
+bot check (a hosted admin often answers "Just a moment..." to Playwright), so the user's browser
+is the first choice, not the fallback. The Agent Window works in the background, and its overlay
 stays out of the page, so a capture holds the page alone.
 
 1. Start the session with `--agent-name` set to the agent's own name, `--project` to the
@@ -46,8 +46,8 @@ stays out of the page, so a capture holds the page alone.
    capture: a changed annotation is a second `--crop` run, not a second visit. Something
    mid-animation, such as a rotating announcement bar, shows as a difference between two
    captures: retake while they differ there.
-5. Open the result. Blur internal names the reader should not see, such as a development
-   theme's name, with `--redact`, and check that every annotation lands where the alt text says.
+5. Open the result. Blur internal names the reader should not see, such as a staging
+   workspace's name, with `--redact`, and check that every annotation lands where the alt text says.
 6. Run `bsk emulate --off`, then `bsk session stop <id>`, on success and on failure.
 
 Never click **Save**, **Publish**, or anything else that changes the product while setting up

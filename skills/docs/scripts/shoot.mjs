@@ -541,7 +541,7 @@ async function shoot(listPath, out, only) {
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
       await page.goto(url, { waitUntil: 'load', timeout: 60000 });
-      // A missing session redirects to a sign-in or a store password page, which would
+      // A missing session redirects to a sign-in or a site password page, which would
       // otherwise come back as a clean shot of the wrong screen.
       const asked = new URL(url);
       const landed = new URL(page.url());
@@ -562,12 +562,24 @@ async function shoot(listPath, out, only) {
       // Isolate leaves only the target's section visible, so the room grow adds around it is the
       // page's own background rather than the edges of the sections next to it.
       if (shot.target && shot.isolate) {
-        await scope.evaluate((selectors) => {
+        await scope.evaluate(({ selectors, only }) => {
           const targets = selectors.map((selector) => document.querySelector(selector)).filter(Boolean);
           const target = targets[0];
-          for (const section of document.querySelectorAll('.shopify-section, header, footer')) {
-            if (!targets.some((one) => section.contains(one) || one.contains(section))) section.style.setProperty('opacity', '0', 'important');
+          const others = [];
+          if (only) {
+            for (const node of document.querySelectorAll(only)) {
+              if (!targets.some((one) => node.contains(one) || one.contains(node))) others.push(node);
+            }
+          } else {
+            for (const one of targets) {
+              for (let node = one.closest('main > *') ?? one.closest('section, header, footer') ?? one; node.parentElement && node !== document.body; node = node.parentElement) {
+                for (const sibling of node.parentElement.children) {
+                  if (sibling !== node && !targets.some((t) => sibling.contains(t) || t.contains(sibling))) others.push(sibling);
+                }
+              }
+            }
           }
+          for (const node of others) node.style.setProperty('opacity', '0', 'important');
           // A page can paint its own canvas dark, such as behind a footer that slides out from under
           // it, so the room around the target takes the color of the nearest painted box around it.
           let paint = '#fff';
@@ -583,7 +595,7 @@ async function shoot(listPath, out, only) {
           const clear = document.createElement('style');
           clear.textContent = '::backdrop{background:transparent !important}';
           document.head.append(clear);
-        }, [shot.target].flat());
+        }, { selectors: [shot.target].flat(), only: typeof shot.isolate === 'string' ? shot.isolate : typeof list.isolate === 'string' ? list.isolate : null });
       }
       if (shot.target) await scope.locator([shot.target].flat()[0]).first().scrollIntoViewIfNeeded();
       await settle(scope);

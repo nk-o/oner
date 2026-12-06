@@ -3,7 +3,7 @@
 A run of more than a few articles splits into lanes of subagents. Each lane gets a brief with the
 run folder's path, the slugs it owns, the rules from the pilot or the user, and the command that
 proves its part. Lanes that write different files run at once. Lanes that call the help center
-share one member's limits, as `poise.md` says under **Limits**.
+share the platform's limits, as its file says under **Limits**.
 
 ## Which model does what
 
@@ -13,10 +13,10 @@ does.
 
 | Work | Model | Why |
 | --- | --- | --- |
-| Lookups: exact search, product references, pulling `live/<slug>.json` | cheaper | The search answers `total` and `scanned`; nothing is judged |
+| Lookups: exact search, product references, reading into `live/<slug>.json` | cheaper | The search answers a complete list; nothing is judged |
 | Uploading media and recording each URL in `images.json` | cheaper | The tool answers the URL; the brief says where it goes |
-| Writing from `upload/`: `edit_article`, a file body, metadata, product references | cheaper | `body.mjs` and `meta.mjs` prepared every value, and each write answers a checksum |
-| Publishing and `verify.mjs` | cheaper | Both answer per article, and a failure names itself |
+| Writing from `upload/`: edits, a file body, metadata, product references | cheaper | The scripts prepared every value, and each write is checked |
+| Publishing and the platform's verify | cheaper | Both answer per article, and a failure names itself |
 | Writing and updating articles | strongest | A writer reads the code behind each sentence and finds what the brief did not say: a default the inventory spells differently, a condition only the rendering code shows, a label that misleads |
 | Fresh reader | strongest | Its value is the question a reader would ask and the brief did not foresee |
 | Reading the writers' output before ticking `checked` | the session's own | It is the run's own check and is never delegated |
@@ -52,7 +52,7 @@ a cheaper model, measure it on one batch:
 Every article a run writes or changes gets a fresh reader, however many there are. A run of
 many articles runs them in parallel, five at a time, one reader per article given that article
 and its images alone, because a term another article defines would answer the reader's
-question for it. For an update the reader gets the article as `get_article`
+question for it. For an update the reader gets the article as the platform's read
 returns it and its edits, before anything is written. The writer of a batch answers its
 reader's questions and the session reads the answers. Skipping the readers to save time leaves
 every question a user will ask to the user.

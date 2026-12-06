@@ -12,7 +12,7 @@ import { basename, join } from 'node:path';
 
 const TYPES = ['how-to', 'reference', 'guide', 'concept', 'troubleshooting', 'changelog'];
 
-// The stock vocabulary of Poise's writing bench, plus words docs style guides cut.
+// Stock words of machine-written prose, plus words docs style guides cut.
 const STOCK_WORDS = [
   'additionally', 'crucial', 'delve', 'pivotal', 'showcase', 'underscore', 'underscores',
   'vibrant', 'foster', 'testament', 'interplay', 'intricate', 'seamless', 'seamlessly', 'robust',
@@ -33,8 +33,8 @@ const CALLOUT = 'Info|Tip|Note|Warning|Danger|Check';
 
 const ACTION = /^(click|select|choose|enter|type|drag|tap|go to|open|turn (on|off)|upload|scroll|paste|clear|check|uncheck|add|remove)\b/i;
 
-// Annotation tags inside a Poise <Frame>, with the coordinates each one requires, in percent
-// of the image from its top left.
+// Annotation tags inside a <Frame>, for a help center that draws marks itself (Poise's blocks),
+// with the coordinates each one requires, in percent of the image from its top left.
 const ANNOTATIONS = {
   Area: ['x', 'y', 'w', 'h'],
   Spotlight: ['x', 'y', 'w', 'h'],
@@ -210,7 +210,7 @@ function lintBody(lines, body, report, fragment = false) {
       frame = { image: null, tags: [] };
     }
 
-    // Poise links a bare name that ends like a domain, so DESIGN.md becomes http://design.md/.
+    // A help center may link a bare name that ends like a domain, so DESIGN.md becomes http://design.md/.
     const prose = code.replace(/!?\[[^\]]*\]\([^)]*\)/g, '').replace(/<[^>]+>/g, '').replace(/https?:\/\/\S+/g, '');
     const domainLike = prose.match(/\b[\w-]+\.(md|py|sh|ai|io|so|me|to|app|dev)\b/i);
     if (domainLike) local(lineNo, 'file-name', `put ${domainLike[0]} in backticks, or the help center turns it into a link`);

@@ -9,18 +9,18 @@
   "viewport": { "width": 1440, "height": 900 },
   "shots": [
     {
-      "name": "hero-section-full-screen",
-      "url": "/?view=docs-hero",
-      "target": "#shopify-section-template--docs__hero_full",
-      "waitFor": "#shopify-section-template--docs__hero_full img"
+      "name": "export-reports-chart",
+      "url": "/reports/revenue?range=90d",
+      "target": "[data-testid=revenue-chart]",
+      "waitFor": "[data-testid=revenue-chart] svg"
     },
     {
-      "name": "change-theme-colors-schemes",
-      "url": "https://admin.shopify.com/store/<store>/themes/<id>/editor?context=theme&category=colors",
-      "session": "admin.shopify.com",
-      "frame": "iframe[name=app-iframe]",
+      "name": "export-settings-format",
+      "url": "https://app.example.com/<workspace>/settings/exports",
+      "session": "app.example.com",
+      "frame": "iframe[name=settings-frame]",
       "target": "[data-panel=settings]",
-      "highlight": "[data-setting=color_schemes]"
+      "highlight": "[data-setting=export_format]"
     }
   ]
 }
@@ -43,20 +43,21 @@
 | `balance` | `true` for equal space on all sides, for a whole section or component |
 | `even` | room in CSS pixels on all four sides of the content found inside the box: thin divider lines, a scrollbar and a border along an edge are dropped first, and content still touching an edge fails the shot instead of being cut. Use it for a section or a component, with `grow` |
 | `grow` | CSS pixels of page taken in around `target` before `even` looks for room, a number or `[top, right, bottom, left]`; a section's box often ends at its content |
-| `isolate` | `true` hides every other section and paints the page behind the target its nearest background, so the room `grow` adds is plain page, not the edge of the next section |
+| `isolate` | hides the rest of the page and paints the page behind the target its nearest background, so the room `grow` adds is plain page, not the edge of the next section. `true` hides what sits beside the target's section (the child of `<main>` that holds it, else its nearest `<section>`, `<header>` or `<footer>`, else the target itself) and beside each of its ancestors, a menu open in a portal outside it included, so such a menu joins `target`. A selector, such as `".page-section, header, footer"`, hides each element it matches that neither holds nor sits inside a target, for a site whose sections sit deeper than `<main>`'s children |
 | `open` | sides, such as `["right"]`, the content runs past on purpose because the product itself shows it cut, like a carousel that shows half of its next slide: the image stays flush there instead of failing. Never to excuse a box drawn at the edge of a slide, a card or a control |
 | `panel` | `true` for a settings sidebar: with `even`, it also drops the tinted header strips of the editor panel. `--panel` on the command line sets `even` to 24 |
 | `waitFor` | selector that must be visible on load, checked before `actions` run; for something an action opens, add a `wait` action instead |
 | `actions` | in order: `{ "click" }`, `{ "hover" }`, `{ "focus" }`, `{ "scroll" }`, `{ "scrollTo": "bottom" }`, `{ "fill": [selector, text] }`, `{ "eval": "<js>" }`, `{ "wait": ms }`; `scrollTo` reaches a footer revealed from under the page, which `scroll` treats as already in view; `focus` opens what shows on focus, such as a `:focus-within` menu, without following a link; `eval` runs a short script on the page for a state no action reaches in a headless browser, such as an indicator it keeps hidden |
 | `motion` | `true` keeps animations running, for a shot of an effect that is motion itself |
-| `block` | URL glob patterns to abort, such as `**/graphql.json*` against a Shopify `theme dev` proxy, whose storefront session a fresh browser would otherwise replace |
+| `block` | URL glob patterns to abort, such as a dev proxy's session endpoint, whose session a fresh browser would otherwise replace, or an analytics script |
 | `hide` | selectors made invisible, for personal data and overlays |
 | `frame` | selector of an iframe the other selectors live in |
-| `session` | host whose saved session the shot needs, such as a store behind a password or an admin |
+| `session` | host whose saved session the shot needs, such as a site behind a password or an admin |
 | `viewport`, `scale`, `delay` | per-shot overrides |
 
 The list's top level also takes `session`, `balance`, `hide`, and `block` for every shot (a
-shot's own `hide` and `block` add to the list's), `annotations` (`"platform"` when the help
+shot's own `hide` and `block` add to the list's), `isolate` (the selector every `isolate: true`
+shot uses, which `shots` in `.claude/docs.json` can set once per product), `annotations` (`"platform"` when the help
 center draws them), `format` (`webp`, the default, or `png`), `quality`, and `highlightColor`.
 
 Run it with `node {{skills_dir}}/docs/scripts/shoot.mjs <run>/shots.json`, or `--only

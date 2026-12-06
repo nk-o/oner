@@ -12,15 +12,15 @@ one has to earn that.
   difference between two presets.
 
 Never an image of text the article can hold, of code, or of a step a label already makes
-clear. Shopify's own help center uses few images, and so should this one.
+clear. The clearest help centers use few images, and so should this one.
 
 ## What an image shows
 
-- Demo content only: the product's demo store or seeded data. Never a real customer, order,
+- Demo content only: the product's demo account or seeded data. Never a real customer, order,
   or account. Hide anything personal with `hide`. Where the page cannot be styled, such as a
   name inside an admin's cross-origin frame, `redact` blurs that box past reading.
-- The product as a new user gets it: a project made the way the product makes one, with its
-  default theme, colors, fonts and templates. Change a setting only in the image that shows
+- The product as a new user gets it: a workspace made the way the product makes one, with its
+  default settings, colors, fonts and templates. Change a setting only in the image that shows
   that setting, and set it back for the next. A custom palette or font carried through every
   image makes the docs show a different product from the one the reader opens.
 - Nothing temporary: a launch offer, a discount button, a promotion banner or a notice the
@@ -42,7 +42,7 @@ clear. Shopify's own help center uses few images, and so should this one.
   A mismatch in demo content is a finding for the product, not something to explain away.
 - Frame by what the reader needs to recognize, never by the element alone. No browser chrome,
   no cursor, no scrollbar edge. See **Framing** below.
-- A shot of a whole section or component, such as a hero, has the same space on all four
+- A shot of a whole section or component, such as a page header, has the same space on all four
   sides. Crop to the section's own box and set `balance`, which measures the space between the
   content and the side edges and gives the top and the bottom the same. Most sections pad their
   sides more than their top and bottom, so without it the content looks jammed against the
@@ -89,21 +89,19 @@ A screen that still looks crowded after the crop is shot as its one panel, with 
 
 Who draws the annotations decides how an image is shot.
 
-- **The help center draws them.** Poise does: its `<Area>`, `<Spotlight>`, `<Pointer>`,
-  `<Marker>`, `<Arrow>` and `<Line>` sit inside the image's `<Frame>`, in percent of the
-  image, and scale with it in the lightbox; on a phone a Pointer turns into a numbered badge at
-  its point with its label listed under the image. The shot is a
-  clean image: the runner only blurs what must not be shown (names, emails, addresses, order
-  numbers, tokens) with `redact` or hides it with `hide`, and draws nothing else. Set
-  `"annotations": "platform"` at the top of `shots.json`, and the runner refuses a pixel
-  annotation by mistake. Give the shot `boxes`, each target you will mark by name, and the
-  runner writes `media/<shot>.json` beside the image with each box in percent of the finished
-  image, after the crop and the balance, grown by the same room a drawn spotlight gets (`pad`,
-  24 CSS px), because the help center draws a mark exactly on the numbers it gets and a box
-  without room runs the outline along the part's edges. Write the article's tags from those
-  numbers, never by eye. **Annotations in the help center** below says which tags to use.
-- **The image carries them.** On any other platform the runner draws them into the pixels.
-  Read [other-platforms.md](other-platforms.md) for which annotation to draw.
+- **The help center draws them.** Some platforms, Poise among them, draw marks over a clean
+  image in percent of the image, so they scale with it. The platform file lists its marks and
+  how to place them. The shot is a clean image: the runner only blurs what must not be shown
+  (names, emails, addresses, order numbers, tokens) with `redact` or hides it with `hide`, and
+  draws nothing else. Set `"annotations": "platform"` at the top of `shots.json`, and the
+  runner refuses a pixel annotation by mistake. Give the shot `boxes`, each target you will
+  mark by name, and the runner writes `media/<shot>.json` beside the image with each box in
+  percent of the finished image, after the crop and the balance, grown by the same room a
+  drawn spotlight gets (`pad`, 24 CSS px), because the help center draws a mark exactly on the
+  numbers it gets and a box without room runs the outline along the part's edges. Write the
+  article's marks from those numbers, never by eye.
+- **The image carries them.** Everywhere else, a docs folder included, the runner draws them
+  into the pixels. **Annotations in the image** below says which to draw.
 
 A shot that comes back as a sign-in or password page needs the user's session: read
 [signed-in.md](signed-in.md). The format of `shots.json` is in [shot-list.md](shot-list.md).
@@ -115,21 +113,21 @@ the screen around its subject to be found there. Pick the frame by what the imag
 
 | The image answers | Frame | Example |
 | --- | --- | --- |
-| Where is it? The reader must also see how the screen is reached: the first image of a screen in an article, a control in a toolbar or a rail, a page in an admin's navigation | The whole screen, with the admin's navigation and the editor's panels | The editor's rail and template picker in a getting-started guide |
-| Where is it? The steps already bring the reader to the screen, and the image shows a setting on it | The panel that holds the setting and a strip of what sits next to it, such as the editor's sidebar with the edge of its preview | A setting inside an open Theme settings group |
-| What does this part look like? A small part of a page | The part and its surroundings: the column, the row, or the header it belongs to. Cut away only what says nothing about it | Color swatches with the product photo, title and buy button around them |
-| What does this section or block look like? | The section's own box with `balance` | A hero, a footer |
+| Where is it? The reader must also see how the screen is reached: the first image of a screen in an article, a control in a toolbar or a rail, a page in an app's navigation | The whole screen, with the app's navigation and its panels | The app's sidebar and the Reports toolbar in a getting-started guide |
+| Where is it? The steps already bring the reader to the screen, and the image shows a setting on it | The panel that holds the setting and a strip of what sits next to it, such as a settings sidebar with the edge of its preview | A setting inside an open Export settings panel |
+| What does this part look like? A small part of a page | The part and its surroundings: the column, the row, or the header it belongs to. Cut away only what says nothing about it | A chart's legend with the chart and its title around it |
+| What does this section or component look like? | The section's own box with `balance` | A dashboard card, a page header |
 
 A setting's image also shows what the setting changes. In an editor with a live preview, open
 the preview on the page where the setting acts, open the drawer or panel it changes if the
 preview allows it, and frame the whole screen with two bright areas: `spotlight` on the
 setting in the sidebar and `spotlights` (`--spotlight-also` for a capture) on the part of the
-preview it changes; where the help center draws the marks, two Spotlights, as
-**Annotations in the help center** says. Never an outline on the dimmed part: a red frame in the dark reads as a
+preview it changes; where the help center draws the marks, the two bright areas its platform
+file names. Never an outline on the dimmed part: a red frame in the dark reads as a
 mistake. Where two bright areas would cover most of the screen, drop the dim and use an outline
 with an arrow instead. When the effect cannot be on the same screen,
 because it shows on another page or only after an interaction the preview does not allow,
-follow the setting's image with a second image of the result on the storefront.
+follow the setting's image with a second image of the result on the page where it shows.
 
 A group of settings or one button the steps already lead to reads better as its panel alone
 than as a full screen, where it shrinks to a few pixels at the size the help center shows it.
@@ -152,64 +150,53 @@ first two: the reader cannot tell where it sits. A whole screen for a 30 px badg
 other way: the subject is lost at the size the help center shows it. When in doubt between
 two frames, take the larger one and let the spotlight say where to look.
 
-## Annotations in the help center
+## Annotations in the image
 
-The same calm style as in an image: one focus per image, at most two kinds of marks, one colour
-for all of them (the help center's accent), and no mark where the image shows a result. Lint
-checks the limits it can count.
+An annotation tells the reader where to look, and one is usually enough. The steps already
+give the path, so the image marks where that path ends: the setting, the button, the panel.
+A result image carries none. Before keeping an image, look at it at the size the help center
+shows it and ask whether the eye lands on the right place first. When the annotations compete
+with each other or with the content, cut them down to the one that matters, or split the image.
 
-| Tag | Use it when | Not when |
+One color for every mark, red unless the product's own docs use another (`highlightColor` in a
+shot list, `--color` for a crop), flat markers and arrows with no border or shadow, and no text
+drawn on the image beyond marker numbers.
+
+| Annotation | Use it when | Not when |
 | --- | --- | --- |
-| None | The image shows a result: a section as visitors see it, a layout, a preset. | |
-| `<Spotlight>` | The image is large and the text is about one part of it: a settings group in a full editor, one card in a grid. Two only for a setting and the part it changes; Poise cuts both out of one shade. | The part is most of the image. |
-| `<Area>` | Similar elements sit next to the one the text names, such as a group of settings in a long panel. A label, when it adds a name the image lacks, of at most four words. | The target is a small icon, which an outline hides. |
-| `<Pointer>` | One control or region needs its name beside the image: a label of one to four words, the control's own label or what it does. On a phone it becomes a numbered note, so it reads alone. | The image is a crop of that one control. |
-| `<Marker>` | The order of actions on one screen matters, two or more of them. Or a tour of a whole screen: one numbered Marker per region, at most six, matching a table or list beside the image. Its text is listed under the image and takes **bold** for labels. | The path to the screen: the steps already say it. |
-| `<Arrow>` | The target is small or easy to miss, an icon or a toggle, and nothing else isolates it. It comes from empty space and its point lands on the icon. | A Spotlight already isolates it. |
-| `<Line>` | Rarely: it joins two marked points, such as a setting and the part of the preview it changes, where the eye would not link them. | Anything an Area beside the setting already says. |
+| None | The image shows a result: a screen as users see it, a layout, a chart. | |
+| Spotlight (`spotlight`) | The image is large and the text is about one part of it: a settings group on a full screen, one card in a grid. Everything else is dimmed, and the part stays at full brightness in a rounded frame with room around it (`pad`, 24 CSS px by default). A list of selectors or boxes is joined into the one area that holds them, such as a menu panel and the toolbar it opens from; `spotlights` adds separate areas, for a setting and its effect. | The part is most of the image. |
+| Outline (`highlight`, `highlights`) | The text names one or more areas, and similar ones sit next to them: a group of settings in a long panel, the two places a screen puts the same button. | The target is a small icon, which an outline hides. |
+| Arrow (`arrows`) | The target is small or easy to miss: an icon, a toggle, a link in a toolbar, and nothing else isolates it. The arrow is straight, comes from empty space, and its point lands on the visible icon, not on the padded button around it. | The target is large enough to outline, or a spotlight already isolates it: an arrow into a spotlight that holds only its target says the same thing twice. |
+| Numbered markers (`markers`) | One screen holds several places the reader acts on or the text names, in order. The numbers may simply show the order of actions on that screen, with no numbered list beside the image. When a table or a list beside it does describe the marked areas, its numbers match the markers one to one, 1 to n, with no row the image does not mark. Never use them to retrace the steps that led to the screen. | The path to the screen (Settings, then a group, then a setting): the steps already say it, and three markers on one image read as clutter. An overview of a whole screen: outline the one or two areas the text is about, or mark nothing. |
 
-A tour of a screen, such as the parts of an editor, marks its three to six regions, never every
-control: Pointers named after the regions, each with a `side` that sends its label to the
-nearest free edge so no two labels meet, or numbered Markers that a list beside the image
-names. Before keeping marks, look at the image at the size the help center shows it: two marks
-whose labels or badges touch are one too many.
+A marker sits beside its target (`left`, `right`, `top`, `bottom`) or on one of its corners
+(`top-left`, `top-right`, `bottom-left`, `bottom-right`), in empty space. It never covers the
+target or its neighbors, and two markers never touch. When the targets are too close for that,
+use one marker on the group, or an outline, or no annotation.
 
-A setting and its effect on one screen take two Spotlights, one on the setting and one on the
-part of the preview it changes, as two bright areas do in an image. Never an Area in the shade:
-an outline in the dark reads as a mistake.
+Measure every box on the page as it is when the shot is taken, after the last change to the
+DOM, such as hiding a badge or an overlay, and after entrance animations have finished. An icon
+moves when a neighbor appears, and a block that rises into place on load sits 20 px lower while
+it rises, so a box measured too early frames the spotlight off its part.
 
-Coordinates come from the shot's boxes, each measured for the mark it feeds:
+A spotlight's edge falls in the gap between two rows, never across a label or the next control.
+In a tight panel, such as a settings sidebar, lower `pad` to 10 or 12 for that shot rather than
+cut the row below in half.
 
-- A Spotlight takes its box as it is, room included. A part and what sits on it, such as a card
-  and the badge over its corner, are one box of both selectors. When the room would reach the
-  next element, such as a card in a grid whose gap equals `pad`, or the next row of a tight
-  panel, lower that box's `pad` to half the gap, so the edge falls in the gap and never on the
-  neighbor.
-- An Area takes a box of its own with `pad: 8`, as a drawn outline does.
-- A Pointer's label sits outside the screenshot, in the frame's margin, so its point decides
-  what the line crosses. For a control in a sidebar at the image's side, the point goes on that
-  edge of the image, level with the control (`x` about 97 for the right edge, `side="right"`;
-  about 3 for the left, `side="left"`), so the line runs from the margin straight to it and
-  covers nothing. For a toolbar button or anything on the canvas, the point goes on the
-  element's top edge with `side="top"`, or its bottom edge with `side="bottom"` when the
-  element sits low, so the line drops onto it from the margin. Never a point in the middle of
-  the picture with a sideways label, whose line crosses the content.
-- A Marker's point sits in empty space beside the control, inside the same panel or toolbar,
-  because it draws a solid badge centred on its point, and so does a Pointer on a phone.
-- An Arrow takes a box with `pad: 4`, so its tip lands on the control and not a spotlight's
-  margin away. The tip sits on that box's edge facing its tail, and its tail in empty space on
-  the side the pixel rules below name.
+Mark the control that changes what the reader sees. Before outlining a field, find in the code
+which one the result reads: a product often keeps two similar strings, such as a button's
+visible label and its label for screen readers, and outlining the wrong one sends the reader to
+a change that shows nowhere.
 
-Look at each mark in the draft through its `editUrl` before publishing. The dashboard needs the
-user's sign-in, so open it in the user's own browser through the `browser-skill` skill, never a
-fresh one, which lands on the sign-in page. Without `bsk`, the stop or the report names the
-images for the user to look at.
+Where the help center draws the marks, its platform file says which marks it has and when each
+fits, and the rules above on measuring boxes and choosing the control hold for its boxes too.
 
 ## Motion and comparisons
 
 - An effect that is motion itself, such as a marquee, a scroll-linked section or a hover state,
-  is a short video: five to ten seconds, muted and looping, which Poise plays like a GIF
-  (`<Video>`), not a still of one frame. `record.mjs` records it headless, frame by frame at 2x,
+  is a short video: five to ten seconds, muted and looping, which the help center plays like a
+  GIF where it can (Poise's `<Video>`), not a still of one frame. `record.mjs` records it headless, frame by frame at 2x,
   and joins the frames into an MP4 with ffmpeg:
   ```bash
   node {{skills_dir}}/docs/scripts/record.mjs <run>/record.json
@@ -222,13 +209,13 @@ images for the user to look at.
   at the Agent Window's size in CSS pixels, not at 2x, so prefer `record.mjs` with `session` set
   to the host of a saved `shoot.mjs --login` session wherever the page allows one.
 - Two or more variants the reader compares, such as two presets or the desktop and the phone
-  layout, sit side by side in one `<Gallery>`, each image titled by its variant, not in a stack
-  of images the reader scrolls between.
+  layout, sit side by side in one gallery where the platform has one (Poise's `<Gallery>`),
+  each image titled by its variant, not in a stack of images the reader scrolls between.
 
 ## Alt text and placement
 
-- Alt text says what the image shows, at most 155 characters _(lint)_: "Hero section with a
-  full-screen photo and the heading split across three lines". Never "Screenshot of"
+- Alt text says what the image shows, at most 155 characters _(lint)_: "Reports screen with the
+  Export menu open and PDF selected". Never "Screenshot of"
   _(lint)_. When the image carries its annotation in its pixels, the alt text also says what it
   marks. When the help center draws the annotations, the alt text describes the picture and
   never the marks _(lint)_, which the reader meets on their own.
