@@ -17,3 +17,10 @@ For media, use already uploaded URLs in the native body. Use the CLI attachment 
 if native PR tools are absent or the active client's rules permit it as an attachment fallback.
 If the client requires the native tool and there is no attachment input, keep the local
 captures, create or update the PR without local image links, and report their paths.
+
+## Link a delegated PR
+
+Links are stored per thread. From the parent thread, call `link_pull_request` with the full
+PR URL returned by the worker, even if the worker has already linked it in its own thread.
+For several PRs, use `link_pull_requests` with every URL, including each stack layer. An
+existing link counts as success. Report any links the tool could not add.
