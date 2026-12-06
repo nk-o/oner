@@ -18,9 +18,9 @@ run asks for them once.
 | Operation | DocsPress |
 | --- | --- |
 | List the tree | the `docs` post type is hierarchical: a documentation, its sections, and their articles, each the child of the one above; page through `/wp-json/wp/v2/docs` with `per_page` and `page` |
-| Find | `docspress/find-by-reference` for a `kind:identifier` or a prefix ending in `*`, and `?search=` on the REST list for a label, paged to the end; both match more than the exact text, so read each hit. The abilities stop at 20 results with no cursor, so a list of 20 is incomplete: page the REST search instead |
+| Find | `?search=` on the REST list for a label, paged to the end, and `docspress/find-by-reference` for a `kind:identifier` or a prefix ending in `*`; both match more than the exact text, so read each hit. The ability stops at 20 results with no cursor, so when it answers 20, page the list with `?context=edit` and match `docspress_external_references` on each article instead |
 | Read | `?context=edit` on the article returns `content.raw`, the stored blocks; keep it as `live/<slug>.html`, and its `modified_gmt` as the version marker. `docspress/read-doc` gives the same article as Markdown, for reading only |
-| Edit a fragment | each `oldText` copied from `live/<slug>.html` and each `newText` in the same block markup; `node {{skills_dir}}/docs/scripts/apply-edits.mjs <run>/upload/<slug>.edits.json <run>/live/<slug>.html`, then the whole file goes back as `content`, so untouched blocks stay as they were |
+| Edit a fragment | each `oldText` copied from `live/<slug>.html` and each `newText` in the same block markup, with its links and images written as their final `href` and `src`, since `body.mjs` fills only Markdown; copy `live/<slug>.html` to `upload/<slug>.html`, run `node {{skills_dir}}/docs/scripts/apply-edits.mjs <run>/upload/<slug>.edits.json <run>/upload/<slug>.html`, and send that file as `content`, so untouched blocks stay as they were and a failed write can be retried from the snapshot |
 | Write a whole body | `content` as HTML, converted from `upload/<slug>.md` by a Markdown converter the session runs on the file, never retyped |
 | Drafts | WordPress drafts: `docspress/create-draft` makes a new article unpublished under a `parent_id` and answers its `id` and link; a retry reuses its `request_id` |
 | Publish | set the post's `status` to `publish` |
@@ -30,8 +30,9 @@ run asks for them once.
 
 ## Links and product references
 
-A link to another article is its permalink path, which a draft has once `create-draft` answers
-its link, so new articles are created first, as on Poise. An article's references are the REST
+A link to another article is its permalink path. A draft has none yet: `create-draft` answers
+a link with the post id in its query string, so a link to a new article goes in after the
+publish, as an edit with the permalink the article got. An article's references are the REST
 field `docspress_external_references`, one `kind:identifier` per line, read and written in edit
 context.
 

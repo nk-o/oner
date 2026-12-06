@@ -46,11 +46,11 @@ job touches, write `live/<slug>.json` with the file (`file`, its path in the rep
 
 Links and images take the form the articles already there use. For relative links to files,
 such as `../account/roles.md`, which the generator resolves, leave `path` out: `body.mjs`
-writes the path from each linking article's `file` to the target's `file`, and turns an `images.json` value that is a path in the repository into the path from
-each article to it. For links by URL, which a Next.js app or Astro Starlight needs, set `path` from the site's root
-(`/reports/schedule-reports`),
-with the base path the site is served under when the generator does not add it, and give
-images their root path (`/img/export-menu.webp`).
+writes the path from each linking article's `file` to the target's `file`, and turns an
+`images.json` value that is a path in the repository into the path from each article to it.
+For links by URL from the site's root, as some Next.js apps use, set `path`
+(`/reports/schedule-reports`), with the base path the site is served under when the generator
+does not add it, and give images their root path (`/img/export-menu.webp`).
 
 ## Finding the articles a change touches
 

@@ -83,7 +83,7 @@ The product's repository holds one contract, `.claude/docs.json`. Read it first.
 | `shots` | values to copy into the run's shot list, such as `viewport` and the URLs of admin screens; fill `{placeholders}` at run time |
 
 When the file is missing, write it with the user: read the repository for everything it can
-tell (a `.gitbook.yaml` means `gitbook`, a `docs.json` with `navigation` means `mintlify`, another
+tell (a `.gitbook.yaml` means `gitbook`, a `docs.json` with `navigation` or a `mint.json` means `mintlify`, another
 docs folder or site generator's config means `files`), and ask only for the help center when the
 repository shows none, and for the audience.
 
