@@ -57,11 +57,12 @@ What decides it:
   nothing serves. It turns into `FIX` when this branch made it reachable. **Editing** in
   `AGENTS.md` governs review fixes as much as first drafts, so error handling, options, and
   abstraction go in only for a case that exists.
-- For every `FIX`, ask whether the same class of defect can come back in other code. When a
-  type, a lint rule, or a check in the project would have stopped it, write that as the
-  finding's **Guard**: one line naming the rule and the file it goes in. A Guard is not applied
-  in this branch, per **Mistakes that recur** in `AGENTS.md`. A defect with no mechanism to
-  recur gets no Guard.
+- For every `FIX`, ask whether the same class of defect can come back in other code. The
+  regression test the fix adds protects this code and is not a Guard. When a type, a lint
+  rule, or a project-wide check would stop the class elsewhere, write that as the finding's
+  **Guard**: one line naming the rule and the file it goes in. A Guard is not applied in this
+  branch, per **Mistakes that recur** in `AGENTS.md`. A defect with no mechanism to recur in
+  other code gets no Guard, and most get none.
 - `DECIDE` is rare. When the intent, the spec, or the existing contract pins the right
   behavior, that is a `FIX`; do not hand work back as questions. So is a fix that needs a
   choice off the stop list: build the recommended option and name it as a `decided:` line. A

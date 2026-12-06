@@ -22,7 +22,9 @@ hypothesis, revert what it motivated.
 Commands, logs, and captured requests carry tokens and cookies. Write `<REDACTED>` in place of
 every secret you show, keep credentials in environment variables the command reads, and quote
 only the lines that carry the signal. When reading a file that may contain credentials, select
-safe fields or mask sensitive values before any output reaches the session.
+safe fields or mask sensitive values before any output reaches the session. A production
+service's logs also carry customer data, such as file names, storage paths, and emails, so
+filter them to the route, time, status, and error class before printing them.
 
 ## 1. Build the loop
 

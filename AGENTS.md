@@ -217,10 +217,21 @@ A rule that only a reviewer remembers is not on the list, because at volume the 
 misses it. A mistake seen once, with nothing that would bring it back, gets the first fix only.
 Inside a task the second fix is a **Guard** line, not part of the diff: one dated line in the
 guard ledger, `oner/guards.md` in the directory `git rev-parse --path-format=absolute
---git-common-dir` prints, so it outlasts the chat and every worktree. Append it with the shell,
-creating `oner/` first, since editors refuse `.git/`, and skip a lesson the file already holds.
-When a task adds a lesson, its end-of-work reply says so in one plain sentence. Where the
-sandbox refuses the write, that sentence carries the lesson itself.
+--git-common-dir` prints, so it outlasts the chat and every worktree. Write one only when all
+of these hold:
+
+- It names a class of mistake that can recur in other code. The test, type, or check this
+  change added for its own bug is the first fix, already done, and needs no line.
+- It still reads true once this change's files, functions, and pull request are gone, and it
+  would change what an agent does on a different task.
+- Neither the ledger nor the home it names already says it, in any language.
+
+Write it in English as `<date> <home>: <rule>`, where the home is one from the list above, such
+as `project AGENTS.md` or `skill worktree`. A lesson about one codebase has that codebase as its
+home; a skill in this set takes only a lesson that holds on any project. Append it with the
+shell, creating `oner/` first, since editors refuse `.git/`. When a task adds a lesson, its
+end-of-work reply says so in one plain sentence. Where the sandbox refuses the write, that
+sentence carries the lesson itself.
 `reflect` applies guards and deletes each line it settles. One exception: a correction I make a second time has
 recurred already. When it is about how the product looks or reads, write it into the project's
 `DESIGN.md` in the change that applies it, as a general rule for future screens,
