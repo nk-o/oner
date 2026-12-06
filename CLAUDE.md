@@ -1,5 +1,8 @@
 # Editing this repository
 
+A lesson about working on this repository goes here, in `CLAUDE.md`. `AGENTS.md` is the rule
+set every project loads, so it takes only a lesson that holds on any project.
+
 `AGENTS.md` here is rendered into the global `~/.claude/CLAUDE.md`, so it is already in context.
 `skills/`, `agents/`, `AGENTS.md`, `targets/`, and `local/` reach every session once
 `bin/build.mjs` renders them. In Claude Code the hook in `.claude/settings.json` runs it after

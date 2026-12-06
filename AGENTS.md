@@ -222,12 +222,13 @@ of these hold:
 
 - It names a class of mistake that can recur in other code. The test, type, or check this
   change added for its own bug is the first fix, already done, and needs no line.
-- It still reads true once this change's files, functions, and pull request are gone, and it
-  would change what an agent does on a different task.
+- Its rule still reads true once this change's files, functions, and pull request are gone,
+  and it would change what an agent does on a different task.
 - Neither the ledger nor the home it names already says it, in any language.
 
-Write it in English as `<date> <home>: <rule>`, where the home is one from the list above, such
-as `project AGENTS.md` or `skill worktree`. A lesson about one codebase has that codebase as its
+Write it in English as `<date> <home>: <rule> (from <commit>)`, where the home is one from the
+list above, such as `project AGENTS.md` or `skill worktree`, and the commit holds the code the
+mistake was made in, for a check to fail on. A lesson about one codebase has that codebase as its
 home; a skill in this set takes only a lesson that holds on any project. Append it with the
 shell, creating `oner/` first, since editors refuse `.git/`. When a task adds a lesson, its
 end-of-work reply says so in one plain sentence. Where the sandbox refuses the write, that
