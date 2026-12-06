@@ -103,13 +103,14 @@ launches while its worker starts.
    edits here until that worker ends.
 
 When a worker's result or the host's report confirms it ended, run
-`series.mjs ended --attempt <attempt>`, update the row, tell the owner per **Messages to the
-owner**, then try each `queued` row again. A worker that never registered its id still holds its slot
-after `launch`. Once a worker is bound, the time since its last `bind` is a prompt to check
-the host. The slot stays held until the worker is known to have ended.
+`series.mjs ended --attempt <attempt>` and update the row. When a T3 worker returns a PR it
+opened or updated, [link it to the parent thread](../../pr/references/t3-code.md#link-a-delegated-pr)
+before checking its status or sending the completion message. Tell the owner per **Messages to
+the owner**, then try each `queued` row again. A worker that never registered its id still holds
+its slot after `launch`. Once a worker is bound, the time since its last `bind` is a prompt to
+check the host. The slot stays held until the worker is known to have ended.
 
-When a T3 worker returns a PR it opened or updated, [link it to the parent thread](../../pr/references/t3-code.md#link-a-delegated-pr) before checking or reporting its status.
-For an open PR, [watch pending checks or reviews](../../pr-wait/references/t3-code.md).
+When a T3 worker returns an open PR, [watch pending checks or reviews](../../pr-wait/references/t3-code.md).
 Add failed checks or actionable feedback to the inbox and restart the task. Once the PR is ready,
 restart with `resume Release` in the inbox if the run log meets [the tail's **Release** conditions](../lanes/tail.md).
 Otherwise report the ready PR. Honor holds and cancellations. A series runner handles its stages' PRs.
