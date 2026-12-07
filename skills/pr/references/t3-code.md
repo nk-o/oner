@@ -14,10 +14,9 @@ pushing to one, make `link_pull_request` with its full URL the next call. For a 
 link every layer with `link_pull_requests`. Report a linking failure. Skip read-only reviews.
 Before returning, a delegate [links any PR it opened or updated to the top-level thread](#link-a-delegated-pr).
 
-For media, use already uploaded URLs in the native body. Use the CLI attachment workflow
-if native PR tools are absent or the active client's rules permit it as an attachment fallback.
-If the client requires the native tool and there is no attachment input, keep the local
-captures, create or update the PR without local image links, and report their paths.
+Pass the body with its `./` image paths as written. The native tools take no files, so the
+attach step in [Pull request description](../SKILL.md) uploads the captures once the PR is
+open, and again after `pull_request_update` changes a body that shows them.
 
 ## Link a delegated PR
 
