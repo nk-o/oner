@@ -115,30 +115,30 @@ green is not that evidence.
 | --- | --- |
 | ![The section title waits alone for its paragraph](./before.png) | ![The title arrives together with its paragraph](./after.png) |
 
-In T3 Code, use [PR creation and media](references/t3-code.md) to publish the body.
-For GitHub CLI uploads, use the captures the change already has.
+Put the body file, every image it shows, and every recording in one folder, taking them from
+the captures the change already has, such as a run's `media/`. The body names each image by
+its local path written as `./before.png`, and its alt text says what the frame shows. A
+recording stays out of the body, because GitHub plays a video only from a bare URL alone on
+its line.
 
-Alt text says what the frame shows. Reference each file by its local path, write the body to a
-file, and name every file with `--attach`, which uploads it to GitHub the way a drag into the
-browser does and rewrites the path in the body to the uploaded URL. The rewrite happens only
-when the path in the body is written exactly as the `--attach` argument. `./before.png` in the
-body with `--attach media/before.png` uploads the file, appends it to the end of the body, and
-leaves `./before.png` as a broken image. So put the body and the media in one folder and run
-`gh` from that folder, so both sides read `./before.png`:
+Open the pull request with that body the way the client does it: in T3 Code with
+[its own PR tool](references/t3-code.md), elsewhere with `gh pr create --title "<title>"
+--body-file body.md`. Then, whenever the body names a local file or the change has a
+recording, upload them:
 
 ```bash
-cd <media folder> && gh pr create --title "<title>" --body-file body.md --attach ./before.png --attach ./after.png
+node {{skills_dir}}/pr/attach.mjs <PR URL> <folder>/body.md [<recording> ...]
 ```
 
-`gh pr edit` and `gh pr comment` take the same flag. Images are png, jpg, gif, webp, or svg, up
-to 10 MB. Video is mp4, mov, or webm, and renders as a player only as a bare URL alone on its
-line. `--attach` rewrites only a path inside link or image syntax, so leave a video's path out
-of the body: its upload lands at the end of the body as that bare line, and `gh pr edit` moves
-it where it belongs. A path the body references but no `--attach` names stays a broken link. After the
-command, `gh pr view <number> --json body -q .body | grep -n '](\./'` must print nothing. A line
-it prints is a broken image, so fix the paths and run `gh pr edit` again with the corrected body.
-When `gh pr create --help` lists no `--attach`, this `gh` is too old. Open the PR without the
-media, keep the files, and say where they are.
+It uploads each `./` file the body names and each recording to GitHub, the way a drag into the
+browser does, replaces the body with one that points at the uploaded files, and puts each
+recording on its own line at the end. It exits non-zero when a file is missing from the
+folder, an upload failed, or the body on GitHub still points at a local path. Fix what it
+names and run it again, which is safe. Run it after every body change on a pull request that
+shows captures too. This step is the only one that puts media in, whichever tool opened the
+pull request. Images are png, jpg, gif, webp, or svg, up to 10 MB. Video is mp4, mov, or webm.
+When the script says this `gh` has no `--attach`, the pull request stays without media: say
+where the files are.
 
 Keep bullets to one level and bold the one thing the reviewer must not miss. No emoji headers,
 no checklists you ticked yourself.

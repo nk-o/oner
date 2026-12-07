@@ -185,8 +185,8 @@ the run log for a review.
   is quoted in **Gate**, and this step runs again. In a series stage, the stage run returns them
   unanswered in its summary, and the coordinator runs `series.mjs wait review "<the failing
   cases>" --stage <id>` per **Waiting** in `series.md`. Otherwise run `pr`, push the
-  branch, and open the PR using `pr`'s creation and media instructions for the active client.
-  When the branch already has a pull request, push to it, follow the same client's linking
+  branch, and open the PR using `pr`'s instructions for the active client, its attach step for
+  the captures included. When the branch already has a pull request, push to it, follow the same client's linking
   instructions, and edit the description only if the change made it wrong. When the
   run log names an issue, update it for the open pull request per the `issue-tracker` skill. Do
   not merge, and do not run `wt finish`.
