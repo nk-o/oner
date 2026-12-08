@@ -5,10 +5,10 @@ about the code holds, which of two ways fits. The answer is the deliverable. No 
 log, no code change, no pull request. When the answer turns into a change, hand back and name
 the lane the change belongs to. The user starts that run.
 
-1. **Read before reasoning.** A narrow question, one module or one path: read the code
-   yourself. A broad one: two to four read-only subagents at once, each on one slice, each
-   returning `file:line` leads. Open every lead before you repeat it as fact.
-2. **Get each claim down the evidence rungs.** A claim about runtime behavior gets run when a
+1. **Read before reasoning.** Answer from the code, not from memory. Read-only subagents can
+   cover slices of a broad question at once; open every lead they return before you repeat it
+   as fact.
+2. **Prove each claim as far as is cheap.** A claim about runtime behavior gets run when a
    run is cheap: a small script that imports what the app ships, or the surface itself. A
    "why" question reads the history: `git log` and `git blame` on the lines, the pull request
    bodies behind the commits (`gh pr view`), and the issues they link. Code is not evidence of

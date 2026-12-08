@@ -51,9 +51,9 @@ test('open writes the exact log and Git ignores it', (t) => {
   branch();
   assert.equal(open('investigation', '--request', 'Read the caller', '--request', 'Check the result'), `${path}
 Next: Read before reasoning (investigation.md)
-1. **Read before reasoning.** A narrow question, one module or one path: read the code
-   yourself. A broad one: two to four read-only subagents at once, each on one slice, each
-   returning \`file:line\` leads. Open every lead before you repeat it as fact.
+1. **Read before reasoning.** Answer from the code, not from memory. Read-only subagents can
+   cover slices of a broad question at once; open every lead they return before you repeat it
+   as fact.
 Open requests: 2
 `);
   assert.equal(read(), `# example
@@ -70,7 +70,7 @@ Status. running
 
 ## Lane
 - [ ] Read before reasoning
-- [ ] Get each claim down the evidence rungs
+- [ ] Prove each claim as far as is cheap
 - [ ] Answer
 
 ## Gate
@@ -208,12 +208,12 @@ test('status done lists open steps and requests and succeeds after both are tick
   const before = read();
   refuse(['status', 'done'], `Cannot mark the run done while lines are open:
 - [ ] Read before reasoning
-- [ ] Get each claim down the evidence rungs
+- [ ] Prove each claim as far as is cheap
 - [ ] Answer
 - [ ] Read the caller`);
   assert.equal(read(), before);
   run('done', 'Read before reasoning');
-  run('done', 'Get each claim down the evidence rungs');
+  run('done', 'Prove each claim as far as is cheap');
   assert.equal(run('done', 'Answer'), 'All steps done.\n');
   refuse(['status', 'done'], 'Cannot mark the run done while lines are open:\n- [ ] Read the caller');
   run('request', '--tick', '1', 'Read');

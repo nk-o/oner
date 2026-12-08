@@ -27,8 +27,8 @@ for the ledger, skip step 2.
 
 ## 2. One reader on a fresh context
 
-Spawn one read-only subagent with the transcript path and this brief. It returns three to five
-lessons, each as: the rule in one sentence; the moment it comes from, quoted; the route, one
+Spawn one read-only subagent with the transcript path and this brief. It returns the lessons it
+finds, each as: the rule in one sentence; the moment it comes from, quoted; the route, one
 of `project: <file>` for a type, a lint rule, a CI check, or the project's `verify-<app>` or
 `AGENTS.md`, `<skill>/SKILL.md, section <name>`, `AGENTS.md, section <name>`,
 `tune description: <skill>` when the skill existed and did not fire, or `memory` for a

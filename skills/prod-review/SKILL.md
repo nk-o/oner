@@ -40,7 +40,7 @@ Ceremony is a cost. Match it to the job, and say which rung you picked and why.
 | The job | Do this |
 | --- | --- |
 | Small, and touches nothing shared | Read every hunk and its enclosing function yourself. No fan-out, no bucket sort. Verify anything before you report it |
-| Medium, or touches shared code at all | Sort into buckets, name the seams, run two or three passes yourself |
+| Medium, or touches shared code at all | Sort into buckets, name the seams, and run the passes the seams call for |
 | Large, or crosses layers, schema, or infrastructure | The full method below, with parallel passes |
 | A previous round's fixes | At least the medium rung, scoped to the fix commits whatever their size, with every existing caller of what they touched traced |
 
@@ -120,8 +120,8 @@ promise the code breaks is a finding whether or not anything changed recently.
 
 ## 5. Fan out, and brief properly
 
-On the large rung, run the chosen passes as parallel subagents. They are read-only, so they do
-not need the file-set check that writing agents do.
+On the large rung, independent passes can run as parallel read-only subagents, which need no
+file-set check.
 
 Give every pass the same three things, or it reports the wrong bucket's nits:
 
