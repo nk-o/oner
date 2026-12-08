@@ -83,8 +83,11 @@ dispatcher took.
    start the worker per the client's session reference with the brief below, on the executor
    **Delegating** in `AGENTS.md` picks. Its request id, where the host takes one, is `<board
    root>#<id>@<the inbox's line count>`, so a retry of the same launch is recognized and a
-   restart after a new inbox line is not. Record the host's worker id and link in the row. A
-   host that refuses leaves the row `queued` with the reason.
+   restart after a new inbox line is not. Record the host's worker id and link in the row. When
+   the launch fails or the worker never starts, try the other worker the client's session
+   reference names. When none can start, the task runs here through `oneshot`, on its own
+   branch, one task at a time, and its row says so. Never fall back to editing the checkout in
+   place.
 
 When a worker returns, update its row. In T3 Code, [link each pull request it opened or
 updated to the top-level thread](../../pr/references/t3-code.md#link-a-delegated-pr) first. A
