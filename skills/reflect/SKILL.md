@@ -72,6 +72,10 @@ Open the target file for each one.
   rule and the code from the session it must fail on.
 - Otherwise accept, with the smallest wording change that would have changed the decision.
 
+A lesson can also remove text. A rule the session shows the agent followed at a cost and
+gained nothing from, such as a re-check a later step repeated or a fan-out the task did not
+need, is routed as `delete: <file>, <the rule>` and goes through the same table.
+
 Post the table, accepted and rejected with the reason for each, then ask which accepted rows
 to apply using the question routing in `AGENTS.md`. A skill edit changes every future session, so
 nothing lands on your own verdict.
