@@ -10,8 +10,8 @@ is your call, per **Delegating the work**.
    lane from its step 2, whose gate takes the place of phase 2 here. Otherwise, if it exits
    *Staged* rather than *Settled*, this run covers stage one only: record the map in the run
    log, and say at the end that later stages need their own run. When the task names a folder
-   under `specs/` that a plan lane wrote, its **Decisions** are the gate: copy them into **Gate**, tick this step and
-   the next as `skip: approved spec <path>`, and build that folder up to the first stage that
+   under `specs/` that a plan lane wrote, its **Decisions** are the gate: copy them into **Gate**, skip this step and
+   the next with `approved spec <path>`, and build that folder up to the first stage that
    opens with decisions brainstorm deferred; the report names that stage as the next run. When
    the first unbuilt stage is one of those, run this step as written on that stage instead,
    because its brainstorm is the gate. An edit steps 3 and 5 make to that tracked plan.md is

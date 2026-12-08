@@ -11,7 +11,7 @@ keeps the surface's structure. `refine` does the design work, and this lane ship
    no timing. A cause fixed at a shared owner also gets a Before of one other screen that uses
    that owner. Write the target, its duplicates, the direction, and each cause with its
    `file:line` into the run log. A cause `refine` classifies as a concept mismatch ends the
-   lane: set `Status. stopped: concept mismatch`, and report `prototype` or `frontend-design`
+   lane: `run.mjs status stopped "concept mismatch"`, and report `prototype` or `frontend-design`
    as the next step.
 2. **Gate.** The screen: the direction, the causes, the edits you intend, and the proposals
    `refine` would wait on, such as a new token, a removed element, or an owner fix

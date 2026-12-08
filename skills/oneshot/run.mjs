@@ -204,7 +204,7 @@ function updateInbox(lines, seen) {
   const index = lines.findIndex((line) => line.startsWith('Inbox. '));
   if (index === -1) return '';
   const match = /^Inbox\. (\d+) (.+)$/.exec(lines[index].replace(/\r$/, ''));
-  if (!match) throw new Refusal('Invalid Inbox. line.');
+  if (!match) return '';
   const [, stored, path] = match;
   const count = Number(stored);
   if (seen !== undefined) {

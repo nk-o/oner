@@ -7,16 +7,18 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
-const diagnose = "Next: Diagnose (fix.md)\n" +
-  "1. **Diagnose.** Run `diagnose` through its step 4, Probe. Its loop is this lane's\n" +
-  "   reproduction: paste the command and its failing output into the run log, and its ranked\n" +
-  "   hypotheses too. When a user can see the bug, also save it as a screenshot or a recording in\n" +
-  "   the run folder's `media/`, since it becomes the pull request's Before. A bug with no loop is\n" +
-  "   a bug you cannot prove fixed, so when `diagnose` stops for lack of one, stop here and say\n" +
-  "   what you tried.\n";
-const nameMechanism = "Next: Name the mechanism (fix.md)\n" +
-  "2. **Name the mechanism.** The one that survived the probes, with the `file:line` that proves\n" +
-  "   it and the probe output that showed it, before planning any fix.\n";
+const lanes = fileURLToPath(new URL('../skills/oneshot/lanes/', import.meta.url));
+
+function step(file, title) {
+  const lines = readFileSync(join(lanes, file), 'utf8').split(/(?<=\n)/);
+  const first = lines.findIndex((line) => new RegExp(`^(\\d+\\.|-) \\*\\*${title}\\.?\\*\\*`).test(line));
+  assert.notEqual(first, -1, `${title} in ${file}`);
+  const rest = lines.slice(first + 1).findIndex((line) => /^(\d+\.|-) \*\*/.test(line) || line.startsWith('Then ['));
+  const text = lines.slice(first, rest === -1 ? undefined : first + 1 + rest).join('');
+  return `Next: ${title} (${file})\n${text.endsWith('\n') ? text : text + '\n'}`;
+}
+const diagnose = step('fix.md', 'Diagnose');
+const nameMechanism = step('fix.md', 'Name the mechanism');
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'oneshot-run-'));
@@ -165,11 +167,7 @@ test('series starts in feature.md and continues at step two of series.md', (t) =
 - [ ] Report
 
 `);
-  assert.equal(run('done', 'Ground and gate'), `Next: Open the program (series.md)
-2. **Open the program.** Set \`Lane. series\` in the run log, and make its **Lane** the feature
-   lane's first step followed by this lane's steps from this one on. The log stays where it is, with \`Status.
-   running\`, until step 4 moves it, so the hook keeps reminding through the gate and the spec.
-`);
+  assert.equal(run('done', 'Ground and gate'), step('series.md', 'Open the program'));
 });
 
 test('done refuses out of order and matches the first open title ignoring case and a period', (t) => {
@@ -255,11 +253,7 @@ test('lane replaces the checklist with series steps and carries matching ticks a
   open('feature', '--request', 'Check the plan');
   const before = read().replace('- [ ] Ground and gate\n', '- [x] gRound and gate. skip: Already scoped\n');
   write(path, before);
-  assert.equal(run('lane', 'series'), `Next: Open the program (series.md)
-2. **Open the program.** Set \`Lane. series\` in the run log, and make its **Lane** the feature
-   lane's first step followed by this lane's steps from this one on. The log stays where it is, with \`Status.
-   running\`, until step 4 moves it, so the hook keeps reminding through the gate and the spec.
-Open requests: 1
+  assert.equal(run('lane', 'series'), `${step('series.md', 'Open the program')}Open requests: 1
 `);
   assert.equal(read(), before.replace('Lane. feature\n', 'Lane. series\n').replace(/## Lane\n[^]*?(?=## Gate\n)/, `## Lane
 - [x] Ground and gate skip: Already scoped
