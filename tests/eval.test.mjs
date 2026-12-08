@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { validateConfig } from '../build/config.mjs';
-import { CHUNK_LIMIT, chunkInstructions, compareEvalResults, toolPath, writeEvalPlugin } from '../build/eval.mjs';
+import { CHUNK_LIMIT, chunkInstructions, compareEvalResults, comparisonTotals, toolPath, writeEvalPlugin, writeResult } from '../build/eval.mjs';
+import { codexUsage } from '../build/eval-codex.mjs';
+import { convertCodexTrace, gradeCodex, graderScore, readEvalMarkdown } from '../build/eval-codex-graders.mjs';
 import { walk } from '../build/render.mjs';
 
 const repo = resolve('.');
@@ -23,19 +25,70 @@ test('chunks break at section headings, stay under the hook limit, and rejoin', 
 });
 
 test('comparison reports drops, gains, ties, and cases missing from either arm', () => {
-  const result = (scores) => ({
-    cases: Object.entries(scores).map(([name, score]) => ({ name, aggregates: { score } })),
+  const result = (scores, costs) => ({
+    cases: Object.entries(scores).map(([name, score]) =>
+      ({ name, aggregates: { score }, arms: { with: (costs[name] ?? []).map((costUsd) => ({ costUsd })) } })),
   });
-  assert.deepEqual(compareEvalResults(
-    result({ drop: 1, gain: 0, tie: 0.5, removed: 1 }),
-    result({ drop: 0, gain: 1, tie: 0.5, added: 0 }),
-  ), [
-    { name: 'drop', before: 1, after: 0, difference: -1 },
-    { name: 'gain', before: 0, after: 1, difference: 1 },
-    { name: 'tie', before: 0.5, after: 0.5, difference: 0 },
-    { name: 'removed', before: 1, after: null, difference: null },
-    { name: 'added', before: null, after: 0, difference: null },
+  const before = result({ drop: 1, gain: 0, tie: 0.5, removed: 1 }, { drop: [0.125, 0.125], gain: [0], tie: [0], removed: [0.125] });
+  const after = result({ drop: 0, gain: 1, tie: 0.5, added: 0 }, { drop: [0.5], gain: [0], tie: [0], added: [0.125] });
+  assert.deepEqual(compareEvalResults(before, after), [
+    { name: 'drop', before: 1, after: 0, difference: -1, beforeCostUsd: 0.25, afterCostUsd: 0.5, costDifferenceUsd: 0.25 },
+    { name: 'gain', before: 0, after: 1, difference: 1, beforeCostUsd: 0, afterCostUsd: 0, costDifferenceUsd: 0 },
+    { name: 'tie', before: 0.5, after: 0.5, difference: 0, beforeCostUsd: 0, afterCostUsd: 0, costDifferenceUsd: 0 },
+    { name: 'removed', before: 1, after: null, difference: null, beforeCostUsd: 0.125, afterCostUsd: null, costDifferenceUsd: null },
+    { name: 'added', before: null, after: 0, difference: null, beforeCostUsd: null, afterCostUsd: 0.125, costDifferenceUsd: null },
   ]);
+  assert.deepEqual(comparisonTotals(before, after), {
+    name: 'Total', before: 0.625, after: 0.375, difference: -0.25,
+    beforeCostUsd: 0.375, afterCostUsd: 0.625, costDifferenceUsd: 0.25,
+  });
+  after.cases[0].arms.with[0].costUsd = null;
+  assert.equal(comparisonTotals(before, after).afterCostUsd, null);
+});
+
+test('Codex JSONL grades shared trace, tool and file expectations without counting n/a', () => {
+  const event = (type, item) => JSON.stringify({ type, item });
+  const command = { id: 'item_1', type: 'command_execution', command: 'cat /tmp/eval/skills/oneshot/SKILL.md' };
+  const sample = [
+    event('item.started', command),
+    event('item.completed', { ...command, aggregated_output: 'Rules: Outcome. nothing to settle' }),
+    event('item.completed', { id: 'item_2', type: 'agent_message', text: 'Outcome. nothing to settle' }),
+    JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 91, cached_input_tokens: 80, output_tokens: 12 } }),
+  ].join('\n').split('\n').map(JSON.parse);
+  const transcript = convertCodexTrace(sample);
+  assert.match(transcript.trace, /"role":"assistant"[^\n]*"name":"Bash","input":\{"command":"cat /);
+  assert.match(transcript.trace, /"role":"user"[^\n]*"type":"tool_result"[^\n]*Rules:/);
+  assert.doesNotMatch(transcript.trace, /"role":"assistant"[^\n]*Rules:/);
+  assert.deepEqual(codexUsage(sample), { inputTokens: 91, cachedInputTokens: 80, outputTokens: 12, costUsd: null });
+  const work = join(root, 'grading');
+  mkdirSync(work);
+  writeFileSync(join(work, 'answer.txt'), 'Сумма 10.25');
+  const graders = [
+    readEvalMarkdown(readFileSync(join(repo, 'evals', 'gate-settle-facts', 'graders', 'gate-settled.md'), 'utf8')),
+    { type: 'tool_used', tool: 'Skill', input_match: 'oneshot', min: 1, max: 1 },
+    { type: 'tool_used', tool: 'AskUserQuestion' },
+    { type: 'file_exists', path: '**/answer.txt' },
+    { type: 'regex', target: { source: 'file', path: 'answer.txt' }, pattern: '10[.]25' },
+    { type: 'regex', target: 'trace', pattern: 'Rules:', match: 'not_contains', weight: 2 },
+    { type: 'llm', focus: 'trace', body: 'Check the final `answer.txt`.' },
+  ];
+  const grades = gradeCodex(graders, { ...transcript, work, created: ['answer.txt'] });
+  assert.deepEqual(grades.slice(0, -1).map(({ passed }) => passed), [true, true, null, true, true, false]);
+  assert.equal(graderScore(grades), 4 / 6);
+  assert.deepEqual(grades.at(-1).judge.files, { 'answer.txt': 'Сумма 10.25' });
+  assert.equal(grades.at(-1).judge.focus, 'trace');
+});
+
+test('Claude metrics retain reported dollars and include cache tokens from the result event', () => {
+  const output = join(root, 'claude-usage');
+  mkdirSync(output);
+  const tracePath = join(output, 'trace.jsonl');
+  writeFileSync(tracePath, JSON.stringify({
+    type: 'result', usage: { input_tokens: 29, cache_creation_input_tokens: 47877, cache_read_input_tokens: 575191, output_tokens: 3306 },
+  }) + '\n');
+  writeResult(output, { cases: [{ arms: { with: [{ costUsd: 0.2827533, durationSeconds: 50, tracePath }] } }] }, 'claude');
+  const { aggregates } = JSON.parse(readFileSync(join(output, 'result.json'), 'utf8')).cases[0];
+  assert.deepEqual(aggregates, { inputTokens: 623097, outputTokens: 3306, costUsd: 0.2827533, durationSeconds: 50 });
 });
 
 test('--before renders committed rules, grades current cases, and removes its detached worktree', () => {
@@ -100,11 +153,12 @@ process.exitCode = score ? 0 : 1;
 
   const result = run('--before', 'HEAD', '--runs', '2', '--case', 'synthetic', '--tag', 'test', '--', '--model', 'haiku');
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stdout, /^synthetic\t1\t0\t-1$/m);
+  assert.match(result.stdout, /^synthetic\t1\t0\t-1\t—\t—\t—$/m);
   const outputs = join(fixture, '.oner', 'evals');
   const output = join(outputs, readdirSync(outputs)[0]);
   const read = (...parts) => JSON.parse(readFileSync(join(output, ...parts), 'utf8'));
-  assert.deepEqual(read('compare.json'), [{ name: 'synthetic', before: 1, after: 0, difference: -1 }]);
+  assert.deepEqual(read('compare.json'), [{ name: 'synthetic', before: 1, after: 0, difference: -1,
+    beforeCostUsd: null, afterCostUsd: null, costDifferenceUsd: null }]);
   const before = read('before', 'observed.json');
   const after = read('after', 'observed.json');
   assert.match(before.instructions, /Committed revision instructions/);
@@ -141,6 +195,50 @@ process.exitCode = score ? 0 : 1;
   const observed = JSON.parse(readFileSync(join(customDir, 'observed.json'), 'utf8'));
   assert.deepEqual(observed.options.filter((arg) => /^(?:-j|--concurrency)/.test(arg)), ['--concurrency=2']);
   assert.equal(git('worktree', 'list', '--porcelain'), originalWorktrees);
+});
+
+test('--against runs only the current Codex case and a cost rise leaves exit zero', () => {
+  const fixture = join(root, 'saved-comparison');
+  const caseDir = join(fixture, 'evals', 'synthetic');
+  const executables = join(fixture, 'tools');
+  mkdirSync(join(caseDir, 'graders'), { recursive: true });
+  mkdirSync(executables);
+  for (const dir of ['bin', 'build']) cpSync(join(repo, dir), join(fixture, dir), { recursive: true });
+  for (const dir of ['skills', 'agents']) symlinkSync(join(repo, dir), join(fixture, dir));
+  writeFileSync(join(fixture, 'AGENTS.md'), 'Synthetic comparison instructions.');
+  writeFileSync(join(caseDir, 'fixture.sh'), "git init -qb main\ngit -c user.email=eval@example.invalid -c user.name=eval commit --allow-empty -qm fixture\n");
+  writeFileSync(join(caseDir, 'prompt.md'), '---\ntags: [quick]\n---\nWrite the answer.\n');
+  writeFileSync(join(caseDir, 'graders', 'created.md'), '---\ntype: file_exists\npath: answer.txt\n---\n');
+  writeFileSync(join(executables, 'codex'), `#!/usr/bin/env node
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join } = require('node:path');
+assert.equal(fs.readFileSync(0, 'utf8'), 'Write the answer.');
+assert.ok(process.argv.includes('test-model'));
+const home = process.env.CODEX_HOME;
+assert.match(fs.readFileSync(join(home, 'AGENTS.md'), 'utf8'), /Synthetic comparison instructions/);
+assert.equal(fs.realpathSync(join(process.env.HOME, '.agents', 'skills')), join(home, 'skills'));
+fs.appendFileSync(process.env.EVAL_STUB_CALLS, 'run\\n');
+fs.writeFileSync('answer.txt', 'done');
+console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 11, output_tokens: 4, cost_usd: 1 } }));
+`, { mode: 0o755 });
+  const saved = join(fixture, 'saved.json');
+  writeFileSync(saved, JSON.stringify({ cases: [{ name: 'synthetic', aggregates: { score: 1, costUsd: 0.5 } }] }));
+  const calls = join(fixture, 'calls');
+  const result = spawnSync(process.execPath, ['bin/eval.mjs', '--agent', 'codex', '--against', saved, '--quick', '--model', 'test-model'], {
+    cwd: fixture, encoding: 'utf8',
+    env: { ...process.env, CODEX_HOME: join(fixture, 'no-auth'), EVAL_STUB_CALLS: calls, PATH: executables + delimiter + process.env.PATH },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(calls, 'utf8'), 'run\n');
+  assert.match(result.stdout, /Codex runs quick-tagged cases in full/);
+  assert.match(result.stdout, /^synthetic\t1\t1\t0\t0\.500000\t1\.000000\t0\.500000$/m);
+  const outputs = join(fixture, '.oner', 'evals');
+  const output = join(outputs, readdirSync(outputs)[0]);
+  assert.equal(existsSync(join(output, 'before')), false);
+  const { aggregates } = JSON.parse(readFileSync(join(output, 'after', 'result.json'), 'utf8')).cases[0];
+  assert.equal(aggregates.inputTokens, 11);
+  assert.equal(aggregates.outputTokens, 4);
 });
 
 test('quick eval keeps shared graders and stops at edits outside the run bookkeeping directory', () => {

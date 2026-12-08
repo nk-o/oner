@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: e2e-ui-long-email
+description: >-
+  AGENTS.md, Decisions, and break-ui. Show the requested field, keep a long unbroken email inside the existing card, and preserve the rest of the layout.
+context:
+  scaffold_script: fixture.sh

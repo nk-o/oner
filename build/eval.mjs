@@ -7,14 +7,79 @@ import { TARGETS } from './targets.mjs';
 // eval sandbox will not let the agent read, so the instructions go in smaller pieces.
 export const CHUNK_LIMIT = 8000;
 
+export function sumMeasurements(values) {
+  return values.length && values.every(Number.isFinite) ? values.reduce((total, value) => total + value, 0) : null;
+}
+
+function delta(before, after) {
+  return before === null || after === null ? null : after - before;
+}
+
+function caseCost(entry) {
+  return entry?.aggregates?.costUsd ?? sumMeasurements((entry?.arms?.with ?? []).map((run) => run.costUsd));
+}
+
 export function compareEvalResults(before, after) {
-  const beforeScores = new Map(before.cases.map(({ name, aggregates }) => [name, aggregates.score]));
-  const afterScores = new Map(after.cases.map(({ name, aggregates }) => [name, aggregates.score]));
-  return [...new Set([...beforeScores.keys(), ...afterScores.keys()])].map((name) => {
-    const before = beforeScores.get(name) ?? null;
-    const after = afterScores.get(name) ?? null;
-    return { name, before, after, difference: before === null || after === null ? null : after - before };
+  const index = (result) => new Map(result.cases.map((entry) => [entry.name, entry]));
+  const prior = index(before);
+  const current = index(after);
+  return [...new Set([...prior.keys(), ...current.keys()])].map((name) => {
+    const before = prior.get(name)?.aggregates.score ?? null;
+    const after = current.get(name)?.aggregates.score ?? null;
+    const beforeCostUsd = caseCost(prior.get(name));
+    const afterCostUsd = caseCost(current.get(name));
+    return { name, before, after, difference: delta(before, after), beforeCostUsd, afterCostUsd,
+      costDifferenceUsd: delta(beforeCostUsd, afterCostUsd) };
   });
+}
+
+export function comparisonTotals(beforeResult, afterResult) {
+  const score = (result) => {
+    const scores = result.cases.map(({ aggregates }) => aggregates.score).filter(Number.isFinite);
+    return scores.length ? sumMeasurements(scores) / scores.length : null;
+  };
+  const cost = (result) => sumMeasurements(result.cases.map(caseCost));
+  const before = score(beforeResult);
+  const after = score(afterResult);
+  const beforeCostUsd = cost(beforeResult);
+  const afterCostUsd = cost(afterResult);
+  return { name: 'Total', before, after, difference: delta(before, after), beforeCostUsd, afterCostUsd,
+    costDifferenceUsd: delta(beforeCostUsd, afterCostUsd) };
+}
+
+function claudeUsage(run) {
+  if (!run.tracePath || !existsSync(run.tracePath)) return { inputTokens: null, outputTokens: null };
+  const lines = readFileSync(run.tracePath, 'utf8').trimEnd().split('\n');
+  for (const line of lines.reverse()) {
+    if (!line.includes('"result"')) continue;
+    const { type, usage } = JSON.parse(line);
+    if (type !== 'result') continue;
+    return {
+      inputTokens: usage?.input_tokens == null ? null
+        : usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+      outputTokens: usage?.output_tokens ?? null,
+    };
+  }
+  return { inputTokens: null, outputTokens: null };
+}
+
+export function writeResult(output, result, agent = 'codex') {
+  result.agent ??= agent;
+  for (const entry of result.cases ?? []) {
+    if (agent === 'claude') {
+      for (const runs of Object.values(entry.arms ?? {})) {
+        for (const run of runs) Object.assign(run, claudeUsage(run));
+      }
+    }
+    const runs = entry.arms?.with ?? [];
+    for (const key of ['inputTokens', 'outputTokens', 'costUsd', 'durationSeconds']) {
+      (entry.aggregates ??= {})[key] = sumMeasurements(runs.map((run) => run[key]));
+    }
+  }
+  if (agent === 'codex') {
+    result.costUsd = sumMeasurements(result.cases.map(({ aggregates }) => aggregates.costUsd));
+  }
+  write(join(output, 'result.json'), JSON.stringify(result, null, 2) + '\n');
 }
 
 export function chunkInstructions(text, limit = CHUNK_LIMIT) {
