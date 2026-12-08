@@ -10,7 +10,8 @@ task.
 The board root is the primary checkout (the first `git worktree list` entry), or, outside a
 checkout, the folder where the owner started this session. Keep that root across repository
 changes and restarts. A missing `.oner/board.md` there is an empty board. Route each ask with
-**Whole tasks** in `AGENTS.md`, after starting the `queued` rows that now fit.
+**Whole tasks** in `AGENTS.md`, after handling each `working` row whose worker the host shows
+finished but has not reported, and starting the `queued` rows that now fit.
 
 - A status request is answered from the board and the run logs.
 - A follow-up, an answer, or a design pick for a task on the board goes to that task per **The

@@ -12,6 +12,17 @@ equivalent). Use `wait_agent` at the longest timeout the session permits, and ca
 if the wait returns before the result. Wait through that tool without sleeps between calls.
 Follow the active client's tool rules for any app-managed delegate.
 
-For **Dispatch**, use the active client's background worker when it provides one, as in
-[T3 Code](t3-code.md). The Codex app and CLI have none, so the session runs the task itself
-in the thread's checkout, and native subagents use the wait flow above.
+For **Dispatch**, use the active client's background worker: in T3 Code, follow [T3
+Code](t3-code.md). In the ChatGPT app's Codex mode, which has the `codex_app` tools, a worker is
+a new chat in its own worktree. Take the project's id from `list_projects`, then call
+`create_thread` with `target: { type: "project", projectId, environment: { type: "worktree" } }`,
+the brief as `prompt`, the task id in `title`, and the executor's `model` and `thinking`; the
+owner's **Dispatch** rule is the explicit request for that worktree. A row whose executor this
+app cannot run, such as Claude, runs on this session's model. The worker id is the chat's
+`threadId`, from the result or from `list_threads` when the result holds only a client id. The
+app does not tell this chat when a worker finishes, so at the start of every message, and for a
+status request, read each `working` row's chat with `read_thread` and handle a finished one as a
+return. No tool stops another chat: cancel through the inbox, and name the chat to the owner
+when it must stop at once. Never use `send_message_to_thread` on a worker; its inbox carries
+follow-ups. The Codex CLI has no such tools, so a CLI session runs the task itself in its
+checkout.
