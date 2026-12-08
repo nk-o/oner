@@ -200,9 +200,9 @@ screen holds or does goes to the product's specs.
 - The expected result comes from my words, the spec, or what production does now. A check that
   expects what your own assumption decided proves only the assumption, so write the assumption
   into the PR body or the run log and tell me the result rests on it.
-- A claim is verified when code ran against the real thing or you reproduced it in the app.
-  Anything less, say it is unverified and what would verify it. Never report an expected result
-  as observed.
+- Point at the `file:line` a claim about the code rests on. A claim about behavior is verified
+  when code ran against the real thing or you reproduced it in the app. Anything less, say it is
+  unverified and what would verify it. Never report an expected result as observed.
 - Say plainly when a check failed, was skipped, or could not run, and which part of the request
   you left out and why.
 - A failure you meet in production, such as a 403 or a blank page, is a production failure until
