@@ -97,7 +97,7 @@ Done when every surface belongs to exactly one group and each group's files are 
 Capture each surface with `check <ids> --out <run>/r0/<width>-<theme>`: at the narrowest width
 the product supports (320 when nothing says), 768, 1280, and 1920, in each theme the product
 ships. Add the states the surface has: empty, loading, each error through `--block`, and the
-worst realistic data from steps 1 and 2 of `break-ui`. Note each page error the CLI reports.
+worst realistic data from steps 1 and 2 of `break-it`'s UI cases. Note each page error the CLI reports.
 
 Run **Look first** from `design-review` on every surface, at least one width per surface, each
 capture opened at full size. A contact sheet, a thumbnail grid, or a JSON of measurements is
@@ -152,7 +152,7 @@ Write each finding as a row in `run.md`:
 | contrast below the requirement, with a value the system already has | removing, hiding, or moving an action, a field, or information people use, outside the overload case above |
 | a missing loading, empty, error, or disabled state, an error with no retry | a change to navigation, the sections a page has, or the order of a flow |
 | accessible names, visible focus, keyboard reach, target size | copy that states a fact, a claim, a limit, or a price |
-| an action reachable only on hover, a one-off where a shared component exists | what data is stored, sent, or accepted, per the decisions in `break-ui` |
+| an action reachable only on hover, a one-off where a shared component exists | what data is stored, sent, or accepted, per the decisions in `break-it` |
 | a label that names its control wrongly, per the clarify rules of `refine` | a concept mismatch, which goes to `frontend-design` or `prototype` |
 | a surface whose frame differs from the references, brought back to theirs | a frame rule in `DESIGN.md`: widths, alignment, gutters, the surface content sits on |
 
@@ -170,7 +170,7 @@ A round takes every `fix` row the last look found on a surface, P0 first, and fi
 together before looking again.
 
 1. **Fix.** Fix the cause at the narrowest level that holds it, inside the system, per step 3 of
-   `refine`. For layout breaks, the table in step 4 of `break-ui` names the usual cause. A fix
+   `refine`. For layout breaks, the table in step 4 of `break-it`'s UI cases names the usual cause. A fix
    that changes logic, such as a state, a retry, or a handler, gets a test, per `AGENTS.md`.
 2. **Checkpoint.** Accepted rounds are staged with `git add -A`, so `git diff` holds only the
    current round. Save it with `git add -N . && git diff > <run>/r<N>.patch`, since a plain

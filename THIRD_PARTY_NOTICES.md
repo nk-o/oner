@@ -12,9 +12,9 @@ is a modified version of the original. Those parts stay under the original proje
 | [obra/superpowers](https://github.com/obra/superpowers) | MIT | Copyright (c) 2025 Jesse Vincent | `AGENTS.md` |
 | [t3dotgg/tstack](https://github.com/t3dotgg/tstack) | MIT | Copyright (c) 2026 Theo Browne | `pr-wait`, `stale-pr`, `oneshot`, `pr` |
 | [blader/humanizer](https://github.com/blader/humanizer) | MIT | Copyright (c) 2025 Siqi Chen | `humanizer` |
-| [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Copyright (c) 2026 Emil Kowalski | `prototype`, `break-ui` |
+| [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | Copyright (c) 2026 Emil Kowalski | `prototype`, `break-it` |
 | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 | Anthropic | `frontend-design`, `docs` |
-| [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Copyright 2025 Paul Bakaus | `refine`, `break-api`, `break-ui`, `frontend-design` |
+| [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Copyright 2025 Paul Bakaus | `refine`, `break-it`, `frontend-design` |
 | [juliusbrussee/caveman](https://github.com/juliusbrussee/caveman) | Apache-2.0 | Julius Brussee | `commit-message` |
 
 The full text of the Apache License 2.0 is in

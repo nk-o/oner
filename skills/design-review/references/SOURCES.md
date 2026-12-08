@@ -14,4 +14,4 @@ Retained interaction checks, contextual typography and layout review, accessible
 focus, touch behavior, real content, and explicit verification limits. Replaced universal
 style values and review verdicts based on taste with project authority and three distinct
 finding kinds: observed failure, system conflict, and design proposal. General code review
-and existing `break-ui` checks remain owned by the repository's skills.
+and existing `break-it` checks remain owned by the repository's skills.

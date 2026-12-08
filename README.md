@@ -150,17 +150,15 @@ a new project.
 | | `/docs` | help articles with screenshots from the running product, published to Poise, GitBook, Mintlify, DocsPress, or Markdown in the repository |
 | Check | `/prod-review` | reviews a change or shipped code by what it will do in production |
 | | `/blast-radius` | what a change breaks outside its own diff, with the key safety fact proven by running code |
-| | `/break-ui` | renders a screen with the worst data it can get, and gives a fix for each break |
-| | `/break-api` | runs an endpoint, job, or command against the worst inputs it accepts |
+| | `/break-it` | runs a screen, endpoint, job, or command against the worst data and inputs it can get, and reports what breaks |
 | | `/model-check` | drives a control or flow through every order of events up to a bound and names the shortest one that breaks |
 | | `/green-repo` | runs the project's own checks in order and fixes failures until all pass |
-| | `/resolve-review` | acts on a review already in hand: fixes what is real, refutes the rest |
+| | `/resolve-review` | acts on a review in hand or a PR's open threads and failing checks: fixes what is real, refutes the rest |
 | | `/external-review` | the same change reviewed by every provider turned on in `config.json` |
 | Ship | `/oneshot` | one task from idea to open pull request |
 | | `/lead` | an initiative of several pull requests, from a plan in the tracker to production |
 | | `/commit-message` | a Conventional Commits message for the staged change |
 | | `/pr` | a pull request title and body written for a person |
-| | `/pr-feedback` | works through a PR's unresolved threads and failing checks once |
 | | `/pr-wait` | watches a PR until checks and review bots are through, fixing and answering on the way, then watches the deployment after a merge it made |
 | | `/stale-pr` | decides whether an old PR should be updated, reworked, or closed, and updates it |
 | | `/issue-tracker` | keeps the tracker issue's status and checklist in step with the work |
@@ -217,12 +215,12 @@ the rules in `AGENTS.md`.
 | [garrytan/gstack](https://github.com/garrytan/gstack) | the relaxed-gate rule in `AGENTS.md` and `deslop`'s criteria, from `review/gate-integrity.md`, with the Gate edits line in `prod-review`; the attacker-input rule in `prod-review`.s access pass, from `cso`; the production check and the revert by merge shape in `pr-wait`, from `canary` and `land-and-deploy`; the surface map, attacker-reach rule, and sibling search of `improve-code`.s security kind, from `cso`; the test kind's copied-scaffolding and test-only-caller rows, from `test-audit`; the round loop of `improve-ui`, from `design-review`: a baseline, one look per round, a revert on a new page error, a stop after repeated reverts, and claims left to the user |
 | [obra/superpowers](https://github.com/obra/superpowers) | the test bar in `AGENTS.md`, from `writing-good-tests` |
 | [blader/humanizer](https://github.com/blader/humanizer) | `humanizer`, built on Wikipedia's "Signs of AI writing" |
-| [emilkowalski/skills](https://github.com/emilkowalski/skills) | `prototype`; the field map, catalog, and failure signatures in `break-ui` |
+| [emilkowalski/skills](https://github.com/emilkowalski/skills) | `prototype`; the field map, catalog, and failure signatures in `break-it` |
 | [t3dotgg/tstack](https://github.com/t3dotgg/tstack) | `pr-wait`, from `babysit-pr` and its `pr-wait` script; `stale-pr`, from `modernize`; the original unattended mode, from `full-send`; the extra review round for security, access, data loss, and concurrency in `oneshot`, from `sol-loop`; the secrets check in `pr`, from `file-pr` |
 | [jakubkrehel/skills](https://github.com/jakubkrehel/skills) | The rendered interaction checks and compositing hint caveat in `design-review` |
 | [shadcn/improve](https://github.com/shadcn/improve) | the name of `improve-code`, its one table across kinds of finding, and its ledger of rejected findings |
 | [anthropics/skills](https://github.com/anthropics/skills) | `frontend-design`, extended with a branch for screens inside an existing product; the fresh-reader check in `docs`, from `doc-coauthoring` |
-| [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | `refine` and its five directions; `break-api` and the cases in `break-ui`, from its `harden`; the product UI rules, templated habits, and bounded screenshot rounds in `frontend-design`; the P0 to P3 levels and per-change verdicts in `improve-ui` |
+| [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | `refine` and its five directions; the cases in `break-it`, from its `harden`; the product UI rules, templated habits, and bounded screenshot rounds in `frontend-design`; the P0 to P3 levels and per-change verdicts in `improve-ui` |
 | [juliusbrussee/caveman](https://github.com/juliusbrussee/caveman) | `commit-message`, from `caveman-commit` |
 | [Dammyjay93/interface-design](https://github.com/Dammyjay93/interface-design), [ibelick/ui-skills](https://github.com/ibelick/ui-skills) | the concentric radius and symmetric padding rules, tabular figures, and structural skeletons in `frontend-design`'s product basics |
 | Diátaxis, the Google, Microsoft, and GitLab documentation style guides, GitHub Docs' screenshot guidelines, Shopify's release-notes rules | the article types, procedure rules, screenshot rules, and metadata limits in `docs` |

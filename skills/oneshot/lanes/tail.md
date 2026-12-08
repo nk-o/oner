@@ -42,7 +42,7 @@ released.
     seed after. A build that exits 0 says nothing about what it does when it runs.
   - States, timers, retries, or two writers to one record: `model-check` with the properties
     the lane picked.
-  - A screen, endpoint, job, or command a user or caller touches: `break-ui` or `break-api` with
+  - A screen, endpoint, job, or command a user or caller touches: `break-it` with
     the cases the lane picked before the edit, or cases taken from the boundary in **Base**.
     A one-line fix gets the one or two cases beside its reproduction.
   - A wire format, a stored column another service reads, a pinned library's internals, or a

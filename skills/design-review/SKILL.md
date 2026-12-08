@@ -11,7 +11,7 @@ description: >-
 # Design review
 
 Judge the surface against its task and established system. Keep the review proportional to
-the change. When `frontend-design` or `break-ui` already captured the relevant states and
+the change. When `frontend-design` or `break-it` already captured the relevant states and
 widths, reuse that evidence rather than repeating the browser pass.
 
 ## Resolve the target

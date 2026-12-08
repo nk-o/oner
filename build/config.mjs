@@ -38,7 +38,7 @@ export function readRawConfig(repoDir) {
 }
 
 const ONESHOT_RELEASES = ['pr', 'production'];
-const RETIRED_SKILLS = new Set(['architecture-scan', 'gardener', 'oneshot-auto']);
+const RETIRED_SKILLS = new Set(['architecture-scan', 'gardener', 'oneshot-auto', 'break-api', 'break-ui', 'pr-feedback']);
 const RENAMED = { improve: 'improve-code' };
 
 // Returns the config with every default filled in and every dir absolute:

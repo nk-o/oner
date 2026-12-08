@@ -1,14 +1,3 @@
----
-name: break-api
-description: >-
-  Runs an endpoint, job, or command against the worst inputs it can actually receive, through
-  the real call path, and reports which hold and which break. Use before shipping a new or
-  changed endpoint, webhook, background job, or CLI command, when asked what happens with an
-  empty body, a failed dependency, or a retried request, and in the Verify step of a
-  oneshot run. For a screen a user sees, use `break-ui`.
-argument-hint: "[endpoint, job, or command; defaults to what this branch changed]"
----
-
 # Break the API
 
 The target is what the user named, or every endpoint, job, and command this branch changed
