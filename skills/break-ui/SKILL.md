@@ -5,7 +5,7 @@ description: >-
   names, unbreakable emails, one-letter names, missing fields, huge counts, empty lists, and
   failed requests, in the running product, and reports what broke with a fix for each. Use
   before shipping a new or changed screen, form, or component, when asked to stress-test it or
-  what happens with a long name or an empty list, and in the Break it step of a oneshot run. For
+  what happens with a long name or an empty list, and in the Verify step of a oneshot run. For
   an endpoint, job, or command, use `break-api`.
 argument-hint: "[screen, route, or component; defaults to what this branch changed]"
 ---

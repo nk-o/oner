@@ -18,6 +18,10 @@ else, and you need nothing else. Run each case on those places as well as on the
   first** in `design-review`.
 - Drive each case as a user does: click, type, submit. A case you read in code is not run.
 - Carry out **Look first** in `design-review` on every capture before you measure anything.
+- After the cases, run `design-review` on the head's captures, and step 4 of `design-context` on
+  each element the change reworked: every other place that element renders changed with it or
+  is named with its reason. Compare spacing, alignment, and states with the base and the
+  neighbouring screens. What it finds is a defect like any other.
 - Only after the verdicts, read code to name a suspected cause as `file:line` for each fail.
 - A case or criterion that fails on the head fails the verdict, whatever the base shows, and
   so does a defect the head shows and the base does not. A defect both show outside the test
