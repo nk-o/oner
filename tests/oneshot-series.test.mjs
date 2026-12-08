@@ -1064,9 +1064,28 @@ test('a new or compacted session hears the open asks in .oner/requests.md, and o
   assert.equal(runHook(f.repo, 'SessionStart', transcript), '');
   writeFileSync(join(f.repo, '.oner', 'requests.md'), '- Compare the two tooltip offsets\n');
   assert.match(runHook(f.repo, 'SessionStart', transcript), /Asks still open[^\n]*\n- Compare the two tooltip offsets/);
-  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }), '');
+  assert.doesNotMatch(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }), /Asks still open/);
   writeFileSync(join(f.repo, '.oner', 'requests.md'), '');
   assert.equal(runHook(f.repo, 'SessionStart', transcript), '');
+});
+
+test('a prompt in a session that has not routed yet carries the routing reminder, and later ones do not', () => {
+  const f = fixture();
+  rmSync(f.program, { recursive: true });
+  const transcript = join(f.root, 'transcript.jsonl');
+  writeFileSync(transcript, '');
+  assert.match(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'fix the receipt' }),
+    /^Before reading code for this message: [^\n]*\/references\/dispatcher\.md first; elsewhere load the oneshot skill\./);
+  const reminder = runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'fix the receipt' });
+  writeFileSync(transcript, JSON.stringify({ content: reminder }) + '\n');
+  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), reminder,
+    'the reminder naming the reference is not a read of it');
+  writeFileSync(transcript, 'Base directory for this skill: /home/u/.claude/skills/oneshot"\n');
+  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
+  writeFileSync(transcript, '{"input":{"file_path":"/home/u/.claude/skills/oneshot/references/dispatcher.md"}}\n');
+  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
+  writeFileSync(transcript, '{"command":"/bin/zsh -lc \'cat /home/u/.codex/skills/oneshot/references/dispatcher.md\'"}\n');
+  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
 });
 
 test('a new session hears how many Guard lines wait in the git directory, and only then', () => {
@@ -1081,7 +1100,7 @@ test('a new session hears how many Guard lines wait in the git directory, and on
   const worktree = f.build('guards').dir;
   assert.ok(runHook(worktree, 'SessionStart', transcript).startsWith(`2 Guard lines from earlier reports wait in ${realpathSync(ledger)}.`));
   assert.equal(runHook(worktree, 'SessionStart', transcript, { source: 'compact' }), '');
-  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }), '');
+  assert.doesNotMatch(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }), /Guard lines/);
   writeFileSync(ledger, '\n');
   assert.equal(runHook(f.repo, 'SessionStart', transcript), '');
 });
@@ -1104,7 +1123,7 @@ test('a session in any checkout hears the board\'s open tasks and what waits on 
   const lines = runHook(worktree, 'SessionStart', transcript, { source: 'compact' }).split('\n');
   assert.equal(lines[0], `The dispatcher board ${board} has open tasks: 7 working, 9 waits on you. Waiting on the owner: 9.`);
   assert.match(lines[1], /references\/dispatcher\.md before answering\.$/);
-  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }), '');
+  assert.doesNotMatch(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }), /dispatcher board/);
   writeFileSync(board, '| 7 | done | the tax | w2 | a2 | fix-tax | | |\n');
   assert.equal(runHook(f.repo, 'SessionStart', transcript), '');
 });

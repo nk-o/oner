@@ -68,9 +68,9 @@ skills also use `jq`, `lsof`, and the GitHub CLI `gh`.
 
 ## Give a task
 
-Describe the task in plain words. In Claude Code and T3 Code, the dispatcher starts a
-background worker and replies with the task id and lane. Standalone Codex and Cursor run
-the same work in the current session.
+Describe the task in plain words. In Claude Code, T3 Code, and the ChatGPT app's Codex mode,
+the dispatcher starts a background worker and replies with the task id and lane. The Codex CLI
+and Cursor run the same work in the current session.
 
 | You ask for | What happens |
 | --- | --- |

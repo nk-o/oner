@@ -327,15 +327,15 @@ usually one small script that imports what the app ships and calls the function 
 
 ## Whole tasks
 
-- **Dispatch** is the default in Claude Code (terminal and desktop) and T3 Code, including
-  Codex inside T3 Code. There, when `oneshot` is installed, the session I talk to reads [the
+- **Dispatch** is the default in Claude Code (terminal and desktop), T3 Code (Codex inside it
+  included), and the ChatGPT app's Codex mode. There, when `oneshot` is installed, the session I talk to reads [the
   dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md) for a new ask before it
   reads code or runs anything for that ask. Resume an open run on its branch and run an assigned stage brief here.
   Give each new implementation or prototype
   task a background worker in its own checkout. Write to me about it only as
   **Messages to the owner** in that reference says.
   A follow-up goes to the existing task. A delegate carrying a task brief does that task
-  itself. In the Codex app, other standalone clients, or with `oneshot` disabled, run the task
+  itself. In the Codex CLI, other standalone clients, or with `oneshot` disabled, run the task
   here, in the checkout the app gave this thread, through the same skills.
 - A skill I name takes precedence. For a request in plain words, use the first matching row.
 
