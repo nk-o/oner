@@ -13,7 +13,7 @@
 //   series.mjs amend --stage <id> (--accept <command> | --waive-accept <reason>) [--program <dir>]
 //   series.mjs amend (--stages <file> [--drop <id>]... | --release <file>) --approval <the user's words> [--program <dir>]
 //   series.mjs report [--program <dir>]
-//   series.mjs reserve (--task <id> | --program <dir>)
+//   series.mjs reserve --program <dir>
 //   series.mjs launch --attempt <id>
 //
 // Without --program it takes the one program under the primary checkout's
@@ -164,6 +164,7 @@ function load(dir, { readOnly = false } = {}) {
 
 function liveSlots(slotRaw) {
   return (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
+    if (!slot.program && !slot.stage) return false;
     if (!slot.worker && !slot.launching && slot.program && !existsSync(join(slot.program, 'program.json'))) return false;
     if (slot.pid && slot.started) {
       const started = processStart(slot.pid);
@@ -204,22 +205,20 @@ function measureMemory() {
 
 function noSlot(slots, memory) {
   const machineLimit = DEFAULT_PARALLEL === 'auto' ? (memory === 'unknown' ? 4 : Infinity) : DEFAULT_PARALLEL;
-  const workers = slots.filter((slot) => slot.task || slot.stage);
+  const workers = slots.filter((slot) => slot.stage);
   return memory === 'warning' || memory === 'critical' ? `memory pressure is ${memory}`
     : workers.length >= machineLimit ? 'no worker slot is available'
       : workers.some((entry) => !entry.worker && entry.expires > Date.now()) ? 'waits for the reserved worker to launch' : null;
 }
 
-function reserve(slots, key) {
-  const held = slots.find((slot) => !slot.stage && slot.task === key.task && slot.program === key.program);
+function reserve(slots, program) {
+  const held = slots.find((slot) => !slot.stage && slot.program === program);
   if (held) {
     if (held.worker || held.launching) return { reason: `${workerDetail(held)} (attempt ${held.attempt})` };
     return { attempt: held.attempt };
   }
-  const reason = key.task && noSlot(slots, measureMemory());
-  if (reason) return { reason };
   const attempt = randomUUID();
-  slots.push({ ...key, attempt, expires: Date.now() + RESERVATION_MS });
+  slots.push({ program, attempt, expires: Date.now() + RESERVATION_MS });
   return { attempt };
 }
 
@@ -938,7 +937,7 @@ function main(argv) {
     else if (argv[i] === '--wait') wait = Number(argv[++i]);
     else if (argv[i] === '--recheck') recheck = argv[++i];
     else if (argv[i] === '--authorization') authorization = argv[++i];
-    else if (['--attempt', '--worker', '--pid', '--head', '--task'].includes(argv[i])) controls[argv[i].slice(2)] = argv[++i];
+    else if (['--attempt', '--worker', '--pid', '--head'].includes(argv[i])) controls[argv[i].slice(2)] = argv[++i];
     else if (argv[i] === '--stage') stage = argv[++i];
     else args.push(argv[i]);
   }
@@ -946,18 +945,15 @@ function main(argv) {
   if (amend.drop && (command !== 'amend' || !amend.stages || stage)) {
     throw new Refusal('--drop requires amend --stages.');
   }
-  if (!['next', 'cancel', 'wait', 'resume', 'amend', 'report', 'reserve', 'launch', 'bind', 'ended', 'reviewed', 'tracked'].includes(command) || !(wait >= 0)) {
-    throw new Refusal('Usage: series.mjs next [--wait <seconds>] [--attempt <runner attempt>] | cancel | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> [--drop <id>]... --approval <words> | amend --release <file> --approval <words> | reserve (--task <id> | --program <dir>) | launch --attempt <id> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
+  if (!['next', 'cancel', 'wait', 'resume', 'amend', 'report', 'reserve', 'launch', 'bind', 'ended', 'reviewed', 'tracked'].includes(command)
+    || !(wait >= 0) || (command === 'reserve' && (!given || rest.length))) {
+    throw new Refusal('Usage: series.mjs next [--wait <seconds>] [--attempt <runner attempt>] | cancel | wait <reason> <pending action> [--stage <id>] | resume [--stage <id>] [--recheck <stage>] [--authorization <words>] | amend --stage <id> --accept <command> | amend --stage <id> --waive-accept <reason> | amend --stages <file> [--drop <id>]... --approval <words> | amend --release <file> --approval <words> | reserve --program <dir> | launch --attempt <id> | bind --attempt <id> --worker <id> [--pid <pid>] | ended --attempt <id> | reviewed --stage <id> --head <sha> | tracked --stage <id> | report [--program <dir>]');
   }
   if (command === 'reserve') {
-    if (Boolean(controls.task?.trim()) === Boolean(given?.trim())) {
-      throw new Refusal('reserve requires either --task <id> or --program <dir>.');
-    }
-    const task = controls.task?.trim();
-    const label = task || programDir(given);
-    const granted = task ? updateSlots((slots) => reserve(slots, { task })) : update(label, ({ p, slots }) => {
+    const label = programDir(given);
+    const granted = update(label, ({ p, slots }) => {
       if (!['running', 'waiting'].includes(p.status)) throw new Refusal(`The program is ${p.status}.`);
-      return reserve(slots, { program: label });
+      return reserve(slots, label);
     }).result;
     if (granted.reason) {
       console.log(`wait-slot ${label}: ${granted.reason}`);
