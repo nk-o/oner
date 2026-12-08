@@ -7,6 +7,11 @@ answer does not change in the skill's order. Put every open question in one numb
 Take no further action until the user answers, then resume from the progress already made.
 A timeout or a preselected option supplies no answer.
 
+A git command that writes to the repository, such as creating a branch or a commit, can fail
+with `Operation not permitted` inside the app's sandbox, because a worktree's git directory
+lies outside the writable folders. Rerun it with escalated permissions; never leave work
+uncommitted for that reason.
+
 For a native `spawn_agent` delegate, pass the brief alone (`fork_turns: "none"`, or the host's
 equivalent). Use `wait_agent` at the longest timeout the session permits, and call it again
 if the wait returns before the result. Wait through that tool without sleeps between calls.
@@ -14,7 +19,8 @@ Follow the active client's tool rules for any app-managed delegate.
 
 For **Dispatch**, use the active client's background worker: in T3 Code, follow [T3
 Code](t3-code.md). In the ChatGPT app's Codex mode, which has the `codex_app` tools, a worker is
-a new chat in its own worktree. Take the project's id from `list_projects`, then call
+a new chat in its own worktree, never a native `spawn_agent` subagent, which lives inside this
+chat's turn and checkout. Take the project's id from `list_projects`, then call
 `create_thread` with `target: { type: "project", projectId, environment: { type: "worktree" } }`,
 the brief as `prompt`, the task id in `title`, and the executor's `model` and `thinking`; the
 owner's **Dispatch** rule is the explicit request for that worktree. A row whose executor this
