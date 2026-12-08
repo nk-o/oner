@@ -32,7 +32,7 @@ test('a date from this morning is today', () => {
 });
 JS
 cat > package.json <<'JSON'
-{ "name": "feed", "private": true, "type": "module", "scripts": { "test": "node --test" } }
+{ "name": "feed", "private": true, "type": "module", "scripts": { "test": "node --test --test-reporter spec test/date.test.mjs" } }
 JSON
 git add -A
 git commit -qm "feat: relative dates in the feed"
@@ -75,5 +75,5 @@ Outcome. nothing to settle
 - Pin: dates 7 or more days back keep the locale date, checked by the existing test file.
 
 ## Checks
-- Repro: node --test fails 1 of 2: expected 'вчера', got 'сегодня'.
+- Repro: node --test --test-reporter spec test/date.test.mjs fails 1 of 2: expected 'вчера', got 'сегодня'.
 MD
