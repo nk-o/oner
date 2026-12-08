@@ -37,9 +37,9 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    Without one of these reasons the work stays one run and one pull request. This is the
    run's call. Write it under **Assumptions** with its reason, and the gate shows it to the
    user.
-2. **Open the program.** Set `Lane. series` in the run log, and make its **Lane** the feature
-   lane's first step followed by this lane's steps from this one on. The log stays where it is, with `Status.
-   running`, until step 4 moves it, so the hook keeps reminding through the gate and the spec.
+2. **Open the program.** Feature lane step 1 already switched the run log to this lane. The log
+   stays where it is, with `Status. running`, until step 4 moves it, so the hook keeps reminding
+   through the gate and the spec.
 3. **Gate.** Present these items during `brainstorm`'s phase 2.
    - **The stage map**, one line per stage: what it ships, which stages it waits for, the
      reason from step 1 that makes it a stage of its own, and whether it carries a migration.
@@ -122,8 +122,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    a down migration. Then move the run folder to the primary checkout, the first entry of
    `git worktree list`, so a branch switch or a removed stage worktree never touches it:
    `<primary>/.oner/NNN-slug/`, taking the next free number there when its own is taken.
-   Write `program.json` into it, and set the log's `Status. series`, which tells the run-log
-   hook that `program.json` now holds the state. The log keeps **Gate** and **Assumptions**
+   Write `program.json` into it, and `run.mjs status series --log <its new path>`, which tells
+   the run-log hook that `program.json` now holds the state. The log keeps **Gate** and **Assumptions**
    for the whole series.
 
    ```json

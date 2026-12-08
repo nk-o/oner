@@ -1123,6 +1123,8 @@ test('a run marked done with open lines, or with an open request, is not let go'
   write('done', ' ', 'x');
   const skipped = runHook(f.repo, 'Stop', transcript);
   assert.match(skipped, /says `Status\. done`, but these lines are still open:\\n- \[ \] Tail/);
+  assert.ok(JSON.parse(skipped).hookSpecificOutput.additionalContext.includes(
+    `\`${join(dirname(hook), 'run.mjs')} done "<title>" --skip "<reason>" --log ${join(run, 'oneshot.md')}\``));
   assert.equal(runHook(f.repo, 'Stop', transcript), '', 'a turn that changed nothing is let go');
   assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript), '', 'a finished run is not announced as open');
 

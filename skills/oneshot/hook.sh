@@ -41,6 +41,7 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ]; then
   node "$(dirname "$0")/migrate.mjs" "$root" "$primary" 2>&1 || true
 fi
 
+runner="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/run.mjs"
 requests="$root/.oner/requests.md"
 has_asks() { [ -f "$requests" ] && grep -q '[^[:space:]]' "$requests" 2>/dev/null; }
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && has_asks; then
@@ -78,7 +79,7 @@ if [ -n "$branch" ] && [ "$branch" != "HEAD" ]; then
     grep -qxF "Branch. $branch" "$candidate" 2>/dev/null || continue
     status="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
     if [ -n "$status" ]; then log="$candidate"; break; fi
-    [ -z "$closed" ] && grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"
+    grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"
   done
 fi
 
@@ -193,13 +194,13 @@ case "$(field '.hook_event_name // empty')" in
       tracked="$(cat "$(dirname "$log")"/*.md 2>/dev/null)"
       message="The oneshot run in $rel is open and this turn ended with steps still open:
 $open
-If nothing needs the user, continue with the first open step now, and put any status note in the same message as the next tool call. If the run does need the user, at the gate, at one of the hard stops, at a conflict with the spec or a gate decision, or for a login only the user can supply, set \`Status. waiting\` in the run log and end the turn. If the user's last message was about something else, end the turn and leave the run open."
+If nothing needs the user, continue with the first open step now, and put any status note in the same message as the next tool call. If the run does need the user, at the gate, at one of the hard stops, at a conflict with the spec or a gate decision, or for a login only the user can supply, run \`$runner status waiting\` and end the turn. If the user's last message was about something else, end the turn and leave the run open."
     elif [ -n "$unfinished" ]; then
       state="$(dirname "$closed")/.stop-state"
       tracked="$(cat "$(dirname "$closed")"/*.md 2>/dev/null)"
       message="The oneshot run in ${closed#"$root"/} says \`Status. done\`, but these lines are still open:
 $unfinished
-Set \`Status. running\` and run each one, or tick it as \`- [x] <title> skip: <reason>\`. Name a skipped request in the report, and a skipped step only when it changes what the user should do. A run is done only when every line is ticked."
+Run \`$runner status running --log $closed\` and do each one, or skip it with \`$runner done \"<title>\" --skip \"<reason>\" --log $closed\`. Name a skipped request in the report, and a skipped step only when it changes what the user should do. A run is done only when every line is ticked."
     elif [ -n "$driving" ]; then
       first="$(printf '%s' "$driving" | head -n 1)"
       state="$first/.stop-state"
@@ -268,7 +269,7 @@ EOF
         ;;
     esac
     if [ -n "$log" ]; then
-      printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, re-read the lane file the log names before taking the next open step."
+      printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, \`$runner next\` prints the next open step with its text."
       kb=$(( $(wc -c <"$log" 2>/dev/null || echo 0) / 1024 ))
       if [ "$kb" -gt 16 ]; then
         printf '%s\n' "The run log is $kb KB, past 16 KB, and every resume reads all of it. Move command output, traces, and finished review rounds into files in the run folder, named from the line they back, and keep each section to what is true now."

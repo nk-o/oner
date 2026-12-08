@@ -46,8 +46,13 @@ the run log for a review.
   `model-check` on it with the properties the lane picked, since a state a user can enter and
   never leave, or a second click while a timer runs, passes every unit test.
 
-  **Migration checks.** When the change carries a migration or adds to a stored data shape,
-  run these in a scratch worktree (`git worktree add`, removed after), so the branch's own
+  **Migration checks.** A migration or stored shape *only adds* when it is a new table, a new
+  column that is nullable or has a constant default, a non-unique index built without blocking
+  writes where the database can, or a new optional field in a stored record. A unique index, a
+  foreign key, a check or other constraint on existing rows, an existing column made required, a
+  rename, a type change, or a rewrite of rows does more than add, and is on the stop list in
+  **Decisions** in `AGENTS.md`. When the change carries a migration or adds to a stored data
+  shape, run these in a scratch worktree (`git worktree add`, removed after), so the branch's own
   checkout stays as it is, and paste each result into **Checks** with the head it ran on:
   1. It applies cleanly to existing rows. Build a scratch database by replaying, in version
      order through the project's own migration tool, every migration on the default branch,
@@ -180,7 +185,7 @@ the run log for a review.
   introduced a regression, or a `FIX` in security, access control, data loss, or concurrency is
   still open with an input that shows it. Record each round in the run log's **Review**.
 - **Ship.** When the QA pass's last run still returns `Not approve` and **Gate** quotes no
-  acceptance of those cases, push the branch, open no pull request, set `Status. waiting`,
+  acceptance of those cases, push the branch, open no pull request, `run.mjs status waiting`,
   report the failing cases with their captures, and end the turn. An answer that accepts them
   is quoted in **Gate**, and this step runs again. In a series stage, the stage run returns them
   unanswered in its summary, and the coordinator runs `series.mjs wait review "<the failing
@@ -192,8 +197,8 @@ the run log for a review.
   not merge, and do not run `wt finish`.
 - **Watch.** Run `pr-wait` on the pull request until it is ready. Each fix it pushes runs
   `green-repo` first, and a `DECIDE` from a comment follows the **Resolve** rule above. Before
-  ending a turn to wait for the client's watcher, set `Status. waiting` in the run log and set it back to
-  `running` when an event or a wake arrives. In a series stage, skip this step:
+  ending a turn to wait for the client's watcher, `run.mjs status waiting`, and `status running`
+  when an event or a wake arrives. In a series stage, skip this step:
   the series takes the PR from here, per [`series.md`](series.md).
 - **Release.** This install's release setting is `{{oneshot_release}}`. For a resumed `Auto.` run, apply
   [its original release terms](../references/legacy-auto.md). Otherwise the lane must be fix,
@@ -204,9 +209,8 @@ the run log for a review.
   the setting
   is `production` and the `Outcome.` line reads `nothing to settle`, `answered`, or `approved
   <path>`, in a feature as in a fix. Without that consent, `away` and `pull request only` never
-  release under the setting. Otherwise tick it as
-  `skip: <the condition that failed>`. A series stage ticks it `skip:`, because the series
-  releases every stage itself, and so does the plan lane.
+  release under the setting. Otherwise skip it with the condition that failed. A series stage
+  skips it, because the series releases every stage itself, and so does the plan lane.
 
   When **Watch** reports the pull request ready:
 
@@ -223,8 +227,8 @@ the run log for a review.
      run's log as `Program. <path>`. Pass `--program <path>` to every `series.mjs` call, because
      another series may be open in the same checkout. This run's log is the stage run, which
      `series.mjs` finds by its `Branch.` line. Then follow `series.md` from step 5. Leave the
-     `cleanup` action for the worktree this session runs in. Before any turn that waits, set
-     this log's `Status. waiting` as well as running `series.mjs wait`.
+     `cleanup` action for the worktree this session runs in. Before any turn that waits, run
+     `run.mjs status waiting` as well as `series.mjs wait`.
   3. When nothing tells which commit production runs, follow [Merge](../../pr-wait/references/release.md#merge-only-when-the-task-says-so)
      with the repository's merge method, check the result, and run only the **Deploy** paragraph of
      [After a merge](../../pr-wait/references/release.md#after-a-merge), because its production check cannot tell this deploy from

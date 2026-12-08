@@ -1,0 +1,396 @@
+#!/usr/bin/env node
+// Open a oneshot run, track its steps and requests, and record decisions and status.
+// Switch lanes, reopen steps, or read unread messages from the run's inbox.
+
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+
+const lanes = new URL('./lanes/', import.meta.url);
+const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
+  'Options: open [--inbox <absolute path>], inbox [--attach <absolute path>] [--seen <count>]';
+const itemPattern = /^- \[([ x])\] (.*)$/;
+const skipPattern = /^(.*?)( skip: .*)?$/;
+
+class Refusal extends Error {}
+
+function requireArgs(valid) {
+  if (!valid) throw new Refusal(usage);
+}
+
+function singleLine(value) {
+  return Boolean(value?.trim()) && !value.startsWith('--') && !/[\r\n\0]/.test(value);
+}
+
+function requestText(value) {
+  return Boolean(value?.trim()) && !value.startsWith('--') && !value.includes('\0');
+}
+
+function requestLines(text) {
+  const [first, ...rest] = text.split(/\r\n|\r|\n/);
+  return [`- [ ] ${first}`, ...rest.map((line) => `  ${line}`)];
+}
+
+function git(...args) {
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
+}
+
+function defaultBranch() {
+  try {
+    return git('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD').slice('refs/remotes/origin/'.length);
+  } catch (error) {
+    if (error.status !== 1 && error.status !== 128) throw error;
+    return null;
+  }
+}
+
+function readDirectory(path) {
+  try {
+    return readdirSync(path, { withFileTypes: true });
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return [];
+  }
+}
+
+function findLog(root, branch, includeDone = false) {
+  if (branch === 'HEAD') return;
+  const folder = join(root, '.oner');
+  let latestDone;
+  for (const name of readDirectory(folder).map((entry) => entry.name).sort()) {
+    if (name.startsWith('.')) continue;
+    const path = join(folder, name, 'oneshot.md');
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+    const lines = readFileSync(path, 'utf8').split('\n');
+    if (!lines.includes(`Branch. ${branch}`)) continue;
+    if (lines.includes('Status. running') || lines.includes('Status. waiting')) return path;
+    if (includeDone && /^\d{3}-/.test(name) && lines.includes('Status. done')) latestDone = path;
+  }
+  return latestDone;
+}
+
+function writeAtomic(path, text) {
+  const temp = join(dirname(path), `.oneshot-${randomUUID()}.tmp`);
+  try {
+    const mode = statSync(path, { throwIfNoEntry: false })?.mode;
+    writeFileSync(temp, text, { flag: 'wx', mode });
+    renameSync(temp, path);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+function readLane(lane) {
+  const file = `${lane}.md`;
+  const lines = readFileSync(new URL(file, lanes), 'utf8').split(/(?<=\n)/);
+  const steps = [];
+  let step;
+  for (const line of lines) {
+    if (line.startsWith('Then [')) {
+      step = undefined;
+    } else {
+      const match = /^(\d+\.|-) \*\*(.+?)\.?\*\*/.exec(line);
+      if (match) {
+        step = { title: match[2], file, text: '' };
+        steps.push(step);
+      }
+    }
+    if (step) step.text += line;
+  }
+  return { steps, hasTail: lines.some((line) => line.trimEnd() === 'Then [`tail.md`](tail.md).') };
+}
+
+function laneSteps(lane) {
+  const valid = readDirectory(lanes).some((entry) => entry.isFile() && entry.name === `${lane}.md`);
+  if (!valid || lane === 'tail') throw new Refusal(`Unknown lane: ${lane}`);
+  const { steps, hasTail } = readLane(lane);
+  if (lane === 'series') return [readLane('feature').steps[0], ...steps.slice(1)];
+  return hasTail ? [...steps, ...readLane('tail').steps] : steps;
+}
+
+function section(lines, name) {
+  const start = lines.findIndex((line) => line.replace(/\r$/, '') === `## ${name}`);
+  if (start === -1) throw new Refusal(`Missing section: ${name}`);
+  const next = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+  return { start, end: next === -1 ? lines.length : next };
+}
+
+function items(lines, name) {
+  const { start, end } = section(lines, name);
+  return lines.slice(start + 1, end).flatMap((line, offset) => {
+    const match = itemPattern.exec(line.replace(/\r$/, ''));
+    return match ? [{ index: start + 1 + offset, open: match[1] === ' ', title: match[2] }] : [];
+  });
+}
+
+function appendLines(lines, name, ...text) {
+  const { start, end } = section(lines, name);
+  let index = end;
+  while (index > start + 1 && !lines[index - 1].trim() &&
+    !(name === 'Requests' && lines[index - 1].startsWith('  '))) index--;
+  const ending = lines[start].endsWith('\r') ? '\r' : '';
+  lines.splice(index, 0, ...text.map((line) => line + ending));
+}
+
+function replaceLine(lines, index, text) {
+  lines[index] = lines[index].endsWith('\r') ? text + '\r' : text;
+}
+
+function titleKey(title) {
+  return title.trimEnd().replace(/\.$/, '').toLowerCase();
+}
+
+function nextStep(lines) {
+  const item = items(lines, 'Lane').find(({ open }) => open);
+  if (!item) return 'All steps done.\n';
+  const lane = lines.find((line) => line.startsWith('Lane. '))?.slice(6).replace(/\r$/, '');
+  const step = laneSteps(lane).find(({ title }) => titleKey(title) === titleKey(item.title));
+  const count = items(lines, 'Requests').filter(({ open }) => open).length;
+  const requests = count ? `Open requests: ${count}\n` : '';
+  if (!step) {
+    return `Next: ${item.title}\nIts text is not in lanes/${lane}.md: read it in the skill that wrote this lane.\n${requests}`;
+  }
+  const text = step.text.endsWith('\n') ? step.text : step.text + '\n';
+  return `Next: ${item.title} (${step.file})\n${text}${requests}`;
+}
+
+function openRun(root, branch, args) {
+  let lane;
+  let slug;
+  let inbox;
+  const requests = [];
+  for (let index = 0; index < args.length; index += 2) {
+    const [flag, value] = args.slice(index, index + 2);
+    if (flag === '--request') {
+      requireArgs(requestText(value));
+      requests.push(...requestLines(value));
+      continue;
+    }
+    requireArgs(singleLine(value));
+    if (flag === '--lane' && lane === undefined) lane = value;
+    else if (flag === '--slug' && slug === undefined) slug = value;
+    else if (flag === '--inbox' && inbox === undefined && isAbsolute(value)) inbox = value;
+    else requireArgs(false);
+  }
+  requireArgs(lane && slug && !/[\\/]/.test(slug));
+  if (branch === 'HEAD') throw new Refusal('Cannot open a run with a detached HEAD.');
+  const defaultName = defaultBranch();
+  if (defaultName ? branch === defaultName : ['main', 'master'].includes(branch)) {
+    throw new Refusal(`Cannot open a run on the default branch: ${branch}`);
+  }
+  const existing = findLog(root, branch);
+  if (existing) throw new Refusal(`A run is already open: ${relative(root, existing)}`);
+
+  const steps = laneSteps(lane);
+  const base = git('rev-parse', 'HEAD');
+  const folder = join(root, '.oner');
+  let number = 0;
+  for (const parent of [folder, join(root, 'specs')]) {
+    for (const entry of readDirectory(parent)) {
+      const match = /^(\d{3})-/.exec(entry.name);
+      if (entry.isDirectory() && match) number = Math.max(number, Number(match[1]));
+    }
+  }
+  if (number === 999) throw new Refusal('No three-digit run numbers are available.');
+  const directory = join(folder, `${String(number + 1).padStart(3, '0')}-${slug}`);
+  const path = join(directory, 'oneshot.md');
+  const lines = [
+    `# ${slug}`, '', `Lane. ${lane}`, `Branch. ${branch}`, `Base. ${base}`, 'Issue. pending', 'Status. running',
+    ...(inbox ? [`Inbox. 0 ${inbox}`] : []), '',
+    '## Requests', ...requests, '',
+    '## Lane', ...steps.map(({ title }) => `- [ ] ${title}`), '',
+    '## Gate', '', '## Assumptions', '', '## Checks', '', '## Review', '',
+  ];
+  const output = nextStep(lines);
+  const ignorePath = join(root, '.gitignore');
+  const ignore = statSync(ignorePath, { throwIfNoEntry: false }) ? readFileSync(ignorePath, 'utf8') : '';
+  if (!ignore.split(/\r?\n/).includes('.oner/')) {
+    const newline = ignore.includes('\r\n') ? '\r\n' : '\n';
+    const separator = ignore && !ignore.endsWith('\n') ? newline : '';
+    writeAtomic(ignorePath, ignore + separator + '.oner/' + newline);
+  }
+  mkdirSync(folder, { recursive: true });
+  mkdirSync(directory);
+  writeAtomic(path, lines.join('\n'));
+  return `${relative(root, path)}\n${output}`;
+}
+
+function updateInbox(lines, seen, attach) {
+  const index = lines.findIndex((line) => line.startsWith('Inbox. '));
+  const match = /^Inbox\. (\d+) (.+)$/.exec(lines[index]?.replace(/\r$/, '') ?? '');
+  if (attach !== undefined) {
+    const kept = match?.[2] === attach ? Number(match[1]) : 0;
+    const count = Math.max(kept, Number(seen ?? 0));
+    const header = `Inbox. ${count} ${attach}`;
+    if (index !== -1) {
+      replaceLine(lines, index, header);
+    } else {
+      const status = lines.findIndex((line) => line.startsWith('Status. '));
+      if (status === -1) throw new Refusal('Missing Status. line.');
+      lines.splice(status + 1, 0, header + (lines[status].endsWith('\r') ? '\r' : ''));
+    }
+    return '';
+  }
+  if (!match) return '';
+  const [, stored, path] = match;
+  const count = Number(stored);
+  if (seen !== undefined) {
+    replaceLine(lines, index, `Inbox. ${Math.max(count, Number(seen))} ${path}`);
+    return '';
+  }
+  let messages = [];
+  try {
+    messages = readFileSync(path, 'utf8').split(/\r?\n/).filter((line) => line.trim());
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  replaceLine(lines, index, `Inbox. ${messages.length} ${path}`);
+  return messages.slice(count).map((line) => `Inbox: ${line}\n`).join('');
+}
+
+function updateRun(command, args, lines) {
+  switch (command) {
+    case 'next':
+      return updateInbox(lines) + nextStep(lines);
+    case 'done': {
+      const [title, flag, reason] = args;
+      const item = items(lines, 'Lane').find(({ open }) => open);
+      if (!item || titleKey(item.title) !== titleKey(title)) {
+        throw new Refusal(item ? `Finish the first open step: ${item.title}` : 'All steps are already done.');
+      }
+      replaceLine(lines, item.index, `- [x] ${item.title}${flag ? ` skip: ${reason}` : ''}`);
+      return updateInbox(lines) + nextStep(lines);
+    }
+    case 'lane': {
+      const [lane] = args;
+      const steps = laneSteps(lane);
+      const header = lines.findIndex((line) => line.startsWith('Lane. '));
+      if (header === -1) throw new Refusal('Missing Lane. line.');
+      const { start } = section(lines, 'Lane');
+      const previous = items(lines, 'Lane');
+      const completed = new Map();
+      for (const item of previous) {
+        if (item.open) continue;
+        const [, title, skip = ''] = skipPattern.exec(item.title);
+        completed.set(titleKey(title), skip);
+      }
+      const ending = lines[start].endsWith('\r') ? '\r' : '';
+      const checklist = steps.map(({ title }) => {
+        const skip = completed.get(titleKey(title));
+        return (skip === undefined ? `- [ ] ${title}` : `- [x] ${title}${skip}`) + ending;
+      });
+      const first = previous[0]?.index ?? start + 1;
+      for (const { index } of previous.reverse()) lines.splice(index, 1);
+      lines.splice(first, 0, ...checklist);
+      replaceLine(lines, header, `Lane. ${lane}`);
+      return nextStep(lines);
+    }
+    case 'reopen': {
+      const [title] = args;
+      const steps = items(lines, 'Lane').map((item) => ({
+        index: item.index,
+        title: skipPattern.exec(item.title)[1],
+      }));
+      const first = steps.findIndex((step) => titleKey(step.title) === titleKey(title));
+      if (first === -1) throw new Refusal(`Step not found: ${title}`);
+      for (const step of steps.slice(first)) replaceLine(lines, step.index, `- [ ] ${step.title}`);
+      return nextStep(lines);
+    }
+    case 'inbox':
+      if (args[0] === '--attach') return updateInbox(lines, args[3], args[1]);
+      return updateInbox(lines, args[1]);
+    case 'request': {
+      const [flag, number, outcome] = args;
+      if (flag === '--tick') {
+        const item = items(lines, 'Requests')[Number(number) - 1];
+        if (!item?.open) throw new Refusal(`Request ${number} is not open.`);
+        replaceLine(lines, item.index, `- [x] ${item.title} — ${outcome}`);
+      } else {
+        appendLines(lines, 'Requests', ...requestLines(flag));
+      }
+      break;
+    }
+    case 'decide':
+      appendLines(lines, 'Assumptions', `decided: ${args[0]}`);
+      break;
+    case 'status': {
+      const [status, reason] = args;
+      if (status === 'done') {
+        const open = [...items(lines, 'Lane'), ...items(lines, 'Requests')].filter((item) => item.open);
+        if (open.length) {
+          throw new Refusal(`Cannot mark the run done while lines are open:\n${open.map((item) => lines[item.index]).join('\n')}`);
+        }
+      }
+      const index = lines.findIndex((line) => line.startsWith('Status. '));
+      if (index === -1) throw new Refusal('Missing Status. line.');
+      replaceLine(lines, index, `Status. ${status}${reason ? `: ${reason}` : ''}`);
+      break;
+    }
+  }
+  return '';
+}
+
+function main([command, ...args]) {
+  requireArgs(['open', 'next', 'done', 'lane', 'reopen', 'inbox', 'request', 'decide', 'status'].includes(command));
+  let override;
+  if (command !== 'open') {
+    const index = args.indexOf('--log');
+    if (index !== -1) {
+      requireArgs(singleLine(args[index + 1]));
+      override = resolve(args[index + 1]);
+      args.splice(index, 2);
+    }
+    const [first, second, third] = args;
+    switch (command) {
+      case 'next':
+        requireArgs(!args.length);
+        break;
+      case 'done':
+        requireArgs(singleLine(first) && (args.length === 1 ||
+          (args.length === 3 && second === '--skip' && singleLine(third))));
+        break;
+      case 'request':
+        requireArgs((args.length === 1 && requestText(first)) ||
+          (args.length === 3 && first === '--tick' && /^[1-9]\d*$/.test(second) && singleLine(third)));
+        break;
+      case 'lane':
+      case 'reopen':
+      case 'decide':
+        requireArgs(args.length === 1 && singleLine(first));
+        break;
+      case 'inbox': {
+        const seen = first === '--attach' ? args.slice(2) : args;
+        if (first === '--attach') requireArgs(singleLine(second) && isAbsolute(second));
+        requireArgs(!seen.length || (seen.length === 2 && seen[0] === '--seen' && /^\d+$/.test(seen[1]) &&
+          Number.isSafeInteger(Number(seen[1]))));
+        break;
+      }
+      case 'status':
+        requireArgs((args.length === 1 && ['running', 'waiting', 'done', 'series'].includes(first)) ||
+          (args.length === 2 && first === 'stopped' && singleLine(second)));
+        break;
+    }
+  }
+
+  const root = git('rev-parse', '--show-toplevel');
+  const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+  if (command === 'open') return openRun(root, branch, args);
+
+  const path = override ?? findLog(root, branch, true);
+  if (!path) throw new Refusal(`No open oneshot run for branch ${branch}.`);
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Refusal(`Run log not found: ${path}`);
+  const before = readFileSync(path, 'utf8');
+  const lines = before.split('\n');
+  const output = updateRun(command, args, lines);
+  const after = lines.join('\n');
+  if (after !== before) writeAtomic(path, after);
+  return output;
+}
+
+try {
+  process.stdout.write(main(process.argv.slice(2)));
+} catch (error) {
+  console.error(error.message.trimEnd());
+  process.exitCode = error instanceof Refusal ? 2 : 1;
+}
