@@ -63,7 +63,9 @@ dispatcher took.
 ```
 
 - **State** is `queued`, `working`, `waits on you`, `ready` (a pull request waits on the owner
-  or on checks), or `done`. Delete a `done` row and its inbox once its result reached the owner.
+  or on checks), or `done`. Delete a `done` row and its inbox once its result reached the owner, and archive its worker's
+  chat or session where the client's session reference says how, so finished work leaves the
+  sidebar.
 - **Question** holds a stop-list question or a prototype's pick the worker returned, then
   ` (shown)` once a reply carried it.
 - **Decisions** holds each correction or standing rule the owner gave, with the tasks it
