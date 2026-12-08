@@ -228,6 +228,49 @@ test('status done lists open steps and requests and succeeds after both are tick
   assert.equal(read(), completed.replace('Status. running\n', 'Status. done\n'));
 });
 
+test('follow-ups use the newest finished run on the branch until an active run exists', (t) => {
+  const { root, path, branch, open, run, read, write } = fixture(t);
+  branch();
+  open();
+  const finished = read().replace('Status. running\n', 'Status. done\n').replaceAll('- [ ] ', '- [x] ');
+  const newest = '.oner/010-finished/oneshot.md';
+  write(path, finished);
+  write(newest, finished);
+  write('.oner/011-other/oneshot.md', 'Branch. another\nStatus. done\n');
+
+  assert.equal(run('request', 'Check the follow-up'), '');
+  const withRequest = finished.replace('## Requests\n', '## Requests\n- [ ] Check the follow-up\n');
+  assert.equal(read(newest), withRequest);
+  assert.equal(read(), finished);
+  assert.equal(run('status', 'running'), '');
+  assert.equal(run('reopen', 'Diagnose'), diagnose + 'Open requests: 1\n');
+  assert.equal(read(newest), withRequest.replace('Status. done\n', 'Status. running\n')
+    .replaceAll('- [x] ', '- [ ] '));
+
+  run('status', 'waiting');
+  write('.oner/012-finished/oneshot.md', finished);
+  assert.equal(run('next'), diagnose + 'Open requests: 1\n');
+  assert.equal(run('next', '--log', join(root, path)), 'All steps done.\n');
+  run('status', 'stopped', 'Follow-up withdrawn');
+  assert.equal(open(), '.oner/013-example/oneshot.md\n' + diagnose);
+});
+
+test('multiline requests keep their continuation lines when appended and ticked', (t) => {
+  const { path, branch, open, run, read } = fixture(t);
+  branch();
+  assert.equal(open('fix', '--request', 'Read the caller\r\n\r\n- [ ] Inspect input'),
+    path + '\n' + diagnose + 'Open requests: 1\n');
+  const before = read();
+  assert.ok(before.includes('## Requests\n- [ ] Read the caller\n  \n  - [ ] Inspect input\n\n## Lane\n'));
+  assert.equal(run('request', 'Check the result\n## Lane\nKeep this in the request'), '');
+  assert.equal(run('next'), diagnose + 'Open requests: 2\n');
+  assert.equal(run('request', '--tick', '2', 'Passed'), '');
+  assert.equal(run('request', '--tick', '1', 'Read'), '');
+  assert.equal(read(), before.replace('- [ ] Read the caller\n  \n  - [ ] Inspect input\n',
+    '- [x] Read the caller — Read\n  \n  - [ ] Inspect input\n' +
+    '- [x] Check the result — Passed\n  ## Lane\n  Keep this in the request\n'));
+});
+
 test('lookup matches the current branch and finds waiting runs, with an explicit override', (t) => {
   const { root, path, git, branch, open, run, refuse, read, write } = fixture(t);
   branch();
@@ -325,6 +368,27 @@ test('inbox prints unread lines before next and done and records the count', (t)
   assert.equal(run('inbox', '--seen', '8'), '');
   assert.equal(run('inbox'), '');
   assert.equal(read(), withoutInbox);
+});
+
+test('inbox --attach adds the inbox after Status and keeps the larger seen count on replacement', (t) => {
+  const { root, path, branch, open, run, read, write } = fixture(t);
+  branch();
+  open('series');
+  run('status', 'series');
+  const before = read();
+  const first = join(root, '.oner/first inbox');
+  const second = join(root, '.oner/second inbox');
+  const log = ['--log', join(root, path)];
+  assert.equal(run('inbox', '--attach', first, ...log), '');
+  assert.equal(read(), before.replace('Status. series\n', `Status. series\nInbox. 0 ${first}\n`));
+  assert.equal(run('inbox', '--attach', second, '--seen', '2', ...log), '');
+  const attached = before.replace('Status. series\n', `Status. series\nInbox. 2 ${second}\n`);
+  assert.equal(read(), attached);
+  assert.equal(run('inbox', '--attach', second, '--seen', '1', ...log), '');
+  assert.equal(read(), attached);
+  write('.oner/second inbox', 'First\nSecond\nThird\n');
+  assert.equal(run('inbox', ...log), 'Inbox: Third\n');
+  assert.equal(read(), attached.replace('Inbox. 2 ', 'Inbox. 3 '));
 });
 
 test('next prints the title and request count for a step written by another skill', (t) => {

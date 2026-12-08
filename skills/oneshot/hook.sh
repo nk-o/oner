@@ -200,7 +200,7 @@ If nothing needs the user, continue with the first open step now, and put any st
       tracked="$(cat "$(dirname "$closed")"/*.md 2>/dev/null)"
       message="The oneshot run in ${closed#"$root"/} says \`Status. done\`, but these lines are still open:
 $unfinished
-Run \`$runner status running\` and do each one, or skip it with \`$runner done "<title>" --skip "<reason>"\`. Name a skipped request in the report, and a skipped step only when it changes what the user should do. A run is done only when every line is ticked."
+Run \`$runner status running\` and do each one, or skip it with \`$runner done \"<title>\" --skip \"<reason>\"\`. Name a skipped request in the report, and a skipped step only when it changes what the user should do. A run is done only when every line is ticked."
     elif [ -n "$driving" ]; then
       first="$(printf '%s' "$driving" | head -n 1)"
       state="$first/.stop-state"
