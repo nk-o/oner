@@ -389,6 +389,9 @@ test('inbox --attach adds the inbox after Status and keeps the larger seen count
   write('.oner/second inbox', 'First\nSecond\nThird\n');
   assert.equal(run('inbox', ...log), 'Inbox: Third\n');
   assert.equal(read(), attached.replace('Inbox. 2 ', 'Inbox. 3 '));
+  write('.oner/first inbox', 'hold\n');
+  assert.equal(run('inbox', '--attach', first, ...log), '');
+  assert.equal(run('inbox', ...log), 'Inbox: hold\n', 'a different inbox starts unread');
 });
 
 test('next prints the title and request count for a step written by another skill', (t) => {

@@ -220,7 +220,8 @@ function updateInbox(lines, seen, attach) {
   const index = lines.findIndex((line) => line.startsWith('Inbox. '));
   const match = /^Inbox\. (\d+) (.+)$/.exec(lines[index]?.replace(/\r$/, '') ?? '');
   if (attach !== undefined) {
-    const count = Math.max(Number(match?.[1] ?? 0), Number(seen ?? 0));
+    const kept = match?.[2] === attach ? Number(match[1]) : 0;
+    const count = Math.max(kept, Number(seen ?? 0));
     const header = `Inbox. ${count} ${attach}`;
     if (index !== -1) {
       replaceLine(lines, index, header);
