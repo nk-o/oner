@@ -14,8 +14,8 @@ check that the checkout T3 will copy contains every prerequisite merge. A curren
 remote-tracking ref alone does not update that checkout. The client owns cleanup
 of its delegate's checkout and branch.
 
-Pass the launch action's attempt id as `delegate_task.clientRequestId`. Bind the returned
-task id to that attempt.
+For a series launch, pass the launch action's attempt id as `delegate_task.clientRequestId`
+and bind the returned task id to that attempt.
 
 ## Delegation
 

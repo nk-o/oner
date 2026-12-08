@@ -10,7 +10,7 @@ task.
 The board root is the primary checkout (the first `git worktree list` entry), or, outside a
 checkout, the folder where the owner started this session. Keep that root across repository
 changes and restarts. A missing `.oner/board.md` there is an empty board. Route each ask with
-**Whole tasks** in `AGENTS.md`.
+**Whole tasks** in `AGENTS.md`, after starting the `queued` rows that now fit.
 
 - A status request is answered from the board and the run logs.
 - A follow-up, an answer, or a design pick for a task on the board goes to that task per **The
@@ -73,13 +73,17 @@ dispatcher took.
 1. **The area.** Two tasks that write the same files never run at once. A working task's area
    is its plan.md file lists, or its diff so far, or until those exist the folder its request
    is about, found by a name search. A new task in a working task's area waits as `queued`.
-2. **Capacity.** At most `{{orchestration_parallel}}` rows are `working` at once, four when
-   that reads `auto`. Past it, or while `{{repo_dir}}/bin/devservers.mjs gate` exits 75 for
-   memory pressure, the task waits as `queued`.
+2. **Capacity.** While `{{repo_dir}}/bin/devservers.mjs gate` exits 75 for memory pressure,
+   or `{{orchestration_parallel}}` is a number and that many rows are `working`, the task waits
+   as `queued`. Where the host can wake this session when a background command ends and no
+   worker on the board runs, run `devservers.mjs gate --wait 1800` in the background so the
+   queue moves when memory frees.
 3. **The launch.** Write the row as `working` with the branch, a name no branch has yet, then
    start the worker per the client's session reference with the brief below, on the executor
-   **Delegating** in `AGENTS.md` picks. Record the host's worker id and link in the row. A host
-   that refuses leaves the row `queued` with the reason.
+   **Delegating** in `AGENTS.md` picks. Its request id, where the host takes one, is `<board
+   root>#<id>@<the inbox's line count>`, so a retry of the same launch is recognized and a
+   restart after a new inbox line is not. Record the host's worker id and link in the row. A
+   host that refuses leaves the row `queued` with the reason.
 
 When a worker returns, update its row. In T3 Code, [link each pull request it opened or
 updated to the top-level thread](../../pr/references/t3-code.md#link-a-delegated-pr) first. A
@@ -125,7 +129,10 @@ a live worker: a resumed agent drops directives silently.
 - A worker that returned a question or a prototype's variants has ended. The answer or pick
   goes into the inbox and restarts it.
 
-A restart is a fresh worker on the task's branch. Before it starts, commit whatever the old
-worker left uncommitted in its checkout to that branch as one work-in-progress commit, then run
-`git -C <old checkout> switch --detach`, so the new checkout can take the branch. When the old
-checkout is gone, tell the owner that uncommitted work may have been lost.
+A restart is a fresh worker on the task's branch. Once the host shows the old worker ended,
+commit whatever it left uncommitted in its checkout to that branch as one work-in-progress
+commit, copy its run folder under `.oner/` into the new checkout, and run `git -C <old
+checkout> switch --detach`, so the new checkout can take the branch. Keep the old checkout
+until the new worker has read back the commit and the run log. When the old checkout is gone,
+the worker resumes from the branch, and the owner hears that uncommitted work may have been
+lost.

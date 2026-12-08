@@ -13,5 +13,6 @@ definition's body. For Markdown use the text below the frontmatter. For a Codex 
 `developer_instructions`. Follow the returned `next` for results and waiting.
 
 A background worker, for **Dispatch** in `AGENTS.md`, is `delegate_task` with `isolation:
-"worktree"` and the slot's attempt id as `clientRequestId`. For work in another repository, select its project with `target.projectId` when launching the worker. The returned task id is the worker
+"worktree"` and the launch's request id as `clientRequestId`: the board's request id for a
+dispatcher task, the attempt id for a series launch. For work in another repository, select its project with `target.projectId` when launching the worker. The returned task id is the worker
 id, its `next` brings the result, and `task_cancel` cancels it.

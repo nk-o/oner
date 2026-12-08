@@ -207,7 +207,8 @@ start of a runner, a restart included, takes the program's slot first: `series.m
 the host about that one instead), `series.mjs launch --attempt <id>` runs right before the
 host starts the runner per the [dispatcher reference](../oneshot/references/dispatcher.md),
 and `series.mjs bind --attempt <id> --worker <host id>` records it. `ended --attempt <id>`
-releases the slot once the host shows the runner stopped.
+releases the slot once the host shows the runner stopped, or explicitly refused to start it.
+After an ambiguous launch, keep the slot and ask the host before starting another runner.
 
 Its brief: load `lead` and take the series over per **Taking a series over**; the program
 folder and the attempt to pass as `--attempt <id>` to every `next`; the board's **Decisions**
