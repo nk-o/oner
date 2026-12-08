@@ -45,7 +45,7 @@ Goes:
   helper. Move it to the project's shared test helpers, or create that file where the project
   keeps them.
 
-Stays: the protection named in the permanent-test rule in **Editing** in `AGENTS.md`.
+Stays: the protection named in the permanent-test rule in **Verifying** in `AGENTS.md`.
 
 Proof for a test that claims to guard behavior: first confirm the candidate and the relevant
 remaining checks pass on the unmodified scratch copy. For each distinct input class and

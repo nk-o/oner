@@ -10,7 +10,7 @@ the rest is its own run.
    pin. The pin is the acceptance criterion for the whole run.
 2. **Name the target shape, then gate.** The module layout, the types, and the call graph as
    they would be if built today, with a structure in place of scattered conditionals per
-   **Shaping code** in `AGENTS.md`. The gate screen: the pin, the target shape, every caller
+   **Editing** in `AGENTS.md`. The gate screen: the pin, the target shape, every caller
    that changes.
 3. **Split the work.** Answer the four questions under **Delegating the work** in the run log.
 4. **Subtract first.** Delete dead code, one-caller wrappers, redundant guards, and orphan

@@ -51,7 +51,7 @@ DOM environment, a reducer, a module with its clock and network faked. A hand-wr
 the code drifts from it; the real code cannot.
 
 When the logic is spread across booleans, timers, and handlers so that no state can be read
-back, that is a finding of its own. **Shaping code** in `AGENTS.md` prefers one state value
+back, that is a finding of its own. **Editing** in `AGENTS.md` prefers one state value
 with its transitions in one place, and a change that touches the logic is the place to make it
 one.
 

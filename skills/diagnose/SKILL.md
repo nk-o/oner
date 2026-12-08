@@ -100,7 +100,7 @@ Fix at the layer where the cause is, in the smallest change the evidence justifi
 guard that hides the symptom.
 
 Run the minimal case through the affected behavior before and after the edit. Record its
-failure and its pass. Use the permanent-test rule under **Editing** in `AGENTS.md` to decide
+failure and its pass. Use the permanent-test rule under **Verifying** in `AGENTS.md` to decide
 what to keep in the suite. Then run the original, unminimised loop from step 1 again.
 
 ## 6. Clean up
