@@ -18,7 +18,7 @@
 //
 // Without --program it takes the one program under the primary checkout's
 // .oner/ whose status is running or waiting, else the newest one.
-// lanes/series.md describes program.json. Exit 2 is a usage or record error, 3
+// references/production.md describes program.json. Exit 2 is a usage or record error, 3
 // a lost login: the program is then waiting, with the step that failed as its
 // pending action.
 import { spawnSync } from 'node:child_process';
