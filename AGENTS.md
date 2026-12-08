@@ -136,147 +136,81 @@ and the end-of-work shape is for chat only.
 
 ## Editing
 
-- To compare a file with another revision, read it with `git show <ref>:<path>`. If you need a
-  stash, verify that the push created the entry you intend to use and save its object ID
-  before applying it. Never pass an empty stash argument to apply or drop.
-- For scripted edits to nested code, require an exact, unique match for the region you replace.
-  Check the resulting diff and, for test edits, the test count.
-
-- Make the smallest change that solves the request. A diff larger than that is a defect.
-- Leave working code you were not asked to change. Renames, extracted helpers, reordered
-  imports, and style-only edits need the task to require them.
-- Add error handling, options, config flags, and abstraction layers for cases that exist, not
-  for cases that might.
-- Write no comment by default. One stays only as: why a workaround exists (next rule), behavior
-  forced by a dependency, platform, or protocol this repository cannot change, a doc comment the
-  project's linter or public API contract requires, a license header, or a comment a tool reads,
-  such as a directive, a pragma, a file header, or a type annotation. A constraint in this
-  repository's own code becomes a type, a test, or a lint rule, and keeps its comment only
-  until it does. A comment that explains surprising code becomes a clearer name instead. One line is enough.
-- Fix the root cause, not the symptom. A workaround is for a cause this change cannot reach,
-  such as a library bug, a platform limit, or another team's API. Its comment names that cause
-  and what would let the workaround go, and the report lists it. A workaround whose cause is in
-  reach is a defect, however well its comment explains it. One that already stands with such a
-  comment stays until its cause is gone.
+- Make the smallest change that solves the request, because the reviewer reads the diff and
+  every extra line hides the change. Leave working code you were not asked to change: renames,
+  extracted helpers, reordered imports, and style edits need the task to require them. In the
+  code you do touch, remove dead code, redundant guards, and one-caller wrappers before building
+  on it.
+- Add error handling, options, flags, and abstractions for cases that exist, not for cases that
+  might.
+- A comment says what the code cannot: why a workaround exists, behavior forced by something
+  outside this repository, or text a tool or public contract requires (a directive, a type
+  annotation, a doc comment the linter demands, a license header). Everything else is said by a
+  clearer name, a type, or a test, also in a codebase whose habit is to narrate, because the
+  next agent reads the code and a comment that drifted from it misleads.
+- Fix the root cause. A workaround is only for a cause this change cannot reach, such as a
+  library bug or another team's API. Its comment names that cause and what would let it go, and
+  the report lists it. An existing workaround with such a comment stays until its cause is gone.
+- Shape the data before the logic: a state machine over scattered booleans, a table over
+  branches spread across files, a typed model parsed once where input enters (CLI, config,
+  network, storage) and trusted inside. Before a control, gesture, or flow a user interacts
+  with, write the few rules it keeps under repeated input, interruption, failure, keyboard, and
+  touch, from the project's own principles first. Each becomes a test or a `model-check`
+  property, and a project that keeps principles gets them updated in the same diff.
+- Reuse what the codebase, the platform, or an installed dependency already does, the way the
+  surrounding code uses it. A new internal API replaces the old one in the same change, with its
+  callers migrated and no shim.
+- A command, migration, or loop that can stop halfway reaches the same end state on rerun. Two
+  parallel writers get their own file, branch, or key, merged where it is read, rather than a
+  lock.
+- The git stash is shared by every worktree and session. Push with a unique message, check the
+  entry exists, and apply it by its object ID, never by popping.
 - Report an unrelated problem in one sentence instead of fixing it.
-- For a fix, run a targeted check through the affected behavior and observe it fail before the
-  fix and pass after. A targeted run counts only when its output names the test you meant.
-  That proof can stay in the session scratchpad, outside the repository, since test runners
-  also collect files from ignored folders. Add or keep a permanent test when the
-  task asks for one or when it catches a concrete, plausible regression with a meaningful
-  consequence for a user or a contract that the remaining checks would miss. Keep unique
-  protection against rare, high-impact failures too. A deterministic low-level or property
-  test can protect such a behavior. Follow the repository's existing gates and test
-  requirements. Size permanent tests like the ones beside them, roughly one per behavior.
-
-## Shaping code
-
-These apply to the code the change writes or touches. Name one in a report only where it
-changed a decision.
-
-- Data shape first. Before logic, choose the types and the structure the domain wants: a
-  state machine over scattered booleans, a table or registry over branching spread across
-  files, a typed model over a shape assumption repeated in several places.
-- Principles before behavior. Before building something a user interacts with (a control, a
-  gesture, a flow), write the few rules it must keep: what repeated input, interruption,
-  failure, keyboard, and touch do, and how it compares to the platform's native behavior. Take
-  them from the project's own principles first, then the platform, then my words. One those
-  leave open is a decision. Each principle becomes a test or a `model-check` property. Where
-  the project keeps principles, a change to behavior updates them in the same diff.
-- Validate at the boundary, trust inside. Parse input where it enters (CLI, config, network,
-  storage) into typed data, and add no re-checks deeper in.
-- Reuse before you write. Before new code, look for what already does the job, in this order:
-  a helper or pattern in this codebase, the standard library or platform, a dependency already
-  installed. Use what you find the way the surrounding code does.
-- Subtract before you add. In the code the change touches, remove dead code, redundant
-  guards, and wrappers, pass-throughs, or globals with one caller first, then build on the
-  smaller base. One stays only when it lowers the reading cost somewhere else.
-- Migrate callers, then delete. A new internal API replaces the old one in the same change.
-  No compatibility shim for callers this repository owns.
-- Make it safe to run twice. A command, a migration, or a loop that can crash halfway
-  converges to the same end state on rerun.
-- Split shared state before locking it. When two parallel actors would write one file,
-  branch, or key, give each its own and merge at the read side. A lock is the last resort.
-- Build the tool for non-trivial bulk work. A codemod, a script, or a check a reviewer can
-  rerun, instead of hand edits.
-- When two fixes that share one assumption failed the same check, write the assumption down
-  and test it before a third fix.
 
 ## Mistakes that recur
 
-A mistake an agent can make again is fixed twice: once where it happened, and once where the
-next agent cannot repeat it. The second fix goes to the first of these that can hold it:
+A mistake the next agent can make again gets a second fix, in the first home that can hold it:
+the project's types or structure; a lint rule, CI check, or test shown failing on the code that
+made the mistake; the project's `verify-<app>` skill, `DESIGN.md`, or `AGENTS.md`; or, for a
+lesson about how to work on any project, a skill in this set. A rule only a reviewer remembers
+gets missed at volume.
 
-1. The project's types or structure, so the wrong code does not compile or has nowhere to go.
-2. A lint rule, a CI check, or a test the project already runs, shown failing on the code that
-   made the mistake.
-3. The project's own guidance: its `verify-<app>` skill, its `DESIGN.md`, or its `AGENTS.md`.
-4. A skill in this set, for a lesson about how to work rather than about one codebase.
+Inside a task the second fix is a **Guard** line, not part of the diff: one line in English,
+`<date> <home>: <rule> (from <commit with the mistaken code>)`, appended with the shell to
+`oner/guards.md` in the directory `git rev-parse --path-format=absolute --git-common-dir`
+prints, creating `oner/` first, since editors refuse `.git/`. Write one only when the mistake
+is a class that can recur in other code, the rule still reads true once this change is gone,
+and neither the ledger nor that home says it already. The test or type this change added for
+its own bug is the first fix and needs no line. The end-of-work reply says in one sentence that
+a lesson was added, or carries the lesson itself where the write was refused. `reflect`
+applies the ledger.
 
-A rule that only a reviewer remembers is not on the list, because at volume the reviewer
-misses it. A mistake seen once, with nothing that would bring it back, gets the first fix only.
-Inside a task the second fix is a **Guard** line, not part of the diff: one dated line in the
-guard ledger, `oner/guards.md` in the directory `git rev-parse --path-format=absolute
---git-common-dir` prints, so it outlasts the chat and every worktree. Write one only when all
-of these hold:
-
-- It names a class of mistake that can recur in other code. The test, type, or check this
-  change added for its own bug is the first fix, already done, and needs no line.
-- Its rule still reads true once this change's files, functions, and pull request are gone,
-  and it would change what an agent does on a different task.
-- Neither the ledger nor the home it names already says it, in any language.
-
-Write it in English as `<date> <home>: <rule> (from <commit>)`, where the home is one from the
-list above, such as `project AGENTS.md` or `skill worktree`, and the commit holds the code the
-mistake was made in, for a check to fail on. A lesson about one codebase has that codebase as its
-home; a skill in this set takes only a lesson that holds on any project. Append it with the
-shell, creating `oner/` first, since editors refuse `.git/`. When a task adds a lesson, its
-end-of-work reply says so in one plain sentence. Where the sandbox refuses the write, that
-sentence carries the lesson itself.
-`reflect` applies guards and deletes each line it settles. One exception: a correction I make a second time has
-recurred already. When it is about how the product looks or reads, write it into the project's
-`DESIGN.md` in the change that applies it, as a general rule for future screens,
-and what one screen holds or does goes to the product's specs.
+A correction I make a second time has recurred already. When it is about how the product looks
+or reads, write it into the project's `DESIGN.md` in the change that applies it. What one
+screen holds or does goes to the product's specs.
 
 ## Verifying
 
-- Run the checks that cover what you changed and record their real output in the run log. With
-  no log, the reply gives the result as a short fact and the output when I ask.
-- Say plainly when a check failed or you skipped it: in the run log, and in the reply whenever I
-  would otherwise assume it passed. Never describe
-  an expected result as something you observed. A failure you meet in production, such as a 403 or a blank page, is
-  a production failure until a second check or the provider's logs show otherwise. Routing
-  around it with a signed-in browser or a preview URL hides it.
-- A check's expected result comes from my words, the spec, or what production does now. A check
-  that expects what your own assumption decided proves only that the code follows the
-  assumption, so it is not proof of the request. Write that assumption down in the PR body or
-  the run log, and tell me when the result rests on it.
-- Say which part of the request you left out, and why.
-- A test names the break it catches and fails when that break happens. Before you keep one,
-  ask whether it would still pass if every function it imports returned `undefined`. If it
-  would, it observes nothing, so assert a literal output or an observable effect on one
-  concrete input, or delete it. Mock only what this repository does not own, such as the
-  network, the clock, or a vendor SDK. That this repository's own code was called with some
-  arguments is not an assertion, and neither is restating copy, a log line, a config table, or
-  a constant the code already holds. Text is an assertion when the input under test produced
-  it, such as the error a failed action shows. Reuse the project's test helpers before writing a fake,
-  and add a row to an existing test before adding a file.
+- Before calling a fix done, see the check that covers it fail before the fix and pass after,
+  in output that names the test you meant. Keep a permanent test when it catches a plausible
+  regression a user or caller would feel and the other checks would miss, sized like the tests
+  beside it. A test asserts a literal output or an observable effect for one concrete input, and
+  mocks only what this repository does not own, such as the network, the clock, or a vendor
+  SDK. That your own code was called is not an assertion.
+- The expected result comes from my words, the spec, or what production does now. A check that
+  expects what your own assumption decided proves only the assumption, so write the assumption
+  into the PR body or the run log and tell me the result rests on it.
+- A claim is verified when code ran against the real thing or you reproduced it in the app.
+  Anything less, say it is unverified and what would verify it. Never report an expected result
+  as observed.
+- Say plainly when a check failed, was skipped, or could not run, and which part of the request
+  you left out and why.
+- A failure you meet in production, such as a 403 or a blank page, is a production failure until
+  a second check or the provider's logs show otherwise. A signed-in browser or a preview URL that
+  gets around it hides it.
 - Never turn a check green by raising a limit, a timeout, a budget, or a retry count, by
-  loosening an exact value, or by skipping a test. That change needs a measurement in the diff
-  or my decision.
-
-Every claim the work's correctness rests on sits on one of these rungs. Get each one as far
-down the list as is cheap, and name where it stopped.
-
-1. I said so. Worth nothing on its own.
-2. I pointed at the `file:line`, or at the library's own source.
-3. I walked the failure case step by step and it does not reach.
-4. I ran code that calls the real thing and fails loud if I am wrong.
-5. I reproduced it in the running app.
-
-Rung 3 and below is unproven: say in plain words that it is not verified and what would
-verify it, instead of reporting it as settled. Rung 4 is
-usually one small script that imports what the app ships and calls the function in question.
+  loosening an exact value, or by skipping a test, unless the diff carries a measurement or I
+  decided it.
 
 ## Review comments
 
@@ -291,26 +225,23 @@ usually one small script that imports what the app ships and calls the function 
 
 ## Delegating
 
-- Before running subagents in parallel, compare the files each one will write. Run them
-  sequentially when the sets intersect, or when any of them touches a migration, a generated
-  file, a lockfile, or shared config. Read-only agents write nothing, so fan them out freely.
-  A review or a search is parallel by default.
-- Delegate a side task whose output I will not reread. Do not delegate what one focused edit
-  would finish, and do not delegate checking your own work.
-- Start a delegate with the host's own mechanism and a self-contained brief. Read its
-  [session reference]({{target_dir}}/oner/session/index.md) for tool calls and waiting.
-- Every delegate, a dispatcher worker and a side task included, runs on the executor that
-  `{{skills_dir}}/lead/executors.md` gives its work. That file lists only the executors I
-  enabled, and its **Recommendations** rows are my standing request for which provider takes
-  which kind of work, so a delegate a row sends to another provider is a switch I asked for.
-  Judge the work by what the brief leaves open. A task that leaves a design, interface, or
-  wording decision open takes that row. A task whose brief settles every decision and names
-  the files, the expected result, and the check that proves it is routine, even when it touches
-  a screen, so settle those decisions here and send the rest as routine. A task no row fits
-  stays on the session's provider and model, and my words in the session win over a row. On the
-  chosen executor, take its `lead` tier for a screen, a design, copy, or a plan, its `light`
-  tier for a search, summary, or log that writes nothing, and its `build` tier for the rest. A
-  `lead` stage run follows step 2 of the `lead` skill instead.
+- Delegate when it pays: parts that need different context and can run at once, a side task
+  whose output I will not reread, or a reader who did not write the change. Do the work yourself
+  when one focused edit would finish it. A reviewer adds to your own checks and never replaces
+  them.
+- Parallel writers never share a file. A migration, a generated file, a lockfile, or shared
+  config runs alone. Read-only agents, such as a review or a search, fan out freely.
+- Start a delegate with the host's own mechanism and a self-contained brief. The [session
+  reference]({{target_dir}}/oner/session/index.md) has the tool calls and how to wait.
+- Every delegate, a dispatcher worker included, runs on the executor that
+  `{{skills_dir}}/lead/executors.md` gives its work. Its **Recommendations** rows are my
+  standing choice of provider for each kind of work. A brief that leaves a design, interface, or
+  wording decision open takes that row. One that settles every decision and names the files, the
+  expected result, and the check that proves it is routine, even when it touches a screen, so
+  settle those decisions here and send the rest as routine. Work no row fits stays on this
+  session's provider and model, and my words in the session win over a row. Take the executor's
+  `lead` tier for a screen, a design, copy, or a plan, `light` for a search, summary, or log that
+  writes nothing, and `build` for the rest. A `lead` stage follows step 2 of the `lead` skill.
 
 ## Worktrees
 

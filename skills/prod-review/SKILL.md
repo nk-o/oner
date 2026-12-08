@@ -149,8 +149,8 @@ When that path leaves the repository, reading it is not enough. A wire format, a
 another service reads, the internals of a pinned library, a file another language parses: grep
 stops at the boundary and the trace becomes a guess. Run the `/blast-radius` skill on that
 path, unless the brief already carries its result for that path. It names the one fact the
-change is safe because of and proves that fact by running code, which is rung 4 instead of
-rung 2.
+change is safe because of and proves that fact by running code, which is evidence level 4 in step 7
+instead of 2.
 
 ## 7. Verify, defaulting to refuted
 
@@ -165,6 +165,11 @@ Every candidate gets one adversarial check that tries to **kill** it, quoting th
 Refuting your own reasoning is the point: a round that never refutes anything has not checked
 anything. Keep `CONFIRMED` and `PLAUSIBLE`.
 
+Name the evidence each verdict reached: 2 pointed at a `file:line` or the library's source, 3 walked
+the failure case step by step, 4 ran code that calls the real thing and fails loud when wrong,
+5 reproduced it in the running app. Below 4 the claim is unproven, and the report says what
+would prove it.
+
 ## 8. Report
 
 One numbered list, ranked by blast radius: correctness in the Live bucket first, cleanup in
@@ -177,7 +182,7 @@ Each finding is one entry, and looks like this:
 ```
 ### 3. Retry releases a claim it no longer holds (`worker/claim.ts:88`)
 
-`CONFIRMED` · rung 3 · Live · a retry can clear the claim another attempt already won, and
+`CONFIRMED` · level 3 · Live · a retry can clear the claim another attempt already won, and
 the sweeper then skips that row forever.
 
 Two attempts land inside the same 50 ms window. The second takes the row; the first's
@@ -187,7 +192,7 @@ Two attempts land inside the same 50 ms window. The second takes the row; the fi
 | Part | Rule |
 | --- | --- |
 | Title | The defect in a few words, then the `file:line` you opened in parentheses |
-| Line under it | Verdict, the evidence rung from `AGENTS.md` the check reached (3 traced, 4 ran code, 5 reproduced), bucket, one sentence: what breaks and for whom |
+| Line under it | Verdict, the evidence level from step 7 the check reached (3 traced, 4 ran code, 5 reproduced), bucket, one sentence: what breaks and for whom |
 | Trigger | Inputs, state, or interleaving → the wrong output. Two or three sentences, and only when the line above does not already make the mechanism obvious |
 
 Knowing the trigger is not optional, since step 7 does not pass without one. Writing it out is.

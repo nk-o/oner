@@ -21,7 +21,7 @@
    layer where the cause is, then the cleanup. Yours to write, or a delegate's per **Delegating
    the work**.
 6. **Order the commits so the diff tells the story.** When the permanent-test rule under
-   **Editing** in `AGENTS.md` calls for a new test, commit the failing test before the fix.
+   **Verifying** in `AGENTS.md` calls for a new test, commit the failing test before the fix.
    Otherwise keep the observed failure and pass in the run log.
 
 Then [`tail.md`](tail.md).

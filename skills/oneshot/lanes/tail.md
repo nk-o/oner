@@ -6,7 +6,7 @@ the run log for a review.
 
 - **Clean the diff.** Read the whole diff once, the delegates' parts included, against
   [`deslop`'s criteria](../../deslop/criteria.md), scoped to the diff. When `deslop` is turned
-  off and that file is missing, read **Editing**, **Shaping code**, and **Verifying** in
+  off and that file is missing, read **Editing** and **Verifying** in
   `AGENTS.md` instead, and leave what they do not settle as it is.
   Remove what the criteria name in every kind, with the proof each kind asks for, plus options
   nothing uses and edits outside the task. Record consequential coverage gaps as findings.
