@@ -21,8 +21,8 @@ it opens carries the spec alone. The build is a later run: `implement` on the fo
    plan.md, or gets the reason the code already settles it. A gap that is a choice a user would
    notice is a decision: take it, write it under **Decisions**, and log it under
    **Assumptions**, or make it the opening task of its stage, as step 2 does with deferred ones.
-   When the first read named gaps, one more fresh read checks the edits. Whatever it still names
-   becomes an opening task of the stage it belongs to, and the PR body lists it as open. Without
+   A gap you cannot close becomes an opening task of the stage it belongs to, and the PR body
+   lists it as open. Without
    subagents, skip it with that reason.
 4. **Ship.** Commit the spec folder, run `pr`, push the branch, and open the PR
    with `gh pr create`. The body says what was planned, what was settled, and what was deferred

@@ -28,20 +28,10 @@ mask those values and keep the error message and the route.
 
 ## 1. Build the loop
 
-Find one command that drives the real code path and asserts the symptom the user described. In
-roughly this order of preference:
-
-1. A failing test at the layer the bug lives on: unit, integration, or end to end.
-2. A `curl` or HTTP script against the running dev server.
-3. A CLI call with a fixture input, diffed against known-good output.
-4. A headless browser script that drives the UI and asserts on the DOM, console, or network.
-5. A captured request, payload, or event log saved to disk and replayed through the code path.
-6. A throwaway harness that runs the smallest slice of the system reaching the bug.
-7. A `model-check` world over the events involved, for a bug that shows only after some order
-   of clicks, timers, or messages. It prints the shortest order that breaks.
-8. A loop over many random or recorded inputs, for output that is only sometimes wrong.
-9. `git bisect run` with the command, when the bug appeared between two known states.
-10. The same input through the old and the new version, with the outputs diffed.
+Find one command that drives the real code path and asserts the symptom the user described,
+preferring a failing test at the layer the bug lives on. Two forms are easy to miss: a
+`model-check` world for a bug that shows only after some order of clicks, timers, or
+messages, and `git bisect run` when the bug appeared between two known states.
 
 Reproduce it yourself, through the project's own run path. Do not ask the user to reproduce it
 for you. If it does not happen on demand, force it: synthesize the trigger, tighten the
@@ -72,8 +62,8 @@ The minimal case shrinks the space of causes and gives you a targeted check for 
 
 ## 3. Hypotheses
 
-Write three to five ranked hypotheses before testing any. One hypothesis anchors on the first
-plausible idea. Each states its prediction: "if X is the cause, changing Y makes the bug go
+Rank several hypotheses before testing any, because one anchors on the first plausible idea.
+Each states its prediction: "if X is the cause, changing Y makes the bug go
 away and changing Z makes it worse". A hypothesis with no prediction cannot be refuted, so
 sharpen it or drop it.
 
@@ -105,7 +95,6 @@ what to keep in the suite. Then run the original, unminimised loop from step 1 a
 
 ## 6. Clean up
 
-- The step 1 loop is green.
 - A search for the debug prefix finds nothing.
 - Throwaway harnesses and scripts are deleted, or moved under a clearly marked scratch path.
 - The commit message or the PR body names the hypothesis that held and the mechanism, so the
