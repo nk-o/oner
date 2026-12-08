@@ -214,8 +214,10 @@ Its brief: load `lead` and take the series over per **Taking a series over**; th
 folder and the attempt to pass as `--attempt <id>` to every `next`; the board's **Decisions**
 lines that cover the program, as text; for the first runner
 only, each stage that waits for outside work, whose `wait input` it runs before its first
-`next`; its inbox, read per **A worker's inbox** in `oneshot` before every `merge` and every
-`next`; and the rule that it ends
+`next`; its inbox, which it attaches once with `run.mjs inbox --log <series log> --attach
+<inbox path>` (a restart adds `--seen <the brief's count>`) and reads with `run.mjs inbox --log
+<series log>` before every `merge` and every `next`, per **A worker's inbox** in `oneshot`; and
+the rule that it ends
 on any `ask` from `next`, or any other question for the user, and returns that question with
 its recommendation, and returns the report at `complete`. A `hold` ends it before the next
 merge with `## Now` written. A restart after an answer in the inbox is a fresh runner. Its

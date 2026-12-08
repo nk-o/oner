@@ -37,8 +37,8 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    Without one of these reasons the work stays one run and one pull request. This is the
    run's call. Write it under **Assumptions** with its reason, and the gate shows it to the
    user.
-2. **Open the program.** `run.mjs lane series` switches the run log to this lane, keeping the
-   feature lane's first step. The log stays where it is, with `Status. running`, until step 4
+2. **Open the program.** `run.mjs done "Ground and gate" --skip "the series gate takes its
+   place"`, then `run.mjs lane series`, which switches the run log to this lane. The log stays where it is, with `Status. running`, until step 4
    moves it, so the hook keeps reminding through the gate and the spec.
 3. **Gate.** Present these items during `brainstorm`'s phase 2.
    - **The stage map**, one line per stage: what it ships, which stages it waits for, the

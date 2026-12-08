@@ -219,15 +219,15 @@ still reproduce, pin, or measure as they always do.
 ## Step 2: work the steps
 
 Run `run.mjs next`, do the step it prints, then `run.mjs done "<title>"`, which prints the next
-one. Do the step from the text it prints, not from memory: a compaction keeps the log and drops
+one. The investigation lane has no log: work its steps from its file and answer. Do the step from the text it prints, not from memory: a compaction keeps the log and drops
 what you read. A step you decide not to run is `done "<title>" --skip "<reason>"` and stays
 visible.
 
 ## Report
 
 Run **At the end of the session** in `issue-tracker` on the `Issue.` line first, on every
-ending. Then `run.mjs status done`, or leave the `stopped` status of a run that ends without a
-pull request.
+ending. Then `run.mjs done "Report"` and `run.mjs status done`, or leave the `stopped` status of
+a run that ends without a pull request, and send the reply.
 
 The report is the end-of-work reply in **Talking to me** in `AGENTS.md`, written from the log.
 It draws on:
