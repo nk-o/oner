@@ -169,7 +169,7 @@ Work step 5 of `series.md` as the coordinator, with these rules on top of its ac
   the question routing in `AGENTS.md`. An `ask -` whose text names `stage <id>:` is that
   stage's wait, already recorded: write its comments if they are missing and answer it with
   `resume --stage <id>`. Any other `ask -`, such as a lost login, is a wait of the whole program,
-  follows **Waiting** in `series.md`, and writes to no owner issue.
+  follows **Waiting** in the [production reference](../oneshot/references/production.md), and writes to no owner issue.
 - **A secret only the user can give** blocks its stage alone. Ask it per **Things only the
   user can do are asked once** in `oneshot`. Where the stage waits on it, run `wait input "<the
   secret it needs>" --stage <id>`, and the reason goes on the sub-issue and in a waits-on-you

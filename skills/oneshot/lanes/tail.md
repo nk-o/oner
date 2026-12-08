@@ -58,8 +58,8 @@ the run log for a review.
      order through the project's own migration tool, every migration on the default branch,
      seed it per the project's `verify-<app>` **Seed** section where it has one, then apply
      this change's migrations.
-  2. The code production runs works on that database. Find that commit the way **The release**
-     in `series.md` does; when nothing prints it, take the default branch's head and log
+  2. The code production runs works on that database. Find that commit with the command
+     **The facts** in the [production reference](../references/production.md) finds; when nothing prints it, take the default branch's head and log
      `Attention. Production commit unknown, checked the default branch`. Run its tests and its
      writes to each table or record the change touches, inserts included, against the
      database from check 1. A stored shape with no migration file gets its own scratch store
@@ -189,7 +189,7 @@ the run log for a review.
   report the failing cases with their captures, and end the turn. An answer that accepts them
   is quoted in **Gate**, and this step runs again. In a series stage, the stage run returns them
   unanswered in its summary, and the coordinator runs `series.mjs wait review "<the failing
-  cases>" --stage <id>` per **Waiting** in `series.md`. Otherwise run `pr`, push the
+  cases>" --stage <id>` per **Waiting** in the production reference. Otherwise run `pr`, push the
   branch, and open the PR using `pr`'s instructions for the active client, its attach step for
   the captures included. When the branch already has a pull request, push to it, follow the same client's linking
   instructions, and edit the description only if the change made it wrong. When the
@@ -214,20 +214,18 @@ the run log for a review.
 
   When **Watch** reports the pull request ready:
 
-  1. Find the release facts per **The release** in step 3 of [`series.md`](series.md). They are
-     found, never asked. Run each command once against production and paste what it printed
-     into **Checks**.
-  2. When a command prints the commit production runs, release as a one-stage series. Take the
-     next free `NNN` in the primary checkout's `.oner/` (the first entry of `git worktree
-     list`), and write there a `program.json` per step 4 of `series.md`. Its `authorization` is
-     the existing `Auto.` line for a legacy run, the user's words from **Gate** where their
-     consent let the step run, and otherwise `oneshot.release: production`. `release` holds the facts, and the one stage has this run's
-     branch as its `branch` and `migrations` set when the change carries one. Add a series log
-     `oneshot.md` beside it with a `## Now` section, and write the folder's path into this
-     run's log as `Program. <path>`. Pass `--program <path>` to every `series.mjs` call, because
-     another series may be open in the same checkout. This run's log is the stage run, which
-     `series.mjs` finds by its `Branch.` line. Then follow `series.md` from step 5. Leave the
-     `cleanup` action for the worktree this session runs in. Before any turn that waits, run
+  1. Find the release facts per **The facts** in the [production
+     reference](../references/production.md). They are found, never asked.
+  2. When a command prints the commit production runs, release as a program of one stage, per
+     that reference alone. Write its folder and `program.json` per **The program**: its
+     `authorization` is the existing `Auto.` line for a legacy run, the user's words from
+     **Gate** where their consent let the step run, and otherwise `oneshot.release:
+     production`; `release` holds the facts; the one stage has this run's branch as its `branch`
+     and `migrations` set when the change carries one. Write the folder's path into this run's
+     log as `Program. <path>`, and pass `--program <path>` to every `series.mjs` call, because
+     another program may be open in the same checkout. This run's log is the stage run, which
+     `series.mjs` finds by its `Branch.` line. Then work **Driving it**. Leave the `cleanup`
+     action for the worktree this session runs in. Before any turn that waits, run
      `run.mjs status waiting` as well as `series.mjs wait`.
   3. When nothing tells which commit production runs, follow [Merge](../../pr-wait/references/release.md#merge-only-when-the-task-says-so)
      with the repository's merge method, check the result, and run only the **Deploy** paragraph of
