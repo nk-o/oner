@@ -103,6 +103,7 @@ if [ "$branch" = "HEAD" ]; then
   done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
 fi
 [ -n "$log" ] || [ -n "$closed" ] || [ -n "$programs" ] || [ "$delegate" = true ] ||
+  [ "$(field '.hook_event_name // empty')" = UserPromptSubmit ] ||
   { [ "$(field '.hook_event_name // empty')" != PermissionRequest ] && has_asks; } || exit 0
 
 rel="${log#"$root"/}"
@@ -268,6 +269,10 @@ $coordinated
 EOF
         ;;
     esac
+    if [ "$(field '.hook_event_name // empty')" = "UserPromptSubmit" ] && [ -z "$log" ] && [ -z "$driving" ] \
+      && [ "$delegate" = false ] && ! loaded && ! lead_loaded && ! grep -qF 'oneshot/references/dispatcher.md' "$transcript" 2>/dev/null; then
+      printf '%s\n' "Before reading code for this message: when it asks for a change to the product (a defect, a feature, how something looks or works) larger than a one-line edit, route it per **Whole tasks** in your rules. Where this host dispatches, read $(cd "$(dirname "$0")" 2>/dev/null && pwd)/references/dispatcher.md first; elsewhere load the oneshot skill. A question, a one-line edit, or a task brief you were handed stays as it is."
+    fi
     if [ -n "$log" ]; then
       printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, \`$runner next\` prints the next open step with its text."
       kb=$(( $(wc -c <"$log" 2>/dev/null || echo 0) / 1024 ))
