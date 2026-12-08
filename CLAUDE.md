@@ -31,7 +31,7 @@ after the app syncs the branch, because no edit hook fires when git brings the c
 - `allowed-tools` grants last for the rest of the turn that invoked the skill, and inside an
   unattended oneshot run that turn is the rest of the run. Grant read-only commands only. When
   a read needs a command that can also write, such as `gh api`, put the read in a script beside
-  the skill and grant that script, as `pr-feedback` does with `context.sh`.
+  the skill and grant that script, as `resolve-review` does with `context.sh`.
 - `model` in a skill's frontmatter holds for the rest of the turn that invoked it, so no skill
   that oneshot calls sets it.
 - Codex and Cursor read `name` and `description` only. Codex ignores

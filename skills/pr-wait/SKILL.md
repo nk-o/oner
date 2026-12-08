@@ -4,7 +4,7 @@ description: >-
   Watch a pull request through CI and review and handle failures or feedback. Use after opening
   a PR, when asked to watch or babysit one, on a watcher event, or
   when verifying readiness, merging, or checking the deployment. For one pass over feedback
-  without waiting, use pr-feedback.
+  without waiting, use resolve-review.
 argument-hint: "[pull request number or URL]"
 ---
 
@@ -19,7 +19,7 @@ feedback before waiting.
 - Otherwise, run `{{skills_dir}}/pr-wait/pr-wait.mjs <pr>` in the foreground with the
   host's longest timeout. Restart after a push, after
   acting on exit 1, or after a resume. An existing process with the lock already owns that watch.
-  Use `pr-feedback` to collect any existing GitHub feedback before starting the script.
+  Use `resolve-review` to collect and rule on any existing GitHub feedback before starting the script.
 
 The script's header defines its exit codes. The installed `bots.json` comes from
 `reviewBots` in Oner's config. For a PR with existing feedback, use the [event rules](references/events.md)

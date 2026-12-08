@@ -1,15 +1,3 @@
----
-name: break-ui
-description: >-
-  Renders a screen or component with the worst realistic data it can receive, such as long
-  names, unbreakable emails, one-letter names, missing fields, huge counts, empty lists, and
-  failed requests, in the running product, and reports what broke with a fix for each. Use
-  before shipping a new or changed screen, form, or component, when asked to stress-test it or
-  what happens with a long name or an empty list, and in the Verify step of a oneshot run. For
-  an endpoint, job, or command, use `break-api`.
-argument-hint: "[screen, route, or component; defaults to what this branch changed]"
----
-
 # Break the UI
 
 The target is what the user named, or every screen this branch changed that a user sees. A
@@ -42,7 +30,7 @@ and its case becomes whatever a user can paste.
 
 ## 2. Pick the cases
 
-Pick values for each field from [`references/catalog.md`](references/catalog.md). Every
+Pick values for each field from [the catalog](catalog.md). Every
 value is either something a real user could produce or the exact limit from step 1.
 
 Build one worst-case dataset shaped like the existing demo data. Spread the failures across

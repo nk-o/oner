@@ -1,12 +1,12 @@
 ---
 name: resolve-review
 description: >-
-  Reads a review already in hand, works out which findings are real, fixes those, and drops the
-  rest with a reason. Every finding is a claim to check, whoever wrote it. Use when review
-  output exists and should be acted on, whether from a previous `prod-review` run, a CI bot,
-  another agent, or a review pasted into the chat. For threads still on GitHub, use
-  `pr-feedback`.
-allowed-tools: Bash(git status*), Bash(git log*), Bash(git diff*), Bash(git show*), Bash(git grep*), Bash(gh pr view*), Bash(gh pr diff*)
+  Works out which review findings are real, fixes those, and drops the rest with a reason.
+  Every finding is a claim to check, whoever wrote it. Use when review output should be acted
+  on: a previous `prod-review` run, a CI bot, another agent, a review pasted into the chat, or
+  a pull request's unresolved threads and failing checks on GitHub. To wait on a pull request
+  until it is ready, use `pr-wait`.
+allowed-tools: Bash("{{skills_dir_abs}}/resolve-review/context.sh"), Bash(gh pr view*), Bash(gh pr checks*), Bash(gh pr diff*), Bash(gh run view*), Bash(gh run list*), Bash(git status*), Bash(git log*), Bash(git diff*), Bash(git show*), Bash(git grep*)
 ---
 
 # Resolve a review
@@ -14,6 +14,9 @@ allowed-tools: Bash(git status*), Bash(git log*), Bash(git diff*), Bash(git show
 - Branch: !`git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "(not a git checkout)"`
 - Scope: !`d=$(git rev-parse --abbrev-ref --verify -q origin/HEAD 2>/dev/null || echo main); git diff "$d"...HEAD --shortstat 2>/dev/null || echo "no diff"`
 - Uncommitted: !`git status --porcelain 2>/dev/null | wc -l | tr -d ' '` file(s)
+
+When the findings are a pull request's threads, comments, or failing checks still on GitHub,
+first collect them per [the pull request reference](references/pull-request.md).
 
 ## Rule on every finding before editing anything
 

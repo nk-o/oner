@@ -1,9 +1,9 @@
 # Handle PR events
 
 Act on the latest head. Apply the **CI** and **Comments** rules in
-[pr-feedback](../../pr-feedback/SKILL.md) to the existing failure logs or discussion.
+[resolve-review](../../resolve-review/references/pull-request.md) to the existing failure logs or discussion.
 
-In T3 Code, use [PR feedback](../../pr-feedback/references/t3-code.md) for logs, reruns,
+In T3 Code, use [PR feedback](../../resolve-review/references/t3-code.md) for logs, reruns,
 replies, and linking after a push.
 
 - On a GitHub CLI host, read failed checks with `gh run view <run-id> --log-failed` and

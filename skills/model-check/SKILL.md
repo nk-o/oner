@@ -7,7 +7,7 @@ description: >-
   confirm or copy button, a carousel, a modal, a wizard, a checkout), timers, retries,
   webhooks, or two writers to one record, when a bug shows only after some order of clicks,
   events, or messages, and in the Verify step of a oneshot run. For the data a screen renders,
-  use `break-ui`.
+  use `break-it`.
 argument-hint: "[component, flow, or module; defaults to what this branch changed]"
 ---
 

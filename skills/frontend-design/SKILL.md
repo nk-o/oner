@@ -38,7 +38,7 @@ prototypes. Skipping prototypes skips the comparison, not the design.
    the fewest that complete the task, per **Every element has a job**. A rare action goes
    behind one menu, not into every row. For a product screen, read
    [product basics](references/product-basics.md) now, and hold the list to it.
-3. Pick the fixtures per steps 1 and 2 of `break-ui`: the typical case, the most items a real
+3. Pick the fixtures per steps 1 and 2 of `break-it`'s UI cases: the typical case, the most items a real
    account reaches, the longest values, and empty. Read the element list against each. A
    structure that holds only for three short rows changes now, before any code.
 4. When the change reworks an existing element, take its duplicates from step 4 of
@@ -179,7 +179,7 @@ before reporting visible UI done. A change that breaks a rule in
 [product basics](references/product-basics.md) is not done. A break the screen already had
 is a proposal, per the removal test in `design-review`.
 Include an ordinary laptop height when viewport sizing, sticky chrome, or a large hero is
-involved, and reuse `break-ui` evidence for the same surface. A prototype has the same
+involved, and reuse `break-it` evidence for the same surface. A prototype has the same
 interaction floor as a working screen.
 
 Report what rendered, which interactions and sizes were checked, and what remains unverified.

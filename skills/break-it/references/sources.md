@@ -12,4 +12,4 @@ reporting before fixing.
 Removed the greeting, the persona, and the dev-only Demo / Worst case toggle. Cases enter
 through the project's seed, fixtures, or mocked responses instead, so a run adds no code to
 the product. Merged in the failure, repetition, and access cases from this set's former
-`worst-case` skill, whose endpoint and command half became `break-api`.
+`worst-case` skill, whose endpoint and command half became the API cases of `break-it`.

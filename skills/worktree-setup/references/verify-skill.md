@@ -98,7 +98,7 @@ name, because a wildcard glob would count everything as covered.
 and when to reach for it. The body holds what the CLI cannot say: what `start` runs and what it
 needs, where the signed-in session comes from, what a shared harness means for parallel
 worktrees, and **Seed**, which is how to put extreme data in front of the surface for
-`break-ui` and `break-api` (no data, the most data, a record at the longest accepted values). It also holds
+`break-it` (no data, the most data, a record at the longest accepted values). It also holds
 these rules. A change that adds, moves, or removes something a user reaches updates
 `features.json` in the same diff. A command the CLI lacks is added to the CLI, not written as a
 one-off script. When `list --affected` prints `unmapped` files, run `check --all`. The three

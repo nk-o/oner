@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints the pull request context pr-feedback starts from. Every call is a GitHub read, so
+# Prints the pull request context resolve-review starts from on a pull request. Every call is a GitHub read, so
 # the skill grants this one script instead of `gh api` as a whole, which would also let a
 # write through for the rest of an unattended run. Always exits 0, because a dynamic-context
 # command that fails aborts the whole skill.
