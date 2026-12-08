@@ -63,8 +63,8 @@ included, never by hand.
 }
 ```
 
-- `deployed` prints the commit production runs. Its first full sha wins, then its first short
-  one. `migrations` and every `accept` exit 0 to pass, and read `SERIES_STAGE`,
+- `deployed` prints the commit production runs. The first full sha in its output that names a
+  commit wins, then the first short one. `migrations` and every `accept` exit 0 to pass, and read `SERIES_STAGE`,
   `SERIES_COMMIT` (the stage's merge commit), and `SERIES_DEPLOYED`.
 - `checks` names at least one check every head must report.
 - A stage's `accept` holds the production checks that prove what it ships. A check that only
@@ -105,7 +105,7 @@ known, using `report` to recover URLs on takeover.
 | `merge` | A stage with a migration or a stored shape runs the tail's **Migration checks** first, on this head. With a local gate, run it first in the stage's checkout, and work a failure as a `fix`. Run the printed `gh pr merge` command exactly, as a command of its own, then `next`. |
 | `accept` | Once the stage's log shows its production check failing on production as it is, `series.mjs amend --stage <id> --accept "<command>"`. When the stage run wrote none, a fresh delegate writes it. When no read-only check can see the stage, `--waive-accept "<reason>"`. |
 | `wait-checks`, `wait-merge`, `wait-deploy`, `wait-verify`, `wait-slot`, `hold` | `series.mjs next --wait 1800`, which returns once an action other than a wait appears. Where the client wakes the session when background work ends, run it in the background and follow the client's handoff ([T3 Code](t3-code.md#background-work)). Otherwise run it in the foreground with the longest timeout the host allows. |
-| `fix-forward` | Cut the branch it names from the updated default branch and run a stage run there with the fix lane, on the failure it quotes. The stage stays open until the fix passes production. |
+| `fix-forward` | Cut the branch it names from the updated default branch and run the fix lane there on the failure it quotes, as a stage run: its log carries `Series. <program folder> stage <id>`, it works through Ship and never merges, and the program merges it. The stage stays open until the fix passes production. |
 | `ask` | The stage it names waits on the user, with the stages after it and every merge while it holds the release. Hand the other stages' work to background delegates first, then ask per **Waiting** and end the turn. |
 | `asked` | The question is already out. Ask again only if the user has not seen it. |
 | `cleanup` | For a shell-owned worktree, `wt.sh finish <name>` from outside it, then again with `--yes`. Leave client-owned checkouts to their client. Something outside the program still running there stays, named in `## Now`. |
@@ -126,6 +126,17 @@ GitHub and production, the host's own wait for a delegate. A loop of short waits
 **A commit after the review reopens it.** A fix, or a merge of the default branch with
 conflicts resolved by hand, runs the tail's review again on the commits after the reviewed head
 before `merge`. A plain update with no conflict does not.
+
+## The handoff
+
+A program may stop at any point and continue in another session, on another agent. Keep a `##
+Now` section in the series log, rewritten at every stage transition and before every turn that
+waits: each stage in progress with its branch, worktree, pull request, the action `next` last
+printed, and its live delegate's host id and checkout head; everything the program depends on
+outside its folder, such as a credential store item, an allow rule, an operator tool, or a local
+database; and what the next session reads first. A new session reads `## Now`, then runs
+`next`. If `next` prints a launch for a stage whose delegate the host still shows, bind that
+delegate to the printed attempt.
 
 ## Waiting
 

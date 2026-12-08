@@ -163,16 +163,10 @@ waiting, and failure. This lane adds what only a program of several stages needs
    dev servers. Never delete the program folder. `dev-tidy` leaves the worktrees and branches
    of every stage not yet done.
 
-   **The series log is the handoff.** The program folder holds everything a new coordinator on
-   any host needs: `program.json` for the state, `spec.md` and `plan.md` for the contract,
-   `release/` for the tools, `stages/` for every stage run, and `oneshot.md` for the rest. Keep
-   a `## Now` section there, rewritten at every stage transition and before every turn that
-   waits: each stage in progress with its branch, worktree, pull request, the action `next`
-   last printed, and its live delegate's host id and checkout head; everything the series
-   depends on outside the folder, such as a credential store item, an allow rule, an operator
-   tool, or a local database; and what the next coordinator reads first. A new coordinator
-   reads `## Now`, then runs `next`. If `next` prints a launch for a stage whose delegate the
-   host still shows, bind that delegate to the printed attempt. A `build` stage gets a fresh
+   **The series log is the handoff**, per **The handoff** in the production reference. The
+   program folder holds everything a new coordinator on any host needs: `program.json` for the
+   state, `spec.md` and `plan.md` for the contract, `release/` for the tools, `stages/` for every
+   stage run, and `oneshot.md` for the rest. After a resume, a `build` stage gets a fresh
    delegate with the same brief when the host shows its delegate ended, or cannot show it and
    the checkout's head and run log are unchanged since `## Now` was written; the stage run
    resumes from its own log. When the checkout changed and the host cannot show its delegate,
