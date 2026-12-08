@@ -504,12 +504,11 @@ test('a failed migration waits for the user instead of fixing forward', () => {
   assert.equal(f.record().status, 'waiting');
 });
 
-test('a lost login keeps progress, and resume records the merge instead of repeating it', () => {
+test('resume verifies a release merged while login was lost before starting the next stage', () => {
   const f = fixture();
   const b = f.build('schema');
   f.openPr(b.branch, b.head);
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['merge']);
-  f.merge(b.branch, b.head);
 
   f.gh((s) => { s.fail = 'HTTP 401: Bad credentials (https://api.github.com/graphql)'; });
   let r = f.series(['next']);
@@ -524,13 +523,25 @@ test('a lost login keeps progress, and resume records the merge instead of repea
   r = f.series(['next']);
   assert.deepEqual(r.actions.map((a) => a.kind), ['ask']);
 
+  const sha = f.merge(b.branch, b.head);
   f.gh((s) => { delete s.fail; });
   assert.equal(f.series(['resume']).status, 0);
+  writeFileSync(f.ghLog, '');
   r = f.series(['next']);
-  assert.ok(!r.actions.some((a) => a.kind === 'merge'), JSON.stringify(r.actions));
   assert.deepEqual(kinds(r, 'schema'), ['wait-deploy']);
+  assert.deepEqual(kinds(r, 'api'), ['hold']);
+  assert.match(readFileSync(f.ghLog, 'utf8'), /^pr view 1 /m);
   assert.equal(f.stage('schema').state, 'merged');
+  assert.equal(f.stage('schema').merge, sha);
   assert.equal(f.record().waits[0].reason, 'auth');
+
+  f.production({ deployed: sha, migrated: true, healthy: true });
+  r = f.series(['next']);
+  assert.deepEqual(kinds(r, 'schema'), ['cleanup']);
+  assert.equal(f.stage('schema').state, 'done');
+  assert.equal(f.stage('schema').deployed, sha);
+  assert.deepEqual(kinds(r, 'api'), ['start']);
+  assert.match(r.actions.find((action) => action.stage === 'api').detail, new RegExp(`at ${sha.slice(0, 9)}`));
 });
 
 test('an answer moves only the stage it was about, and a gated failure waits for it', () => {
