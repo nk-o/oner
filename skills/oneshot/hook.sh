@@ -270,7 +270,7 @@ EOF
         ;;
     esac
     if [ "$(field '.hook_event_name // empty')" = "UserPromptSubmit" ] && [ -z "$log" ] && [ -z "$driving" ] \
-      && [ "$delegate" = false ] && ! loaded && ! lead_loaded && ! grep -qF 'oneshot/references/dispatcher.md' "$transcript" 2>/dev/null; then
+      && [ "$delegate" = false ] && ! loaded && ! lead_loaded && ! grep -qE '"file_path\\?": ?\\?"[^"\\]*oneshot/references/dispatcher\.md|(cat|sed|head|nl|less) [^"\\]*oneshot/references/dispatcher\.md' "$transcript" 2>/dev/null; then
       printf '%s\n' "Before reading code for this message: when it asks for a change to the product (a defect, a feature, how something looks or works) larger than a one-line edit, route it per **Whole tasks** in your rules. Where this host dispatches, read $(cd "$(dirname "$0")" 2>/dev/null && pwd)/references/dispatcher.md first; elsewhere load the oneshot skill. A question, a one-line edit, or a task brief you were handed stays as it is."
     fi
     if [ -n "$log" ]; then

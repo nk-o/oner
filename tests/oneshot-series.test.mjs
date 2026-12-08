@@ -1076,9 +1076,15 @@ test('a prompt in a session that has not routed yet carries the routing reminder
   writeFileSync(transcript, '');
   assert.match(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'fix the receipt' }),
     /^Before reading code for this message: [^\n]*\/references\/dispatcher\.md first; elsewhere load the oneshot skill\./);
+  const reminder = runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'fix the receipt' });
+  writeFileSync(transcript, JSON.stringify({ content: reminder }) + '\n');
+  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), reminder,
+    'the reminder naming the reference is not a read of it');
   writeFileSync(transcript, 'Base directory for this skill: /home/u/.claude/skills/oneshot"\n');
   assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
   writeFileSync(transcript, '{"input":{"file_path":"/home/u/.claude/skills/oneshot/references/dispatcher.md"}}\n');
+  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
+  writeFileSync(transcript, '{"command":"/bin/zsh -lc \'cat /home/u/.codex/skills/oneshot/references/dispatcher.md\'"}\n');
   assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
 });
 

@@ -19,8 +19,10 @@ a new chat in its own worktree. Take the project's id from `list_projects`, then
 the brief as `prompt`, the task id in `title`, and the executor's `model` and `thinking`; the
 owner's **Dispatch** rule is the explicit request for that worktree. A row whose executor this
 app cannot run, such as Claude, runs on this session's model. The worker id is the chat's
-`threadId`, from the result or from `list_threads` when the result holds only a client id. The
-app does not tell this chat when a worker finishes, so at the start of every message, and for a
+`threadId`. While the app sets up the worktree, the result holds only `clientThreadId` and
+`hostId`: record those on the row, and on a later message find the chat by its title with
+`list_threads` and record its `threadId`. A chat not listed yet is still being set up, not a
+failed launch. The app does not tell this chat when a worker finishes, so at the start of every message, and for a
 status request, read each `working` row's chat with `read_thread` and handle a finished one as a
 return. No tool stops another chat: cancel through the inbox, and name the chat to the owner
 when it must stop at once. Never use `send_message_to_thread` on a worker; its inbox carries
