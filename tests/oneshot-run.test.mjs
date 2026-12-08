@@ -248,3 +248,100 @@ test('lookup matches the current branch and finds waiting runs, with an explicit
   git('switch', '-q', 'feature/example');
   refuse(['next'], 'No open oneshot run for branch feature/example.');
 });
+
+test('lane replaces the checklist with series steps and carries matching ticks and skips', (t) => {
+  const { path, branch, open, run, read, write } = fixture(t);
+  branch();
+  open('feature', '--request', 'Check the plan');
+  const before = read().replace('- [ ] Ground and gate\n', '- [x] gRound and gate. skip: Already scoped\n');
+  write(path, before);
+  assert.equal(run('lane', 'series'), `Next: Open the program (series.md)
+2. **Open the program.** Set \`Lane. series\` in the run log, and make its **Lane** the feature
+   lane's first step followed by this lane's steps from this one on. The log stays where it is, with \`Status.
+   running\`, until step 4 moves it, so the hook keeps reminding through the gate and the spec.
+Open requests: 1
+`);
+  assert.equal(read(), before.replace('Lane. feature\n', 'Lane. series\n').replace(/## Lane\n[^]*?(?=## Gate\n)/, `## Lane
+- [x] Ground and gate skip: Already scoped
+- [ ] Open the program
+- [ ] Gate
+- [ ] Spec
+- [ ] Run the stages
+- [ ] Report
+
+`));
+});
+
+test('reopen clears the matching step and later steps, including skip reasons', (t) => {
+  const { branch, open, run, refuse, read } = fixture(t);
+  branch();
+  open();
+  run('done', 'Diagnose', '--skip', 'Already reproduced');
+  run('done', 'Name the mechanism', '--skip', 'Already identified');
+  run('done', 'Pin what must not change');
+  const before = read();
+  refuse(['reopen', 'Unknown step'], 'Step not found: Unknown step');
+  assert.equal(read(), before);
+  assert.equal(run('reopen', 'name the MECHANISM.'), nameMechanism);
+  assert.equal(read(), before
+    .replace('- [x] Name the mechanism skip: Already identified\n', '- [ ] Name the mechanism\n')
+    .replace('- [x] Pin what must not change\n', '- [ ] Pin what must not change\n'));
+});
+
+test('status series hands off the log while steps and requests are open', (t) => {
+  const { root, path, branch, open, run, refuse, read } = fixture(t);
+  branch();
+  open('series', '--request', 'Check the plan');
+  const before = read();
+  assert.equal(run('status', 'series'), '');
+  assert.equal(read(), before.replace('Status. running\n', 'Status. series\n'));
+  refuse(['next'], 'No open oneshot run for branch feature/example.');
+  assert.equal(run('next', '--log', join(root, path)).split('\n')[0], 'Next: Ground and gate (feature.md)');
+});
+
+test('inbox prints unread lines before next and done and records the count', (t) => {
+  const { root, path, branch, open, run, read, write } = fixture(t);
+  const file = '.oner/messages for this run';
+  const inbox = join(root, file);
+  branch();
+  assert.equal(open('fix', '--inbox', inbox), path + '\n' + diagnose);
+  const before = read();
+  assert.equal(before.split('\n').slice(6, 9).join('\n'), `Status. running\nInbox. 0 ${inbox}\n`);
+  assert.equal(run('inbox'), '');
+  assert.equal(read(), before);
+  write(file, 'First\n\nSecond\r\n');
+  assert.equal(run('next'), 'Inbox: First\nInbox: Second\n' + diagnose);
+  assert.equal(read(), before.replace('Inbox. 0 ', 'Inbox. 2 '));
+  assert.equal(run('next'), diagnose);
+  write(file, 'First\n\nSecond\r\nThird');
+  assert.equal(run('done', 'Diagnose'), 'Inbox: Third\n' + nameMechanism);
+  const after = before.replace('Inbox. 0 ', 'Inbox. 3 ').replace('- [ ] Diagnose\n', '- [x] Diagnose\n');
+  assert.equal(read(), after);
+  write(file, 'First\n\nSecond\r\nThird\nFourth\n');
+  assert.equal(run('inbox', '--seen', '2'), '');
+  assert.equal(read(), after);
+  assert.equal(run('inbox', '--seen', '4'), '');
+  assert.equal(read(), after.replace('Inbox. 3 ', 'Inbox. 4 '));
+  write(file, 'First\n\nSecond\r\nThird\nFourth\n \nFifth\n');
+  assert.equal(run('inbox'), 'Inbox: Fifth\n');
+  assert.equal(read(), after.replace('Inbox. 3 ', 'Inbox. 5 '));
+  assert.equal(run('inbox'), '');
+  const withoutInbox = after.replace(`Inbox. 3 ${inbox}\n`, '');
+  write(path, withoutInbox);
+  assert.equal(run('inbox', '--seen', '8'), '');
+  assert.equal(run('inbox'), '');
+  assert.equal(read(), withoutInbox);
+});
+
+test('next prints the title and request count for a step written by another skill', (t) => {
+  const { path, branch, open, run, read, write } = fixture(t);
+  branch();
+  open('series', '--request', 'Check the plan');
+  const before = read().replace('- [ ] Ground and gate\n', '- [ ] Find the initiative\n');
+  write(path, before);
+  assert.equal(run('next'), `Next: Find the initiative
+Its text is not in lanes/series.md: read it in the skill that wrote this lane.
+Open requests: 1
+`);
+  assert.equal(read(), before);
+});
