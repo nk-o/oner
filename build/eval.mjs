@@ -8,7 +8,8 @@ import { TARGETS } from './targets.mjs';
 export const CHUNK_LIMIT = 8000;
 
 export function sumMeasurements(values) {
-  return values.length && values.every(Number.isFinite) ? values.reduce((total, value) => total + value, 0) : null;
+  const finite = values.filter(Number.isFinite);
+  return finite.length ? finite.reduce((total, value) => total + value, 0) : null;
 }
 
 function delta(before, after) {
@@ -75,9 +76,11 @@ export function writeResult(output, result, agent = 'codex') {
     for (const key of ['inputTokens', 'outputTokens', 'costUsd', 'durationSeconds']) {
       (entry.aggregates ??= {})[key] = sumMeasurements(runs.map((run) => run[key]));
     }
+    if (agent === 'codex') entry.aggregates.costUsdPartial = runs.some(({ costUsdPartial }) => costUsdPartial);
   }
   if (agent === 'codex') {
     result.costUsd = sumMeasurements(result.cases.map(({ aggregates }) => aggregates.costUsd));
+    result.costUsdPartial = result.cases.some(({ aggregates }) => aggregates.costUsdPartial);
   }
   write(join(output, 'result.json'), JSON.stringify(result, null, 2) + '\n');
 }
@@ -132,8 +135,11 @@ export function copyEvalCases(source, destination, { quick = false } = {}) {
   const excluded = quick ? 'full-' : 'quick-';
   cpSync(source, destination, {
     recursive: true,
-    filter: (path) => !(basename(dirname(path)) === 'graders' &&
-      basename(path).startsWith(excluded) && path.endsWith('.md')),
+    filter: (path) => {
+      if (basename(dirname(path)) !== 'graders' || !path.endsWith('.md')) return true;
+      const name = basename(path);
+      return !name.startsWith(excluded) && !/^(?:(?:quick|full)-)?codex-/.test(name);
+    },
   });
 }
 

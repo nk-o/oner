@@ -10,7 +10,7 @@ Run them from the repository root:
 
 ```
 node bin/eval.mjs                                    # every case once with Claude
-node bin/eval.mjs --agent codex --case 'route-*'      # same cases with Codex
+node bin/eval.mjs --agent codex --case 'route-*'       # same cases with Codex
 node bin/eval.mjs --agent codex --tag e2e --runs 2     # run each end-to-end case twice
 node bin/eval.mjs --baseline                         # Claude with and without oner
 node bin/eval.mjs --before HEAD~1                     # compare against a Git revision
@@ -22,13 +22,15 @@ node bin/eval.mjs --quick                             # select cases tagged quic
 go to `.oner/evals/<timestamp>/`; Claude also writes an HTML report. Each run spends usage
 on the selected agent's account. Codex reuses saved file-based CLI authentication through a
 symlink and runs `gpt-6.2-sol` at medium effort. Use `--model <id>` to override the agent
-model. `--keep` retains the temporary profile and case repositories.
+model. Codex runs four attempts concurrently by default. Set `--concurrency <n>` to change this.
+Each attempt has its own temporary repository and Codex profile. `--keep` retains them.
 
 Use `--before <rev>` to render that revision's rules and run this checkout's cases against
 them. The after arm includes uncommitted changes. Each arm writes `result.json` under
 `.oner/evals/<timestamp>/before/` or `after/`. With `--against <result.json>`, only the after
 arm runs. Results include input tokens (including cached input), output tokens, wall time,
-and any USD cost the agent reports. Missing measurements are shown as `—`.
+and any USD cost the agent reports. Totals sum the available measurements. Missing totals are
+shown as `—`, and `costUsdPartial` marks Codex costs with missing measurements.
 
 The comparison prints each case's before and after score and cost, their changes, and totals.
 `compare.json` records the case rows. A lower case score exits 1. Cost increases and cases
@@ -91,9 +93,10 @@ it, or what the session the user talks to leaves behind.
 | `file_exists` | a file the agent created, by glob. `exists: false` forbids. Files from `fixture.sh` do not count. `[` and `]` are literal characters there, so a character class needs `regex` with `target: files`, the list of created paths. |
 | `llm` | a judgement no pattern can make. Write the body as PASS and FAIL conditions about one observable thing. With `focus: trace` the judge sees only the first and last 12 messages. |
 
-Codex converts JSONL messages and tool events to Claude's trace shape. Shell calls count as
-`Bash`, patch events count as `Edit` or `Write`, and reads of a skill's `SKILL.md` count as
-`Skill`. Graders for unsupported tools report `n/a` and are excluded from the weighted score.
+Codex converts JSONL messages and tool events to Claude's trace shape. Shell commands that only
+read named files count as `Read` per file. Other shell calls count as `Bash`, and patch events
+count as `Edit` or `Write`. Reading a skill's `SKILL.md` also counts as `Skill`. Graders for
+unsupported tools report `n/a` and are excluded from the weighted score.
 `gpt-6-luna` judges LLM graders using the trace, final reply, and fixture files named by the
 grader. Codex results keep the raw and normalized traces and the files created by the run.
 
@@ -107,7 +110,9 @@ Score both runs on what the agent left behind.
 
 Name graders for a quick decision `quick-*.md` and graders that need the full run
 `full-*.md`. Quick runs skip `full-*.md` and full runs skip `quick-*.md`.
-Graders with neither prefix run in both modes.
+Graders with neither prefix run in both modes. Use `claude-*.md` for checks specific to Claude
+and `codex-*.md` for Codex checks. Codex reports Claude-only graders as `n/a`. Claude skips
+Codex-only graders. The agent prefix can follow `quick-` or `full-`.
 
 To check that something comes first, anchor at the start of the transcript:
 `^(?:(?!"type":"tool_use")[\s\S])*"type":"tool_use","id":"[^"]*","name":"Skill"` passes only when

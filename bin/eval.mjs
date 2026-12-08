@@ -8,7 +8,7 @@ import { BuildError, loadConfig } from '../build/config.mjs';
 import { compareEvalResults, comparisonTotals, copyEvalCases, toolPath, writeEvalPlugin, writeQuickEvalHook, writeResult } from '../build/eval.mjs';
 import { runCodexEval, writeCodexEvalHome } from '../build/eval-codex.mjs';
 
-const USAGE = `Usage: node bin/eval.mjs [--agent claude|codex] [--case <glob>] [--tag <tag> | --quick] [--runs <n>] [--baseline | --before <rev> | --against <result.json>] [--model <id>] [--keep] [-- <claude plugin eval options>]
+const USAGE = `Usage: node bin/eval.mjs [--agent claude|codex] [--case <glob>] [--tag <tag> | --quick] [--runs <n>] [--concurrency <n>] [--baseline | --before <rev> | --against <result.json>] [--model <id>] [--keep] [-- <claude plugin eval options>]
 
 Renders this checkout's skills, agents, and AGENTS.md for the selected agent.
 Results go to .oner/evals/<timestamp>/ and are never published. The settings and local/ come
@@ -20,6 +20,7 @@ when a case scores below 1.
   --case <glob>  Only the cases whose name matches, such as 'route-*'
   --tag <tag>    Only the cases with this tag
   --runs <n>     Runs per case (default 1)
+  --concurrency <n>  Concurrent runs for Codex (default 4)
   --baseline     Also run every case without oner and report the difference
   --before <rev> Compare this checkout against a Git revision using the current cases.
                  Exit 1 if any case scores lower than in that revision.
@@ -39,6 +40,7 @@ const own = split === -1 ? args : args.slice(0, split);
 const passThrough = split === -1 ? [] : args.slice(split + 1);
 const forwarded = [];
 let runs = '1';
+let concurrency;
 let baseline = false;
 let before;
 let against;
@@ -56,6 +58,7 @@ for (let i = 0; i < own.length; i++) {
   else if (a === '--quick') quick = true;
   else if (a === '--keep') keep = true;
   else if (a === '--runs' && own[i + 1]) runs = own[++i];
+  else if (a === '--concurrency' && own[i + 1]) concurrency = own[++i];
   else if (a === '--case' && forwarded.includes('--case')) {
     console.error('eval: --case takes one glob, because claude plugin eval keeps only the last one');
     process.exit(2);
@@ -77,6 +80,10 @@ if (conflict) {
 }
 if (!['claude', 'codex'].includes(agent) || !/^[1-9]\d*$/.test(runs) || !Number.isSafeInteger(Number(runs))) {
   console.error(`eval: expected --agent claude or codex and a positive integer for --runs\n\n${USAGE}`);
+  process.exit(2);
+}
+if (concurrency !== undefined && (agent !== 'codex' || !/^[1-9]\d*$/.test(concurrency) || !Number.isSafeInteger(Number(concurrency)))) {
+  console.error('eval: --concurrency takes a positive integer and is only available for Codex');
   process.exit(2);
 }
 if (agent === 'codex' && (baseline || passThrough.length)) {
@@ -166,11 +173,10 @@ async function renderAndRun(source, dir, output) {
   const configModule = source === repo ? { loadConfig } : await import(pathToFileURL(join(source, 'build', 'config.mjs')));
   const config = configModule.loadConfig(configRepo);
   if (agent === 'codex') {
-    const home = join(dir, '.codex');
     const { renderTarget } = await import(pathToFileURL(renderer));
-    writeCodexEvalHome(source, config, home, { local, render: renderTarget });
-    return runCodexEval({ casesDir: join(repo, 'evals'), home: dir, tmp, output, path, runs: Number(runs),
-      pattern: selector('--case'), tag: selector('--tag'), quick, model });
+    const prepareHome = (home) => writeCodexEvalHome(source, config, home, { local, render: renderTarget });
+    return runCodexEval({ casesDir: join(repo, 'evals'), prepareHome, tmp, output, path, runs: Number(runs),
+      pattern: selector('--case'), tag: selector('--tag'), quick, model, concurrency: Number(concurrency ?? 4) });
   }
   if (source === repo) {
     writeEvalPlugin(repo, config, dir, { local, quick });

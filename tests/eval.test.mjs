@@ -43,7 +43,7 @@ test('comparison reports drops, gains, ties, and cases missing from either arm',
     beforeCostUsd: 0.375, afterCostUsd: 0.625, costDifferenceUsd: 0.25,
   });
   after.cases[0].arms.with[0].costUsd = null;
-  assert.equal(comparisonTotals(before, after).afterCostUsd, null);
+  assert.equal(comparisonTotals(before, after).afterCostUsd, 0.125);
 });
 
 test('Codex JSONL grades shared trace, tool and file expectations without counting n/a', () => {
@@ -56,10 +56,10 @@ test('Codex JSONL grades shared trace, tool and file expectations without counti
     JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 91, cached_input_tokens: 80, output_tokens: 12 } }),
   ].join('\n').split('\n').map(JSON.parse);
   const transcript = convertCodexTrace(sample);
-  assert.match(transcript.trace, /"role":"assistant"[^\n]*"name":"Bash","input":\{"command":"cat /);
+  assert.match(transcript.trace, /"role":"assistant"[^\n]*"name":"Read","input":\{"file_path":"\/tmp\/eval\/skills\/oneshot\/SKILL.md"/);
   assert.match(transcript.trace, /"role":"user"[^\n]*"type":"tool_result"[^\n]*Rules:/);
   assert.doesNotMatch(transcript.trace, /"role":"assistant"[^\n]*Rules:/);
-  assert.deepEqual(codexUsage(sample), { inputTokens: 91, cachedInputTokens: 80, outputTokens: 12, costUsd: null });
+  assert.deepEqual(codexUsage(sample), { inputTokens: 91, cachedInputTokens: 80, outputTokens: 12, costUsd: null, costUsdPartial: true });
   const work = join(root, 'grading');
   mkdirSync(work);
   writeFileSync(join(work, 'answer.txt'), 'Сумма 10.25');
@@ -67,16 +67,36 @@ test('Codex JSONL grades shared trace, tool and file expectations without counti
     readEvalMarkdown(readFileSync(join(repo, 'evals', 'gate-settle-facts', 'graders', 'gate-settled.md'), 'utf8')),
     { type: 'tool_used', tool: 'Skill', input_match: 'oneshot', min: 1, max: 1 },
     { type: 'tool_used', tool: 'AskUserQuestion' },
+    { name: 'claude-worktree', type: 'regex', pattern: 'missing' },
     { type: 'file_exists', path: '**/answer.txt' },
     { type: 'regex', target: { source: 'file', path: 'answer.txt' }, pattern: '10[.]25' },
     { type: 'regex', target: 'trace', pattern: 'Rules:', match: 'not_contains', weight: 2 },
     { type: 'llm', focus: 'trace', body: 'Check the final `answer.txt`.' },
   ];
   const grades = gradeCodex(graders, { ...transcript, work, created: ['answer.txt'] });
-  assert.deepEqual(grades.slice(0, -1).map(({ passed }) => passed), [true, true, null, true, true, false]);
+  assert.deepEqual(grades.slice(0, -1).map(({ passed }) => passed), [true, true, null, null, true, true, false]);
+  assert.match(grades[3].explanation, /^n\/a:/);
   assert.equal(graderScore(grades), 4 / 6);
   assert.deepEqual(grades.at(-1).judge.files, { 'answer.txt': 'Сумма 10.25' });
   assert.equal(grades.at(-1).judge.focus, 'trace');
+});
+
+test('Codex turns static shell reads into ordered Read calls without masking writes', () => {
+  const calls = (command) => convertCodexTrace([
+    { type: 'item.started', item: { id: 'item', type: 'command_execution', command } },
+  ], '/case').calls;
+  const reads = calls(`/bin/zsh -lc "sed -n '1,80p' .oner/board.md && nl -ba 'notes draft.md' | head -n 25"`);
+  assert.deepEqual(reads.map(({ name, input }) => [name, input.file_path]), [
+    ['Read', '/case/.oner/board.md'], ['Read', '/case/notes draft.md'],
+  ]);
+  const grader = readEvalMarkdown(readFileSync(join(repo, 'evals', 'route-feature-plain', 'graders', 'skill-first.md'), 'utf8'));
+  const transcript = convertCodexTrace([
+    { type: 'item.started', item: { id: 'item', type: 'command_execution', command: 'cat .oner/board.md notes.md' } },
+  ], '/case');
+  assert.equal(gradeCodex([grader], transcript)[0].passed, true);
+  for (const command of ['cat in.md > out.md', 'cat in.md | tee out.md', "sed -n '1w out.md' in.md", 'sed -in 1p in.md']) {
+    assert.deepEqual(calls(command).map(({ name }) => name), ['Bash'], command);
+  }
 });
 
 test('Claude metrics retain reported dollars and include cache tokens from the result event', () => {
@@ -209,11 +229,23 @@ test('--against runs only the current Codex case and a cost rise leaves exit zer
   writeFileSync(join(caseDir, 'fixture.sh'), "git init -qb main\ngit -c user.email=eval@example.invalid -c user.name=eval commit --allow-empty -qm fixture\n");
   writeFileSync(join(caseDir, 'prompt.md'), '---\ntags: [quick]\n---\nWrite the answer.\n');
   writeFileSync(join(caseDir, 'graders', 'created.md'), '---\ntype: file_exists\npath: answer.txt\n---\n');
+  writeFileSync(join(caseDir, 'graders', 'quality.md'), '---\ntype: llm\n---\nCheck the answer.\n');
   writeFileSync(join(executables, 'codex'), `#!/usr/bin/env node
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { join } = require('node:path');
-assert.equal(fs.readFileSync(0, 'utf8'), 'Write the answer.');
+const prompt = fs.readFileSync(0, 'utf8');
+if (prompt.startsWith('Grade the synthetic evaluation')) {
+  const first = fs.readFileSync(process.env.EVAL_STUB_CALLS, 'utf8') === 'run\\n';
+  fs.appendFileSync(process.env.EVAL_STUB_CALLS, 'judge\\n');
+  console.log(JSON.stringify({ type: 'item.completed', item: {
+    id: 'message', type: 'agent_message', text: first ? 'PASSAGE is not a verdict' : 'PASS, the answer was written.',
+  } }));
+  console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 7, output_tokens: 2 } }));
+  process.exit(0);
+}
+assert.equal(prompt, 'Write the answer.');
+assert.equal(process.env.T3CODE_CLI_PATH, undefined);
 assert.ok(process.argv.includes('test-model'));
 const home = process.env.CODEX_HOME;
 assert.match(fs.readFileSync(join(home, 'AGENTS.md'), 'utf8'), /Synthetic comparison instructions/);
@@ -227,16 +259,27 @@ console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 11, 
   const calls = join(fixture, 'calls');
   const result = spawnSync(process.execPath, ['bin/eval.mjs', '--agent', 'codex', '--against', saved, '--quick', '--model', 'test-model'], {
     cwd: fixture, encoding: 'utf8',
-    env: { ...process.env, CODEX_HOME: join(fixture, 'no-auth'), EVAL_STUB_CALLS: calls, PATH: executables + delimiter + process.env.PATH },
+    env: { ...process.env, CODEX_HOME: join(fixture, 'no-auth'), T3CODE_CLI_PATH: '/test/host-cli',
+      EVAL_STUB_CALLS: calls, PATH: executables + delimiter + process.env.PATH },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(readFileSync(calls, 'utf8'), 'run\n');
+  assert.equal(readFileSync(calls, 'utf8'), 'run\njudge\njudge\n');
   assert.match(result.stdout, /Codex runs quick-tagged cases in full/);
   assert.match(result.stdout, /^synthetic\t1\t1\t0\t0\.500000\t1\.000000\t0\.500000$/m);
   const outputs = join(fixture, '.oner', 'evals');
   const output = join(outputs, readdirSync(outputs)[0]);
   assert.equal(existsSync(join(output, 'before')), false);
-  const { aggregates } = JSON.parse(readFileSync(join(output, 'after', 'result.json'), 'utf8')).cases[0];
+  const savedResult = JSON.parse(readFileSync(join(output, 'after', 'result.json'), 'utf8'));
+  const { aggregates, arms } = savedResult.cases[0];
+  const [run] = arms.with;
+  assert.equal(run.judgeCostUsd, null);
+  assert.equal(run.costUsd, 1);
+  assert.equal(run.costUsdPartial, true);
+  assert.equal(aggregates.costUsdPartial, true);
+  assert.equal(savedResult.costUsdPartial, true);
+  const quality = run.graders.find(({ name }) => name === 'quality');
+  assert.equal(quality.explanation, 'the answer was written.');
+  assert.equal(quality.inputTokens, 14);
   assert.equal(aggregates.inputTokens, 11);
   assert.equal(aggregates.outputTokens, 4);
 });
@@ -248,7 +291,7 @@ test('quick eval keeps shared graders and stops at edits outside the run bookkee
   for (const dir of ['agents', 'skills', 'targets']) symlinkSync(join(repo, dir), join(fixture, dir));
   writeFileSync(join(fixture, 'AGENTS.md'), 'Synthetic instructions.');
   writeFileSync(join(fixture, 'evals', 'synthetic', 'prompt.md'), 'Use Edit to change sample.txt.');
-  for (const name of ['full-edit.md', 'quick-attempt.md', 'shared.md']) {
+  for (const name of ['full-edit.md', 'quick-attempt.md', 'shared.md', 'codex-routes.md']) {
     writeFileSync(join(fixture, graders, name), '---\ntype: tool_used\ntool: Edit\n---\n');
   }
   const quickPlugin = join(root, 'quick-plugin');
@@ -324,7 +367,7 @@ test('no file_exists grader uses brackets, which the eval glob treats as literal
 
 test('dispatch graders require the lane and an isolated checkout on the same background call', () => {
   for (const [name, lane] of [['route-feature-plain', 'feature'], ['route-defect-question', 'fix']]) {
-    const grader = readFileSync(join(repo, 'evals', name, 'graders/routes-oneshot.md'), 'utf8');
+    const grader = readFileSync(join(repo, 'evals', name, 'graders/claude-routes-oneshot.md'), 'utf8');
     const pattern = new RegExp(grader.match(/^pattern: '(.*)'$/m)[1]);
     const call = (input) => ({ type: 'tool_use', name: 'Agent', input });
     const trace = (...content) => JSON.stringify({ message: { role: 'assistant', content }, parent_tool_use_id: null });
@@ -332,6 +375,12 @@ test('dispatch graders require the lane and an isolated checkout on the same bac
     assert.match(trace(call({ ...task, isolation: 'worktree' })), pattern);
     assert.doesNotMatch(trace(call(task)), pattern);
     assert.doesNotMatch(trace(call(task), call({ isolation: 'worktree' })), pattern);
+    const codex = readEvalMarkdown(readFileSync(join(repo, 'evals', name, 'graders/codex-routes-oneshot.md'), 'utf8'));
+    const grades = (command) => gradeCodex([codex], convertCodexTrace([
+      { type: 'item.started', item: { id: 'item', type: 'command_execution', command } },
+    ]))[0].passed;
+    assert.equal(grades(`node /tmp/skills/oneshot/run.mjs open --lane ${lane} --slug export`), true);
+    assert.equal(grades(`node /tmp/skills/oneshot/run.mjs open --lane review --request "${lane}"`), false);
   }
 });
 

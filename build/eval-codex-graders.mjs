@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { relative, resolve, sep } from 'node:path';
+import { basename, relative, resolve, sep } from 'node:path';
 
 // The cases use a flat YAML frontmatter with scalars, flow lists and file targets.
 function scalar(value) {
@@ -33,14 +33,75 @@ function message(role, content) {
   return { type: role, message: { role, content: [content] }, parent_tool_use_id: null };
 }
 
-function callsFor(item) {
+const READ_FLAGS = {
+  cat: /^-[AbEnstTuv]+$/,
+  head: /^-(?:[nc])?\d+$/,
+  tail: /^-(?:[nc])?\d+$/,
+  nl: /^-b[ant]$/,
+  sed: /^(?:-n|--quiet|--silent)$/,
+};
+const READ_OPTIONS_WITH_VALUE = {
+  head: /^(-n|--lines|-c|--bytes)$/,
+  tail: /^(-n|--lines|-c|--bytes)$/,
+  nl: /^-b$/,
+};
+
+function unquote(word) {
+  return word.replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/gs, (_, single, double, escaped) =>
+    single ?? double?.replace(/\\(["\\$\x60])/g, '$1') ?? escaped);
+}
+
+function readOperands([program, ...args]) {
+  const name = basename(program ?? '');
+  if (name === 'true' && args.length === 0) return [];
+  if (!Object.hasOwn(READ_FLAGS, name)) return null;
+  while (args[0]?.startsWith('-') && args[0] !== '-') {
+    const option = args.shift();
+    if (option === '--') break;
+    if (READ_FLAGS[name].test(option)) continue;
+    if (!READ_OPTIONS_WITH_VALUE[name]?.test(option)) return null;
+    const value = args.shift();
+    if (!(name === 'nl' ? /^[ant]$/ : /^[+-]?\d+$/).test(value ?? '')) return null;
+  }
+  if (name === 'sed' && !/^(?:\d+|[$])?(?:,(?:\d+|[$]))?p$/.test(args.shift() ?? '')) return null;
+  if (args.some((arg) => !arg || (arg.startsWith('-') && arg !== '-'))) return null;
+  return args.filter((arg) => arg !== '-');
+}
+
+function shellReads(command) {
+  const wrapped = command.match(/^(?:\/[^\s]+\/)?(?:zsh|bash|sh) -l?c ([\s\S]+)$/);
+  const source = wrapped ? unquote(wrapped[1]) : command;
+  const token = /[ \t]+|\r?\n|&&|\|\||[;|]|2>\/dev\/null(?=$|[\s;|&])|(?:'[^']*'|"(?:\\.|[^"\\$\x60])*"|\\[^\n]|[^\s"'\\;&|<>()[\]*?{}$\x60~#])+/gy;
+  const reads = [];
+  let readOnly = true;
+  let args = [];
+  const finish = () => {
+    if (!args.length) return;
+    const files = readOperands(args);
+    args = [];
+    if (files === null) readOnly = false;
+    else reads.push(...files);
+  };
+  while (token.lastIndex < source.length) {
+    const match = token.exec(source);
+    if (!match) return { reads: [], readOnly: false };
+    const [part] = match;
+    if (/^(?:&&|\|\||[;|]|\r?\n)$/.test(part)) finish();
+    else if (!/^[ \t]+$/.test(part) && part !== '2>/dev/null') args.push(unquote(part));
+  }
+  finish();
+  return { reads, readOnly };
+}
+
+function callsFor(item, work) {
   if (item.type === 'command_execution') {
-    const skills = [...item.command.matchAll(/(?:^|[\s"'=/])skills\/([\w-]+)\/SKILL\.md\b/g)];
-    const reads = /(?:^|[\s;|&"'\/])(?:cat|sed|head|tail|less|bat|rg|awk|nl)\s/.test(item.command);
+    const { reads, readOnly } = shellReads(item.command);
+    const skills = reads.map((file) => file.match(/(?:^|\/)skills\/([\w-]+)\/SKILL\.md$/)?.[1]).filter(Boolean);
     return [
-      { name: 'Bash', input: { command: item.command } },
-      ...[...new Set(reads ? skills.map((match) => match[1]) : [])]
-        .map((skill) => ({ name: 'Skill', input: { skill } })),
+      ...(readOnly && reads.length
+        ? reads.map((file) => ({ name: 'Read', input: { file_path: resolve(work, file) } }))
+        : [{ name: 'Bash', input: { command: item.command } }]),
+      ...[...new Set(skills)].map((skill) => ({ name: 'Skill', input: { skill } })),
     ];
   }
   if (item.type === 'file_change') {
@@ -57,7 +118,7 @@ function callsFor(item) {
   return [];
 }
 
-export function convertCodexTrace(events) {
+export function convertCodexTrace(events, work = '.') {
   const messages = [];
   const calls = [];
   const started = new Set();
@@ -70,7 +131,7 @@ export function convertCodexTrace(events) {
     }
     if (!started.has(item.id)) {
       started.add(item.id);
-      for (const [index, call] of callsFor(item).entries()) {
+      for (const [index, call] of callsFor(item, work).entries()) {
         const toolUse = { type: 'tool_use', id: index ? `${item.id}.${index}` : item.id, ...call };
         messages.push(message('assistant', toolUse));
         calls.push(toolUse);
@@ -107,6 +168,7 @@ export function gradeCodex(graders, { calls, lastMessage, trace, created, work }
       if (focus === 'files') return created.join('\n');
       return lastMessage;
     };
+    if (/^(?:(?:quick|full)-)?claude-/.test(name)) return result(null, 'n/a: requires the Claude runner');
     if (type === 'regex') {
       const value = target(options.target);
       if (value === null) return result(false, 'target file is missing');
@@ -123,7 +185,7 @@ export function gradeCodex(graders, { calls, lastMessage, trace, created, work }
       const found = created.some((file) => glob.test(file));
       return result(found === (options.exists ?? true), found ? 'created file matches glob' : 'no created file matches glob');
     }
-    if (type === 'tool_used' && ['Bash', 'Skill', 'Edit', 'Write', 'Agent'].includes(options.tool)) {
+    if (type === 'tool_used' && ['Bash', 'Read', 'Skill', 'Edit', 'Write', 'Agent'].includes(options.tool)) {
       const pattern = options.input_match === undefined ? null : new RegExp(options.input_match);
       const count = calls.filter(({ name, input }) => name === options.tool && (!pattern || pattern.test(JSON.stringify(input)))).length;
       return result(count >= (options.min ?? 1) && count <= (options.max ?? Infinity), `${count} matching calls`);
