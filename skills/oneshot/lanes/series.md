@@ -173,7 +173,7 @@ pushes, or deploys. You do, one command at a time, and run `next` again.
    | Action | What you do |
    | --- | --- |
    | `start` | Cut the new stage branch from the updated default branch. With `.claude/worktree.json`, use `{{skills_dir}}/worktree/wt.sh new <branch>` unless the client supplies the checkout. Otherwise run `git fetch origin` and `git switch -C <branch> origin/<base>` in the assigned checkout. For T3 Code, follow its [checkout reference](../references/t3-code.md#checkout). Open the stage run there and build it. |
-   | `attach` | Reconcile the existing attempt per [Checking an existing worker](../references/dispatcher.md#checking-an-existing-worker), including when its pull request is already open. If the detail names a series runner, leave the program with that runner. |
+   | `attach` | Ask the host about the worker the detail names, including when its pull request is already open. Running: `bind` it again. Ended: `ended --attempt <id>` and `next`. When the host cannot tell, ask the user before starting a replacement. If the detail names a series runner, leave the program with that runner. |
    | `review` | Check the pull request at the named head, then run `series.mjs reviewed --stage <id> --head <full sha>` once the review passes. A conflict-free update from the base keeps the review. |
    | `tracker` | Find the stage's sub-issue in `tracker.json`. Edit its agent comment to say the stage is released, creating it only when missing, and move the sub-issue to done, since only the coordinator closes it. Read both back and compare, then run `series.mjs tracked --stage <id>`. A retry edits the same comment. |
    | `build` | Work the stage run until its pull request is open. |

@@ -202,8 +202,12 @@ release command calls a file outside the program folder, which only `next` check
 dispatcher reserves or cancels the program. The runner owns `next`, `wait`, and `resume`.
 Step 5 goes to a background series runner on the executor of the **Recommendations**
 row whose work names orchestration, else on this session's provider at its `lead` row. Every
-start of a runner, a restart included, follows **Starting a worker** in the [dispatcher
-reference](../oneshot/references/dispatcher.md). The reservation is for the program folder.
+start of a runner, a restart included, takes the program's slot first: `series.mjs reserve
+--program <folder>` prints the attempt (exit 75 names the runner that already holds it, so ask
+the host about that one instead), `series.mjs launch --attempt <id>` runs right before the
+host starts the runner per the [dispatcher reference](../oneshot/references/dispatcher.md),
+and `series.mjs bind --attempt <id> --worker <host id>` records it. `ended --attempt <id>`
+releases the slot once the host shows the runner stopped.
 
 Its brief: load `lead` and take the series over per **Taking a series over**; the program
 folder and the attempt to pass as `--attempt <id>` to every `next`; the board's **Decisions**
@@ -228,8 +232,9 @@ On cancellation, append `cancel` to the inbox and run `series.mjs cancel --progr
 <folder>`. This stops the program and lists any attempts the host still needs to reconcile.
 A runner that reads `cancel` or gets `stopped` from `next` cancels its stage delegates
 through the host, runs `ended` for each one confirmed stopped, and returns any unresolved
-attempts. If the runner already ended, the dispatcher takes those steps. Keep unresolved
-attempts on the board and use **Checking an existing worker**. A cancelled program stays stopped.
+attempts. If the runner already ended, the dispatcher takes those steps. An attempt the host
+cannot account for stays on the board until the owner confirms its worker stopped. A cancelled
+program stays stopped.
 
 ## Taking a series over
 
