@@ -92,6 +92,29 @@ State the behaviour you want. "Write one-line comments" works; "don't write long
 puts long comments in front of the agent. Keep a prohibition for a hard limit that has no
 positive form, and pair it with what to do instead.
 
+## Leave the model room
+
+Current models plan, check their own work, and delegate without being told. Text written to
+make up for an older model's gaps costs every run and buys nothing, and a fixed method caps
+what a stronger model would do. Give the goal, the reason, and the condition that ends the
+step, and leave the method to the agent unless the order or completeness of the steps matters.
+
+- One final check against the completion condition, not a re-check inside each step.
+- No reasoning to write out: no fixed lists of thoughts, no questions answered in a log that
+  nothing reads.
+- No mandatory delegation or fixed roles. Say when a delegate pays: a separate context, work
+  that runs at once, or a reader who did not write the change.
+- No emphasis words (IMPORTANT, MUST, CRITICAL) to make a rule land. A rule that gets skipped
+  needs a sharper condition or its reason, and work that looks shallow calls for a higher
+  `effort` setting before another instruction.
+- A count, a threshold, or a limit carries its measurement or its reason, or it goes.
+
+Keep what the model cannot know or must not decide alone: a boundary (consent, the stop list,
+production, stored data, secrets), a step a script parses, the user's preferences, and a trap
+specific to a tool or a codebase. The set runs on Claude, Codex, and Grok from one text, so a
+rule one provider needs is written for all of them, and the evals on each decide whether it
+stays.
+
 ## The pruning pass
 
 Run it on every file you edit, and on `AGENTS.md` whenever it grows.
@@ -106,10 +129,15 @@ Run it on every file you edit, and on `AGENTS.md` whenever it grows.
   the model's default, so settle a disagreement by running the skill, not by arguing.
 - **Sediment.** A line about a file, flag, or step that no longer exists is worse than none.
   Check every name the text cites still exists.
+- **Measured deletion.** A rule whose failure no eval case or recent run reproduces is a
+  candidate to delete. Delete it, run `node bin/eval.mjs --agent codex --against <the last
+  saved result.json>` on the cases it touches, and keep the deletion when no score drops.
 
 ## Before you finish
 
 - `node bin/build.mjs --auto` passes. It refuses frontmatter a host would skip.
+- A new rule in `AGENTS.md` or a skill step comes with an eval case under `evals/` that fails
+  without it, per `evals/README.md`.
 - Every `{{token}}` and path follows `CLAUDE.md`.
 - Read the description alone and ask whether a session that needs this skill would load it,
   and whether one that does not would stay away.
