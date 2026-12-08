@@ -20,6 +20,8 @@ background work in its own checkout; `context: "fresh"`, which the app accepts o
 rest of the brief is the background; `use_worktree: true`; the owning repository's folder as
 `cwd` when it is not this session's project; and the task id in its title. Its `local_…` id is
 the worker id, and a note reaches this session when it ends a turn. Its follow-ups still go
-through the inbox, not `SendMessage`. When the app refuses the session or shows that it could
+through the inbox, not `SendMessage`; `stop_session` cancels it, and `archive_session` clears a
+finished one from the sidebar. The owner's **Dispatch** rule asks for that archiving, so it
+needs no separate yes. When the app refuses the session or shows that it could
 not start, as it does for a repository it has never opened a session in, start the same worker
 as a background `Agent` per the paragraph above.

@@ -32,5 +32,5 @@ failed launch. The app does not tell this chat when a worker finishes, so at the
 status request, read each `working` row's chat with `read_thread` and handle a finished one as a
 return. No tool stops another chat: cancel through the inbox, and name the chat to the owner
 when it must stop at once. Never use `send_message_to_thread` on a worker; its inbox carries
-follow-ups. The Codex CLI has no such tools, so a CLI session runs the task itself in its
+follow-ups. `set_thread_archived` clears a finished worker's chat from the sidebar. The Codex CLI has no such tools, so a CLI session runs the task itself in its
 checkout.
