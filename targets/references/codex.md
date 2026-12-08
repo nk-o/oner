@@ -13,8 +13,5 @@ if the wait returns before the result. Wait through that tool without sleeps bet
 Follow the active client's tool rules for any app-managed delegate.
 
 For **Dispatch**, use the active client's background worker when it provides one, as in
-[T3 Code](t3-code.md). In standalone Codex, follow the ordinary route. Native subagents use
-the wait flow above. Codex CLI can run a separate `codex exec --worktree --json` process,
-but a dispatcher would need an integration that owns that process and delivers its result
-to this session. The [App Server](https://learn.chatgpt.com/docs/app-server) exposes thread
-status, turn completion, and interruption for such an integration.
+[T3 Code](t3-code.md). The Codex app and CLI have none, so the session runs the task itself
+in the thread's checkout, and native subagents use the wait flow above.

@@ -1513,36 +1513,15 @@ test('auto waits for normal memory pressure and keeps the reservation across ses
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['attach']);
 });
 
-test('a dispatcher worker holds its slot through silence and cannot be reserved again', () => {
+test('a leftover dispatcher task reservation does not block a stage from starting', () => {
   const f = fixture({ reservations: true });
-  const reserve = (task) => f.series(['reserve', '--task', task], f.root);
-  const first = reserve('desk-1');
-  assert.equal(first.status, 0, first.stderr);
-  const attempt = /attempt ([a-f0-9-]+)\)$/.exec(first.stdout.trim())?.[1];
-  assert.ok(attempt);
-  assert.match(reserve('desk-1').stdout, new RegExp(attempt));
-  const queued = reserve('desk-2');
-  assert.equal(queued.status, 75);
-  assert.match(queued.stdout, /^wait-slot desk-2: waits for the reserved worker to launch/);
-  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['wait-slot']);
+  mkdirSync(dirname(f.registry), { recursive: true });
+  writeFileSync(f.registry, JSON.stringify([{ task: 'desk-1', attempt: 'old-attempt', expires: Date.now() + 60_000 }]));
 
-  assert.equal(f.series(['bind', '--attempt', attempt, '--worker', 'task-a'], f.root).status, 0);
-  assert.equal(reserve('desk-2').status, 0);
-  assert.equal(f.series(['ended', '--attempt', attempt], f.root).status, 0);
-  assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')).map((slot) => slot.task), ['desk-2']);
-
-  const [second] = JSON.parse(readFileSync(f.registry, 'utf8'));
-  assert.equal(f.series(['bind', '--attempt', second.attempt, '--worker', 'desk-2'], f.root).status, 0);
-  writeFileSync(f.registry, JSON.stringify([{ ...JSON.parse(readFileSync(f.registry, 'utf8'))[0], expires: Date.now() + 1000 }]));
-  assert.equal(f.series(['bind', '--attempt', second.attempt, '--worker', 'desk-2'], f.root).status, 0);
-  assert.ok(JSON.parse(readFileSync(f.registry, 'utf8'))[0].expires > Date.now() + 60 * 60 * 1000);
-  writeFileSync(f.registry, JSON.stringify([{ ...JSON.parse(readFileSync(f.registry, 'utf8'))[0], expires: 0 }]));
-  const duplicate = reserve('desk-2');
-  assert.equal(duplicate.status, 75, duplicate.stdout);
-  assert.match(duplicate.stdout, /desk-2.*ask the owner to confirm/i);
-  assert.equal(f.series(['ended', '--attempt', second.attempt]).status, 0);
-  assert.deepEqual(kinds(f.series(['next']), 'schema'), ['start']);
-  assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')).map((slot) => slot.task ?? slot.stage), ['schema']);
+  const r = f.series(['next']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(kinds(r, 'schema'), ['start']);
+  assert.deepEqual(JSON.parse(readFileSync(f.registry, 'utf8')).map((slot) => slot.stage), ['schema']);
 });
 
 test('a launch without a recorded worker survives reservation expiry and rejects a second launch', () => {
