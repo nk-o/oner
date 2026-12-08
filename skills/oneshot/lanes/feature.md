@@ -22,7 +22,7 @@ is your call, per **Delegating the work**.
 2. **Spec.** Run `spec` in unattended mode, into the folder step 1 of the skill created. It
    does not take a number of its own. Its two checkpoints become status notes that wait for
    nothing, because the decisions behind them were approved at step 1 of this lane.
-3. **Split the work.** Answer the four questions under **Delegating the work** in the run log.
+3. **Split the work.** Decide it per **Delegating the work** in the skill, and log the line it asks for.
    When an answer changes a task's file list or a stage boundary, fix plan.md, because its file
    lists are what `implement` parallelizes on.
 4. **Pin what must not change.** `brainstorm` listed the existing callers whose behavior this

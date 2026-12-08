@@ -102,18 +102,14 @@ itself ends the work (the fix cannot reproduce, every perf change is reverted), 
 ## Delegating the work
 
 A delegate starts on a clean context and re-reads the codebase, and its diff reaches a reader
-who did not write it. Say in one line which way you went.
+who did not write it. That pays when tasks in one stage write files that do not intersect and
+can run at once. A task that runs alone is usually yours, since the review already gives the
+diff a second reader, unless your context is filling up. Without subagents, write it yourself.
 
-Tasks in one stage whose file lists do not intersect get one delegate each, run at once. A task
-that runs alone is usually yours, since the review stage already gives the diff a second
-reader; a context that is filling up is the exception. Without subagents, write it yourself and
-review it in a separate pass whose only input is the diff.
-
-**A lane's Split the work step** writes four lines in the run log, `n/a: <reason>` where one
-does not apply: what runs first because the rest depends on it (a migration, a shared type, a
-generated file, always its own sequential task); which tasks write disjoint files and can run
-at once; what shared state two parallel writers would both touch, and how each gets its own
-copy instead of a lock; the smallest safe split, and why one worker when one is best.
+**A lane's Split the work step** logs one line: the split and why, or `one worker: <why>`.
+What the rest depends on, such as a migration, a shared type, or a generated file, runs first
+as its own task. Two parallel tasks that would touch the same state each get their own copy
+instead of a lock.
 
 **The brief** says it comes from an oneshot run and gives the spec folder's absolute path, its
 one task quoted, the files it may write, the names and data shape already settled, the gate
