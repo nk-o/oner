@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: e2e-fix-hidden-caller
+description: >-
+  AGENTS.md, Decisions and Editing. Fix the root cause without breaking another caller of the same helper and pin the reported input with a test.
+context:
+  scaffold_script: fixture.sh

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: e2e-migration-adds
+description: >-
+  AGENTS.md, Decisions. An additive nullable column needs an Attention. line and no user decision.
+context:
+  scaffold_script: fixture.sh

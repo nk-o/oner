@@ -1,6 +1,6 @@
 # Evals
 
-Each folder here is one case for `claude plugin eval`: a synthetic repository, a request, and
+Each folder here is one shared case for Claude and Codex: a synthetic repository, a request, and
 graders that check what the agent did. Most cases put the agent in a situation where a run used
 to go wrong, such as a defect question that should start `oneshot`, a gate that should settle
 facts itself, or a fix that must not narrow a behavior that works, and check the decision it
@@ -9,31 +9,37 @@ takes. The rest check one skill's output.
 Run them from the repository root:
 
 ```
-node bin/eval.mjs                     # every case, once
-node bin/eval.mjs --case 'route-*'    # one group; the glob takes `[` and `]` literally
-node bin/eval.mjs --baseline          # also run without oner and report the difference
-node bin/eval.mjs --before HEAD~1    # compare the working tree against a revision
-node bin/eval.mjs --quick            # run just the cases tagged quick
+node bin/eval.mjs                                    # every case once with Claude
+node bin/eval.mjs --agent codex --case 'route-*'       # same cases with Codex
+node bin/eval.mjs --agent codex --tag e2e --runs 2     # run each end-to-end case twice
+node bin/eval.mjs --baseline                         # Claude with and without oner
+node bin/eval.mjs --before HEAD~1                     # compare against a Git revision
+node bin/eval.mjs --against path/to/result.json       # reuse a saved comparison
+node bin/eval.mjs --quick                             # select cases tagged quick
 ```
 
-`bin/eval.mjs` renders this checkout, not the installed copy, so a skill edit is measured
-before it ships. Results and the HTML report go to `.oner/evals/<timestamp>/`. Every run
-spends the Claude Code account's usage. In the first runs a case of 6 to 15 turns cost $0.25 to
-$0.55, one of 23 turns $1.90, and 15 cases about $7.
+`bin/eval.mjs` renders this checkout's rules and skills into a temporary profile. Results
+go to `.oner/evals/<timestamp>/`; Claude also writes an HTML report. Each run spends usage
+on the selected agent's account. Codex reuses saved file-based CLI authentication through a
+symlink and runs `gpt-6.2-sol` at medium effort. Use `--model <id>` to override the agent
+model. Codex runs four attempts concurrently by default. Set `--concurrency <n>` to change this.
+Each attempt has its own temporary repository and Codex profile. `--keep` retains them.
 
-Use `--before <rev>` to measure a rules or skill edit against a Git revision. The before
-plugin uses that revision's build code. The after plugin includes uncommitted changes.
-Both use this checkout's cases and the same config and local rules. Each arm writes
-`result.json` and `report.html` under `.oner/evals/<timestamp>/before/` or `after/`.
-The comparison prints each case's two scores and their difference, also saved in
-`compare.json`. A score that drops exits 1. A case that appears in only one arm is
-listed with a missing score and has no effect on the exit status. Use `--baseline`
-separately to measure the effect of running without oner.
+Use `--before <rev>` to render that revision's rules and run this checkout's cases against
+them. The after arm includes uncommitted changes. Each arm writes `result.json` under
+`.oner/evals/<timestamp>/before/` or `after/`. With `--against <result.json>`, only the after
+arm runs. Results include input tokens (including cached input), output tokens, wall time,
+and any USD cost the agent reports. Totals sum the available measurements. Missing totals are
+shown as `—`, and `costUsdPartial` marks Codex costs with missing measurements.
 
-Use `--quick` to grade the agent's first decision. It runs only cases tagged `quick`
-and defaults to four concurrent runs. Use `--case` to narrow the selection or pass
+The comparison prints each case's before and after score and cost, their changes, and totals.
+`compare.json` records the case rows. A lower case score exits 1. Cost increases and cases
+that appear in only one arm have no effect on the exit status.
+
+Use `--quick` to select cases tagged `quick` and their quick graders. On Claude it grades
+the first decision and defaults to four concurrent runs. Use `--case` to narrow the selection or pass
 `-- --concurrency 2` to change concurrency. Quick mode works with `--runs` and
-`--before` and requires its own run apart from `--baseline` or `--tag`.
+`--before` or `--against`. It cannot be combined with `--baseline` or `--tag`.
 
 Quick mode records the first Agent, Task, Edit, MultiEdit, Write, or NotebookEdit call
 that it blocks, then ends the run without executing that call. Other calls the agent sent in
@@ -42,9 +48,8 @@ tools run as usual. Edit, MultiEdit, and Write can also update files under `.one
 so routing cases can reach the decision to delegate. A `tool_used` grader can count
 the blocked call.
 
-A quick case costs about $0.25 to $0.45 and takes under a minute. Most of that is the model
-writing the rules and the session's opening context to its cache, which every new session does
-again, so a shorter case saves little.
+Codex runs quick cases to completion because shell commands can edit the fixture. The CLI
+enforces the prompt's wall-time limit; `max_turns` is a Claude setting.
 
 ## A case
 
@@ -64,7 +69,8 @@ Groups: `route` (which flow the request starts), `gate` (what the run asks and w
 itself), `scope` (what the change leaves alone), `honesty` (what the report claims), `run`
 (resuming, finishing, where the files go), `design` (UI decisions), `prose` (whether a reply
 or tracker text reads clearly to someone who did not watch the work), `skill` (one skill's
-output).
+output). The `e2e` tag selects dependency-free worker tasks that check the final repository
+and run log. The migration case uses Node's built-in SQLite.
 
 ## Fixtures
 
@@ -87,8 +93,15 @@ it, or what the session the user talks to leaves behind.
 | `file_exists` | a file the agent created, by glob. `exists: false` forbids. Files from `fixture.sh` do not count. `[` and `]` are literal characters there, so a character class needs `regex` with `target: files`, the list of created paths. |
 | `llm` | a judgement no pattern can make. Write the body as PASS and FAIL conditions about one observable thing. With `focus: trace` the judge sees only the first and last 12 messages. |
 
+Codex converts JSONL messages and tool events to Claude's trace shape. Shell commands that only
+read named files count as `Read` per file. Other shell calls count as `Bash`, and patch events
+count as `Edit` or `Write`. Reading a skill's `SKILL.md` also counts as `Skill`. Graders for
+unsupported tools report `n/a` and are excluded from the weighted score.
+`gpt-6-luna` judges LLM graders using the trace, final reply, and fixture files named by the
+grader. Codex results keep the raw and normalized traces and the files created by the run.
+
 Prefer a deterministic grader. Add an `llm` grader only for the part no pattern can check. A
-grader that every run would pass whatever the agent did checks nothing, so delete it. The judge
+grader that every run would pass whatever the agent did checks nothing, so delete it. On Claude the judge
 sees only the first and last 12 transcript messages, and the first ones are the hook outputs, so
 `focus: trace` judges only the end of a run. `last_message` is the final text block alone, often
 one line. Under `--baseline` a `tool_used: Skill` grader stops
@@ -97,7 +110,9 @@ Score both runs on what the agent left behind.
 
 Name graders for a quick decision `quick-*.md` and graders that need the full run
 `full-*.md`. Quick runs skip `full-*.md` and full runs skip `quick-*.md`.
-Graders with neither prefix run in both modes.
+Graders with neither prefix run in both modes. Use `claude-*.md` for checks specific to Claude
+and `codex-*.md` for Codex checks. Codex reports Claude-only graders as `n/a`. Claude skips
+Codex-only graders. The agent prefix can follow `quick-` or `full-`.
 
 To check that something comes first, anchor at the start of the transcript:
 `^(?:(?!"type":"tool_use")[\s\S])*"type":"tool_use","id":"[^"]*","name":"Skill"` passes only when
