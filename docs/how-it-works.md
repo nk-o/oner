@@ -94,3 +94,31 @@ An older setup linked each agent's directories into a checkout at `~/.agents`. T
 replaces each link with real files and keeps what `settings.json` held. Once it has run, remove
 `~/.agents`, because several agents read `~/.agents/skills` on their own and would list every
 skill twice.
+
+## Supported agents
+
+| Agent | Skills | Rules | Subagents | Hooks |
+| --- | --- | --- | --- | --- |
+| Claude Code | `~/.claude/skills` | `~/.claude/CLAUDE.md` | `agents/*.md` | merged into `settings.json` |
+| Codex | `~/.codex/skills` | `~/.codex/AGENTS.md` | `agents/*.toml` | merged into `hooks.json`, trusted once with `/hooks` |
+| Cursor | `~/.cursor/skills` | passed in by the `sessionStart` hook | `agents/*.md` | merged into `hooks.json` |
+| Gemini CLI | `~/.gemini/skills` | `~/.gemini/GEMINI.md` | `agents/*.md` | merged into `settings.json` |
+| GitHub Copilot CLI | `~/.copilot/skills` | `~/.copilot/copilot-instructions.md` | `agents/*.agent.md` | none |
+| OpenCode | the Claude Code copy while that target is on | `~/.config/opencode/AGENTS.md` | `agents/*.md` | none |
+| Grok Build | the Claude Code copy while that target is on | `~/.grok/AGENTS.md` | none | `hooks/agent-config.json` |
+
+An agent is on by default when its directory exists. The hook that keeps an unattended `/oneshot`
+run going works in Claude Code and Codex. The Gemini CLI, Copilot, OpenCode, and Grok targets
+follow each tool's documentation and have not been run against the tool itself.
+
+## Evals
+
+`evals/` holds cases that check what the agent decides with these skills: which flow a request
+starts, what the gate asks, what a fix leaves alone, what a report claims. They run through
+Claude Code's `claude plugin eval` on this checkout, so a skill edit is measured before it
+ships. [evals/README.md](../evals/README.md) has the format.
+
+```
+node bin/eval.mjs --case 'route-*'
+```
+

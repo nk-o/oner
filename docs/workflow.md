@@ -1,6 +1,6 @@
 # Working by hand
 
-The README lists the steps of a feature done one skill at a time. This page explains how the
+[skills.md](skills.md) lists the steps of a feature done one skill at a time. This page explains how the
 planning skills split the work and how to prepare a project for it.
 
 ## Worktrees
