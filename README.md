@@ -1,23 +1,13 @@
-<div align="center">
-
 # oner
 
 **Oneshot every task, from a quick fix to a big feature or a whole product.**
 
-oner is an autopilot for your coding agents. Say what you need in plain words, and they plan
-it, build it, test it in the running app, get it reviewed, and ship it. They stop to ask only
-when a decision is really yours.
-
-Claude Code · Codex · Cursor · Gemini CLI · GitHub Copilot CLI · OpenCode · Grok Build
-
-[Install](#install) · [How it works](#how-it-works) · [All skills](docs/skills.md)
-
-</div>
-
 ## How it works
 
-Write tasks the way you would tell a colleague: "the checkout button does nothing on mobile",
-"add CSV export to the reports page". Then go do something else.
+oner is an autopilot for your coding agents. Write tasks the way you would tell a colleague:
+"the checkout button does nothing on mobile", "add CSV export to the reports page". The agents
+plan the work, build it, test it in the running app, get it reviewed, and ship it, while you do
+something else.
 
 ```mermaid
 flowchart LR
@@ -71,7 +61,8 @@ Ask your coding agent:
 > Set up oner: clone https://github.com/nk-o/oner and follow its INSTALL.md.
 
 It asks you four short questions and sets up every agent on your machine with the same rules and
-skills. They stay in sync from then on.
+skills: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, and Grok Build.
+They stay in sync from then on.
 
 Runs on macOS and Linux, and on Windows inside WSL. Needs Node 20 or newer, git, and the GitHub
 CLI `gh`.
