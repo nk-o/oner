@@ -37,6 +37,12 @@ export function readRawConfig(repoDir) {
   }
 }
 
+// An agent that was never installed has no home directory, or one that holds only what
+// another agent keeps there.
+export function agentDirExists(spec, dir) {
+  return existsSync(dir) && (!spec.othersIn || readdirSync(dir).some((name) => !spec.othersIn.test(name)));
+}
+
 const ONESHOT_RELEASES = ['pr', 'production'];
 const RETIRED_SKILLS = new Set(['architecture-scan', 'gardener', 'oneshot-auto', 'break-api', 'break-ui', 'pr-feedback']);
 const RENAMED = { improve: 'improve-code' };
@@ -209,9 +215,7 @@ export function validateConfig(raw, repoDir) {
       throw at(`${path}.dir`, 'must be a non-empty path');
     }
     const dir = expandHome(t.dir ?? spec.defaultDir, repoDir);
-    // An agent that was never installed has no home directory, and building one
-    // for it would only be litter.
-    targets[name] = { enabled: t.enabled ?? (spec.alwaysOn || existsSync(dir)), explicit: t.enabled !== undefined, dir };
+    targets[name] = { enabled: t.enabled ?? (spec.alwaysOn || agentDirExists(spec, dir)), explicit: t.enabled !== undefined, dir };
   }
 
   return { language: raw.language?.trim() ?? 'English', localRepository, disabledSkills: disabled, effort, reviewers, reviewBots, ...switches, autoCompact: compact.tokens ?? null, oneshotRelease: oneshot.release ?? 'pr', parallel: orchestration.parallel ?? 'auto', executors, assignments, targets };

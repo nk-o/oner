@@ -4,7 +4,7 @@ description: >-
   Reviews the same change with every model enabled under externalReview, regardless of which
   agent wrote the code. Each reviewer uses its own CLI and a sanitized copy of the change.
   Use when a change needs independent reviews. Needs at least one reviewer CLI on PATH:
-  `cursor-agent`, `grok`, `codex`, or `claude`.
+  `cursor-agent`, `grok`, `codex`, `claude`, or `agy`.
 argument-hint: "[base ref; defaults to this branch's diff]"
 disable-model-invocation: true
 ---
@@ -30,7 +30,7 @@ The consent in `config.json` does not override the host's approval policy. On an
 denial, report the exact reason and obtain the missing consent or use a materially safer
 alternative. Do not repeat the same denied action through another command.
 
-Options: `--provider cursor|grok|codex|claude|all` to pick voices, `--base <ref>` to review against something
+Options: `--provider cursor|grok|codex|claude|antigravity|all` to pick voices, `--base <ref>` to review against something
 other than `origin/HEAD`, `--model <slug>` for the Cursor voice.
 
 `--base` is how you scope a later round. Pass the sha HEAD was at before the fixes and every
@@ -75,8 +75,9 @@ this in the background and do the next thing while it works.
 Each voice has a deadline including its login check, 20 minutes for Grok and 15 for the others,
 unless `externalReview.<voice>.timeoutMinutes` in `config.json` sets another. At the deadline the
 script stops the voice and every process it started, keeps whatever the voice wrote, ends its
-file with a line saying the review is incomplete, and lists it as `timeout`. Grok streams its
-text, so its file keeps the part it had written. Codex keeps its transcript in `codex.log`.
+file with a line saying the review is incomplete, and lists it as `timeout`. Grok and
+Antigravity stream their text, so their files keep the part they had written. Codex keeps its
+transcript in `codex.log`.
 Cursor and Claude print only when they
 finish, so a stopped one leaves its header alone. The other voices run on, and the script exits
 once every voice has finished or been stopped.
@@ -114,8 +115,16 @@ copied into `codex.md`, and on a timeout the log stays and `codex.md` names it.
 `git` commands allowed, every writing tool refused, and no settings file or hook loaded. Its model
 defaults to `opus`.
 
+**Antigravity** gets the same contract as Grok, with the diffs written to files, through `agy` in
+headless mode. Its model defaults to `gemini-4-neon` at `high`, sent as `gemini-4-neon-high`, the
+name `agy models` lists. Enable it under `externalReview.antigravity` in `config.json`. Deny rules
+refuse every command, write, web page, and MCP tool, so its review is static. `agy` cannot leave
+out the user's own rules, skills, and hooks, so those load. A turn that ends in anything but
+success fails the review. No review has run on a live model yet, so read its first report against
+the diff before trusting it.
+
 The independence is narrower than it reads. The build puts the same skills into `~/.codex`,
-`~/.cursor`, and `~/.claude`, so `prod-review` sits in every provider's own skill catalogue and
+`~/.cursor`, `~/.gemini/config`, and `~/.claude`, so `prod-review` sits in every provider's own skill catalogue and
 each of them may load it before it starts. Every run is scored against this repository's rubric whatever the
 script hands over.
 

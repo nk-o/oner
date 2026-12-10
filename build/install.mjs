@@ -352,8 +352,25 @@ function renderOutputs(ctx, spec, dir, config, writes) {
   for (const rule of writes.rules) instructions += '\n' + rule + '\n';
   const consent = savedConsent(config);
   if (consent) instructions += '\n## Saved consent\n\n' + consent + '\n';
-  out.set(spec.instructions, { data: Buffer.from(instructions), mode: 0o644 });
+  for (const [rel, part] of instructionFiles(spec, instructions)) out.set(rel, { data: Buffer.from(part), mode: 0o644 });
   return out;
+}
+
+// The rules as the files this agent reads them from. An agent with `instructionBytes` gets
+// numbered parts, cut at a section heading, or at a blank line in a section too long for one.
+function instructionFiles(spec, text) {
+  const limit = spec.instructionBytes;
+  if (!limit) return [[spec.instructions, text]];
+  const parts = [''];
+  const sections = text.split(/(?=^## )/m).flatMap((s) => (Buffer.byteLength(s) > limit ? s.split(/(?<=\n\n)/) : [s]));
+  for (const section of sections) {
+    if (parts.at(-1) && Buffer.byteLength(parts.at(-1) + section) > limit) parts.push('');
+    parts[parts.length - 1] += section;
+  }
+  return parts.map((part, i) => [
+    spec.instructions.replace(/\.md$/, `-${i + 1}.md`),
+    `---\ntrigger: always_on\ndescription: "The user's rules for every task, part ${i + 1} of ${parts.length}"\n---\n\n${part}`,
+  ]);
 }
 
 // What the agent settings in config.json write into this agent: keys by JSON
@@ -401,6 +418,8 @@ function providersEnv(config, vendor) {
     `CODEX_EFFORT="${reviewers.codex.effort}"`,
     `CLAUDE_MODEL="${reviewers.claude.model}"`,
     `CLAUDE_EFFORT="${reviewers.claude.effort}"`,
+    `ANTIGRAVITY_MODEL="${reviewers.antigravity.model}"`,
+    `ANTIGRAVITY_EFFORT="${reviewers.antigravity.effort}"`,
     ...Object.keys(PROVIDERS).map((p) => `${p.toUpperCase()}_TIMEOUT="${reviewers[p].timeoutMinutes * 60}"`),
   ];
   return lines.join('\n') + '\n';

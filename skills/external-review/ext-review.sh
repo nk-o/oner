@@ -19,12 +19,15 @@ codex_model="${CODEX_MODEL:-gpt-6.2-sol}"
 codex_effort="${CODEX_EFFORT:-medium}"
 claude_model="${CLAUDE_MODEL:-opus}"
 claude_effort="${CLAUDE_EFFORT:-high}"
+antigravity_model="${ANTIGRAVITY_MODEL:-gemini-4-neon}"
+antigravity_effort="${ANTIGRAVITY_EFFORT:-high}"
 # Seconds each voice may run before it is stopped. Grok reviews took a median of 16
 # minutes and up to 37 on this machine, and 16% of them never wrote more than a header.
 cursor_timeout="${CURSOR_TIMEOUT:-900}"
 grok_timeout="${GROK_TIMEOUT:-1200}"
 codex_timeout="${CODEX_TIMEOUT:-900}"
 claude_timeout="${CLAUDE_TIMEOUT:-900}"
+antigravity_timeout="${ANTIGRAVITY_TIMEOUT:-900}"
 base=""
 intent=""
 mode=review
@@ -32,8 +35,8 @@ question=""
 
 usage() {
   cat <<'USAGE'
-Usage: ext-review.sh [--provider cursor|grok|codex|claude|all] [--base <ref>]
-                     [--model <slug>] [--intent <text>] [--ask <file>]
+Usage: ext-review.sh [--provider cursor|grok|codex|claude|antigravity|all]
+                     [--base <ref>] [--model <slug>] [--intent <text>] [--ask <file>]
 
   --provider   Which voices to run. Default: all, meaning every voice config.json
                turns on and whose CLI is installed.
@@ -93,9 +96,9 @@ if [ "$mode" = consult ]; then
 fi
 
 case "$provider" in
-  cursor|grok|codex|claude) wanted="$provider" ;;
+  cursor|grok|codex|claude|antigravity) wanted="$provider" ;;
   all) wanted="$ENABLED" ;;
-  *) echo "ext-review: --provider must be cursor, grok, codex, claude, or all" >&2; exit 2 ;;
+  *) echo "ext-review: --provider must be cursor, grok, codex, claude, antigravity, or all" >&2; exit 2 ;;
 esac
 if [ -z "${wanted// /}" ]; then
   echo "ext-review: config.json turns every voice off for this agent, so there is no external review." >&2
@@ -121,6 +124,7 @@ for voice in $wanted; do
     grok) cli=grok ;;
     codex) cli=codex ;;
     claude) cli=claude ;;
+    antigravity) cli=agy ;;
     *) echo 'ext-review: invalid generated provider list' >&2; exit 2 ;;
   esac
   if command -v "$cli" >/dev/null 2>&1; then available="$available $voice";
@@ -136,6 +140,7 @@ check_login() {
     grok) status_cmd="grok models"; login_cmd="grok login" ;;
     codex) status_cmd="codex login status"; login_cmd="codex login" ;;
     claude) status_cmd="claude auth status"; login_cmd="claude auth login" ;;
+    antigravity) status_cmd="agy login --status"; login_cmd="agy login" ;;
   esac
   if out="$($status_cmd 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|"loggedIn": *false'; then return 0; fi
   echo "ext-review: the $1 CLI is not logged in. Run \`$login_cmd\` to enable this reviewer." >&2
@@ -168,8 +173,8 @@ fi
 tmp="${TMPDIR:-/tmp}"
 outdir="$(mktemp -d "${tmp%/}/ext-review.XXXXXX")"
 snapshot="$outdir/repository"
-# A Grok voice stopped at its deadline or from outside never ran its own cleanup.
-cleanup() { rm -rf -- "$snapshot" "$outdir/codex-repository" "$outdir/grok-home" "$outdir/grok-input" "$outdir/grok.jsonl"; rmdir "$outdir" 2>/dev/null || true; }
+# A Grok or Antigravity voice stopped at its deadline or from outside never ran its own cleanup.
+cleanup() { rm -rf -- "$snapshot" "$outdir/codex-repository" "$outdir/grok-home" "$outdir/grok-input" "$outdir/grok.jsonl" "$outdir/antigravity-input" "$outdir/antigravity.jsonl"; rmdir "$outdir" 2>/dev/null || true; }
 trap cleanup EXIT
 rc=0
 node "$here/snapshot.mjs" "$root" "$base" "$snapshot" || rc=$?
@@ -217,12 +222,13 @@ contract() {
   printf 'Read needed context only inside this sanitized repository. Do not read the original checkout, home directories, credentials or other absolute paths.\n'
 }
 
-grok_contract() {
+# The scope for a voice without a shell, as the files write_diffs left in $1.
+files_contract() {
   if [ "$mode" = consult ]; then consult_contract; return; fi
   local file
   contract_head
   printf 'Unlike what the section above says, you have no shell. The change against `%s` is already\n' "$base"
-  printf 'written to these files. Read each one in full with read_file:\n\n'
+  printf 'written to these files. Read each one in full:\n\n'
   for file in committed.diff staged.diff working.diff untracked.txt; do
     if [ -f "$1/$file" ]; then printf -- '- `%s/%s`\n' "$1" "$file"; fi
   done
@@ -242,6 +248,15 @@ run_cursor() {
   contract | "$cursor_cli" -p --trust --mode ask --model "$model" --output-format text || rc=$?
   printf '\n'
   return "$rc"
+}
+
+write_diffs() {
+  mkdir -p "$1"
+  if [ -n "$has_committed" ]; then git diff --no-color "$base"...HEAD >"$1/committed.diff"; fi
+  if ! git diff --cached --quiet; then git diff --no-color --cached >"$1/staged.diff"; fi
+  if ! git diff --quiet; then git diff --no-color >"$1/working.diff"; fi
+  git ls-files --others --exclude-standard >"$1/untracked.txt"
+  if [ ! -s "$1/untracked.txt" ]; then rm -f -- "$1/untracked.txt"; fi
 }
 
 run_grok() (
@@ -264,40 +279,43 @@ run_grok() (
   rules='Perform static analysis with read_file, list_dir and grep. You have no shell. Report execution-dependent claims as unproven.'
   if [ "$mode" = review ]; then
     rules='Perform a static, read-only review with read_file, list_dir and grep. You have no shell. Report execution-dependent claims as unproven and complete the review from the available evidence.'
-    mkdir -p "$input"
-    if [ -n "$has_committed" ]; then git diff --no-color "$base"...HEAD >"$input/committed.diff"; fi
-    if ! git diff --cached --quiet; then git diff --no-color --cached >"$input/staged.diff"; fi
-    if ! git diff --quiet; then git diff --no-color >"$input/working.diff"; fi
-    git ls-files --others --exclude-standard >"$input/untracked.txt"
-    if [ ! -s "$input/untracked.txt" ]; then rm -f -- "$input/untracked.txt"; fi
+    write_diffs "$input"
   fi
 
   printf '===== grok: %s (%s), %s =====\n\n' "$grok_model" "$grok_effort" "$mode"
   grok --model "$grok_model" --effort "$grok_effort" --output-format streaming-json \
-    --prompt-file <(grok_contract "$input") --no-subagents --disable-web-search --sandbox read-only \
+    --prompt-file <(files_contract "$input") --no-subagents --disable-web-search --sandbox read-only \
     --permission-mode dontAsk --tools read_file,list_dir,grep \
     --rules "$rules" \
     --allow Read --allow Grep --allow Glob >"$outdir/grok.jsonl" || rc=$?
-  if [ "$rc" = 0 ]; then grok_text "$outdir/grok.jsonl" || rc=$?
-  else grok_text "$outdir/grok.jsonl" --errors || true; fi
+  if [ "$rc" = 0 ]; then stream_text Grok "$outdir/grok.jsonl" || rc=$?
+  else stream_text Grok "$outdir/grok.jsonl" --errors || true; fi
   rm -f -- "$outdir/grok.jsonl"
   rm -rf -- "$GROK_HOME" "$input"
   printf '\n'
   return "$rc"
 )
 
-# Grok streams JSON lines, so a voice stopped at its deadline keeps the text it wrote.
+# Grok and Antigravity stream JSON lines, so a voice stopped at its deadline keeps the text it wrote.
 # Prints that text, broken into a new paragraph after each tool call as Grok's plain
 # output does, then its errors; `--errors` prints the errors alone, so a failed run's
-# prose cannot read as a usage limit. Exits 1 unless the stream ended with end_turn.
-grok_text() {
+# prose cannot read as a usage limit. Exits 1 unless the turn completed and left some text.
+stream_text() {
   node -e '
-    const [file, mode] = process.argv.slice(1);
+    const [voice, file, mode] = process.argv.slice(1);
+    // Antigravity events in the shape of Grok events.
+    const read = (line) => {
+      const event = JSON.parse(line), step = event.step_update, result = event.result;
+      if (step?.step_type === "agent_response") return { type: "text", data: step.text_delta ?? "" };
+      if (step?.step_type === "tool") return { type: "tool_call" };
+      if (result) return { type: "end", stopReason: result.status === "SUCCESS" ? "end_turn" : result.status, error: result.error && { message: result.error } };
+      return event;
+    };
     let text = "", errors = "", stop = "no end event", resumed = false;
     for (const line of require("node:fs").readFileSync(file, "utf8").split("\n")) {
       if (!line.trim()) continue;
       let event;
-      try { event = JSON.parse(line); } catch { errors += line + "\n"; continue; }
+      try { event = read(line); } catch { errors += line + "\n"; continue; }
       if (event.type === "text") {
         if (resumed && text) text = text.replace(/\n*$/, "\n\n");
         resumed = false;
@@ -310,11 +328,12 @@ grok_text() {
       }
     }
     console.log(mode === "--errors" ? errors : text + (errors && "\n" + errors));
+    if (stop === "end_turn" && !text.trim()) stop = "it wrote nothing";
     if (stop !== "end_turn") {
-      console.error("ext-review: Grok stopped before completing review: " + stop);
+      console.error("ext-review: " + voice + " stopped before completing review: " + stop);
       process.exitCode = 1;
     }
-  ' "$1" "${2:-}"
+  ' "$1" "$2" "${3:-}"
 }
 
 # ---------------------------------------------------------------- claude voice
@@ -331,6 +350,29 @@ run_claude() {
     --permission-mode dontAsk --setting-sources "" --settings '{"disableAllHooks":true}' \
     --allowedTools Read Grep Glob "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git ls-files:*)" "Bash(git status:*)" \
     --disallowedTools Edit Write NotebookEdit || rc=$?
+  printf '\n'
+  return "$rc"
+}
+
+# ----------------------------------------------------------- antigravity voice
+
+# Deny rules win over every allow rule the user has, so the voice can only read: no shell,
+# no writes, no web, no MCP. `agy` has no flag that leaves the user's own rules, skills, and
+# hooks out, so those load. The prompt goes in on stdin, where its size has no limit.
+run_antigravity() {
+  local rc=0 input="$outdir/antigravity-input" stream="$outdir/antigravity.jsonl"
+  local settings='{"agentMode":"","toolPermission":"request-review","permissions":{"deny":["command(*)","unsandboxed(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}'
+  mkdir -p "$input"
+  if [ "$mode" = review ]; then write_diffs "$input"; fi
+
+  printf '===== antigravity: %s (%s), %s =====\n\n' "$antigravity_model" "$antigravity_effort" "$mode"
+  files_contract "$input" |
+    node -e 'console.log(JSON.stringify({ event: "user", message: { content: require("node:fs").readFileSync(0, "utf8") } }))' |
+    agy --model "$antigravity_model-$antigravity_effort" --settings "$settings" --add-dir "$input" \
+      --input-format stream-json --output-format stream-json >"$stream" || rc=$?
+  if [ "$rc" = 0 ]; then stream_text Antigravity "$stream" || rc=$?
+  else stream_text Antigravity "$stream" --errors || true; fi
+  rm -rf -- "$input" "$stream"
   printf '\n'
   return "$rc"
 }
@@ -507,7 +549,7 @@ while [ -n "${pending// /}" ]; do
     for voice in $overdue; do
       file="$outdir/$voice.md"
       limit="${voice}_timeout"; limit="${!limit}"
-      if [ "$voice" = grok ] && [ -f "$outdir/grok.jsonl" ]; then grok_text "$outdir/grok.jsonl" >>"$file" 2>/dev/null || true; fi
+      if [ -f "$outdir/$voice.jsonl" ]; then stream_text "$voice" "$outdir/$voice.jsonl" >>"$file" 2>/dev/null || true; fi
       printf '\n===== %s: stopped at its %s-second deadline, this %s is incomplete =====\n' "$voice" "$limit" "$mode" >>"$file"
       if [ "$voice" = codex ] && [ -f "$outdir/codex.log" ]; then printf 'Its transcript so far is in %s.\n' "$outdir/codex.log" >>"$file"; fi
       tally timeout "$voice" "$file"

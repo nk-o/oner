@@ -157,6 +157,32 @@
               "default": "high"
             }
           }
+        },
+        "antigravity": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "timeoutMinutes": {
+              "description": "Minutes this voice may review before it is stopped and reported as timeout.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 15
+            },
+            "model": {
+              "description": "The model without its effort. `agy models` lists each pair as one name, such as gemini-4-neon-high.",
+              "type": "string",
+              "default": "gemini-4-neon"
+            },
+            "effort": {
+              "enum": ["low", "medium", "high", "xhigh"],
+              "default": "high"
+            }
+          }
         }
       }
     },
@@ -467,6 +493,59 @@
             }
           }
         },
+        "antigravity": {
+          "description": "Antigravity, with Gemini models. Off by default and never measured.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "lead": {
+              "description": "Coordinates a program and takes its decisions. Default gemini-4-neon, high.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "model": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "effort": {
+                  "enum": ["low", "medium", "high", "xhigh"]
+                }
+              }
+            },
+            "build": {
+              "description": "Writes the code of a stage. Default gemini-4-neon, high.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "model": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "effort": {
+                  "enum": ["low", "medium", "high", "xhigh"]
+                }
+              }
+            },
+            "light": {
+              "description": "Read-only work such as search and summaries, never code. Default gemini-4-hydrogen, high.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "model": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "effort": {
+                  "enum": ["low", "medium", "high", "xhigh"]
+                }
+              }
+            }
+          }
+        },
         "assign": {
           "description": "The preferred split of work between executors, a recommendation lead follows in every session. lead sets an entry aside for a stage it fits poorly, handles an executor that is off, out of limits, or failing per its When an executor fails rule, and the user's words in the session win. Empty by default, so lead picks each stage's executor by tier.",
           "type": "array",
@@ -483,7 +562,7 @@
               },
               "executor": {
                 "description": "The executor this work should go to.",
-                "enum": ["claude", "codex", "grok", "cursor"]
+                "enum": ["claude", "codex", "grok", "cursor", "antigravity"]
               }
             }
           }
@@ -542,7 +621,7 @@
           }
         },
         "gemini": {
-          "description": "Gemini CLI. On by default when its dir exists.",
+          "description": "Gemini CLI. On by default when its dir exists and holds more than what Antigravity keeps there.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -553,6 +632,21 @@
               "type": "string",
               "minLength": 1,
               "default": "~/.gemini"
+            }
+          }
+        },
+        "antigravity": {
+          "description": "Antigravity: the app, the CLI (agy), and the IDE. On by default when its dir exists.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "dir": {
+              "type": "string",
+              "minLength": 1,
+              "default": "~/.gemini/config"
             }
           }
         },

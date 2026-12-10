@@ -1,0 +1,11 @@
+{
+  "oner": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node \"{{repo_dir}}/bin/session-start.mjs\" antigravity \"{{target_dir}}\" \"{{skills_dir}}\"",
+        "timeout": 40
+      }
+    ]
+  }
+}

@@ -103,13 +103,31 @@ skill twice.
 | Codex | `~/.codex/skills` | `~/.codex/AGENTS.md` | `agents/*.toml` | merged into `hooks.json`, trusted once with `/hooks` |
 | Cursor | `~/.cursor/skills` | passed in by the `sessionStart` hook | `agents/*.md` | merged into `hooks.json` |
 | Gemini CLI | `~/.gemini/skills` | `~/.gemini/GEMINI.md` | `agents/*.md` | merged into `settings.json` |
+| Antigravity | `~/.gemini/config/skills` | `~/.gemini/config/rules/oner-*.md` | `agents/*.md` | merged into `hooks.json` |
 | GitHub Copilot CLI | `~/.copilot/skills` | `~/.copilot/copilot-instructions.md` | `agents/*.agent.md` | none |
 | OpenCode | the Claude Code copy while that target is on | `~/.config/opencode/AGENTS.md` | `agents/*.md` | none |
 | Grok Build | the Claude Code copy while that target is on | `~/.grok/AGENTS.md` | none | `hooks/agent-config.json` |
 
-An agent is on by default when its directory exists. The hook that keeps an unattended `/oneshot`
-run going works in Claude Code and Codex. The Gemini CLI, Copilot, OpenCode, and Grok targets
-follow each tool's documentation and have not been run against the tool itself.
+An agent is on by default when its directory exists. Antigravity keeps its files inside
+`~/.gemini`, so that folder turns the Gemini CLI on only when it holds something else. The hook
+that keeps an unattended `/oneshot` run going works in Claude Code and Codex. The Gemini CLI,
+Copilot, OpenCode, and Grok targets follow each tool's documentation and have not been run against
+the tool itself. For Antigravity, `agy plugin validate` accepts the rendered skills, rules,
+subagents, and hook, and no session has run with them yet.
+
+### Antigravity
+
+The app, the CLI (`agy`), and the IDE share `~/.gemini/config`. Antigravity cuts a rules file at
+24,000 bytes without a word, so the build writes the rules in parts that fit.
+
+- The CLI also reads `~/.gemini/GEMINI.md` and `~/.gemini/skills`. With the Gemini CLI on too, it
+  loads the rules twice, so turn off the one you do not use.
+- T3 Code runs Antigravity on a profile of its own, under
+  `~/.t3/userdata/providers/antigravity/`, and does not read `~/.gemini/config`. Set
+  `targets.antigravity.dir` to the `config` folder of that profile to install there instead.
+- `attribution`, `telemetry`, `autoCompact`, `browser`, and `guard` do not reach Antigravity, and
+  the panel does not count its sessions. Telemetry is a switch in its own `/config`, saved with the
+  account.
 
 ## Evals
 

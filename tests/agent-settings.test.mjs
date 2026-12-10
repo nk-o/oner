@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -19,7 +19,7 @@ test('every target ships the session references linked from its installed rules 
   for (const [name, spec] of Object.entries(TARGETS)) {
     const dir = join(tmpdir(), 'oner-session-test', name);
     const files = renderTarget(repo, config, name, dir, { absolute: true });
-    const instructions = files.get(spec.instructions).data.toString();
+    const instructions = files.get(spec.instructionBytes ? 'rules/oner-1.md' : spec.instructions).data.toString();
     const pointer = instructions.match(/\[session reference\]\(([^)]+)\)/)?.[1];
     assert.equal(pointer, join(dir, 'oner/session/index.md'), name);
     const index = files.get('oner/session/index.md')?.data.toString();
@@ -144,12 +144,12 @@ test('orchestration.parallel defaults to auto, accepts a numeric ceiling, and re
 test('executors default to the measured tiers, take a tier override, and refuse an unknown provider, tier, or effort', () => {
   const repo = resolve('.');
   const { executors } = validateConfig({}, repo);
-  assert.deepEqual(Object.fromEntries(Object.entries(executors).map(([name, e]) => [name, e.enabled])), { claude: true, codex: true, grok: false, cursor: false });
+  assert.deepEqual(Object.fromEntries(Object.entries(executors).map(([name, e]) => [name, e.enabled])), { claude: true, codex: true, grok: false, cursor: false, antigravity: false });
   assert.deepEqual(executors.claude.tiers.build, { model: 'opus', effort: 'medium' });
   assert.deepEqual(executors.cursor.tiers, {});
   const sonnet = validateConfig({ executors: { claude: { build: { model: 'sonnet', effort: 'high' } } } }, repo).executors.claude.tiers;
   assert.deepEqual([sonnet.build, sonnet.lead], [{ model: 'sonnet', effort: 'high' }, { model: 'opus', effort: 'high' }]);
-  assert.throws(() => validateConfig({ executors: { gemini: { enabled: true } } }, repo), /executors\.gemini: unknown key, expected one of: claude, codex, grok, cursor/);
+  assert.throws(() => validateConfig({ executors: { gemini: { enabled: true } } }, repo), /executors\.gemini: unknown key, expected one of: claude, codex, grok, cursor, antigravity/);
   assert.throws(() => validateConfig({ executors: { claude: { review: { model: 'opus' } } } }, repo), /executors\.claude\.review: unknown key, expected one of: enabled, lead, build, light/);
   assert.throws(() => validateConfig({ executors: { codex: { build: { effort: 'max' } } } }, repo), /executors\.codex\.build\.effort: must be one of: low, medium, high/);
   assert.throws(() => validateConfig({ executors: { cursor: { build: { model: 'x', effort: 'high' } } } }, repo), /executors\.cursor\.build\.effort: unknown key/);
@@ -184,7 +184,7 @@ test('a recommendation reaches the executor table, and one to an executor that r
   const leadOnly = validateConfig({ executors: { cursor: { enabled: true, lead: { model: 'cursor-x' } }, assign: [{ work: 'ui', executor: 'cursor' }] } }, repo);
   assert.match(executorsTable(leadOnly.executors, leadOnly.assignments), /cursor is enabled with only a lead model, so it runs screen stages alone\.[^\n]*\n\n## Recommendations[\s\S]*\| ui \| cursor \|\n$/);
   assert.throws(() => validateConfig({ executors: { assign: [{ work: 'code', executor: ['codex'] }] } }, repo), /executors\.assign\.0\.executor: must be one of/);
-  assert.throws(() => validateConfig({ executors: { assign: [{ work: 'code', executor: 'gemini' }] } }, repo), /executors\.assign\.0\.executor: must be one of: claude, codex, grok, cursor/);
+  assert.throws(() => validateConfig({ executors: { assign: [{ work: 'code', executor: 'gemini' }] } }, repo), /executors\.assign\.0\.executor: must be one of: claude, codex, grok, cursor, antigravity/);
   assert.throws(() => validateConfig({ executors: { assign: [{ work: 'a | b', executor: 'codex' }] } }, repo), /executors\.assign\.0\.work: must be one line/);
   assert.throws(() => validateConfig({ executors: { assign: [{ work: 'code\rui', executor: 'codex' }] } }, repo), /executors\.assign\.0\.work: must be one line/);
   assert.throws(() => validateConfig({ executors: { assign: [{ work: 'code', executor: 'claude' }, { work: ' code', executor: 'codex' }] } }, repo), /executors\.assign\.1\.work: repeats an earlier entry, "code"/);
@@ -204,6 +204,64 @@ test('Grok review needs explicit consent and accepts its model and effort', () =
   assert.equal(validateConfig({}, repo).reviewers.grok.enabled, false);
   const config = validateConfig({ externalReview: { grok: { enabled: true, model: 'grok-4.7', effort: 'high' } } }, repo);
   assert.deepEqual(config.reviewers.grok, { enabled: true, model: 'grok-4.7', effort: 'high', timeoutMinutes: 20 });
+});
+
+test('Antigravity gets the whole rules in parts it does not cut, and subagents that can write', () => {
+  const repo = resolve('.');
+  const config = validateConfig({}, repo);
+  const dir = join(tmpdir(), 'oner-antigravity-test');
+  const files = renderTarget(repo, config, 'antigravity', dir, { absolute: true });
+  const parts = [...files].filter(([rel]) => rel.startsWith('rules/')).sort(([a], [b]) => (a < b ? -1 : 1));
+  assert.ok(parts.length > 1);
+  let rules = '';
+  for (const [rel, { data }] of parts) {
+    assert.ok(data.length <= 24000, `${rel} is ${data.length} bytes`);
+    const [, front, body] = /^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/.exec(data.toString());
+    assert.match(front, /^trigger: always_on$/m);
+    rules += body;
+  }
+  const whole = renderTarget(repo, config, 'codex', dir, { absolute: true }).get('AGENTS.md').data.toString();
+  assert.equal(rules, whole.replace('installed for Codex', 'installed for Antigravity'));
+  assert.match(files.get('agents/oneshot-worker.md').data.toString(), /^tools: \[read_file, edit_file, write_file, run_command,/m);
+});
+
+test('a folder that only Antigravity created does not turn the Gemini CLI on', (t) => {
+  const repo = resolve('.');
+  const root = mkdtempSync(join(tmpdir(), 'oner-gemini-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const on = () => validateConfig({ targets: { gemini: { dir: root } } }, repo).targets.gemini.enabled;
+  mkdirSync(join(root, 'config'));
+  mkdirSync(join(root, 'antigravity-cli'));
+  assert.equal(on(), false);
+  writeFileSync(join(root, 'settings.json'), '{}');
+  assert.equal(on(), true);
+});
+
+test('the Antigravity build keeps the hooks the user has and takes only its own back', (t) => {
+  const repo = resolve('.');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'oner-antigravity-')));
+  const home = process.env.HOME;
+  process.env.HOME = root;
+  t.after(() => {
+    process.env.HOME = home;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const source = join(root, 'oner');
+  cpSync(resolve('targets'), join(source, 'targets'), { recursive: true });
+  cpSync(resolve('AGENTS.md'), join(source, 'AGENTS.md'));
+  const dir = join(root, '.gemini/config');
+  const hooks = join(dir, 'hooks.json');
+  const mine = { mine: { Stop: [{ command: 'true' }] } };
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(hooks, JSON.stringify(mine));
+  const run = (enabled) => build(source, validateConfig({ targets: { antigravity: { enabled }, claude: { enabled: false } } }, source), { auto: false });
+  run(true);
+  const built = JSON.parse(readFileSync(hooks, 'utf8'));
+  assert.deepEqual(built.mine, mine.mine);
+  const { command } = built.oner.SessionStart[0];
+  assert.equal(command, 'node "$HOME/oner/bin/session-start.mjs" antigravity "$HOME/.gemini/config" "$HOME/.gemini/config/skills"');
+  run(false);
+  assert.deepEqual(JSON.parse(readFileSync(hooks, 'utf8')), mine);
 });
 
 test('the settings page puts every skill under a stage, so none falls into Other', () => {

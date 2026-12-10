@@ -6,6 +6,10 @@
 //                 agent is on, this one gets no copy of its own, or every skill
 //                 would be listed twice
 //   agents        where agents/*.md go, and in which format (see build/install.mjs), or false
+//   instructionBytes  the longest rules file the agent reads whole; longer rules go into
+//                 numbered parts beside `instructions`
+//   othersIn      entries other agents keep in this agent's directory, which alone do not
+//                 show that this one is installed
 //   settings      the JSON file the build merges its own hooks and keys into, and its template
 //   links         paths an older checkout symlinked into the repo, taken over on migration
 //   legacy        hook commands the old wiring registered, dropped on migration
@@ -107,9 +111,30 @@ export const TARGETS = {
     skills: 'skills',
     agents: { dir: 'agents', format: 'md-plain' },
     settings: { file: 'settings.json', template: 'targets/gemini/settings.json' },
+    othersIn: /^(antigravity.*|config|\.DS_Store)$/,
     links: [],
     legacy: [],
     vendor: 'gemini',
+  },
+  antigravity: {
+    label: 'Antigravity',
+    cli: 'agy',
+    // The app, the CLI, and the IDE all read this folder. Only the CLI reads ~/.gemini/skills.
+    defaultDir: '~/.gemini/config',
+    instructions: 'rules/oner.md',
+    // Antigravity cuts a rules file at 24,000 bytes, frontmatter included.
+    instructionBytes: 23500,
+    skills: 'skills',
+    // Without `tools` a subagent gets a read-only set.
+    agents: {
+      dir: 'agents',
+      format: 'md-plain',
+      extra: { subagent: true, mainAgent: false, tools: '[read_file, edit_file, write_file, run_command, manage_task, search_web]' },
+    },
+    settings: { file: 'hooks.json', template: 'targets/antigravity/hooks.json' },
+    links: [],
+    legacy: [],
+    vendor: 'antigravity',
   },
   copilot: {
     label: 'GitHub Copilot CLI',
@@ -167,6 +192,7 @@ export const PROVIDERS = {
   grok: { label: 'Grok', cli: 'grok', defaultEnabled: false, defaultTimeoutMinutes: 20, defaults: { model: 'grok-4.7', effort: 'high' }, efforts: ['low', 'medium', 'high', 'xhigh'] },
   codex: { label: 'Codex', cli: 'codex', defaults: { model: 'gpt-6.2-sol', effort: 'medium' }, efforts: ['low', 'medium', 'high'] },
   claude: { label: 'Claude', cli: 'claude', defaults: { model: 'opus', effort: 'high' }, efforts: EFFORT_LEVELS },
+  antigravity: { label: 'Antigravity', cli: 'agy', defaultEnabled: false, defaults: { model: 'gemini-4-neon', effort: 'high' }, efforts: ['low', 'medium', 'high', 'xhigh'] },
 };
 
 // Providers `lead` hands stages to. The default tiers come from one measurement on three
@@ -179,6 +205,7 @@ export const EXECUTORS = {
   codex: { ...voice(PROVIDERS.codex), defaultEnabled: true, tiers: tiers({ model: 'gpt-6.2-sol', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'medium' }, { model: 'gpt-6-luna', effort: 'high' }) },
   grok: { ...voice(PROVIDERS.grok), defaultEnabled: false, tiers: tiers({ model: 'grok-4.7', effort: 'high' }, { model: 'grok-4.7', effort: 'high' }, { model: 'grok-4.7', effort: 'high' }) },
   cursor: { ...voice(PROVIDERS.cursor), defaultEnabled: false, tiers: {} },
+  antigravity: { ...voice(PROVIDERS.antigravity), defaultEnabled: false, tiers: tiers({ model: 'gemini-4-neon', effort: 'high' }, { model: 'gemini-4-neon', effort: 'high' }, { model: 'gemini-4-hydrogen', effort: 'high' }) },
 };
 
 // Review bots a repository can run on its side, which pr-wait waits on (`wait`), also asks
