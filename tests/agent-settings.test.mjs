@@ -239,9 +239,13 @@ test('a folder that holds only what Antigravity and the build wrote does not tur
   assert.equal(on(), false);
   for (const file of ['GEMINI.md', 'settings.json', '.agent-config-manifest.json']) writeFileSync(join(root, file), '{}');
   assert.equal(on(), false);
+  writeFileSync(join(root, 'settings.json'), '{"hooks":{},"theme":"x"}');
+  assert.equal(on(), true);
+  rmSync(join(root, 'settings.json'));
+  assert.equal(on(), false);
   writeFileSync(join(root, 'installation_id'), 'x');
   assert.equal(on(), true);
-  const file = join(root, 'settings.json');
+  const file = join(root, 'installation_id');
   assert.equal(validateConfig({ targets: { gemini: { dir: file } } }, repo).targets.gemini.enabled, false);
 });
 

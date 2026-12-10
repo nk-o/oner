@@ -328,7 +328,8 @@ stream_text() {
         if (event.error) errors += "Error: " + (event.error.message ?? JSON.stringify(event.error)) + "\n";
       }
     }
-    if (!text.trim()) text = whole;
+    const bare = (s) => s.replace(/\s+/g, "");
+    if (!bare(text).includes(bare(whole))) text += "\n\n" + whole;
     console.log(mode === "--errors" ? errors : text + (errors && "\n" + errors));
     if (stop === "end_turn" && !text.trim()) stop = "it wrote nothing";
     if (stop !== "end_turn") {
@@ -377,11 +378,11 @@ run_antigravity() (
   root="$outdir/antigravity-repository"
   cd "$root" || return
   for file in AGENTS.md GEMINI.md; do
-    if [ -f "$file" ]; then mv "$file" "$file.txt" || return; fi
+    if [ -f "$file" ]; then mv "$file" "$input/repository-$file" || return; fi
   done
 
   printf '===== antigravity: %s (%s), %s =====\n\n' "$antigravity_model" "$antigravity_effort" "$mode"
-  { files_contract "$input"; printf '\nAGENTS.md and GEMINI.md of the repository root are stored here as AGENTS.md.txt and GEMINI.md.txt.\n'; } |
+  { files_contract "$input"; printf '\nAGENTS.md and GEMINI.md of the repository root, where it has them, are in `%s` as repository-AGENTS.md and repository-GEMINI.md.\n' "$input"; } |
     node -e 'console.log(JSON.stringify({ event: "user", message: { content: require("node:fs").readFileSync(0, "utf8") } }))' |
     HOME="$home" agy --model "$antigravity_model-$antigravity_effort" --settings "$settings" --add-dir "$input" \
       --input-format stream-json --output-format stream-json >"$stream" || rc=$?

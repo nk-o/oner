@@ -42,7 +42,9 @@ export function readRawConfig(repoDir) {
 export function agentDirExists(spec, dir) {
   if (!spec.notOwn) return existsSync(dir);
   try {
-    return readdirSync(dir).some((name) => !spec.notOwn.test(name));
+    if (readdirSync(dir).some((name) => !spec.notOwn.test(name))) return true;
+    // The build writes only hooks into this file, so any other key came from the agent or the user.
+    return Object.keys(JSON.parse(readFileSync(join(dir, spec.settings.file), 'utf8'))).some((key) => key !== 'hooks');
   } catch {
     return false;
   }
