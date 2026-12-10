@@ -6,6 +6,7 @@
 //           user-level rules file, so this is how AGENTS.md reaches it.
 //   json    {hookSpecificOutput: {additionalContext}}, the Claude-shaped reply
 //           Gemini CLI and Grok Build take; they load the rules themselves.
+//   antigravity  {injectSteps}, the reply Antigravity takes. It loads the rules itself.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,8 +16,8 @@ import { fileURLToPath } from 'node:url';
 const CAP = 10000;
 const here = dirname(fileURLToPath(import.meta.url));
 const [format, dir, skillsDir = join(dir ?? '', 'skills')] = process.argv.slice(2);
-if (!['cursor', 'json'].includes(format) || !dir) {
-  console.error('Usage: session-start.mjs <cursor|json> <target dir> [skills dir]');
+if (!['cursor', 'json', 'antigravity'].includes(format) || !dir) {
+  console.error('Usage: session-start.mjs <cursor|json|antigravity> <target dir> [skills dir]');
   process.exit(2);
 }
 // A refusal on stderr is the only notice the user gets from here, so it is kept.
@@ -47,6 +48,11 @@ if (format === 'json') {
   if (extra) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: extra } }) + '\n');
   }
+  process.exit(0);
+}
+
+if (format === 'antigravity') {
+  process.stdout.write(JSON.stringify(extra ? { injectSteps: [{ systemMessage: { systemMessage: extra } }] } : {}) + '\n');
   process.exit(0);
 }
 

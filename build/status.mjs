@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { findCursorCli } from '../skills/external-review/cursor-cli.mjs';
-import { listSkills, loadConfig, readRawConfig } from './config.mjs';
+import { agentDirExists, listSkills, loadConfig, readRawConfig } from './config.mjs';
 import { BOT_MODES, EFFORT_STAGES, EXECUTORS, PROVIDERS, REVIEW_BOTS, TARGETS } from './targets.mjs';
 
 const MANIFEST = '.agent-config-manifest.json';
@@ -32,7 +32,7 @@ export function status(repo) {
       dir,
       enabled,
       explicit: raw.targets?.[name]?.enabled !== undefined,
-      dirExists: existsSync(dir),
+      dirExists: agentDirExists(spec, dir),
       cliFound: onPath(spec.cli),
       installedFrom: manifest?.source ?? null,
       files: manifest?.files?.length ?? 0,

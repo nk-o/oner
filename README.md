@@ -74,8 +74,8 @@ Ask your coding agent:
 > Set up oner: clone https://github.com/nk-o/oner and follow its INSTALL.md.
 
 It asks you four short questions and sets up every agent on your machine with the same rules and
-skills: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, and Grok Build.
-They stay in sync from then on.
+skills: Claude Code, Codex, Cursor, Gemini CLI, Antigravity, GitHub Copilot CLI, OpenCode, and
+Grok Build. They stay in sync from then on.
 
 Runs on macOS and Linux, and on Windows inside WSL. Needs Node 20 or newer, git, and the GitHub
 CLI `gh`.

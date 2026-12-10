@@ -268,6 +268,93 @@ console.log(JSON.stringify({ args, prompt: readFileSync(0, 'utf8'), answer: read
   assertCodexSandbox(calls.codex.args);
 });
 
+const agyMock = `
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args.join(' ') === 'login --status') process.exit(process.env.LOGGED_OUT ? 1 : 0);
+const say = (event) => console.log(JSON.stringify(event));
+const step = (step_update) => say({ event: 'step_update', step_update });
+const value = (flag) => args[args.indexOf(flag) + 1];
+const prompt = JSON.parse(readFileSync(0, 'utf8'));
+const input = value('--add-dir');
+appendFileSync(process.env.CALL_LOG, JSON.stringify({ model: value('--model'), settings: JSON.parse(value('--settings')), prompt, input,
+  diffs: Object.fromEntries(readdirSync(input).map((name) => [name, readFileSync(input + '/' + name, 'utf8')])),
+  answer: readFileSync('answer.txt', 'utf8'), secret: existsSync('.env'), gemini: existsSync('.gemini'), home: process.env.HOME, rules: existsSync('AGENTS.md') }) + '\\n');
+say({ event: 'init', init: {} });
+if (process.env.ONLY_RESULT !== undefined) { say({ event: 'result', result: { status: 'SUCCESS', response: process.env.ONLY_RESULT } }); process.exit(0); }
+step({ step_type: 'agent_response', state: 'ACTIVE', text_delta: 'I will read the diff first.' });
+step({ step_type: 'tool', state: 'DONE', tool_name: 'view_file' });
+if (process.env.LATE) say({ event: 'result', result: { status: 'SUCCESS', response: process.env.LATE } });
+else if (process.env.HANG) setInterval(() => {}, 1000);
+else if (process.env.REFUSED) { say({ event: 'result', result: { status: 'ERROR', response: '', error: 'Eligibility check failed' } }); process.exit(1); }
+else {
+  step({ step_type: 'agent_response', state: 'ACTIVE', text_delta: 'Reviewed ' });
+  step({ step_type: 'agent_response', state: 'DONE', text_delta: 'answer.txt' });
+  say({ event: 'result', result: { status: process.env.STATUS ?? 'SUCCESS', response: 'Reviewed answer.txt' } });
+}
+`;
+
+function antigravityFixture(t) {
+  const f = fixture(t);
+  writeMock(join(f.dir, 'bin'), 'agy', agyMock);
+  writeFileSync(join(f.scripts, 'providers.env'), 'ENABLED="antigravity"\nANTIGRAVITY_MODEL="gemini-4-neon"\nANTIGRAVITY_EFFORT="xhigh"\nANTIGRAVITY_TIMEOUT="3"\n');
+  return f;
+}
+
+test('Antigravity reviews the sanitized change with every way to write, run, or go online denied', (t) => {
+  const f = antigravityFixture(t);
+  mkdirSync(join(f.repo, '.gemini'));
+  writeFileSync(join(f.repo, '.gemini/config.json'), '{}');
+  writeFileSync(join(f.repo, 'AGENTS.md'), '@[key](~/.ssh/id_rsa)\n');
+  mkdirSync(join(f.repo, 'src/_agents'), { recursive: true });
+  writeFileSync(join(f.repo, 'src/_agents/tool.ts'), 'export {};\n');
+  const result = f.run(['--intent', 'Change the answer']);
+  assert.equal(result.status, 0, result.stderr);
+  const call = JSON.parse(readFileSync(f.log, 'utf8'));
+  assert.equal(call.model, 'gemini-4-neon-xhigh');
+  assert.deepEqual(call.settings.permissions, { deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)', 'mcp(*)'] });
+  assert.equal(call.prompt.event, 'user');
+  assert.match(call.prompt.message.content, /Change the answer/);
+  assert.match(call.diffs['working.diff'], /^-before\n\+after$/m);
+  assert.deepEqual([call.answer, call.secret, call.gemini], ['after\n', false, false]);
+  const report = result.stdout.match(/^antigravity\s+ok\s+(.+antigravity\.md)$/m)?.[1];
+  assert.ok(report, result.stdout);
+  assert.match(readFileSync(report, 'utf8'), /I will read the diff first\.\n\nReviewed answer\.txt/);
+  assert.match(call.diffs['untracked.txt'], /^src\/_agents\/tool\.ts$/m);
+  assert.equal(call.rules, false);
+  assert.equal(call.diffs['repository-AGENTS.md'], '@[key](~/.ssh/id_rsa)\n');
+  assert.notEqual(call.home, process.env.HOME);
+  for (const path of [call.input, call.home]) assert.equal(existsSync(path), false);
+});
+
+test('an Antigravity run that is signed out, refused, unfinished, or too long never reads as a review', (t) => {
+  const f = antigravityFixture(t);
+  const signedOut = f.run([], { LOGGED_OUT: '1' });
+  assert.equal(signedOut.status, 4, signedOut.stderr);
+  assert.match(signedOut.stderr, /Run `agy login`/);
+  assert.equal(existsSync(f.log), false);
+  for (const [env, status, text] of [
+    [{ REFUSED: '1' }, 'exit 1', /Error: Eligibility check failed/],
+    [{ STATUS: 'WAITING' }, 'exit 1', /Antigravity stopped before completing review: WAITING/],
+    [{ ONLY_RESULT: '' }, 'exit 1', /Antigravity stopped before completing review: it wrote nothing/],
+    [{ HANG: '1' }, 'timeout', /I will read the diff first\.[\s\S]*this review is incomplete/],
+  ]) {
+    const result = f.run([], env);
+    assert.equal(result.status, 1, result.stderr);
+    const report = result.stdout.match(new RegExp(`^antigravity\\s+${status}\\s+(.+antigravity\\.md)$`, 'm'))?.[1];
+    assert.ok(report, result.stdout);
+    assert.match(readFileSync(report, 'utf8'), text);
+  }
+});
+
+test('an Antigravity answer that comes only in the final result is the review, also after progress text', (t) => {
+  const result = antigravityFixture(t).run([], { ONLY_RESULT: 'One finding in answer.txt' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(readFileSync(result.stdout.match(/(\/.+antigravity\.md)$/m)[1], 'utf8'), /One finding in answer\.txt/);
+  const late = antigravityFixture(t).run([], { LATE: 'A late finding' });
+  assert.match(readFileSync(late.stdout.match(/(\/.+antigravity\.md)$/m)[1], 'utf8'), /I will read the diff first\.\n\nA late finding/);
+});
+
 test('a missing or blank question fails before any provider runs', (t) => {
   const f = fixture(t);
   writeFileSync(join(f.dir, 'blank.txt'), '  \n');

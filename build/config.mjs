@@ -37,6 +37,19 @@ export function readRawConfig(repoDir) {
   }
 }
 
+// An agent that was never installed has no home directory, or one that holds only what
+// another agent or the build put there.
+export function agentDirExists(spec, dir) {
+  if (!spec.notOwn) return existsSync(dir);
+  try {
+    if (readdirSync(dir).some((name) => !spec.notOwn.test(name))) return true;
+    // The build writes only hooks into this file, so any other key came from the agent or the user.
+    return Object.keys(JSON.parse(readFileSync(join(dir, spec.settings.file), 'utf8'))).some((key) => key !== 'hooks');
+  } catch {
+    return false;
+  }
+}
+
 const ONESHOT_RELEASES = ['pr', 'production'];
 const RETIRED_SKILLS = new Set(['architecture-scan', 'gardener', 'oneshot-auto', 'break-api', 'break-ui', 'pr-feedback']);
 const RENAMED = { improve: 'improve-code' };
@@ -119,6 +132,7 @@ export function validateConfig(raw, repoDir) {
       }
       out[key] = r[key] ?? value;
     }
+    if (spec.effortInModelName && !spec.efforts.includes(out.effort)) throw at(`${path}.effort`, `must be one of: ${spec.efforts.join(', ')}`);
     if (r.timeoutMinutes !== undefined && !(Number.isInteger(r.timeoutMinutes) && r.timeoutMinutes >= 1 && r.timeoutMinutes <= 1440)) {
       throw at(`${path}.timeoutMinutes`, 'must be a whole number of minutes from 1 to 1440');
     }
@@ -209,9 +223,7 @@ export function validateConfig(raw, repoDir) {
       throw at(`${path}.dir`, 'must be a non-empty path');
     }
     const dir = expandHome(t.dir ?? spec.defaultDir, repoDir);
-    // An agent that was never installed has no home directory, and building one
-    // for it would only be litter.
-    targets[name] = { enabled: t.enabled ?? (spec.alwaysOn || existsSync(dir)), explicit: t.enabled !== undefined, dir };
+    targets[name] = { enabled: t.enabled ?? (spec.alwaysOn || agentDirExists(spec, dir)), explicit: t.enabled !== undefined, dir };
   }
 
   return { language: raw.language?.trim() ?? 'English', localRepository, disabledSkills: disabled, effort, reviewers, reviewBots, ...switches, autoCompact: compact.tokens ?? null, oneshotRelease: oneshot.release ?? 'pr', parallel: orchestration.parallel ?? 'auto', executors, assignments, targets };

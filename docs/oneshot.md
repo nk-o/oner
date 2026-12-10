@@ -174,10 +174,11 @@ under your account. A secret only you can give holds its own stage, and the othe
 
 ### Executors
 
-`executors.<provider>` in `config.json` (`claude`, `codex`, `grok`, `cursor`) sets which
-providers build the stages, each with `enabled` and a model per tier: `lead` coordinates,
+`executors.<provider>` in `config.json` (`claude`, `codex`, `grok`, `cursor`, `antigravity`) sets
+which providers build the stages, each with `enabled` and a model per tier: `lead` coordinates,
 `build` writes a stage's code, and `light` only reads. The build writes the enabled ones into
-the skill's `executors.md`. The defaults come from a measurement on three solved tasks:
+the skill's `executors.md`. The defaults come from a measurement on three solved tasks, except
+Antigravity's, which nobody has measured:
 
 | Provider | lead | build | light | On by default |
 | --- | --- | --- | --- | --- |
@@ -185,6 +186,7 @@ the skill's `executors.md`. The defaults come from a measurement on three solved
 | codex | gpt-6.2-sol, high | gpt-6.2-sol, medium | gpt-6-luna, high | yes |
 | grok | grok-4.7, high | grok-4.7, high | grok-4.7, high | no |
 | cursor | none | none | none | no |
+| antigravity | gemini-4-neon, high | gemini-4-neon, high | gemini-4-hydrogen, high | no |
 
 Sonnet with high effort is a cheaper `build` model that was correct on all three tasks, and
 slower. Haiku and Luna missed a required behavior when they wrote code, so `light` never runs a
