@@ -117,9 +117,10 @@ defaults to `opus`.
 
 **Antigravity** gets the same contract as Grok, with the diffs written to files, through `agy` in
 headless mode. Its model defaults to `gemini-4-neon` at `high`, sent as `gemini-4-neon-high`, the
-name `agy models` lists. Enable it under `externalReview.antigravity` in `config.json`. Deny rules
-refuse every command, write, web page, and MCP tool, so its review is static. `agy` cannot leave
-out the user's own rules, skills, and hooks, so those load. A turn that ends in anything but
+name `agy models` lists. Enable it under `externalReview.antigravity` in `config.json`. It
+runs on its own copy and a temporary home with the existing login, so the user's rules, skills,
+hooks, and settings stay out. Deny rules refuse every command, write, web page, and MCP tool, so
+its review is static. A turn that ends in anything but
 success fails the review. No review has run on a live model yet, so read its first report against
 the diff before trusting it.
 

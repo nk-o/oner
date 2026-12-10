@@ -203,14 +203,18 @@ test('Grok review needs explicit consent and accepts its model and effort', () =
   const repo = resolve('.');
   assert.equal(validateConfig({}, repo).reviewers.grok.enabled, false);
   const config = validateConfig({ externalReview: { grok: { enabled: true, model: 'grok-4.7', effort: 'high' } } }, repo);
+  assert.throws(() => validateConfig({ externalReview: { antigravity: { effort: 'hgh' } } }, repo), /externalReview\.antigravity\.effort: must be one of: low, medium, high, xhigh/);
   assert.deepEqual(config.reviewers.grok, { enabled: true, model: 'grok-4.7', effort: 'high', timeoutMinutes: 20 });
 });
 
-test('Antigravity gets the whole rules in parts it does not cut, and subagents that can write', () => {
+test('Antigravity gets the whole rules in parts it does not cut, and subagents that can write', (t) => {
   const repo = resolve('.');
   const config = validateConfig({}, repo);
   const dir = join(tmpdir(), 'oner-antigravity-test');
-  const files = renderTarget(repo, config, 'antigravity', dir, { absolute: true });
+  const local = mkdtempSync(join(tmpdir(), 'oner-antigravity-local-'));
+  t.after(() => rmSync(local, { recursive: true, force: true }));
+  writeFileSync(join(local, 'AGENTS.md'), '- one long list item\n'.repeat(2000));
+  const files = renderTarget(repo, config, 'antigravity', dir, { absolute: true, local });
   const parts = [...files].filter(([rel]) => rel.startsWith('rules/')).sort(([a], [b]) => (a < b ? -1 : 1));
   assert.ok(parts.length > 1);
   let rules = '';
@@ -220,12 +224,12 @@ test('Antigravity gets the whole rules in parts it does not cut, and subagents t
     assert.match(front, /^trigger: always_on$/m);
     rules += body;
   }
-  const whole = renderTarget(repo, config, 'codex', dir, { absolute: true }).get('AGENTS.md').data.toString();
+  const whole = renderTarget(repo, config, 'codex', dir, { absolute: true, local }).get('AGENTS.md').data.toString();
   assert.equal(rules, whole.replace('installed for Codex', 'installed for Antigravity'));
   assert.match(files.get('agents/oneshot-worker.md').data.toString(), /^tools: \[read_file, edit_file, write_file, run_command,/m);
 });
 
-test('a folder that only Antigravity created does not turn the Gemini CLI on', (t) => {
+test('a folder that holds only what Antigravity and the build wrote does not turn the Gemini CLI on', (t) => {
   const repo = resolve('.');
   const root = mkdtempSync(join(tmpdir(), 'oner-gemini-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -233,8 +237,12 @@ test('a folder that only Antigravity created does not turn the Gemini CLI on', (
   mkdirSync(join(root, 'config'));
   mkdirSync(join(root, 'antigravity-cli'));
   assert.equal(on(), false);
-  writeFileSync(join(root, 'settings.json'), '{}');
+  for (const file of ['GEMINI.md', 'settings.json', '.agent-config-manifest.json']) writeFileSync(join(root, file), '{}');
+  assert.equal(on(), false);
+  writeFileSync(join(root, 'installation_id'), 'x');
   assert.equal(on(), true);
+  const file = join(root, 'settings.json');
+  assert.equal(validateConfig({ targets: { gemini: { dir: file } } }, repo).targets.gemini.enabled, false);
 });
 
 test('the Antigravity build keeps the hooks the user has and takes only its own back', (t) => {
@@ -260,6 +268,14 @@ test('the Antigravity build keeps the hooks the user has and takes only its own 
   assert.deepEqual(built.mine, mine.mine);
   const { command } = built.oner.SessionStart[0];
   assert.equal(command, 'node "$HOME/oner/bin/session-start.mjs" antigravity "$HOME/.gemini/config" "$HOME/.gemini/config/skills"');
+  built.oner.enabled = false;
+  built.oner.SessionStart[0].timeout = 90;
+  writeFileSync(hooks, JSON.stringify(built));
+  run(true);
+  const rebuilt = JSON.parse(readFileSync(hooks, 'utf8')).oner;
+  assert.deepEqual([rebuilt.enabled, rebuilt.SessionStart[0].timeout], [false, 40]);
+  built.oner.SessionStart[0].timeout = 60;
+  writeFileSync(hooks, JSON.stringify(built));
   run(false);
   assert.deepEqual(JSON.parse(readFileSync(hooks, 'utf8')), mine);
 });

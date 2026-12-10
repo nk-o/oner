@@ -8,8 +8,8 @@
 //   agents        where agents/*.md go, and in which format (see build/install.mjs), or false
 //   instructionBytes  the longest rules file the agent reads whole; longer rules go into
 //                 numbered parts beside `instructions`
-//   othersIn      entries other agents keep in this agent's directory, which alone do not
-//                 show that this one is installed
+//   notOwn        entries in this agent's directory that do not show it is installed, because
+//                 another agent or the build itself writes them
 //   settings      the JSON file the build merges its own hooks and keys into, and its template
 //   links         paths an older checkout symlinked into the repo, taken over on migration
 //   legacy        hook commands the old wiring registered, dropped on migration
@@ -111,7 +111,7 @@ export const TARGETS = {
     skills: 'skills',
     agents: { dir: 'agents', format: 'md-plain' },
     settings: { file: 'settings.json', template: 'targets/gemini/settings.json' },
-    othersIn: /^(antigravity.*|config|\.DS_Store)$/,
+    notOwn: /^(antigravity.*|config|AGENTS\.md|GEMINI\.md|skills|agents|oner|settings\.json|\.agent-config-manifest\.json|\.DS_Store)$/,
     links: [],
     legacy: [],
     vendor: 'gemini',
@@ -192,7 +192,7 @@ export const PROVIDERS = {
   grok: { label: 'Grok', cli: 'grok', defaultEnabled: false, defaultTimeoutMinutes: 20, defaults: { model: 'grok-4.7', effort: 'high' }, efforts: ['low', 'medium', 'high', 'xhigh'] },
   codex: { label: 'Codex', cli: 'codex', defaults: { model: 'gpt-6.2-sol', effort: 'medium' }, efforts: ['low', 'medium', 'high'] },
   claude: { label: 'Claude', cli: 'claude', defaults: { model: 'opus', effort: 'high' }, efforts: EFFORT_LEVELS },
-  antigravity: { label: 'Antigravity', cli: 'agy', defaultEnabled: false, defaults: { model: 'gemini-4-neon', effort: 'high' }, efforts: ['low', 'medium', 'high', 'xhigh'] },
+  antigravity: { label: 'Antigravity', cli: 'agy', defaultEnabled: false, defaults: { model: 'gemini-4-neon', effort: 'high' }, effortInModelName: true, efforts: ['low', 'medium', 'high', 'xhigh'] },
 };
 
 // Providers `lead` hands stages to. The default tiers come from one measurement on three

@@ -38,9 +38,14 @@ export function readRawConfig(repoDir) {
 }
 
 // An agent that was never installed has no home directory, or one that holds only what
-// another agent keeps there.
+// another agent or the build put there.
 export function agentDirExists(spec, dir) {
-  return existsSync(dir) && (!spec.othersIn || readdirSync(dir).some((name) => !spec.othersIn.test(name)));
+  if (!spec.notOwn) return existsSync(dir);
+  try {
+    return readdirSync(dir).some((name) => !spec.notOwn.test(name));
+  } catch {
+    return false;
+  }
 }
 
 const ONESHOT_RELEASES = ['pr', 'production'];
@@ -125,6 +130,7 @@ export function validateConfig(raw, repoDir) {
       }
       out[key] = r[key] ?? value;
     }
+    if (spec.effortInModelName && !spec.efforts.includes(out.effort)) throw at(`${path}.effort`, `must be one of: ${spec.efforts.join(', ')}`);
     if (r.timeoutMinutes !== undefined && !(Number.isInteger(r.timeoutMinutes) && r.timeoutMinutes >= 1 && r.timeoutMinutes <= 1440)) {
       throw at(`${path}.timeoutMinutes`, 'must be a whole number of minutes from 1 to 1440');
     }

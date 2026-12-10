@@ -621,7 +621,7 @@
           }
         },
         "gemini": {
-          "description": "Gemini CLI. On by default when its dir exists and holds more than what Antigravity keeps there.",
+          "description": "Gemini CLI. On by default when its dir exists and holds more than what Antigravity and this build put there.",
           "type": "object",
           "additionalProperties": false,
           "properties": {

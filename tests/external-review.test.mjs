@@ -279,9 +279,9 @@ const prompt = JSON.parse(readFileSync(0, 'utf8'));
 const input = value('--add-dir');
 appendFileSync(process.env.CALL_LOG, JSON.stringify({ model: value('--model'), settings: JSON.parse(value('--settings')), prompt, input,
   diffs: Object.fromEntries(readdirSync(input).map((name) => [name, readFileSync(input + '/' + name, 'utf8')])),
-  answer: readFileSync('answer.txt', 'utf8'), secret: existsSync('.env'), gemini: existsSync('.gemini') }) + '\\n');
+  answer: readFileSync('answer.txt', 'utf8'), secret: existsSync('.env'), gemini: existsSync('.gemini'), home: process.env.HOME, rules: ['AGENTS.md', 'AGENTS.md.txt'].map((name) => existsSync(name)) }) + '\\n');
 say({ event: 'init', init: {} });
-if (process.env.SILENT) { say({ event: 'result', result: { status: 'SUCCESS', response: '' } }); process.exit(0); }
+if (process.env.ONLY_RESULT !== undefined) { say({ event: 'result', result: { status: 'SUCCESS', response: process.env.ONLY_RESULT } }); process.exit(0); }
 step({ step_type: 'agent_response', state: 'ACTIVE', text_delta: 'I will read the diff first.' });
 step({ step_type: 'tool', state: 'DONE', tool_name: 'view_file' });
 if (process.env.HANG) setInterval(() => {}, 1000);
@@ -304,6 +304,9 @@ test('Antigravity reviews the sanitized change with every way to write, run, or 
   const f = antigravityFixture(t);
   mkdirSync(join(f.repo, '.gemini'));
   writeFileSync(join(f.repo, '.gemini/config.json'), '{}');
+  writeFileSync(join(f.repo, 'AGENTS.md'), '@[key](~/.ssh/id_rsa)\n');
+  mkdirSync(join(f.repo, 'src/_agents'), { recursive: true });
+  writeFileSync(join(f.repo, 'src/_agents/tool.ts'), 'export {};\n');
   const result = f.run(['--intent', 'Change the answer']);
   assert.equal(result.status, 0, result.stderr);
   const call = JSON.parse(readFileSync(f.log, 'utf8'));
@@ -316,7 +319,10 @@ test('Antigravity reviews the sanitized change with every way to write, run, or 
   const report = result.stdout.match(/^antigravity\s+ok\s+(.+antigravity\.md)$/m)?.[1];
   assert.ok(report, result.stdout);
   assert.match(readFileSync(report, 'utf8'), /I will read the diff first\.\n\nReviewed answer\.txt/);
-  assert.equal(existsSync(call.input), false);
+  assert.match(call.diffs['untracked.txt'], /^src\/_agents\/tool\.ts$/m);
+  assert.deepEqual(call.rules, [false, true]);
+  assert.notEqual(call.home, process.env.HOME);
+  for (const path of [call.input, call.home]) assert.equal(existsSync(path), false);
 });
 
 test('an Antigravity run that is signed out, refused, unfinished, or too long never reads as a review', (t) => {
@@ -328,7 +334,7 @@ test('an Antigravity run that is signed out, refused, unfinished, or too long ne
   for (const [env, status, text] of [
     [{ REFUSED: '1' }, 'exit 1', /Error: Eligibility check failed/],
     [{ STATUS: 'WAITING' }, 'exit 1', /Antigravity stopped before completing review: WAITING/],
-    [{ SILENT: '1' }, 'exit 1', /Antigravity stopped before completing review: it wrote nothing/],
+    [{ ONLY_RESULT: '' }, 'exit 1', /Antigravity stopped before completing review: it wrote nothing/],
     [{ HANG: '1' }, 'timeout', /I will read the diff first\.[\s\S]*this review is incomplete/],
   ]) {
     const result = f.run([], env);
@@ -337,6 +343,12 @@ test('an Antigravity run that is signed out, refused, unfinished, or too long ne
     assert.ok(report, result.stdout);
     assert.match(readFileSync(report, 'utf8'), text);
   }
+});
+
+test('an Antigravity answer that comes only in the final result is the review', (t) => {
+  const result = antigravityFixture(t).run([], { ONLY_RESULT: 'One finding in answer.txt' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(readFileSync(result.stdout.match(/(\/.+antigravity\.md)$/m)[1], 'utf8'), /One finding in answer\.txt/);
 });
 
 test('a missing or blank question fails before any provider runs', (t) => {

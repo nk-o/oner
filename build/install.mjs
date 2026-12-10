@@ -357,15 +357,16 @@ function renderOutputs(ctx, spec, dir, config, writes) {
 }
 
 // The rules as the files this agent reads them from. An agent with `instructionBytes` gets
-// numbered parts, cut at a section heading, or at a blank line in a section too long for one.
+// numbered parts, cut at a section heading, else at a blank line, else at a line break.
 function instructionFiles(spec, text) {
   const limit = spec.instructionBytes;
   if (!limit) return [[spec.instructions, text]];
   const parts = [''];
-  const sections = text.split(/(?=^## )/m).flatMap((s) => (Buffer.byteLength(s) > limit ? s.split(/(?<=\n\n)/) : [s]));
-  for (const section of sections) {
-    if (parts.at(-1) && Buffer.byteLength(parts.at(-1) + section) > limit) parts.push('');
-    parts[parts.length - 1] += section;
+  const cut = (piece, [at, ...finer]) =>
+    Buffer.byteLength(piece) <= limit || !at ? [piece] : piece.split(at).flatMap((p) => cut(p, finer));
+  for (const piece of cut(text, [/(?=^## )/m, /(?<=\n\n)/, /(?<=\n)/])) {
+    if (parts.at(-1) && Buffer.byteLength(parts.at(-1) + piece) > limit) parts.push('');
+    parts[parts.length - 1] += piece;
   }
   return parts.map((part, i) => [
     spec.instructions.replace(/\.md$/, `-${i + 1}.md`),
@@ -527,6 +528,9 @@ function hookId(event, entry) {
 
 // Keys the build owns entry by entry, so the user's own entries beside them stay.
 const BY_ENTRY = new Set(['env', 'permissions']);
+// Antigravity names each hook. This one is the build's whatever the user edited in it, and only
+// their `enabled: false` stays.
+const HOOK_NAME = 'oner';
 
 function mergeEntries(own, value) {
   const out = { ...own };
@@ -579,7 +583,7 @@ export function mergeSettings(settings, template, oldOwned, legacyCommands) {
         } else if (!(entry in (template[key] ?? {})) && canon(out[key][entry]) === canon(v)) delete out[key][entry];
       }
       if (!Object.keys(out[key]).length) delete out[key];
-    } else if (!(key in template) && canon(out[key]) === canon(value)) delete out[key];
+    } else if (!(key in template) && (key === HOOK_NAME || canon(out[key]) === canon(value))) delete out[key];
   }
 
   const owned = { keys: {}, hooks: [] };
@@ -588,6 +592,7 @@ export function mergeSettings(settings, template, oldOwned, legacyCommands) {
     const before = out[key];
     const byEntry = BY_ENTRY.has(key) && isObject(before);
     out[key] = byEntry ? mergeEntries(before, value) : structuredClone(value);
+    if (key === HOOK_NAME && before?.enabled === false) out[key].enabled = false;
     owned.keys[key] = byEntry ? ownedEntries(before, value, oldOwned?.keys?.[key]) : value;
   }
   for (const [event, entries] of Object.entries(template.hooks ?? {})) {

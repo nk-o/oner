@@ -174,7 +174,7 @@ tmp="${TMPDIR:-/tmp}"
 outdir="$(mktemp -d "${tmp%/}/ext-review.XXXXXX")"
 snapshot="$outdir/repository"
 # A Grok or Antigravity voice stopped at its deadline or from outside never ran its own cleanup.
-cleanup() { rm -rf -- "$snapshot" "$outdir/codex-repository" "$outdir/grok-home" "$outdir/grok-input" "$outdir/grok.jsonl" "$outdir/antigravity-input" "$outdir/antigravity.jsonl"; rmdir "$outdir" 2>/dev/null || true; }
+cleanup() { rm -rf -- "$snapshot" "$outdir/codex-repository" "$outdir/grok-home" "$outdir/grok-input" "$outdir/grok.jsonl" "$outdir/antigravity-home" "$outdir/antigravity-repository" "$outdir/antigravity-input" "$outdir/antigravity.jsonl"; rmdir "$outdir" 2>/dev/null || true; }
 trap cleanup EXIT
 rc=0
 node "$here/snapshot.mjs" "$root" "$base" "$snapshot" || rc=$?
@@ -308,10 +308,10 @@ stream_text() {
       const event = JSON.parse(line), step = event.step_update, result = event.result;
       if (step?.step_type === "agent_response") return { type: "text", data: step.text_delta ?? "" };
       if (step?.step_type === "tool") return { type: "tool_call" };
-      if (result) return { type: "end", stopReason: result.status === "SUCCESS" ? "end_turn" : result.status, error: result.error && { message: result.error } };
+      if (result) return { type: "end", stopReason: result.status === "SUCCESS" ? "end_turn" : result.status, response: result.response, error: result.error && { message: result.error } };
       return event;
     };
-    let text = "", errors = "", stop = "no end event", resumed = false;
+    let text = "", whole = "", errors = "", stop = "no end event", resumed = false;
     for (const line of require("node:fs").readFileSync(file, "utf8").split("\n")) {
       if (!line.trim()) continue;
       let event;
@@ -324,9 +324,11 @@ stream_text() {
       else if (event.type === "error") errors += "Error: " + event.message + "\n";
       else if (event.type === "end") {
         stop = event.stopReason;
+        whole = event.response ?? "";
         if (event.error) errors += "Error: " + (event.error.message ?? JSON.stringify(event.error)) + "\n";
       }
     }
+    if (!text.trim()) text = whole;
     console.log(mode === "--errors" ? errors : text + (errors && "\n" + errors));
     if (stop === "end_turn" && !text.trim()) stop = "it wrote nothing";
     if (stop !== "end_turn") {
@@ -356,26 +358,40 @@ run_claude() {
 
 # ----------------------------------------------------------- antigravity voice
 
-# Deny rules win over every allow rule the user has, so the voice can only read: no shell,
-# no writes, no web, no MCP. `agy` has no flag that leaves the user's own rules, skills, and
-# hooks out, so those load. The prompt goes in on stdin, where its size has no limit.
-run_antigravity() {
-  local rc=0 input="$outdir/antigravity-input" stream="$outdir/antigravity.jsonl"
-  local settings='{"agentMode":"","toolPermission":"request-review","permissions":{"deny":["command(*)","unsandboxed(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}'
-  mkdir -p "$input"
+# The voice can only read: deny rules refuse every command, write, page, and MCP tool, and
+# `default` mode refuses a read outside the copy, since nobody is there to approve one. A home
+# of its own keeps the user's rules, skills, hooks, and settings out, with the sign-in linked in.
+run_antigravity() (
+  local rc=0 file home="$outdir/antigravity-home" input="$outdir/antigravity-input" stream="$outdir/antigravity.jsonl"
+  local settings='{"agentMode":"","toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"deny":["command(*)","unsandboxed(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}'
+  mkdir -p "$input" "$home/Library" "$home/.gemini/antigravity-cli" || return
+  if [ -d "$HOME/Library/Keychains" ]; then ln -s "$HOME/Library/Keychains" "$home/Library/Keychains" || return; fi
+  for file in "$HOME"/.gemini/antigravity-cli/*oauth-token*; do
+    if [ -f "$file" ]; then ln -s "$file" "$home/.gemini/antigravity-cli/" || return; fi
+  done
   if [ "$mode" = review ]; then write_diffs "$input"; fi
 
+  # agy inlines `@[label](path)` from these files with no permission check, so a reviewed branch
+  # could pull a private file into the prompt.
+  cp -R "$root" "$outdir/antigravity-repository" || return
+  root="$outdir/antigravity-repository"
+  cd "$root" || return
+  for file in AGENTS.md GEMINI.md; do
+    if [ -f "$file" ]; then mv "$file" "$file.txt" || return; fi
+  done
+
   printf '===== antigravity: %s (%s), %s =====\n\n' "$antigravity_model" "$antigravity_effort" "$mode"
-  files_contract "$input" |
+  { files_contract "$input"; printf '\nAGENTS.md and GEMINI.md of the repository root are stored here as AGENTS.md.txt and GEMINI.md.txt.\n'; } |
     node -e 'console.log(JSON.stringify({ event: "user", message: { content: require("node:fs").readFileSync(0, "utf8") } }))' |
-    agy --model "$antigravity_model-$antigravity_effort" --settings "$settings" --add-dir "$input" \
+    HOME="$home" agy --model "$antigravity_model-$antigravity_effort" --settings "$settings" --add-dir "$input" \
       --input-format stream-json --output-format stream-json >"$stream" || rc=$?
   if [ "$rc" = 0 ]; then stream_text Antigravity "$stream" || rc=$?
   else stream_text Antigravity "$stream" --errors || true; fi
-  rm -rf -- "$input" "$stream"
+  cd "$outdir" || return
+  rm -rf -- "$home" "$root" "$input" "$stream"
   printf '\n'
   return "$rc"
-}
+)
 
 # ----------------------------------------------------------------- codex voice
 

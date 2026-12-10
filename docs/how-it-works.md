@@ -109,7 +109,7 @@ skill twice.
 | Grok Build | the Claude Code copy while that target is on | `~/.grok/AGENTS.md` | none | `hooks/agent-config.json` |
 
 An agent is on by default when its directory exists. Antigravity keeps its files inside
-`~/.gemini`, so that folder turns the Gemini CLI on only when it holds something else. The hook
+`~/.gemini`, so that folder turns the Gemini CLI on only when the Gemini CLI itself left something there. The hook
 that keeps an unattended `/oneshot` run going works in Claude Code and Codex. The Gemini CLI,
 Copilot, OpenCode, and Grok targets follow each tool's documentation and have not been run against
 the tool itself. For Antigravity, `agy plugin validate` accepts the rendered skills, rules,
