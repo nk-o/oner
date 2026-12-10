@@ -16,6 +16,11 @@ is a modified version of the original. Those parts stay under the original proje
 | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 | Anthropic | `frontend-design`, `docs` |
 | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Copyright 2025 Paul Bakaus | `refine`, `break-it`, `frontend-design` |
 | [juliusbrussee/caveman](https://github.com/juliusbrussee/caveman) | Apache-2.0 | Julius Brussee | `commit-message` |
+| [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons) `@lobehub/icons-static-svg` | MIT | Copyright (c) 2023 LobeHub | agent logos in `docs/assets/agents-*.svg` |
+
+The agent logos are the one part copied as they are, apart from the Codex mark, whose white plate
+is removed. The license covers the drawings. The names and marks belong to their owners, and
+showing them does not mean the owners endorse oner.
 
 The full text of the Apache License 2.0 is in
 [skills/frontend-design/LICENSE.txt](skills/frontend-design/LICENSE.txt).
