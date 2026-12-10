@@ -1,8 +1,12 @@
 <h1 align="center">
   <picture>
-    <source media="(max-width: 1100px)" srcset="docs/assets/header-phone.svg">
+    <source media="(max-width: 1100px)" srcset="docs/assets/empty.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.svg">
     <img src="docs/assets/header-light.svg" alt="oner">
+  </picture><picture>
+    <source media="(min-width: 1100.02px)" srcset="docs/assets/empty.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-phone-dark.svg">
+    <img src="docs/assets/header-phone-light.svg" alt="">
   </picture>
 </h1>
 
@@ -13,9 +17,13 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-127a68?style=flat-square)](LICENSE) [![Runs on macOS, Linux, and WSL](https://img.shields.io/badge/os-macOS%20%7C%20Linux%20%7C%20WSL-3563c9?style=flat-square)](#install) [![Needs Node 20 or newer](https://img.shields.io/badge/node-20%2B-8f5d07?style=flat-square)](#install)
 
 <picture>
-  <source media="(max-width: 1100px)" srcset="docs/assets/agents-phone.svg">
+  <source media="(max-width: 1100px)" srcset="docs/assets/empty.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/agents-dark.svg">
   <img src="docs/assets/agents-light.svg" alt="Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Grok Build">
+</picture><picture>
+  <source media="(min-width: 1100.02px)" srcset="docs/assets/empty.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/agents-phone-dark.svg">
+  <img src="docs/assets/agents-phone-light.svg" alt="">
 </picture>
 
 </div>
@@ -29,9 +37,13 @@ something else.
 
 <p align="center">
   <picture>
-    <source media="(max-width: 1100px)" srcset="docs/assets/map-phone.svg">
+    <source media="(max-width: 1100px)" srcset="docs/assets/empty.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/map-dark.svg">
     <img src="docs/assets/map-light.svg" alt="Route map of four tasks. You write tasks in plain words, and the main agent gives every task its own agent. The tasks are: The checkout button does nothing on mobile, Add CSV export to the reports page, Make the dashboard load faster, Rewrite the signup page copy. They move side by side, each with an agent at work on it, through the same stops. Plan splits the work into steps. Build has an agent for each step. Check runs the tests, then the running app. Second opinion comes from models from other vendors, and the agent fixes what they find. Every task ends at a pull request, ready for you to merge. One setting lets it merge, deploy, and check production on its own.">
+  </picture><picture>
+    <source media="(min-width: 1100.02px)" srcset="docs/assets/empty.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/map-phone-dark.svg">
+    <img src="docs/assets/map-phone-light.svg" alt="">
   </picture>
 </p>
 
