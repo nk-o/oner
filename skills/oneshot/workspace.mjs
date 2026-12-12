@@ -100,7 +100,7 @@ function readText(path) {
   try {
     return readFileSync(path, 'utf8');
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
     return null;
   }
 }
@@ -342,9 +342,16 @@ function main([command, ...args]) {
       })();
       const counts = { saved: 0, unchanged: 0, conflict: 0 };
       for (const root of roots) {
-        for (const name of walk(join(root, '.oner')).filter((rel) => /^[^/]+\/oneshot\.md$/.test(rel))) {
-          const log = join(root, '.oner', name);
-          if (!header(readFileSync(log, 'utf8').split('\n'), 'Branch')) continue;
+        let names;
+        try {
+          names = readdirSync(join(root, '.oner'));
+        } catch {
+          continue;
+        }
+        for (const name of names.filter((n) => !n.startsWith('.'))) {
+          const log = join(root, '.oner', name, 'oneshot.md');
+          const text = readText(log);
+          if (text === null || !header(text.split('\n'), 'Branch')) continue;
           counts[save(log).outcome] += 1;
         }
       }
@@ -365,11 +372,14 @@ function main([command, ...args]) {
       const branch = gitq(root, 'rev-parse', '--abbrev-ref', 'HEAD');
       const found = resumeBranch(root, branch);
       if (found?.restored) return `Restored this branch's run from the local workspace into ${relative(root, found.path)}.\n${summary(found.task)}\n`;
-      if (found) return hook ? '' : `${summary(found.task)}\n`;
+      // A session start stays quiet about other branches: a removed worktree whose run never
+      // closed would otherwise be named in every session of the repository.
+      if (hook) return '';
+      if (found) return `${summary(found.task)}\n`;
       const repo = repoKey(root);
       const orphans = tasks().filter((t) => t.state === 'open' && t.repo === repo && t.attempts.every((a) => a.host !== hostname() ||
         !statSync(a.checkout, { throwIfNoEntry: false }))).sort(byUpdated);
-      if (!orphans.length) return hook ? '' : 'No open run in the local workspace for this branch.\n';
+      if (!orphans.length) return 'No open run in the local workspace for this branch.\n';
       return `Open runs of this repository whose checkouts are gone, kept in the local workspace. Restore one with \`workspace.mjs resume --task <id>\` on its branch:\n${
         orphans.slice(0, 5).map((t) => `- ${t.id} ${t.branch}: ${clip(t.goal ?? '', 100)}`).join('\n')}\n`;
     }

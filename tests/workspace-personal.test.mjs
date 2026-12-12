@@ -103,14 +103,15 @@ test('a session start in a fresh clone restores the branch run and says so', (t)
   assert.equal(m.session(second).stdout.includes('Restored'), false);
 });
 
-test('a clone on another branch hears about runs whose checkout is gone, and open refuses a duplicate', (t) => {
+test('resume on another branch names runs whose checkout is gone, and open refuses a duplicate', (t) => {
   const m = machine(t);
   const first = m.clone('first');
   m.run(first, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
   const id = JSON.parse(readFileSync(join(m.store, 'tasks', readdirSync(join(m.store, 'tasks'))[0], 'task.json'), 'utf8')).id;
   rmSync(first, { recursive: true, force: true });
   const other = m.clone('other', 'feature/other');
-  assert.match(m.ws(other, 'resume', '--hook'), new RegExp(`checkouts are gone[\\s\\S]*- ${id} feature/notes: Save order notes`));
+  assert.equal(m.ws(other, 'resume', '--hook'), '');
+  assert.match(m.ws(other, 'resume'), new RegExp(`checkouts are gone[\\s\\S]*- ${id} feature/notes: Save order notes`));
   const again = m.clone('again');
   const refused = m.tool(runner, again, 'open', '--lane', 'fix', '--slug', 'notes');
   assert.equal(refused.status, 2);
