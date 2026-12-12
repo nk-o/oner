@@ -256,7 +256,13 @@
   .model { display: flex; gap: 8px; justify-content: flex-end; }
   .model input { width: 190px; font-family: var(--mono); font-size: 12.5px; letter-spacing: 0; }
   .model select { min-width: 96px; }
-  #split input[type="text"] { width: 100%; }
+  #split .assignment { grid-template-columns: minmax(0, 2fr) minmax(0, 1.15fr) minmax(0, 1.4fr) minmax(122px, .9fr); gap: 8px 12px; align-items: start; }
+  .assignment label { display: grid; gap: 4px; }
+  .assignment input, .assignment select { width: 100%; color: var(--ink); }
+  .assignment-note { grid-column: 1 / 4; overflow-wrap: anywhere; }
+  .assignment-note summary { width: fit-content; cursor: pointer; }
+  .assignment-actions { display: flex; justify-content: flex-end; gap: 6px; }
+  .assignment-actions button:disabled { opacity: .5; cursor: default; }
   .lang { display: flex; gap: 12px; align-items: center; padding: 12px 18px; flex-wrap: wrap; }
   .lang input { width: 220px; }
   #local-repository { flex: 1; min-width: min(240px, 100%); }
@@ -314,6 +320,10 @@
     #view-settings .row { grid-template-columns: auto minmax(0, 1fr); }
     #view-settings .row .aside, #view-settings .row .model { grid-column: 2; justify-content: flex-start; text-align: left; }
     .model input { flex: 1; width: auto; }
+    #split .assignment { grid-template-columns: minmax(0, 1fr) minmax(122px, 40%); }
+    .assignment-note { grid-column: 1; }
+    #split .row:last-child { display: flex; justify-content: space-between; }
+    #split .row:last-child > span { display: none; }
     .skills-head input, .lang input { width: 100%; }
     .live-row .sub { display: block; margin-left: 0; }
   }
@@ -392,7 +402,7 @@
 
     <section aria-labelledby="h-agents">
       <h2 id="h-agents">Agents</h2>
-      <p class="help">Which agents get the rules and skills. Turning one off removes what oner put there and leaves the rest of that agent's files alone.</p>
+      <p class="help">Choose where to install rules and skills. Turning an agent off removes only files installed by oner. Delegation and external review have separate settings.</p>
       <div class="card" id="agents"></div>
     </section>
 
@@ -404,7 +414,7 @@
 
     <section aria-labelledby="h-split">
       <h2 id="h-split">Who builds what</h2>
-      <p class="help">Which agent you prefer for each kind of work when lead runs a series. lead follows this as a recommendation, picks another agent when a stage fits it better, and falls back when an agent is off, out of limits, or failing.</p>
+      <p class="help">Choose who handles new tasks and stages. Model and effort follow the defaults below unless you override them. Changing agents resets both.</p>
       <div class="card" id="split"></div>
     </section>
 
@@ -488,7 +498,7 @@ function draftFrom(s) {
     effort: Object.fromEntries(s.effort.map((e) => [e.stage, e.level])),
     reviewers: Object.fromEntries(s.reviewers.map((r) => [r.name, { enabled: r.enabled, model: r.model, ...(r.effort ? { effort: r.effort } : {}) }])),
     reviewBots: Object.fromEntries(s.reviewBots.map((b) => [b.name, b.mode])),
-    assignments: s.assignments.map((a) => ({ work: a.work, executor: a.executor })),
+    assignments: s.assignments.map((a) => ({ ...a })),
     browser: s.browser,
     attribution: s.attribution,
     telemetry: s.telemetry,
@@ -525,8 +535,9 @@ function changes() {
   for (const key of ["browser", "attribution", "telemetry", "guard", "autoCompact", "localRepository"]) {
     if (draft[key] !== base[key]) out[key] = draft[key];
   }
-  const assign = draft.assignments.map((a) => ({ work: a.work.trim(), executor: a.executor }));
-  if (JSON.stringify(assign) !== JSON.stringify(base.assignments)) out.assign = assign;
+  const assign = draft.assignments.map((a) => ({ ...a, work: a.work.trim() }));
+  if (assign.length !== base.assignments.length || assign.some((a, i) =>
+    ["work", "executor", "model", "effort"].some((key) => a[key] !== base.assignments[i][key]))) out.assign = assign;
   if (JSON.stringify(draft.disabledSkills) !== JSON.stringify(base.disabledSkills)) out.disabledSkills = draft.disabledSkills;
   return out;
 }
@@ -583,31 +594,74 @@ function renderReviewers() {
 }
 
 function renderSplit() {
-  const rows = draft.assignments.map((a, i) =>
-    el("div", { class: "row" },
-      el("span"),
-      el("input", { type: "text", value: a.work, placeholder: "Kind of work, such as code and API", "aria-label": `Kind of work ${i + 1}`,
-        spellcheck: "false", autocomplete: "off", oninput: (e) => { a.work = e.target.value; refreshBar(); } }),
-      el("div", { class: "model" },
-        el("select", { "aria-label": `Agent for kind of work ${i + 1}`, onchange: (e) => { a.executor = e.target.value; refreshBar(); } },
-          state.executors.map((x) => el("option", { value: x.name, selected: x.name === a.executor }, x.enabled ? x.label : `${x.label} (off)`))),
-        el("button", { type: "button", class: "plain danger", "aria-label": `Remove kind of work ${i + 1}`,
-          onclick: () => {
-            draft.assignments.splice(i, 1);
-            renderSplit();
-            refreshBar();
-            ($("split").querySelectorAll('input[type="text"]')[i] ?? $("split").querySelector("button.btn")).focus();
-          } }, "Remove"))));
-  const add = el("div", { class: "row" },
-    el("span"),
-    el("div", { class: "sub" }, rows.length ? "" : "No preference set. lead picks by tier, starting with the agent that runs the session."),
-    el("div", { class: "model" },
-      el("button", { type: "button", class: "btn", onclick: () => {
-        draft.assignments.push({ work: "", executor: state.executors.find((x) => x.enabled)?.name ?? state.executors[0].name });
+  const enabled = state.executors.filter((x) => x.enabled);
+  const rows = draft.assignments.map((a, i) => {
+    const provider = state.executors.find((x) => x.name === a.executor);
+    const field = (name, control) => el("label", { class: "sub" }, name, control);
+    const work = el("input", { type: "text", id: `work-${i}`, value: a.work, placeholder: "e.g. Code and API",
+      required: true, pattern: String.raw`(?=.*\S)[^|]+`, title: "Enter a kind of work without a vertical bar.",
+      "aria-label": `Kind of work ${i + 1}`, autocomplete: "off",
+      oninput: (e) => { a.work = e.target.value; refreshBar(); } });
+    const agent = el("select", { id: `agent-${i}`, "aria-label": `Agent for kind of work ${i + 1}`,
+      onchange: (e) => {
+        draft.assignments[i] = { work: a.work, executor: e.target.value };
         renderSplit();
         refreshBar();
-        $("split").querySelectorAll('input[type="text"]')[draft.assignments.length - 1].focus();
-      } }, "Add")));
+        $(`agent-${i}`).focus();
+      } }, state.executors.map((x) => el("option", { value: x.name, selected: x.name === a.executor,
+        disabled: !x.enabled }, x.enabled ? x.label : `${x.label} (off)`)));
+    const tiers = Object.entries(provider.tiers);
+    const labels = { lead: "Planning and design", build: "Implementation", light: "Read-only" };
+    const models = new Set(tiers.map(([, t]) => t.model));
+    const reset = el("button", { type: "button", class: "plain", "aria-label": `Reset model and effort for kind of work ${i + 1}`,
+      disabled: !a.model && !a.effort, onclick: () => {
+        draft.assignments[i] = { work: a.work, executor: a.executor };
+        renderSplit();
+        refreshBar();
+        $(`model-${i}`).focus();
+      } }, "Reset");
+    const override = (key, value) => {
+      if (value) a[key] = value;
+      else delete a[key];
+      reset.disabled = !a.model && !a.effort;
+      refreshBar();
+    };
+    const model = el("input", { type: "text", id: `model-${i}`, value: a.model ?? "", list: `models-${i}`,
+      placeholder: models.size ? "Default" : "Model ID", "aria-label": `Model for kind of work ${i + 1}`,
+      spellcheck: "false", autocomplete: "off", pattern: String.raw`\s*[A-Za-z0-9._:\-]*\s*`,
+      title: "Use letters, numbers, dots, underscores, colons or hyphens.",
+      oninput: (e) => override("model", e.target.value.trim()) });
+    const effort = el("select", { "aria-label": `Effort for kind of work ${i + 1}`, disabled: !provider.efforts.length,
+      onchange: (e) => override("effort", e.target.value) },
+      el("option", { value: "" }, provider.efforts.length ? "Default" : "Unavailable"),
+      provider.efforts.map((x) => el("option", { value: x, selected: x === a.effort }, x)));
+    const remove = el("button", { type: "button", class: "plain danger", "aria-label": `Remove kind of work ${i + 1}`,
+      onclick: () => {
+        draft.assignments.splice(i, 1);
+        renderSplit();
+        refreshBar();
+        ($(`work-${i}`) ?? $(`work-${i - 1}`) ?? $("add-work")).focus();
+      } }, "Remove");
+    return el("div", { class: "row assignment" },
+      field("Kind of work", work), field("Agent", agent), field("Model", model), field("Effort", effort),
+      el("datalist", { id: `models-${i}` }, [...models].map((value) => el("option", { value }))),
+      el("div", { class: "assignment-note sub" },
+        !provider.enabled ? "Off for delegated work. Choose an enabled agent to run this task." :
+          !provider.cliFound ? "CLI not found. Check availability in your app." : null,
+        tiers.length ? el("details", {}, el("summary", {}, "Task defaults"),
+          tiers.map(([tier, t]) => el("div", {}, `${labels[tier]} · ${t.model}${t.effort ? ` · ${t.effort}` : ""}`))) :
+          provider.enabled ? " Enter a model ID. This agent has no default model." : null),
+      el("div", { class: "assignment-actions" }, reset, remove));
+  });
+  const add = el("div", { class: "row" }, el("span"),
+    el("div", { class: "sub" }, !enabled.length ? "Enable an executor in your configuration to add a preference." :
+      rows.length ? "" : "No work preferences set."),
+    el("button", { type: "button", class: "btn", id: "add-work", disabled: !enabled.length, onclick: () => {
+      draft.assignments.push({ work: "", executor: enabled[0].name });
+      renderSplit();
+      refreshBar();
+      $(`work-${draft.assignments.length - 1}`).focus();
+    } }, "Add"));
   $("split").replaceChildren(...rows, add);
 }
 

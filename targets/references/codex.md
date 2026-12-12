@@ -17,7 +17,8 @@ lies outside the writable folders. Rerun it with escalated permissions; never le
 uncommitted for that reason.
 
 For a native `spawn_agent` delegate, pass the brief alone (`fork_turns: "none"`, or the host's
-equivalent). Use `wait_agent` at the longest timeout the session permits, and call it again
+equivalent). Where offered, pass the selected `model` and `reasoning_effort` within the
+host's permissions. Use `wait_agent` at the longest timeout the session permits, and call it again
 if the wait returns before the result. Wait through that tool without sleeps between calls.
 Follow the active client's tool rules for any app-managed delegate.
 
@@ -26,10 +27,10 @@ Code](t3-code.md). In the ChatGPT app's Codex mode, which has the `codex_app` to
 a new chat in its own worktree, never a native `spawn_agent` subagent, which lives inside this
 chat's turn and checkout. Take the project's id from `list_projects`, then call
 `create_thread` with `target: { type: "project", projectId, environment: { type: "worktree" } }`,
-the brief as `prompt`, the task id in `title`, and the executor's `model` and `thinking`; the
-owner's **Dispatch** rule is the explicit request for that worktree. A row whose executor this
-app cannot run, such as Claude, runs on this session's model. The worker id is the chat's
-`threadId`. While the app sets up the worktree, the result holds only `clientThreadId` and
+the brief as `prompt`, the task id in `title`, the resolved model as `model` and effort as
+`thinking` when set. The owner's **Dispatch** rule requests that worktree. For either tool,
+if the requested provider, model or effort is unavailable, report it and wait for a choice.
+The worker id is the chat's `threadId`. While the app sets up the worktree, the result holds only `clientThreadId` and
 `hostId`: record those on the row, and on a later message find the chat by its title with
 `list_threads` and record its `threadId`. A chat not listed yet is still being set up, not a
 failed launch. The app does not tell this chat when a worker finishes, so at the start of every message, and for a

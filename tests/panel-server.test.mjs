@@ -152,7 +152,7 @@ test('the editor saves through the real build, and a build refusal restores the 
 });
 
 test('saving work recommendations writes config and executors.md, and a refused list leaves both', async () => {
-  const assign = [{ work: 'code and API', executor: 'codex' }, { work: 'screens and copy', executor: 'claude' }];
+  const assign = [{ work: 'code and API', executor: 'codex' }, { work: 'screens and copy', executor: 'claude', model: 'sonnet', effort: 'high' }];
   const saved = await post('/api/config', { assign });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.deepEqual(saved.body.state.assignments, assign);
@@ -160,7 +160,13 @@ test('saving work recommendations writes config and executors.md, and a refused 
   assert.equal(existsSync(join(repo, 'config.json')), false);
   assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')).executors.assign, assign);
   const table = join(home, '.claude', 'skills', 'lead', 'executors.md');
-  assert.match(readFileSync(table, 'utf8'), /\| code and API \| codex \|\n\| screens and copy \| claude \|/);
+  assert.match(readFileSync(table, 'utf8'), /\| code and API \| codex \| by tier \| by tier \|\n\| screens and copy \| claude \| sonnet \| high \|/);
+  assert.deepEqual(saved.body.state.executors.find((e) => e.name === 'cursor').efforts, []);
+  assert.deepEqual(saved.body.state.executors.find((e) => e.name === 'codex').efforts, ['low', 'medium', 'high']);
+  assert.deepEqual((await post('/api/config', { language: 'English' })).body.state.assignments, assign);
+  const invalid = await post('/api/config', { assign: [{ ...assign[0], effort: 'max' }] });
+  assert.equal(invalid.status, 400);
+  assert.match(readFileSync(table, 'utf8'), /screens and copy \| claude \| sonnet \| high/);
   const refused = await post('/api/config', { assign: [...assign, { work: 'code and API', executor: 'claude' }] });
   assert.equal(refused.status, 400);
   assert.match(refused.body.error, /executors\.assign\.2\.work: repeats an earlier entry/);

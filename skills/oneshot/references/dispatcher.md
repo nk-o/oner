@@ -97,9 +97,12 @@ dispatcher took.
 3. **The launch.** Write the row as `working` with the branch, a name no branch has yet, and
    in **Worker** the launch's request id, `<board root>#<id>@<the inbox's line count>`, so a
    retry of the same launch is recognized and a restart after a new inbox line is not. Then
-   start the worker per the client's session reference with the brief below, on the executor
-   **Delegating** in `AGENTS.md` picks, passing that request id where the host takes one, and
-   replace it in the row with the host's worker id and link. When
+   resolve the provider, model and effort per **Delegating** in `AGENTS.md`. On restart keep
+   the original choice unless the user changed it. Record the choice in the row's **Worker**
+   cell beside the worker id. Pass it as launch settings per the client's session reference,
+   with the brief below and that request id where supported. Replace
+   the request id with the worker id and link. A client restriction or unavailable choice
+   stops the launch for a decision before any fallback. When
    the launch fails or the worker never starts, try the other worker the client's session
    reference names. When none can start, the task runs here through `oneshot`, on its own
    branch, one task at a time, and its row says so. Never fall back to editing the checkout in

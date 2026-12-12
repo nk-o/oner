@@ -53,6 +53,7 @@ export function status(repo) {
     label: spec.label,
     cli: resolveCli(spec.cli),
     cliFound: onPath(spec.cli),
+    efforts: spec.efforts ?? [],
     ...config.executors[name],
   }));
 
