@@ -212,11 +212,13 @@ export function applyLifecycle(task, op, at) {
 }
 
 export function taskSummary(task) {
+  const active = task.lifecycle?.attempt;
+  const executor = active?.state === 'running' ? active.executor ?? task.executor : task.executor;
   const lines = [
     `Team task ${task.id}: ${task.goal}`,
     `Tracker: ${task.tracker}`,
     `Disposition: ${task.disposition ?? 'queued'}`,
-    `Executor: ${task.executor ?? 'unassigned'}`,
+    `Executor: ${executor ?? 'unassigned'}`,
     `Next action: ${task.next ?? 'unset'}`,
     `Dependencies: ${task.depends.join(', ') || 'none'}`,
     `Result: ${task.result ?? 'none'}`,

@@ -1078,7 +1078,7 @@ export function createTeam(store) {
             'Stop work on this run and keep what it changed; `workspace.mjs task show` names who holds the task now.');
         }
       }
-      const active = taskBoundary(state, repo, task, { gate });
+      const active = taskBoundary(state, repo, task, { gate, peek: confirm && !attempt });
       const unshared = taskSyncNotes(task);
       if (confirm && unshared.length) throw new TeamRefusal(unshared.join('\n'));
       out.push(...unshared);

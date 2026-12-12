@@ -208,7 +208,7 @@ function openRun(root, branch, args) {
   if (number === 999) throw new Refusal('No three-digit run numbers are available.');
   const directory = join(folder, `${String(number + 1).padStart(3, '0')}-${slug}`);
   const path = join(directory, 'oneshot.md');
-  const attempt = teamTask ? claim(root, teamTask, executor, path) : undefined;
+  const { attempt, summary } = teamTask ? claim(root, teamTask, executor, path) : {};
   const lines = [
     `# ${slug}`, '', `Lane. ${lane}`, `Branch. ${branch}`, `Base. ${base}`, 'Issue. pending', 'Status. running',
     ...(teamTask ? [`Team task. ${teamTask}`, `Team attempt. ${attempt}`] : []),
@@ -228,7 +228,7 @@ function openRun(root, branch, args) {
   writeAtomic(path, lines.join('\n'));
   saveCopy(path);
   if (teamTask) createTeam(store()).bindRun(teamTask, attempt, path);
-  return `${team}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in team Git.\n` : ''}${relative(root, path)}\n${output}`;
+  return `${summary ?? team}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in team Git.\n` : ''}${relative(root, path)}\n${output}`;
 }
 
 function updateInbox(lines, seen, attach) {
@@ -408,10 +408,11 @@ function main([command, ...args]) {
   const step = ['next', 'done'].includes(command);
   const completion = command === 'status' && args[0] === 'done';
   const held = {};
-  const team = step || (teamTask && completion) ? teamBoundary(root, teamTask, Boolean(teamTask && completion), attempt, held) : '';
+  let team = step || (teamTask && completion) ? teamBoundary(root, teamTask, Boolean(teamTask && completion), attempt, held) : '';
   if (teamTask && step && !attempt) {
     // A run linked before attempts existed starts its attempt at its next step.
-    const claimed = claim(root, teamTask, undefined, path);
+    const { attempt: claimed, summary } = claim(root, teamTask, undefined, path);
+    team = summary;
     lines.splice(lines.findIndex((line) => line.startsWith('Team task. ')) + 1, 0, `Team attempt. ${claimed}`);
     createTeam(store()).bindRun(teamTask, claimed, path);
   } else if (held.attempt && held.attempt !== attempt) {
@@ -481,9 +482,9 @@ function claim(root, task, executor, path) {
   }
   // Only the attempt's first run starts from the handoff; later runs may have rewritten it.
   if (!started.run) holdsHandoff(root, team, task);
-  // The run has seen its own start, so the next step does not report it as a change.
-  team.taskBoundary(team.view(), repoKey(root), task);
-  return started.attempt;
+  const context = team.taskBoundary(team.view(), repoKey(root), task);
+  if (context.blocked) throw new Refusal(context.text);
+  return { attempt: started.attempt, summary: `${context.text}\n` };
 }
 
 function saveCopy(path) {

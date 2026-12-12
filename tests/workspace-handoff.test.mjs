@@ -235,6 +235,7 @@ test('a paused attempt hands its pushed work to another computer after the first
   const opened = alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id);
   assert.equal(opened.status, 0, opened.stderr);
   const first = attemptFrom(opened.stdout);
+  assert.match(opened.stdout, new RegExp(`Status: running, attempt ${first}`));
   alice.ws('task', 'entry', id, 'plan', 'model', '--text', 'Add the total to the model', '--state', 'done');
   alice.ws('task', 'entry', id, 'plan', 'view', '--text', 'Show the total');
   writeFileSync(join(alice.cwd, 'total.txt'), 'total\n');
@@ -285,6 +286,9 @@ test('a paused attempt hands its pushed work to another computer after the first
   const run = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id);
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, new RegExp(`runs as attempt ${second}`));
+  assert.match(run.stdout, /Next action: Show the total in the view/);
+  assert.match(run.stdout, /Executor: Codex/);
+  assert.match(run.stdout, new RegExp(`Status: running, attempt ${second}`));
 });
 
 test('completion waits for a late request and a passed check, then archives and reopens', (t) => {
