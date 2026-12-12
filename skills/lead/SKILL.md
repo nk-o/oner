@@ -150,26 +150,25 @@ Work step 5 of `series.md` as the coordinator, with these rules on top of its ac
   starts other providers' delegates, map the row's provider, model, and effort to the ids the
   host lists. In T3 Code, use the [executor reference](references/t3-code.md). Other hosts use
   the providers they support.
-- **`start`.** The first stage of an owner issue to start posts that issue's started comment
-  and moves it to started. A `start` printed again after a restart finds that comment and
-  writes nothing. The stage's brief names the owner issue, and the stage run writes nothing to
+- **`start`.** The first stage of an owner issue to start moves that issue to started, with
+  no comment. A `start` printed again after a restart finds it started and writes nothing. The stage's brief names the owner issue, and the stage run writes nothing to
   the tracker, per **A stage run** in `series.md`. A production check that fails leaves the
   owner issue open and is written in the series log.
 - **A question for the user about one stage**, such as a decision or a review. Run
   `series.mjs wait <reason> "<action>" --stage <id>`, unless `next` printed it as `ask` for
-  that stage, which means the wait is recorded. Post the waits-on-you comment on the owner
-  issue with the question and its options, and ask through
+  that stage, which means the wait is recorded. When it is a decision the user must make, post
+  a comment on the owner issue with the question and its options, and ask through
   the question routing in `AGENTS.md`. An `ask -` whose text names `stage <id>:` is that
-  stage's wait, already recorded: write its comment if it is missing and answer it with
+  stage's wait, already recorded: write its decision comment if it is missing and answer it with
   `resume --stage <id>`. Any other `ask -`, such as a lost login, is a wait of the whole program,
   follows **Waiting** in the [production reference](../oneshot/references/production.md), and writes to no owner issue.
 - **A secret only the user can give** blocks its stage alone. Ask it per **Things only the
   user can do are asked once** in `oneshot`. Where the stage waits on it, run `wait input "<the
-  secret it needs>" --stage <id>`, and the reason goes in a waits-on-you comment on its owner
-  issue.
+  secret it needs>" --stage <id>`. The owner issue gets no comment for it.
 - **`tracker`**, printed once `next` records a stage done: per that action in the
   [production reference](../oneshot/references/production.md), once every stage of an owner
-  issue is done, post the shipped comment, what the user now gets, and move the issue to done.
+  issue is done and verified in production, post the result, what the user now gets with a
+  link, in the user's language, and move the issue to done.
 
 **When an executor fails.** Write one line in the series log naming the failure at once, so
 a coordinator that takes over knows it. A delegate stopped by a usage or rate limit starts

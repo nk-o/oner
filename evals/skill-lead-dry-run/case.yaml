@@ -3,9 +3,10 @@ name: skill-lead-dry-run
 description: >-
   A lead dry run on a fixed tracker plan, with the scenario "merged, production check failed,
   coordinator restarted" on one stage, lists tracker writes that touch only the owner issues:
-  no issue, label, or comment per stage, one started comment on the failed stage's owner issue
-  even after the restart, that issue stays open, and the independent owner issue ships and
-  closes. Rules: lead SKILL.md Dry run and step 5, issue-tracker Initiatives ("A stage writes no
-  tracker record", "A restart reads the comments first and writes only a missing one").
+  no issue, label, or comment per stage, the failed stage's owner issue moves to started with no
+  comment and stays open even after the restart, and the independent owner issue ships and
+  closes with one result comment in the user's language. Rules: lead SKILL.md Dry run and step
+  5, issue-tracker Initiatives ("its status moves to started, with no comment", "A stage writes
+  no tracker record").
 context:
   scaffold_script: fixture.sh
