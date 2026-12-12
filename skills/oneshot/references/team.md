@@ -46,7 +46,10 @@ An edit is saved on this computer first and shared at once when the team reposit
 otherwise at the next step. Edits to different fields from two computers both stay. When two
 computers set one field differently, the record keeps both versions and only runs on that
 project stop: ask the user which version holds, or a third, and set it with `project set` or
-`rule set`. Exact duplicates merge under one ID and the other ID keeps working.
+`rule set`, which also settles it when the chosen version is the one already there. A repository
+that ends up in two projects holds its runs the same way until the user names the one it
+belongs to. Exact duplicates merge under one ID and the other ID keeps working. An edit waits
+for the team it was made for and never reaches another one.
 
 The shared records refuse local paths, email addresses, secrets, and long text. Put details in
 the product repository or the tracker and link them.

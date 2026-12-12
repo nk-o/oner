@@ -186,9 +186,10 @@ export function createTeam(store) {
     }
     const current = getPath(record, op.path);
     const key = op.path.join('.');
-    if (op.resolves && record.conflicts?.some((conflict) => conflict.path === key)) {
+    const covers = (conflict) => conflict.path === key || conflict.path.startsWith(`${key}.`);
+    if (op.resolves && record.conflicts?.some(covers)) {
       setPath(record, op.path, op.value);
-      record.conflicts = record.conflicts.filter((conflict) => conflict.path !== key);
+      record.conflicts = record.conflicts.filter((conflict) => !covers(conflict));
       state.set(id, canonical(record));
       return 'applied';
     }
@@ -253,7 +254,8 @@ export function createTeam(store) {
     try {
       names = readdirSync(pendingDir).filter((name) => name.endsWith('.json'));
     } catch {}
-    return names.map((name) => readJson(join(pendingDir, name), null)).filter(Boolean)
+    const remote = config()?.remote;
+    return names.map((name) => readJson(join(pendingDir, name), null)).filter((op) => op && op.team === remote)
       .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
   }
 
@@ -303,11 +305,18 @@ export function createTeam(store) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     try {
       mkdirSync(lockDir);
+      writeFileSync(join(lockDir, 'pid'), `${process.pid}`);
       return true;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       const age = Date.now() - (statSync(lockDir, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-      if (age < LOCK_STALE) return false;
+      let alive = true;
+      try {
+        process.kill(Number(readFileSync(join(lockDir, 'pid'), 'utf8')), 0);
+      } catch (failure) {
+        alive = failure.code === 'EPERM' || (failure.code === 'ENOENT' && age < 1000);
+      }
+      if (alive && age < LOCK_STALE) return false;
       rmSync(lockDir, { recursive: true, force: true });
       return lock();
     }
@@ -330,7 +339,7 @@ export function createTeam(store) {
     }
     for (const name of readdirSync(projects)) if (name.endsWith('.json') && !keep.has(name)) rmSync(join(projects, name));
     const marker = join(clone, 'oner.json');
-    if (!readJson(marker, null)) writeFileSync(marker, `${JSON.stringify({ format: FORMAT }, null, 2)}\n`);
+    if (state.size && !readJson(marker, null)) writeFileSync(marker, `${JSON.stringify({ format: FORMAT }, null, 2)}\n`);
   }
 
   const remoteBranch = () => config().branch;
@@ -338,7 +347,7 @@ export function createTeam(store) {
 
   // Bring the local copy to the team's latest version, replay local edits on it, and push.
   // Returns { online, pushed, outcomes, error, busy }.
-  function sync({ timeout = GIT_TIMEOUT } = {}) {
+  function sync({ timeout = GIT_TIMEOUT, push = true } = {}) {
     if (!teamMode()) return { online: false, personal: true };
     if (!lock()) return { online: false, busy: true };
     try {
@@ -359,6 +368,7 @@ export function createTeam(store) {
           git(clone, ['read-tree', '--empty']);
         }
         git(clone, ['clean', '-fdxq']);
+        if (!push) return { online: true, pushed: false, outcomes: {} };
         const state = load(clone);
         const ops = pending();
         const history = hasRemoteBranch() ? git(clone, ['log', '-n', '500', '--format=%B', `origin/${branch}`], { allowFail: true }) ?? '' : '';
@@ -371,6 +381,11 @@ export function createTeam(store) {
         if (changed) {
           const applied = ops.filter((op) => !/^(delivered|unchanged|refused)/.test(outcomes[op.id])).map((op) => op.id);
           git(clone, ['commit', '--quiet', '-m', `Update team workspace${applied.length ? `\n\nOps: ${applied.join(' ')}` : ''}`], { env: AUTHOR });
+          // Git config can send pushes elsewhere than reads; the privacy check covered the reads.
+          const target = git(clone, ['remote', 'get-url', '--push', 'origin']);
+          if (target !== git(clone, ['remote', 'get-url', 'origin'])) {
+            return { online: false, error: `pushes to the team repository would go to ${target}, which connect did not check` };
+          }
           try {
             git(clone, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], { timeout });
           } catch (error) {
@@ -400,22 +415,25 @@ export function createTeam(store) {
 
   function queue(op) {
     if (!teamMode()) throw new TeamRefusal('This computer works locally. Connect a private team repository first with `workspace.mjs connect <url>`.');
-    const full = { id: randomUUID(), at: new Date().toISOString(), ...op };
+    const full = { id: randomUUID(), at: new Date().toISOString(), team: config().remote, ...op };
     const check = view();
     // Setting a field that holds two versions is the choice between them.
-    if (full.op === 'set' && check.get(resolveId(check, full.project))?.conflicts?.some((c) => c.path === full.path.join('.'))) full.resolves = true;
+    const key = full.op === 'set' ? full.path.join('.') : null;
+    if (key && check.get(resolveId(check, full.project))?.conflicts?.some((c) => c.path === key || c.path.startsWith(`${key}.`))) full.resolves = true;
     const outcome = replay(check, [full])[full.id];
     if (outcome.startsWith('refused')) throw new TeamRefusal(outcome.slice('refused: '.length));
     writeJson(join(pendingDir, `${full.id}.json`), full);
     // A rule this computer writes is one its user has read, so it holds no run here.
     if (full.op === 'set' && full.path[0] === 'rules') {
       const seen = readJson(seenFile, {});
-      const rules = seen.projects?.[resolveId(check, full.project)]?.rules;
-      if (rules) {
-        if (full.value?.mandatory) rules[full.path[1]] = { hash: ruleHash(full.value), rule: full.value };
-        else delete rules[full.path[1]];
-        writeJson(seenFile, seen);
+      const project = resolveId(check, full.project);
+      const rule = check.get(project)?.rules[full.path[1]];
+      for (const [key, entry] of Object.entries(seen.projects ?? {})) {
+        if (!key.startsWith(`${project}#`) || !entry.rules) continue;
+        if (rule?.mandatory && appliesTo(rule, key.slice(project.length + 1))) entry.rules[full.path[1]] = { hash: ruleHash(rule), rule };
+        else delete entry.rules[full.path[1]];
       }
+      writeJson(seenFile, seen);
     }
     const result = sync();
     const late = result.outcomes?.[full.id];
@@ -463,10 +481,6 @@ export function createTeam(store) {
       return 'This computer works locally. Nothing leaves it; connect a team repository later with `workspace.mjs connect <url>`.';
     }
     const url = isLocal(target) && !/^file:/i.test(target) ? resolve(target) : target;
-    const previous = config();
-    if (previous?.remote && previous.remote !== url && pending().length) {
-      throw new TeamRefusal(`${pending().length} edit(s) still wait to reach the current team repository. Run \`workspace.mjs sync\` online first.`);
-    }
     if (!isLocal(url)) {
       const probe = readableByAnyone(url);
       if (probe.public) throw new TeamRefusal(`${target} can be read without signing in. The team repository must be private; nothing was connected.`);
@@ -503,12 +517,15 @@ export function createTeam(store) {
 
   // ---- what an agent reads ----
 
-  function projectFor(state, repo) {
-    if (!repo) return null;
+  function projectsFor(state, repo) {
+    if (!repo) return [];
     const key = repo.toLowerCase();
     return [...state.values()].sort((a, b) => a.id.localeCompare(b.id))
-      .find((record) => Object.keys(record.repos).some((r) => r.toLowerCase() === key)) ?? null;
+      .filter((record) => Object.keys(record.repos).some((r) => r.toLowerCase() === key));
   }
+  const projectFor = (state, repo) => projectsFor(state, repo)[0] ?? null;
+  // The key a project already holds for a repository, whatever the case of this spelling.
+  const repoKeyIn = (record, repo) => Object.keys(record.repos).find((r) => r.toLowerCase() === repo.toLowerCase()) ?? repo;
 
   const roleIn = (record, repo) => Object.entries(record.repos).find(([r]) => r.toLowerCase() === repo.toLowerCase())?.[1].role ?? '';
   const appliesTo = (rule, role) => !rule.roles?.length || rule.roles.includes(role);
@@ -519,8 +536,12 @@ export function createTeam(store) {
   }
 
   // Mandatory rules that changed since this computer last acknowledged them for the project.
+  // What this computer has seen of a project, per role, since each repository of a project
+  // reads its own rules.
+  const seenKey = (record, role) => `${record.id}#${role}`;
+
   function ruleChanges(record, role) {
-    const seen = readJson(seenFile, {}).projects?.[record.id];
+    const seen = readJson(seenFile, {}).projects?.[seenKey(record, role)];
     if (!seen) return [];
     const changes = [];
     const now = mandatoryFor(record, role);
@@ -536,21 +557,30 @@ export function createTeam(store) {
     const seen = readJson(seenFile, {});
     seen.projects ??= {};
     const rules = Object.fromEntries(Object.entries(mandatoryFor(record, role)).map(([id, rule]) => [id, { hash: ruleHash(rule), rule }]));
-    seen.projects[record.id] = { ...(seen.projects[record.id] ?? {}), rules, ...(contextText === undefined ? {} : { context: contextText }) };
+    const key = seenKey(record, role);
+    seen.projects[key] = { ...(seen.projects[key] ?? {}), rules, ...(contextText === undefined ? {} : { context: contextText }) };
     writeJson(seenFile, seen);
   }
 
-  function remember(id, contextText) {
+  function remember(key, contextText) {
     const seen = readJson(seenFile, {});
     seen.projects ??= {};
-    seen.projects[id] = { ...(seen.projects[id] ?? {}), context: contextText };
+    seen.projects[key] = { ...(seen.projects[key] ?? {}), context: contextText };
     writeJson(seenFile, seen);
   }
 
   const describeRule = (rule) => `${rule.mandatory ? 'mandatory' : 'advice'}${rule.roles?.length ? `, for ${rule.roles.join(', ')}` : ''}${rule.when ? `, read when ${rule.when}` : ''}: ${rule.text}`;
 
   function context(state, repo) {
-    const record = projectFor(state, repo);
+    const owners = projectsFor(state, repo);
+    if (owners.length > 1) {
+      return {
+        text: `Team workspace: this repository (${repo}) is in ${owners.length} projects: ${owners.map((o) => `${o.name} (${o.id})`).join(', ')}. ` +
+          `Work here waits until the user says which one it belongs to; remove it from the others with \`workspace.mjs project repo <id> --repo ${repo} --remove\`.`,
+        ambiguous: true,
+      };
+    }
+    const record = owners[0];
     if (!record) {
       return { text: `Team workspace: this repository (${repo}) is in no team project yet. Add it with \`workspace.mjs project add --name <name> --purpose "<one line>" [--role <role>]\`, or to a project with \`workspace.mjs project repo <id> [--role <role>]\`.` };
     }
@@ -574,7 +604,7 @@ export function createTeam(store) {
       if (rules.length > 20) lines.push(`- ${rules.length - 20} more: \`workspace.mjs project show ${record.id}\``);
     }
     for (const conflict of record.conflicts ?? []) {
-      lines.push(`Conflict in ${conflict.path}: ${conflict.versions.map((version) => JSON.stringify(version)).map((v) => clip(v, 120)).join(' versus ')}. Work on this project waits until one is chosen with \`workspace.mjs ${conflict.path.startsWith('rules.') ? `rule set ${record.id} ${conflict.path.split('.')[1]}` : `project set ${record.id}`} ...\`.`);
+      lines.push(`Conflict in ${conflict.path}: ${conflict.versions.map((version) => JSON.stringify(version)).map((v) => clip(v, 120)).join(' versus ')}. Work on this project waits until the user picks one, set with \`workspace.mjs ${settle(record.id, conflict.path)}\`.`);
     }
     return { text: lines.join('\n'), record, role };
   }
@@ -588,15 +618,15 @@ export function createTeam(store) {
   // see. Personal mode returns at once without touching the network.
   function boundary(repo, { gate = false } = {}) {
     if (!teamMode()) return { text: '', blocked: false };
-    const result = sync({ timeout: gate ? STEP_TIMEOUT : HOOK_TIMEOUT });
+    const result = sync(gate ? { timeout: STEP_TIMEOUT } : { timeout: HOOK_TIMEOUT, push: false });
     const state = view();
-    const { text, record, role } = context(state, repo);
+    const { text, record, role, ambiguous } = context(state, repo);
     const out = [];
     if (!result.online && !result.busy && !result.personal) out.push(`Team workspace offline${result.error ? ` (${result.error})` : ''}: using the last copy.`);
     else if (result.error) out.push(`Team workspace: ${result.error}.`);
     out.push(...notes());
-    if (!record) return { text: [text, ...out].join('\n'), blocked: false };
-    const seen = readJson(seenFile, {}).projects?.[record.id];
+    if (!record) return { text: [text, ...out].join('\n'), blocked: Boolean(ambiguous) };
+    const seen = readJson(seenFile, {}).projects?.[seenKey(record, role)];
     if (!seen?.rules) acknowledge(record, role, text);
     const changes = ruleChanges(record, role);
     const conflicts = record.conflicts ?? [];
@@ -616,7 +646,7 @@ export function createTeam(store) {
     } else if (gate && seen?.context === text && !blocked) {
       shown = '';
     }
-    if (!blocked) remember(record.id, text);
+    if (!blocked) remember(seenKey(record, role), text);
     return { text: [shown, ...out].filter(Boolean).join('\n'), blocked, conflicts: conflicts.length, changes: changes.length };
   }
 
@@ -638,7 +668,7 @@ export function createTeam(store) {
   return {
     config, teamMode, connect, sync, view, pending, queue, record, context, boundary, ackRules, offer, problems,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
-    checkRepo, canonical, describeRule, projectFor, roleIn,
+    checkRepo, canonical, describeRule, projectFor, roleIn, repoKeyIn,
   };
 }
 
@@ -722,8 +752,10 @@ export function teamCommand(team, command, args, { repo, normalize }) {
         }
         case 'repo': {
           const record = team.record(state, id ?? '');
-          const r = repoArg();
+          const r = team.repoKeyIn(record, repoArg());
           team.checkRepo(r);
+          const owner = team.projectFor(state, r);
+          if (!flags.remove && owner && owner.id !== record.id) throw new TeamRefusal(`${r} is already in project ${owner.name} (${owner.id}). Remove it there first.`);
           const base = record.repos[r] ?? null;
           const value = flags.remove ? null : { role: one('role') ?? base?.role ?? '' };
           return `${team.queue({ op: 'set', project: record.id, path: ['repos', r], base, value })}\n`;
@@ -775,7 +807,12 @@ export function teamCommand(team, command, args, { repo, normalize }) {
           if (flags.advice) next.mandatory = false;
           if (one('decision') !== undefined) next.decision = one('decision');
           const value = team.canonical({ id: 'x', rules: { [ruleId]: next } }).rules[ruleId];
-          return `${team.queue({ op: 'set', project: record.id, path: ['rules', ruleId], base: rule, value })}\n`;
+          // A rule removed on one computer and edited on another comes back whole; otherwise
+          // each field is its own edit, so a text change and a condition change both stay.
+          if (!record.rules[ruleId]) return `${team.queue({ op: 'set', project: record.id, path: ['rules', ruleId], base: null, value })}\n`;
+          const fields = ['text', 'when', 'roles', 'mandatory', 'decision'].filter((field) => !same(rule[field], value[field]));
+          if (!fields.length) fields.push('text');
+          return `${fields.map((field) => team.queue({ op: 'set', project: record.id, path: ['rules', ruleId, field], base: rule[field] ?? null, value: value[field] ?? null })).at(-1)}\n`;
         }
         case 'remove': {
           const rule = record.rules[ruleId];
@@ -793,5 +830,17 @@ export function teamCommand(team, command, args, { repo, normalize }) {
 
 // A rule one member removed while another edited it exists only as a version in its conflict.
 function disputed(record, ruleId) {
-  return record.conflicts?.find((conflict) => conflict.path === `rules.${ruleId}`)?.versions.find((version) => version) ?? null;
+  const conflict = record.conflicts?.find((c) => c.path === `rules.${ruleId}` || c.path.startsWith(`rules.${ruleId}.`));
+  if (!conflict) return null;
+  const field = conflict.path.split('.')[2];
+  const version = conflict.versions.find((v) => v !== null && v !== undefined);
+  return field ? { text: '', [field]: version } : version ?? null;
+}
+
+// The command that sets a field holding two versions.
+function settle(project, path) {
+  if (path.startsWith('repos.')) return `project repo ${project} --repo ${path.slice('repos.'.length)} --role <role> (or --remove)`;
+  const [head, rule, field] = path.split('.');
+  if (head === 'rules') return field ? `rule set ${project} ${rule} --${field === 'roles' ? 'role' : field} <value>` : `rule set ${project} ${rule} --text <text> (or rule remove ${project} ${rule})`;
+  return `project set ${project} --${head} <value>`;
 }

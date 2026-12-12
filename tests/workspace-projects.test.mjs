@@ -470,3 +470,76 @@ test('every conflict can be settled, a lost reply never turns into one, and a ba
   assert.ok(authors.length > 5);
   for (const line of authors) assert.equal(line.split('|')[1], 'oner oner@users.noreply.invalid oner oner@users.noreply.invalid');
 });
+
+test('edits stay with their team, pushes go only where reads were checked, and shared membership is never guessed', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const b = w.member('bob');
+  const ra = a.checkout('vp', 'https://example.test/acme/visual-portfolio.git');
+  const pro = a.checkout('vp-pro', 'https://example.test/acme/visual-portfolio-pro.git');
+  a.ws(ra, 'connect', w.team);
+  a.ws(ra, 'context');
+  assert.equal(w.commits(), 0, 'a session in an empty team repository writes nothing');
+
+  // Rules edited field by field on two computers both stay; acknowledgements are per role.
+  const vp = a.id(a.ws(ra, 'project', 'add', '--name', 'Visual Portfolio', '--purpose', 'Gallery plugin', '--role', 'plugin'));
+  a.ws(pro, 'project', 'repo', vp, '--role', 'pro');
+  const rule = a.rule(a.ws(ra, 'rule', 'add', vp, '--text', 'Keep markup stable', '--mandatory', '--decision', 'Lead'));
+  const rb = b.checkout('gallery', 'git@example.test:ACME/Visual-Portfolio.git');
+  b.ws(rb, 'connect', w.team);
+  assert.equal(a.run(ra, 'open', '--lane', 'fix', '--slug', 'grid', '--request', 'Fix the grid').status, 0);
+  assert.equal(a.run(pro, 'open', '--lane', 'fix', '--slug', 'licence', '--request', 'Fix licence').status, 0);
+  w.offline(() => b.ws(rb, 'rule', 'set', vp, rule, '--when', 'changing gallery markup'));
+  a.ws(ra, 'rule', 'set', vp, rule, '--text', 'Keep gallery markup stable');
+  b.ws(rb, 'sync');
+  const shown = JSON.parse(a.ws(ra, 'project', 'show', vp).split('\n}\n')[0] + '\n}');
+  assert.equal(shown.rules[rule].text, 'Keep gallery markup stable');
+  assert.equal(shown.rules[rule].when, 'changing gallery markup');
+  assert.equal(shown.conflicts, undefined);
+  assert.equal(a.run(pro, 'next').status, 2, 'Bob changed a mandatory rule Pro work follows');
+  a.ws(pro, 'rules', '--ack');
+  assert.equal(a.run(pro, 'next').status, 0);
+  assert.equal(a.run(ra, 'next').status, 2, 'the plugin checkout reviews it on its own');
+  a.ws(ra, 'rules', '--ack');
+  assert.equal(a.run(ra, 'next').status, 0);
+  assert.equal(a.run(pro, 'next').status, 0, 'acknowledging plugin rules keeps the Pro acknowledgement');
+
+  // A role set from a clone spelled in another case changes the stored repository.
+  b.ws(rb, 'project', 'repo', vp, '--role', 'core');
+  const roles = JSON.parse(a.ws(ra, 'project', 'show', vp).split('\n}\n')[0] + '\n}').repos;
+  assert.deepEqual(Object.keys(roles).sort(), ['example.test/acme/visual-portfolio', 'example.test/acme/visual-portfolio-pro']);
+  assert.equal(roles['example.test/acme/visual-portfolio'].role, 'core');
+
+  // Two computers put one repository in two projects offline: its runs wait for the user.
+  const docsA = a.checkout('docs', 'https://example.test/acme/docs.git');
+  const docsB = b.checkout('docs', 'https://example.test/acme/docs.git');
+  const [first, second] = w.offline(() => [
+    a.id(a.ws(docsA, 'project', 'add', '--name', 'Docs', '--purpose', 'Documentation plugin')),
+    b.id(b.ws(docsB, 'project', 'add', '--name', 'DocsPress', '--purpose', 'Docs product')),
+  ]);
+  a.ws(docsA, 'sync');
+  b.ws(docsB, 'sync');
+  const held = a.run(docsA, 'open', '--lane', 'fix', '--slug', 'toc', '--request', 'Fix the TOC');
+  assert.equal(held.status, 2);
+  assert.match(held.stderr, /is in 2 projects/);
+  a.ws(docsA, 'project', 'repo', second, '--remove');
+  assert.equal(a.run(docsA, 'open', '--lane', 'fix', '--slug', 'toc', '--request', 'Fix the TOC').status, 0);
+  assert.match(a.ws(docsA, 'context'), new RegExp(`\\(${first}\\)`));
+
+  // An edit saved for one team never reaches another.
+  w.offline(() => a.ws(ra, 'project', 'set', vp, '--purpose', 'Only for the first team'));
+  const other = join(w.base, 'other.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', other]);
+  a.ws(ra, 'connect', '--personal');
+  a.ws(ra, 'connect', other);
+  a.ws(ra, 'project', 'add', '--name', 'Second team project', '--purpose', 'Elsewhere', '--repo', 'https://example.test/acme/elsewhere.git');
+  const leaked = execFileSync('git', ['-C', other, 'log', '-p', 'main'], { encoding: 'utf8' });
+  assert.doesNotMatch(leaked, /Only for the first team/);
+
+  // Git config that sends pushes to another place stops the sync.
+  const mirror = join(w.base, 'mirror.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', mirror]);
+  writeFileSync(join(a.home, '.gitconfig'), `${readFileSync(join(a.home, '.gitconfig'), 'utf8')}[url "${mirror}"]\n\tpushInsteadOf = ${other}\n`);
+  assert.match(a.ws(ra, 'project', 'set', a.id(a.ws(ra, 'project', 'list')), '--purpose', 'Moved'), /which connect did not check/);
+  assert.equal(execFileSync('git', ['-C', mirror, 'rev-list', '--all'], { encoding: 'utf8' }).trim(), '');
+});
