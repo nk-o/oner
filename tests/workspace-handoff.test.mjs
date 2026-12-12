@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -416,4 +416,29 @@ test('a run closes after its own attempt finished the task, and a bad lane claim
   assert.equal(closed.status, 0, closed.stderr);
   const stale = alice.wsTry('task', 'entry', id, 'checks', 'more', '--text', 'Late check', '--state', 'done');
   assert.equal(stale.status, 2);
+});
+
+test('a pause retried after a lost answer reports the pause team Git already holds', (t) => {
+  const { alice, add, shared } = fixture(t);
+  const id = add();
+  alice.ws('task', 'start', id);
+  const commit = (text) => {
+    writeFileSync(join(alice.cwd, 'total.txt'), text);
+    alice.g('add', 'total.txt');
+    alice.g('commit', '-qm', text.trim());
+    alice.g('push', '-q', 'origin', 'feature/work');
+    return alice.g('rev-parse', 'HEAD');
+  };
+  const first = commit('one\n');
+  alice.ws('task', 'pause', id);
+  // The answer was lost: this computer still records the attempt as running.
+  const launch = join(alice.home, 'workspace', 'team', 'launch');
+  const [file] = readdirSync(launch).filter((name) => name.endsWith('.json'));
+  const record = JSON.parse(readFileSync(join(launch, file), 'utf8'));
+  writeFileSync(join(launch, file), JSON.stringify({ ...record, state: 'running' }));
+  commit('two\n');
+  const retried = alice.ws('task', 'pause', id);
+  assert.match(retried, new RegExp(`resumes from feature/work at ${first}`));
+  assert.match(retried, /already held this pause from an earlier try/);
+  assert.equal(shared(id).attempt.handoff.commit, first);
 });

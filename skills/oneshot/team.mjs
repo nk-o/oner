@@ -906,7 +906,7 @@ export function createTeam(store) {
 
   const holding = (attempt, state) => (task) => task.lifecycle?.attempt?.id === attempt && task.lifecycle.attempt.state === state;
 
-  function start(repo, id, { executor, client, root, here = false } = {}) {
+  function start(repo, id, { executor, client, root, here = false, run } = {}) {
     if (!teamMode()) throw new TeamRefusal('Connect to the team workspace before starting a team task.');
     const guard = `${launchFile(id)}.lock`;
     if (!lock(guard)) throw new TeamRefusal(`Another start of task ${id} is running on this computer. Wait for it to end, then retry.`);
@@ -947,7 +947,7 @@ export function createTeam(store) {
         throw new TeamRefusal(`Team Git did not confirm the start (${shared.error}). Do not work on task ${id} yet. ` +
           `Retry \`workspace.mjs task start ${id}\`: it reuses attempt ${attempt} and finds it if the start arrived.`);
       }
-      writeJson(launchFile(id), { task: id, attempt, state: 'running', at: new Date().toISOString() });
+      writeJson(launchFile(id), { task: id, attempt, state: 'running', at: new Date().toISOString(), ...(run ? { run } : {}) });
       return { attempt, task: shared.task };
     } finally {
       unlock(guard);
@@ -1000,8 +1000,8 @@ export function createTeam(store) {
       if (/no longer holds/.test(error.message)) lose(id);
       throw error;
     }
-    settled(id, shared, attempt, 'pause');
-    return { attempt, handoff };
+    const task = settled(id, shared, attempt, 'pause');
+    return { attempt, handoff: task.lifecycle.attempt.handoff, asked: handoff };
   }
 
   function release(repo, id, attempt) {

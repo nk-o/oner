@@ -206,9 +206,9 @@ function openRun(root, branch, args) {
     }
   }
   if (number === 999) throw new Refusal('No three-digit run numbers are available.');
-  const attempt = teamTask ? claim(root, teamTask, executor) : undefined;
   const directory = join(folder, `${String(number + 1).padStart(3, '0')}-${slug}`);
   const path = join(directory, 'oneshot.md');
+  const attempt = teamTask ? claim(root, teamTask, executor, path) : undefined;
   const lines = [
     `# ${slug}`, '', `Lane. ${lane}`, `Branch. ${branch}`, `Base. ${base}`, 'Issue. pending', 'Status. running',
     ...(teamTask ? [`Team task. ${teamTask}`, `Team attempt. ${attempt}`] : []),
@@ -447,13 +447,19 @@ function teamBoundary(root, task, confirm = false, attempt = undefined, held = {
 
 // Work on a team task starts only under an attempt team Git confirmed, and one task has one
 // run on this computer.
-const active = (log) => statSync(log, { throwIfNoEntry: false })?.isFile() && /^Status\. (running|waiting)$/m.test(readFileSync(log, 'utf8'));
+// A bound run counts as active until its log says it ended or its checkout is gone; a log not
+// written yet belongs to a run another process is opening.
+const active = (log) => {
+  if (!statSync(log.replace(/\/\.oner\/.*$/, ''), { throwIfNoEntry: false })) return false;
+  if (!statSync(log, { throwIfNoEntry: false })?.isFile()) return true;
+  return /^Status\. (running|waiting)$/m.test(readFileSync(log, 'utf8'));
+};
 
 function claim(root, task, executor, path) {
   const team = createTeam(store());
   let started;
   try {
-    started = team.start(repoKey(root), task, { executor, root, here: true });
+    started = team.start(repoKey(root), task, { executor, root, here: true, run: path });
   } catch (error) {
     throw new Refusal(error.message);
   }

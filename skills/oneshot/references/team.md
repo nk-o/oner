@@ -103,7 +103,9 @@ run of the same task on that computer is refused.
   pause.
 - **Resume** on any computer: switch to the handed-over branch and open a linked run. The start
   refuses until this checkout holds the handed-over commit. Entries already done stay done,
-  so continue from the task's open entries and its next action instead of redoing them.
+  so continue from the task's open entries and its next action instead of redoing them. On the
+  computer that paused, `task start <id>` and then `run.mjs next` in the paused run carry that
+  run on under the new attempt.
 - **Release** another computer's attempt only when the user says that computer or person is
   gone: `task release <id> --attempt <attempt>`. Work that attempt did not push is lost to the
   team, so say so.

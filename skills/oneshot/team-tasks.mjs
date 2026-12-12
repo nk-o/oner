@@ -162,7 +162,8 @@ export function applyLifecycle(task, op, at) {
     }
     case 'pause': {
       if (current?.id !== op.attempt) return lost(op.attempt);
-      if (current.state === 'paused' && JSON.stringify(current.handoff ?? null) === JSON.stringify(op.handoff ?? null)) return { outcome: 'unchanged' };
+      // A retry after a lost answer finds its pause already there, whatever it now asks for.
+      if (current.state === 'paused') return { outcome: 'unchanged' };
       if (current.state !== 'running') return lost(op.attempt);
       lifecycle.attempt = { ...current, state: 'paused', until: at, ...(op.handoff ? { handoff: op.handoff } : {}) };
       return changed(op.next ? { next: op.next } : {});
@@ -258,9 +259,11 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
     }
     case 'pause': {
       only(['branch', 'commit', 'next', 'no-code']);
-      const { attempt, handoff } = team.pause(repo, id, { root, branch: one('branch'), commit: one('commit'), noCode: Boolean(flags['no-code']), next: one('next') });
+      const { attempt, handoff, asked } = team.pause(repo, id, { root, branch: one('branch'), commit: one('commit'), noCode: Boolean(flags['no-code']), next: one('next') });
+      const earlier = JSON.stringify(asked ?? null) !== JSON.stringify(handoff ?? null)
+        ? ' Team Git already held this pause from an earlier try, so it hands over what that try named; to hand over newer work, start the task again and pause it.' : '';
       return `Paused attempt ${attempt}; team Git confirms it. Stop work on task ${id} now.${
-        handoff ? ` Another computer resumes from ${handoff.branch} at ${handoff.commit}.` : ' No code was handed over.'}\n`;
+        handoff ? ` Another computer resumes from ${handoff.branch} at ${handoff.commit}.` : ' No code was handed over.'}${earlier}\n`;
     }
     case 'release': {
       only(['attempt']);
