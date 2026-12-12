@@ -414,6 +414,10 @@ export function createTeam(store) {
       return 'This computer works locally. Nothing leaves it; connect a team repository later with `workspace.mjs connect <url>`.';
     }
     const url = isLocal(target) && !/^file:/i.test(target) ? resolve(target) : target;
+    const previous = config();
+    if (previous?.remote && previous.remote !== url && pending().length) {
+      throw new TeamRefusal(`${pending().length} edit(s) still wait to reach the current team repository. Run \`workspace.mjs sync\` online first.`);
+    }
     if (!isLocal(url)) {
       const probe = readableByAnyone(url);
       if (probe.public) throw new TeamRefusal(`${target} can be read without signing in. The team repository must be private; nothing was connected.`);
@@ -442,9 +446,7 @@ export function createTeam(store) {
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
-    const previous = config();
     writeJson(configFile, { mode: 'team', remote: url, branch, chosen: now });
-    if (previous?.remote && previous.remote !== url) rmSync(pendingDir, { recursive: true, force: true });
     const count = load(clone).size;
     return `Connected to the team repository${branches.length ? `, ${count} project${count === 1 ? '' : 's'} so far` : ', which is empty; the first project you add starts it'}. ` +
       'Runs, notes, and checks stay on this computer; only projects and rules you add are shared.';
