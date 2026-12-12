@@ -21,6 +21,11 @@ Runs are kept apart from this checkout, in `~/.local/share/oner/workspace`
 (`$XDG_DATA_HOME/oner/workspace` when that is set, `$ONER_WORKSPACE` to move it), so updating,
 removing, or recloning the checkout keeps them. Nothing in it leaves the machine.
 
+A team can share its projects and their rules through a private Git repository, empty at first.
+Connect each computer once, from any checkout: `node skills/oneshot/workspace.mjs connect <url>`.
+It refuses a repository anyone can read and publishes none of the local runs. Without it, oner
+stays local and makes no network call of its own.
+
 ## 2. Check the machine, without asking
 
 Run these from the checkout and read what they print:

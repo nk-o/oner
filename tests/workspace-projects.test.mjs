@@ -1,0 +1,409 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { hostname, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const runner = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
+const workspace = fileURLToPath(new URL('../skills/oneshot/workspace.mjs', import.meta.url));
+const hook = fileURLToPath(new URL('../skills/oneshot/hook.sh', import.meta.url));
+const execFileAsync = promisify(execFile);
+
+// A disposable world: one bare team repository and any number of members, each a separate
+// computer with its own HOME, Git identity, and local workspace.
+function world(t) {
+  const base = mkdtempSync(join(tmpdir(), 'workspace-projects-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const team = join(base, 'team.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', team]);
+  const member = (name, extra = {}) => {
+    const home = join(base, name);
+    mkdirSync(home, { recursive: true });
+    const gitconfig = join(home, '.gitconfig');
+    writeFileSync(gitconfig, `[user]\n\tname = ${name}\n\temail = ${name}@example.test\n[init]\n\tdefaultBranch = main\n`);
+    const env = { ...process.env, HOME: home, XDG_DATA_HOME: '', GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', ...extra };
+    delete env.ONER_WORKSPACE;
+    const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    // A checkout of a product repository, known to the team by its remote URL only.
+    const checkout = (dir, url, branch = 'feature/work') => {
+      const path = join(home, dir);
+      git(home, 'init', '-q', '-b', 'main', path);
+      git(path, 'remote', 'add', 'origin', url);
+      git(path, 'commit', '-q', '--allow-empty', '-m', 'Initialize');
+      git(path, 'switch', '-q', '-c', branch);
+      return path;
+    };
+    const tool = (script, cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, env, encoding: 'utf8' });
+    const ok = (script, cwd, ...args) => {
+      const r = tool(script, cwd, ...args);
+      assert.equal(r.status, 0, `${args.join(' ')}\n${r.stdout}${r.stderr}`);
+      return r.stdout;
+    };
+    const ws = (cwd, ...args) => ok(workspace, cwd, ...args);
+    const wsAsync = (cwd, ...args) => execFileAsync(process.execPath, [workspace, ...args], { cwd, env, encoding: 'utf8' });
+    const run = (cwd, ...args) => tool(runner, cwd, ...args);
+    const session = (cwd, source = 'startup') => spawnSync('bash', [hook], {
+      env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SessionStart', cwd, source }),
+    });
+    const store = join(home, '.local', 'share', 'oner', 'workspace');
+    const id = (out) => /\b(p-[0-9a-f]{10})\b/.exec(out)?.[1];
+    const rule = (out) => /\b(r-[0-9a-f]{10})\b/.exec(out)?.[1];
+    return { name, home, env, git, checkout, tool, ws, wsAsync, run, session, store, id, rule };
+  };
+  const commits = () => Number(execFileSync('git', ['-C', team, 'rev-list', '--count', '--all'], { encoding: 'utf8' }).trim() || 0);
+  // Every text that ever reached the team repository.
+  const history = () => {
+    const objects = execFileSync('git', ['-C', team, 'rev-list', '--objects', '--all'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+    return objects.map((line) => line.split(' ')[0]).map((sha) => execFileSync('git', ['-C', team, 'cat-file', '-p', sha], { encoding: 'utf8' })).join('\n');
+  };
+  const offline = (fn) => {
+    const away = `${team}.away`;
+    renameSync(team, away);
+    try {
+      return fn();
+    } finally {
+      renameSync(away, team);
+    }
+  };
+  return { base, team, member, commits, history, offline };
+}
+
+const nextStep = (out) => /^Next: (.*) \(.*\)$/m.exec(out)?.[1];
+
+test('personal mode makes no network call and offers a team repository once', (t) => {
+  const w = world(t);
+  const bin = join(w.base, 'bin');
+  mkdirSync(bin);
+  const calls = join(w.base, 'git-calls');
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nexec '${realGit}' "$@"\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+  const me = w.member('solo', { PATH: `${bin}:${process.env.PATH}` });
+  const repo = me.checkout('shop', 'https://example.test/acme/shop.git');
+  const first = me.session(repo);
+  assert.match(first.stdout, /private Git repository with `workspace\.mjs connect <url>`/);
+  assert.doesNotMatch(me.session(repo).stdout, /workspace\.mjs connect/);
+  const opened = me.run(repo, 'open', '--lane', 'fix', '--slug', 'cart', '--request', 'Fix the cart total');
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.equal(me.run(repo, 'done', nextStep(opened.stdout)).status, 0);
+  assert.match(me.ws(repo, 'context'), /works locally/);
+  const network = readFileSync(calls, 'utf8').split('\n').filter((line) => /^(-C \S+ )?(fetch|ls-remote|push|pull|clone)\b/.test(line));
+  assert.deepEqual(network, []);
+  assert.equal(JSON.parse(readFileSync(join(me.store, 'team', 'config.json'), 'utf8')).mode, 'personal');
+});
+
+test('connecting an empty team repository publishes no personal history and shares only records', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const repo = a.checkout('renamed-folder', 'git@example.test:acme/shop.git');
+  const opened = a.run(repo, 'open', '--lane', 'feature', '--slug', 'secret-plan', '--request', 'Private customer note');
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.match(a.ws(repo, 'connect', w.team), /empty/);
+  assert.equal(w.commits(), 0, 'connecting writes nothing');
+  const out = a.ws(repo, 'project', 'add', '--name', 'Shop', '--purpose', 'Storefront for the demo brand', '--role', 'site');
+  assert.match(out, /Saved and shared/);
+  const files = execFileSync('git', ['-C', w.team, 'ls-tree', '-r', '--name-only', 'main'], { encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(files, ['oner.json', `projects/${a.id(out)}.json`]);
+  const shared = w.history();
+  for (const leak of [a.home, a.store, repo, hostname(), 'Private customer note', 'secret-plan', 'oneshot.md']) {
+    assert.ok(!shared.includes(leak), `the team repository carries ${leak}`);
+  }
+  assert.match(shared, /"example\.test\/acme\/shop"/);
+});
+
+test('a team repository anyone can read, or one holding other files, is refused', async (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const repo = a.checkout('shop', 'https://example.test/acme/shop.git');
+  // A public repository over plain HTTP, as any anonymous reader would see it.
+  const pub = join(w.base, 'public.git');
+  execFileSync('git', ['clone', '-q', '--bare', w.team, pub]);
+  execFileSync('git', ['-C', pub, 'update-server-info']);
+  const files = (root, auth) => createServer((req, res) => {
+    if (auth && req.headers.authorization !== `Basic ${Buffer.from('member:token').toString('base64')}`) {
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="team"' }).end();
+      return;
+    }
+    const path = join(root, decodeURIComponent(req.url.split('?')[0]).replace(/^\/repo\.git/, ''));
+    if (!existsSync(path)) return res.writeHead(404).end();
+    res.writeHead(200).end(readFileSync(path));
+  });
+  const listen = (server) => new Promise((done) => server.listen(0, '127.0.0.1', () => done(server.address().port)));
+  const open = files(pub, false);
+  const port = await listen(open);
+  t.after(() => open.close());
+  const refused = await a.wsAsync(repo, 'connect', `http://127.0.0.1:${port}/repo.git`).then(() => null, (error) => error);
+  assert.match(refused.stderr, /can be read without signing in/);
+  assert.ok(!existsSync(join(a.store, 'team', 'config.json')), 'nothing was connected');
+
+  // A private one: anonymous reads are refused and this computer's credential helper signs in.
+  const seed = join(w.base, 'seed');
+  execFileSync('git', ['clone', '-q', w.team, seed], { env: a.env, stdio: 'ignore' });
+  writeFileSync(join(seed, 'oner.json'), '{\n  "format": 1\n}\n');
+  execFileSync('git', ['-C', seed, 'add', '-A'], { env: a.env });
+  execFileSync('git', ['-C', seed, 'commit', '-q', '-m', 'Start'], { env: a.env });
+  execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'HEAD:main'], { env: a.env });
+  const priv = join(w.base, 'private.git');
+  execFileSync('git', ['clone', '-q', '--bare', w.team, priv]);
+  execFileSync('git', ['-C', priv, 'update-server-info']);
+  const closed = files(priv, true);
+  const privatePort = await listen(closed);
+  t.after(() => closed.close());
+  writeFileSync(join(a.home, '.gitconfig'), `${readFileSync(join(a.home, '.gitconfig'), 'utf8')}[credential]\n\thelper = "!f() { echo username=member; echo password=token; }; f"\n`);
+  const connected = await a.wsAsync(repo, 'connect', `http://127.0.0.1:${privatePort}/repo.git`);
+  assert.match(connected.stdout, /Connected to the team repository, 0 projects/);
+
+  // An existing repository that is not a team workspace.
+  const foreign = join(w.base, 'foreign.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', foreign]);
+  const other = join(w.base, 'other');
+  execFileSync('git', ['clone', '-q', foreign, other], { env: a.env, stdio: 'ignore' });
+  writeFileSync(join(other, 'README.md'), 'product code\n');
+  execFileSync('git', ['-C', other, 'add', '-A'], { env: a.env });
+  execFileSync('git', ['-C', other, 'commit', '-q', '-m', 'Code'], { env: a.env });
+  execFileSync('git', ['-C', other, 'push', '-q', 'origin', 'HEAD:main'], { env: a.env });
+  const r = a.tool(workspace, repo, 'connect', foreign);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /not a team workspace/);
+});
+
+test('three sites share one theme without its rules, and plugin and Pro rules stay apart', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const theme = a.checkout('marilyn', 'https://example.test/acme/marilyn.git');
+  a.ws(theme, 'connect', w.team);
+  const themeId = a.id(a.ws(theme, 'project', 'add', '--name', 'Marilyn', '--purpose', 'Shared Ghost theme', '--role', 'theme'));
+  a.ws(theme, 'rule', 'add', themeId, '--text', 'Change shared templates only behind a theme setting', '--mandatory', '--decision', 'Lead: agreed in planning');
+  const sites = ['one', 'two', 'three'].map((n) => {
+    const dir = a.checkout(`site-${n}`, `https://example.test/acme/site-${n}.git`);
+    const site = a.id(a.ws(dir, 'project', 'add', '--name', `Site ${n}`, '--purpose', `Customer site ${n}`, '--role', 'site'));
+    a.ws(dir, 'project', 'use', site, themeId);
+    return dir;
+  });
+
+  // Another member's clone of site two in a folder of another name, through SSH and other case.
+  const b = w.member('bob');
+  const clone = b.checkout('client-two-renamed', 'git@EXAMPLE.test:Acme/Site-Two.git');
+  b.ws(clone, 'connect', w.team);
+  const two = b.ws(clone, 'context');
+  assert.match(two, /^Team project Site two/m);
+  assert.match(two, /Uses, for reference only, its rules do not apply here: Marilyn \(p-[0-9a-f]{10}\): Shared Ghost theme/);
+  assert.doesNotMatch(two, /shared templates/);
+  for (const dir of sites) assert.match(a.ws(dir, 'context'), /Marilyn/);
+  const themeContext = a.ws(theme, 'context');
+  assert.match(themeContext, /Used by 3 projects/);
+  assert.match(themeContext, /mandatory\): Change shared templates only behind a theme setting/);
+
+  const plugin = a.checkout('vp', 'https://example.test/acme/visual-portfolio.git');
+  const pro = a.checkout('vp-pro', 'https://example.test/acme/visual-portfolio-pro.git');
+  const vp = a.id(a.ws(plugin, 'project', 'add', '--name', 'Visual Portfolio', '--purpose', 'Gallery plugin and its Pro add-on', '--role', 'plugin'));
+  a.ws(pro, 'project', 'repo', vp, '--role', 'pro');
+  a.ws(plugin, 'rule', 'add', vp, '--text', 'Check core mechanics without Pro installed', '--role', 'plugin', '--decision', 'Lead');
+  a.ws(plugin, 'rule', 'add', vp, '--text', 'Licence checks stay in Pro', '--role', 'pro', '--mandatory', '--decision', 'Lead');
+  a.ws(plugin, 'rule', 'add', vp, '--text', 'Gallery markup', '--when', 'changing gallery markup', '--decision', 'Lead');
+  const pluginContext = a.ws(plugin, 'context');
+  const proContext = a.ws(pro, 'context');
+  assert.match(pluginContext, /role plugin\n/);
+  assert.match(pluginContext, /without Pro installed/);
+  assert.doesNotMatch(pluginContext, /Licence checks/);
+  assert.match(proContext, /Licence checks stay in Pro/);
+  assert.doesNotMatch(proContext, /without Pro installed/);
+  assert.match(proContext, /read when changing gallery markup: `workspace\.mjs rule show/);
+  assert.doesNotMatch(proContext, /Gallery markup/);
+});
+
+test('the context of one project is the same with 0 or 100 unrelated projects, and offline edits share in one push', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const site = a.checkout('site', 'https://example.test/acme/site.git');
+  a.ws(site, 'connect', w.team);
+  const siteId = a.id(a.ws(site, 'project', 'add', '--name', 'Site', '--purpose', 'Customer site', '--role', 'site'));
+  a.ws(site, 'rule', 'add', siteId, '--text', 'Keep the child theme small', '--decision', 'Lead');
+  const before = a.ws(site, 'context');
+
+  const c = w.member('carol');
+  const desk = c.checkout('desk', 'https://example.test/acme/desk.git');
+  c.ws(desk, 'connect', w.team);
+  const count = w.commits();
+  w.offline(() => {
+    for (let n = 0; n < 100; n += 1) {
+      const out = c.ws(desk, 'project', 'add', '--name', `Unrelated ${n}`, '--purpose', `Other work ${n}`, '--repo', `https://example.test/other/p${n}.git`);
+      assert.match(out, /Saved on this computer/);
+    }
+    assert.match(c.ws(desk, 'context'), /100 team edits saved on this computer and not yet shared/);
+  });
+  assert.match(c.ws(desk, 'sync'), /^Shared/);
+  assert.equal(w.commits(), count + 1, 'one push carries the offline edits');
+  assert.match(c.ws(desk, 'sync'), /^Up to date/);
+  assert.equal(w.commits(), count + 1, 'a second sync adds nothing');
+  assert.equal(a.ws(site, 'context'), before);
+  assert.equal(a.ws(site, 'project', 'list').trim().split('\n').length, 101);
+});
+
+test('concurrent writers keep both independent edits, and a lost reply replays without a duplicate', async (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const b = w.member('bob');
+  const ra = a.checkout('shop', 'https://example.test/acme/shop.git');
+  const rb = b.checkout('shop', 'https://example.test/acme/shop.git');
+  a.ws(ra, 'connect', w.team);
+  const shop = a.id(a.ws(ra, 'project', 'add', '--name', 'Shop', '--purpose', 'Storefront', '--role', 'site'));
+  const lib = a.id(a.ws(ra, 'project', 'add', '--name', 'Lib', '--purpose', 'Shared library', '--repo', 'https://example.test/acme/lib.git'));
+  const cart = a.id(a.ws(ra, 'project', 'add', '--name', 'Cart', '--purpose', 'Cart service', '--repo', 'https://example.test/acme/cart.git'));
+  b.ws(rb, 'connect', w.team);
+  for (let round = 0; round < 3; round += 1) {
+    await Promise.all([
+      a.wsAsync(ra, 'project', 'set', shop, '--name', `Shop ${round}`),
+      b.wsAsync(rb, 'project', 'set', shop, '--purpose', `Storefront ${round}`),
+      b.wsAsync(rb, 'project', 'use', shop, round % 2 ? cart : lib),
+    ]);
+  }
+  a.ws(ra, 'sync');
+  b.ws(rb, 'sync');
+  const record = JSON.parse(a.ws(ra, 'project', 'show', shop).split('\n}\n')[0] + '\n}');
+  assert.equal(record.name, 'Shop 2');
+  assert.equal(record.purpose, 'Storefront 2');
+  assert.deepEqual(record.uses, [cart, lib].sort());
+  assert.equal(record.conflicts, undefined);
+  const graph = execFileSync('git', ['-C', w.team, 'rev-list', '--merges', '--count', 'main'], { encoding: 'utf8' }).trim();
+  assert.equal(graph, '0', 'a linear history, never a forced or merged one');
+
+  // The push lands but the reply is lost: the edit is still pending here and replays as nothing.
+  const pendingDir = join(a.store, 'team', 'pending');
+  const kept = join(w.base, 'kept');
+  w.offline(() => a.ws(ra, 'project', 'set', shop, '--purpose', 'Storefront and blog'));
+  cpSync(pendingDir, kept, { recursive: true });
+  a.ws(ra, 'sync');
+  const count = w.commits();
+  cpSync(kept, pendingDir, { recursive: true });
+  assert.match(a.ws(ra, 'sync'), /^Up to date/);
+  assert.equal(w.commits(), count);
+  assert.deepEqual(readdirSync(pendingDir), []);
+});
+
+test('one field edited two ways keeps both and holds only work on that project', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const b = w.member('bob');
+  const shopA = a.checkout('shop', 'https://example.test/acme/shop.git');
+  const blogA = a.checkout('blog', 'https://example.test/acme/blog.git');
+  const shopB = b.checkout('shop', 'https://example.test/acme/shop.git');
+  a.ws(shopA, 'connect', w.team);
+  const shop = a.id(a.ws(shopA, 'project', 'add', '--name', 'Shop', '--purpose', 'Storefront', '--role', 'site'));
+  const rule = a.rule(a.ws(shopA, 'rule', 'add', shop, '--text', 'Prices include tax', '--mandatory', '--decision', 'Owner'));
+  a.ws(blogA, 'project', 'add', '--name', 'Blog', '--purpose', 'Company blog');
+  b.ws(shopB, 'connect', w.team);
+  assert.equal(a.run(shopA, 'open', '--lane', 'fix', '--slug', 'tax', '--request', 'Fix tax').status, 0);
+  assert.equal(a.run(blogA, 'open', '--lane', 'fix', '--slug', 'post', '--request', 'Fix post').status, 0);
+
+  w.offline(() => b.ws(shopB, 'rule', 'set', shop, rule, '--text', 'Prices exclude tax in the US'));
+  a.ws(shopA, 'rule', 'set', shop, rule, '--text', 'Prices include tax in the EU');
+  assert.match(b.ws(shopB, 'sync'), /kept beside a different version/);
+
+  const held = a.run(shopA, 'next');
+  assert.equal(held.status, 2);
+  assert.match(held.stderr, /Conflict in rules\.r-[0-9a-f]{10}/);
+  assert.match(held.stderr, /include tax in the EU/);
+  assert.match(held.stderr, /exclude tax in the US/);
+  assert.equal(a.run(blogA, 'next').status, 0, 'other projects go on');
+
+  a.ws(shopA, 'rule', 'set', shop, rule, '--text', 'Prices include tax in the EU and exclude it in the US');
+  const after = a.run(shopA, 'next');
+  assert.equal(after.status, 2, 'the settled text is a changed mandatory rule to review');
+  assert.match(after.stderr, /\+ mandatory: Prices include tax in the EU and exclude it in the US/);
+  a.ws(shopA, 'rules', '--ack');
+  assert.equal(a.run(shopA, 'next').status, 0);
+});
+
+test('a mandatory rule changed mid-run holds the next step until reviewed; advice only shows the change', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const b = w.member('bob');
+  const ra = a.checkout('theme', 'https://example.test/acme/theme.git');
+  const rb = b.checkout('theme-copy', 'https://example.test/acme/theme.git');
+  a.ws(ra, 'connect', w.team);
+  b.ws(rb, 'connect', w.team);
+  const theme = b.id(b.ws(rb, 'project', 'add', '--name', 'Theme', '--purpose', 'Shared theme', '--role', 'theme'));
+  const rule = b.rule(b.ws(rb, 'rule', 'add', theme, '--text', 'Run the visual check', '--mandatory', '--decision', 'Lead'));
+  const opened = a.run(ra, 'open', '--lane', 'fix', '--slug', 'header', '--request', 'Fix the header');
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.match(opened.stdout, /Run the visual check/);
+  const step = nextStep(opened.stdout);
+
+  b.ws(rb, 'rule', 'add', theme, '--text', 'Prefer CSS variables', '--decision', 'Lead');
+  const advised = a.run(ra, 'next');
+  assert.equal(advised.status, 0);
+  assert.match(advised.stdout, /Team records changed since the last step:\n\+ .*Prefer CSS variables/);
+  assert.doesNotMatch(a.run(ra, 'next').stdout, /Team records changed/);
+
+  b.ws(rb, 'rule', 'set', theme, rule, '--text', 'Run the visual check on three sites');
+  const held = a.run(ra, 'done', step);
+  assert.equal(held.status, 2);
+  assert.match(held.stderr, /Mandatory rule r-[0-9a-f]{10} of Theme changed:\n- mandatory: Run the visual check\n\+ mandatory: Run the visual check on three sites/);
+  assert.match(readFileSync(join(ra, '.oner', '001-header', 'oneshot.md'), 'utf8'), new RegExp(`- \\[ \\] ${step}`));
+  a.ws(ra, 'rules', '--ack');
+  assert.equal(a.run(ra, 'done', step).status, 0);
+
+  b.ws(rb, 'rule', 'add', theme, '--text', 'Never ship without review', '--mandatory', '--decision', 'Lead');
+  const fresh = a.session(ra, 'resume');
+  assert.match(fresh.stdout, /Mandatory rule r-[0-9a-f]{10} of Theme is new:\n\+ mandatory: Never ship without review/);
+  assert.equal(a.run(ra, 'next').status, 2);
+});
+
+test('duplicates made offline merge under one ID and links follow it', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const b = w.member('bob');
+  const ra = a.checkout('docs', 'https://example.test/acme/docs.git');
+  const rb = b.checkout('docs', 'https://example.test/acme/docs.git');
+  a.ws(ra, 'connect', w.team);
+  b.ws(rb, 'connect', w.team);
+  const [first, second, site] = w.offline(() => {
+    const ids = [
+      a.id(a.ws(ra, 'project', 'add', '--name', 'DocsPress', '--purpose', 'Documentation plugin', '--role', 'plugin')),
+      b.id(b.ws(rb, 'project', 'add', '--name', 'docspress', '--purpose', 'Documentation plugin', '--role', 'plugin')),
+      b.id(b.ws(rb, 'project', 'add', '--name', 'Docs site', '--purpose', 'Public docs', '--repo', 'https://example.test/acme/docs-site.git')),
+    ];
+    b.ws(rb, 'project', 'use', ids[2], ids[1]);
+    return ids;
+  });
+  a.ws(ra, 'sync');
+  b.ws(rb, 'sync');
+  const list = a.ws(ra, 'project', 'list');
+  assert.equal(list.match(/DocsPress|docspress/g).length, 1);
+  const kept = JSON.parse(a.ws(ra, 'project', 'show', second).split('\n}\n')[0] + '\n}');
+  assert.equal(kept.id, first);
+  assert.deepEqual(kept.aliases, [second]);
+  const user = JSON.parse(a.ws(ra, 'project', 'show', site).split('\n}\n')[0] + '\n}');
+  assert.deepEqual(user.uses, [first]);
+  assert.match(a.ws(ra, 'context'), /Used by 1 project/);
+});
+
+test('shared records refuse local paths, secrets, personal data, and rules nobody decided', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const repo = a.checkout('shop', 'https://example.test/acme/shop.git');
+  const local = a.checkout('local', w.team);
+  a.ws(repo, 'connect', w.team);
+  const shop = a.id(a.ws(repo, 'project', 'add', '--name', 'Shop', '--purpose', 'Storefront'));
+  const refusals = [
+    [local, ['project', 'add', '--name', 'Local', '--purpose', 'x'], /local path/],
+    [repo, ['rule', 'add', shop, '--text', `See ${a.home}/notes.md`, '--decision', 'Lead'], /local path/],
+    [repo, ['rule', 'add', shop, '--text', 'Token ghp_abcdefghijklmnopqrstuvwxyz', '--decision', 'Lead'], /secret/],
+    [repo, ['project', 'set', shop, '--purpose', 'Ask jane@customer.example'], /email/],
+    [repo, ['rule', 'add', shop, '--text', 'Always deploy on Fridays'], /decision a person confirmed/],
+    [repo, ['project', 'add', '--name', 'Again', '--purpose', 'x'], /already in project Shop/],
+  ];
+  const count = w.commits();
+  for (const [cwd, args, message] of refusals) {
+    const r = a.tool(workspace, cwd, ...args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, message);
+  }
+  assert.equal(w.commits(), count);
+  assert.deepEqual(readdirSync(join(a.store, 'team', 'pending')), []);
+});

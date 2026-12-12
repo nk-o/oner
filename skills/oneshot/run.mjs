@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
+import { createTeam } from './team.mjs';
 import { ensureIgnored, hasTask, resumeBranch, save, store, taskId, tasks, repoKey } from './workspace.mjs';
 
 const lanes = new URL('./lanes/', import.meta.url);
@@ -386,7 +387,8 @@ function main([command, ...args]) {
 
   const root = git('rev-parse', '--show-toplevel');
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-  if (command === 'open') return openRun(root, branch, args);
+  const team = ['open', 'next', 'done'].includes(command) ? teamBoundary(root) : '';
+  if (command === 'open') return team + openRun(root, branch, args);
 
   const path = override ?? findLog(root, branch, true) ?? workspace(() => resumeBranch(root, branch)?.path);
   if (!path) throw new Refusal(`No open oneshot run for branch ${branch}.`);
@@ -397,7 +399,21 @@ function main([command, ...args]) {
   const after = lines.join('\n');
   if (after !== before) writeAtomic(path, after);
   saveCopy(path);
-  return output;
+  return team + output;
+}
+
+// A run starts and moves between steps on the team's latest projects and rules. A changed
+// mandatory rule or a field with two versions holds the run until someone settles it.
+function teamBoundary(root) {
+  let result;
+  try {
+    result = createTeam(store()).boundary(repoKey(root), { gate: true });
+  } catch (error) {
+    process.stderr.write(`The team workspace was not checked: ${error.message.trim()}\n`);
+    return '';
+  }
+  if (result.blocked) throw new Refusal(result.text);
+  return result.text ? `${result.text}\n` : '';
 }
 
 function saveCopy(path) {

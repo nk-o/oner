@@ -23,6 +23,13 @@ step out of order and a `done` status with lines still open. Each write also cop
 folder into the local workspace, a store outside every checkout and the install, so a run
 outlives its checkout; a final `status` archives it there.
 
+On a computer connected to a team repository, `open`, `next`, and `done` first bring in the
+team's projects and rules for this repository and print what changed since the last step. When
+one refuses over a changed mandatory rule or a field with two versions, settle it per [the
+team workspace](references/team.md) before anything else. Where no session-start hook runs,
+run `{{skills_dir}}/oneshot/workspace.mjs context` once at the start, which also makes the
+one-time offer of a team repository.
+
 ## The contract
 
 **Gate.** Settle the run's decisions with the tiers in **Decisions** in `AGENTS.md`: find the

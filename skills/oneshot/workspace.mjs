@@ -10,6 +10,14 @@
 //   workspace.mjs list [--all]
 //   workspace.mjs show <id>
 //   workspace.mjs where
+//   workspace.mjs connect <private Git URL> | connect --personal
+//   workspace.mjs context [--hook]
+//   workspace.mjs sync
+//   workspace.mjs project <list|show|add|repo|set|use> ...
+//   workspace.mjs rule <show|add|set|remove> <project> ...
+//   workspace.mjs rules --ack
+//
+// The last six are the team workspace, in team.mjs.
 //
 // A task's files are stored by content hash and task.json names the current set, so a save
 // cut off anywhere leaves the previous set whole. Each checkout remembers the version it last
@@ -24,6 +32,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { commit } from './state-lock.mjs';
+import { createTeam, TeamRefusal, teamCommand } from './team.mjs';
 
 class Refusal extends Error {}
 
@@ -463,8 +472,12 @@ function main([command, ...args]) {
       if (!id) throw new Refusal('Usage: workspace.mjs show <id>');
       return `${summary(find(id))}\n`;
     }
-    default:
-      throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|where> [arguments]');
+    default: {
+      const root = checkoutRoot();
+      const out = teamCommand(createTeam(store()), command, args, { repo: root ? repoKey(root) : null, normalize: normalizeRemote });
+      if (out !== null) return out;
+      throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|where|connect|context|sync|project|rule|rules> [arguments]');
+    }
   }
 }
 
@@ -474,7 +487,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.stdout.write(main(process.argv.slice(2)));
   } catch (error) {
     console.error(error.message.trimEnd());
-    process.exitCode = error instanceof Refusal ? 2 : 1;
+    process.exitCode = error instanceof Refusal || error instanceof TeamRefusal ? 2 : 1;
   }
 }
 

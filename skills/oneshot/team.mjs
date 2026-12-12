@@ -1,0 +1,730 @@
+// The team workspace: projects, their repositories and roles, the projects each one uses, and
+// the rules that apply to work on them, shared by a team through one private Git repository.
+// Without `workspace.mjs connect <url>` nothing here touches the network.
+//
+// Every edit is an operation saved locally first, each in its own file, then replayed on a fresh
+// copy of the shared repository and pushed with a normal push. A rejected or unanswered push
+// replays again later, and an operation whose result is already there changes nothing. Two
+// edits of the same field from different versions keep both versions in the record, and only
+// work on that project waits until someone picks one.
+import { execFileSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+
+export class TeamRefusal extends Error {}
+
+const FORMAT = 1;
+const MAX_TEXT = 2000;
+const MAX_RECORD = 32 * 1024;
+const GIT_TIMEOUT = 30_000;
+const LOCK_STALE = 120_000;
+
+const sha = (data) => createHash('sha256').update(data).digest('hex');
+const clip = (text, size) => (text.length > size ? `${text.slice(0, size - 1)}…` : text);
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+function readJson(path, fallback) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return fallback;
+    throw error;
+  }
+}
+
+function writeJson(path, value) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  renameSync(temp, path);
+}
+
+// The team's Git runs without a terminal, so a missing credential fails instead of waiting on a prompt.
+function git(cwd, args, { env = {}, allowFail = false } = {}) {
+  try {
+    return execFileSync('git', cwd ? ['-C', cwd, ...args] : args, {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
+    }).trim();
+  } catch (error) {
+    if (allowFail) return null;
+    const detail = `${error.stderr ?? ''}`.trim().split('\n').filter(Boolean).at(-1) ?? error.message;
+    const failure = new Error(detail);
+    failure.stderr = `${error.stderr ?? ''}`;
+    throw failure;
+  }
+}
+
+export function createTeam(store) {
+  const dir = join(store, 'team');
+  const configFile = join(dir, 'config.json');
+  const clone = join(dir, 'repo');
+  const pendingDir = join(dir, 'pending');
+  const seenFile = join(dir, 'seen.json');
+  const lockDir = join(dir, 'sync.lock');
+
+  const config = () => readJson(configFile, null);
+  const teamMode = () => config()?.mode === 'team';
+
+  // ---- privacy ----
+
+  const forbidden = [
+    [/(^|[\s"'(=:])(\/Users\/|\/home\/|\/private\/|\/var\/folders\/|\/tmp\/|~\/|[A-Za-z]:\\)/, 'a local path'],
+    [/[\w.+-]+@[\w-]+\.[\w.-]+/, 'an email address'],
+    [/(ghp_|gho_|github_pat_|glpat-|xox[abpr]-|AKIA[0-9A-Z]{12}|sk-[A-Za-z0-9_-]{16}|-----BEGIN)/, 'a secret'],
+  ];
+
+  function checkText(label, text) {
+    if (typeof text !== 'string') return;
+    if (text.length > MAX_TEXT) throw new TeamRefusal(`${label} is longer than ${MAX_TEXT} characters; keep the shared record short and link the rest.`);
+    if (text.includes(homedir())) throw new TeamRefusal(`${label} holds a local path, which stays on this computer.`);
+    for (const [pattern, what] of forbidden) {
+      if (pattern.test(text)) throw new TeamRefusal(`${label} holds ${what}, which the team repository must not carry.`);
+    }
+  }
+
+  function checkRepo(repo) {
+    if (/^(file|path):/.test(repo)) throw new TeamRefusal(`${repo} is a local path. Give the repository's shared URL with --repo.`);
+    checkText('The repository', repo);
+  }
+
+  function checkRecord(record) {
+    for (const key of ['name', 'purpose']) checkText(`The project ${key}`, record[key]);
+    for (const repo of Object.keys(record.repos)) checkRepo(repo);
+    for (const [repo, entry] of Object.entries(record.repos)) checkText(`The role of ${repo}`, entry.role);
+    for (const [id, rule] of Object.entries(record.rules)) {
+      for (const key of ['text', 'when', 'decision']) checkText(`Rule ${id} ${key}`, rule[key]);
+      for (const role of rule.roles ?? []) checkText(`Rule ${id} role`, role);
+    }
+    if (JSON.stringify(record).length > MAX_RECORD) throw new TeamRefusal(`Project ${record.id} is over ${MAX_RECORD} bytes.`);
+  }
+
+  // ---- records ----
+
+  // One field order, so a record written twice is the same bytes and a replay commits nothing.
+  function canonical(record) {
+    const rules = Object.fromEntries(Object.entries(record.rules ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([id, rule]) => [id, {
+      text: rule.text ?? '', ...(rule.when ? { when: rule.when } : {}), ...(rule.roles?.length ? { roles: [...rule.roles].sort() } : {}),
+      mandatory: Boolean(rule.mandatory), ...(rule.decision ? { decision: rule.decision } : {}),
+    }]));
+    return {
+      id: record.id,
+      name: record.name ?? '',
+      purpose: record.purpose ?? '',
+      repos: Object.fromEntries(Object.entries(record.repos ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([repo, entry]) => [repo, { role: entry?.role ?? '' }])),
+      uses: [...new Set(record.uses ?? [])].sort(),
+      rules,
+      ...(record.aliases?.length ? { aliases: [...new Set(record.aliases)].sort() } : {}),
+      ...(record.conflicts?.length ? { conflicts: record.conflicts } : {}),
+    };
+  }
+
+  // Two records are exact duplicates when everything but their identity matches.
+  const dupKey = (record) => {
+    const { id, aliases, conflicts, ...rest } = canonical(record);
+    return JSON.stringify({ ...rest, name: rest.name.trim().toLowerCase() });
+  };
+
+  function load(root) {
+    const state = new Map();
+    let names = [];
+    try {
+      names = readdirSync(join(root, 'projects')).filter((name) => name.endsWith('.json'));
+    } catch {}
+    for (const name of names) {
+      const record = readJson(join(root, 'projects', name), null);
+      if (record?.id) state.set(record.id, canonical(record));
+    }
+    return state;
+  }
+
+  const resolveId = (state, id) => {
+    if (state.has(id)) return id;
+    for (const record of state.values()) if (record.aliases?.includes(id)) return record.id;
+    return null;
+  };
+
+  const getPath = (record, path) => path.reduce((value, key) => (value == null ? undefined : value[key]), record);
+  function setPath(record, path, value) {
+    let target = record;
+    for (const key of path.slice(0, -1)) target = target[key] ??= {};
+    if (value === null || value === undefined) delete target[path.at(-1)];
+    else target[path.at(-1)] = value;
+  }
+
+  // Apply one operation to the state. Returns applied, unchanged, merged, conflict, or missing.
+  function apply(state, op, at) {
+    if (op.op === 'create') {
+      if (resolveId(state, op.project.id)) return 'unchanged';
+      const twin = [...state.values()].find((record) => dupKey(record) === dupKey(op.project));
+      if (twin) {
+        twin.aliases = [...(twin.aliases ?? []), op.project.id];
+        return 'merged';
+      }
+      state.set(op.project.id, canonical(op.project));
+      return 'applied';
+    }
+    const id = resolveId(state, op.project);
+    if (!id) return 'missing';
+    const record = state.get(id);
+    if (op.op === 'link' || op.op === 'unlink') {
+      const has = record.uses.includes(op.uses);
+      if ((op.op === 'link') === has) return 'unchanged';
+      record.uses = op.op === 'link' ? [...record.uses, op.uses] : record.uses.filter((use) => use !== op.uses);
+      state.set(id, canonical(record));
+      return 'applied';
+    }
+    const current = getPath(record, op.path);
+    if (same(current, op.value)) return 'unchanged';
+    const key = op.path.join('.');
+    if (same(current, op.base)) {
+      setPath(record, op.path, op.value);
+      record.conflicts = (record.conflicts ?? []).filter((conflict) => conflict.path !== key);
+      state.set(id, canonical(record));
+      return 'applied';
+    }
+    const versions = [current ?? null, op.value ?? null];
+    const conflicts = record.conflicts ?? [];
+    const open = conflicts.find((conflict) => conflict.path === key);
+    if (open) {
+      if (!open.versions.some((version) => same(version, op.value))) open.versions.push(op.value ?? null);
+    } else {
+      conflicts.push({ path: key, versions, since: at });
+    }
+    record.conflicts = conflicts;
+    state.set(id, canonical(record));
+    return 'conflict';
+  }
+
+  // Merge exact duplicates under the older-sorting ID, keep the other as an alias, and point
+  // every link at the record that holds it. A link to nothing stays, shown as missing.
+  function repair(state) {
+    const byKey = new Map();
+    for (const id of [...state.keys()].sort()) {
+      const record = state.get(id);
+      const key = dupKey(record);
+      const keep = byKey.get(key);
+      if (!keep) {
+        byKey.set(key, record);
+        continue;
+      }
+      keep.aliases = [...(keep.aliases ?? []), id, ...(record.aliases ?? [])];
+      keep.conflicts = [...(keep.conflicts ?? []), ...(record.conflicts ?? [])];
+      state.delete(id);
+      state.set(keep.id, canonical(keep));
+    }
+    for (const [id, record] of state) {
+      const uses = record.uses.map((use) => resolveId(state, use) ?? use).filter((use) => use !== id);
+      if (!same(uses, record.uses)) state.set(id, canonical({ ...record, uses }));
+    }
+  }
+
+  function problems(state) {
+    const owners = new Map();
+    for (const record of state.values()) {
+      for (const repo of Object.keys(record.repos)) owners.set(repo.toLowerCase(), [...(owners.get(repo.toLowerCase()) ?? []), record.id]);
+    }
+    return {
+      shared: [...owners].filter(([, ids]) => ids.length > 1).map(([repo, ids]) => ({ repo, ids })),
+      missing: [...state.values()].flatMap((record) => record.uses.filter((use) => !resolveId(state, use)).map((use) => ({ from: record.id, to: use }))),
+    };
+  }
+
+  // ---- pending operations ----
+
+  function pending() {
+    let names = [];
+    try {
+      names = readdirSync(pendingDir).filter((name) => name.endsWith('.json'));
+    } catch {}
+    return names.map((name) => readJson(join(pendingDir, name), null)).filter(Boolean)
+      .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  }
+
+  function view() {
+    const state = load(clone);
+    for (const op of pending()) apply(state, op, op.at);
+    repair(state);
+    return state;
+  }
+
+  // ---- the shared repository ----
+
+  function lock() {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+      mkdirSync(lockDir);
+      return true;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const age = Date.now() - (statSync(lockDir, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+      if (age < LOCK_STALE) return false;
+      rmSync(lockDir, { recursive: true, force: true });
+      return lock();
+    }
+  }
+
+  function identity() {
+    const name = git(clone, ['config', 'user.name'], { allowFail: true });
+    const email = git(clone, ['config', 'user.email'], { allowFail: true });
+    return name && email ? [] : ['-c', 'user.name=oner', '-c', 'user.email=oner@users.noreply.invalid'];
+  }
+
+  function writeState(state) {
+    const projects = join(clone, 'projects');
+    mkdirSync(projects, { recursive: true });
+    const keep = new Set();
+    for (const record of state.values()) {
+      checkRecord(record);
+      const name = `${record.id}.json`;
+      keep.add(name);
+      const text = `${JSON.stringify(record, null, 2)}\n`;
+      const file = join(projects, name);
+      let old = null;
+      try {
+        old = readFileSync(file, 'utf8');
+      } catch {}
+      if (old !== text) writeFileSync(file, text);
+    }
+    for (const name of readdirSync(projects)) if (name.endsWith('.json') && !keep.has(name)) rmSync(join(projects, name));
+    const marker = join(clone, 'oner.json');
+    if (!readJson(marker, null)) writeFileSync(marker, `${JSON.stringify({ format: FORMAT }, null, 2)}\n`);
+  }
+
+  const remoteBranch = () => config().branch;
+  const hasRemoteBranch = () => git(clone, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${remoteBranch()}`], { allowFail: true });
+
+  // Bring the local copy to the team's latest version, replay local edits on it, and push.
+  // Returns { online, pushed, outcomes, error, busy }.
+  function sync() {
+    if (!teamMode()) return { online: false, personal: true };
+    if (!lock()) return { online: false, busy: true };
+    try {
+      const branch = remoteBranch();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          git(clone, ['fetch', '--quiet', '--prune', 'origin']);
+        } catch (error) {
+          return { online: false, error: error.message };
+        }
+        if (hasRemoteBranch()) {
+          git(clone, ['checkout', '--quiet', '-f', '-B', branch, `origin/${branch}`]);
+        } else {
+          // An empty team repository: start the branch from nothing, dropping a commit an
+          // earlier push never delivered, since its edits are still pending.
+          git(clone, ['symbolic-ref', 'HEAD', `refs/heads/${branch}`]);
+          git(clone, ['update-ref', '-d', `refs/heads/${branch}`], { allowFail: true });
+          git(clone, ['read-tree', '--empty']);
+        }
+        git(clone, ['clean', '-fdxq']);
+        const state = load(clone);
+        const ops = pending();
+        const outcomes = {};
+        for (const op of ops) outcomes[op.id] = apply(state, op, op.at);
+        repair(state);
+        writeState(state);
+        git(clone, ['add', '-A']);
+        const changed = git(clone, ['status', '--porcelain']);
+        if (changed) {
+          git(clone, [...identity(), 'commit', '--quiet', '-m', 'Update team workspace']);
+          try {
+            git(clone, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`]);
+          } catch (error) {
+            if (/rejected|non-fast-forward|fetch first|stale info|cannot lock ref/i.test(error.stderr ?? error.message)) continue;
+            return { online: false, error: error.message };
+          }
+        }
+        for (const op of ops) rmSync(join(pendingDir, `${op.id}.json`), { force: true });
+        return { online: true, pushed: Boolean(changed), outcomes };
+      }
+      return { online: true, error: 'the team repository kept changing during this sync; the edits stay local and retry at the next step' };
+    } finally {
+      rmSync(lockDir, { recursive: true, force: true });
+    }
+  }
+
+  // ---- edits ----
+
+  function record(state, id) {
+    const found = resolveId(state, id);
+    if (!found) throw new TeamRefusal(`No project ${id} in the team workspace. \`workspace.mjs project list\` names them.`);
+    return state.get(found);
+  }
+
+  function queue(op) {
+    if (!teamMode()) throw new TeamRefusal('This computer works locally. Connect a private team repository first with `workspace.mjs connect <url>`.');
+    const full = { id: randomUUID(), at: new Date().toISOString(), ...op };
+    const check = view();
+    apply(check, full, full.at);
+    for (const record of check.values()) checkRecord(record);
+    writeJson(join(pendingDir, `${full.id}.json`), full);
+    const result = sync();
+    return result.online && !result.error
+      ? 'Saved and shared with the team.'
+      : `Saved on this computer; it reaches the team at the next sync${result.error ? ` (${result.error})` : ''}.`;
+  }
+
+  // ---- connecting ----
+
+  const isLocal = (url) => /^file:/i.test(url) || isAbsolute(url) || url.startsWith('.');
+
+  // What an anonymous reader would use. Credentials, helpers, and the user's Git config stay out.
+  function anonymousUrl(url) {
+    if (/^git:\/\//i.test(url)) return url;
+    const scp = /^[^/@:]+@([^/:]+):(.+)$/.exec(url);
+    if (scp) return `https://${scp[1]}/${scp[2]}`;
+    const web = /^(?:ssh|https?):\/\/(?:[^@/]+@)?([^/:]+)(?::(\d+))?\/(.+)$/i.exec(url);
+    if (!web) return null;
+    const port = /^http/i.test(url) && web[2] ? `:${web[2]}` : '';
+    return `${/^http:/i.test(url) ? 'http' : 'https'}://${web[1]}${port}/${web[3]}`;
+  }
+
+  function readableByAnyone(url) {
+    const anonymous = anonymousUrl(url);
+    if (!anonymous) return { unknown: `Could not tell how to read ${url}.` };
+    try {
+      execFileSync('git', ['-c', 'credential.helper=', '-c', 'core.askPass=', 'ls-remote', anonymous], {
+        stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT, encoding: 'utf8',
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+      });
+      return { public: true };
+    } catch (error) {
+      const text = `${error.stderr ?? ''}`;
+      if (/could not read Username|Authentication failed|terminal prompts disabled|Repository not found|\b40[134]\b|access denied|not found/i.test(text)) return { public: false };
+      return { unknown: text.trim().split('\n').at(-1) || error.message };
+    }
+  }
+
+  function connect(target) {
+    const now = new Date().toISOString();
+    if (target === '--personal') {
+      writeJson(configFile, { mode: 'personal', chosen: now });
+      return 'This computer works locally. Nothing leaves it; connect a team repository later with `workspace.mjs connect <url>`.';
+    }
+    const url = isLocal(target) && !/^file:/i.test(target) ? resolve(target) : target;
+    if (!isLocal(url)) {
+      const probe = readableByAnyone(url);
+      if (probe.public) throw new TeamRefusal(`${target} can be read without signing in. The team repository must be private; nothing was connected.`);
+      if (probe.unknown) throw new TeamRefusal(`Could not confirm that ${target} is private: ${probe.unknown}. Nothing was connected; try again online.`);
+    }
+    let heads;
+    try {
+      heads = git(null, ['ls-remote', '--symref', url, 'HEAD', 'refs/heads/*']);
+    } catch (error) {
+      throw new TeamRefusal(`Could not read ${target} with this computer's Git credentials: ${error.message}`);
+    }
+    const head = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(heads)?.[1];
+    const branches = [...heads.matchAll(/\srefs\/heads\/(\S+)$/gm)].map((match) => match[1]);
+    const branch = head ?? (branches.includes('main') ? 'main' : branches[0]) ?? 'main';
+    const temp = `${clone}.${randomUUID().slice(0, 8)}`;
+    try {
+      git(null, ['clone', '--quiet', '--no-checkout', url, temp]);
+      if (branches.length) {
+        git(temp, ['checkout', '--quiet', '-B', branch, `origin/${branch}`]);
+        if (!readJson(join(temp, 'oner.json'), null)) {
+          throw new TeamRefusal(`${target} already holds other files and no oner.json, so it is not a team workspace. Use an empty private repository.`);
+        }
+      }
+      rmSync(clone, { recursive: true, force: true });
+      renameSync(temp, clone);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+    const previous = config();
+    writeJson(configFile, { mode: 'team', remote: url, branch, chosen: now });
+    if (previous?.remote && previous.remote !== url) rmSync(pendingDir, { recursive: true, force: true });
+    const count = load(clone).size;
+    return `Connected to the team repository${branches.length ? `, ${count} project${count === 1 ? '' : 's'} so far` : ', which is empty; the first project you add starts it'}. ` +
+      'Runs, notes, and checks stay on this computer; only projects and rules you add are shared.';
+  }
+
+  // ---- what an agent reads ----
+
+  function projectFor(state, repo) {
+    if (!repo) return null;
+    const key = repo.toLowerCase();
+    return [...state.values()].sort((a, b) => a.id.localeCompare(b.id))
+      .find((record) => Object.keys(record.repos).some((r) => r.toLowerCase() === key)) ?? null;
+  }
+
+  const roleIn = (record, repo) => Object.entries(record.repos).find(([r]) => r.toLowerCase() === repo.toLowerCase())?.[1].role ?? '';
+  const appliesTo = (rule, role) => !rule.roles?.length || rule.roles.includes(role);
+  const ruleHash = (rule) => sha(JSON.stringify(rule)).slice(0, 16);
+
+  function mandatoryFor(record, role) {
+    return Object.fromEntries(Object.entries(record.rules).filter(([, rule]) => rule.mandatory && appliesTo(rule, role)).map(([id, rule]) => [id, rule]));
+  }
+
+  // Mandatory rules that changed since this computer last acknowledged them for the project.
+  function ruleChanges(record, role) {
+    const seen = readJson(seenFile, {}).projects?.[record.id];
+    if (!seen) return [];
+    const changes = [];
+    const now = mandatoryFor(record, role);
+    for (const [id, rule] of Object.entries(now)) {
+      const before = seen.rules?.[id];
+      if (!before) changes.push({ id, before: null, after: rule });
+      else if (before.hash !== ruleHash(rule)) changes.push({ id, before: before.rule, after: rule });
+    }
+    return changes;
+  }
+
+  function acknowledge(record, role, contextText) {
+    const seen = readJson(seenFile, {});
+    seen.projects ??= {};
+    const rules = Object.fromEntries(Object.entries(mandatoryFor(record, role)).map(([id, rule]) => [id, { hash: ruleHash(rule), rule }]));
+    seen.projects[record.id] = { ...(seen.projects[record.id] ?? {}), rules, ...(contextText === undefined ? {} : { context: contextText }) };
+    writeJson(seenFile, seen);
+  }
+
+  function remember(id, contextText) {
+    const seen = readJson(seenFile, {});
+    seen.projects ??= {};
+    seen.projects[id] = { ...(seen.projects[id] ?? {}), context: contextText };
+    writeJson(seenFile, seen);
+  }
+
+  const describeRule = (rule) => `${rule.mandatory ? 'mandatory' : 'advice'}${rule.roles?.length ? `, for ${rule.roles.join(', ')}` : ''}${rule.when ? `, read when ${rule.when}` : ''}: ${rule.text}`;
+
+  function context(state, repo) {
+    const record = projectFor(state, repo);
+    if (!record) {
+      return { text: `Team workspace: this repository (${repo}) is in no team project yet. Add it with \`workspace.mjs project add --name <name> --purpose "<one line>" [--role <role>]\`, or to a project with \`workspace.mjs project repo <id> [--role <role>]\`.` };
+    }
+    const role = roleIn(record, repo);
+    const lines = [`Team project ${record.name} (${record.id}): ${clip(record.purpose, 200)}`, `This repository: ${repo}${role ? `, role ${role}` : ''}`];
+    const uses = record.uses.slice(0, 10).map((id) => {
+      const used = state.get(resolveId(state, id));
+      return used ? `${used.name} (${used.id}): ${clip(used.purpose, 100)}` : `${id} (missing)`;
+    });
+    if (uses.length) lines.push(`Uses, for reference only, its rules do not apply here: ${uses.join('; ')}${record.uses.length > 10 ? `; ${record.uses.length - 10} more` : ''}`);
+    const users = [...state.values()].filter((other) => other.uses.includes(record.id)).map((other) => other.id).sort();
+    if (users.length) lines.push(`Used by ${users.length} project${users.length === 1 ? '' : 's'}: ${users.slice(0, 5).join(', ')}${users.length > 5 ? ', …' : ''}`);
+    const rules = Object.entries(record.rules).filter(([, rule]) => appliesTo(rule, role));
+    if (rules.length) {
+      lines.push('Rules for work here:');
+      for (const [id, rule] of rules.slice(0, 20)) {
+        lines.push(rule.when
+          ? `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'}), read when ${clip(rule.when, 120)}: \`workspace.mjs rule show ${record.id} ${id}\``
+          : `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'}): ${clip(rule.text, 300)}`);
+      }
+      if (rules.length > 20) lines.push(`- ${rules.length - 20} more: \`workspace.mjs project show ${record.id}\``);
+    }
+    for (const conflict of record.conflicts ?? []) {
+      lines.push(`Conflict in ${conflict.path}: ${conflict.versions.map((version) => JSON.stringify(version)).map((v) => clip(v, 120)).join(' versus ')}. Work on this project waits until one is chosen with \`workspace.mjs ${conflict.path.startsWith('rules.') ? `rule set ${record.id} ${conflict.path.split('.')[1]}` : `project set ${record.id}`} ...\`.`);
+    }
+    return { text: lines.join('\n'), record, role };
+  }
+
+  function notes() {
+    const waiting = pending().length;
+    return waiting ? [`${waiting} team edit${waiting === 1 ? '' : 's'} saved on this computer and not yet shared; they retry at the next sync.`] : [];
+  }
+
+  // At session start, a run's start, and each step: refresh, then report what the agent must
+  // see. Personal mode returns at once without touching the network.
+  function boundary(repo, { gate = false } = {}) {
+    if (!teamMode()) return { text: '', blocked: false };
+    const result = sync();
+    const state = view();
+    const { text, record, role } = context(state, repo);
+    const out = [];
+    if (!result.online && !result.busy && !result.personal) out.push(`Team workspace offline${result.error ? ` (${result.error})` : ''}: using the last copy.`);
+    else if (result.error) out.push(`Team workspace: ${result.error}.`);
+    out.push(...notes());
+    if (!record) return { text: [text, ...out].join('\n'), blocked: false };
+    const seen = readJson(seenFile, {}).projects?.[record.id];
+    if (!seen?.rules) acknowledge(record, role, text);
+    const changes = ruleChanges(record, role);
+    const conflicts = record.conflicts ?? [];
+    const blocked = changes.length > 0 || conflicts.length > 0;
+    for (const change of changes) {
+      out.push(change.before
+        ? `Mandatory rule ${change.id} of ${record.name} changed:\n- ${describeRule(change.before)}\n+ ${describeRule(change.after)}`
+        : `Mandatory rule ${change.id} of ${record.name} is new:\n+ ${describeRule(change.after)}`);
+    }
+    if (changes.length) out.push(`Review the current step against it before the next action, then run \`workspace.mjs rules --ack\`.`);
+    let shown = text;
+    if (gate && seen?.context && seen.context !== text && !blocked) {
+      const before = new Set(seen.context.split('\n'));
+      const after = new Set(text.split('\n'));
+      const delta = [...[...after].filter((line) => !before.has(line)).map((line) => `+ ${line}`), ...[...before].filter((line) => !after.has(line)).map((line) => `- ${line}`)];
+      shown = `Team records changed since the last step:\n${delta.slice(0, 20).join('\n')}`;
+    } else if (gate && seen?.context === text) {
+      shown = '';
+    }
+    if (!blocked) remember(record.id, text);
+    return { text: [shown, ...out].filter(Boolean).join('\n'), blocked, conflicts: conflicts.length, changes: changes.length };
+  }
+
+  function ackRules(repo) {
+    const state = view();
+    const { text, record, role } = context(state, repo);
+    if (!record) throw new TeamRefusal('This repository is in no team project.');
+    acknowledge(record, role, text);
+    return `Acknowledged the mandatory rules of ${record.name} for this computer.`;
+  }
+
+  // The one-time offer of a team repository, shown at the first session start.
+  function offer() {
+    if (config()) return '';
+    writeJson(configFile, { mode: 'personal', offered: new Date().toISOString() });
+    return 'Oner keeps runs on this computer and works offline. Tell the user once, in one sentence, that a team can share projects and rules through a private Git repository with `workspace.mjs connect <url>`, and that nothing personal is published. Do not repeat it.';
+  }
+
+  return {
+    config, teamMode, connect, sync, view, pending, queue, record, context, boundary, ackRules, offer, problems,
+    newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
+    checkRepo, canonical, describeRule, projectFor, roleIn,
+  };
+}
+
+// The commands `workspace.mjs` passes on. `repo` is the current checkout's repository key.
+export function teamCommand(team, command, args, { repo, normalize }) {
+  const flags = {};
+  const rest = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal'].includes(arg)) flags[arg.slice(2)] = true;
+    else if (arg.startsWith('--')) {
+      if (args[index + 1] === undefined) throw new TeamRefusal(`${arg} needs a value.`);
+      (flags[arg.slice(2)] ??= []).push(args[index + 1]);
+      index += 1;
+    } else rest.push(arg);
+  }
+  const one = (name) => flags[name]?.at(-1);
+  const here = () => {
+    if (!repo) throw new TeamRefusal('Run this inside a checkout, or name the repository with --repo <url>.');
+    return repo;
+  };
+  const repoArg = () => (one('repo') ? normalize(one('repo')) : here());
+  switch (command) {
+    case 'connect':
+      if (rest.length !== 1 && !flags.personal) throw new TeamRefusal('Usage: workspace.mjs connect <private Git URL> | connect --personal');
+      return `${team.connect(rest[0] ?? '--personal')}\n`;
+    case 'sync': {
+      const result = team.sync();
+      if (result.personal) return 'This computer works locally; there is nothing to sync.\n';
+      if (result.busy) return 'Another sync on this computer is running; the edits wait for it.\n';
+      if (!result.online) return `Offline: ${result.error}. ${team.pending().length} edit(s) wait on this computer.\n`;
+      if (result.error) return `${result.error}\n`;
+      const conflicts = Object.values(result.outcomes).filter((o) => o === 'conflict').length;
+      return `${result.pushed ? 'Shared' : 'Up to date'}${conflicts ? `, ${conflicts} edit(s) kept beside a different version` : ''}.\n`;
+    }
+    case 'context': {
+      if (flags.hook) {
+        const offer = team.offer();
+        if (offer) return `${offer}\n`;
+      }
+      if (!team.teamMode()) return flags.hook ? '' : 'This computer works locally; no team projects apply.\n';
+      if (!repo) return '';
+      const { text } = team.boundary(repo);
+      return text ? `${text}\n` : '';
+    }
+    case 'rules':
+      if (!flags.ack) throw new TeamRefusal('Usage: workspace.mjs rules --ack');
+      return `${team.ackRules(here())}\n`;
+    case 'project': {
+      const [action, id, other] = rest;
+      if (team.teamMode()) team.sync();
+      const state = team.view();
+      switch (action) {
+        case 'list': {
+          const rows = [...state.values()].sort((a, b) => a.name.localeCompare(b.name));
+          return rows.length ? `${rows.map((r) => `${r.id}  ${r.name}  ${clip(r.purpose, 80)}`).join('\n')}\n` : 'No team projects yet.\n';
+        }
+        case 'show': {
+          const record = team.record(state, id ?? '');
+          const { shared, missing } = team.problems(state);
+          const notes = [
+            ...shared.filter((s) => s.ids.includes(record.id)).map((s) => `Repository ${s.repo} is also in ${s.ids.filter((x) => x !== record.id).join(', ')}.`),
+            ...missing.filter((m) => m.from === record.id).map((m) => `It uses ${m.to}, which no project holds.`),
+          ];
+          return `${JSON.stringify(record, null, 2)}\n${notes.join('\n')}${notes.length ? '\n' : ''}`;
+        }
+        case 'add': {
+          if (!one('name') || !one('purpose')) throw new TeamRefusal('Usage: workspace.mjs project add --name <name> --purpose "<one line>" [--role <role>] [--repo <url>]...');
+          const repos = flags.repo ? flags.repo.map(normalize) : [here()];
+          for (const r of repos) {
+            team.checkRepo(r);
+            const owner = team.projectFor(state, r);
+            if (owner) throw new TeamRefusal(`${r} is already in project ${owner.name} (${owner.id}).`);
+          }
+          const project = team.canonical({
+            id: team.newId('p'), name: one('name'), purpose: one('purpose'),
+            repos: Object.fromEntries(repos.map((r) => [r, { role: one('role') ?? '' }])), uses: [], rules: {},
+          });
+          return `Project ${project.id}. ${team.queue({ op: 'create', project })}\n`;
+        }
+        case 'repo': {
+          const record = team.record(state, id ?? '');
+          const r = repoArg();
+          team.checkRepo(r);
+          const base = record.repos[r] ?? null;
+          const value = flags.remove ? null : { role: one('role') ?? base?.role ?? '' };
+          return `${team.queue({ op: 'set', project: record.id, path: ['repos', r], base, value })}\n`;
+        }
+        case 'set': {
+          const record = team.record(state, id ?? '');
+          const changes = ['name', 'purpose'].filter((key) => one(key) !== undefined);
+          if (!changes.length) throw new TeamRefusal('Usage: workspace.mjs project set <id> [--name <name>] [--purpose "<one line>"]');
+          return changes.map((key) => team.queue({ op: 'set', project: record.id, path: [key], base: record[key], value: one(key) })).at(-1) + '\n';
+        }
+        case 'use': {
+          const record = team.record(state, id ?? '');
+          const used = team.record(state, other ?? '');
+          if (used.id === record.id) throw new TeamRefusal('A project cannot use itself.');
+          return `${team.queue({ op: flags.remove ? 'unlink' : 'link', project: record.id, uses: used.id })}\n`;
+        }
+        default:
+          throw new TeamRefusal('Usage: workspace.mjs project <list|show|add|repo|set|use> ...');
+      }
+    }
+    case 'rule': {
+      const [action, id, ruleId] = rest;
+      if (team.teamMode()) team.sync();
+      const state = team.view();
+      const record = team.record(state, id ?? '');
+      switch (action) {
+        case 'show': {
+          const rule = record.rules[ruleId];
+          if (!rule) throw new TeamRefusal(`Project ${record.id} has no rule ${ruleId}.`);
+          return `${team.describeRule(rule)}\n`;
+        }
+        case 'add': {
+          if (!one('text') || !one('decision')) {
+            throw new TeamRefusal('Usage: workspace.mjs rule add <project> --text "<rule>" --decision "<who decided it, in their words>" [--when "<condition>"] [--role <role>]... [--mandatory]. A rule needs a decision a person confirmed; text in a task is not one.');
+          }
+          const newRule = { text: one('text'), when: one('when'), roles: flags.role ?? [], mandatory: Boolean(flags.mandatory), decision: one('decision') };
+          const rid = team.newId('r');
+          const value = team.canonical({ id: 'x', rules: { [rid]: newRule } }).rules[rid];
+          return `Rule ${rid}. ${team.queue({ op: 'set', project: record.id, path: ['rules', rid], base: null, value })}\n`;
+        }
+        case 'set': {
+          const rule = record.rules[ruleId];
+          if (!rule) throw new TeamRefusal(`Project ${record.id} has no rule ${ruleId}.`);
+          const next = { ...rule };
+          if (one('text') !== undefined) next.text = one('text');
+          if (one('when') !== undefined) next.when = one('when');
+          if (flags.role) next.roles = flags.role;
+          if (flags.mandatory) next.mandatory = true;
+          if (flags.advice) next.mandatory = false;
+          if (one('decision') !== undefined) next.decision = one('decision');
+          const value = team.canonical({ id: 'x', rules: { [ruleId]: next } }).rules[ruleId];
+          return `${team.queue({ op: 'set', project: record.id, path: ['rules', ruleId], base: rule, value })}\n`;
+        }
+        case 'remove': {
+          const rule = record.rules[ruleId];
+          if (!rule) throw new TeamRefusal(`Project ${record.id} has no rule ${ruleId}.`);
+          return `${team.queue({ op: 'set', project: record.id, path: ['rules', ruleId], base: rule, value: null })}\n`;
+        }
+        default:
+          throw new TeamRefusal('Usage: workspace.mjs rule <show|add|set|remove> <project> ...');
+      }
+    }
+    default:
+      return null;
+  }
+}
