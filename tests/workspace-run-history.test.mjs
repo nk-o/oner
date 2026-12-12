@@ -164,7 +164,7 @@ test('cleanup rechecks the actual saved log when a checkout uses a different sta
   assert.match(m.refused(a, 'cleanup', id, '--confirm', token), /checkout has unsaved files/);
 });
 
-test('an unchanged restored checkout cannot clear a newer skipped attachment', (t) => {
+test('unchanged current and older restored checkouts cannot clear a skipped attachment', (t) => {
   const m = profile(t);
   const a = m.clone('first');
   const b = m.clone('second');
@@ -173,8 +173,16 @@ test('an unchanged restored checkout cannot clear a newer skipped attachment', (
   writeFileSync(join(dirname(m.log(a)), 'screen-recording.bin'), Buffer.alloc(5 * 1024 * 1024 + 1));
   m.save(a);
   assert.match(m.ws(b, 'save', '--log', m.log(b)), /^unchanged /);
-  const record = JSON.parse(readFileSync(join(m.store, 'tasks', id, 'task.json'), 'utf8'));
-  assert.deepEqual(record.skipped, ['screen-recording.bin']);
+  const taskFile = join(m.store, 'tasks', id, 'task.json');
+  const record = () => JSON.parse(readFileSync(taskFile, 'utf8'));
+  assert.deepEqual(record().skipped, ['screen-recording.bin']);
+  const legacy = m.clone('legacy');
+  m.ws(legacy, 'resume', '--task', id);
+  const stored = record();
+  delete stored.attempts.at(-1).log;
+  writeFileSync(taskFile, JSON.stringify(stored));
+  assert.match(m.ws(legacy, 'save', '--log', m.log(legacy)), /^unchanged /);
+  assert.deepEqual(record().skipped, ['screen-recording.bin']);
 });
 
 test('import still saves later checkouts after one checkout refuses to save', (t) => {

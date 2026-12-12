@@ -248,10 +248,6 @@ function saveTask(id, { log, root, repo, client, force, now }) {
   // A record from before checkouts kept their version: the checkout that wrote it last is in sync.
   if (known && task.rev === undefined && task.writer === `${machine}:${checkout}`) attempt.rev = rev;
   const current = task ? setKey(task.files, task.skipped) : null;
-  // Older saves hashed only copied files. A matching revision can identify the skipped paths too.
-  if (task?.skipped?.length && !attempt.log && attempt.rev === rev && attempt.held === setKey(task.files)) {
-    attempt.held = current;
-  }
   // Behind: nothing changed here since this checkout last synced, so a newer version stays.
   if (task && !force && current !== held && attempt.held === held) {
     if (renamed) writeTask(id, { ...task, attempts });
