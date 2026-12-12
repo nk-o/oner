@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +14,8 @@ const hook = fileURLToPath(new URL('../skills/oneshot/hook.sh', import.meta.url)
 
 // A machine with its own HOME, a bare origin, and a first clone on a feature branch.
 function machine(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'workspace-personal-')));
+  // tmpdir() is a symlink on macOS, so the scripts also run by a path that is not their real one.
+  const base = mkdtempSync(join(tmpdir(), 'workspace-personal-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const home = join(base, 'home');
   mkdirSync(home);
@@ -195,8 +196,19 @@ test('a restore into a folder that holds another run takes the next number and k
   assert.equal(task.attempts.length, 2);
 });
 
-test('remote addresses of one repository normalize to one identity', () => {
+test('remote addresses of one repository normalize to one identity', (t) => {
+  const m = machine(t);
+  const origin = join(m.base, 'origin.git');
+  assert.equal(normalizeRemote(`file://${origin}/`), normalizeRemote(realpathSync(origin)));
   for (const url of ['git@github.com:Org/App.git', 'https://github.com/Org/App', 'ssh://git@GitHub.com/Org/App.git', 'https://user@github.com/Org/App.git/']) {
     assert.equal(normalizeRemote(url), 'github.com/Org/App');
   }
+});
+
+test('the commands run when the skill folder is reached through a symlink, as an install can be', (t) => {
+  const m = machine(t);
+  const linked = join(m.base, 'skills-link');
+  symlinkSync(dirname(workspace), linked);
+  const r = m.tool(join(linked, 'workspace.mjs'), m.base, 'where');
+  assert.equal(r.stdout, `${m.store}\n`, r.stderr);
 });

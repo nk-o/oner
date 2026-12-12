@@ -45,16 +45,17 @@ function gitq(cwd, ...args) {
 }
 
 export function normalizeRemote(url) {
-  let text = url.trim().replace(/\/+$/, '').replace(/\.git$/, '');
+  const trim = (text) => text.replace(/\/+$/, '').replace(/\.git$/, '');
+  const text = url.trim();
   const scp = /^[^/@:]+@([^/:]+):(.+)$/.exec(text);
-  if (scp) return `${scp[1].toLowerCase()}/${scp[2]}`;
+  if (scp) return `${scp[1].toLowerCase()}/${trim(scp[2])}`;
   const web = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(text);
-  if (web && !/^file:/i.test(text)) return `${web[1].toLowerCase()}/${web[2]}`;
-  text = text.replace(/^file:\/\//i, '');
+  if (web && !/^file:/i.test(text)) return `${web[1].toLowerCase()}/${trim(web[2])}`;
+  let path = text.replace(/^file:\/\//i, '');
   try {
-    text = realpathSync(text);
+    path = realpathSync(path);
   } catch {}
-  return `file:${text.replace(/\/+$/, '').replace(/\.git$/, '')}`;
+  return `file:${trim(path)}`;
 }
 
 // The same repository in any clone, whatever its folder is called.
@@ -390,7 +391,8 @@ function main([command, ...args]) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// An install can reach this file through a symlink, and import.meta.url is always the real path.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     process.stdout.write(main(process.argv.slice(2)));
   } catch (error) {
