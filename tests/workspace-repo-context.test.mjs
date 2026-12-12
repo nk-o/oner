@@ -273,6 +273,28 @@ test('a grouping session with two active checkouts does not continue either run'
   assert.match(JSON.parse(f.lifecycle(group, 'codex', 'Stop', fields)).reason, /service\/\.oner\/001-report\/oneshot\.md is open/);
 });
 
+test('a follow-up lists both open runs and identifies the previous selection', (t) => {
+  const f = fixture(t);
+  const group = join(f.home, 'group');
+  const open = (name) => {
+    const checkout = f.checkout(join(group, name), `https://example.test/garden/${name}.git`);
+    f.git(checkout, 'switch', '-qc', 'feature/report');
+    execFileSync(process.execPath, [runner, 'open', '--lane', 'fix', '--slug', 'report', '--request', 'Fix the report totals'],
+      { cwd: checkout, env: f.env, encoding: 'utf8' });
+  };
+  const transcript = join(f.home, 'worker.jsonl');
+  writeFileSync(transcript, '<name>oneshot</name>\n');
+  const fields = { transcript_path: transcript };
+  open('site');
+  assert.match(JSON.parse(f.lifecycle(group, 'codex', 'Stop', fields)).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
+  open('service');
+  const prompt = f.lifecycle(group, 'codex', 'UserPromptSubmit', { ...fields, prompt: 'Continue the site report' });
+  assert.match(prompt, /Choose the checkout/);
+  assert.match(prompt, /site\/\.oner\/001-report\/oneshot\.md \(previous run\)/);
+  assert.match(prompt, /service\/\.oner\/001-report\/oneshot\.md/);
+  assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
+});
+
 test('waiting series startup uses a read-only report pointer and keeps open asks', (t) => {
   const f = fixture(t);
   const site = f.checkout(join(f.home, 'garden site'), 'https://example.test/garden/site.git');

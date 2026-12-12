@@ -107,18 +107,21 @@ transcript="$(field '.transcript_path // empty')"
 session_tag="$(printf '%s' "$transcript" | { shasum 2>/dev/null || sha1sum; } | cut -c1-12)"
 group_state=""
 bound_run=""
+previous_run=""
+run_choices=""
 runner_log=""
 if [ -z "$primary" ] && [ -n "$transcript" ] && [ ! -L "$root/.oner" ]; then
   group_state="$root/.oner/.run-stop-target-$session_tag"
   [ ! -L "$group_state" ] || group_state=""
   if [ -n "$group_state" ] && [ -f "$group_state" ]; then
+    previous_run="$(cat "$group_state" 2>/dev/null || true)"
     case "$event:$prompt" in
       "UserPromptSubmit:The oneshot run in "*" is open and this turn ended with steps still open:"*| \
       "UserPromptSubmit:The oneshot series in "*" is open, "*| \
       "UserPromptSubmit:Asks are still open in .oner/requests.md:"*) ;;
       UserPromptSubmit:*) rm -f "$group_state" 2>/dev/null ;;
     esac
-    if [ -f "$group_state" ]; then bound_run="$(cat "$group_state" 2>/dev/null || true)"; fi
+    if [ -f "$group_state" ]; then bound_run="$previous_run"; fi
   fi
 fi
 for repo in "$@"; do
@@ -137,7 +140,17 @@ for repo in "$@"; do
     state="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
     if [ -n "$state" ]; then
       # A grouping session can continue a single run without choosing between repositories.
-      if [ -n "$log" ]; then log=""; status=""; break 2; fi
+      if [ -n "$log" ]; then
+        for choice in "${log#"$root"/}" "${candidate#"$root"/}"; do
+          label=""
+          [ "$choice" != "$previous_run" ] || label=" (previous run)"
+          run_choices="$run_choices
+- $choice$label"
+        done
+        log=""
+        status=""
+        break 2
+      fi
       log="$candidate"
       status="$state"
       [ -z "$primary" ] || break
@@ -161,6 +174,7 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary
 fi
 run_directory="$root"
 run_stop_state="${log%/*}/.stop-state"
+runner_note=""
 if [ -z "$primary" ] && [ -n "$log" ]; then
   run_directory="${log%/.oner/*}"
   run_stop_state="$run_stop_state-$session_tag"
@@ -170,6 +184,7 @@ if [ -z "$primary" ] && [ -n "$log" ]; then
   run_checkout="${run_checkout//\$/\\\$}"
   run_checkout="${run_checkout//\`/\\\`}"
   runner="cd \"${run_checkout}\" && $runner"
+  [ -z "$runner_log" ] || runner_note=" Pass \`${runner_log# }\` to other run.mjs commands for this run."
 fi
 
 # Every open program, one folder per line. Several can run at once.
@@ -301,7 +316,7 @@ case "$(field '.hook_event_name // empty')" in
       tracked="$(cat "$(dirname "$log")"/*.md 2>/dev/null)"
       message="The oneshot run in $rel is open and this turn ended with steps still open:
 $open
-${scope}If nothing needs the user, continue with the first open step now, and put any status note in the same message as the next tool call. If the run does need the user, at the gate, at one of the hard stops, at a conflict with the spec or a gate decision, or for a login only the user can supply, run \`$runner status waiting$runner_log\` and end the turn. If the user's last message was about something else, end the turn and leave the run open."
+${scope}If nothing needs the user, continue with the first open step now, and put any status note in the same message as the next tool call. If the run does need the user, at the gate, at one of the hard stops, at a conflict with the spec or a gate decision, or for a login only the user can supply, run \`$runner status waiting$runner_log\` and end the turn. If the user's last message was about something else, end the turn and leave the run open.$runner_note"
     elif [ -n "$unfinished" ]; then
       state="$(dirname "$closed")/.stop-state"
       tracked="$(cat "$(dirname "$closed")"/*.md 2>/dev/null)"
@@ -383,11 +398,13 @@ EOF
       fi
     fi
     if [ -n "$log" ]; then
-      printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, \`$runner next$runner_log\` prints the next open step with its text."
+      printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, \`$runner next$runner_log\` prints the next open step with its text.$runner_note"
       kb=$(( $(wc -c <"$log" 2>/dev/null || echo 0) / 1024 ))
       if [ "$kb" -gt 16 ]; then
         printf '%s\n' "The run log is $kb KB, past 16 KB, and every resume reads all of it. Move command output, traces, and finished review rounds into files in the run folder, named from the line they back, and keep each section to what is true now."
       fi
+    elif [ -n "$run_choices" ] && [ "$event" = UserPromptSubmit ]; then
+      printf '%s\n' "Several runs are open. Choose the checkout before continuing. Use \`workspace.mjs context\` for the checkout list.$run_choices"
     fi
     # Other sessions get a read-only pointer at startup. The coordinator keeps its next action.
     while IFS= read -r program; do
