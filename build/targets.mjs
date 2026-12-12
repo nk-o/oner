@@ -202,7 +202,7 @@ const tiers = (lead, build, light) => ({ lead, build, light });
 const voice = ({ label, cli, efforts }) => ({ label, cli, efforts });
 export const EXECUTORS = {
   claude: { ...voice(PROVIDERS.claude), defaultEnabled: true, tiers: tiers({ model: 'opus', effort: 'high' }, { model: 'opus', effort: 'medium' }, { model: 'haiku', effort: 'high' }) },
-  codex: { ...voice(PROVIDERS.codex), defaultEnabled: true, tiers: tiers({ model: 'gpt-6.2-sol', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'medium' }, { model: 'gpt-6-luna', effort: 'high' }) },
+  codex: { ...voice(PROVIDERS.codex), defaultEnabled: true, tiers: tiers({ model: 'gpt-6.3-astra', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'medium' }, { model: 'gpt-6-luna', effort: 'high' }) },
   grok: { ...voice(PROVIDERS.grok), defaultEnabled: false, tiers: tiers({ model: 'grok-4.7', effort: 'high' }, { model: 'grok-4.7', effort: 'high' }, { model: 'grok-4.7', effort: 'high' }) },
   cursor: { ...voice(PROVIDERS.cursor), defaultEnabled: false, tiers: {} },
   antigravity: { ...voice(PROVIDERS.antigravity), defaultEnabled: false, tiers: tiers({ model: 'gemini-4-neon', effort: 'high' }, { model: 'gemini-4-neon', effort: 'high' }, { model: 'gemini-4-hydrogen', effort: 'high' }) },

@@ -158,8 +158,9 @@ and the end-of-work shape is for chat only.
   touch, from the project's own principles first. Each becomes a test or a `model-check`
   property, and a project that keeps principles gets them updated in the same diff.
 - Reuse what the codebase, the platform, or an installed dependency already does, the way the
-  surrounding code uses it. A new internal API replaces the old one in the same change, with its
-  callers migrated and no shim.
+  surrounding code uses it. A new name others call or see, such as an option, hook, class, or
+  route, follows the closest comparable names already there: find them before naming. A new
+  internal API replaces the old one in the same change, with its callers migrated and no shim.
 - A command, migration, or loop that can stop halfway reaches the same end state on rerun. Two
   parallel writers get their own file, branch, or key, merged where it is read, rather than a
   lock.

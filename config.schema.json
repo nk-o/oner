@@ -353,7 +353,7 @@
               "default": true
             },
             "lead": {
-              "description": "Coordinates a program and takes its decisions. Default gpt-6.2-sol, high.",
+              "description": "Coordinates a program and takes its decisions. Default gpt-6.3-astra, high.",
               "type": "object",
               "additionalProperties": false,
               "properties": {

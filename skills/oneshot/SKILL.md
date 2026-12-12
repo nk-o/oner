@@ -61,11 +61,12 @@ moved: where>"`.
 **A worker's inbox.** A brief that names an inbox makes this a dispatcher's worker, and the
 owner reaches it only there. Open the run with `--inbox <its path>`; a restart that resumes a
 log runs `inbox --seen <the brief's count>` first. `next` and `done` print each new inbox line
-as `Inbox: <line>`, and `run.mjs inbox` prints them alone: run it before any irreversible step,
-a merge, a release, a message or action outside the repository. An ask joins the work per **A
-message during the run**, except one that needs its own pull request, which goes back in the
-result. `hold` stops before the next irreversible step with `status waiting` and a result that
-says where it held. `cancel` ends the run with `status stopped "cancelled by the owner"`. The
+as `Inbox: <line>` and record it as an open request, and `run.mjs inbox` does the same alone:
+run it before any irreversible step, a merge, a release, a message or action outside the
+repository. Each recorded ask joins the work and is ticked per **A message during the run**,
+except one that needs its own pull request, ticked `moved: result` and returned in it. `hold`
+stops before the next irreversible step with `status waiting` and a result that says where it
+held. `cancel` ends the run with `status stopped "cancelled by the owner"`. The
 report is the short result the brief asks for.
 
 **Standing consent.** Consent the user gives in words, such as "merge it yourself", goes into

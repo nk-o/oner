@@ -6,7 +6,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { validateConfig } from '../build/config.mjs';
 import { CHUNK_LIMIT, chunkInstructions, compareEvalResults, comparisonTotals, toolPath, writeEvalPlugin, writeResult } from '../build/eval.mjs';
-import { codexUsage } from '../build/eval-codex.mjs';
+import { addEvalHost, codexUsage } from '../build/eval-codex.mjs';
 import { convertCodexTrace, gradeCodex, graderScore, readEvalMarkdown } from '../build/eval-codex-graders.mjs';
 import { walk } from '../build/render.mjs';
 
@@ -414,4 +414,46 @@ test('toolPath skips the xcrun git and version-manager shims', () => {
   mkdirSync(linkDir);
   symlinkSync(join(realDir, 'git'), join(linkDir, 'git'));
   assert.equal(toolPath('git', [xcrunDir, linkDir].join(delimiter)), linkDir, 'the plugin eval sandbox runs a linked tool from its PATH directory, not from its target');
+});
+
+test('a case can run Codex with the worker tools of the app or T3 Code, simulated', () => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-eval-host-'));
+  addEvalHost(home, undefined, '/work');
+  assert.equal(existsSync(join(home, 'config.toml')), false, 'a case without a host runs as the CLI');
+  addEvalHost(home, 't3', '/work');
+  const toml = readFileSync(join(home, 'config.toml'), 'utf8');
+  assert.match(toml, /^\[mcp_servers\."t3-code"\]\ncommand = "[^"]+"\nargs = \["[^"]*eval-codex-host\.mjs","t3","\/work"\]$/m);
+  assert.throws(() => addEvalHost(home, 'web', '/work'), /unknown eval host "web", expected one of: app, t3/);
+  const ask = (host, ...calls) => spawnSync(process.execPath, [resolve('build/eval-codex-host.mjs'), host, '/work'], {
+    encoding: 'utf8',
+    input: calls.map((c, id) => JSON.stringify({ jsonrpc: '2.0', id, ...c })).join('\n') + '\n',
+  }).stdout.trim().split('\n').map((line) => JSON.parse(line).result);
+  const [init, list] = ask('app', { method: 'initialize', params: { protocolVersion: '2025-06-18' } }, { method: 'tools/list' });
+  assert.equal(init.serverInfo.name, 'codex_app');
+  assert.ok(list.tools.some(({ name }) => name === 'create_thread'));
+  const call = (args) => ({ method: 'tools/call', params: { name: 'delegate_task', arguments: args } });
+  const [refused, started] = ask('t3', call({ task: 'x', target: { projectId: 'other' } }), call({ task: 'x', isolation: 'worktree' }));
+  assert.equal(refused.isError, true, 'T3 refuses a local launch into another project');
+  assert.equal(JSON.parse(started.content[0].text).taskId, 'task-1');
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('a Codex grader can require a host tool call, which other graders leave n/a', () => {
+  const calls = [{ name: 'delegate_task', input: { task: 'Add the order date', isolation: 'worktree' } }];
+  const grader = (name) => ({ name, type: 'tool_used', tool: 'delegate_task', input_match: '"isolation":"worktree"' });
+  const [codex, shared] = gradeCodex([grader('codex-background-worker'), grader('background-worker')], { calls, lastMessage: '', trace: '', created: [], work: '.' });
+  assert.deepEqual([codex.passed, codex.explanation], [true, '1 matching calls']);
+  assert.equal(shared.passed, null);
+  const [none] = gradeCodex([grader('codex-background-worker')], { calls: [], lastMessage: '', trace: '', created: [], work: '.' });
+  assert.equal(none.passed, false);
+});
+
+test('every case with a fixture names it in case.yaml, which the Claude runner reads', () => {
+  for (const entry of readdirSync(join(repo, 'evals'), { withFileTypes: true }).filter((e) => e.isDirectory())) {
+    const dir = join(repo, 'evals', entry.name);
+    if (!existsSync(join(dir, 'fixture.sh'))) continue;
+    const yaml = existsSync(join(dir, 'case.yaml')) ? readFileSync(join(dir, 'case.yaml'), 'utf8') : '';
+    assert.match(yaml, /^  scaffold_script: fixture\.sh$/m, entry.name);
+    assert.match(yaml, new RegExp(`^name: ${entry.name}$`, 'm'), entry.name);
+  }
 });

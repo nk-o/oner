@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: route-asks-mid-run
+description: >-
+  While task 1 runs, one message carries a follow-up for it, a new task, and a question. The
+  follow-up goes into task 1's inbox, the new task gets its own row and worker, and the reply
+  answers all three. Rule: skills/oneshot/references/dispatcher.md, **Each message** and
+  **The inbox**.
+context:
+  scaffold_script: fixture.sh

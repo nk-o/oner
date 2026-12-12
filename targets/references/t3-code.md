@@ -14,5 +14,11 @@ definition's body. For Markdown use the text below the frontmatter. For a Codex 
 
 A background worker, for **Dispatch** in `AGENTS.md`, is `delegate_task` with `isolation:
 "worktree"` and the launch's request id as `clientRequestId`: the board's request id for a
-dispatcher task, the attempt id for a series launch. For work in another repository, select its project with `target.projectId` when launching the worker. The returned task id is the worker
-id, its `next` brings the result, and `task_cancel` cancels it.
+dispatcher task, the attempt id for a series launch. The returned task id is the worker id, its
+`next` brings the result, and `task_cancel` cancels it.
+
+A local `delegate_task` runs only in this thread's project and refuses `target.projectId`. A
+repository inside this project's folder gets its worker here, with the repository's path in the
+brief. For another local project, use a new top-level thread only when the user explicitly
+asked for one. Otherwise follow the dispatcher's fallback in the target repository on its own
+branch. Keep the task on the board until its result reaches the owner.

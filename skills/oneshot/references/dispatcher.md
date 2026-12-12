@@ -11,7 +11,11 @@ The board root is the primary checkout (the first `git worktree list` entry), or
 checkout, the folder where the owner started this session. Keep that root across repository
 changes and restarts. A missing `.oner/board.md` there is an empty board. Route each ask with
 **Whole tasks** in `AGENTS.md`, after handling each `working` row whose worker the host shows
-finished but has not reported, and starting the `queued` rows that now fit.
+finished but has not reported, settling each `working` row whose **Worker** still holds a
+request id (a launch an interruption cut off), and starting the `queued` rows that now fit. A
+host that takes a request id gets the launch again with that same id. Any other host is asked
+whether a worker for the task runs, as after a compaction below, and the owner when it cannot
+tell.
 
 - A status request is answered from the board and the run logs.
 - A follow-up, an answer, or a design pick for a task on the board goes to that task per **The
@@ -21,7 +25,9 @@ finished but has not reported, and starting the `queued` rows that now fit.
   worker**. A prototype gets its own worker for the design decision. A `lead` initiative takes
   one row and follows **From the dispatcher** in `lead`.
 
-After you start a task or add to one, reply per **Messages to the owner** and end the turn.
+Before replying, account for the whole message. Read back the row or inbox line for each
+request, including additions that arrived while another launch was in progress. Answer any
+questions in the same reply per **Messages to the owner**. A launch settles only its own ask.
 
 ## Messages to the owner
 
@@ -81,17 +87,20 @@ dispatcher took.
    as `queued`. Where the host can wake this session when a background command ends and no
    worker on the board runs, run `devservers.mjs gate --wait 1800` in the background so the
    queue moves when memory frees.
-3. **The launch.** Write the row as `working` with the branch, a name no branch has yet, then
+3. **The launch.** Write the row as `working` with the branch, a name no branch has yet, and
+   in **Worker** the launch's request id, `<board root>#<id>@<the inbox's line count>`, so a
+   retry of the same launch is recognized and a restart after a new inbox line is not. Then
    start the worker per the client's session reference with the brief below, on the executor
-   **Delegating** in `AGENTS.md` picks. Its request id, where the host takes one, is `<board
-   root>#<id>@<the inbox's line count>`, so a retry of the same launch is recognized and a
-   restart after a new inbox line is not. Record the host's worker id and link in the row. When
+   **Delegating** in `AGENTS.md` picks, passing that request id where the host takes one, and
+   replace it in the row with the host's worker id and link. When
    the launch fails or the worker never starts, try the other worker the client's session
    reference names. When none can start, the task runs here through `oneshot`, on its own
    branch, one task at a time, and its row says so. Never fall back to editing the checkout in
    place.
 
-When a worker returns, update its row. In T3 Code, [link each pull request it opened or
+When a worker returns, compare its last recorded inbox position with the inbox before
+removing the row. If a follow-up arrived after the worker finished, resume it with that
+follow-up. Respect a hold or cancellation before any restart. Then update the row. In T3 Code, [link each pull request it opened or
 updated to the top-level thread](../../pr/references/t3-code.md#link-a-delegated-pr) first. A
 returned open pull request goes to [the PR watcher](../../pr-wait/references/t3-code.md) in T3
 Code: failed checks or actionable feedback restart the task with them in its inbox, and a ready

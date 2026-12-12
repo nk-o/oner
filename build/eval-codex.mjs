@@ -1,12 +1,14 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { addAbortListener } from 'node:events';
 import {
-  closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, symlinkSync, writeFileSync,
+  appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { BuildError } from './config.mjs';
 import { convertCodexTrace, evalGlob, gradeCodex, graderScore, readEvalMarkdown } from './eval-codex-graders.mjs';
+import { HOSTS } from './eval-codex-host.mjs';
 import { sumMeasurements, writeResult } from './eval.mjs';
 import { renderTarget } from './install.mjs';
 import { walk } from './render.mjs';
@@ -18,6 +20,16 @@ export function writeCodexEvalHome(repo, config, home, { local, render = renderT
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, data, { mode });
   }
+}
+
+// A case tagged `host-app` or `host-t3` runs with that host's worker tools, simulated.
+export function addEvalHost(codeHome, host, work) {
+  if (host === undefined) return;
+  const spec = HOSTS[host];
+  if (!spec) throw new BuildError(`unknown eval host "${host}", expected one of: ${Object.keys(HOSTS).join(', ')}`);
+  const args = [fileURLToPath(new URL('./eval-codex-host.mjs', import.meta.url)), host, work];
+  appendFileSync(join(codeHome, 'config.toml'), `\n[mcp_servers.${JSON.stringify(spec.name)}]\ncommand = ${JSON.stringify(process.execPath)}\n`
+    + `args = ${JSON.stringify(args)}\ndefault_tools_approval_mode = "approve"\n`);
 }
 
 function authorize(home) {
@@ -166,6 +178,7 @@ async function runCase(test, { directory, output, prepareHome, model, path, sign
   symlinkSync(join(codeHome, 'skills'), join(home, '.agents', 'skills'));
   mkdirSync(work, { recursive: true });
   mkdirSync(output, { recursive: true });
+  addEvalHost(codeHome, test.prompt.tags?.find((tag) => tag.startsWith('host-'))?.slice('host-'.length), work);
   execFileSync('bash', [test.fixture], { cwd: work, env: { HOME: home, PATH: path }, stdio: ['ignore', 'ignore', 'inherit'] });
   const originalFiles = new Set(walk(work).map(({ rel }) => rel));
   const git = (...args) => execFileSync('git', args, { cwd: work, env: { HOME: home, PATH: path } });

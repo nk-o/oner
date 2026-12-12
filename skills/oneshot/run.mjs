@@ -143,11 +143,11 @@ function titleKey(title) {
 
 function nextStep(lines) {
   const item = items(lines, 'Lane').find(({ open }) => open);
-  if (!item) return 'All steps done.\n';
-  const lane = lines.find((line) => line.startsWith('Lane. '))?.slice(6).replace(/\r$/, '');
-  const step = laneSteps(lane).find(({ title }) => titleKey(title) === titleKey(item.title));
   const count = items(lines, 'Requests').filter(({ open }) => open).length;
   const requests = count ? `Open requests: ${count}\n` : '';
+  if (!item) return requests || 'All steps done.\n';
+  const lane = lines.find((line) => line.startsWith('Lane. '))?.slice(6).replace(/\r$/, '');
+  const step = laneSteps(lane).find(({ title }) => titleKey(title) === titleKey(item.title));
   if (!step) {
     return `Next: ${item.title}\nIts text is not in lanes/${lane}.md: read it in the skill that wrote this lane.\n${requests}`;
   }
@@ -221,8 +221,7 @@ function updateInbox(lines, seen, attach) {
   const match = /^Inbox\. (\d+) (.+)$/.exec(lines[index]?.replace(/\r$/, '') ?? '');
   if (attach !== undefined) {
     const kept = match?.[2] === attach ? Number(match[1]) : 0;
-    const count = Math.max(kept, Number(seen ?? 0));
-    const header = `Inbox. ${count} ${attach}`;
+    const header = `Inbox. ${kept} ${attach}`;
     if (index !== -1) {
       replaceLine(lines, index, header);
     } else {
@@ -230,23 +229,28 @@ function updateInbox(lines, seen, attach) {
       if (status === -1) throw new Refusal('Missing Status. line.');
       lines.splice(status + 1, 0, header + (lines[status].endsWith('\r') ? '\r' : ''));
     }
-    return '';
+    return seen === undefined ? '' : updateInbox(lines, seen);
   }
   if (!match) return '';
   const [, stored, path] = match;
   const count = Number(stored);
-  if (seen !== undefined) {
-    replaceLine(lines, index, `Inbox. ${Math.max(count, Number(seen))} ${path}`);
-    return '';
-  }
   let messages = [];
   try {
     messages = readFileSync(path, 'utf8').split(/\r?\n/).filter((line) => line.trim());
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  replaceLine(lines, index, `Inbox. ${messages.length} ${path}`);
-  return messages.slice(count).map((line) => `Inbox: ${line}\n`).join('');
+  // A restart's brief carries the lines its worker never read, so --seen records them too.
+  const read = seen === undefined ? messages.length : Math.max(count, Number(seen));
+  const unread = messages.slice(count, read);
+  const asks = unread.filter((line) => !/^(hold|cancel)$/i.test(line.trim()));
+  if (asks.length && lines.some((line) => line.replace(/\r$/, '') === '## Requests')) {
+    const recorded = new Set(items(lines, 'Requests').map(({ title }) => title));
+    const fresh = asks.filter((line) => !recorded.has(line));
+    if (fresh.length) appendLines(lines, 'Requests', ...fresh.map((line) => `- [ ] ${line}`));
+  }
+  replaceLine(lines, index, `Inbox. ${read} ${path}`);
+  return seen === undefined ? unread.map((line) => `Inbox: ${line}\n`).join('') : '';
 }
 
 function updateRun(command, args, lines) {
@@ -317,6 +321,7 @@ function updateRun(command, args, lines) {
     case 'status': {
       const [status, reason] = args;
       if (status === 'done') {
+        if (updateInbox(lines)) throw new Refusal('Read the new inbox lines before closing the run. Run `run.mjs inbox`.');
         const open = [...items(lines, 'Lane'), ...items(lines, 'Requests')].filter((item) => item.open);
         if (open.length) {
           throw new Refusal(`Cannot mark the run done while lines are open:\n${open.map((item) => lines[item.index]).join('\n')}`);
