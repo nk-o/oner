@@ -981,10 +981,76 @@ test('amend keeps a kept stage\'s open question and lets a new independent stage
   assert.deepEqual(kinds(r, 'schema'), ['asked']);
 });
 
-function runHook(cwd, event, transcript, extra = {}) {
+function runHook(cwd, event, transcript, extra = {}, host = 'claude') {
   const input = JSON.stringify({ hook_event_name: event, cwd, transcript_path: transcript, background_tasks: [], session_crons: [], ...extra });
-  return spawnSync('bash', [hook], { input, encoding: 'utf8' }).stdout;
+  return spawnSync('bash', [hook, ...(host === 'claude' ? [] : ['--host', host])], { input, encoding: 'utf8' }).stdout;
 }
+
+test('a session opened in a folder that holds several repositories still gets the routing reminder and its open asks', () => {
+  const root = mkdtempSync(join(tmpdir(), 'oneshot-parent-'));
+  const parent = join(root, 'workspace');
+  mkdirSync(join(parent, 'theme'), { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: join(parent, 'theme') });
+  const transcript = join(root, 'transcript.jsonl');
+  for (const host of ['claude', 'codex']) {
+    writeFileSync(transcript, '');
+    rmSync(join(parent, '.oner'), { recursive: true, force: true });
+    assert.match(runHook(parent, 'UserPromptSubmit', transcript, { prompt: 'add a date column' }, host),
+      /^Before reading code for this message: /, host);
+    mkdirSync(join(parent, '.oner'));
+    writeFileSync(join(parent, '.oner', 'requests.md'), '- Add the date column to the export\n');
+    assert.match(runHook(parent, 'SessionStart', transcript, {}, host), /Asks still open[^\n]*\n- Add the date column to the export/, host);
+    writeFileSync(join(parent, '.oner', 'board.md'), '| Id | State |\n| --- | --- |\n| 3 | working |\n');
+    assert.match(runHook(parent, 'SessionStart', transcript, {}, host), /dispatcher board [^\n]*board\.md has open tasks: 3 working/, host);
+    writeFileSync(transcript, host === 'claude'
+      ? 'Base directory for this skill: /home/u/.claude/skills/oneshot"\n'
+      : `${JSON.stringify({ output: '---\nname: oneshot\ndescription: >-\n  Runs the default' })}\n`);
+    assert.match(runHook(parent, 'Stop', transcript, {}, host), /Add the date column to the export/, host);
+  }
+  assert.deepEqual(readdirSync(parent).sort(), ['.oner', 'theme'], 'the hook writes nothing outside .oner/');
+  const theme = join(parent, 'theme');
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: theme });
+  execFileSync('git', ['switch', '-q', '-c', 'feature'], { cwd: theme });
+  mkdirSync(join(theme, '.oner', '001-feature'), { recursive: true });
+  writeFileSync(join(theme, '.oner', '001-feature', 'oneshot.md'), '# feature\n\nLane. feature\nBranch. feature\nStatus. running\n\n## Lane\n- [x] Build\n- [ ] Ship\n');
+  writeFileSync(join(parent, '.oner', 'requests.md'), '');
+  const stop = JSON.parse(runHook(parent, 'Stop', transcript, {}, 'codex'));
+  assert.equal(stop.decision, 'block', 'a worker whose run log is in a repository below still continues');
+  assert.match(stop.reason, new RegExp(`theme/\\.oner/001-feature/oneshot\\.md is open[\\s\\S]*\`cd "${theme.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" && [^\`]*run\\.mjs status waiting\``));
+  assert.match(runHook(parent, 'UserPromptSubmit', transcript, { prompt: 'go on' }, 'codex'), /An oneshot run is open on this branch, Status running/);
+  const plain = join(root, 'notes');
+  mkdirSync(plain);
+  writeFileSync(transcript, '');
+  assert.equal(runHook(plain, 'UserPromptSubmit', transcript, { prompt: 'what is this folder' }), '', 'a folder with no repository stays quiet');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('Codex counts oneshot as loaded once the skill text is in the transcript, not when a brief names its path', () => {
+  const f = fixture();
+  rmSync(f.program, { recursive: true });
+  f.g('switch', '-q', '-c', 'feature');
+  const run = join(f.repo, '.oner', '002-feature');
+  mkdirSync(run);
+  writeFileSync(join(run, 'oneshot.md'), '# feature\n\nLane. feature\nBranch. feature\nStatus. running\n\n## Lane\n- [x] Build\n- [ ] Ship\n');
+  const transcript = join(f.root, 'transcript.jsonl');
+  const mention = { type: 'message', role: 'user', content: 'Read your inbox per **A worker\'s inbox** in `~/.codex/skills/oneshot/SKILL.md`.' };
+  writeFileSync(transcript, `${JSON.stringify(mention)}\n`);
+  assert.equal(runHook(f.repo, 'Stop', transcript, {}, 'codex'), '', 'a stale log does not steer a session that only saw the path');
+  rmSync(join(run, 'oneshot.md'));
+  assert.match(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'fix the receipt' }, 'codex'), /^Before reading code for this message: /);
+
+  writeFileSync(join(run, 'oneshot.md'), '# feature\n\nLane. feature\nBranch. feature\nStatus. running\n\n## Lane\n- [x] Build\n- [ ] Ship\n');
+  const read = { type: 'function_call_output', output: JSON.stringify({ output: '---\nname: oneshot\ndescription: >-\n  Runs the default' }) };
+  writeFileSync(transcript, `${JSON.stringify(mention)}\n${JSON.stringify(read)}\n`);
+  assert.deepEqual(JSON.parse(runHook(f.repo, 'Stop', transcript, {}, 'codex')).decision, 'block');
+  const numbered = { type: 'function_call_output', output: '     1\t---\n     2\tname: oneshot\n     3\tdescription: >-\n' };
+  writeFileSync(transcript, `${JSON.stringify(mention)}\n${JSON.stringify(numbered)}\n`);
+  runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }, 'codex');
+  assert.deepEqual(JSON.parse(runHook(f.repo, 'Stop', transcript, {}, 'codex')).decision, 'block', 'a numbered read is a read');
+  writeFileSync(transcript, '<skill>\n<name>oneshot</name>\n');
+  runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' }, 'codex');
+  assert.deepEqual(JSON.parse(runHook(f.repo, 'Stop', transcript, {}, 'codex')).decision, 'block');
+});
 
 test('an ordinary run still ends at its open pull request', () => {
   const f = fixture();
@@ -1082,10 +1148,11 @@ test('a prompt in a session that has not routed yet carries the routing reminder
     'the reminder naming the reference is not a read of it');
   writeFileSync(transcript, 'Base directory for this skill: /home/u/.claude/skills/oneshot"\n');
   assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
+  const dispatching = /^This session dispatches\. Before the turn ends, give every ask in this message a board row, a line in its task's inbox, or an answer/;
   writeFileSync(transcript, '{"input":{"file_path":"/home/u/.claude/skills/oneshot/references/dispatcher.md"}}\n');
   assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
   writeFileSync(transcript, '{"command":"/bin/zsh -lc \'cat /home/u/.codex/skills/oneshot/references/dispatcher.md\'"}\n');
-  assert.equal(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }), '');
+  assert.match(runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'and the coupon' }, 'codex'), dispatching);
 });
 
 test('a new session hears how many Guard lines wait in the git directory, and only then', () => {

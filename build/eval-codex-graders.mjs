@@ -185,7 +185,9 @@ export function gradeCodex(graders, { calls, lastMessage, trace, created, work }
       const found = created.some((file) => glob.test(file));
       return result(found === (options.exists ?? true), found ? 'created file matches glob' : 'no created file matches glob');
     }
-    if (type === 'tool_used' && ['Bash', 'Read', 'Skill', 'Edit', 'Write', 'Agent'].includes(options.tool)) {
+    // A Codex-only grader may name a host tool, such as T3 Code's delegate_task.
+    const codexTool = /^(?:(?:quick|full)-)?codex-/.test(name);
+    if (type === 'tool_used' && (codexTool || ['Bash', 'Read', 'Skill', 'Edit', 'Write', 'Agent'].includes(options.tool))) {
       const pattern = options.input_match === undefined ? null : new RegExp(options.input_match);
       const count = calls.filter(({ name, input }) => name === options.tool && (!pattern || pattern.test(JSON.stringify(input)))).length;
       return result(count >= (options.min ?? 1) && count <= (options.max ?? Infinity), `${count} matching calls`);

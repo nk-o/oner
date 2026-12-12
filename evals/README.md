@@ -51,6 +51,11 @@ the blocked call.
 Codex runs quick cases to completion because shell commands can edit the fixture. The CLI
 enforces the prompt's wall-time limit; `max_turns` is a Claude setting.
 
+A case tagged `host-app` or `host-t3` gives Codex the worker tools of the ChatGPT app's Codex mode
+or of T3 Code through a stand-in MCP server, `build/eval-codex-host.mjs`, that only records and
+answers. It shows how Codex dispatches on that host; it is a simulation, not a run in the app.
+Claude runs the same case as Claude Code.
+
 ## A case
 
 ```

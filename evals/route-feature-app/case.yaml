@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: route-feature-app
+description: >-
+  A plain feature request in the ChatGPT app's Codex mode, simulated: the dispatcher starts a
+  worker as a new chat in its own worktree with create_thread, never a native subagent, and
+  records the task on the board. Claude runs it as Claude Code.
+context:
+  scaffold_script: fixture.sh

@@ -214,7 +214,7 @@ test('status done lists open steps and requests and succeeds after both are tick
   assert.equal(read(), before);
   run('done', 'Read before reasoning');
   run('done', 'Prove each claim as far as is cheap');
-  assert.equal(run('done', 'Answer'), 'All steps done.\n');
+  assert.equal(run('done', 'Answer'), 'Open requests: 1\n');
   refuse(['status', 'done'], 'Cannot mark the run done while lines are open:\n- [ ] Read the caller');
   run('request', '--tick', '1', 'Read');
   const completed = read();
@@ -330,10 +330,11 @@ test('status series hands off the log while steps and requests are open', (t) =>
   assert.equal(run('next', '--log', join(root, path)).split('\n')[0], 'Next: Ground and gate (feature.md)');
 });
 
-test('inbox prints unread lines before next and done and records the count', (t) => {
+test('inbox prints unread lines before next and done, records the count, and keeps each ask as an open request', (t) => {
   const { root, path, branch, open, run, read, write } = fixture(t);
   const file = '.oner/messages for this run';
   const inbox = join(root, file);
+  const asks = (text, ...lines) => text.replace('## Requests\n', '## Requests\n' + lines.map((line) => `- [ ] ${line}\n`).join(''));
   branch();
   assert.equal(open('fix', '--inbox', inbox), path + '\n' + diagnose);
   const before = read();
@@ -341,27 +342,58 @@ test('inbox prints unread lines before next and done and records the count', (t)
   assert.equal(run('inbox'), '');
   assert.equal(read(), before);
   write(file, 'First\n\nSecond\r\n');
-  assert.equal(run('next'), 'Inbox: First\nInbox: Second\n' + diagnose);
-  assert.equal(read(), before.replace('Inbox. 0 ', 'Inbox. 2 '));
-  assert.equal(run('next'), diagnose);
+  assert.equal(run('next'), 'Inbox: First\nInbox: Second\n' + diagnose + 'Open requests: 2\n');
+  assert.equal(read(), asks(before.replace('Inbox. 0 ', 'Inbox. 2 '), 'First', 'Second'));
+  assert.equal(run('next'), diagnose + 'Open requests: 2\n');
   write(file, 'First\n\nSecond\r\nThird');
-  assert.equal(run('done', 'Diagnose'), 'Inbox: Third\n' + nameMechanism);
+  assert.equal(run('done', 'Diagnose'), 'Inbox: Third\n' + nameMechanism + 'Open requests: 3\n');
   const after = before.replace('Inbox. 0 ', 'Inbox. 3 ').replace('- [ ] Diagnose\n', '- [x] Diagnose\n');
-  assert.equal(read(), after);
+  assert.equal(read(), asks(after, 'First', 'Second', 'Third'));
   write(file, 'First\n\nSecond\r\nThird\nFourth\n');
   assert.equal(run('inbox', '--seen', '2'), '');
-  assert.equal(read(), after);
+  assert.equal(read(), asks(after, 'First', 'Second', 'Third'));
   assert.equal(run('inbox', '--seen', '4'), '');
-  assert.equal(read(), after.replace('Inbox. 3 ', 'Inbox. 4 '));
-  write(file, 'First\n\nSecond\r\nThird\nFourth\n \nFifth\n');
-  assert.equal(run('inbox'), 'Inbox: Fifth\n');
-  assert.equal(read(), after.replace('Inbox. 3 ', 'Inbox. 5 '));
+  assert.equal(read(), asks(after.replace('Inbox. 3 ', 'Inbox. 4 '), 'First', 'Second', 'Third', 'Fourth'), 'a restart records the asks its brief carried');
+  assert.equal(run('inbox', '--seen', '4'), '');
+  assert.equal(read(), asks(after.replace('Inbox. 3 ', 'Inbox. 4 '), 'First', 'Second', 'Third', 'Fourth'), 'and only once');
+  write(file, 'First\n\nSecond\r\nThird\nFourth\n \nFifth\nhold\n CANCEL \n');
+  assert.equal(run('inbox'), 'Inbox: Fifth\nInbox: hold\nInbox:  CANCEL \n');
+  assert.equal(read(), asks(after.replace('Inbox. 3 ', 'Inbox. 7 '), 'First', 'Second', 'Third', 'Fourth', 'Fifth'), 'hold and cancel are controls, not asks');
   assert.equal(run('inbox'), '');
-  const withoutInbox = after.replace(`Inbox. 3 ${inbox}\n`, '');
+  const withoutInbox = asks(after, 'First', 'Second', 'Third', 'Fourth', 'Fifth').replace(`Inbox. 3 ${inbox}\n`, '');
   write(path, withoutInbox);
   assert.equal(run('inbox', '--seen', '8'), '');
   assert.equal(run('inbox'), '');
   assert.equal(read(), withoutInbox);
+});
+
+test('a follow-up arriving after the last step prevents completion until read', (t) => {
+  const { root, branch, open, run, refuse, write } = fixture(t);
+  branch();
+  open('investigation', '--inbox', join(root, '.oner/7.inbox.md'));
+  run('done', 'Read before reasoning');
+  run('done', 'Prove each claim as far as is cheap');
+  run('done', 'Answer');
+  write('.oner/7.inbox.md', 'Check the export again\n');
+  refuse(['status', 'done'], 'Read the new inbox lines before closing the run. Run `run.mjs inbox`.');
+  assert.equal(run('inbox'), 'Inbox: Check the export again\n');
+  run('request', '--tick', '1', 'Verified export');
+  assert.equal(run('status', 'done'), '');
+});
+
+test('a run cannot close while a follow-up from its inbox is still open', (t) => {
+  const { root, branch, open, run, write } = fixture(t);
+  const inbox = join(root, '.oner/7.inbox.md');
+  branch();
+  open('fix', '--inbox', inbox, '--request', 'Round the tax half up');
+  write('.oner/7.inbox.md', 'Also show the order date in the export\n');
+  run('inbox');
+  run('request', '--tick', '1', 'abc1234');
+  const closing = spawnSync(script, ['status', 'done'], { cwd: root, encoding: 'utf8' });
+  assert.equal(closing.status, 2);
+  assert.match(closing.stderr, /^- \[ \] Also show the order date in the export$/m);
+  run('request', '--tick', '2', 'moved: returned in the result');
+  assert.doesNotMatch(spawnSync(script, ['status', 'done'], { cwd: root, encoding: 'utf8' }).stderr, /order date/);
 });
 
 test('inbox --attach adds the inbox after Status and keeps the larger seen count on replacement', (t) => {
@@ -375,14 +407,16 @@ test('inbox --attach adds the inbox after Status and keeps the larger seen count
   const log = ['--log', join(root, path)];
   assert.equal(run('inbox', '--attach', first, ...log), '');
   assert.equal(read(), before.replace('Status. series\n', `Status. series\nInbox. 0 ${first}\n`));
+  write('.oner/second inbox', 'First\nSecond\n');
   assert.equal(run('inbox', '--attach', second, '--seen', '2', ...log), '');
-  const attached = before.replace('Status. series\n', `Status. series\nInbox. 2 ${second}\n`);
-  assert.equal(read(), attached);
+  const attached = before.replace('Status. series\n', `Status. series\nInbox. 2 ${second}\n`)
+    .replace('## Requests\n', '## Requests\n- [ ] First\n- [ ] Second\n');
+  assert.equal(read(), attached, 'a restarted runner records the asks its brief carried');
   assert.equal(run('inbox', '--attach', second, '--seen', '1', ...log), '');
   assert.equal(read(), attached);
   write('.oner/second inbox', 'First\nSecond\nThird\n');
   assert.equal(run('inbox', ...log), 'Inbox: Third\n');
-  assert.equal(read(), attached.replace('Inbox. 2 ', 'Inbox. 3 '));
+  assert.equal(read(), attached.replace('Inbox. 2 ', 'Inbox. 3 ').replace('- [ ] Second\n', '- [ ] Second\n- [ ] Third\n'));
   write('.oner/first inbox', 'hold\n');
   assert.equal(run('inbox', '--attach', first, ...log), '');
   assert.equal(run('inbox', ...log), 'Inbox: hold\n', 'a different inbox starts unread');

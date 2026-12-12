@@ -177,13 +177,13 @@ under your account. A secret only you can give holds its own stage, and the othe
 `executors.<provider>` in `config.json` (`claude`, `codex`, `grok`, `cursor`, `antigravity`) sets
 which providers build the stages, each with `enabled` and a model per tier: `lead` coordinates,
 `build` writes a stage's code, and `light` only reads. The build writes the enabled ones into
-the skill's `executors.md`. The defaults come from a measurement on three solved tasks, except
-Antigravity's, which nobody has measured:
+the skill's `executors.md`. The three-task benchmark informed the defaults below. It did not cover
+Antigravity or the new Codex lead model.
 
 | Provider | lead | build | light | On by default |
 | --- | --- | --- | --- | --- |
 | claude | opus, high | opus, medium | haiku, high | yes |
-| codex | gpt-6.2-sol, high | gpt-6.2-sol, medium | gpt-6-luna, high | yes |
+| codex | gpt-6.3-astra, high | gpt-6.2-sol, medium | gpt-6-luna, high | yes |
 | grok | grok-4.7, high | grok-4.7, high | grok-4.7, high | no |
 | cursor | none | none | none | no |
 | antigravity | gemini-4-neon, high | gemini-4-neon, high | gemini-4-hydrogen, high | no |

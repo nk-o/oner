@@ -32,12 +32,22 @@ if [ -n "$cwd" ] && [ -d "$cwd" ]; then
   cd "$cwd" 2>/dev/null || exit 0
 fi
 
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
-# A series outlives every stage branch and worktree, so its program lives in the
-# primary checkout, which every worktree of the repository can find.
-primary="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -n 1)"
-if [ "$(field '.hook_event_name // empty')" = "SessionStart" ]; then
+# A session opened in a folder that holds several repositories, as T3 Code does
+# for a multi-repository project, has no checkout: its board and asks live in
+# that folder, and it has no run log or series of its own.
+branch=""
+primary=""
+if root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
+  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
+  # A series outlives every stage branch and worktree, so its program lives in the
+  # primary checkout, which every worktree of the repository can find.
+  primary="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -n 1)"
+else
+  [ "$(field '.hook_event_name // empty')" != PermissionRequest ] || exit 0
+  root="$PWD"
+  [ -d .oner ] || compgen -G './*/.git' >/dev/null || exit 0
+fi
+if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
   node "$(dirname "$0")/migrate.mjs" "$root" "$primary" 2>&1 || true
 fi
 
@@ -48,7 +58,7 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && has_asks; then
   printf '%s\n%s\n' "Asks still open from earlier work, kept in .oner/requests.md. Delete a line once it is done or dropped:" "$(grep '[^[:space:]]' "$requests" | head -n 20)"
 fi
 guards="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/oner/guards.md"
-if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ "$(field '.source // "startup"')" = startup ] && [ -f "$guards" ]; then
+if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ "$(field '.source // "startup"')" = startup ] && [ -n "$primary" ] && [ -f "$guards" ]; then
   waiting="$(grep -c '[^[:space:]]' "$guards" 2>/dev/null || true)"
   if [ "${waiting:-0}" -gt 0 ]; then
     printf '%s\n' "$waiting Guard lines from earlier reports wait in $guards. Run \`reflect\` on them when the user asks. Mention them only when the user asks about open work or lessons."
@@ -73,15 +83,21 @@ fi
 log=""
 status=""
 closed=""
-if [ -n "$branch" ] && [ "$branch" != "HEAD" ]; then
-  for candidate in "$root"/.oner/*/oneshot.md; do
-    [ -f "$candidate" ] || continue
-    grep -qxF "Branch. $branch" "$candidate" 2>/dev/null || continue
-    status="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
-    if [ -n "$status" ]; then log="$candidate"; break; fi
-    grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"
-  done
-fi
+# Outside a checkout, a run log lives in one of the repositories below, on its
+# current branch, and run.mjs runs from inside that repository.
+if [ -n "$primary" ]; then set -- "$root"/.oner/*/oneshot.md; else set -- "$root"/*/.oner/*/oneshot.md; fi
+for candidate in "$@"; do
+  [ -f "$candidate" ] || continue
+  repo="${candidate%/.oner/*}"
+  on="$branch"
+  [ -n "$primary" ] || on="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)" || continue
+  { [ -n "$on" ] && [ "$on" != "HEAD" ]; } || continue
+  grep -qxF "Branch. $on" "$candidate" 2>/dev/null || continue
+  status="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
+  if [ -n "$status" ]; then log="$candidate"; break; fi
+  grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"
+done
+[ -n "$primary" ] || { found="${log:-$closed}"; [ -z "$found" ] || runner="cd \"${found%/.oner/*}\" && $runner"; }
 
 # Every open program, one folder per line. Several can run at once.
 programs=""
@@ -141,10 +157,12 @@ progress() {
 }
 series="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/series.mjs"
 # A stale log must not steer, or approve for, a session that never ran the skill.
+# Codex has no skill tool: the skill is loaded once its text is in the
+# transcript, since a dispatcher's brief names the SKILL.md path before any read.
 loaded() {
   [ -f "$transcript" ] || return 1
   if [ "$host" = codex ]; then
-    grep -qE '<name>oneshot(-auto)?</name>|\$oneshot|/skills/oneshot(-auto)?/SKILL\.md' "$transcript" 2>/dev/null
+    grep -qE '<name>oneshot(-auto)?</name>|\$oneshot|name: oneshot(-auto)?\\+n[^"]{0,24}description:' "$transcript" 2>/dev/null
   else
     grep -qE '<command-name>/oneshot(-auto)?<|Base directory for this skill: [^"\\]*/skills/oneshot(-auto)?(\\|")' \
       "$transcript" 2>/dev/null
@@ -153,7 +171,7 @@ loaded() {
 lead_loaded() {
   [ -f "$transcript" ] || return 1
   if [ "$host" = codex ]; then
-    grep -qE '<name>lead</name>|/skills/lead/SKILL\.md' "$transcript" 2>/dev/null
+    grep -qE '<name>lead</name>|name: lead\\+n[^"]{0,24}description:' "$transcript" 2>/dev/null
   else
     grep -qE '<command-name>/lead<|Base directory for this skill: [^"\\]*/skills/lead(\\|")' "$transcript" 2>/dev/null
   fi
@@ -269,9 +287,13 @@ $coordinated
 EOF
         ;;
     esac
-    if [ "$(field '.hook_event_name // empty')" = "UserPromptSubmit" ] && [ -z "$log" ] && [ -z "$driving" ] \
-      && [ "$delegate" = false ] && ! loaded && ! lead_loaded && ! grep -qE '"file_path\\?": ?\\?"[^"\\]*oneshot/references/dispatcher\.md|(cat|sed|head|nl|less) [^"\\]*oneshot/references/dispatcher\.md' "$transcript" 2>/dev/null; then
-      printf '%s\n' "Before reading code for this message: when it asks for a change to the product (a defect, a feature, how something looks or works) larger than a one-line edit, route it per **Whole tasks** in your rules. Where this host dispatches, read $(cd "$(dirname "$0")" 2>/dev/null && pwd)/references/dispatcher.md first; elsewhere load the oneshot skill. A question, a one-line edit, or a task brief you were handed stays as it is."
+    if [ "$(field '.hook_event_name // empty')" = "UserPromptSubmit" ] && [ -z "$log" ] && [ -z "$driving" ] && [ "$delegate" = false ]; then
+      if grep -qE '"file_path\\?": ?\\?"[^"\\]*oneshot/references/dispatcher\.md|(cat|sed|head|nl|less) [^"\\]*oneshot/references/dispatcher\.md' "$transcript" 2>/dev/null; then
+        # Codex dispatchers have dropped asks from a message that carried several; Claude does not need this.
+        [ "$host" = codex ] && printf '%s\n' "This session dispatches. Before the turn ends, give every ask in this message a board row, a line in its task's inbox, or an answer, and name each in the reply."
+      elif ! loaded && ! lead_loaded; then
+        printf '%s\n' "Before reading code for this message: when it asks for a change to the product (a defect, a feature, how something looks or works) larger than a one-line edit, route it per **Whole tasks** in your rules. Where this host dispatches, read $(cd "$(dirname "$0")" 2>/dev/null && pwd)/references/dispatcher.md first; elsewhere load the oneshot skill. A question, a one-line edit, or a task brief you were handed stays as it is."
+      fi
     fi
     if [ -n "$log" ]; then
       printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, \`$runner next\` prints the next open step with its text."

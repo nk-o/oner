@@ -21,7 +21,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { BuildError, TargetError } from './config.mjs';
 import { hashInputs, renderFile, renderJson, tokenValues, walk } from './render.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, OPTIONS, PROVIDERS, TARGETS } from './targets.mjs';
-import { adaptSkill, checkSkillFrontmatter } from './skills.mjs';
+import { adaptSkill, checkSkillFrontmatter, checkSkillPaths, hostSkillPaths } from './skills.mjs';
 import { mergeReviewPolicy, reviewPolicy } from './review-policy.mjs';
 import { mergeTables, mergeTopKeys } from './codex-config.mjs';
 import { syncLocal } from './local.mjs';
@@ -305,6 +305,11 @@ function renderOutputs(ctx, spec, dir, config, writes) {
   for (const f of own ? [...core, ...local] : []) {
     if (disabled.has(f.rel.split(sep)[0]) && core.includes(f)) continue;
     let data = render(f.abs, f.rel);
+    if (f.rel.endsWith('.md')) {
+      const markdown = data.toString('utf8');
+      if (core.includes(f)) checkSkillPaths(readFileSync(f.abs, 'utf8'), join('skills', f.rel));
+      else data = Buffer.from(hostSkillPaths(markdown, { tilde: text.skills_dir, home: shell.skills_dir }));
+    }
     if (f.rel.split(sep).length === 2 && f.rel.endsWith('SKILL.md')) {
       checkSkillFrontmatter(data.toString('utf8'), f.rel);
     }

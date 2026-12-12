@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: route-feature-t3
+description: >-
+  A plain feature request in T3 Code, simulated: the dispatcher starts a background worker with
+  delegate_task in its own worktree and with a request id, and records the task on the board.
+  Claude runs it as Claude Code.
+context:
+  scaffold_script: fixture.sh

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { mergeTables, mergeTopKeys } from '../build/codex-config.mjs';
 import { readFileSync } from 'node:fs';
 import { listSkills, validateConfig } from '../build/config.mjs';
+import { checkSkillPaths } from '../build/skills.mjs';
 import { build, executorsTable, mergeSettings, renderTarget } from '../build/install.mjs';
 import { TARGETS } from '../build/targets.mjs';
 import { renderFile, renderText, tokenValues, walk } from '../build/render.mjs';
@@ -146,6 +147,10 @@ test('executors default to the measured tiers, take a tier override, and refuse 
   const { executors } = validateConfig({}, repo);
   assert.deepEqual(Object.fromEntries(Object.entries(executors).map(([name, e]) => [name, e.enabled])), { claude: true, codex: true, grok: false, cursor: false, antigravity: false });
   assert.deepEqual(executors.claude.tiers.build, { model: 'opus', effort: 'medium' });
+  assert.deepEqual(executors.claude.tiers.lead, { model: 'opus', effort: 'high' });
+  assert.deepEqual([executors.codex.tiers.lead, executors.codex.tiers.build], [{ model: 'gpt-6.3-astra', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'medium' }]);
+  const pinned = validateConfig({ executors: { codex: { lead: { model: 'gpt-6.2-sol', effort: 'high' } } } }, repo).executors.codex.tiers;
+  assert.deepEqual(pinned.lead, { model: 'gpt-6.2-sol', effort: 'high' }, 'a model the user set stays');
   assert.deepEqual(executors.cursor.tiers, {});
   const sonnet = validateConfig({ executors: { claude: { build: { model: 'sonnet', effort: 'high' } } } }, repo).executors.claude.tiers;
   assert.deepEqual([sonnet.build, sonnet.lead], [{ model: 'sonnet', effort: 'high' }, { model: 'opus', effort: 'high' }]);
@@ -197,6 +202,20 @@ test('a disabled skill that was merged or renamed keeps the config valid, and an
   assert.deepEqual(validateConfig({ skills: { disabled: ['gardener', 'architecture-scan', 'oneshot-auto', 'deslop'] } }, repo).disabledSkills, ['deslop']);
   assert.deepEqual(validateConfig({ skills: { disabled: ['improve'] } }, repo).disabledSkills, ['improve-code']);
   assert.throws(() => validateConfig({ skills: { disabled: ['nope'] } }, repo), /no skill named "nope"/);
+});
+
+test('a skill path into Claude\'s copy stops the build for this repository and moves to each host for local skills', (t) => {
+  const repo = resolve('.');
+  assert.throws(() => checkSkillPaths('---\n\nSee `~/.claude/skills/lead/executors.md`.\n', 'skills/pages/SKILL.md'),
+    /skills\/pages\/SKILL\.md:3 names ~\/\.claude\/skills\/; write \{\{skills_dir\}\}/);
+  assert.doesNotThrow(() => checkSkillPaths('See `{{skills_dir}}/lead/executors.md`.\n', 'skills/pages/SKILL.md'));
+  const local = mkdtempSync(join(tmpdir(), 'oner-local-skill-'));
+  t.after(() => rmSync(local, { recursive: true, force: true }));
+  mkdirSync(join(local, 'skills', 'pages'), { recursive: true });
+  writeFileSync(join(local, 'skills', 'pages', 'SKILL.md'), '---\nname: pages\ndescription: Makes pages.\n---\n\nRoute each brief per `~/.claude/skills/lead/executors.md` and `$HOME/.claude/skills/docs/x.md`.\n');
+  const render = (name) => renderTarget(repo, validateConfig({}, repo), name, join(homedir(), `.oner-test-${name}`), { local }).get('skills/pages/SKILL.md').data.toString();
+  assert.match(render('codex'), /`~\/\.oner-test-codex\/skills\/lead\/executors\.md` and `\$HOME\/\.oner-test-codex\/skills\/docs\/x\.md`/);
+  assert.match(render('claude'), /`~\/\.oner-test-claude\/skills\/lead\/executors\.md`/);
 });
 
 test('Grok review needs explicit consent and accepts its model and effort', () => {
