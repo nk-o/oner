@@ -459,6 +459,12 @@ test('a linked run checks the handed-over commit even when the attempt was start
   bob.g('fetch', '-q', 'origin', 'feature/work');
   bob.g('switch', '-qc', 'feature/resumed', 'FETCH_HEAD');
   assert.equal(bob.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id).status, 0);
+  assert.equal(bob.run(runner, 'status', 'stopped', 'rewriting').status, 0);
+  bob.g('commit', '-q', '--amend', '-m', 'Add the order total');
+  bob.g('switch', '-qc', 'feature/rewritten');
+  const rewritten = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'rewritten', '--team-task', id);
+  assert.equal(rewritten.status, 0, rewritten.stderr);
+  assert.equal(bob.run(runner, 'status', 'stopped', 'done here').status, 0);
   rmSync(join(bob.cwd, '.oner', '001-total'), { recursive: true, force: true });
   // The claim is older than the window in which a missing log means a run still opening.
   const launch = join(bob.home, 'workspace', 'team', 'launch');
