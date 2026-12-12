@@ -45,7 +45,9 @@ function containsCycle(graph, start, links) {
 
 export function validateTask(task, state, checkText, refuse) {
   if (!keyPattern.test(task.outcome) || !sharedLink(task.tracker)) refuse('Use a stable tracker outcome ID and an HTTPS tracker link.');
-  if (!task.goal?.trim() || (task.disposition && !dispositions.includes(task.disposition))) refuse('Give the task a goal and use queued or deferred for its disposition.');
+  if (typeof task.goal !== 'string' || !task.goal.trim() || (task.disposition && !dispositions.includes(task.disposition))) {
+    refuse('Give the task a goal and use queued or deferred for its disposition.');
+  }
   if (task.result && !sharedLink(task.result)) refuse('Use an HTTPS result link without credentials or a query string.');
   const summary = (label, text) => {
     if (typeof text === 'string' && /[\r\n\0]/.test(text)) refuse(`${label} must be a single line.`);
@@ -60,8 +62,11 @@ export function validateTask(task, state, checkText, refuse) {
   for (const section of sections) {
     const entries = task[section];
     for (const [key, entry] of Object.entries(entries)) {
-      if (!keyPattern.test(key) || !entry?.text?.trim() || !states.includes(entry.state)) refuse(`Invalid ${section} entry.`);
       summary(`Task ${section} key`, key);
+      if (!keyPattern.test(key) || typeof entry?.text !== 'string' || !entry.text.trim() || !states.includes(entry.state)) {
+        refuse(`Invalid ${section} entry.`);
+        continue;
+      }
       summary(`Task ${section} entry`, entry.text);
       if (section !== 'plan') continue;
       for (const other of [entry.parent, ...(entry.depends ?? [])].filter(Boolean)) {

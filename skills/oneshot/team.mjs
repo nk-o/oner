@@ -121,7 +121,7 @@ export function createTeam(store) {
       }
     };
     if (taskId.test(record.id)) {
-      check(() => validateTask(record, state, checkText, (message) => { throw new TeamRefusal(message); }));
+      validateTask(record, state, (label, text) => check(() => checkText(label, text)), (message) => found.push(message));
       for (const conflict of record.conflicts ?? []) {
         for (const version of conflict.versions) {
           check(() => checkText('A task conflict', typeof version === 'string' ? version : JSON.stringify(version)));
@@ -351,7 +351,12 @@ export function createTeam(store) {
       const outcome = apply(state, op, op.at);
       const id = resolveId(state, typeof op.project === 'object' ? op.project.id : op.project);
       const old = id && before.has(id) ? violations(before.get(id), before) : [];
-      const problem = id ? violations(state.get(id), state).find((message) => !old.includes(message)) : null;
+      const problem = id ? violations(state.get(id), state).find((message) => {
+        const previous = old.indexOf(message);
+        if (previous === -1) return true;
+        old.splice(previous, 1);
+        return false;
+      }) : null;
       if (problem) {
         state.clear();
         for (const [key, record] of before) state.set(key, record);

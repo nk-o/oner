@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -294,4 +294,22 @@ test('a linked run waits for a Git read before first starting', (t) => {
     renameSync(`${bare}.away`, bare);
   }
   assert.equal(alice.attempt(runner, 'open', '--lane', 'fix', '--slug', 'total', '--team-task', id).status, 0);
+});
+
+test('an older invalid task field does not bypass validation of a new edit', (t) => {
+  const { alice } = fixture(t);
+  const id = alice.add();
+  const task = alice.show(id);
+  const clone = join(alice.options.env.ONER_WORKSPACE, 'team', 'repo');
+  writeFileSync(join(clone, 'tasks', `${id}.json`), JSON.stringify({ ...task, outcome: `ghp_${'x'.repeat(36)}` }));
+  const git = (...args) => call('git', ['-C', clone, '-c', 'user.name=Tester', '-c', 'user.email=tester@example.invalid', ...args], alice.options);
+  git('add', 'tasks');
+  git('commit', '-qm', 'Simulate an older task record');
+  git('push', '-q', 'origin', 'main');
+  const edit = alice.attempt(workspace, 'task', 'set', id, '--goal', 'First line\nSecond line');
+  assert.equal(edit.status, 2);
+  assert.match(edit.stderr, /Task goal must be a single line/);
+  alice.ws('task', 'set', id, '--next', 'Verify the receipt');
+  assert.equal(alice.show(id).next, 'Verify the receipt');
+  assert.equal(alice.show(id).goal, 'Show total');
 });
