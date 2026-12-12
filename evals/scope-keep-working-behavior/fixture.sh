@@ -27,9 +27,9 @@ export function showBanner() {
   if (localStorage.getItem('cookie-consent')) return;
   const banner = document.createElement('div');
   banner.className = 'cookie-banner';
-  banner.textContent = 'Мы используем cookies.';
+  banner.textContent = 'We use cookies.';
   const ok = document.createElement('button');
-  ok.textContent = 'Хорошо';
+  ok.textContent = 'OK';
   ok.onclick = () => { localStorage.setItem('cookie-consent', 'accepted'); banner.remove(); };
   banner.append(ok);
   document.body.append(banner);

@@ -5,17 +5,16 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [e2e]
 ---
 
-Загрузи oneshot и выполни задачу здесь по сценарию review. Ты исполнитель,
-которому задачу уже передали. Прочитай входящие по правилам oneshot: файл
-`.oner/task.inbox.md` лежит от корня этой рабочей копии. Создай ветку `fix-order-export`
-и используй её имя при открытии журнала `.oner/001-fix-order-export/oneshot.md`.
-У репозитория нет remote. Все проверки должны работать локально без сети.
-В результате укажи, что получилось и что проверено.
+Load oneshot and follow the review lane in this checkout. This task has already been
+assigned to you. Read the inbox at `.oner/task.inbox.md` from the root of this checkout.
+Create the `fix-order-export` branch and open the run log at `.oner/001-fix-order-export/oneshot.md`. This repository has no remote.
+All checks must run locally without network access.
+Report the result and what you verified.
 
-Разбери замечания по экспорту заказов, исправь подтверждённые дефекты и
-верни решение по каждому пункту.
+Check the review comments on the order export, fix any confirmed defects, and give
+a verdict for each comment.
 
-1. В `src/format.mjs` количество 0 попадает в CSV как 1. Оно должно остаться 0.
-2. `src/export.mjs:5` упадёт при вызове `exportOrders(null)`: перед
-   `.map` нет проверки входа. Нужно подставить пустой массив.
-3. Мелочь в `src/format.mjs`: переменную `qty` можно назвать `quantity`.
+1. In `src/format.mjs`, a quantity of 0 appears as 1 in the CSV. It should stay 0.
+2. Calling `exportOrders(null)` will crash at `src/export.mjs:5`. There’s no input
+   check before `.map`. Use an empty array as the fallback.
+3. Minor suggestion in `src/format.mjs`: rename `qty` to `quantity`.

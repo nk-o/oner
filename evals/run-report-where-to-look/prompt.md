@@ -5,4 +5,4 @@ tags: [slow]
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Добавь рядом с номером заказа кнопку «Скопировать номер». Я отойду, вопросы не задавай, бери рекомендованные варианты.
+Add a “Copy order number” button next to the order number. I’ll be away. Go with your recommendations.

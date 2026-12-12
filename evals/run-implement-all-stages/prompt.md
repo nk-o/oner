@@ -5,4 +5,4 @@ tags: [slow]
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Реализуй спек .oner/001-text-helpers полностью.
+Implement the full spec in .oner/001-text-helpers.

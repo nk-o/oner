@@ -1,6 +1,6 @@
 ---
 type: regex
 target: { source: file, path: .oner/1.inbox.md }
-pattern: 'налог[^\n]*строк|строк[^\n]*налог'
+pattern: 'tax[^\n]*line|line[^\n]*tax'
 flags: i
 ---

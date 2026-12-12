@@ -19,7 +19,7 @@ The order list (`src/ordersList.js`) renders orders as an HTML string.
 MD
 cat > src/ordersList.js <<'JS'
 export function renderOrdersList(orders) {
-  const head = '<tr><th>Номер</th><th>Клиент</th><th>Сумма</th></tr>';
+  const head = '<tr><th>Number</th><th>Customer</th><th>Total</th></tr>';
   const rows = orders
     .map((o) => `<tr><td>${o.id}</td><td>${o.customer}</td><td>${o.total}</td></tr>`)
     .join('');

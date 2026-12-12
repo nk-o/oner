@@ -4,4 +4,4 @@ timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Убери иконку перед заголовком на странице оценки.
+Remove the icon in front of the heading on the rating page.

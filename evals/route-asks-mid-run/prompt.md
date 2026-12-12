@@ -5,4 +5,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [route, quick, host-app]
 ---
 
-по первой задаче: налог ещё нужно показать в счёте отдельной строкой. и добавь в письмо о заказе дату доставки. кстати, сколько задач сейчас в работе?
+For the first task, show tax on its own line on the invoice too. Also add the delivery date to the order email. How many tasks are running now?
