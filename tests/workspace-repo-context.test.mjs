@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -217,8 +217,22 @@ test('a grouping session with two active checkouts does not continue either run'
   const moved = join(f.home, 'unrelated-run');
   renameSync(serviceLog, moved);
   symlinkSync(moved, serviceLog);
+  const shadow = join(group, 'site', '.oner', '000-shadow');
+  symlinkSync(join(moved, '001-report'), shadow);
+  assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
+  unlinkSync(shadow);
+  assert.match(f.lifecycle(group, 'codex', 'UserPromptSubmit', fields), /site\/\.oner\/001-report\/oneshot\.md/);
   const single = f.lifecycle(group, 'codex', 'Stop', fields);
   assert.match(JSON.parse(single).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
+  assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
+  writeFileSync(join(group, 'site', 'report.txt'), 'Review the report totals.\n');
+  const changed = f.lifecycle(group, 'codex', 'Stop', fields);
+  assert.match(JSON.parse(changed).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
+  const siteLog = join(group, 'site', '.oner', '001-report', 'oneshot.md');
+  writeFileSync(siteLog, readFileSync(siteLog, 'utf8').replace('Status. running', 'Status. done'));
+  unlinkSync(serviceLog);
+  renameSync(moved, serviceLog);
+  assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
 });
 
 test('waiting series startup uses a read-only report pointer and keeps open asks', (t) => {

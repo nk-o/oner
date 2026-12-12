@@ -101,13 +101,28 @@ fi
 log=""
 status=""
 closed=""
+transcript="$(field '.transcript_path // empty')"
+session_tag="$(printf '%s' "$transcript" | { shasum 2>/dev/null || sha1sum; } | cut -c1-12)"
+group_state=""
+bound_run=""
+if [ -z "$primary" ] && [ -n "$transcript" ] && [ ! -L "$root/.oner" ]; then
+  group_state="$root/.oner/.run-stop-target-$session_tag"
+  [ ! -L "$group_state" ] || group_state=""
+  [ -z "$group_state" ] || bound_run="$(cat "$group_state" 2>/dev/null || true)"
+fi
 for repo in "$@"; do
-  if [ -z "$primary" ] && [ -L "$repo/.oner" ]; then continue; fi
+  if [ -z "$primary" ]; then
+    [ ! -L "$repo/.oner" ] || continue
+    # A branch lookup by run.mjs could follow the links we would skip here.
+    for candidate in "$repo"/.oner/*/oneshot.md; do
+      if [ -L "${candidate%/*}" ] || [ -L "$candidate" ]; then continue 2; fi
+    done
+  fi
   on="$branch"
   [ -n "$primary" ] || on="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)" || continue
   { [ -n "$on" ] && [ "$on" != "HEAD" ]; } || continue
   for candidate in "$repo"/.oner/*/oneshot.md; do
-    if [ -z "$primary" ] && { [ -L "${candidate%/*}" ] || [ -L "$candidate" ]; }; then continue; fi
+    [ -z "$bound_run" ] || [ "$candidate" = "$bound_run" ] || continue
     [ -f "$candidate" ] && grep -qxF "Branch. $on" "$candidate" 2>/dev/null || continue
     state="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
     if [ -n "$state" ]; then
@@ -115,7 +130,8 @@ for repo in "$@"; do
       if [ -n "$log" ]; then log=""; status=""; break 2; fi
       log="$candidate"
       status="$state"
-      break
+      [ -z "$primary" ] || break
+      continue
     fi
     [ -z "$primary" ] || { grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"; }
   done
@@ -129,8 +145,12 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary
     node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true
   fi
 fi
+run_directory="$root"
+run_stop_state="${log%/*}/.stop-state"
 if [ -z "$primary" ] && [ -n "$log" ]; then
-  run_checkout="${log%/.oner/*}"
+  run_directory="${log%/.oner/*}"
+  run_stop_state="$run_stop_state-$session_tag"
+  run_checkout="$run_directory"
   run_checkout="${run_checkout//\\/\\\\}"
   run_checkout="${run_checkout//\"/\\\"}"
   run_checkout="${run_checkout//\$/\\\$}"
@@ -171,9 +191,8 @@ esac
   { [ "$(field '.hook_event_name // empty')" != PermissionRequest ] && has_asks; } || exit 0
 
 rel="${log#"$root"/}"
-transcript="$(field '.transcript_path // empty')"
 # The open-asks reminder is let go once per session, so its latch is the session's own.
-asks_state="$root/.oner/.requests-stop-state-$(printf '%s' "$transcript" | { shasum 2>/dev/null || sha1sum; } | cut -c1-12)"
+asks_state="$root/.oner/.requests-stop-state-$session_tag"
 pstatus() { jq -r '.status // "running"' "$1/program.json" 2>/dev/null; }
 # Only the session that ran series.mjs has this line, so a session that merely
 # saw the reminder below is not taken for the one coordinating the series.
@@ -224,6 +243,10 @@ lead_loaded() {
     grep -qE '<command-name>/lead<|Base directory for this skill: [^"\\]*/skills/lead(\\|")' "$transcript" 2>/dev/null
   fi
 }
+bind_group_run() {
+  [ -n "$primary" ] || [ -n "$bound_run" ] ||
+    { [ -n "$group_state" ] && mkdir -p "$root/.oner" 2>/dev/null && printf '%s\n' "$log" 2>/dev/null >"$group_state"; }
+}
 leads() { [ -n "$driving" ] && lead_loaded; }
 # A series this session coordinates that waits on the user holds the open-asks reminder.
 held() {
@@ -257,7 +280,8 @@ case "$(field '.hook_event_name // empty')" in
     unfinished=""
     [ -z "$log" ] && [ -n "$closed" ] && unfinished="$(unticked "$closed")"
     if [ -n "$open" ]; then
-      state="$(dirname "$log")/.stop-state"
+      bind_group_run || exit 0
+      state="$run_stop_state"
       tracked="$(cat "$(dirname "$log")"/*.md 2>/dev/null)"
       message="The oneshot run in $rel is open and this turn ended with steps still open:
 $open
@@ -294,9 +318,9 @@ When they belong to the task the user gave this session, a report on one of them
 
     signature="$(
       {
-        git rev-parse HEAD 2>/dev/null
-        git status --porcelain -uall 2>/dev/null
-        git diff HEAD 2>/dev/null
+        git -C "$run_directory" rev-parse HEAD 2>/dev/null
+        git -C "$run_directory" status --porcelain -uall 2>/dev/null
+        git -C "$run_directory" diff HEAD 2>/dev/null
         printf '%s' "$tracked"
       } | { shasum 2>/dev/null || sha1sum; } | cut -d' ' -f1
     )"
@@ -327,7 +351,7 @@ When they belong to the task the user gave this session, a report on one of them
       "Asks are still open in .oner/requests.md:"*) ;;
       *)
         rm -f "$asks_state" 2>/dev/null
-        [ -n "$log" ] && rm -f "$(dirname "$log")/.stop-state" 2>/dev/null
+        [ -n "$log" ] && rm -f "$run_stop_state" 2>/dev/null
         while IFS= read -r program; do
           [ -n "$program" ] && rm -f "$program/.stop-state" 2>/dev/null
         done <<EOF
@@ -344,6 +368,7 @@ EOF
       fi
     fi
     if [ -n "$log" ]; then
+      if [ -z "$primary" ] && loaded; then bind_group_run || exit 0; fi
       printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, \`$runner next\` prints the next open step with its text."
       kb=$(( $(wc -c <"$log" 2>/dev/null || echo 0) / 1024 ))
       if [ "$kb" -gt 16 ]; then
