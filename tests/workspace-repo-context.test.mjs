@@ -108,13 +108,26 @@ test('mixed groups show separate project and unregistered checkout choices', (t)
 test('explicit roots include nested and separate checkouts without traversing the product', (t) => {
   const f = atlas(t);
   const nested = f.checkout(join(f.site, 'services', 'reports'), 'https://example.test/garden/atlas-service.git');
-  const result = f.ws(f.site, 'context', '--root', f.site, '--root', nested, '--root', f.worktree, '--root', nested);
+  const hostPath = f.worktree.replace(/^\/private(?=\/(?:var|tmp)\/)/, '');
+  const result = f.ws(f.site, 'context', '--root', f.site, '--root', nested, '--root', hostPath, '--root', nested);
   assert.match(result, /^Team project Atlas \(p-[0-9a-f]{10}\)$/m);
   assert.equal(result.split('services/reports').length - 1, 1);
   assert.equal(result.split('packages/backend').length - 1, 1);
   assert.doesNotMatch(result, /Validate rendered forms/);
   assert.match(f.ws(nested, 'context'), /Check the report schema/);
   assert.doesNotMatch(f.ws(nested, 'context'), /Validate rendered forms/);
+});
+
+test('a checkout registered by its initial commit keeps its project without an origin', (t) => {
+  const f = fixture(t);
+  const group = join(f.home, 'group');
+  const site = f.checkout(join(group, 'site'), 'https://example.test/garden/site.git');
+  f.git(site, 'remote', 'remove', 'origin');
+  f.ws(site, 'connect', f.remote);
+  f.ws(site, 'project', 'add', '--name', 'Atlas', '--purpose', 'Garden reports', '--role', 'site');
+  const result = f.ws(group, 'context');
+  assert.match(result, /^Team project Atlas /m);
+  assert.match(result, /"site" \(site\)/);
 });
 
 test('discovery ignores symlinks, dependencies, deeper directories and submodules', (t) => {
@@ -145,10 +158,14 @@ test('offline discovery uses the last project membership without loading unrelat
 
 test('session start shows a linked run and its mandatory rule once', (t) => {
   const f = atlas(t);
+  const longRule = `${'Validate every input in the test forms. '.repeat(9)}Check the receipt after saving.`;
+  f.ws(f.site, 'rule', 'add', f.project, '--text', longRule, '--role', 'site', '--mandatory', '--decision', 'Agreed in planning');
+  assert.ok(f.ws(f.site, 'context').includes(longRule));
   f.git(f.site, 'switch', '-qc', 'feature/forms');
   const added = f.ws(f.site, 'task', 'add', '--outcome', 'DEMO-1', '--tracker',
     'https://tracker.example.test/work/demo', '--goal', 'Improve garden forms');
   const id = /t-[a-f0-9]{24}/.exec(added)[0];
+  assert.ok(f.ws(f.site, 'context', '--task', id).includes(longRule));
   const run = (...args) => execFileSync(process.execPath, [runner, ...args], { cwd: f.site, env: f.env, encoding: 'utf8' });
   assert.match(run('open', '--lane', 'fix', '--slug', 'forms', '--team-task', id), /confirmed in team Git/);
   run('status', 'waiting');
@@ -159,6 +176,7 @@ test('session start shows a linked run and its mandatory rule once', (t) => {
     const output = f.start(f.site, host);
     assert.ok(output.includes(`Team task ${id}: Improve garden forms`));
     assert.equal(output.split('Validate rendered forms').length - 1, 1);
+    assert.equal(output.split(longRule).length - 1, 1);
     assert.match(output, /Status waiting/);
   }
   assert.equal(f.git(f.remote, 'rev-parse', 'main'), sharedHead);
@@ -170,12 +188,13 @@ test('personal group context still gives checkout choices', (t) => {
   const group = join(f.home, 'group');
   const site = f.checkout(join(group, 'site'), 'https://example.test/garden/site.git');
   f.checkout(join(group, 'service'), 'https://example.test/garden/service.git');
-  f.ws(site, 'connect', '--personal');
   const output = f.start(group, 'codex');
   assert.match(output, /Choose a checkout for this task/);
   assert.match(output, /"site"/);
   assert.match(output, /"service"/);
   assert.match(output, /run\.mjs next/);
+  assert.doesNotMatch(output, /workspace\.mjs connect/);
+  assert.match(f.start(site, 'claude'), /workspace\.mjs connect/);
   assert.equal(f.start(site, 'claude'), '');
 });
 
@@ -216,7 +235,7 @@ test('waiting series startup uses a read-only report pointer and keeps open asks
 
   const startup = f.start(site, 'codex');
   assert.match(startup, /Check the report labels/);
-  assert.match(startup, /series is waiting \(1 of 1 stages done\)/);
+  assert.match(startup, /series is open, waiting \(1 of 1 stages done\)/);
   assert.match(startup, /series\.mjs report --program .*garden\\ site/);
   assert.doesNotMatch(startup, /series\.mjs resume|ask the user/i);
   assert.doesNotMatch(f.lifecycle(site, 'codex', 'UserPromptSubmit'), /series is waiting/);

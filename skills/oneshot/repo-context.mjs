@@ -48,7 +48,11 @@ export function repositoryRoots(cwd, roots, normalize, readGit) {
     for (const input of roots) {
       const path = resolve(base, input);
       if (path.split(sep).some(dependency) || !stat(path)?.isDirectory()) continue;
-      if (realpathSync(path) === path && gitMarker(path)) paths.add(path);
+      // macOS exposes temporary folders through these system aliases.
+      const supplied = process.platform === 'darwin'
+        ? path.replace(/^\/(?:tmp|var)(?=\/|$)/, (prefix) => realpathSync(prefix))
+        : path;
+      if (realpathSync(supplied) === supplied && gitMarker(supplied)) paths.add(supplied);
     }
   } else {
     const childrenOfBase = children(base, budget);
@@ -68,20 +72,21 @@ export function repositoryRoots(cwd, roots, normalize, readGit) {
 
   const checkouts = [];
   for (const path of [...paths].slice(0, roots?.length ?? MAX_CHECKOUTS)) {
-    let remaining = Math.floor(deadline - performance.now());
-    if (remaining <= 0) {
-      limited = true;
-      break;
-    }
-    const [top, superproject] = (readGit(path, remaining, 'rev-parse', '--show-toplevel', '--show-superproject-working-tree') ?? '').split('\n');
+    if (performance.now() >= deadline) break;
+    const read = (...args) => {
+      const remaining = Math.floor(deadline - performance.now());
+      return remaining > 0 ? readGit(path, remaining, ...args) : null;
+    };
+    const [top, superproject] = (read('rev-parse', '--show-toplevel', '--show-superproject-working-tree') ?? '').split('\n');
     if (top !== path || superproject) continue;
-    remaining = Math.floor(deadline - performance.now());
-    if (remaining <= 0) {
-      limited = true;
-      break;
+    let repo = null;
+    if (normalize) {
+      const origin = read('remote', 'get-url', 'origin');
+      // Match workspace.mjs repoKey for repositories registered by their initial commit.
+      const first = origin ? null : read('rev-list', '--max-parents=0', 'HEAD')?.split('\n').sort()[0];
+      repo = origin ? normalize(origin) : first ? `commit:${first}` : null;
     }
-    const origin = normalize && readGit(path, remaining, 'remote', 'get-url', 'origin');
-    checkouts.push({ path: relative(base, path) || '.', repo: origin ? normalize(origin) : null });
+    checkouts.push({ path: relative(base, path) || '.', repo });
   }
   limited ||= performance.now() >= deadline;
   checkouts.sort((a, b) => a.path.localeCompare(b.path));

@@ -356,11 +356,11 @@ EOF
       printf -v program_arg '%q' "$program"
       printf -v series_arg '%q' "$series"
       if coordinates "$program"; then
-        printf '%s\n' "An oneshot series is $(pstatus "$program") ($(progress "$program")). To continue it, run \`$series_arg next --program $program_arg\`."
+        printf '%s\n' "An oneshot series is open, $(pstatus "$program") ($(progress "$program")). To continue it, run \`$series_arg next --program $program_arg\`."
       elif [ "$(field '.hook_event_name // empty')" = "SessionStart" ]; then
         skill=oneshot
         [ -f "$program/tracker.json" ] && skill=lead
-        printf '%s\n' "An oneshot series is $(pstatus "$program") ($(progress "$program")). Check with \`$series_arg report --program $program_arg\`. To continue it, load the $skill SKILL.md, read ## Now in $program/oneshot.md, then run \`$series_arg next --program $program_arg\`."
+        printf '%s\n' "An oneshot series is open, $(pstatus "$program") ($(progress "$program")). $program holds the approved spec. Check with \`$series_arg report --program $program_arg\`. To continue it, load the $skill SKILL.md, read ## Now in its oneshot.md, then run \`$series_arg next --program $program_arg\`."
       fi
     done <<EOF
 $programs

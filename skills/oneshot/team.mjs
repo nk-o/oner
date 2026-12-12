@@ -720,7 +720,7 @@ export function createTeam(store) {
 
   const describeRule = (rule) => `${rule.mandatory ? 'mandatory' : 'advice'}${rule.roles?.length ? `, for ${rule.roles.join(', ')}` : ''}${rule.when ? `, read when ${rule.when}` : ''}: ${rule.text}`;
 
-  function context(state, repo, { compact = false } = {}) {
+  function context(state, repo, { compact = false, fullMandatory = false } = {}) {
     const owners = projectsFor(state, repo);
     if (owners.length > 1) {
       return {
@@ -743,15 +743,22 @@ export function createTeam(store) {
     const users = projects(state).filter((other) => other.uses.includes(record.id)).map((other) => other.id).sort();
     if (!compact && users.length) lines.push(`Used by ${users.length} project${users.length === 1 ? '' : 's'}: ${users.slice(0, 5).join(', ')}${users.length > 5 ? ', …' : ''}`);
     const applicable = Object.entries(record.rules).filter(([, rule]) => appliesTo(rule, role));
-    const rules = compact ? applicable.filter(([, rule]) => rule.mandatory) : applicable;
+    const full = fullMandatory || compact;
+    const required = full ? applicable.filter(([, rule]) => rule.mandatory) : [];
+    const rules = compact ? required : full ? [...required, ...applicable.filter(([, rule]) => !rule.mandatory)] : applicable;
+    const limit = Math.max(20, required.length);
     if (rules.length) {
       lines.push('Rules for work here:');
-      for (const [id, rule] of rules.slice(0, 20)) {
-        lines.push(rule.when
-          ? `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'}), read when ${clip(rule.when, 120)}: \`workspace.mjs rule show ${record.id} ${id}\``
-          : `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'}): ${clip(rule.text, 300)}`);
+      for (const [id, rule] of rules.slice(0, limit)) {
+        const label = `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'})`;
+        const whole = full && rule.mandatory;
+        if (rule.when) {
+          lines.push(`${label}, read when ${whole ? rule.when : clip(rule.when, 120)}: \`workspace.mjs rule show ${record.id} ${id}\``);
+        } else {
+          lines.push(`${label}: ${whole ? rule.text : clip(rule.text, 300)}`);
+        }
       }
-      if (rules.length > 20) lines.push(`- ${rules.length - 20} more: \`workspace.mjs project show ${record.id}\``);
+      if (rules.length > limit) lines.push(`- ${rules.length - limit} more: \`workspace.mjs project show ${record.id}\``);
     }
     if (compact && (uses.length || users.length || rules.length !== applicable.length)) lines.push('Project details and advice: `workspace.mjs context`.');
     for (const conflict of record.conflicts ?? []) {
@@ -1088,7 +1095,9 @@ export function createTeam(store) {
     const result = sync(gate ? { timeout: STEP_TIMEOUT } : { timeout: HOOK_TIMEOUT, push: false });
     const state = view();
     const { text, record, role, ambiguous } = context(state, repo);
-    const display = hook && record ? context(state, repo, { compact: true }).text : text;
+    const display = !gate && record
+      ? context(state, repo, { compact: hook, fullMandatory: true }).text
+      : text;
     const out = [];
     if (!result.online && !result.busy && !result.personal) out.push(`Team workspace offline${result.error ? ` (${result.error})` : ''}: using the last copy.`);
     else if (result.error) out.push(`Team workspace: ${result.error}.`);
@@ -1223,7 +1232,7 @@ export function teamCommand(team, command, args, { repo, normalize, root }) {
           return candidates.limited ? '' : candidates.checkouts.map(({ path }) => `${path}\0`).join('');
         }
         if (candidates.checkouts.length) {
-          return [team.offer(), team.groupContext(candidates)].filter(Boolean).join('\n') + '\n';
+          return `${team.groupContext(candidates)}\n`;
         }
         if (roots) throw new TeamRefusal('No Git checkouts found in the supplied roots.');
         if (candidates.limited && !flags.hook) return 'No Git checkouts found in the scanned paths. Pass their paths with repeated `--root` flags.\n';
