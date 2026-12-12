@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runLocked } from './state-lock.mjs';
 
@@ -11,16 +11,36 @@ const script = fileURLToPath(import.meta.url);
 const entry = (path) => lstatSync(path, { throwIfNoEntry: false, bigint: true });
 const legacyRoot = () => join(homedir(), '.local', 'share', 'oner');
 const identity = (stat) => stat && `${stat.dev}:${stat.ino}`;
+const isDirectory = (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory();
+let protectedCheckout;
 
-function assertWorkspaceIgnored(home) {
+function ignoreWorkspace(home) {
   if (!entry(join(home, '.git'))) return;
-  const tracked = execFileSync('git', ['-C', home, 'ls-files', '-z', '--', 'workspace']);
+  const env = { ...process.env };
+  for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[key];
+  const git = (...args) => execFileSync('git', ['-C', home, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const tracked = git('ls-files', '-z', '--', 'workspace');
   if (tracked.length) throw new Error(`The Oner source checkout at ${home} already tracks files in workspace/. Set ONER_WORKSPACE to keep the data outside Git.`);
-  try {
-    execFileSync('git', ['-C', home, 'check-ignore', '-q', '--', 'workspace/'], { stdio: 'ignore' });
-  } catch {
-    throw new Error(`The Oner source checkout at ${home} must ignore workspace/. Update it before using the default workspace.`);
+  const excluded = git('rev-parse', '--path-format=absolute', '--git-path', 'info/exclude').trimEnd();
+  const current = entry(excluded) ? readFileSync(excluded, 'utf8') : '';
+  if (!current.split(/\r?\n/).includes('/workspace')) {
+    mkdirSync(dirname(excluded), { recursive: true });
+    appendFileSync(excluded, `${current && !current.endsWith('\n') ? '\n' : ''}/workspace\n`);
   }
+  try {
+    git('check-ignore', '-q', '--', 'workspace');
+  } catch {
+    throw new Error(`The Oner source checkout at ${home} must ignore workspace/ before using the default workspace.`);
+  }
+}
+
+function sharesDirectory(source, destination, from, to) {
+  return (from?.isSymbolicLink() || to?.isSymbolicLink()) &&
+    isDirectory(source) && isDirectory(destination) && realpathSync(source) === realpathSync(destination);
+}
+
+function forwardsTo(source, destination, from) {
+  return from?.isSymbolicLink() && resolve(dirname(source), readlinkSync(source)) === destination;
 }
 
 function conflict(source, destination) {
@@ -37,16 +57,18 @@ export function workspacePath() {
   const journal = join(home, '.oner', 'workspace-migration');
   const from = entry(source);
   const to = entry(destination);
-  if (from?.isSymbolicLink() && to?.isDirectory() && realpathSync(source) === realpathSync(destination)) return destination;
-  if (!from && !entry(journal)) {
-    if (to && !to.isDirectory()) throw conflict(source, destination);
-    if (!to) assertWorkspaceIgnored(home);
-    return destination;
+  const checkout = entry(join(home, '.git'));
+  if (!entry(journal)) {
+    if (!from || (!to && forwardsTo(source, destination, from)) || sharesDirectory(source, destination, from, to)) {
+      if (to && !isDirectory(destination)) throw conflict(source, destination);
+      if (!checkout || protectedCheckout === home) return destination;
+    }
   }
 
   mkdirSync(join(home, '.oner'), { recursive: true, mode: 0o700 });
   const result = runLocked([script], [`${journal}.lock`]);
   if (result.status !== 0) throw new Error(result.error?.message ?? (result.stderr.trim() || 'Could not migrate the Oner workspace.'));
+  if (checkout) protectedCheckout = home;
   return destination;
 }
 
@@ -57,10 +79,24 @@ function migrateWorkspace() {
   const journal = join(home, '.oner', 'workspace-migration');
   const from = entry(source);
   const to = entry(destination);
-  if (from?.isSymbolicLink() && to?.isDirectory() && realpathSync(source) === realpathSync(destination)) return;
   const expected = entry(journal) ? readFileSync(journal, 'utf8') : null;
+  if (sharesDirectory(source, destination, from, to)) {
+    ignoreWorkspace(home);
+    rmSync(journal, { force: true });
+    return;
+  }
+  if (!expected && (!from || (!to && forwardsTo(source, destination, from)))) {
+    if (to && !isDirectory(destination)) throw conflict(source, destination);
+    ignoreWorkspace(home);
+    return;
+  }
+  if (from?.isSymbolicLink() && !to && !expected && isDirectory(source)) {
+    ignoreWorkspace(home);
+    symlinkSync(realpathSync(source), destination, 'dir');
+    return;
+  }
   if (from?.isDirectory() && !to && (!expected || expected === identity(from))) {
-    assertWorkspaceIgnored(home);
+    ignoreWorkspace(home);
     // The inode identifies the moved directory if the process exits between rename and symlink.
     if (!expected) {
       const temp = `${journal}.tmp`;
@@ -74,6 +110,7 @@ function migrateWorkspace() {
   }
   mkdirSync(legacyRoot(), { recursive: true, mode: 0o700 });
   symlinkSync(destination, source, 'dir');
+  rmSync(journal, { force: true });
 }
 
 if (process.argv[1] === script) {

@@ -20,7 +20,7 @@ the next step with its full text, `done "<title>"` ticks it (`--skip "<reason>"`
 you decide not to run), `reopen "<title>"` opens it and every step after it again, `lane`
 switches the lane, and `request`, `decide`, `inbox`, and `status` write the rest. It refuses a
 step out of order and a `done` status with lines still open. Each write also copies the run
-folder into the local workspace, a store outside every checkout and the install, so a run
+folder into the local workspace in Oner's data directory, so a run
 outlives its checkout; a final `status` archives it there.
 
 On a computer connected to a team repository, `open`, `next`, and `done` first bring in the

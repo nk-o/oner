@@ -19,12 +19,14 @@ their own, and would load the raw sources next to the built copies. The build re
 from there.
 
 Oner keeps settings in `~/.oner/config.json` and active runs, archives, the team clone and
-pending changes in `~/.oner/workspace`. Git ignores both paths in older checkouts at
-`~/.oner`. Keep that directory when replacing one of those checkouts.
+pending changes in `~/.oner/workspace`. For an older source checkout at `~/.oner`, Oner adds a
+local Git exclusion for the workspace so it stays private across branch switches. Keep the
+data directory when replacing one of those checkouts.
 
 On upgrade, the first settings read imports the checkout's existing config if the central
 file is missing. The first workspace command moves the previous default workspace in
-`~/.local/share/oner/workspace` and leaves a link there for older clients. If two workspace
+`~/.local/share/oner/workspace` and leaves a link there for older clients. An existing symlink
+to another disk keeps using that storage. If two workspace
 directories already exist, Oner stops and keeps both. Run the upgrade while agents are idle.
 `ONER_CONFIG` selects another settings file. `ONER_WORKSPACE` selects another workspace
 directory, followed by `$XDG_DATA_HOME/oner/workspace` when XDG_DATA_HOME is set. Linked source

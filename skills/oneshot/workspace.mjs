@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The local workspace keeps a copy of every oneshot run outside any checkout and any install,
+// The local workspace keeps a copy of every oneshot run in Oner's data directory,
 // so a run survives deleting its checkout or reinstalling oner and resumes in another checkout
 // or client. run.mjs saves after each write and restores a missing run, hook.sh saves at each
 // session start and turn end, and these commands cover a host without hooks.
@@ -140,9 +140,10 @@ const readTask = (id) => {
 export const hasTask = (id) => readTask(id).task !== null;
 
 export function tasks() {
+  const dir = join(store(), 'tasks');
   let names;
   try {
-    names = readdirSync(join(store(), 'tasks'));
+    names = readdirSync(dir);
   } catch {
     return [];
   }

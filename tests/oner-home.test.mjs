@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -71,6 +71,7 @@ test('workspace migration completes an interrupted move and keeps both directori
   renameSync(f.old, f.current);
   assert.equal(f.where(), f.current);
   assert.equal(readFileSync(join(f.old, 'record'), 'utf8'), 'legacy data');
+  assert.equal(existsSync(join(f.data, '.oner/workspace-migration')), false);
 
   rmSync(f.old);
   write(join(f.old, 'record'), 'new legacy write');
@@ -79,6 +80,32 @@ test('workspace migration completes an interrupted move and keeps both directori
   assert.match(result.stderr, /Workspace migration found conflicting paths/);
   assert.equal(readFileSync(join(f.old, 'record'), 'utf8'), 'new legacy write');
   assert.equal(readFileSync(join(f.current, 'record'), 'utf8'), 'legacy data');
+  const listing = spawnSync(process.execPath, [workspace, 'list'], { env: f.env, encoding: 'utf8' });
+  assert.notEqual(listing.status, 0);
+  assert.match(listing.stderr, /Workspace migration found conflicting paths/);
+});
+
+test('a symlinked legacy workspace stays on its existing storage', (t) => {
+  const f = fixture(t);
+  const disk = join(f.home, 'mounted-disk', 'workspace');
+  write(join(disk, 'record'), 'legacy data');
+  mkdirSync(dirname(f.old), { recursive: true });
+  symlinkSync(disk, f.old, 'dir');
+  assert.equal(f.where(), f.current);
+  assert.equal(f.where(), f.current);
+  assert.equal(readlinkSync(f.old), disk);
+  assert.equal(readFileSync(join(f.current, 'record'), 'utf8'), 'legacy data');
+  assert.equal(statSync(f.current).ino, statSync(disk).ino);
+});
+
+test('the default workspace can be created again after the migrated directory is removed', (t) => {
+  const f = fixture(t);
+  write(join(f.old, 'record'), 'legacy data');
+  assert.equal(f.where(), f.current);
+  rmSync(f.current, { recursive: true });
+  assert.equal(f.where(), f.current);
+  rmSync(f.old);
+  assert.equal(f.where(), f.current);
 });
 
 test('settings import preserves the source and honors an existing central config and explicit overrides', (t) => {
@@ -98,24 +125,31 @@ test('settings import preserves the source and honors an existing central config
   write(config, '{"language":"English"}');
   assert.equal(settings(repo, f.env).raw.language, 'English');
   assert.equal(settings(repo, { ...f.env, ONER_CONFIG: legacy }).raw.language, 'Russian');
-  write(join(repo, '.git'), 'gitdir: fixture\n');
-  assert.equal(settings(repo, f.env).file, legacy);
-  assert.equal(settings(repo, f.env).raw.language, 'Russian');
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env: f.env, stdio: 'pipe' });
+  git('init', '-q', '--separate-git-dir', join(f.home, 'git-metadata'));
+  assert.equal(settings(repo, f.env).file, config);
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '--allow-empty', '-m', 'Initialize');
+  const worktree = join(f.home, 'worktree');
+  git('worktree', 'add', '-q', '--detach', worktree, 'HEAD');
+  const local = join(worktree, 'config.json');
+  write(local, original);
+  assert.equal(settings(worktree, f.env).file, local);
+  assert.equal(settings(worktree, f.env).raw.language, 'Russian');
 });
 
 test('data paths stay ignored and usable when the home is an existing source checkout', (t) => {
   const f = fixture(t);
   execFileSync('git', ['init', '-q', f.data]);
   write(join(f.old, 'record'), 'legacy');
-  const runWhere = () => spawnSync(process.execPath, [workspace, 'where'], { env: f.env, encoding: 'utf8' });
-  assert.match(runWhere().stderr, /must ignore workspace/);
-  assert.equal(readFileSync(join(f.old, 'record'), 'utf8'), 'legacy');
-  write(join(f.data, '.gitignore'), readFileSync(join(source, '.gitignore')));
+  write(join(f.data, '.gitignore'), '.oner/\nconfig.json\n');
   write(join(f.data, 'config.json'), '{"language":"Russian"}');
   assert.equal(f.where(), f.current);
   assert.equal(settings(f.data, f.env).raw.language, 'Russian');
   execFileSync('git', ['-C', f.data, 'check-ignore', '-q', 'workspace/record']);
   execFileSync('git', ['-C', f.data, 'check-ignore', '-q', 'config.json']);
+  const staged = execFileSync('git', ['-C', f.data, 'add', '-n', '-A'], { encoding: 'utf8' });
+  assert.doesNotMatch(staged, /workspace|config\.json/);
+  assert.equal(readFileSync(join(f.current, 'record'), 'utf8'), 'legacy');
 });
 
 test('an automatic build from a disposable checkout leaves installed settings alone', (t) => {

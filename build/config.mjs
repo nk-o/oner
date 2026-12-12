@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -53,10 +54,20 @@ export function configSchema(repoDir, file) {
   return path.startsWith('.') ? path : `./${path}`;
 }
 
+function linkedWorktree(repoDir) {
+  if (!lstatSync(join(repoDir, '.git'), { throwIfNoEntry: false })?.isFile()) return false;
+  const env = { ...process.env };
+  for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];
+  const [gitDir, commonDir] = execFileSync('git',
+    ['-C', repoDir, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'],
+    { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd().split('\n');
+  return gitDir !== commonDir;
+}
+
 export function readConfig(repoDir) {
   const legacy = join(repoDir, 'config.json');
   // A linked worktree's settings are specific to its build.
-  const override = process.env.ONER_CONFIG || (lstatSync(join(repoDir, '.git'), { throwIfNoEntry: false })?.isFile() ? legacy : null);
+  const override = process.env.ONER_CONFIG || (linkedWorktree(repoDir) ? legacy : null);
   const file = override ? expandHome(override, repoDir) : join(onerHome(), 'config.json');
   let text = readConfigText(file);
   if (text === null && !override && file !== legacy) {

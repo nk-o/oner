@@ -690,7 +690,7 @@ function render() {
   renderBots();
   renderBehavior();
   renderSkills();
-  $("config-path").textContent = tilde(state.configPath);
+  $("config-path").textContent = tilde(state.configPath ?? `${state.repo}/config.json`);
   const v = state.version;
   $("version").textContent = v.commit ? `Version ${v.commit} from ${v.date}, branch ${v.branch}.` : "";
   $("settings").hidden = false;
