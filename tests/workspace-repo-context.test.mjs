@@ -194,6 +194,12 @@ test('a grouping session with two active checkouts does not continue either run'
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
   const selected = f.lifecycle(join(group, 'site'), 'codex', 'Stop', fields);
   assert.match(JSON.parse(selected).reason, /report\/oneshot\.md is open/);
+  const serviceLog = join(group, 'service', '.oner');
+  const moved = join(f.home, 'unrelated-run');
+  renameSync(serviceLog, moved);
+  symlinkSync(moved, serviceLog);
+  const single = f.lifecycle(group, 'codex', 'Stop', fields);
+  assert.match(JSON.parse(single).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
 });
 
 test('waiting series startup uses a read-only report pointer and keeps open asks', (t) => {

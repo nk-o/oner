@@ -102,10 +102,12 @@ log=""
 status=""
 closed=""
 for repo in "$@"; do
+  if [ -z "$primary" ] && [ -L "$repo/.oner" ]; then continue; fi
   on="$branch"
   [ -n "$primary" ] || on="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)" || continue
   { [ -n "$on" ] && [ "$on" != "HEAD" ]; } || continue
   for candidate in "$repo"/.oner/*/oneshot.md; do
+    if [ -z "$primary" ] && { [ -L "${candidate%/*}" ] || [ -L "$candidate" ]; }; then continue; fi
     [ -f "$candidate" ] && grep -qxF "Branch. $on" "$candidate" 2>/dev/null || continue
     state="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
     if [ -n "$state" ]; then
