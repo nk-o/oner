@@ -30,6 +30,8 @@ case "$host" in claude|codex) ;; *) exit 0 ;; esac
 
 input="$(cat 2>/dev/null || true)"
 field() { printf '%s' "$input" | jq -r "$1" 2>/dev/null || true; }
+event="$(field '.hook_event_name // empty')"
+prompt="$(field '.prompt // empty')"
 
 cwd="$(field '.cwd // empty')"
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then
@@ -105,24 +107,32 @@ transcript="$(field '.transcript_path // empty')"
 session_tag="$(printf '%s' "$transcript" | { shasum 2>/dev/null || sha1sum; } | cut -c1-12)"
 group_state=""
 bound_run=""
+runner_log=""
 if [ -z "$primary" ] && [ -n "$transcript" ] && [ ! -L "$root/.oner" ]; then
   group_state="$root/.oner/.run-stop-target-$session_tag"
   [ ! -L "$group_state" ] || group_state=""
-  [ -z "$group_state" ] || bound_run="$(cat "$group_state" 2>/dev/null || true)"
+  if [ -n "$group_state" ] && [ -f "$group_state" ]; then
+    case "$event:$prompt" in
+      "UserPromptSubmit:The oneshot run in "*" is open and this turn ended with steps still open:"*| \
+      "UserPromptSubmit:The oneshot series in "*" is open, "*| \
+      "UserPromptSubmit:Asks are still open in .oner/requests.md:"*) ;;
+      UserPromptSubmit:*) rm -f "$group_state" 2>/dev/null ;;
+    esac
+    if [ -f "$group_state" ]; then bound_run="$(cat "$group_state" 2>/dev/null || true)"; fi
+  fi
 fi
 for repo in "$@"; do
-  if [ -z "$primary" ]; then
-    [ ! -L "$repo/.oner" ] || continue
-    # A branch lookup by run.mjs could follow the links we would skip here.
-    for candidate in "$repo"/.oner/*/oneshot.md; do
-      if [ -L "${candidate%/*}" ] || [ -L "$candidate" ]; then continue 2; fi
-    done
-  fi
+  if [ -z "$primary" ] && [ -L "$repo/.oner" ]; then continue; fi
+  linked=false
   on="$branch"
   [ -n "$primary" ] || on="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)" || continue
   { [ -n "$on" ] && [ "$on" != "HEAD" ]; } || continue
   for candidate in "$repo"/.oner/*/oneshot.md; do
-    [ -z "$bound_run" ] || [ "$candidate" = "$bound_run" ] || continue
+    if [ -z "$primary" ] && { [ -L "${candidate%/*}" ] || [ -L "$candidate" ]; }; then
+      linked=true
+      continue
+    fi
+    [ -z "$bound_run" ] || [ "${candidate#"$root"/}" = "$bound_run" ] || continue
     [ -f "$candidate" ] && grep -qxF "Branch. $on" "$candidate" 2>/dev/null || continue
     state="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
     if [ -n "$state" ]; then
@@ -135,6 +145,10 @@ for repo in "$@"; do
     fi
     [ -z "$primary" ] || { grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"; }
   done
+  if [ "$linked" = true ] && [ "${log%/.oner/*}" = "$repo" ]; then
+    # Keep run.mjs from choosing a linked log through its ordinary branch lookup.
+    printf -v runner_log ' --log %q' "$log"
+  fi
 done
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
   team_task=""
@@ -243,10 +257,6 @@ lead_loaded() {
     grep -qE '<command-name>/lead<|Base directory for this skill: [^"\\]*/skills/lead(\\|")' "$transcript" 2>/dev/null
   fi
 }
-bind_group_run() {
-  [ -n "$primary" ] || [ -n "$bound_run" ] ||
-    { [ -n "$group_state" ] && mkdir -p "$root/.oner" 2>/dev/null && printf '%s\n' "$log" 2>/dev/null >"$group_state"; }
-}
 leads() { [ -n "$driving" ] && lead_loaded; }
 # A series this session coordinates that waits on the user holds the open-asks reminder.
 held() {
@@ -280,12 +290,18 @@ case "$(field '.hook_event_name // empty')" in
     unfinished=""
     [ -z "$log" ] && [ -n "$closed" ] && unfinished="$(unticked "$closed")"
     if [ -n "$open" ]; then
-      bind_group_run || exit 0
+      scope=""
+      if [ -z "$primary" ] && [ -z "$bound_run" ]; then
+        # A replay can continue this run. The next user prompt gets its own choice.
+        [ -n "$group_state" ] && mkdir -p "$root/.oner" 2>/dev/null &&
+          printf '%s\n' "$rel" 2>/dev/null >"$group_state" || exit 0
+        scope="Continue this run only if it belongs to the task this session is handling. "
+      fi
       state="$run_stop_state"
       tracked="$(cat "$(dirname "$log")"/*.md 2>/dev/null)"
       message="The oneshot run in $rel is open and this turn ended with steps still open:
 $open
-If nothing needs the user, continue with the first open step now, and put any status note in the same message as the next tool call. If the run does need the user, at the gate, at one of the hard stops, at a conflict with the spec or a gate decision, or for a login only the user can supply, run \`$runner status waiting\` and end the turn. If the user's last message was about something else, end the turn and leave the run open."
+${scope}If nothing needs the user, continue with the first open step now, and put any status note in the same message as the next tool call. If the run does need the user, at the gate, at one of the hard stops, at a conflict with the spec or a gate decision, or for a login only the user can supply, run \`$runner status waiting$runner_log\` and end the turn. If the user's last message was about something else, end the turn and leave the run open."
     elif [ -n "$unfinished" ]; then
       state="$(dirname "$closed")/.stop-state"
       tracked="$(cat "$(dirname "$closed")"/*.md 2>/dev/null)"
@@ -344,7 +360,6 @@ When they belong to the task the user gave this session, a report on one of them
     ;;
   *)
     # A new prompt means the user is back, so the next end of turn may ask again.
-    prompt="$(field '.prompt // empty')"
     case "$prompt" in
       "The oneshot run in $rel is open and this turn ended with steps still open:"*) ;;
       "The oneshot series in "*" is open, "*) ;;
@@ -368,8 +383,7 @@ EOF
       fi
     fi
     if [ -n "$log" ]; then
-      if [ -z "$primary" ] && loaded; then bind_group_run || exit 0; fi
-      printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, \`$runner next\` prints the next open step with its text."
+      printf '%s\n' "An oneshot run is open on this branch, Status $status. Its run log $rel is the state. If the task at hand is that run, load the oneshot skill through the host's skill tool. After a resume or compaction, \`$runner next$runner_log\` prints the next open step with its text."
       kb=$(( $(wc -c <"$log" 2>/dev/null || echo 0) / 1024 ))
       if [ "$kb" -gt 16 ]; then
         printf '%s\n' "The run log is $kb KB, past 16 KB, and every resume reads all of it. Move command output, traces, and finished review rounds into files in the run folder, named from the line they back, and keep each section to what is true now."

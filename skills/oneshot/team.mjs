@@ -781,7 +781,8 @@ export function createTeam(store) {
         return project ? role : `${clip(owner.name, 80)} (${owner.id})${role ? `, ${role}` : ''}`;
       }).filter(Boolean);
       if (owners.length > 3) labels.push(`${owners.length - 3} more projects`);
-      const label = labels.length ? labels.join('; ') : shared && !project ? 'No team project' : '';
+      const unknown = repo === undefined ? 'Project unchecked' : 'No team project';
+      const label = labels.length ? labels.join('; ') : shared && !project ? unknown : '';
       lines.push(`- ${JSON.stringify(path)}${label ? ` (${label})` : ''}`);
     }
     if (rows.length > 12 || limited) lines.push('More checkouts may be available. Pass their paths with repeated `--root` flags.');
@@ -1226,7 +1227,8 @@ export function teamCommand(team, command, args, { repo, normalize, root }) {
       if (pathsOnly && !grouped) return `${relative(process.cwd(), root) || '.'}\0`;
       if (grouped && task) throw new TeamRefusal('Read a team task from its own checkout with `workspace.mjs context --task <id>`.');
       if (grouped) {
-        const candidates = repositoryRoots(process.cwd(), roots, pathsOnly ? null : normalize, (path, remaining, ...args) =>
+        const key = !pathsOnly && team.teamMode() ? normalize : null;
+        const candidates = repositoryRoots(process.cwd(), roots, key, (path, remaining, ...args) =>
           git(path, args, { allowFail: true, timeout: Math.min(remaining, 500) }));
         if (pathsOnly) {
           return candidates.limited ? '' : candidates.checkouts.map(({ path }) => `${path}\0`).join('');

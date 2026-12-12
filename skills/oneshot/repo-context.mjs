@@ -70,25 +70,36 @@ export function repositoryRoots(cwd, roots, normalize, readGit) {
     limited = !budget.entries || paths.size > MAX_CHECKOUTS;
   }
 
-  const checkouts = [];
-  for (const path of [...paths].slice(0, roots?.length ?? MAX_CHECKOUTS)) {
-    if (performance.now() >= deadline) break;
-    const read = (...args) => {
-      const remaining = Math.floor(deadline - performance.now());
-      return remaining > 0 ? readGit(path, remaining, ...args) : null;
-    };
-    const [top, superproject] = (read('rev-parse', '--show-toplevel', '--show-superproject-working-tree') ?? '').split('\n');
-    if (top !== path || superproject) continue;
-    let repo = null;
-    if (normalize) {
-      const origin = read('remote', 'get-url', 'origin');
-      // Match workspace.mjs repoKey for repositories registered by their initial commit.
-      const first = origin ? null : read('rev-list', '--max-parents=0', 'HEAD')?.split('\n').sort()[0];
-      repo = origin ? normalize(origin) : first ? `commit:${first}` : null;
+  let expired = false;
+  const read = (path, ...args) => {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) {
+      expired = true;
+      return null;
     }
-    checkouts.push({ path: relative(base, path) || '.', repo });
+    const result = readGit(path, remaining, ...args);
+    if (result === null && performance.now() >= deadline) expired = true;
+    return result;
+  };
+  const valid = [];
+  for (const path of [...paths].slice(0, roots?.length ?? MAX_CHECKOUTS)) {
+    const [top, superproject] = (read(path, 'rev-parse', '--show-toplevel', '--show-superproject-working-tree') ?? '').split('\n');
+    if (expired) break;
+    if (top === path && !superproject) valid.push(path);
   }
-  limited ||= performance.now() >= deadline;
+  const checkouts = valid.map((root) => {
+    const path = relative(base, root) || '.';
+    if (!normalize || expired) return { path };
+    const origin = read(root, 'remote', 'get-url', 'origin');
+    if (origin) return { path, repo: normalize(origin) };
+    if (!expired) {
+      // Match workspace.mjs repoKey for repositories registered by their initial commit.
+      const first = read(root, 'rev-list', '--max-parents=0', 'HEAD')?.split('\n').sort()[0];
+      if (!expired) return { path, repo: first ? `commit:${first}` : null };
+    }
+    return { path };
+  });
+  limited ||= expired || performance.now() >= deadline;
   checkouts.sort((a, b) => a.path.localeCompare(b.path));
   return { checkouts, limited };
 }

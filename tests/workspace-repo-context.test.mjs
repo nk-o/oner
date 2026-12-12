@@ -130,6 +130,34 @@ test('a checkout registered by its initial commit keeps its project without an o
   assert.match(result, /"site" \(site\)/);
 });
 
+test('slow originless repositories leave later checkout choices visible', (t) => {
+  const f = atlas(t);
+  for (const name of ['a-scratch', 'b-scratch']) {
+    const checkout = f.checkout(join(f.group, name), 'https://example.test/garden/scratch.git');
+    f.git(checkout, 'remote', 'remove', 'origin');
+  }
+  const bin = join(f.home, 'bin');
+  const trace = join(f.home, 'git-calls');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+printf '%s\\n' "$*" >> "$GIT_TRACE_FILE"
+case "$*" in *"rev-list --max-parents=0 HEAD"*) sleep 1 ;; esac
+exec "$REAL_GIT" "$@"
+`, { mode: 0o755 });
+  Object.assign(f.env, {
+    REAL_GIT: execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
+    PATH: `${bin}:${f.env.PATH}`, GIT_TRACE_FILE: trace,
+  });
+  const result = f.ws(f.group, 'context');
+  assert.match(result, /"renamed site" \(Project unchecked\)/);
+  assert.match(result, /More checkouts may be available/);
+
+  f.ws(f.site, 'connect', '--personal');
+  writeFileSync(trace, '');
+  assert.match(f.ws(f.group, 'context'), /"renamed site"/);
+  assert.doesNotMatch(readFileSync(trace, 'utf8'), /rev-list|remote get-url/);
+});
+
 test('discovery ignores symlinks, dependencies, deeper directories and submodules', (t) => {
   const f = atlas(t);
   symlinkSync(f.service, join(f.group, 'alias'));
@@ -211,28 +239,38 @@ test('a grouping session with two active checkouts does not continue either run'
   writeFileSync(transcript, '<name>oneshot</name>\n');
   const fields = { transcript_path: transcript };
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
+  const serviceLog = join(group, 'service', '.oner');
+  symlinkSync(join(group, 'site', '.oner', '001-report'), join(serviceLog, '000-shadow'));
+  assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
+  unlinkSync(join(serviceLog, '000-shadow'));
   const selected = f.lifecycle(join(group, 'site'), 'codex', 'Stop', fields);
   assert.match(JSON.parse(selected).reason, /report\/oneshot\.md is open/);
-  const serviceLog = join(group, 'service', '.oner');
   const moved = join(f.home, 'unrelated-run');
   renameSync(serviceLog, moved);
   symlinkSync(moved, serviceLog);
   const shadow = join(group, 'site', '.oner', '000-shadow');
   symlinkSync(join(moved, '001-report'), shadow);
-  assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
-  unlinkSync(shadow);
-  assert.match(f.lifecycle(group, 'codex', 'UserPromptSubmit', fields), /site\/\.oner\/001-report\/oneshot\.md/);
+  assert.match(f.lifecycle(group, 'codex', 'UserPromptSubmit', fields), /run\.mjs next --log .*site\/\.oner\/001-report\/oneshot\.md/);
   const single = f.lifecycle(group, 'codex', 'Stop', fields);
   assert.match(JSON.parse(single).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
+  assert.match(JSON.parse(single).reason, /run\.mjs status waiting --log .*site\/\.oner\/001-report\/oneshot\.md/);
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
   writeFileSync(join(group, 'site', 'report.txt'), 'Review the report totals.\n');
-  const changed = f.lifecycle(group, 'codex', 'Stop', fields);
+  const groupAlias = group.replace(/^\/private(?=\/(?:var|tmp)\/)/, '');
+  const changed = f.lifecycle(groupAlias, 'codex', 'Stop', fields);
   assert.match(JSON.parse(changed).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
   const siteLog = join(group, 'site', '.oner', '001-report', 'oneshot.md');
-  writeFileSync(siteLog, readFileSync(siteLog, 'utf8').replace('Status. running', 'Status. done'));
+  const command = /\x60([^\x60]*run\.mjs status waiting --log [^\x60]+)\x60/.exec(JSON.parse(changed).reason)[1];
+  execFileSync('bash', ['-c', command], { cwd: group, env: f.env, encoding: 'utf8' });
+  assert.match(readFileSync(siteLog, 'utf8'), /^Status\. waiting$/m);
+  assert.match(readFileSync(join(moved, '001-report', 'oneshot.md'), 'utf8'), /^Status\. running$/m);
+  writeFileSync(siteLog, readFileSync(siteLog, 'utf8').replace('Status. waiting', 'Status. done'));
   unlinkSync(serviceLog);
   renameSync(moved, serviceLog);
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
+  const nextPrompt = f.lifecycle(group, 'codex', 'UserPromptSubmit', { ...fields, prompt: 'Continue the service report' });
+  assert.match(nextPrompt, /service\/\.oner\/001-report\/oneshot\.md/);
+  assert.match(JSON.parse(f.lifecycle(group, 'codex', 'Stop', fields)).reason, /service\/\.oner\/001-report\/oneshot\.md is open/);
 });
 
 test('waiting series startup uses a read-only report pointer and keeps open asks', (t) => {
@@ -252,7 +290,7 @@ test('waiting series startup uses a read-only report pointer and keeps open asks
   assert.match(startup, /series is open, waiting \(1 of 1 stages done\)/);
   assert.match(startup, /series\.mjs report --program .*garden\\ site/);
   assert.doesNotMatch(startup, /series\.mjs resume|ask the user/i);
-  assert.doesNotMatch(f.lifecycle(site, 'codex', 'UserPromptSubmit'), /series is waiting/);
+  assert.doesNotMatch(f.lifecycle(site, 'codex', 'UserPromptSubmit'), /An oneshot series/);
 
   const coordinator = join(f.home, 'coordinator.jsonl');
   writeFileSync(coordinator, `<name>oneshot</name>\nseries program: ${record}\n`);
