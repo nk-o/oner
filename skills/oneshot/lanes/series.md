@@ -163,6 +163,13 @@ waiting, and failure. This lane adds what only a program of several stages needs
    dev servers. Never delete the program folder. `dev-tidy` leaves the worktrees and branches
    of every stage not yet done.
 
+   **A team task.** When the program's outcome is a team task, the coordinator holds its one
+   attempt: `task start` when the stages start, `task pause --no-code` once every open
+   stage branch is pushed, since the stages' pull requests carry the work, before handing the series to
+   another computer, and `task finish` once the last stage is verified, per [Attempts and
+   handoff](../references/team.md#attempts-and-handoff). Stage runs open without
+   `--team-task`, because parallel stages of one task would each need the attempt.
+
    **The series log is the handoff**, per **The handoff** in the production reference. The
    program folder holds everything a new coordinator on any host needs: `program.json` for the
    state, `spec.md` and `plan.md` for the contract, `release/` for the tools, `stages/` for every

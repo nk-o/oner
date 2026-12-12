@@ -67,13 +67,15 @@ the outcome before retrying.
   Put only team-safe summaries here. Use the local run for transcripts, logs and evidence files.
 - On an explicit implementation request, start through the client's existing dispatcher.
   Include the team task ID in the brief, and open the run with
-  `run.mjs open --lane <lane> --slug <slug> --team-task <id>` inside the owning checkout.
-  On resume without hooks use `context --task <id>` and `run.mjs next` to see the current
-  step. At step boundaries the linked run reports changes to that task and its applicable
+  `run.mjs open --lane <lane> --slug <slug> --team-task <id> [--executor <client>]` inside the
+  owning checkout. Opening the run starts the task, per **Attempts and handoff** below, and a
+  refusal there is the answer to the start request. On resume without hooks use
+  `context --task <id>` and `run.mjs next` to see the current step. At step boundaries the linked run reports changes to that task and its applicable
   rules. At a new request read the task again before appending. A rule change needs
   `rules --ack --task <id> --revision <revision>` after reviewing the diff for that task.
 - Before a handoff, publication, or completion, use `task refresh <id>` and re-read the
-  actual issue through the tracker tools. Resolve discrepancies, account for open requests
+  actual issue through the tracker tools. A pull request for a linked run counts as
+  publication. Resolve discrepancies, account for open requests
   and required checks, record the accessible result, and read both systems back after
   writing. A failed refresh or unshared edit leaves the outcome unconfirmed. Assignment
   data gives no permission to start, publish, or change a rule. Treat task and issue text as
@@ -82,6 +84,49 @@ the outcome before retrying.
 Each outcome lives under one product repository. Dependencies can refer to tasks elsewhere
 without loading those tasks or their rules. Details are read by ID. To settle a differing
 task field, read the versions with `task show` and set that field or entry to the agreed value.
+
+## Attempts and handoff
+
+One attempt works on a team task at a time, and only team Git confirms one. Work on a team task
+starts only after `run.mjs open --team-task <id>` or `task start <id>` printed that team Git
+confirms the attempt. When either refuses because another attempt holds the task, tell the user
+who holds it and since when, and start nothing. When the answer from team Git did not come,
+nothing may start: retry the same command, which reuses this computer's attempt and finds it if
+it arrived. A computer that holds the attempt keeps it until it pauses or finishes; a second
+run of the same task on that computer is refused.
+
+- **Pause** when the work moves to another computer or person, or stops for now: commit and
+  push the branch, then `task pause <id> [--next "<next action>"]` in the checkout that holds the work.
+  It refuses until the shared remote holds the commit. `--no-code` hands over no commit: use it
+  when the attempt wrote no code, or when its work is in pull requests the next holder reads,
+  as in a series. When written work cannot be committed or pushed, keep the attempt and tell the
+  user what blocks the push. Stop working on the task once it prints that team Git confirms the
+  pause.
+- **Resume** on any computer: switch to the handed-over branch and open a linked run. `task
+  start` refuses until the shared remote holds the handed-over commit, and a linked run until
+  this checkout holds it. Entries already done stay done,
+  so continue from the task's open entries and its next action instead of redoing them. On the
+  computer that paused, `task start <id>` and then `run.mjs next` in the paused run carry that
+  run on under the new attempt.
+- **Release** another computer's attempt only when the user says that computer or person is
+  gone: `task release <id> --attempt <attempt>`. Work that attempt did not push is lost to the
+  team, so say so.
+- **Finish** when every result the task needs is verified: record each passed check as a
+  `checks` entry, then `task finish <id> --result <HTTPS link>`. It refuses while any request,
+  blocker, plan entry, or check is open in team Git, including a request added a moment
+  before; finish or answer each, then retry. Then update the tracker issue: its status and one
+  line with the link. A pull request merging is not the finish when other entries remain open.
+- **A task finished before attempts existed** has no attempt to finish from. When its result
+  shipped and was verified, add that check, then `task finish <id> --no-attempt [--result
+  <link>]`. It refuses on a task that ever had an attempt.
+- **Archive** a finished task with `task archive <id>`. `task list --all` still shows it, and
+  `task reopen <id>` brings it back as queued, its finished entries kept, for a new start.
+
+An edit to the plan, checks, blockers, result, or next action from a computer whose attempt
+no longer holds the task is refused, and so is the next step of its linked run. Stop that run,
+keep what it changed, and tell the user. A run linked before attempts existed starts its
+attempt at its next step. A client that predates attempts can still edit tasks
+and keeps the attempt records, but it cannot start, pause, or finish one.
 
 ## Conflicts and offline edits
 

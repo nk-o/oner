@@ -18,7 +18,11 @@ whether a worker for the task runs, as after a compaction below, and the owner w
 tell.
 
 When a team workspace is connected, route the message through [Team tasks](team.md#team-tasks)
-first. Start a worker below only for work the user asked to start.
+first. Start a worker below only for work the user asked to start. A worker on a team task
+opens its run with the task ID, which confirms its attempt; when that refuses, the refusal is
+the reply to the owner. A message asking to hand a team task over or to stop one goes to its
+worker as a hold, then the worker pauses the task per
+[Attempts and handoff](team.md#attempts-and-handoff).
 
 - A status request is answered from the board and the run logs.
 - A follow-up, an answer, or a design pick for a task on the board goes to that task per **The

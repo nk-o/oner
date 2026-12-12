@@ -13,7 +13,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, wri
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
-import { canonicalTask, entryHash, taskCommand, taskId, taskSummary, validateTask } from './team-tasks.mjs';
+import { applyLifecycle, canonicalTask, entryHash, lifecycleOps, taskCommand, taskId, taskStatus, taskSummary, validateTask } from './team-tasks.mjs';
 
 export class TeamRefusal extends Error {}
 
@@ -178,7 +178,9 @@ export function createTeam(store) {
       for (const name of readdirSync(dir).filter((name) => name.endsWith('.json'))) {
         const record = readJson(join(dir, name), null);
         const valid = folder === 'tasks' ? taskId.test(record?.id) : /^p-[a-f0-9]{10}$/.test(record?.id);
-        if (valid && name === `${record.id}.json`) state.set(record.id, canonical(record));
+        if (!valid || name !== `${record.id}.json`) continue;
+        const lifecycle = folder === 'tasks' ? readJson(join(root, 'attempts', name), null) : null;
+        state.set(record.id, canonical(lifecycle ? { ...record, lifecycle } : record));
       }
     }
     return state;
@@ -226,6 +228,22 @@ export function createTeam(store) {
     const id = resolveId(state, op.project);
     if (!id) return 'missing';
     const record = state.get(id);
+    if (lifecycleOps.has(op.op)) {
+      if (!taskId.test(id)) return 'refused: Only a team task has attempts.';
+      const { outcome, lifecycle, fields } = applyLifecycle(record, op, at);
+      if (outcome === 'applied') state.set(id, canonical({ ...record, ...fields, lifecycle }));
+      return outcome;
+    }
+    // An edit made inside an attempt counts only while that attempt holds the task.
+    if (op.attempt && taskId.test(id)) {
+      const current = record.lifecycle?.attempt;
+      if (current?.id !== op.attempt || current.state !== 'running') {
+        return `refused: Attempt ${op.attempt} no longer holds task ${id}; ${current ? `attempt ${current.id} is ${current.state}` : 'no attempt holds it'}.`;
+      }
+    }
+    if (taskId.test(id) && record.lifecycle?.closed) {
+      return `refused: Task ${id} is finished. Reopen it with \`workspace.mjs task reopen ${id}\` before editing it.`;
+    }
     if (op.op === 'link' || op.op === 'unlink') {
       const has = record.uses.includes(op.uses);
       if ((op.op === 'link') === has) return 'unchanged';
@@ -385,16 +403,16 @@ export function createTeam(store) {
 
   // ---- the shared repository ----
 
-  function lock() {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  function lock(path = lockDir) {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     try {
-      mkdirSync(lockDir);
-      writeFileSync(join(lockDir, 'pid'), `${process.pid}`);
+      mkdirSync(path);
+      writeFileSync(join(path, 'pid'), `${process.pid}`);
       return true;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const age = Date.now() - (statSync(lockDir, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-      const owner = readText(join(lockDir, 'pid'));
+      const age = Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+      const owner = readText(join(path, 'pid'));
       let alive = true;
       try {
         process.kill(Number(owner), 0);
@@ -404,21 +422,25 @@ export function createTeam(store) {
       if (alive && age < LOCK_STALE) return false;
       // Take the dead holder's lock aside in one rename; when another process already took it
       // over, the lock moved aside is that process's, so put it back and wait.
-      const aside = `${lockDir}.${randomUUID()}`;
+      const aside = `${path}.${randomUUID()}`;
       try {
-        renameSync(lockDir, aside);
+        renameSync(path, aside);
       } catch {
         return false;
       }
       if (readText(join(aside, 'pid')) !== owner) {
         try {
-          renameSync(aside, lockDir);
+          renameSync(aside, path);
         } catch {}
         return false;
       }
       rmSync(aside, { recursive: true, force: true });
-      return lock();
+      return lock(path);
     }
+  }
+
+  function unlock(path = lockDir) {
+    if (readText(join(path, 'pid')) === `${process.pid}`) rmSync(path, { recursive: true, force: true });
   }
 
   function writeState(state) {
@@ -428,12 +450,19 @@ export function createTeam(store) {
       if (!records.length && !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
       mkdirSync(dir, { recursive: true });
       const keep = new Set();
-      for (const record of records) {
+      for (const { lifecycle, ...record } of records) {
         const name = `${record.id}.json`;
         keep.add(name);
         const text = `${JSON.stringify(record, null, 2)}\n`;
         const file = join(dir, name);
         if (readText(file) !== text) writeFileSync(file, text);
+        // A client that predates attempts reads and rewrites only the task file, so the
+        // attempt record lives beside it and survives that client's syncs.
+        if (!lifecycle) continue;
+        mkdirSync(join(clone, 'attempts'), { recursive: true });
+        const life = join(clone, 'attempts', name);
+        const lifeText = `${JSON.stringify(lifecycle, null, 2)}\n`;
+        if (readText(life) !== lifeText) writeFileSync(life, lifeText);
       }
       for (const name of readdirSync(dir)) if (name.endsWith('.json') && !keep.has(name)) rmSync(join(dir, name));
     }
@@ -446,7 +475,8 @@ export function createTeam(store) {
 
   // Bring the local copy to the team's latest version, replay local edits on it, and push.
   // Returns { online, pushed, outcomes, error, busy }.
-  function sync({ timeout = GIT_TIMEOUT, push = true } = {}) {
+  // `extra` operations are pushed in this sync or not at all: they never wait in the queue.
+  function sync({ timeout = GIT_TIMEOUT, push = true, extra = [] } = {}) {
     if (!teamMode()) return { online: false, personal: true };
     if (!lock()) return { online: false, busy: true };
     try {
@@ -473,7 +503,8 @@ export function createTeam(store) {
           return { online: true, pushed: false, outcomes: {} };
         }
         const state = load(clone);
-        const ops = pending();
+        const queued = pending();
+        const ops = [...queued, ...extra];
         const outcomes = replay(state, ops, delivered());
         repair(state);
         writeState(state);
@@ -494,7 +525,7 @@ export function createTeam(store) {
             return { online: false, error: error.message };
           }
         }
-        for (const op of ops) {
+        for (const op of queued) {
           if (outcomes[op.id].startsWith('refused')) writeJson(join(dir, 'refused', `${op.id}.json`), { ...op, reason: outcomes[op.id] });
           rmSync(join(pendingDir, `${op.id}.json`), { force: true });
         }
@@ -502,7 +533,7 @@ export function createTeam(store) {
       }
       return { online: true, error: 'the team repository kept changing during this sync; the edits stay local and retry at the next step' };
     } finally {
-      if (readText(join(lockDir, 'pid')) === `${process.pid}`) rmSync(lockDir, { recursive: true, force: true });
+      unlock();
     }
   }
 
@@ -827,9 +858,202 @@ export function createTeam(store) {
     return { text: [...display, ...conflict, ...out].join('\n'), blocked };
   }
 
+  // ---- attempts ----
+  //
+  // One attempt works on a task at a time. A start, pause, release, or finish is pushed with a
+  // normal push on top of the version just read, then read back from team Git; only that read
+  // confirms it. An answer that does not come leaves nothing queued to land later, and a retry
+  // reuses the attempt ID this computer saved before pushing, so a push that arrived is found.
+
+  const launchFile = (id) => join(dir, 'launch', `${sha(JSON.stringify([config().remote, id])).slice(0, 24)}.json`);
+  const launched = (id) => readJson(launchFile(id), null);
+  const forget = (id) => rmSync(launchFile(id), { force: true });
+  // A lost attempt stays recorded, so this computer's later edits of the task carry it and are refused.
+  const lose = (id) => {
+    const local = launched(id);
+    if (local) writeJson(launchFile(id), { ...local, state: 'lost' });
+  };
+  const unreachable = (result) => (result.busy ? 'another team sync is running on this computer' : result.error ?? 'offline');
+
+  function share(id, fields, holds) {
+    const op = { id: randomUUID(), at: new Date().toISOString(), seq: 0, team: config().remote, project: id, ...fields };
+    const early = replay(view(), [op])[op.id];
+    if (early === 'missing') throw new TeamRefusal('The team task no longer exists.');
+    if (early.startsWith('refused')) throw new TeamRefusal(early.slice('refused: '.length));
+    const result = sync({ extra: [op] });
+    const outcome = result.outcomes?.[op.id];
+    if (outcome?.startsWith('refused')) throw new TeamRefusal(outcome.slice('refused: '.length));
+    const readback = result.pushed ? sync({ push: false }) : result;
+    if (readback.busy || !readback.online || readback.error) return { confirmed: false, error: unreachable(readback) };
+    const task = load(clone).get(id);
+    return { confirmed: Boolean(task && holds(task)), task, error: 'team Git does not show the change' };
+  }
+
+  function fresh(repo, id, what) {
+    const result = sync({ push: false });
+    if (result.busy || !result.online || result.error) {
+      throw new TeamRefusal(`Could not read team Git (${unreachable(result)}). ${what} needs team Git to confirm it, so nothing changed. Retry when Git is available.`);
+    }
+    return scopedTask(view(), repo, id).task;
+  }
+
+  // The handed-over commit is on the product's shared remote, not only in a checkout.
+  function reaches(root, { branch, commit }) {
+    try {
+      git(root, ['fetch', '--quiet', '--no-tags', 'origin', `refs/heads/${branch}`]);
+      git(root, ['merge-base', '--is-ancestor', commit, 'FETCH_HEAD']);
+      return null;
+    } catch (error) {
+      return error.message;
+    }
+  }
+
+  const holding = (attempt, state) => (task) => task.lifecycle?.attempt?.id === attempt && task.lifecycle.attempt.state === state;
+
+  function start(repo, id, { executor, client, root, here = false, run } = {}) {
+    if (!teamMode()) throw new TeamRefusal('Connect to the team workspace before starting a team task.');
+    const guard = `${launchFile(id)}.lock`;
+    if (!lock(guard)) throw new TeamRefusal(`Another start of task ${id} is running on this computer. Wait for it to end, then retry.`);
+    try {
+      const task = fresh(repo, id, 'A start');
+      const current = task.lifecycle?.attempt;
+      let local = launched(id);
+      if (local && (local.attempt !== current?.id ? local.state !== 'claiming' : current.state !== 'running')) {
+        forget(id);
+        local = null;
+      }
+      if (local?.state === 'running') return { attempt: local.attempt, task, run: local.run, at: local.at, already: true };
+      let verified;
+      if (current?.state === 'paused' && current.handoff && local?.attempt !== current.id) {
+        if (!root) throw new TeamRefusal('Run the start inside a checkout of the task repository, so it can reach the handed-over work.');
+        const missing = reaches(root, current.handoff);
+        if (missing) {
+          throw new TeamRefusal(`This computer cannot reach commit ${current.handoff.commit} on ${current.handoff.branch} (${missing}). Nothing started. Ask whoever paused attempt ${current.id} to push it.`);
+        }
+        // A run starts from the handed-over work, not from an older copy of its branch.
+        if (here && git(root, ['merge-base', '--is-ancestor', current.handoff.commit, 'HEAD'], { allowFail: true }) === null) {
+          throw new TeamRefusal(`This checkout does not hold the handed-over commit ${current.handoff.commit}. Nothing started. ` +
+            `Run \`git fetch origin ${current.handoff.branch}\` and switch to a branch at that commit, then retry.`);
+        }
+        verified = current.handoff.commit;
+      }
+      const attempt = local?.attempt ?? `a-${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+      writeJson(launchFile(id), { task: id, attempt, state: 'claiming', at: new Date().toISOString() });
+      let shared;
+      try {
+        shared = share(id, { op: 'claim', attempt: { id: attempt, ...(executor ? { executor } : {}), ...(client ? { client } : {}) },
+          from: current?.id ?? null, ...(verified ? { verified } : {}) }, holding(attempt, 'running'));
+      } catch (error) {
+        forget(id);
+        throw error;
+      }
+      if (!shared.confirmed) {
+        throw new TeamRefusal(`Team Git did not confirm the start (${shared.error}). Do not work on task ${id} yet. ` +
+          `Retry \`workspace.mjs task start ${id}\`: it reuses attempt ${attempt} and finds it if the start arrived.`);
+      }
+      writeJson(launchFile(id), { task: id, attempt, state: 'running', at: new Date().toISOString(), ...(run ? { run } : {}) });
+      return { attempt, task: shared.task };
+    } finally {
+      unlock(guard);
+    }
+  }
+
+  // The commit the attempt now holding the task was handed, when it took over a pause.
+  function handedTo(id) {
+    const lifecycle = view().get(id)?.lifecycle;
+    const from = lifecycle?.attempt?.from;
+    return from ? lifecycle.history.find((attempt) => attempt.id === from)?.handoff : undefined;
+  }
+
+  // A run on this computer works under the attempt; one task never has two runs here.
+  function bindRun(id, attempt, run) {
+    const local = launched(id);
+    if (local?.attempt === attempt && local.state === 'running') writeJson(launchFile(id), { ...local, run });
+  }
+
+  function owned(id, what) {
+    const local = launched(id);
+    if (local?.state !== 'running') {
+      throw new TeamRefusal(`This computer holds no attempt on task ${id}. Only the computer whose attempt holds the task can ${what} it.`);
+    }
+    return local.attempt;
+  }
+
+  function settled(id, shared, attempt, what) {
+    if (!shared.confirmed) {
+      throw new TeamRefusal(`Team Git did not confirm the ${what} (${shared.error}). Attempt ${attempt} still holds task ${id}. Retry the same command.`);
+    }
+    forget(id);
+    return shared.task;
+  }
+
+  function pause(repo, id, { root, branch, commit, noCode = false, next } = {}) {
+    const attempt = owned(id, 'pause');
+    const current = fresh(repo, id, 'A pause');
+    // A retry after a lost answer reports the pause team Git already holds.
+    if (current.lifecycle?.attempt?.id === attempt && current.lifecycle.attempt.state === 'paused') {
+      forget(id);
+      return { attempt, handoff: current.lifecycle.attempt.handoff, earlier: true, next: current.next };
+    }
+    let handoff;
+    if (!noCode) {
+      if (!root) throw new TeamRefusal('Run the pause inside the checkout that holds the work, or pass --no-code when nothing was written.');
+      // .gitignore is left out: opening a run adds the run folder to it.
+      if (!commit && git(root, ['status', '--porcelain', '--', '.', ':(exclude).gitignore'])) {
+        throw new TeamRefusal(`Commit and push the work in this checkout first; a pause hands over only pushed commits. Attempt ${attempt} still holds task ${id}.`);
+      }
+      handoff = { branch: branch ?? git(root, ['rev-parse', '--abbrev-ref', 'HEAD']), commit: git(root, ['rev-parse', '--verify', `${commit ?? 'HEAD'}^{commit}`]) };
+      const missing = reaches(root, handoff);
+      if (missing) {
+        throw new TeamRefusal(`Push ${handoff.branch} first: the shared remote does not hold ${handoff.commit} (${missing}). Attempt ${attempt} still holds task ${id}.`);
+      }
+    }
+    if (next) checkText('The next action', next);
+    let shared;
+    try {
+      shared = share(id, { op: 'pause', attempt, ...(handoff ? { handoff } : {}), ...(next ? { next } : {}) }, holding(attempt, 'paused'));
+    } catch (error) {
+      if (/no longer holds/.test(error.message)) lose(id);
+      throw error;
+    }
+    const task = settled(id, shared, attempt, 'pause');
+    return { attempt, handoff: task.lifecycle.attempt.handoff, asked: handoff };
+  }
+
+  function release(repo, id, attempt) {
+    fresh(repo, id, 'A release');
+    const shared = share(id, { op: 'release', attempt }, holding(attempt, 'released'));
+    if (!shared.confirmed) throw new TeamRefusal(`Team Git did not confirm the release (${shared.error}). Retry the same command.`);
+    if (launched(id)?.attempt === attempt) lose(id);
+  }
+
+  function finish(repo, id, { result, noAttempt = false } = {}) {
+    const attempt = noAttempt ? null : owned(id, 'finish');
+    fresh(repo, id, 'Finishing a task');
+    let shared;
+    try {
+      shared = share(id, { op: 'finish', attempt, ...(result ? { result } : {}) }, (task) => task.lifecycle?.closed?.attempt === attempt);
+    } catch (error) {
+      if (attempt && /no longer holds/.test(error.message)) lose(id);
+      throw error;
+    }
+    if (!attempt) {
+      if (!shared.confirmed) throw new TeamRefusal(`Team Git did not confirm the finish (${shared.error}). Retry the same command.`);
+      return shared.task;
+    }
+    return settled(id, shared, attempt, 'finish');
+  }
+
+  function archive(repo, id, reopen = false) {
+    fresh(repo, id, reopen ? 'Reopening a task' : 'Archiving a task');
+    const shared = share(id, { op: reopen ? 'reopen' : 'archive' }, (task) => (reopen ? !task.lifecycle?.closed : Boolean(task.lifecycle?.archived)));
+    if (!shared.confirmed) throw new TeamRefusal(`Team Git did not confirm it (${shared.error}). Retry the same command.`);
+    return shared.task;
+  }
+
   // At session start, a run's start, and each step: refresh, then report what the agent must
   // see. Personal mode returns at once without touching the network.
-  function boundary(repo, { gate = false, task, confirm = false } = {}) {
+  function boundary(repo, { gate = false, task, confirm = false, attempt } = {}) {
     if (!teamMode() && task) throw new TeamRefusal('Connect to the team workspace before reading this task.');
     if (!teamMode()) return { text: '', blocked: false };
     const result = sync(gate ? { timeout: STEP_TIMEOUT } : { timeout: HOOK_TIMEOUT, push: false });
@@ -840,11 +1064,25 @@ export function createTeam(store) {
     else if (result.error) out.push(`Team workspace: ${result.error}.`);
     if (task) {
       if (confirm && (!result.online || result.error)) throw new TeamRefusal('Could not confirm the latest task in team Git. Retry online.');
-      const active = taskBoundary(state, repo, task, { gate });
+      let held = attempt;
+      if (attempt) {
+        const current = state.get(task)?.lifecycle?.attempt;
+        const local = launched(task);
+        // A later attempt this computer started on the same task carries the run on.
+        if (current?.state === 'running' && current.id !== attempt && local?.state === 'running' && local.attempt === current.id) held = current.id;
+        // The run that finished the task still records its own completion.
+        else if (confirm && current?.id === attempt && current.state === 'done') held = attempt;
+        else if (current?.id !== attempt || current.state !== 'running') {
+          if (local?.attempt === attempt) lose(task);
+          throw new TeamRefusal(`Attempt ${attempt} no longer holds team task ${task}: ${taskStatus(state.get(task) ?? {})}. ` +
+            'Stop work on this run and keep what it changed; `workspace.mjs task show` names who holds the task now.');
+        }
+      }
+      const active = taskBoundary(state, repo, task, { gate, peek: confirm && !attempt });
       const unshared = taskSyncNotes(task);
       if (confirm && unshared.length) throw new TeamRefusal(unshared.join('\n'));
       out.push(...unshared);
-      return { ...active, text: [gate ? '' : text, active.text, ...out].filter(Boolean).join('\n') };
+      return { ...active, attempt: held, text: [gate ? '' : text, active.text, ...out].filter(Boolean).join('\n') };
     }
     out.push(...notes());
     if (!record) return { text: [text, ...out].join('\n'), blocked: Boolean(ambiguous) };
@@ -900,18 +1138,19 @@ export function createTeam(store) {
   return {
     config, teamMode, connect, sync, view, pending, queue, record, context, boundary, ackRules, offer, problems,
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
+    start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
     checkRepo, canonical, describeRule, projectFor, roleIn, repoKeyIn,
   };
 }
 
 // The commands `workspace.mjs` passes on. `repo` is the current checkout's repository key.
-export function teamCommand(team, command, args, { repo, normalize }) {
+export function teamCommand(team, command, args, { repo, normalize, root }) {
   const flags = Object.create(null);
   const rest = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal'].includes(arg)) flags[arg.slice(2)] = true;
+    if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal', '--all', '--no-code', '--no-attempt'].includes(arg)) flags[arg.slice(2)] = true;
     else if (arg.startsWith('--')) {
       if (args[index + 1] === undefined) throw new TeamRefusal(`${arg} needs a value.`);
       (flags[arg.slice(2)] ??= []).push(args[index + 1]);
@@ -952,7 +1191,7 @@ export function teamCommand(team, command, args, { repo, normalize }) {
       if (!flags.ack) throw new TeamRefusal('Usage: workspace.mjs rules --ack');
       return `${team.ackRules(here(), one('task'), one('revision'))}\n`;
     case 'task':
-      return taskCommand(team, rest, flags, repo);
+      return taskCommand(team, rest, flags, repo, root);
     case 'project': {
       const [action, id, other] = rest;
       if (team.teamMode()) team.sync();

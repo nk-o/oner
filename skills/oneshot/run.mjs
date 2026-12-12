@@ -2,7 +2,7 @@
 // Open a oneshot run, track its steps and requests, and record decisions and status.
 // Switch lanes, reopen steps, or read unread messages from the run's inbox.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -12,7 +12,7 @@ import { ensureIgnored, hasTask, resumeBranch, save, store, taskId, tasks, repoK
 
 const lanes = new URL('./lanes/', import.meta.url);
 const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
-  'Options: open [--inbox <absolute path>] [--team-task <id>], inbox [--attach <absolute path>] [--seen <count>]';
+  'Options: open [--inbox <absolute path>] [--team-task <id> [--executor <name>]], inbox [--attach <absolute path>] [--seen <count>]';
 const itemPattern = /^- \[([ x])\] (.*)$/;
 const skipPattern = /^(.*?)( skip: .*)?$/;
 
@@ -163,6 +163,7 @@ function openRun(root, branch, args) {
   let slug;
   let inbox;
   let teamTask;
+  let executor;
   const requests = [];
   for (let index = 0; index < args.length; index += 2) {
     const [flag, value] = args.slice(index, index + 2);
@@ -175,10 +176,11 @@ function openRun(root, branch, args) {
     if (flag === '--lane' && lane === undefined) lane = value;
     else if (flag === '--slug' && slug === undefined) slug = value;
     else if (flag === '--team-task' && teamTask === undefined) teamTask = value;
+    else if (flag === '--executor' && executor === undefined) executor = value;
     else if (flag === '--inbox' && inbox === undefined && isAbsolute(value)) inbox = value;
     else requireArgs(false);
   }
-  requireArgs(lane && slug && !/[\\/]/.test(slug));
+  requireArgs(lane && slug && !/[\\/]/.test(slug) && (teamTask || executor === undefined));
   if (branch === 'HEAD') throw new Refusal('Cannot open a run with a detached HEAD.');
   const defaultName = defaultBranch();
   if (defaultName ? branch === defaultName : ['main', 'master'].includes(branch)) {
@@ -206,9 +208,10 @@ function openRun(root, branch, args) {
   if (number === 999) throw new Refusal('No three-digit run numbers are available.');
   const directory = join(folder, `${String(number + 1).padStart(3, '0')}-${slug}`);
   const path = join(directory, 'oneshot.md');
+  const { attempt, summary } = teamTask ? claim(root, teamTask, executor, path) : {};
   const lines = [
     `# ${slug}`, '', `Lane. ${lane}`, `Branch. ${branch}`, `Base. ${base}`, 'Issue. pending', 'Status. running',
-    ...(teamTask ? [`Team task. ${teamTask}`] : []),
+    ...(teamTask ? [`Team task. ${teamTask}`, `Team attempt. ${attempt}`] : []),
     ...(inbox ? [`Inbox. 0 ${inbox}`] : []), '',
     '## Requests', ...requests, '',
     '## Lane', ...steps.map(({ title }) => `- [ ] ${title}`), '',
@@ -224,7 +227,8 @@ function openRun(root, branch, args) {
   mkdirSync(directory);
   writeAtomic(path, lines.join('\n'));
   saveCopy(path);
-  return `${team}${relative(root, path)}\n${output}`;
+  if (teamTask) createTeam(store()).bindRun(teamTask, attempt, path);
+  return `${summary ?? team}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in team Git.\n` : ''}${relative(root, path)}\n${output}`;
 }
 
 function updateInbox(lines, seen, attach) {
@@ -399,9 +403,28 @@ function main([command, ...args]) {
   const before = readFileSync(path, 'utf8');
   const lines = before.split('\n');
   const teamTask = lines.find((line) => line.startsWith('Team task. '))?.slice('Team task. '.length);
+  const attemptAt = lines.findIndex((line) => line.startsWith('Team attempt. '));
+  const attempt = attemptAt === -1 ? undefined : lines[attemptAt].slice('Team attempt. '.length);
   const step = ['next', 'done'].includes(command);
   const completion = command === 'status' && args[0] === 'done';
-  const team = step || (teamTask && completion) ? teamBoundary(root, teamTask, Boolean(teamTask && completion)) : '';
+  const held = {};
+  let team = step || (teamTask && completion) ? teamBoundary(root, teamTask, Boolean(teamTask && completion), attempt, held) : '';
+  if (teamTask && step && !attempt) {
+    // A run linked before attempts existed starts its attempt at its next step.
+    const { attempt: claimed, summary } = claim(root, teamTask, undefined, path);
+    team = summary;
+    lines.splice(lines.findIndex((line) => line.startsWith('Team task. ')) + 1, 0, `Team attempt. ${claimed}`);
+    createTeam(store()).bindRun(teamTask, claimed, path);
+  } else if (held.attempt && held.attempt !== attempt) {
+    const local = createTeam(store()).launched(teamTask);
+    const bound = local?.run;
+    if (bound && bound !== path && active(bound, local.at)) {
+      throw new Refusal(`Attempt ${held.attempt} of team task ${teamTask} belongs to the run in ${bound}. Continue there; this run's attempt ${attempt} no longer holds the task.`);
+    }
+    holdsHandoff(root, createTeam(store()), teamTask);
+    lines[attemptAt] = `Team attempt. ${held.attempt}`;
+    createTeam(store()).bindRun(teamTask, held.attempt, path);
+  }
   const output = updateRun(command, args, lines);
   const after = lines.join('\n');
   if (after !== before) writeAtomic(path, after);
@@ -411,17 +434,57 @@ function main([command, ...args]) {
 
 // A run starts and moves between steps on the team's latest projects and rules. A changed
 // mandatory rule or a field with two versions holds the run until someone settles it.
-function teamBoundary(root, task, confirm = false) {
+function teamBoundary(root, task, confirm = false, attempt = undefined, held = {}) {
   let result;
   try {
-    result = createTeam(store()).boundary(repoKey(root), { gate: true, task, confirm });
+    result = createTeam(store()).boundary(repoKey(root), { gate: true, task, confirm, attempt });
   } catch (error) {
     if (task) throw new Refusal(error.message);
     process.stderr.write(`The team workspace was not checked: ${error.message.trim()}\n`);
     return '';
   }
   if (result.blocked) throw new Refusal(result.text);
+  held.attempt = result.attempt;
   return result.text ? `${result.text}\n` : '';
+}
+
+// Work on a team task starts only under an attempt team Git confirmed, and one task has one
+// run on this computer.
+// A bound run counts as active while its log says so. A missing log is a run another process
+// is still opening only right after its claim; openRun writes the log within that minute.
+const OPENING = 60_000;
+const active = (log, since) => {
+  if (!statSync(log, { throwIfNoEntry: false })?.isFile()) return Date.now() - Date.parse(since ?? 0) < OPENING;
+  return /^Status\. (running|waiting)$/m.test(readFileSync(log, 'utf8'));
+};
+
+// A run starts from the work its attempt was handed, not from an older copy of the branch.
+function holdsHandoff(root, team, task) {
+  const handoff = team.handedTo(task);
+  if (handoff && spawnSync('git', ['-C', root, 'merge-base', '--is-ancestor', handoff.commit, 'HEAD']).status !== 0) {
+    throw new Refusal(`This checkout does not hold the handed-over commit ${handoff.commit}. Run \`git fetch origin ${handoff.branch}\` and switch to a branch at that commit, then retry.`);
+  }
+}
+
+function claim(root, task, executor, path) {
+  const team = createTeam(store());
+  let started;
+  try {
+    started = team.start(repoKey(root), task, { executor, root, here: true, run: path });
+  } catch (error) {
+    throw new Refusal(error.message);
+  }
+  const other = started.already && started.run;
+  if (other && other !== path && active(other, started.at)) {
+    throw new Refusal(statSync(other, { throwIfNoEntry: false })
+      ? `Team task ${task} already runs on this computer in ${other}. Continue that run, or pause the task before opening another.`
+      : `Another open of team task ${task} on this computer may still be writing ${other}. Retry in a minute.`);
+  }
+  // Only the attempt's first run starts from the handoff; later runs may have rewritten it.
+  if (!started.run) holdsHandoff(root, team, task);
+  const context = team.taskBoundary(team.view(), repoKey(root), task);
+  if (context.blocked) throw new Refusal(context.text);
+  return { attempt: started.attempt, summary: `${context.text}\n` };
 }
 
 function saveCopy(path) {

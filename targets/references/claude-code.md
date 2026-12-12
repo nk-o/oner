@@ -4,7 +4,8 @@ For a connected Oner workspace, read [Team tasks]({{skills_dir}}/oneshot/referen
 When hooks are unavailable, run `workspace.mjs context` from the product checkout, or
 `workspace.mjs context --task <id>` when continuing a known task. Use the tracker's existing
 tools in this session to check the linked issue. If they are unavailable, leave tracker
-work pending until the issue can be read.
+work pending, and pause, publish, or finish no team task, until the issue can be read. Open a
+linked run with `--executor "Claude Code"` so the team sees which client works on it.
 
 Ask questions through `AskUserQuestion` when it can ask the question. Use the numbered chat
 format in `AGENTS.md` when the tool is unavailable or does not permit the request.

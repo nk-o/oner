@@ -154,7 +154,9 @@ released.
   cases>" --stage <id>` per **Waiting** in the production reference. Otherwise run `pr`, push the
   branch, and open the PR using `pr`'s instructions for the active client, its attach step for
   the captures included. When the branch already has a pull request, push to it, follow the same client's linking
-  instructions, and edit the description only if the change made it wrong. When the
+  instructions, and edit the description only if the change made it wrong. A run log with a
+  `Team task.` line reads the task and its issue again first, and finishes the task only per
+  **Attempts and handoff** in [the team workspace](../references/team.md#attempts-and-handoff). When the
   run log names an issue, update it for the open pull request per the `issue-tracker` skill. Do
   not merge, and do not run `wt finish`.
 - **Watch.** Run `pr-wait` on the pull request until it is ready. Each fix it pushes runs
