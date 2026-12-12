@@ -58,9 +58,6 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary
   # holds, then bring back this branch's run when the checkout lacks it.
   node "$(dirname "$0")/workspace.mjs" import "$root" "$primary" >/dev/null 2>&1 || true
   node "$(dirname "$0")/workspace.mjs" resume --hook 2>/dev/null || true
-  # The team's latest projects and rules for this repository, or the one-time offer of a team
-  # repository. Without a connected team this stays offline.
-  node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true
 fi
 
 runner="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/run.mjs"
@@ -109,6 +106,15 @@ for candidate in "$@"; do
   if [ -n "$status" ]; then log="$candidate"; break; fi
   grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"
 done
+if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
+  team_task=""
+  [ -z "$log" ] || team_task="$(sed -n 's/^Team task\. //p' "$log" | head -n 1)"
+  if [ -n "$team_task" ]; then
+    node "$(dirname "$0")/workspace.mjs" context --hook --task "$team_task" 2>&1 || true
+  else
+    node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true
+  fi
+fi
 [ -n "$primary" ] || { found="${log:-$closed}"; [ -z "$found" ] || runner="cd \"${found%/.oner/*}\" && $runner"; }
 
 # Every open program, one folder per line. Several can run at once.

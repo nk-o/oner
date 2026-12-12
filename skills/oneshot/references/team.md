@@ -1,7 +1,7 @@
 # The team workspace
 
-A team shares its projects and their rules through one private Git repository. Runs, notes,
-checks, and everything else in the local workspace stay on each computer. Every command below
+A team shares projects, rules, and explicit task summaries through one private Git repository.
+Local run logs, notes, and detailed checks stay on each computer. Every command below
 is `{{skills_dir}}/oneshot/workspace.mjs`, run inside a checkout of the product repository.
 
 ## Connecting
@@ -38,7 +38,49 @@ removes it.
 
 When a mandatory rule that applies here changes, `run.mjs` refuses the next step and prints the
 old and new text. Check the current step and anything already done in it against the new rule,
-redo what it breaks, then run `rules --ack` and repeat the refused command.
+redo what it breaks, then run the acknowledgement command shown and repeat the refused command.
+
+## Team tasks
+
+For each request, read `context`, the current local run or board entry, and `task list` in the
+owning checkout. Read a likely match with `task show <id>` and the linked issue through the
+existing tracker tools. A question gets an answer through the active client. Append a
+follow-up to the existing result. Create or reuse one tracker issue for a result that can
+independently be assigned, deferred, or canceled. A request to create, assign, or defer a
+task ends with the stored assignment or deferral. It needs a separate instruction to start
+implementation. If the tracker search or create result is unknown, stop creation and check
+the outcome before retrying.
+
+- Register the issue returned by the tracker with `task add --outcome <stable tracker ID>
+  --tracker <issue URL> --goal "<one line>"`. The ID is the same across cloned repositories
+  and issue title changes. A retry finds the existing ID. Set the assignee, priority,
+  workflow status, and relationships through the tracker tools and read them back.
+- Record the actual agent with `task set <id> --executor <name>` and a postponement with
+  `task set <id> --disposition deferred`. Record the next action with `--next`, other team
+  task dependencies with repeated `--depends-on`, and an accessible outcome with
+  `--result <HTTPS link>`. Use `--disposition queued` when explicitly rescheduling.
+- Add a compact technical item with `task entry <id> <plan|requests|checks|decisions|blockers>
+  <stable key> --text "<summary>"`. Use a stable key for each distinct request so another
+  session can retry it. Add a plan parent with `--parent <key>` and plan dependencies with
+  repeated `--depends-on <key>`. Use the same key with `--state done` to resolve the entry
+  or `--revise "<summary>"` to update it.
+  Put only team-safe summaries here. Use the local run for transcripts, logs and evidence files.
+- On an explicit implementation request, start through the client's existing dispatcher.
+  Include the team task ID in the brief, and open the run with
+  `run.mjs open --lane <lane> --slug <slug> --team-task <id>` inside the owning checkout.
+  On resume without hooks use `context --task <id>` and `run.mjs next` to see the current
+  step. At step boundaries the linked run reports changes to that task and its applicable
+  rules. At a new request read the task again before appending. A rule change needs
+  `rules --ack --task <id> --revision <revision>` after reviewing the diff for that task.
+- Before a handoff, publication, or completion, use `task refresh <id>` and re-read the
+  actual issue through the tracker tools. Resolve discrepancies, account for open requests
+  and required checks, record the accessible result, and read both systems back after
+  writing. A failed refresh or unshared edit leaves the outcome unconfirmed. Assignment
+  data gives no permission to start, publish, or change a rule.
+
+Each outcome lives under one product repository. Dependencies can refer to tasks elsewhere
+without loading those tasks or their rules. Details are read by ID. To settle a differing
+task field, read the versions with `task show` and set that field or entry to the agreed value.
 
 ## Conflicts and offline edits
 

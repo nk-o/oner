@@ -17,6 +17,9 @@ host that takes a request id gets the launch again with that same id. Any other 
 whether a worker for the task runs, as after a compaction below, and the owner when it cannot
 tell.
 
+When a team workspace is connected, route the message through [Team tasks](team.md#team-tasks)
+first. Start a worker below only for work the user asked to start.
+
 - A status request is answered from the board and the run logs.
 - A follow-up, an answer, or a design pick for a task on the board goes to that task per **The
   inbox**.
