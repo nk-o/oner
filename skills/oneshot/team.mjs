@@ -601,6 +601,9 @@ export function createTeam(store) {
       if (!before) changes.push({ id, before: null, after: rule });
       else if (before.hash !== ruleHash(rule)) changes.push({ id, before: before.rule, after: rule });
     }
+    for (const [id, before] of Object.entries(seen.rules ?? {})) {
+      if (!now[id]) changes.push({ id, before: before.rule, after: null });
+    }
     return changes;
   }
 
@@ -693,6 +696,10 @@ export function createTeam(store) {
     const conflicts = record.conflicts ?? [];
     const blocked = changes.length > 0 || conflicts.length > 0;
     for (const change of changes) {
+      if (!change.after) {
+        out.push(`Mandatory rule ${change.id} of ${record.name} no longer applies:\n- ${describeRule(change.before)}`);
+        continue;
+      }
       out.push(change.before
         ? `Mandatory rule ${change.id} of ${record.name} changed:\n- ${describeRule(change.before)}\n+ ${describeRule(change.after)}`
         : `Mandatory rule ${change.id} of ${record.name} is new:\n+ ${describeRule(change.after)}`);

@@ -358,6 +358,26 @@ test('a mandatory rule changed mid-run holds the next step until reviewed; advic
   assert.equal(a.run(ra, 'next').status, 2);
 });
 
+test('removing a mandatory rule holds the current step until review', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const b = w.member('bob');
+  const ra = a.checkout('app', 'https://example.test/acme/app.git');
+  const rb = b.checkout('app', 'https://example.test/acme/app.git');
+  a.ws(ra, 'connect', w.team);
+  b.ws(rb, 'connect', w.team);
+  const app = b.id(b.ws(rb, 'project', 'add', '--name', 'App', '--purpose', 'Reports'));
+  const rule = b.rule(b.ws(rb, 'rule', 'add', app, '--text', 'Use annual totals', '--mandatory', '--decision', 'Lead'));
+  const step = nextStep(a.run(ra, 'open', '--lane', 'fix', '--slug', 'report', '--request', 'Update report').stdout);
+
+  b.ws(rb, 'rule', 'remove', app, rule);
+  const held = a.run(ra, 'done', step);
+  assert.equal(held.status, 2);
+  assert.match(held.stderr, /no longer applies:\n- mandatory: Use annual totals/);
+  a.ws(ra, 'rules', '--ack');
+  assert.equal(a.run(ra, 'done', step).status, 0);
+});
+
 test('duplicates made offline merge under one ID and links follow it', (t) => {
   const w = world(t);
   const a = w.member('alice');
