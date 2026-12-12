@@ -25,6 +25,8 @@ A team can share its projects and their rules through a private Git repository, 
 Connect each computer once, from any checkout: `node skills/oneshot/workspace.mjs connect <url>`.
 It refuses a repository anyone can read and publishes none of the local runs. Without it, oner
 stays local and makes no network call of its own.
+When the team workspace is connected, use the [team task instructions](skills/oneshot/references/team.md#team-tasks)
+to route messages and share compact task state across clients.
 
 ## 2. Check the machine, without asking
 

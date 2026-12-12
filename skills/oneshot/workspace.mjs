@@ -15,9 +15,10 @@
 //   workspace.mjs sync
 //   workspace.mjs project <list|show|add|repo|set|use> ...
 //   workspace.mjs rule <show|add|set|remove> <project> ...
-//   workspace.mjs rules --ack
+//   workspace.mjs rules --ack [--task <id> --revision <revision>]
+//   workspace.mjs task <list|show|refresh|add|set|entry> ...
 //
-// The last six are the team workspace, in team.mjs.
+// The team commands are in team.mjs.
 //
 // A task's files are stored by content hash and task.json names the current set, so a save
 // cut off anywhere leaves the previous set whole. Each checkout remembers the version it last
@@ -476,7 +477,7 @@ function main([command, ...args]) {
       const root = checkoutRoot();
       const out = teamCommand(createTeam(store()), command, args, { repo: root ? repoKey(root) : null, normalize: normalizeRemote });
       if (out !== null) return out;
-      throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|where|connect|context|sync|project|rule|rules> [arguments]');
+      throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|where|connect|context|sync|project|rule|rules|task> [arguments]');
     }
   }
 }

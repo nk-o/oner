@@ -50,6 +50,16 @@ screen, or the error text, and read the description of each match that looks clo
   work closes.
 - **Nothing matches.** The work opens no issue for itself.
 
+## Team tasks
+
+Use [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks) when a connected team
+workspace is in scope. An explicit assignment request can create or reuse the issue for an
+independently assignable outcome. Search open and closed issues and read the matching issue
+before creating. Use its stable tracker ID to register the shared task. If the create response
+is missing, read tracker history before retrying. Keep the human assignee, priority, workflow
+status and links in the tracker. Use the existing tracker tools and read back changes. Keep
+technical steps, the actual executor and the resume point in the team workspace.
+
 ## The lifecycle
 
 Before the first write, read the issue: its status, checklist, parent, attachments, and which

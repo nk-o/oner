@@ -12,7 +12,7 @@ import { ensureIgnored, hasTask, resumeBranch, save, store, taskId, tasks, repoK
 
 const lanes = new URL('./lanes/', import.meta.url);
 const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
-  'Options: open [--inbox <absolute path>], inbox [--attach <absolute path>] [--seen <count>]';
+  'Options: open [--inbox <absolute path>] [--team-task <id>], inbox [--attach <absolute path>] [--seen <count>]';
 const itemPattern = /^- \[([ x])\] (.*)$/;
 const skipPattern = /^(.*?)( skip: .*)?$/;
 
@@ -162,6 +162,7 @@ function openRun(root, branch, args) {
   let lane;
   let slug;
   let inbox;
+  let teamTask;
   const requests = [];
   for (let index = 0; index < args.length; index += 2) {
     const [flag, value] = args.slice(index, index + 2);
@@ -173,6 +174,7 @@ function openRun(root, branch, args) {
     requireArgs(singleLine(value));
     if (flag === '--lane' && lane === undefined) lane = value;
     else if (flag === '--slug' && slug === undefined) slug = value;
+    else if (flag === '--team-task' && teamTask === undefined) teamTask = value;
     else if (flag === '--inbox' && inbox === undefined && isAbsolute(value)) inbox = value;
     else requireArgs(false);
   }
@@ -190,6 +192,7 @@ function openRun(root, branch, args) {
   });
   if (kept) throw new Refusal(`A run for this branch is open in the local workspace: ${kept.id}. Run \`run.mjs next\` to restore it, then \`status stopped "<reason>"\` on it to start over.`);
 
+  const team = teamBoundary(root, teamTask, Boolean(teamTask));
   const steps = laneSteps(lane);
   const base = git('rev-parse', 'HEAD');
   const folder = join(root, '.oner');
@@ -205,6 +208,7 @@ function openRun(root, branch, args) {
   const path = join(directory, 'oneshot.md');
   const lines = [
     `# ${slug}`, '', `Lane. ${lane}`, `Branch. ${branch}`, `Base. ${base}`, 'Issue. pending', 'Status. running',
+    ...(teamTask ? [`Team task. ${teamTask}`] : []),
     ...(inbox ? [`Inbox. 0 ${inbox}`] : []), '',
     '## Requests', ...requests, '',
     '## Lane', ...steps.map(({ title }) => `- [ ] ${title}`), '',
@@ -220,7 +224,7 @@ function openRun(root, branch, args) {
   mkdirSync(directory);
   writeAtomic(path, lines.join('\n'));
   saveCopy(path);
-  return `${relative(root, path)}\n${output}`;
+  return `${team}${relative(root, path)}\n${output}`;
 }
 
 function updateInbox(lines, seen, attach) {
@@ -387,14 +391,17 @@ function main([command, ...args]) {
 
   const root = git('rev-parse', '--show-toplevel');
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-  const team = ['open', 'next', 'done'].includes(command) ? teamBoundary(root) : '';
-  if (command === 'open') return team + openRun(root, branch, args);
+  if (command === 'open') return openRun(root, branch, args);
 
   const path = override ?? findLog(root, branch, true) ?? workspace(() => resumeBranch(root, branch)?.path);
   if (!path) throw new Refusal(`No open oneshot run for branch ${branch}.`);
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Refusal(`Run log not found: ${path}`);
   const before = readFileSync(path, 'utf8');
   const lines = before.split('\n');
+  const teamTask = lines.find((line) => line.startsWith('Team task. '))?.slice('Team task. '.length);
+  const step = ['next', 'done'].includes(command);
+  const completion = command === 'status' && args[0] === 'done';
+  const team = step || (teamTask && completion) ? teamBoundary(root, teamTask, Boolean(teamTask && completion)) : '';
   const output = updateRun(command, args, lines);
   const after = lines.join('\n');
   if (after !== before) writeAtomic(path, after);
@@ -404,11 +411,12 @@ function main([command, ...args]) {
 
 // A run starts and moves between steps on the team's latest projects and rules. A changed
 // mandatory rule or a field with two versions holds the run until someone settles it.
-function teamBoundary(root) {
+function teamBoundary(root, task, confirm = false) {
   let result;
   try {
-    result = createTeam(store()).boundary(repoKey(root), { gate: true });
+    result = createTeam(store()).boundary(repoKey(root), { gate: true, task, confirm });
   } catch (error) {
+    if (task) throw new Refusal(error.message);
     process.stderr.write(`The team workspace was not checked: ${error.message.trim()}\n`);
     return '';
   }

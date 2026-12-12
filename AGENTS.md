@@ -269,6 +269,8 @@ screen holds or does goes to the product's specs.
   A follow-up goes to the existing task. A delegate carrying a task brief does that task
   itself. In the Codex CLI, other standalone clients, or with `oneshot` disabled, run the task
   here, in the checkout the app gave this thread, through the same skills.
+- For a connected team workspace, route questions, assignments, postponements, follow-ups,
+  and explicit starts through [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks).
 - A skill I name takes precedence. For a request in plain words, use the first matching row.
 
   | Request | Action |

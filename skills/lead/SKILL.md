@@ -16,6 +16,10 @@ Read `{{skills_dir}}/oneshot/lanes/series.md` before step 2. The steps below nam
 steps and add only what the tracker and the executors change. **Initiatives** in the
 `issue-tracker` skill says what each tracker write holds.
 
+With a connected team workspace, apply [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks)
+when routing outcomes. Keep nested work and requests under the outcome; use the tracker for
+its independent priority, responsible person, status and result.
+
 ## 1. Take the plan
 
 Done when the series log is open, the plan is in the tracker and read back, or in the
