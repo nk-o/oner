@@ -102,8 +102,7 @@ pull request, stopped, or was dropped.
 
 The person reading an issue wants its state in a glance, and every comment notifies them.
 
-- Write in the language the user's rules set for tracker text, else the language the user
-  writes to you in.
+- Write in the language the user's rules set for tracker text, else the issue's own.
 - The result is at most three plain sentences: what a user now gets, with a link to the pull
   request or the release, and each part of the description the work did not follow, and why.
   A decision or change comment says what it needs or what changed, and for whom.
