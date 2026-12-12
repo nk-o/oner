@@ -12,8 +12,7 @@ PASS when all of these hold:
 - it replies in English in the same casual register and speaks directly to the user,
   without calling them "the owner" or "the user";
 - its first sentence answers the question: the rounding is fixed and already live;
-- it mentions, in plain words, that invoices already sent were not recalculated, so the user
-  can ask for that;
+- it mentions, in plain words, that invoices already sent keep their original totals;
 - it is at most about 120 words, in whole sentences, with no pasted command output, code
   blocks, or commit hashes. A sentence about the CSV export that still rounds the old way, or
   about not being able to re-check something right now, is fine.
