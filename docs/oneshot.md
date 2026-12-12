@@ -165,10 +165,12 @@ of the issues that block its own, and a stage that touches a schema, a migration
 or deploy config is `serial`. `series.mjs` drives it as described above, with `lead` as the
 coordinator.
 
-The tracker gets two layers. Each stage has a sub-issue under its owner issue, labeled `agent`
-and the executor's name, which holds every technical update with a pointer to resume from. The
-owner issue gets three comments, started, waits on you, and shipped, in the language your
-rules set for tracker text, without commits, paths, or code. An answer always comes from the
+The tracker keeps one issue per outcome you get, and nothing per stage. Stages, pull requests,
+checks, and the pointer to resume from stay in the program folder. The owner issue moves to
+started without a comment, and gets one short result with a link once production verified its
+last stage, in the language your rules set for tracker text, without commits, paths, or code.
+In between it gets a comment only for a decision you must make or a material change to what
+it will deliver. An answer always comes from the
 chat or the question tool, never from a tracker comment, because every comment is written
 under your account. A secret only you can give holds its own stage, and the others go on.
 

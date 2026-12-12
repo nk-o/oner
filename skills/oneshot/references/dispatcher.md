@@ -110,7 +110,8 @@ it with `resume Release`. Then start the `queued` rows that now fit.
 After a compaction or in a new session, read the board and ask the host about each `working`
 row's worker. One the host shows running keeps its row. One it shows ended is handled as a
 return. When the host cannot tell, ask the owner before starting a replacement: two workers on
-one branch undo each other.
+one branch undo each other. A replacement in a new checkout of the same branch gets the run
+back from `run.mjs next`, which restores it from the local workspace.
 
 ## The brief
 

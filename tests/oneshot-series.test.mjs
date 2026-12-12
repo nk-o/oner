@@ -11,6 +11,9 @@ import { isolateWorkerRegistry } from './series-worker-registry.mjs';
 const seriesScript = resolve('skills/oneshot/series.mjs');
 const hook = resolve('skills/oneshot/hook.sh');
 const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+// Keep every spawned hook and run out of the user's own local workspace.
+process.env.ONER_WORKSPACE ??= mkdtempSync(join(tmpdir(), 'oneshot-workspace-'));
+process.on('exit', () => rmSync(process.env.ONER_WORKSPACE, { recursive: true, force: true }));
 const fixtures = [];
 afterEach(() => {
   for (const root of fixtures.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -66,6 +69,7 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
   writeFileSync(ghLog, '');
   const { env: registryEnv, registry } = isolateWorkerRegistry(root, cache ? dirname(cache) : root);
   const env = { ...process.env, ...registryEnv, DEVSERVERS_STATE: join(root, 'devservers'), DEVSERVERS_PRESSURE: 'normal',
+    ONER_WORKSPACE: join(root, 'workspace'),
     PATH: `${bin}:${process.env.PATH}`, GH_STATE: ghState, GH_LOG: ghLog };
 
   const program = join(repo, '.oner', '001-billing');

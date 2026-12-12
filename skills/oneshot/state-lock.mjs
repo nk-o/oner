@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +49,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else {
     for (const { file, raw, next } of changes) {
       if (next === raw) continue;
+      if (next === null) {
+        rmSync(file, { force: true });
+        continue;
+      }
       const tmp = `${file}.${process.pid}.tmp`;
       writeFileSync(tmp, next, { mode: 0o600 });
       renameSync(tmp, file);

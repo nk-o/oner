@@ -114,10 +114,10 @@ waiting, and failure. This lane adds what only a program of several stages needs
    Ship. Its Verify step also writes the stage's production check into the program's
    `release/`, runs it against production as it is, and logs that it fails there, or why no
    read-only check can see the stage. Its report is a status note, because the series goes on.
-   An open pull request finishes the stage run, not the stage. A stage run whose brief carries a
-   tracker sub-issue writes it per **Layers** in `issue-tracker` until its pull request opens,
-   and never after; a `fix-forward` run writes no issue, and its `Issue.` line reads `none (the
-   coordinator writes <sub-issue>)`.
+   An open pull request finishes the stage run, not the stage. A stage of a `lead` program writes
+   nothing to the tracker, a `fix-forward` run included: its coordinator writes the owner issue
+   per **Initiatives** in `issue-tracker`, and the run's `Issue.` line reads `none (the
+   coordinator writes <owner issue>)`.
 
    **What a stage creates for its checks, it removes.** A local database, container, bucket, or
    temporary directory a stage run makes is named with the stage id, such as

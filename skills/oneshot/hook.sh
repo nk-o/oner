@@ -7,6 +7,9 @@
 #
 # SessionStart first moves the old state folder into .oner/ through
 # migrate.mjs, then prints the open asks in .oner/requests.md, in any session.
+# In a checkout it also copies the runs there into the local workspace through
+# workspace.mjs and restores this branch's run when the checkout lacks it.
+# SessionStart and Stop save the open run there, edits made outside run.mjs too.
 # SessionStart and UserPromptSubmit print one reminder, which the host adds to
 # the model's context. PermissionRequest hands the request to permission.mjs
 # while a run or a series this session drives is running, so the user is asked
@@ -49,6 +52,10 @@ else
 fi
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
   node "$(dirname "$0")/migrate.mjs" "$root" "$primary" 2>&1 || true
+  # The local workspace keeps every run outside the checkout: copy in what this checkout
+  # holds, then bring back this branch's run when the checkout lacks it.
+  node "$(dirname "$0")/workspace.mjs" import "$root" "$primary" >/dev/null 2>&1 || true
+  node "$(dirname "$0")/workspace.mjs" resume --hook 2>/dev/null || true
 fi
 
 runner="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/run.mjs"
@@ -118,6 +125,15 @@ if [ "$branch" = "HEAD" ]; then
     done
   done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
 fi
+case "$(field '.hook_event_name // empty')" in
+  SessionStart|Stop)
+    [ -z "$log" ] || node "$(dirname "$0")/workspace.mjs" save --log "$log" --client "$host" >/dev/null 2>&1 || true
+    # series.mjs writes a program's state on its own, so its log is saved here too.
+    while IFS= read -r program; do
+      [ -z "$program" ] || [ ! -f "$program/oneshot.md" ] ||
+        node "$(dirname "$0")/workspace.mjs" save --log "$program/oneshot.md" --client "$host" >/dev/null 2>&1 || true
+    done <<< "$programs" ;;
+esac
 [ -n "$log" ] || [ -n "$closed" ] || [ -n "$programs" ] || [ "$delegate" = true ] ||
   [ "$(field '.hook_event_name // empty')" = UserPromptSubmit ] ||
   { [ "$(field '.hook_event_name // empty')" != PermissionRequest ] && has_asks; } || exit 0

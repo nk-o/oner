@@ -5,7 +5,9 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+
+import { ensureIgnored, hasTask, resumeBranch, save, store, taskId, tasks, repoKey } from './workspace.mjs';
 
 const lanes = new URL('./lanes/', import.meta.url);
 const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
@@ -181,6 +183,11 @@ function openRun(root, branch, args) {
   }
   const existing = findLog(root, branch);
   if (existing) throw new Refusal(`A run is already open: ${relative(root, existing)}`);
+  const kept = workspace(() => {
+    const repo = repoKey(root);
+    return tasks().find((task) => ['running', 'waiting'].includes(task.status) && task.repo === repo && task.branch === branch);
+  });
+  if (kept) throw new Refusal(`A run for this branch is open in the local workspace: ${kept.id}. Run \`run.mjs next\` to restore it, then \`status stopped "<reason>"\` on it to start over.`);
 
   const steps = laneSteps(lane);
   const base = git('rev-parse', 'HEAD');
@@ -202,17 +209,16 @@ function openRun(root, branch, args) {
     '## Lane', ...steps.map(({ title }) => `- [ ] ${title}`), '',
     '## Gate', '', '## Assumptions', '', '## Checks', '', '## Review', '',
   ];
-  const output = nextStep(lines);
-  const ignorePath = join(root, '.gitignore');
-  const ignore = statSync(ignorePath, { throwIfNoEntry: false }) ? readFileSync(ignorePath, 'utf8') : '';
-  if (!ignore.split(/\r?\n/).includes('.oner/')) {
-    const newline = ignore.includes('\r\n') ? '\r\n' : '\n';
-    const separator = ignore && !ignore.endsWith('\n') ? newline : '';
-    writeAtomic(ignorePath, ignore + separator + '.oner/' + newline);
+  // An archived run of the same branch, base, and folder keeps its history: this one gets its own id.
+  if (workspace(() => hasTask(taskId(lines.join('\n'), repoKey(root), basename(directory))))) {
+    lines.splice(3, 0, `Task. t${randomUUID().replaceAll('-', '').slice(0, 15)}`);
   }
+  const output = nextStep(lines);
+  ensureIgnored(root);
   mkdirSync(folder, { recursive: true });
   mkdirSync(directory);
   writeAtomic(path, lines.join('\n'));
+  saveCopy(path);
   return `${relative(root, path)}\n${output}`;
 }
 
@@ -382,7 +388,7 @@ function main([command, ...args]) {
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
   if (command === 'open') return openRun(root, branch, args);
 
-  const path = override ?? findLog(root, branch, true);
+  const path = override ?? findLog(root, branch, true) ?? workspace(() => resumeBranch(root, branch)?.path);
   if (!path) throw new Refusal(`No open oneshot run for branch ${branch}.`);
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Refusal(`Run log not found: ${path}`);
   const before = readFileSync(path, 'utf8');
@@ -390,7 +396,26 @@ function main([command, ...args]) {
   const output = updateRun(command, args, lines);
   const after = lines.join('\n');
   if (after !== before) writeAtomic(path, after);
+  saveCopy(path);
   return output;
+}
+
+function saveCopy(path) {
+  const saved = workspace(() => save(path));
+  if (saved?.outcome === 'conflict') {
+    process.stderr.write(`This run changed in another checkout too. The local workspace keeps that version and set this copy aside (\`workspace.mjs show ${saved.id}\`). ` +
+      `To continue from that version, move this run folder out of the checkout and run \`run.mjs next\`; to make this copy the current one, run \`workspace.mjs save --force --log ${path}\`.\n`);
+  }
+}
+
+// The workspace keeps a copy for another checkout or client; a failure there never stops the run.
+function workspace(action) {
+  try {
+    return action();
+  } catch (error) {
+    process.stderr.write(`The local workspace at ${store()} was not updated: ${error.message.trim()}\n`);
+    return undefined;
+  }
 }
 
 try {

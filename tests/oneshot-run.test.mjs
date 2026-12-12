@@ -22,7 +22,11 @@ const nameMechanism = step('fix.md', 'Name the mechanism');
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'oneshot-run-'));
+  // Each fixture gets its own local workspace, so no run reaches the user's.
+  process.env.ONER_WORKSPACE = mkdtempSync(join(tmpdir(), 'oneshot-run-workspace-'));
+  const workspace = process.env.ONER_WORKSPACE;
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trimEnd();
   git('init', '-q', '-b', 'main');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'Fixture', '--allow-empty');

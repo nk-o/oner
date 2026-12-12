@@ -33,14 +33,15 @@ Done when the run log's `Issue.` line names each issue the task belongs to, or r
 
 First take the issues the task already names: the brief, the branch name, the pull request,
 the spec. A stage of a series takes its series log's `Issue.` line, and a `lead` stage the
-sub-issue its brief carries, and neither searches. Otherwise search the home's open issues,
+owner issue its brief names, and neither searches. Otherwise search the home's open issues,
 started ones included, with two or three terms from the task, such as the feature's name, the
 screen, or the error text, and read the description of each match that looks close.
 
 - **The task is what the issue asks for**, all of it or a part. The issue is in scope: put it
   on the `Issue.` line, with `part` when the task covers only some of it. Several can be.
-- **The issue is in progress elsewhere**: it has an open pull request, or an `agent`
-  sub-issue that is not done, from work other than this run and its series. Ask the user,
+- **The issue is in progress elsewhere**: it has an open pull request, or an open `agent`
+  sub-issue that an older version of `lead` created, from work other than this run and its
+  series. Ask the user,
   before the work's first edit, whether to wait for that work, join it, or go on separately.
   Waiting is the recommendation, and a run that takes it ends `stopped: <issue> in progress
   in <link>`.
@@ -61,14 +62,16 @@ happen.
 | Work starts (in `oneshot`, once the gate is settled) | the first started status, unless already started, done, or canceled | none |
 | A checklist item is done and verified | unchanged | tick it, and change no other text in the description |
 | A pull request opens | review, when it closes the issue and the automation did not move it | the pull request as a link attachment when the tracker did not attach it |
-| The work waits on someone other than the user | unchanged | a comment of its own: who and what |
-| The work that closes the issue merged, or shipped without a pull request | done | none beyond the closing comment |
-| The work is dropped before it ships | the status it had before | the closing comment says why |
+| The work waits on a decision or an action from someone other than the user | unchanged | a comment of its own: who and what |
+| The work that closes the issue merged or shipped, and is verified | done | the result |
+| The work is dropped, or what the issue will get changes materially | the status it had before, when dropped | a comment of its own: what changed and why |
 
-An issue marked `part` moves to started like any other and stays there, moved back when the
-automation took it further: the work ticks what it did, and the closing comment names what is
-left. A question for the user is asked in the chat, and only
-a `lead` owner issue also records it, per **Layers**.
+The result is the issue's one comment about the work, written once the work is verified, never
+while it is in progress: no comment at the start, at a pull request, or at the end of a session
+whose work is not done yet. An issue marked `part` moves to started like any other and stays
+there, moved back when the automation took it further: the work ticks what it did, and writes
+the result only when the issue's own outcome is verified. A question for the user is asked in
+the chat, and only a `lead` owner issue also records it, per **Initiatives**.
 
 ## At the end of the session
 
@@ -79,12 +82,11 @@ Every session that worked on an in-scope issue ends here, whether its work merge
 pull request, stopped, or was dropped.
 
 1. **The issue.** Read it, apply the lifecycle row for where the work ended, and read it back.
-   Write the closing comment now, even when the pull request is still open, because the
-   session that opened it may be the last one that knows what it ships. A later session that
-   merges it reads the status back and edits that comment's waiting part away. A `lead`
-   sub-issue gets no closing comment and no status change here, per **Layers**.
+   Work that waits at an open pull request, stopped, or is not yet verified writes no comment:
+   what a later session needs stays in the run log and the pull request. A `lead` stage run
+   skips this step, because its coordinator writes the owner issue per **Initiatives**.
 2. **The parent.** After an issue closes, read its parent. Close it with a one-sentence
-   comment when every sub-issue is done or canceled and its description asks for nothing that
+   result when every sub-issue is done or canceled and its description asks for nothing that
    none of them covered. Otherwise leave it open and name what is left in the run log. A parent
    that `lead`'s `tracker.json` names as an owner issue is `lead`'s to close. Go no higher
    than the parent. After a merge by hand, only the tracker's own automation closes the
@@ -93,7 +95,7 @@ pull request, stopped, or was dropped.
    change a user would notice or an unrelated problem, gets an issue. Search the home for it
    first, as in **Find the issue**. A match gets a related link and no comment. Otherwise
    create one in the home: a title, one to three sentences on what a user would notice, and a
-   related link to the in-scope issue. Name each in the closing comment.
+   related link to the in-scope issue. Name each in the result when the session writes one.
 4. **Related issues** from the start's search get a related link to the in-scope issue.
 
 ## Writing to the tracker
@@ -101,45 +103,38 @@ pull request, stopped, or was dropped.
 The person reading an issue wants its state in a glance, and every comment notifies them.
 
 - Write in the language the user's rules set for tracker text, else the issue's own.
-- A comment is at most three plain sentences: what changed for a user, what is left, what it
-  waits on. The closing comment also names each part of the description the work did not
-  follow, and why.
-- What a later agent needs (repository, branch, pushed commit, pull request, last verified
-  step, checks run) goes below those sentences in one collapsed block, titled in the comment's
-  language: `>>> Title` and a closing `>>>` line in Linear, `<details><summary>Title</summary>`
-  on GitHub, and a last paragraph under that title where the tracker has no collapsed block.
-  Nothing technical goes above it. Link the pull request and the issues, and leave local
-  paths, such as a run log's absolute path, out of every comment.
-- One closing comment per issue per session. A later write in the same session edits it
-  instead of adding one. A waiting comment stays a comment of its own, because it has to
-  notify, and the comments of **Layers** follow their own rule.
+- The result is at most three plain sentences: what a user now gets, with a link to the pull
+  request or the release, and each part of the description the work did not follow, and why.
+  A decision or change comment says what it needs or what changed, and for whom.
+- No commit, branch, path, code, check output, or log line in any comment. What a later agent
+  needs stays in the run log and the pull request.
+- One result per issue. A later write edits it instead of adding one. A decision or change
+  comment stays a comment of its own, because it has to notify.
 
 ## The pull request
 
 A pull request that finishes the issue ends its body with the keyword the tracker closes on
 (`Fixes ENG-123`, `Closes #42`). One that finishes only part of it, such as a spec, one stage,
-or an issue marked `part`, carries a partial reference (`Part of ENG-123`, `Refs #42`), and so
-does a `lead` stage's pull request for its sub-issue, per **Layers**.
+or an issue marked `part`, carries a partial reference (`Part of ENG-123`, `Refs #42`). A
+`lead` stage's pull request refers to its owner issue that way too, because the issue stays
+open until production verifies its last stage.
 
-## Layers
+## Initiatives
 
-An initiative that `lead` runs keeps two layers in the tracker, because the owner reads one and
-the executors write the other.
+An initiative that `lead` runs keeps one issue per outcome a user gets, the owner issue, and
+nothing finer, because the person reading the tracker plans by outcomes and every write
+notifies them. The stages, their pull requests, checks, decisions, and resume points live in
+the program folder.
 
-- **The owner issue** holds one outcome a user gets. It gets three comments, each its own:
-  started, waits on you (the question and its options), and shipped (what the user now gets).
-  None carries a commit, a branch, a path, code, or a log line. These replace the lifecycle's
-  comments.
-- **The `agent` sub-issue** holds one stage, which is one pull request. It sits under its owner
-  issue, labeled `agent` and the executor's name, such as `codex`. It carries one agent
-  comment, created when the stage starts and edited in place at every step after: one sentence
-  on where the stage stands (started, pull request open, waits on what, merged, released), and
-  the resume pointer in the collapsed block. It has one writer at a time: the stage run until
-  its pull request opens, with that edit as its last write, then the coordinator. The stage's
-  pull request refers to the sub-issue with a partial reference, never a closing keyword,
-  because the sub-issue stays open until production verifies the stage. The coordinator closes
-  it when `series.mjs next` records the stage done, and a failed production check leaves it
-  open with its comment edited to say so.
+- **The owner issue** follows the lifecycle, written by the coordinator alone: its status
+  moves to started, with no comment, when its first stage starts, and to done with the result
+  once production verified its last stage. Between them it gets a comment only for a decision
+  the user must make (the question and its options) or a material change to what the issue
+  will get. A restart reads the issue's comments first and writes only a missing one.
+- **A stage writes no tracker record.** No sub-issue, label, or comment per stage, pull
+  request, or step, and a stage run writes nothing to the tracker. A failed production check
+  stays in the series log, and the owner issue stays open with no new comment unless the
+  failure needs the user's decision.
 - **Approvals never come from a comment.** Every comment an agent writes is authored as the
   owner's account, so a comment cannot tell the owner's answer from an agent's text. An answer,
   an approval, or a release authorization comes from the chat or the host's question tool.

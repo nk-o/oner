@@ -19,7 +19,9 @@ brief in this checkout. Otherwise, in the owner's Claude Code or T3 Code session
 the next step with its full text, `done "<title>"` ticks it (`--skip "<reason>"` for a step
 you decide not to run), `reopen "<title>"` opens it and every step after it again, `lane`
 switches the lane, and `request`, `decide`, `inbox`, and `status` write the rest. It refuses a
-step out of order and a `done` status with lines still open.
+step out of order and a `done` status with lines still open. Each write also copies the run
+folder into the local workspace, a store outside every checkout and the install, so a run
+outlives its checkout; a final `status` archives it there.
 
 ## The contract
 
@@ -167,8 +169,11 @@ says which steps it skips and why.
 
 The investigation lane writes nothing, so it skips this step.
 
-**Resume before you open.** `run.mjs next` finds an open run on this branch. When it finds one
-and the task is that run, take the step it prints. A log with a `Program.` line is in its
+**Resume before you open.** `run.mjs next` finds an open run on this branch, and restores it
+from the local workspace when this checkout lacks it, such as a fresh clone after the first
+was deleted. When it finds one and the task is that run, take the step it prints. A run on
+another branch, or a finished one to reopen, is in `{{skills_dir}}/oneshot/workspace.mjs list
+--all`, and `workspace.mjs resume --task <id>` brings it back into this checkout. A log with a `Program.` line is in its
 **Release** step: continue that program with `--program`. A log with an `Auto.` line finishes
 under [its original unattended terms](references/legacy-auto.md). A log with a `Lead.` line
 belongs to `lead`: take it over per **Taking a series over** in `{{skills_dir}}/lead/SKILL.md`.

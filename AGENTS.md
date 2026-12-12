@@ -339,6 +339,6 @@ screen holds or does goes to the product's specs.
   each issue an audit I asked for lists. Write to no other issue. This is my standing
   permission for those writes.
 - `lead` may also create what its plan needs: the project, milestones, owner issues and the
-  decisions document of a plan I asked it to write, and one sub-issue per stage under an owner
-  issue, with the `agent` and executor labels, created when missing, per **Layers** in the
-  `issue-tracker` skill. The owner issues of a plan I asked `lead` to write or run are in scope.
+  decisions document of a plan I asked it to write. It creates no issue, label, or comment per
+  stage or step, per **Initiatives** in the `issue-tracker` skill. The owner issues of a plan I
+  asked `lead` to write or run are in scope.

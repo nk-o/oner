@@ -9,11 +9,11 @@ description: >-
 # Lead
 
 `lead` coordinates an initiative and writes no code. It plans with the user, writes the
-program, hands each stage to an executor, and keeps the tracker's two layers current. Each
+program, hands each stage to an executor, and keeps its owner issues current. Each
 stage is an oneshot stage run, and `{{skills_dir}}/oneshot/series.mjs` holds the program's
 state. In the owner's dispatcher session, follow **From the dispatcher** before running the program.
 Read `{{skills_dir}}/oneshot/lanes/series.md` before step 2. The steps below name its
-steps and add only what the tracker and the executors change. **Layers** in the
+steps and add only what the tracker and the executors change. **Initiatives** in the
 `issue-tracker` skill says what each tracker write holds.
 
 ## 1. Take the plan
@@ -134,10 +134,11 @@ through:
 
 ```json
 { "tracker": "linear", "project": "<id or url>",
-  "stages": { "<stage id>": { "ownerIssue": "<id>", "subIssue": null, "executor": "<provider>" } } }
+  "stages": { "<stage id>": { "ownerIssue": "<id>", "executor": "<provider>" } } }
 ```
 
-`subIssue` stays null until the stage starts. `executor` is the one the stop approved. With no
+`executor` is the one the stop approved. A `subIssue` that an older version wrote stays as
+it is and gets no new writes. With no
 tracker, the approved executor of each stage is one line in the series log's **Gate**.
 
 ## 5. Run the stages
@@ -149,39 +150,30 @@ Work step 5 of `series.md` as the coordinator, with these rules on top of its ac
   starts other providers' delegates, map the row's provider, model, and effort to the ids the
   host lists. In T3 Code, use the [executor reference](references/t3-code.md). Other hosts use
   the providers they support.
-- **`start`**, or a `build` for a stage with no sub-issue yet. Create the stage's sub-issue
-  under its owner issue, titled `<program slug>/<stage id>: <stage title>`, labeled `agent` and
-  the executor, with its one agent comment per **Layers** in `issue-tracker`, and record its id
-  in `tracker.json`. Every sub-issue write below edits that comment. A `start` printed again for
-  the same stage reuses the sub-issue `tracker.json` holds, or the one under that owner issue
-  with that title when the id was not saved.
-  The first stage of an owner issue to start also posts that issue's started comment. The
-  stage's brief carries the sub-issue. Its run puts it on its log's `Issue.` line and writes
-  it per **Layers** until its pull request opens, and never writes the owner issue.
-- **After the pull request opens**, the sub-issue is the coordinator's alone: the merge, the
-  release, a fix-forward, a wait. A `fix` or `fix-forward` delegate writes nothing to the
-  tracker, and a `fix-forward` brief says so, per **A stage run** in `series.md`. A production check that fails leaves the sub-issue open, and the coordinator edits
-  its agent comment to say so, the same comment after a restart.
+- **`start`.** The first stage of an owner issue to start moves that issue to started, with
+  no comment. A `start` printed again after a restart finds it started and writes nothing. The stage's brief names the owner issue, and the stage run writes nothing to
+  the tracker, per **A stage run** in `series.md`. A production check that fails leaves the
+  owner issue open and is written in the series log.
 - **A question for the user about one stage**, such as a decision or a review. Run
   `series.mjs wait <reason> "<action>" --stage <id>`, unless `next` printed it as `ask` for
-  that stage, which means the wait is recorded. Write the reason on the sub-issue, post the
-  waits-on-you comment on the owner issue with the question and its options, and ask through
+  that stage, which means the wait is recorded. When it is a decision the user must make, post
+  a comment on the owner issue with the question and its options, and ask through
   the question routing in `AGENTS.md`. An `ask -` whose text names `stage <id>:` is that
-  stage's wait, already recorded: write its comments if they are missing and answer it with
+  stage's wait, already recorded: write its decision comment if it is missing and answer it with
   `resume --stage <id>`. Any other `ask -`, such as a lost login, is a wait of the whole program,
   follows **Waiting** in the [production reference](../oneshot/references/production.md), and writes to no owner issue.
 - **A secret only the user can give** blocks its stage alone. Ask it per **Things only the
   user can do are asked once** in `oneshot`. Where the stage waits on it, run `wait input "<the
-  secret it needs>" --stage <id>`, and the reason goes on the sub-issue and in a waits-on-you
-  comment.
-- **`tracker`**, printed once `next` records a stage done: close the sub-issue per that action
-  in `series.md`. Once every stage of an owner issue is tracked, post the shipped comment, what
-  the user now gets, and move the issue to done.
+  secret it needs>" --stage <id>`. The owner issue gets no comment for it.
+- **`tracker`**, printed once `next` records a stage done: per that action in the
+  [production reference](../oneshot/references/production.md), once every stage of an owner
+  issue is done and verified in production, post the result, what the user now gets with a
+  link, in the user's language, and move the issue to done.
 
 **When an executor fails.** Write one line in the series log naming the failure at once, so
 a coordinator that takes over knows it. A delegate stopped by a usage or rate limit starts
 again on a fresh delegate on the same provider. That retry is not a switch, keeps the stage's
-executor and label, and asks nothing. A delegate that cannot start, or fails twice on the
+executor, and asks nothing. A delegate that cannot start, or fails twice on the
 same error, a limit hit twice included, needs another provider, and that switch follows the
 host.
 Where the host's executor reference says a switch needs the user, run `series.mjs wait
@@ -190,8 +182,7 @@ decision "<the executor and its failure>; recommended: <the next executor by tie
 session's own provider first, skipping every executor that already failed on this stage, and
 once every enabled executor the host can start has failed on it, run that `wait decision` and
 ask. Record the executor the stage actually moves to, the tier's or the one the user picked,
-once it starts: where the stop recorded the old one, and as the executor label on the stage's
-sub-issue. The next stage tries its recommended executor again.
+once it starts, where the stop recorded the old one. The next stage tries its recommended executor again.
 
 ## From the dispatcher
 
@@ -262,7 +253,6 @@ names, whether or not this session has its tool, in order, as if every stage shi
 wait, unless the user names a scenario, such as a stage whose production check failed. A
 scenario's stage follows it and ends where it ends, and the stages after it start nothing.
 Each write is one numbered line, `<operation> | <issue> | <labels> | <text>`, with an operation
-from `create issue`, `create comment`, `edit comment`, `set status <status>`, and `set
-labels`, and a sub-issue, which a dry run never creates, named by its title. Done when
+from `create issue`, `create comment`, `edit comment`, and `set status <status>`. Done when
 `series.mjs report --program <folder>` lists every stage as incomplete. It changes nothing,
 where `next` would record the program's first actions.

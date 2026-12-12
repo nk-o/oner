@@ -6,6 +6,9 @@ import { join, resolve } from 'node:path';
 import { afterEach, test } from 'node:test';
 
 const hook = resolve('skills/oneshot/hook.sh');
+// Keep every spawned hook and run out of the user's own local workspace.
+process.env.ONER_WORKSPACE ??= mkdtempSync(join(tmpdir(), 'oneshot-workspace-'));
+process.on('exit', () => rmSync(process.env.ONER_WORKSPACE, { recursive: true, force: true }));
 const fixtures = [];
 afterEach(() => {
   for (const root of fixtures.splice(0)) rmSync(root, { recursive: true, force: true });
