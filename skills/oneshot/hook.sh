@@ -8,7 +8,9 @@
 # SessionStart first moves the old state folder into .oner/ through
 # migrate.mjs, then prints the open asks in .oner/requests.md, in any session.
 # In a checkout it also copies the runs there into the local workspace through
-# workspace.mjs and restores this branch's run when the checkout lacks it.
+# workspace.mjs and restores this branch's run when the checkout lacks it, then
+# prints the team workspace's projects and rules for this repository, or once
+# offers a team repository.
 # SessionStart and Stop save the open run there, edits made outside run.mjs too.
 # SessionStart and UserPromptSubmit print one reminder, which the host adds to
 # the model's context. PermissionRequest hands the request to permission.mjs
@@ -56,6 +58,9 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary
   # holds, then bring back this branch's run when the checkout lacks it.
   node "$(dirname "$0")/workspace.mjs" import "$root" "$primary" >/dev/null 2>&1 || true
   node "$(dirname "$0")/workspace.mjs" resume --hook 2>/dev/null || true
+  # The team's latest projects and rules for this repository, or the one-time offer of a team
+  # repository. Without a connected team this stays offline.
+  node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true
 fi
 
 runner="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/run.mjs"
