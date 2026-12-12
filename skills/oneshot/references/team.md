@@ -97,8 +97,10 @@ run of the same task on that computer is refused.
 
 - **Pause** when the work moves to another computer or person, or stops for now: push the
   branch, then `task pause <id> [--next "<next action>"]` in the checkout that holds the work.
-  It refuses until the shared remote holds the commit, and `--no-code` hands over no code. Stop
-  working on the task once it prints that team Git confirms the pause.
+  It refuses until the shared remote holds the commit. `--no-code` is only for an attempt that
+  wrote no code; when written work cannot be committed or pushed, keep the attempt and tell the
+  user what blocks the push. Stop working on the task once it prints that team Git confirms the
+  pause.
 - **Resume** on any computer: switch to the handed-over branch and open a linked run. The start
   refuses until this checkout can reach the handed-over commit. Entries already done stay done,
   so continue from the task's open entries and its next action instead of redoing them.
