@@ -5,9 +5,9 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
-import { ensureIgnored, resumeBranch, save, store, tasks, repoKey } from './workspace.mjs';
+import { ensureIgnored, hasTask, resumeBranch, save, store, taskId, tasks, repoKey } from './workspace.mjs';
 
 const lanes = new URL('./lanes/', import.meta.url);
 const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
@@ -209,12 +209,16 @@ function openRun(root, branch, args) {
     '## Lane', ...steps.map(({ title }) => `- [ ] ${title}`), '',
     '## Gate', '', '## Assumptions', '', '## Checks', '', '## Review', '',
   ];
+  // An archived run of the same branch, base, and folder keeps its history: this one gets its own id.
+  if (workspace(() => hasTask(taskId(lines.join('\n'), repoKey(root), basename(directory))))) {
+    lines.splice(3, 0, `Task. t${randomUUID().replaceAll('-', '').slice(0, 15)}`);
+  }
   const output = nextStep(lines);
   ensureIgnored(root);
   mkdirSync(folder, { recursive: true });
   mkdirSync(directory);
   writeAtomic(path, lines.join('\n'));
-  workspace(() => save(path));
+  saveCopy(path);
   return `${relative(root, path)}\n${output}`;
 }
 
@@ -392,8 +396,15 @@ function main([command, ...args]) {
   const output = updateRun(command, args, lines);
   const after = lines.join('\n');
   if (after !== before) writeAtomic(path, after);
-  workspace(() => save(path, { force: command === 'reopen' }));
+  saveCopy(path);
   return output;
+}
+
+function saveCopy(path) {
+  const saved = workspace(() => save(path));
+  if (saved?.outcome === 'conflict') {
+    process.stderr.write(`This run changed in another checkout too. The local workspace keeps that version and set this copy aside: \`workspace.mjs show ${saved.id}\`.\n`);
+  }
 }
 
 // The workspace keeps a copy for another checkout or client; a failure there never stops the run.

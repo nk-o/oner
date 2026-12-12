@@ -12,8 +12,10 @@
 //   workspace.mjs where
 //
 // A task's files are stored by content hash and task.json names the current set, so a save
-// cut off anywhere leaves the previous set whole. A save that would drop a ticked step, a
-// ticked request, or a decision the stored log holds is kept aside as a conflict instead.
+// cut off anywhere leaves the previous set whole. Each checkout remembers the version it last
+// synced and the files it held then: a copy unchanged since then is behind and changes
+// nothing, and a copy changed while another checkout saved a newer version is kept aside
+// whole as a conflict. The repository's .oner/requests.md merges by line the same way.
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -82,9 +84,8 @@ export function taskId(text, repo, folder) {
   return header(lines, 'Task') ?? `t${sha(key).slice(0, 15)}`;
 }
 
-// Lines a later state of the same run keeps: a step or request once ticked stays ticked
-// unless the run reopened it, and a decision stays.
-const facts = (text) => text.split('\n').map((line) => line.trimEnd()).filter((line) => /^- \[x\] |^decided: /.test(line));
+const setKey = (files) => sha(JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))));
+const writerOf = (root) => `${hostname()}:${realpathSync(root)}`;
 
 function writeAtomic(path, data, mode = 0o600) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -128,6 +129,7 @@ const readTask = (id) => {
   const raw = readText(join(taskDir(id), 'task.json'));
   return { raw, task: raw ? JSON.parse(raw) : null };
 };
+export const hasTask = (id) => readTask(id).task !== null;
 
 export function tasks() {
   let names;
@@ -186,46 +188,87 @@ export function save(log, { client, force = false, now = new Date().toISOString(
   const state = OPEN.has(status.split(':')[0]) ? 'open' : 'archived';
   const checkout = realpathSync(root);
   const machine = hostname();
-  const writer = `${machine}:${checkout}`;
+  const held = setKey(files);
   let outcome;
   update(id, (task) => {
     outcome = 'unchanged';
-    const attempts = [...(task?.attempts ?? [])];
+    const attempts = (task?.attempts ?? []).map((a) => ({ ...a }));
     let attempt = attempts.find((a) => a.host === machine && a.checkout === checkout);
     const known = Boolean(attempt);
     if (!attempt) attempts.push(attempt = { host: machine, checkout, client: client ?? null, first: now, last: now });
     const renamed = Boolean(client && attempt.client !== client);
     if (renamed) attempt.client = client;
-    // The checkout that wrote last edits its own copy freely, a lane switch or a hand edit
-    // included. Another checkout is checked, because its copy may be behind.
-    const stored = task?.files?.['oneshot.md'] && readText(join(dir, 'blobs', task.files['oneshot.md']));
-    if (stored !== null && stored !== undefined && !force && task.writer && task.writer !== writer) {
-      const incoming = new Set(facts(text));
-      if (facts(stored).some((line) => !incoming.has(line))) {
-        const same = (task.conflicts ?? []).some((c) => c.files['oneshot.md'] === files['oneshot.md']);
-        outcome = 'conflict';
-        if (same && known) return null;
-        attempt.last = now;
-        return { ...task, attempts, conflicts: same ? task.conflicts : [...(task.conflicts ?? []), { at: now, host: machine, checkout, files }] };
-      }
+    const rev = task?.rev ?? 0;
+    const current = task ? setKey(task.files) : null;
+    const synced = attempt.held !== undefined && attempt.rev === rev && attempt.held === held;
+    // Behind: nothing changed here since this checkout last synced, so a newer version stays.
+    if (task && !force && current !== held && attempt.held === held) {
+      if (!renamed) return null;
+      return { ...task, attempts };
     }
-    const changed = !task || JSON.stringify(task.files) !== JSON.stringify(files) || task.status !== status ||
-      task.branch !== branch || task.folder !== folder;
-    if (!changed && known && !renamed) return null;
+    if (task && !force && current !== held && attempt.rev !== rev) {
+      // Both this copy and the stored one changed since this checkout last synced.
+      outcome = 'conflict';
+      const conflicts = task.conflicts ?? [];
+      if (conflicts.some((c) => setKey(c.files) === held)) {
+        if (known && !renamed) return null;
+        return { ...task, attempts };
+      }
+      attempt.last = now;
+      return { ...task, attempts, conflicts: [...conflicts, { at: now, host: machine, checkout, files }] };
+    }
+    const changed = !task || current !== held || task.status !== status || task.branch !== branch || task.folder !== folder;
+    if (!changed && synced && !renamed) return null;
     if (changed) outcome = 'saved';
     attempt.last = now;
+    attempt.rev = changed ? rev + 1 : rev;
+    attempt.held = held;
     return {
       id, repo, branch, folder, lane: header(lines, 'Lane') ?? null, status, state,
       goal: section(lines, 'Requests')[0]?.replace(/^- \[[ x]\] /, '').slice(0, 200) ?? null,
-      created: task?.created ?? now, updated: changed ? now : task.updated,
-      files, skipped, writer: changed ? writer : task.writer ?? writer, attempts, conflicts: task?.conflicts ?? [],
+      created: task?.created ?? now, updated: changed ? now : task.updated, rev: attempt.rev,
+      files, skipped, attempts, conflicts: task?.conflicts ?? [],
     };
   });
-  const asks = readText(join(root, '.oner', 'requests.md'));
-  const asksFile = join(repoDir(repo), 'requests.md');
-  // A copy kept aside as behind carries asks that may be behind too.
-  if (outcome !== 'conflict' && asks !== null && asks !== readText(asksFile)) writeAtomic(asksFile, asks);
+  syncAsks(root, repo);
   return { id, outcome };
+}
+
+// Merge this checkout's .oner/requests.md into the repository's stored copy by line: a line
+// this checkout added since it last synced is added, one it removed is removed, and a
+// checkout that never held the file removes nothing.
+function syncAsks(root, repo, { pull = false } = {}) {
+  const file = join(repoDir(repo), 'requests.md');
+  const seenFile = join(repoDir(repo), 'requests.seen.json');
+  const local = join(root, '.oner', 'requests.md');
+  const writer = writerOf(root);
+  const lines = (text) => (text ?? '').split('\n').map((line) => line.trimEnd()).filter(Boolean);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const stored = readText(file);
+    const seenRaw = readText(seenFile);
+    const seen = seenRaw ? JSON.parse(seenRaw) : {};
+    let mine = readText(local);
+    let next = stored;
+    if (pull && mine === null && stored !== null) {
+      writeAtomic(local, stored, 0o644);
+      mine = stored;
+    } else if (mine !== stored && (writer in seen || mine !== null)) {
+      const base = lines(seen[writer]);
+      const ours = lines(mine);
+      const removed = new Set(base.filter((line) => !ours.includes(line)));
+      const theirs = lines(stored).filter((line) => !removed.has(line));
+      const merged = [...theirs, ...ours.filter((line) => !base.includes(line) && !theirs.includes(line))];
+      next = merged.length ? `${merged.join('\n')}\n` : null;
+    }
+    if (next === stored && (seen[writer] === mine || (mine === null && !(writer in seen)))) return;
+    mkdirSync(repoDir(repo), { recursive: true, mode: 0o700 });
+    const changes = [{ file: seenFile, raw: seenRaw, next: `${JSON.stringify({ ...seen, [writer]: mine }, null, 2)}\n` }];
+    if (stored !== null || next !== null) changes.push({ file, raw: stored, next: next ?? stored });
+    if (!commit(changes, [join(repoDir(repo), '.lock')])) continue;
+    if (next === null && stored !== null) rmSync(file, { force: true });
+    return;
+  }
+  throw new Error('The stored requests kept changing under this save.');
 }
 
 export function ensureIgnored(root) {
@@ -263,8 +306,20 @@ export function restore(root, task) {
     if (!target.startsWith(join(oner, folder) + sep)) continue;
     writeAtomic(target, rel === 'oneshot.md' ? text : blob(hash), 0o644);
   }
-  const asks = readText(join(repoDir(task.repo), 'requests.md'));
-  if (asks !== null && readText(join(oner, 'requests.md')) === null) writeAtomic(join(oner, 'requests.md'), asks, 0o644);
+  // The restored copy is in sync with the version it came from, so it is not taken for behind.
+  const written = Object.fromEntries(Object.entries(task.files).map(([rel, hash]) =>
+    [rel, rel === 'oneshot.md' ? sha(text) : hash]));
+  const checkout = realpathSync(root);
+  update(task.id, (stored) => {
+    if (!stored) return null;
+    const now = new Date().toISOString();
+    const attempts = stored.attempts.filter((a) => !(a.host === hostname() && a.checkout === checkout));
+    const before = stored.attempts.find((a) => a.host === hostname() && a.checkout === checkout);
+    attempts.push({ host: hostname(), checkout, client: before?.client ?? null, first: before?.first ?? now, last: now,
+      rev: stored.rev ?? 0, held: setKey(written) });
+    return { ...stored, attempts };
+  });
+  syncAsks(root, task.repo, { pull: true });
   return { path: join(oner, folder, 'oneshot.md'), restored: true };
 }
 
