@@ -183,6 +183,9 @@ test('edits from a computer that lost the attempt and from one that never held i
   const step = alice.run(runner, 'next');
   assert.equal(step.status, 2);
   assert.match(step.stderr, new RegExp(`Attempt ${attempt} no longer holds team task ${id}: released`));
+  const after = alice.wsTry('task', 'set', id, '--result', 'https://example.test/pull/9');
+  assert.equal(after.status, 2);
+  assert.match(after.stderr, /no longer holds/);
   bob.ws('task', 'entry', id, 'requests', 'colors', '--text', 'Use the brand colors');
   assert.equal(shared(id).attempt.state, 'released');
   assert.equal(bob.show(id).checks.browser, undefined);
@@ -205,6 +208,11 @@ test('a paused attempt hands its pushed work to another computer after the first
   assert.match(unpushed.stderr, /Push feature\/work first/);
   assert.equal(shared(id).attempt.state, 'running');
   alice.g('push', '-q', 'origin', 'feature/work');
+  writeFileSync(join(alice.cwd, 'draft.txt'), 'draft\n');
+  const dirty = alice.wsTry('task', 'pause', id);
+  assert.equal(dirty.status, 2);
+  assert.match(dirty.stderr, /Commit and push the work in this checkout first/);
+  rmSync(join(alice.cwd, 'draft.txt'));
   assert.match(alice.ws('task', 'pause', id, '--next', 'Show the total in the view'), /Paused attempt .*team Git confirms it/);
   assert.deepEqual(shared(id).attempt.handoff, { branch: 'feature/work', commit });
   const step = alice.run(runner, 'next');
@@ -218,6 +226,10 @@ test('a paused attempt hands its pushed work to another computer after the first
   assert.match(missing.stderr, new RegExp(`cannot reach commit ${commit}`));
   // The deleted branch's commit is still among the remote's objects; point the branch at it again.
   call('git', ['-C', product, 'update-ref', 'refs/heads/feature/work', commit], { env: bob.env });
+  const behind = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'early', '--team-task', id);
+  assert.equal(behind.status, 2);
+  assert.match(behind.stderr, new RegExp(`does not hold the handed-over commit ${commit}`));
+  assert.equal(shared(id).attempt.state, 'paused');
   const resumed = bob.ws('task', 'start', id, '--executor', 'Codex');
   const second = attemptFrom(resumed);
   assert.notEqual(second, first);
@@ -340,4 +352,68 @@ test('a sync from the previous release keeps attempt records', (t) => {
   assert.equal(task.requests.tax.state, 'open');
   assert.equal(task.lifecycle.attempt.id, attempt);
   alice.ws('task', 'entry', id, 'checks', 'unit', '--text', 'Unit tests pass', '--state', 'done');
+});
+
+test('an interrupted start whose push was refused never claims the task later', async (t) => {
+  const { team, alice, add, shared } = fixture(t);
+  const id = add();
+  const arrived = join(team, 'arrived');
+  writeFileSync(join(team, 'hooks', 'pre-receive'), `#!/bin/sh\ntouch '${arrived}'\nsleep 2\nexit 1\n`);
+  chmodSync(join(team, 'hooks', 'pre-receive'), 0o755);
+  const child = spawn(process.execPath, [workspace, 'task', 'start', id], { ...alice.options, stdio: 'ignore' });
+  await until(() => existsSync(arrived), 'the claim to reach the team repository');
+  child.kill('SIGKILL');
+  await new Promise((done) => setTimeout(done, 2500));
+  rmSync(join(team, 'hooks', 'pre-receive'));
+  alice.ws('task', 'entry', id, 'requests', 'tax', '--text', 'Also show tax');
+  alice.ws('sync');
+  assert.equal(shared(id), null);
+});
+
+test('a run cannot take over an attempt another run on the same computer holds', (t) => {
+  const { alice, add } = fixture(t);
+  const id = add();
+  assert.equal(alice.run(runner, 'open', '--lane', 'feature', '--slug', 'first', '--team-task', id).status, 0);
+  alice.ws('task', 'pause', id, '--no-code');
+  alice.g('switch', '-qc', 'feature/second');
+  const second = alice.run(runner, 'open', '--lane', 'feature', '--slug', 'second', '--team-task', id);
+  assert.equal(second.status, 0, second.stderr);
+  alice.g('switch', '-q', 'feature/work');
+  const step = alice.run(runner, 'next');
+  assert.equal(step.status, 2);
+  assert.match(step.stderr, /belongs to the run in .*002-second/);
+});
+
+test('a run linked before attempts claims at its next step and stops when another attempt holds the task', (t) => {
+  const { alice, bob, add, shared } = fixture(t);
+  const id = add();
+  assert.equal(alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id).status, 0);
+  const log = join(alice.cwd, '.oner', '001-total', 'oneshot.md');
+  alice.ws('task', 'pause', id, '--no-code');
+  writeFileSync(log, readFileSync(log, 'utf8').replace(/^Team attempt\. .*\n/m, ''));
+  const held = attemptFrom(bob.ws('task', 'start', id));
+  const step = alice.run(runner, 'next');
+  assert.equal(step.status, 2);
+  assert.match(step.stderr, new RegExp(`Attempt ${held} .*has held task`));
+  bob.ws('task', 'pause', id, '--no-code');
+  const claimed = alice.run(runner, 'next');
+  assert.equal(claimed.status, 0, claimed.stderr);
+  assert.match(readFileSync(log, 'utf8'), new RegExp(`^Team attempt\\. ${shared(id).attempt.id}$`, 'm'));
+});
+
+test('a run closes after its own attempt finished the task, and a bad lane claims nothing', (t) => {
+  const { alice, add, shared } = fixture(t);
+  const id = add();
+  const bad = alice.run(runner, 'open', '--lane', 'nonsense', '--slug', 'total', '--team-task', id);
+  assert.notEqual(bad.status, 0);
+  assert.equal(shared(id), null);
+  assert.equal(alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id).status, 0);
+  alice.ws('task', 'entry', id, 'checks', 'unit', '--text', 'Unit tests pass', '--state', 'done');
+  alice.ws('task', 'finish', id, '--result', 'https://example.test/pull/5');
+  const log = join(alice.cwd, '.oner', '001-total', 'oneshot.md');
+  writeFileSync(log, readFileSync(log, 'utf8').replace(/- \[ \]/g, '- [x]'));
+  const closed = alice.run(runner, 'status', 'done');
+  assert.equal(closed.status, 0, closed.stderr);
+  const stale = alice.wsTry('task', 'entry', id, 'checks', 'more', '--text', 'Late check', '--state', 'done');
+  assert.equal(stale.status, 2);
 });

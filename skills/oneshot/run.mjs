@@ -195,7 +195,6 @@ function openRun(root, branch, args) {
   if (kept) throw new Refusal(`A run for this branch is open in the local workspace: ${kept.id}. Run \`run.mjs next\` to restore it, then \`status stopped "<reason>"\` on it to start over.`);
 
   const team = teamBoundary(root, teamTask, Boolean(teamTask));
-  const attempt = teamTask ? claim(root, teamTask, executor) : undefined;
   const steps = laneSteps(lane);
   const base = git('rev-parse', 'HEAD');
   const folder = join(root, '.oner');
@@ -207,6 +206,7 @@ function openRun(root, branch, args) {
     }
   }
   if (number === 999) throw new Refusal('No three-digit run numbers are available.');
+  const attempt = teamTask ? claim(root, teamTask, executor) : undefined;
   const directory = join(folder, `${String(number + 1).padStart(3, '0')}-${slug}`);
   const path = join(directory, 'oneshot.md');
   const lines = [
@@ -409,7 +409,16 @@ function main([command, ...args]) {
   const completion = command === 'status' && args[0] === 'done';
   const held = {};
   const team = step || (teamTask && completion) ? teamBoundary(root, teamTask, Boolean(teamTask && completion), attempt, held) : '';
-  if (held.attempt && held.attempt !== attempt) {
+  if (teamTask && step && !attempt) {
+    // A run linked before attempts existed starts its attempt at its next step.
+    const claimed = claim(root, teamTask, undefined, path);
+    lines.splice(lines.findIndex((line) => line.startsWith('Team task. ')) + 1, 0, `Team attempt. ${claimed}`);
+    createTeam(store()).bindRun(teamTask, claimed, path);
+  } else if (held.attempt && held.attempt !== attempt) {
+    const bound = createTeam(store()).launched(teamTask)?.run;
+    if (bound && bound !== path && active(bound)) {
+      throw new Refusal(`Attempt ${held.attempt} of team task ${teamTask} belongs to the run in ${bound}. Continue there; this run's attempt ${attempt} no longer holds the task.`);
+    }
     lines[attemptAt] = `Team attempt. ${held.attempt}`;
     createTeam(store()).bindRun(teamTask, held.attempt, path);
   }
@@ -438,16 +447,18 @@ function teamBoundary(root, task, confirm = false, attempt = undefined, held = {
 
 // Work on a team task starts only under an attempt team Git confirmed, and one task has one
 // run on this computer.
-function claim(root, task, executor) {
+const active = (log) => statSync(log, { throwIfNoEntry: false })?.isFile() && /^Status\. (running|waiting)$/m.test(readFileSync(log, 'utf8'));
+
+function claim(root, task, executor, path) {
   const team = createTeam(store());
   let started;
   try {
-    started = team.start(repoKey(root), task, { executor, root });
+    started = team.start(repoKey(root), task, { executor, root, here: true });
   } catch (error) {
     throw new Refusal(error.message);
   }
   const other = started.already && started.run;
-  if (other && statSync(other, { throwIfNoEntry: false })?.isFile() && /^Status\. (running|waiting)$/m.test(readFileSync(other, 'utf8'))) {
+  if (other && other !== path && active(other)) {
     throw new Refusal(`Team task ${task} already runs on this computer in ${other}. Continue that run, or pause the task before opening another.`);
   }
   // The run has seen its own start, so the next step does not report it as a change.

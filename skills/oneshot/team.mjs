@@ -472,7 +472,8 @@ export function createTeam(store) {
 
   // Bring the local copy to the team's latest version, replay local edits on it, and push.
   // Returns { online, pushed, outcomes, error, busy }.
-  function sync({ timeout = GIT_TIMEOUT, push = true } = {}) {
+  // `extra` operations are pushed in this sync or not at all: they never wait in the queue.
+  function sync({ timeout = GIT_TIMEOUT, push = true, extra = [] } = {}) {
     if (!teamMode()) return { online: false, personal: true };
     if (!lock()) return { online: false, busy: true };
     try {
@@ -499,7 +500,8 @@ export function createTeam(store) {
           return { online: true, pushed: false, outcomes: {} };
         }
         const state = load(clone);
-        const ops = pending();
+        const queued = pending();
+        const ops = [...queued, ...extra];
         const outcomes = replay(state, ops, delivered());
         repair(state);
         writeState(state);
@@ -520,7 +522,7 @@ export function createTeam(store) {
             return { online: false, error: error.message };
           }
         }
-        for (const op of ops) {
+        for (const op of queued) {
           if (outcomes[op.id].startsWith('refused')) writeJson(join(dir, 'refused', `${op.id}.json`), { ...op, reason: outcomes[op.id] });
           rmSync(join(pendingDir, `${op.id}.json`), { force: true });
         }
@@ -863,6 +865,11 @@ export function createTeam(store) {
   const launchFile = (id) => join(dir, 'launch', `${sha(JSON.stringify([config().remote, id])).slice(0, 24)}.json`);
   const launched = (id) => readJson(launchFile(id), null);
   const forget = (id) => rmSync(launchFile(id), { force: true });
+  // A lost attempt stays recorded, so this computer's later edits of the task carry it and are refused.
+  const lose = (id) => {
+    const local = launched(id);
+    if (local) writeJson(launchFile(id), { ...local, state: 'lost' });
+  };
   const unreachable = (result) => (result.busy ? 'another team sync is running on this computer' : result.error ?? 'offline');
 
   function share(id, fields, holds) {
@@ -870,14 +877,7 @@ export function createTeam(store) {
     const early = replay(view(), [op])[op.id];
     if (early === 'missing') throw new TeamRefusal('The team task no longer exists.');
     if (early.startsWith('refused')) throw new TeamRefusal(early.slice('refused: '.length));
-    writeJson(join(pendingDir, `${op.id}.json`), op);
-    let result;
-    try {
-      result = sync();
-    } finally {
-      rmSync(join(pendingDir, `${op.id}.json`), { force: true });
-      rmSync(join(dir, 'refused', `${op.id}.json`), { force: true });
-    }
+    const result = sync({ extra: [op] });
     const outcome = result.outcomes?.[op.id];
     if (outcome?.startsWith('refused')) throw new TeamRefusal(outcome.slice('refused: '.length));
     if (result.busy || !result.online || result.error) return { confirmed: false, error: unreachable(result) };
@@ -906,7 +906,7 @@ export function createTeam(store) {
 
   const holding = (attempt, state) => (task) => task.lifecycle?.attempt?.id === attempt && task.lifecycle.attempt.state === state;
 
-  function start(repo, id, { executor, client, root } = {}) {
+  function start(repo, id, { executor, client, root, here = false } = {}) {
     if (!teamMode()) throw new TeamRefusal('Connect to the team workspace before starting a team task.');
     const guard = `${launchFile(id)}.lock`;
     if (!lock(guard)) throw new TeamRefusal(`Another start of task ${id} is running on this computer. Wait for it to end, then retry.`);
@@ -914,7 +914,7 @@ export function createTeam(store) {
       const task = fresh(repo, id, 'A start');
       const current = task.lifecycle?.attempt;
       let local = launched(id);
-      if (local && (local.attempt !== current?.id ? local.state === 'running' : current.state !== 'running')) {
+      if (local && (local.attempt !== current?.id ? local.state !== 'claiming' : current.state !== 'running')) {
         forget(id);
         local = null;
       }
@@ -925,6 +925,11 @@ export function createTeam(store) {
         const missing = reaches(root, current.handoff);
         if (missing) {
           throw new TeamRefusal(`This computer cannot reach commit ${current.handoff.commit} on ${current.handoff.branch} (${missing}). Nothing started. Ask whoever paused attempt ${current.id} to push it.`);
+        }
+        // A run starts from the handed-over work, not from an older copy of its branch.
+        if (here && git(root, ['merge-base', '--is-ancestor', current.handoff.commit, 'HEAD'], { allowFail: true }) === null) {
+          throw new TeamRefusal(`This checkout does not hold the handed-over commit ${current.handoff.commit}. Nothing started. ` +
+            `Run \`git fetch origin ${current.handoff.branch}\` and switch to a branch at that commit, then retry.`);
         }
         verified = current.handoff.commit;
       }
@@ -967,7 +972,7 @@ export function createTeam(store) {
     if (!shared.confirmed) {
       throw new TeamRefusal(`Team Git did not confirm the ${what} (${shared.error}). Attempt ${attempt} still holds task ${id}. Retry the same command.`);
     }
-    forget(id);
+    lose(id);
     return shared.task;
   }
 
@@ -977,6 +982,10 @@ export function createTeam(store) {
     let handoff;
     if (!noCode) {
       if (!root) throw new TeamRefusal('Run the pause inside the checkout that holds the work, or pass --no-code when nothing was written.');
+      // .gitignore is left out: opening a run adds the run folder to it.
+      if (!commit && git(root, ['status', '--porcelain', '--', '.', ':(exclude).gitignore'])) {
+        throw new TeamRefusal(`Commit and push the work in this checkout first; a pause hands over only pushed commits. Attempt ${attempt} still holds task ${id}.`);
+      }
       handoff = { branch: branch ?? git(root, ['rev-parse', '--abbrev-ref', 'HEAD']), commit: git(root, ['rev-parse', '--verify', `${commit ?? 'HEAD'}^{commit}`]) };
       const missing = reaches(root, handoff);
       if (missing) {
@@ -988,7 +997,7 @@ export function createTeam(store) {
     try {
       shared = share(id, { op: 'pause', attempt, ...(handoff ? { handoff } : {}), ...(next ? { next } : {}) }, holding(attempt, 'paused'));
     } catch (error) {
-      if (/no longer holds/.test(error.message)) forget(id);
+      if (/no longer holds/.test(error.message)) lose(id);
       throw error;
     }
     settled(id, shared, attempt, 'pause');
@@ -999,7 +1008,7 @@ export function createTeam(store) {
     fresh(repo, id, 'A release');
     const shared = share(id, { op: 'release', attempt }, holding(attempt, 'released'));
     if (!shared.confirmed) throw new TeamRefusal(`Team Git did not confirm the release (${shared.error}). Retry the same command.`);
-    if (launched(id)?.attempt === attempt) forget(id);
+    if (launched(id)?.attempt === attempt) lose(id);
   }
 
   function finish(repo, id, { result, noAttempt = false } = {}) {
@@ -1009,7 +1018,7 @@ export function createTeam(store) {
     try {
       shared = share(id, { op: 'finish', attempt, ...(result ? { result } : {}) }, (task) => task.lifecycle?.closed?.attempt === attempt);
     } catch (error) {
-      if (attempt && /no longer holds/.test(error.message)) forget(id);
+      if (attempt && /no longer holds/.test(error.message)) lose(id);
       throw error;
     }
     if (!attempt) {
@@ -1045,8 +1054,10 @@ export function createTeam(store) {
         const local = launched(task);
         // A later attempt this computer started on the same task carries the run on.
         if (current?.state === 'running' && current.id !== attempt && local?.state === 'running' && local.attempt === current.id) held = current.id;
+        // The run that finished the task still records its own completion.
+        else if (confirm && current?.id === attempt && current.state === 'done') held = attempt;
         else if (current?.id !== attempt || current.state !== 'running') {
-          if (local?.attempt === attempt) forget(task);
+          if (local?.attempt === attempt) lose(task);
           throw new TeamRefusal(`Attempt ${attempt} no longer holds team task ${task}: ${taskStatus(state.get(task) ?? {})}. ` +
             'Stop work on this run and keep what it changed; `workspace.mjs task show` names who holds the task now.');
         }

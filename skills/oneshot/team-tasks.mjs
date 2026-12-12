@@ -246,7 +246,8 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
     if (section || Object.keys(flags).some((flag) => !allowed.includes(flag))) fail(usage);
   };
   const local = team.launched(id ?? '');
-  const held = local?.state === 'running' ? local.attempt : undefined;
+  // An attempt this computer held and lost still tags its edits, so team Git refuses them.
+  const held = ['running', 'lost'].includes(local?.state) ? local.attempt : undefined;
   switch (action) {
     case 'start': {
       only(['executor', 'client']);

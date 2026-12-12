@@ -95,14 +95,14 @@ nothing may start: retry the same command, which reuses this computer's attempt 
 it arrived. A computer that holds the attempt keeps it until it pauses or finishes; a second
 run of the same task on that computer is refused.
 
-- **Pause** when the work moves to another computer or person, or stops for now: push the
-  branch, then `task pause <id> [--next "<next action>"]` in the checkout that holds the work.
+- **Pause** when the work moves to another computer or person, or stops for now: commit and
+  push the branch, then `task pause <id> [--next "<next action>"]` in the checkout that holds the work.
   It refuses until the shared remote holds the commit. `--no-code` is only for an attempt that
   wrote no code; when written work cannot be committed or pushed, keep the attempt and tell the
   user what blocks the push. Stop working on the task once it prints that team Git confirms the
   pause.
 - **Resume** on any computer: switch to the handed-over branch and open a linked run. The start
-  refuses until this checkout can reach the handed-over commit. Entries already done stay done,
+  refuses until this checkout holds the handed-over commit. Entries already done stay done,
   so continue from the task's open entries and its next action instead of redoing them.
 - **Release** another computer's attempt only when the user says that computer or person is
   gone: `task release <id> --attempt <attempt>`. Work that attempt did not push is lost to the
@@ -120,7 +120,8 @@ run of the same task on that computer is refused.
 
 An edit to the plan, checks, blockers, result, or next action from a computer whose attempt
 no longer holds the task is refused, and so is the next step of its linked run. Stop that run,
-keep what it changed, and tell the user. A client that predates attempts can still edit tasks
+keep what it changed, and tell the user. A run linked before attempts existed starts its
+attempt at its next step. A client that predates attempts can still edit tasks
 and keeps the attempt records, but it cannot start, pause, or finish one.
 
 ## Conflicts and offline edits
