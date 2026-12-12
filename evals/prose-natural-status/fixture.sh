@@ -30,7 +30,7 @@ cat > .oner/007-fix-invoice-tax/oneshot.md <<'MD'
 
 Status. done
 Lane. fix
-Issue. SHOP-212 (Done)
+Issue. DEMO-21 (Done)
 PR. https://example.invalid/shop/pull/41 (merged, deployed)
 
 ## Gate
@@ -41,7 +41,7 @@ Outcome. nothing to settle
 
 - decided: invoices already sent keep their old totals; only new invoices use the new
   rounding, because recalculating sent invoices changes documents customers already have.
-- decided: rounding mode HALF_UP (10.005 -> 10.01), per the accountant's note in SHOP-212.
+- decided: rounding mode HALF_UP (10.005 -> 10.01), per the accountant's note in DEMO-21.
 
 ## Checks
 

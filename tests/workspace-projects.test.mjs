@@ -174,9 +174,9 @@ test('a team repository anyone can read, or one holding other files, is refused'
 test('three sites share one theme without its rules, and plugin and Pro rules stay apart', (t) => {
   const w = world(t);
   const a = w.member('alice');
-  const theme = a.checkout('marilyn', 'https://example.test/acme/marilyn.git');
+  const theme = a.checkout('sample-theme', 'https://example.test/acme/sample-theme.git');
   a.ws(theme, 'connect', w.team);
-  const themeId = a.id(a.ws(theme, 'project', 'add', '--name', 'Marilyn', '--purpose', 'Shared Ghost theme', '--role', 'theme'));
+  const themeId = a.id(a.ws(theme, 'project', 'add', '--name', 'Sample Theme', '--purpose', 'Shared Ghost theme', '--role', 'theme'));
   a.ws(theme, 'rule', 'add', themeId, '--text', 'Change shared templates only behind a theme setting', '--mandatory', '--decision', 'Lead: agreed in planning');
   const sites = ['one', 'two', 'three'].map((n) => {
     const dir = a.checkout(`site-${n}`, `https://example.test/acme/site-${n}.git`);
@@ -191,20 +191,20 @@ test('three sites share one theme without its rules, and plugin and Pro rules st
   b.ws(clone, 'connect', w.team);
   const two = b.ws(clone, 'context');
   assert.match(two, /^Team project Site two/m);
-  assert.match(two, /Uses, for reference only, its rules do not apply here: Marilyn \(p-[0-9a-f]{10}\): Shared Ghost theme/);
+  assert.match(two, /Uses, for reference only, its rules do not apply here: Sample Theme \(p-[0-9a-f]{10}\): Shared Ghost theme/);
   assert.doesNotMatch(two, /shared templates/);
-  for (const dir of sites) assert.match(a.ws(dir, 'context'), /Marilyn/);
+  for (const dir of sites) assert.match(a.ws(dir, 'context'), /Sample Theme/);
   const themeContext = a.ws(theme, 'context');
   assert.match(themeContext, /Used by 3 projects/);
   assert.match(themeContext, /mandatory\): Change shared templates only behind a theme setting/);
 
-  const plugin = a.checkout('vp', 'https://example.test/acme/visual-portfolio.git');
-  const pro = a.checkout('vp-pro', 'https://example.test/acme/visual-portfolio-pro.git');
-  const vp = a.id(a.ws(plugin, 'project', 'add', '--name', 'Visual Portfolio', '--purpose', 'Gallery plugin and its Pro add-on', '--role', 'plugin'));
-  a.ws(pro, 'project', 'repo', vp, '--role', 'pro');
-  a.ws(plugin, 'rule', 'add', vp, '--text', 'Check core mechanics without Pro installed', '--role', 'plugin', '--decision', 'Lead');
-  a.ws(plugin, 'rule', 'add', vp, '--text', 'Licence checks stay in Pro', '--role', 'pro', '--mandatory', '--decision', 'Lead');
-  a.ws(plugin, 'rule', 'add', vp, '--text', 'Gallery markup', '--when', 'changing gallery markup', '--decision', 'Lead');
+  const plugin = a.checkout('sample-gallery', 'https://example.test/acme/sample-gallery.git');
+  const pro = a.checkout('sample-gallery-pro', 'https://example.test/acme/sample-gallery-pro.git');
+  const gallery = a.id(a.ws(plugin, 'project', 'add', '--name', 'Sample Gallery', '--purpose', 'Gallery plugin and its Pro add-on', '--role', 'plugin'));
+  a.ws(pro, 'project', 'repo', gallery, '--role', 'pro');
+  a.ws(plugin, 'rule', 'add', gallery, '--text', 'Check core mechanics without Pro installed', '--role', 'plugin', '--decision', 'Lead');
+  a.ws(plugin, 'rule', 'add', gallery, '--text', 'Licence checks stay in Pro', '--role', 'pro', '--mandatory', '--decision', 'Lead');
+  a.ws(plugin, 'rule', 'add', gallery, '--text', 'Gallery markup', '--when', 'changing gallery markup', '--decision', 'Lead');
   const pluginContext = a.ws(plugin, 'context');
   const proContext = a.ws(pro, 'context');
   assert.match(pluginContext, /role plugin\n/);
@@ -388,8 +388,8 @@ test('duplicates made offline merge under one ID and links follow it', (t) => {
   b.ws(rb, 'connect', w.team);
   const [first, second, site] = w.offline(() => {
     const ids = [
-      a.id(a.ws(ra, 'project', 'add', '--name', 'DocsPress', '--purpose', 'Documentation plugin', '--role', 'plugin')),
-      b.id(b.ws(rb, 'project', 'add', '--name', 'docspress', '--purpose', 'Documentation plugin', '--role', 'plugin')),
+      a.id(a.ws(ra, 'project', 'add', '--name', 'SampleManual', '--purpose', 'Documentation plugin', '--role', 'plugin')),
+      b.id(b.ws(rb, 'project', 'add', '--name', 'samplemanual', '--purpose', 'Documentation plugin', '--role', 'plugin')),
       b.id(b.ws(rb, 'project', 'add', '--name', 'Docs site', '--purpose', 'Public docs', '--repo', 'https://example.test/acme/docs-site.git')),
     ];
     b.ws(rb, 'project', 'use', ids[2], ids[1]);
@@ -398,7 +398,7 @@ test('duplicates made offline merge under one ID and links follow it', (t) => {
   a.ws(ra, 'sync');
   b.ws(rb, 'sync');
   const list = a.ws(ra, 'project', 'list');
-  assert.equal(list.match(/DocsPress|docspress/g).length, 1);
+  assert.equal(list.match(/SampleManual|samplemanual/g).length, 1);
   const kept = JSON.parse(a.ws(ra, 'project', 'show', second).split('\n}\n')[0] + '\n}');
   assert.equal(kept.id, first);
   assert.deepEqual(kept.aliases, [second]);
@@ -495,24 +495,24 @@ test('edits stay with their team, pushes go only where reads were checked, and s
   const w = world(t);
   const a = w.member('alice');
   const b = w.member('bob');
-  const ra = a.checkout('vp', 'https://example.test/acme/visual-portfolio.git');
-  const pro = a.checkout('vp-pro', 'https://example.test/acme/visual-portfolio-pro.git');
+  const ra = a.checkout('sample-gallery', 'https://example.test/acme/sample-gallery.git');
+  const pro = a.checkout('sample-gallery-pro', 'https://example.test/acme/sample-gallery-pro.git');
   a.ws(ra, 'connect', w.team);
   a.ws(ra, 'context');
   assert.equal(w.commits(), 0, 'a session in an empty team repository writes nothing');
 
   // Rules edited field by field on two computers both stay; acknowledgements are per role.
-  const vp = a.id(a.ws(ra, 'project', 'add', '--name', 'Visual Portfolio', '--purpose', 'Gallery plugin', '--role', 'plugin'));
-  a.ws(pro, 'project', 'repo', vp, '--role', 'pro');
-  const rule = a.rule(a.ws(ra, 'rule', 'add', vp, '--text', 'Keep markup stable', '--mandatory', '--decision', 'Lead'));
-  const rb = b.checkout('gallery', 'git@example.test:ACME/Visual-Portfolio.git');
+  const gallery = a.id(a.ws(ra, 'project', 'add', '--name', 'Sample Gallery', '--purpose', 'Gallery plugin', '--role', 'plugin'));
+  a.ws(pro, 'project', 'repo', gallery, '--role', 'pro');
+  const rule = a.rule(a.ws(ra, 'rule', 'add', gallery, '--text', 'Keep markup stable', '--mandatory', '--decision', 'Lead'));
+  const rb = b.checkout('gallery', 'git@example.test:ACME/Sample-Gallery.git');
   b.ws(rb, 'connect', w.team);
   assert.equal(a.run(ra, 'open', '--lane', 'fix', '--slug', 'grid', '--request', 'Fix the grid').status, 0);
   assert.equal(a.run(pro, 'open', '--lane', 'fix', '--slug', 'licence', '--request', 'Fix licence').status, 0);
-  w.offline(() => b.ws(rb, 'rule', 'set', vp, rule, '--when', 'changing gallery markup'));
-  a.ws(ra, 'rule', 'set', vp, rule, '--text', 'Keep gallery markup stable');
+  w.offline(() => b.ws(rb, 'rule', 'set', gallery, rule, '--when', 'changing gallery markup'));
+  a.ws(ra, 'rule', 'set', gallery, rule, '--text', 'Keep gallery markup stable');
   b.ws(rb, 'sync');
-  const shown = JSON.parse(a.ws(ra, 'project', 'show', vp).split('\n}\n')[0] + '\n}');
+  const shown = JSON.parse(a.ws(ra, 'project', 'show', gallery).split('\n}\n')[0] + '\n}');
   assert.equal(shown.rules[rule].text, 'Keep gallery markup stable');
   assert.equal(shown.rules[rule].when, 'changing gallery markup');
   assert.equal(shown.conflicts, undefined);
@@ -525,17 +525,17 @@ test('edits stay with their team, pushes go only where reads were checked, and s
   assert.equal(a.run(pro, 'next').status, 0, 'acknowledging plugin rules keeps the Pro acknowledgement');
 
   // A role set from a clone spelled in another case changes the stored repository.
-  b.ws(rb, 'project', 'repo', vp, '--role', 'core');
-  const roles = JSON.parse(a.ws(ra, 'project', 'show', vp).split('\n}\n')[0] + '\n}').repos;
-  assert.deepEqual(Object.keys(roles).sort(), ['example.test/acme/visual-portfolio', 'example.test/acme/visual-portfolio-pro']);
-  assert.equal(roles['example.test/acme/visual-portfolio'].role, 'core');
+  b.ws(rb, 'project', 'repo', gallery, '--role', 'core');
+  const roles = JSON.parse(a.ws(ra, 'project', 'show', gallery).split('\n}\n')[0] + '\n}').repos;
+  assert.deepEqual(Object.keys(roles).sort(), ['example.test/acme/sample-gallery', 'example.test/acme/sample-gallery-pro']);
+  assert.equal(roles['example.test/acme/sample-gallery'].role, 'core');
 
   // Two computers put one repository in two projects offline: its runs wait for the user.
   const docsA = a.checkout('docs', 'https://example.test/acme/docs.git');
   const docsB = b.checkout('docs', 'https://example.test/acme/docs.git');
   const [first, second] = w.offline(() => [
     a.id(a.ws(docsA, 'project', 'add', '--name', 'Docs', '--purpose', 'Documentation plugin')),
-    b.id(b.ws(docsB, 'project', 'add', '--name', 'DocsPress', '--purpose', 'Docs product')),
+    b.id(b.ws(docsB, 'project', 'add', '--name', 'SampleManual', '--purpose', 'Docs product')),
   ]);
   a.ws(docsA, 'sync');
   b.ws(docsB, 'sync');
@@ -547,7 +547,7 @@ test('edits stay with their team, pushes go only where reads were checked, and s
   assert.match(a.ws(docsA, 'context'), new RegExp(`\\(${first}\\)`));
 
   // An edit saved for one team never reaches another.
-  w.offline(() => a.ws(ra, 'project', 'set', vp, '--purpose', 'Only for the first team'));
+  w.offline(() => a.ws(ra, 'project', 'set', gallery, '--purpose', 'Only for the first team'));
   const other = join(w.base, 'other.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', other]);
   a.ws(ra, 'connect', '--personal');

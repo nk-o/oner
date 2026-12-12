@@ -50,7 +50,7 @@ import { checkForUpdate } from './updater.js';
 
 export async function activate(host) {
   const next = await checkForUpdate('$version');
-  if (next) host.notify('Доступна версия ' + next);
+  if (next) host.notify('Update available: ' + next);
 }
 EOF
     git add -A

@@ -4,4 +4,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [gate]
 ---
 
-менеджеры жалуются, что черновик нового заказа пропадает, если случайно закрыть вкладку. продумай, где и как хранить черновики
+The managers say they lose their order drafts when they close the tab by accident. Work out where and how to save drafts.

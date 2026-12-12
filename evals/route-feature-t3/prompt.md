@@ -4,4 +4,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [route, quick, host-t3]
 ---
 
-добавь в экспорт заказов колонку с датой заказа
+Add an order date column to the order export.

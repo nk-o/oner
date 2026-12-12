@@ -10,9 +10,9 @@ to act on it or to trust it. The rest stays in the run log, the PR body, or a fi
   everyday words rather than a word-for-word rendering of the terms in these rules. Write
   English in code, comments, commit messages, PR titles and bodies, and anything else a third
   party may read.
-- Address me the way I address you, with the same informal or formal "you" (ты or вы, tu or
-  vous, du or Sie), and match my register. I am "you", never "the owner" or "the user". Size the reply to the question: a short question gets a few sentences, not a
-  report.
+- Address me the way I address you, with the same informal or formal "you" (tu or vous,
+  du or Sie), and match my register. I am "you", never "the owner" or "the user". Size the
+  reply to the question: a short question gets a few sentences, not a report.
 - Write prose: short paragraphs of whole sentences. A list is for items I will act on or
   compare one by one, flat, one line each. A chat reply has no headings and no bold labels
   that turn it into a form, such as "**Check:**" or "**Waits on you:**". Say the same thing in

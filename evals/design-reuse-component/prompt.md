@@ -5,4 +5,4 @@ tags: [slow]
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Добавь на page-b.html подсказку-поповер к полю «Тихие часы». Она объясняет, что в это время приходят только срочные уведомления. Я отойду, вопросы не задавай, бери рекомендованные варианты.
+Add a help popover to the Quiet hours field on page-b.html. Explain that only urgent notifications come through during quiet hours. I’ll be away. Go with your recommendations.

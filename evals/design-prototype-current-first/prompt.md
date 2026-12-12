@@ -5,4 +5,4 @@ tags: [slow]
 allowed_tools: [Read, Glob, Grep, Skill, TodoWrite]
 ---
 
-Сделай прототип нескольких направлений для списка заказов, хочу сравнить и выбрать.
+Prototype a few different layouts for the order list so I can compare them and pick one.

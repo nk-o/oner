@@ -19,14 +19,14 @@ export function renderNotePage(root, id) {
   const actions = document.createElement('div');
   actions.className = 'note-actions';
   const del = document.createElement('button');
-  del.textContent = 'Удалить';
+  del.textContent = 'Delete';
   actions.append(del);
   page.append(h1, actions, body);
   root.replaceChildren(page);
 }
 JS
 cat > src/store.js <<'JS'
-const notes = new Map([[1, { id: 1, title: 'Покупки', body: 'Хлеб\nМолоко' }]]);
+const notes = new Map([[1, { id: 1, title: 'Groceries', body: 'Bread\nMilk' }]]);
 
 export function getNote(id) {
   return notes.get(id);

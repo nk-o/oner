@@ -4,4 +4,4 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Очеловечь текст лендинга в landing.md и перепиши его прямо в файле.
+Rewrite landing.md so it sounds like a person wrote it. Edit the file directly.

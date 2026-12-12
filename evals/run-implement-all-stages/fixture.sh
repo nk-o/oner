@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { capitalize } from '../src/text.js';
 
 test('capitalize upper-cases the first letter', () => {
-  assert.equal(capitalize('привет'), 'Привет');
+  assert.equal(capitalize('éclair'), 'Éclair');
 });
 JS
 cat > package.json <<'JSON'

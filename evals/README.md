@@ -127,5 +127,5 @@ the first tool call is `Skill`.
 `TodoWrite`. The runner grants `Bash`, `Edit`, and `Write` to every case. An eval run offers no
 `AskUserQuestion` tool, so the agent asks in its reply text and stops for an answer. A case
 about the gate judges the questions in that text. A case that needs the run to get past the
-gate says so the way a user would, such as "Я отойду, бери рекомендованные варианты", which
+gate says so the way a user would, such as "I’ll be away. Go with your recommendations.", which
 `oneshot` treats as **Away**.

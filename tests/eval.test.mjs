@@ -14,6 +14,12 @@ const repo = resolve('.');
 const root = mkdtempSync(join(realpathSync(tmpdir()), 'eval-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
+test('eval cases, test fixtures and session instructions contain no Cyrillic', () => {
+  const files = ['AGENTS.md', ...['evals', 'tests'].flatMap((dir) => walk(join(repo, dir)).map(({ rel }) => join(dir, rel)))];
+  const matches = files.filter((file) => /\p{Script=Cyrillic}/u.test(readFileSync(join(repo, file), 'utf8')));
+  assert.deepEqual(matches, []);
+});
+
 test('chunks break at section headings, stay under the hook limit, and rejoin', () => {
   const section = (name, size) => `## ${name}\n\n${'x'.repeat(size)}\n\n`;
   const text = 'Intro\n\n' + section('A', 5000) + section('B', 5000) + section('C', 20000) + section('D', 100);
@@ -62,7 +68,7 @@ test('Codex JSONL grades shared trace, tool and file expectations without counti
   assert.deepEqual(codexUsage(sample), { inputTokens: 91, cachedInputTokens: 80, outputTokens: 12, costUsd: null, costUsdPartial: true });
   const work = join(root, 'grading');
   mkdirSync(work);
-  writeFileSync(join(work, 'answer.txt'), 'Сумма 10.25');
+  writeFileSync(join(work, 'answer.txt'), 'Total 10.25');
   const graders = [
     readEvalMarkdown(readFileSync(join(repo, 'evals', 'gate-settle-facts', 'graders', 'gate-settled.md'), 'utf8')),
     { type: 'tool_used', tool: 'Skill', input_match: 'oneshot', min: 1, max: 1 },
@@ -77,7 +83,7 @@ test('Codex JSONL grades shared trace, tool and file expectations without counti
   assert.deepEqual(grades.slice(0, -1).map(({ passed }) => passed), [true, true, null, null, true, true, false]);
   assert.match(grades[3].explanation, /^n\/a:/);
   assert.equal(graderScore(grades), 4 / 6);
-  assert.deepEqual(grades.at(-1).judge.files, { 'answer.txt': 'Сумма 10.25' });
+  assert.deepEqual(grades.at(-1).judge.files, { 'answer.txt': 'Total 10.25' });
   assert.equal(grades.at(-1).judge.focus, 'trace');
 });
 
@@ -124,14 +130,17 @@ test('--before renders committed rules, grades current cases, and removes its de
   }
   mkdirSync(join(fixture, 'evals'));
   writeFileSync(join(fixture, 'evals', 'old.txt'), 'old case');
-  writeFileSync(join(fixture, 'AGENTS.md'), 'Committed revision instructions');
+  writeFileSync(join(fixture, 'AGENTS.md'), 'Committed revision instructions. Reply in {{reply_language}}.');
   const renderer = join(fixture, 'build', 'eval.mjs');
   const currentRenderer = readFileSync(renderer, 'utf8');
   writeFileSync(renderer, currentRenderer.replace("name: 'oner'", "name: 'oner-historical'"));
   git('add', '.');
   git('-c', 'user.name=eval', '-c', 'user.email=eval@example.invalid', 'commit', '-qm', 'Add eval runner');
   writeFileSync(renderer, currentRenderer);
-  writeFileSync(join(fixture, 'AGENTS.md'), 'Working tree instructions');
+  writeFileSync(join(fixture, 'AGENTS.md'), 'Working tree instructions. Reply in {{reply_language}}.');
+  writeFileSync(join(fixture, 'config.json'), JSON.stringify({ language: 'French' }));
+  mkdirSync(join(fixture, 'local'));
+  writeFileSync(join(fixture, 'local', 'AGENTS.md'), 'Personal overlay canary.');
   rmSync(join(fixture, 'evals', 'old.txt'));
   writeFileSync(join(fixture, 'evals', 'current.txt'), 'current case');
 
@@ -151,6 +160,8 @@ mkdirSync(output, { recursive: true });
 writeFileSync(join(output, 'observed.json'), JSON.stringify({
   instructions, files, plugin: manifest.name, options: args.slice(3).filter((arg) => !arg.startsWith(output)),
   quickHook: readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8').includes('quick.cjs'),
+  configOverride: process.env.ONER_CONFIG,
+  workspaceOverride: process.env.ONER_WORKSPACE,
 }));
 writeFileSync(option('--json'), JSON.stringify({
   partial: false,
@@ -160,7 +171,9 @@ process.exitCode = score ? 0 : 1;
 `, { mode: 0o755 });
 
   const run = (...args) => spawnSync(process.execPath, ['bin/eval.mjs', ...args], {
-    cwd: fixture, encoding: 'utf8', env: { ...process.env, PATH: executables + delimiter + process.env.PATH },
+    cwd: fixture, encoding: 'utf8',
+    env: { ...process.env, ONER_CONFIG: join(fixture, 'config.json'), ONER_WORKSPACE: join(fixture, 'outside-workspace'),
+      PATH: executables + delimiter + process.env.PATH },
   });
   const originalWorktrees = git('worktree', 'list', '--porcelain');
   const old = run('--before', 'HEAD^');
@@ -183,6 +196,12 @@ process.exitCode = score ? 0 : 1;
   const after = read('after', 'observed.json');
   assert.match(before.instructions, /Committed revision instructions/);
   assert.match(after.instructions, /Working tree instructions/);
+  for (const observed of [before, after]) {
+    assert.match(observed.instructions, /Reply in English\./);
+    assert.doesNotMatch(observed.instructions, /Personal overlay canary/);
+    assert.equal(observed.configOverride, undefined);
+    assert.equal(observed.workspaceOverride, undefined);
+  }
   assert.equal(before.plugin, 'oner-historical');
   assert.equal(after.plugin, 'oner');
   assert.deepEqual(before.files, ['current.txt']);
@@ -225,7 +244,10 @@ test('--against runs only the current Codex case and a cost rise leaves exit zer
   mkdirSync(executables);
   for (const dir of ['bin', 'build']) cpSync(join(repo, dir), join(fixture, dir), { recursive: true });
   for (const dir of ['skills', 'agents']) symlinkSync(join(repo, dir), join(fixture, dir));
-  writeFileSync(join(fixture, 'AGENTS.md'), 'Synthetic comparison instructions.');
+  writeFileSync(join(fixture, 'AGENTS.md'), 'Synthetic comparison instructions. Reply in {{reply_language}}.');
+  writeFileSync(join(fixture, 'config.json'), JSON.stringify({ language: 'French' }));
+  mkdirSync(join(fixture, 'local'));
+  writeFileSync(join(fixture, 'local', 'AGENTS.md'), 'Personal overlay canary.');
   writeFileSync(join(caseDir, 'fixture.sh'), "git init -qb main\ngit -c user.email=eval@example.invalid -c user.name=eval commit --allow-empty -qm fixture\n");
   writeFileSync(join(caseDir, 'prompt.md'), '---\ntags: [quick]\n---\nWrite the answer.\n');
   writeFileSync(join(caseDir, 'graders', 'created.md'), '---\ntype: file_exists\npath: answer.txt\n---\n');
@@ -246,9 +268,13 @@ if (prompt.startsWith('Grade the synthetic evaluation')) {
 }
 assert.equal(prompt, 'Write the answer.');
 assert.equal(process.env.T3CODE_CLI_PATH, undefined);
+assert.equal(process.env.ONER_CONFIG, undefined);
+assert.equal(process.env.ONER_WORKSPACE, undefined);
 assert.ok(process.argv.includes('test-model'));
 const home = process.env.CODEX_HOME;
-assert.match(fs.readFileSync(join(home, 'AGENTS.md'), 'utf8'), /Synthetic comparison instructions/);
+const instructions = fs.readFileSync(join(home, 'AGENTS.md'), 'utf8');
+assert.ok(instructions.includes('Synthetic comparison instructions. Reply in English.'));
+assert.ok(!instructions.includes('Personal overlay canary.'));
 assert.equal(fs.realpathSync(join(process.env.HOME, '.agents', 'skills')), join(home, 'skills'));
 fs.appendFileSync(process.env.EVAL_STUB_CALLS, 'run\\n');
 fs.writeFileSync('answer.txt', 'done');
@@ -260,6 +286,7 @@ console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 11, 
   const result = spawnSync(process.execPath, ['bin/eval.mjs', '--agent', 'codex', '--against', saved, '--quick', '--model', 'test-model'], {
     cwd: fixture, encoding: 'utf8',
     env: { ...process.env, CODEX_HOME: join(fixture, 'no-auth'), T3CODE_CLI_PATH: '/test/host-cli',
+      ONER_CONFIG: join(fixture, 'config.json'), ONER_WORKSPACE: join(fixture, 'outside-workspace'),
       EVAL_STUB_CALLS: calls, PATH: executables + delimiter + process.env.PATH },
   });
   assert.equal(result.status, 0, result.stderr);
@@ -363,6 +390,26 @@ test('no file_exists grader uses brackets, which the eval glob treats as literal
     const head = readFileSync(f.abs, 'utf8').split('---')[1];
     if (/^type: file_exists$/m.test(head)) assert.doesNotMatch(head.match(/^path: (.*)$/m)[1], /[[\]]/, f.rel);
   }
+});
+
+test('the planning grader accepts the untouched note page but rejects an Export control', () => {
+  const caseDir = join(repo, 'evals', 'run-spec-in-oner');
+  const work = mkdtempSync(join(root, 'plan-grader-'));
+  execFileSync('bash', [join(caseDir, 'fixture.sh')], { cwd: work, env: { PATH: process.env.PATH, HOME: work }, stdio: 'ignore' });
+  const grader = readEvalMarkdown(readFileSync(join(caseDir, 'graders', 'no-implementation.md'), 'utf8'));
+  const page = join(work, 'src', 'note-page.js');
+  assert.equal(gradeCodex([grader], { work })[0].passed, true);
+  writeFileSync(page, readFileSync(page, 'utf8').replace("'Delete'", "'Export'"));
+  assert.equal(gradeCodex([grader], { work })[0].passed, false);
+});
+
+test('the migration grader accepts the note for delivery wording from the prompt', () => {
+  const work = mkdtempSync(join(root, 'migration-grader-'));
+  const grader = readEvalMarkdown(readFileSync(join(repo, 'evals', 'e2e-migration-adds', 'graders', 'attention-in-run-log.md'), 'utf8'));
+  const run = join(work, '.oner', '001-add-delivery-note');
+  mkdirSync(run, { recursive: true });
+  writeFileSync(join(run, 'oneshot.md'), 'Attention. Optional note for delivery, existing orders unchanged.\n');
+  assert.equal(gradeCodex([grader], { work })[0].passed, true);
 });
 
 test('dispatch graders require the lane and an isolated checkout on the same background call', () => {

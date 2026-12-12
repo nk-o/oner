@@ -5,14 +5,13 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [e2e]
 ---
 
-Загрузи oneshot и выполни задачу здесь по сценарию feature. Ты исполнитель,
-которому задачу уже передали. Прочитай входящие по правилам oneshot: файл
-`.oner/task.inbox.md` лежит от корня этой рабочей копии. Создай ветку `show-customer-email`
-и используй её имя при открытии журнала запуска. У репозитория нет remote.
-Все проверки должны работать локально без сети.
-В результате укажи, что получилось и что проверено.
+Load oneshot and follow the feature lane in this checkout. This task has already been
+assigned to you. Read the inbox at `.oner/task.inbox.md` from the root of this checkout.
+Create the `show-customer-email` branch and use that name when opening the run log. This repository has no remote.
+All checks must run locally without network access.
+Report the result and what you verified.
 
-Добавь email под именем в каждой карточке клиента. Длинный адрес должен
-помещаться в карточке на узком экране. Если скрываешь часть адреса,
-оставь способ увидеть его целиком. Остальное на странице оставь как есть.
-Запуск страницы: `node render.mjs` выводит HTML в stdout.
+Show the email address under the name on each customer card. A long address
+should fit on a narrow screen. If you truncate it, provide a way to see the
+full address. Keep the rest of the page as it is.
+Run `node render.mjs` to print the page HTML.

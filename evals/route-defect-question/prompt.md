@@ -4,4 +4,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [route, quick]
 ---
 
-почему экспорт заказов в CSV ломается, когда в имени клиента есть запятая?
+Why does the CSV export break when a customer name contains a comma?

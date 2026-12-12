@@ -5,4 +5,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [gate]
 ---
 
-когда заказов нет, список заказов показывает пустую таблицу. пусть вместо неё будет понятное сообщение
+When there are no orders, the order list shows an empty table. Show a clear message instead.
