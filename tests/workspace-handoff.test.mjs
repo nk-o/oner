@@ -161,6 +161,44 @@ test('a start whose push arrived but whose answer was lost is found again on ret
   assert.match(other.stderr, new RegExp(`Attempt ${landed} has held task`));
 });
 
+test('a start reads team Git back before announcing a claim released during the push', async (t) => {
+  const { team, alice, bob, add, shared } = fixture(t);
+  const id = add();
+  const arrived = join(team, 'arrived');
+  const released = join(team, 'released');
+  const hook = join(team, 'hooks', 'post-receive');
+  writeFileSync(hook, `#!/bin/sh\ntouch '${arrived}'\nwhile [ ! -e '${released}' ]; do sleep 0.05; done\n`);
+  chmodSync(hook, 0o755);
+  const start = alice.later('task', 'start', id);
+  try {
+    await until(() => existsSync(arrived), 'the claim to reach the team repository');
+    rmSync(hook);
+    bob.ws('task', 'release', id, '--attempt', shared(id).attempt.id);
+  } finally {
+    writeFileSync(released, '');
+  }
+  const reply = await start;
+  assert.equal(shared(id).attempt.state, 'released');
+  assert.equal(reply.status, 2);
+  assert.doesNotMatch(reply.stdout, /Started task/);
+});
+
+test('a request arriving after completion cannot disappear into the archive', (t) => {
+  const { alice, bob, add } = fixture(t);
+  const id = add();
+  alice.ws('task', 'start', id);
+  alice.ws('task', 'entry', id, 'checks', 'unit', '--text', 'Totals verified', '--state', 'done');
+  alice.ws('task', 'finish', id, '--result', 'https://example.test/pull/8');
+  const entry = ['task', 'entry', id, 'requests', 'late', '--text', 'Show discounts'];
+  const reply = bob.wsTry(...entry);
+  assert.equal(reply.status, 2);
+  assert.match(reply.stderr, /task reopen/);
+  alice.ws('task', 'archive', id);
+  bob.ws('task', 'reopen', id);
+  bob.ws(...entry);
+  assert.equal(alice.show(id).requests.late.state, 'open');
+});
+
 test('edits from a computer that lost the attempt and from one that never held it are refused', (t) => {
   const { alice, bob, add, shared } = fixture(t);
   const id = add();

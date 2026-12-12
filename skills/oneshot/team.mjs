@@ -241,6 +241,9 @@ export function createTeam(store) {
         return `refused: Attempt ${op.attempt} no longer holds task ${id}; ${current ? `attempt ${current.id} is ${current.state}` : 'no attempt holds it'}.`;
       }
     }
+    if (taskId.test(id) && record.lifecycle?.closed) {
+      return `refused: Task ${id} is finished. Reopen it with \`workspace.mjs task reopen ${id}\` before editing it.`;
+    }
     if (op.op === 'link' || op.op === 'unlink') {
       const has = record.uses.includes(op.uses);
       if ((op.op === 'link') === has) return 'unchanged';
@@ -880,7 +883,8 @@ export function createTeam(store) {
     const result = sync({ extra: [op] });
     const outcome = result.outcomes?.[op.id];
     if (outcome?.startsWith('refused')) throw new TeamRefusal(outcome.slice('refused: '.length));
-    if (result.busy || !result.online || result.error) return { confirmed: false, error: unreachable(result) };
+    const readback = result.pushed ? sync({ push: false }) : result;
+    if (readback.busy || !readback.online || readback.error) return { confirmed: false, error: unreachable(readback) };
     const task = load(clone).get(id);
     return { confirmed: Boolean(task && holds(task)), task, error: 'team Git does not show the change' };
   }
