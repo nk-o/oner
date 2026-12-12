@@ -199,6 +199,8 @@ export function save(log, { client, force = false, now = new Date().toISOString(
     const renamed = Boolean(client && attempt.client !== client);
     if (renamed) attempt.client = client;
     const rev = task?.rev ?? 0;
+    // A record from before checkouts kept their version: the checkout already in it is in sync.
+    if (known && task.rev === undefined && attempt.rev === undefined) attempt.rev = rev;
     const current = task ? setKey(task.files) : null;
     const synced = attempt.held !== undefined && attempt.rev === rev && attempt.held === held;
     // Behind: nothing changed here since this checkout last synced, so a newer version stays.
@@ -214,9 +216,12 @@ export function save(log, { client, force = false, now = new Date().toISOString(
         if (known && !renamed) return null;
         return { ...task, attempts };
       }
-      attempt.last = now;
       return { ...task, attempts, conflicts: [...conflicts, { at: now, host: machine, checkout, files }] };
     }
+    // Taking this copy on purpose keeps the version it replaces aside.
+    const replaced = task && force && current !== held && attempt.rev !== rev &&
+      !(task.conflicts ?? []).some((c) => setKey(c.files) === current)
+      ? [{ at: now, host: null, checkout: null, files: task.files }] : [];
     const changed = !task || current !== held || task.status !== status || task.branch !== branch || task.folder !== folder;
     if (!changed && synced && !renamed) return null;
     if (changed) outcome = 'saved';
@@ -227,7 +232,7 @@ export function save(log, { client, force = false, now = new Date().toISOString(
       id, repo, branch, folder, lane: header(lines, 'Lane') ?? null, status, state,
       goal: section(lines, 'Requests')[0]?.replace(/^- \[[ x]\] /, '').slice(0, 200) ?? null,
       created: task?.created ?? now, updated: changed ? now : task.updated, rev: attempt.rev,
-      files, skipped, attempts, conflicts: task?.conflicts ?? [],
+      files, skipped, attempts, conflicts: [...(task?.conflicts ?? []), ...replaced],
     };
   });
   syncAsks(root, repo);
@@ -263,9 +268,8 @@ function syncAsks(root, repo, { pull = false } = {}) {
     if (next === stored && (seen[writer] === mine || (mine === null && !(writer in seen)))) return;
     mkdirSync(repoDir(repo), { recursive: true, mode: 0o700 });
     const changes = [{ file: seenFile, raw: seenRaw, next: `${JSON.stringify({ ...seen, [writer]: mine }, null, 2)}\n` }];
-    if (stored !== null || next !== null) changes.push({ file, raw: stored, next: next ?? stored });
+    if (stored !== null || next !== null) changes.push({ file, raw: stored, next });
     if (!commit(changes, [join(repoDir(repo), '.lock')])) continue;
-    if (next === null && stored !== null) rmSync(file, { force: true });
     return;
   }
   throw new Error('The stored requests kept changing under this save.');
@@ -316,7 +320,7 @@ export function restore(root, task) {
     const attempts = stored.attempts.filter((a) => !(a.host === hostname() && a.checkout === checkout));
     const before = stored.attempts.find((a) => a.host === hostname() && a.checkout === checkout);
     attempts.push({ host: hostname(), checkout, client: before?.client ?? null, first: before?.first ?? now, last: now,
-      rev: stored.rev ?? 0, held: setKey(written) });
+      rev: task.rev ?? 0, held: setKey(written) });
     return { ...stored, attempts };
   });
   syncAsks(root, task.repo, { pull: true });

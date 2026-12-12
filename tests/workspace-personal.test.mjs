@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -319,6 +319,10 @@ test('two checkouts that both changed a run keep the newer one and set the other
   assert.deepEqual(task.files, newer);
   assert.equal(task.conflicts.length, 1);
   assert.deepEqual(Object.keys(task.conflicts[0].files).sort(), ['oneshot.md', 'plan.md']);
+  renameSync(join(logOf(a), '..'), join(m.base, 'set-aside'));
+  m.run(a, 'next');
+  m.run(a, 'done', 'Name the mechanism');
+  assert.match(readFileSync(join(m.store, 'tasks', task.id, 'blobs', taskOf(m).files['oneshot.md']), 'utf8'), /^- \[x\] Name the mechanism$/m);
 });
 
 test('a new run with the same branch, base, and slug after an archive starts a new task and leaves the archive whole', (t) => {
@@ -342,4 +346,51 @@ test('a new run with the same branch, base, and slug after an archive starts a n
   m.run(third, 'status', 'running');
   assert.match(readFileSync(logOf(third), 'utf8'), /^- reload kept the note$/m);
   assert.equal(JSON.parse(readFileSync(join(m.store, 'tasks', archived.id, 'task.json'), 'utf8')).state, 'open');
+});
+
+test('a restore records the version it wrote, so a save that raced it is not overwritten', async (t) => {
+  const m = machine(t);
+  const a = m.clone('a');
+  m.run(a, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
+  const { restore, tasks } = await import('../skills/oneshot/workspace.mjs');
+  const previous = process.env.ONER_WORKSPACE;
+  process.env.ONER_WORKSPACE = m.store;
+  t.after(() => { if (previous === undefined) delete process.env.ONER_WORKSPACE; else process.env.ONER_WORKSPACE = previous; });
+  const [read] = tasks();
+  m.run(a, 'done', 'Diagnose');
+  const b = m.clone('b');
+  restore(b, read);
+  const late = m.tool(runner, b, 'request', 'A late ask');
+  assert.match(late.stderr, /changed in another checkout too/);
+  assert.match(readFileSync(join(m.store, 'tasks', read.id, 'blobs', taskOf(m).files['oneshot.md']), 'utf8'), /^- \[x\] Diagnose$/m);
+});
+
+test('a copy set aside can be taken on purpose, which sets the replaced version aside in turn', (t) => {
+  const m = machine(t);
+  const a = m.clone('a');
+  m.run(a, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
+  const b = m.clone('b');
+  m.run(b, 'next');
+  m.run(a, 'done', 'Diagnose');
+  const replaced = taskOf(m).files;
+  m.run(b, 'request', 'Only in the second copy');
+  assert.match(m.ws(b, 'save', '--log', logOf(b), '--force'), /^saved /);
+  m.run(b, 'status', 'stopped', 'superseded');
+  const task = taskOf(m);
+  assert.equal(task.state, 'archived');
+  assert.ok(task.conflicts.some((c) => JSON.stringify(c.files) === JSON.stringify(replaced)));
+});
+
+test('a record written before checkouts kept their version still saves the checkout that wrote it', (t) => {
+  const m = machine(t);
+  const a = m.clone('a');
+  m.run(a, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
+  const [id] = readdirSync(join(m.store, 'tasks'));
+  const file = join(m.store, 'tasks', id, 'task.json');
+  const legacy = JSON.parse(readFileSync(file, 'utf8'));
+  delete legacy.rev;
+  for (const attempt of legacy.attempts) { delete attempt.rev; delete attempt.held; }
+  writeFileSync(file, JSON.stringify(legacy));
+  m.run(a, 'done', 'Diagnose');
+  assert.match(readFileSync(join(m.store, 'tasks', id, 'blobs', taskOf(m).files['oneshot.md']), 'utf8'), /^- \[x\] Diagnose$/m);
 });
