@@ -435,9 +435,10 @@ test('a pause retried after a lost answer reports the pause team Git already hol
   // The answer was lost: this computer still records the attempt as running.
   writeFileSync(join(launch, file), record);
   commit('two\n');
-  const retried = alice.ws('task', 'pause', id);
+  writeFileSync(join(alice.cwd, 'draft.txt'), 'draft\n');
+  const retried = alice.ws('task', 'pause', id, '--next', 'Write tests');
   assert.match(retried, new RegExp(`resumes from feature/work at ${first}`));
-  assert.match(retried, /already held this pause from an earlier try/);
+  assert.match(retried, /already held this pause from an earlier try, .*keeps the next action "unset"/);
   assert.equal(shared(id).attempt.handoff.commit, first);
 });
 

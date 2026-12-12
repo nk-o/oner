@@ -985,7 +985,12 @@ export function createTeam(store) {
 
   function pause(repo, id, { root, branch, commit, noCode = false, next } = {}) {
     const attempt = owned(id, 'pause');
-    fresh(repo, id, 'A pause');
+    const current = fresh(repo, id, 'A pause');
+    // A retry after a lost answer reports the pause team Git already holds.
+    if (current.lifecycle?.attempt?.id === attempt && current.lifecycle.attempt.state === 'paused') {
+      forget(id);
+      return { attempt, handoff: current.lifecycle.attempt.handoff, earlier: true, next: current.next };
+    }
     let handoff;
     if (!noCode) {
       if (!root) throw new TeamRefusal('Run the pause inside the checkout that holds the work, or pass --no-code when nothing was written.');
