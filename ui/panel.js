@@ -1,7 +1,7 @@
 // The panel's views. `el`, `$`, `TOKEN`, and `load` come from the settings script in index.html.
 import { addDays, bucketize, compact, dayList, mergeDays, normalize, parseRange, presetRange, PRESETS, rangeToQuery, sumDays } from '/range.js';
 
-const VIEWS = ['today', 'machine', 'skills', 'settings'];
+const VIEWS = ['today', 'workspace', 'machine', 'skills', 'settings'];
 let view = null;
 let timer = null;
 let statsTimer = null;
@@ -421,6 +421,93 @@ $('charts').addEventListener('pointermove', (e) => {
 });
 $('charts').addEventListener('pointerleave', () => { $('tip').hidden = true; });
 
+const workspaceNotice = (message) => el('p', { class: 'notice', role: 'alert' }, message);
+const workspaceEmpty = (message) => el('p', { class: 'empty' }, message);
+
+async function readWorkspace(query = '') {
+  const response = await fetch('/api/workspace' + query);
+  if (!response.ok) throw new Error('Workspace unavailable');
+  return response.json();
+}
+
+function projectRow(project) {
+  const info = el('div', { class: 'project-info' });
+  const row = el('details', {},
+    el('summary', {}, el('span', { class: 'title' }, project.name),
+      el('span', { class: 'sub' }, plural(project.repositories, 'repository', 'repositories'))),
+    info);
+  row.addEventListener('toggle', async () => {
+    if (!row.open || info.childElementCount) return;
+    info.replaceChildren(el('p', { class: 'loading' }, 'Reading project…'));
+    try {
+      const { purpose, repos, rules, tasks } = await readWorkspace('?project=' + encodeURIComponent(project.id));
+      info.replaceChildren();
+      if (project.conflicts) info.append(workspaceNotice('Conflicting edits need a decision before work can continue.'));
+      if (purpose) info.append(el('p', {}, purpose));
+      const list = (title, items, empty) => {
+        info.append(el('h3', {}, title));
+        if (items.length) info.append(...items);
+        else info.append(el('p', { class: 'sub' }, empty));
+      };
+      list('Repositories', repos.map(({ repo, role }) =>
+        el('p', {}, el('code', {}, repo), role ? ' · ' + role : null)), 'No repositories yet.');
+      if (tasks) {
+        list('Open tasks', tasks.map(({ goal, repo, status, next }) =>
+          el('p', {}, goal, el('br'), el('span', { class: 'sub' }, [status, repo, next].filter(Boolean).join(' · ')))), 'No open tasks.');
+      } else {
+        info.append(workspaceNotice('Task status is unconfirmed. Refresh after the next team sync.'));
+      }
+      list('Rules', rules.map(({ mandatory, roles, text, when }) =>
+        el('p', {}, el('span', { class: 'sub' }, [mandatory ? 'Required' : 'Advice', roles?.join(', ') || 'All roles', when].filter(Boolean).join(' · ')),
+          el('br'), text)), 'No rules apply to these repositories.');
+    } catch {
+      info.replaceChildren(workspaceNotice('Could not read this project. Refresh the workspace to try again.'));
+    }
+  });
+  return row;
+}
+
+function teamSection(team) {
+  if (team?.error) return workspaceNotice('Could not read the team workspace. Check the local copy and refresh.');
+  if (!team) return el('p', { class: 'help' }, 'No team connected. Ask your agent to connect a private Git repository to share projects and rules.');
+  return el('div', {},
+    el('p', { class: 'help' }, el('code', {}, team.repository), el('br'),
+      'Local copy · ', team.pending ? plural(team.pending, 'edit') + ' pending sync' : 'No pending edits'),
+    el('div', { class: 'card' }, team.projects.length ? team.projects.map(projectRow) :
+      workspaceEmpty('No team projects yet. Ask your agent to add a project.')));
+}
+
+function localRuns(runs, incomplete) {
+  if (!runs.length && incomplete) return null;
+  return el('div', { class: 'card' }, runs.length ? runs.map(({ branch, repo, status, updated }) =>
+    el('div', { class: 'item' },
+      el('div', { class: 'title' }, branch),
+      el('div', { class: 'sub' }, [status, repo, updated ? 'Saved ' + new Date(updated).toLocaleString() : null].filter(Boolean).join(' · ')))) :
+    workspaceEmpty('No open runs on this computer.'));
+}
+
+let workspaceRead;
+async function refreshWorkspace() {
+  const region = $('workspace');
+  region.replaceChildren(el('p', { class: 'loading' }, 'Reading workspace…'));
+  const request = readWorkspace();
+  workspaceRead = request;
+  try {
+    const { path, team, runs, incomplete } = await request;
+    if (request !== workspaceRead) return;
+    region.replaceChildren(
+      el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Team projects'), teamSection(team)),
+      el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Personal runs'),
+        el('p', { class: 'help' }, 'Runs stay on this computer in ', el('code', {}, path), '.'),
+        incomplete ? workspaceNotice('Could not read all saved runs. Check the local files and refresh.') : null,
+        localRuns(runs, incomplete)));
+  } catch {
+    if (request === workspaceRead) region.replaceChildren(workspaceNotice('Could not read the workspace. Check the local files and refresh.'));
+  }
+}
+
+$('workspace-refresh').addEventListener('click', refreshWorkspace);
+
 // --- Machine -------------------------------------------------------------
 
 let machine = null;
@@ -668,6 +755,7 @@ function show(next) {
     pollToday();
     pollStats();
   }
+  if (next === 'workspace') refreshWorkspace();
   if (next === 'machine') pollMachine();
   if (next === 'skills' && !local) refreshLocal().catch((err) => { $('local').replaceChildren(el('p', { class: 'loading', role: 'alert' }, err.message)); });
   if (next === 'settings' && !settingsLoaded) {
