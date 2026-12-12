@@ -360,6 +360,16 @@ export function createTeam(store) {
     apply(check, full, full.at);
     for (const record of check.values()) checkRecord(record);
     writeJson(join(pendingDir, `${full.id}.json`), full);
+    // A rule this computer writes is one its user has read, so it holds no run here.
+    if (full.op === 'set' && full.path[0] === 'rules') {
+      const seen = readJson(seenFile, {});
+      const rules = seen.projects?.[resolveId(check, full.project)]?.rules;
+      if (rules) {
+        if (full.value?.mandatory) rules[full.path[1]] = { hash: ruleHash(full.value), rule: full.value };
+        else delete rules[full.path[1]];
+        writeJson(seenFile, seen);
+      }
+    }
     const result = sync();
     return result.online && !result.error
       ? 'Saved and shared with the team.'

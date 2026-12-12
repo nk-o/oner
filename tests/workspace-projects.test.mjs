@@ -311,11 +311,15 @@ test('one field edited two ways keeps both and holds only work on that project',
   assert.match(held.stderr, /exclude tax in the US/);
   assert.equal(a.run(blogA, 'next').status, 0, 'other projects go on');
 
-  a.ws(shopA, 'rule', 'set', shop, rule, '--text', 'Prices include tax in the EU and exclude it in the US');
+  // Bob settles it; Alice's run waits once more, for her to review his text.
+  b.ws(shopB, 'rule', 'set', shop, rule, '--text', 'Prices include tax in the EU and exclude it in the US');
   const after = a.run(shopA, 'next');
   assert.equal(after.status, 2, 'the settled text is a changed mandatory rule to review');
   assert.match(after.stderr, /\+ mandatory: Prices include tax in the EU and exclude it in the US/);
   a.ws(shopA, 'rules', '--ack');
+  assert.equal(a.run(shopA, 'next').status, 0);
+  // A rule written on this computer is already read here.
+  a.ws(shopA, 'rule', 'add', shop, '--text', 'Show prices with two decimals', '--mandatory', '--decision', 'Owner');
   assert.equal(a.run(shopA, 'next').status, 0);
 });
 
