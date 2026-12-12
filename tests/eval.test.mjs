@@ -14,6 +14,12 @@ const repo = resolve('.');
 const root = mkdtempSync(join(realpathSync(tmpdir()), 'eval-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
+test('shipped eval cases and session instructions contain no Cyrillic examples', () => {
+  const files = ['AGENTS.md', ...walk(join(repo, 'evals')).map(({ rel }) => join('evals', rel))];
+  const matches = files.filter((file) => /\p{Script=Cyrillic}/u.test(readFileSync(join(repo, file), 'utf8')));
+  assert.deepEqual(matches, []);
+});
+
 test('chunks break at section headings, stay under the hook limit, and rejoin', () => {
   const section = (name, size) => `## ${name}\n\n${'x'.repeat(size)}\n\n`;
   const text = 'Intro\n\n' + section('A', 5000) + section('B', 5000) + section('C', 20000) + section('D', 100);
