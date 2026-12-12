@@ -185,15 +185,20 @@ export function save(log, { client, force = false, now = new Date().toISOString(
   const state = OPEN.has(status.split(':')[0]) ? 'open' : 'archived';
   const checkout = realpathSync(root);
   const machine = hostname();
-  let outcome = 'unchanged';
+  const writer = `${machine}:${checkout}`;
+  let outcome;
   update(id, (task) => {
+    outcome = 'unchanged';
     const attempts = [...(task?.attempts ?? [])];
     let attempt = attempts.find((a) => a.host === machine && a.checkout === checkout);
     const known = Boolean(attempt);
     if (!attempt) attempts.push(attempt = { host: machine, checkout, client: client ?? null, first: now, last: now });
-    if (client && attempt.client !== client) attempt.client = client;
+    const renamed = Boolean(client && attempt.client !== client);
+    if (renamed) attempt.client = client;
+    // The checkout that wrote last edits its own copy freely, a lane switch or a hand edit
+    // included. Another checkout is checked, because its copy may be behind.
     const stored = task?.files?.['oneshot.md'] && readText(join(dir, 'blobs', task.files['oneshot.md']));
-    if (stored !== null && stored !== undefined && !force) {
+    if (stored !== null && stored !== undefined && !force && task.writer && task.writer !== writer) {
       const incoming = new Set(facts(text));
       if (facts(stored).some((line) => !incoming.has(line))) {
         const same = (task.conflicts ?? []).some((c) => c.files['oneshot.md'] === files['oneshot.md']);
@@ -205,14 +210,14 @@ export function save(log, { client, force = false, now = new Date().toISOString(
     }
     const changed = !task || JSON.stringify(task.files) !== JSON.stringify(files) || task.status !== status ||
       task.branch !== branch || task.folder !== folder;
-    if (!changed && known) return null;
+    if (!changed && known && !renamed) return null;
     if (changed) outcome = 'saved';
     attempt.last = now;
     return {
       id, repo, branch, folder, lane: header(lines, 'Lane') ?? null, status, state,
       goal: section(lines, 'Requests')[0]?.replace(/^- \[[ x]\] /, '').slice(0, 200) ?? null,
       created: task?.created ?? now, updated: changed ? now : task.updated,
-      files, skipped, attempts, conflicts: task?.conflicts ?? [],
+      files, skipped, writer: changed ? writer : task.writer ?? writer, attempts, conflicts: task?.conflicts ?? [],
     };
   });
   const asks = readText(join(root, '.oner', 'requests.md'));

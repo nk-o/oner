@@ -137,15 +137,15 @@ test('importing existing runs twice copies them once and leaves the originals as
   assert.equal(readFileSync(join(fresh, '.oner', 'requests.md'), 'utf8'), 'Look at the export later\n');
 });
 
-test('a stale copy cannot overwrite newer progress and is kept aside as a conflict', (t) => {
+test('a stale copy from another checkout cannot overwrite newer progress and is kept aside', (t) => {
   const m = machine(t);
   const first = m.clone('first');
   m.run(first, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
-  const stale = readFileSync(logOf(first), 'utf8');
-  m.run(first, 'done', 'Diagnose');
-  m.run(first, 'decide', 'keep notes in order meta, because no migration');
-  const newer = readFileSync(logOf(first), 'utf8');
-  writeFileSync(logOf(first), stale);
+  const second = m.clone('second');
+  m.run(second, 'next');
+  m.run(second, 'done', 'Diagnose');
+  m.run(second, 'decide', 'keep notes in order meta, because no migration');
+  const newer = readFileSync(logOf(second), 'utf8');
   assert.match(m.ws(first, 'save', '--log', logOf(first)), /^conflict t[0-9a-f]{15}\n$/);
   assert.match(m.ws(first, 'save', '--log', logOf(first)), /^conflict /);
   const [id] = readdirSync(join(m.store, 'tasks'));
@@ -153,10 +153,24 @@ test('a stale copy cannot overwrite newer progress and is kept aside as a confli
   assert.equal(task.conflicts.length, 1);
   assert.equal(readFileSync(join(m.store, 'tasks', id, 'blobs', task.files['oneshot.md']), 'utf8'), newer);
   assert.match(m.ws(first, 'show', id), /Conflicts kept aside: 1/);
-  writeFileSync(logOf(first), newer);
-  m.run(first, 'reopen', 'Diagnose');
+  m.run(second, 'reopen', 'Diagnose');
   assert.match(readFileSync(join(m.store, 'tasks', id, 'blobs',
     JSON.parse(readFileSync(join(m.store, 'tasks', id, 'task.json'), 'utf8')).files['oneshot.md']), 'utf8'), /^- \[ \] Diagnose$/m);
+});
+
+test('the checkout that wrote last can switch lanes and stop the run, and a new run opens after it', (t) => {
+  const m = machine(t);
+  const dir = m.clone('first');
+  m.run(dir, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
+  m.run(dir, 'done', 'Diagnose');
+  m.run(dir, 'done', 'Name the mechanism');
+  m.run(dir, 'lane', 'refactor');
+  const [id] = readdirSync(join(m.store, 'tasks'));
+  const read = () => JSON.parse(readFileSync(join(m.store, 'tasks', id, 'task.json'), 'utf8'));
+  assert.equal(read().lane, 'refactor');
+  m.run(dir, 'status', 'stopped', 'superseded');
+  assert.deepEqual([read().state, read().conflicts.length], ['archived', 0]);
+  assert.match(m.run(dir, 'open', '--lane', 'fix', '--slug', 'again'), /^\.oner\/002-again\/oneshot\.md/);
 });
 
 test('a finished run is archived, listed, and reopens in a new checkout with its evidence', (t) => {
