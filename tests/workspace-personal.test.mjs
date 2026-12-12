@@ -226,8 +226,8 @@ test('the commands run when the skill folder is reached through a symlink, as an
   const m = machine(t);
   const linked = join(m.base, 'skills-link');
   symlinkSync(dirname(workspace), linked);
-  const r = m.tool(join(linked, 'workspace.mjs'), m.base, 'where');
-  assert.equal(r.stdout, `${m.store}\n`, r.stderr);
+  const output = execFileSync(join(linked, 'workspace.mjs'), ['where'], { cwd: m.base, env: m.env, encoding: 'utf8' });
+  assert.equal(output, `${m.store}\n`);
 });
 
 test('runs with the same folder and base on two branches stay two tasks', (t) => {
