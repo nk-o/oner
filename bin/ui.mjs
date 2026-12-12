@@ -5,12 +5,12 @@
 // carry the token the page was served with, so another site open in the browser cannot post.
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertCheckoutLocation, BuildError, loadConfig, readRawConfig, validateConfig } from '../build/config.mjs';
+import { assertCheckoutLocation, BuildError, configSchema, loadConfig, readConfig, saveConfig, validateConfig } from '../build/config.mjs';
 import { build } from '../build/install.mjs';
 import { status } from '../build/status.mjs';
 import { PROVIDERS, TARGETS } from '../build/targets.mjs';
@@ -45,8 +45,8 @@ const startedAt = revision();
 
 // Only the keys the page edits are taken from it; target dirs and anything else
 // already in config.json stay as they are.
-function merge(raw, body) {
-  const next = { $schema: './config.schema.json', ...raw };
+function merge(raw, body, file) {
+  const next = { $schema: configSchema(repo, file), ...raw };
   if (typeof body.language === 'string') next.language = body.language;
   if (body.localRepository === null || typeof body.localRepository === 'string') {
     next.local = { ...raw.local, repository: body.localRepository };
@@ -127,23 +127,22 @@ function handler(port, panel) {
       if (path === '/api/config') {
         const body = await readBody(req, 100000);
         if (!body) return send(res, 413, { error: 'Too large.' });
-        const next = merge(readRawConfig(repo), body);
+        const { file, text: before, raw } = readConfig(repo);
+        const next = merge(raw, body, file);
         const config = validateConfig(next, repo);
         // The old file comes back when the build refuses, so a failed save leaves
         // nothing behind for the hooks to trip over.
-        const file = join(repo, 'config.json');
-        const before = existsSync(file) ? readFileSync(file) : null;
-        writeFileSync(file, JSON.stringify(next, null, 2) + '\n');
+        const after = JSON.stringify(next, null, 2) + '\n';
+        if (!saveConfig(file, before, after)) return send(res, 409, { error: 'Settings changed while you were saving. Reload and try again.' });
         try {
           const lines = build(repo, config, { auto: false });
           return send(res, 200, { lines, state: status(repo) });
         } catch (err) {
-          if (before) writeFileSync(file, before);
-          else unlinkSync(file);
+          saveConfig(file, after, before);
           // Agents built before the refusal got the new settings; build them
           // back from the restored file so they match what the page shows.
           try {
-            build(repo, validateConfig(readRawConfig(repo), repo), { auto: false });
+            rebuild();
           } catch {}
           throw err;
         }

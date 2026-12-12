@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BuildError, loadConfig } from '../build/config.mjs';
-import { compareEvalResults, comparisonTotals, copyEvalCases, toolPath, writeEvalPlugin, writeQuickEvalHook, writeResult } from '../build/eval.mjs';
+import { BuildError, validateConfig } from '../build/config.mjs';
+import { compareEvalResults, comparisonTotals, copyEvalCases, evalEnvironment, toolPath, writeEvalPlugin, writeQuickEvalHook, writeResult } from '../build/eval.mjs';
 import { runCodexEval, writeCodexEvalHome } from '../build/eval-codex.mjs';
 
 const USAGE = `Usage: node bin/eval.mjs [--agent claude|codex] [--case <glob>] [--tag <tag> | --quick] [--runs <n>] [--concurrency <n>] [--baseline | --before <rev> | --against <result.json>] [--model <id>] [--keep] [-- <claude plugin eval options>]
 
 Renders this checkout's skills, agents, and AGENTS.md for the selected agent.
-Results go to .oner/evals/<timestamp>/ and are never published. The settings and local/ come
-from this checkout, else from the primary checkout, and every skill is on. It exits 1
+Results go to .oner/evals/<timestamp>/ and are never published. Evals use default settings
+with every skill on. It exits 1
 when a case scores below 1.
 
   --agent        Eval agent (default claude)
@@ -99,17 +99,13 @@ if (quick) {
 }
 
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
-const primary = spawnSync('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' })
-  .stdout?.match(/^worktree (.+)$/m)?.[1];
-const configRepo = existsSync(join(repo, 'config.json')) || !primary ? repo : primary;
-
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const out = join(repo, '.oner', 'evals', stamp);
 const path = [toolPath('git'), toolPath('node'), process.env.PATH].filter(Boolean).join(delimiter);
 // The plugin eval sandbox lets the agent read /tmp but not macOS's per-user $TMPDIR, and the
 // agent reads the plugin's skill references by absolute path.
 const tmp = mkdtempSync(join(process.platform === 'darwin' ? realpathSync('/tmp') : tmpdir(), 'oner-eval-'));
-const local = join(configRepo, 'local');
+const local = join(tmp, 'empty-local');
 const plugin = join(tmp, 'oner');
 const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
 let worktree;
@@ -130,7 +126,7 @@ async function runEval(dir, output) {
     ...forwarded,
     ...(model ? ['--model', model] : []),
     ...(before || against || quick ? [...passThrough, ...resultOptions] : [...resultOptions, ...passThrough]),
-  ], { stdio: 'inherit', env: { ...process.env, PATH: path } });
+  ], { stdio: 'inherit', env: { ...evalEnvironment(), PATH: path } });
   let interrupted;
   const interrupt = (signal) => {
     interrupted = signal;
@@ -170,8 +166,8 @@ async function renderAndRun(source, dir, output) {
     console.error(`eval: ${before} predates the eval runner (build/${agent === 'codex' ? 'install.mjs' : 'eval.mjs'} is missing)`);
     return 2;
   }
-  const configModule = source === repo ? { loadConfig } : await import(pathToFileURL(join(source, 'build', 'config.mjs')));
-  const config = configModule.loadConfig(configRepo);
+  const configModule = source === repo ? { validateConfig } : await import(pathToFileURL(join(source, 'build', 'config.mjs')));
+  const config = configModule.validateConfig({}, source);
   if (agent === 'codex') {
     const { renderTarget } = await import(pathToFileURL(renderer));
     const prepareHome = (home) => writeCodexEvalHome(source, config, home, { local, render: renderTarget });

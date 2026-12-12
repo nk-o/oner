@@ -49,7 +49,7 @@ function world(t) {
     const session = (cwd, source = 'startup') => spawnSync('bash', [hook], {
       env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SessionStart', cwd, source }),
     });
-    const store = join(home, '.local', 'share', 'oner', 'workspace');
+    const store = join(home, '.oner', 'workspace');
     const id = (out) => /\b(p-[0-9a-f]{10})\b/.exec(out)?.[1];
     const rule = (out) => /\b(r-[0-9a-f]{10})\b/.exec(out)?.[1];
     return { name, home, env, git, checkout, tool, ws, wsAsync, run, session, store, id, rule };

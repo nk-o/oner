@@ -12,8 +12,9 @@ const seriesScript = resolve('skills/oneshot/series.mjs');
 const hook = resolve('skills/oneshot/hook.sh');
 const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
 // Keep every spawned hook and run out of the user's own local workspace.
-process.env.ONER_WORKSPACE ??= mkdtempSync(join(tmpdir(), 'oneshot-workspace-'));
-process.on('exit', () => rmSync(process.env.ONER_WORKSPACE, { recursive: true, force: true }));
+const workspace = mkdtempSync(join(tmpdir(), 'oneshot-workspace-'));
+process.env.ONER_WORKSPACE = workspace;
+process.on('exit', () => rmSync(workspace, { recursive: true, force: true }));
 const fixtures = [];
 afterEach(() => {
   for (const root of fixtures.splice(0)) rmSync(root, { recursive: true, force: true });
