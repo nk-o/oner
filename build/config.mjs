@@ -1,6 +1,10 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { onerHome } from '../skills/oneshot/oner-home.mjs';
+import { commit } from '../skills/oneshot/state-lock.mjs';
 import { BOT_MODES, EFFORT_LEVELS, EFFORT_STAGES, EXECUTOR_TIERS, EXECUTORS, PROVIDERS, REVIEW_BOTS, TARGETS } from './targets.mjs';
 
 export class BuildError extends Error {}
@@ -27,14 +31,77 @@ export function assertCheckoutLocation(repoDir) {
   }
 }
 
-export function readRawConfig(repoDir) {
-  const file = join(repoDir, 'config.json');
-  if (!existsSync(file)) return {};
+function readConfigText(file) {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    return readFileSync(file, 'utf8');
   } catch (err) {
-    throw new BuildError(`config.json is not valid JSON: ${err.message}`);
+    if (err.code === 'ENOENT') return null;
+    throw err;
   }
+}
+
+function parseConfig(text, file) {
+  if (text === null) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new BuildError(`${file} is not valid JSON.`);
+  }
+}
+
+export function configSchema(repoDir, file) {
+  const path = relative(dirname(file), join(repoDir, 'config.schema.json'));
+  return path.startsWith('.') ? path : `./${path}`;
+}
+
+function linkedWorktree(repoDir) {
+  if (!lstatSync(join(repoDir, '.git'), { throwIfNoEntry: false })?.isFile()) return false;
+  const env = { ...process.env };
+  for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];
+  const [gitDir, commonDir] = execFileSync('git',
+    ['-C', repoDir, 'rev-parse', '--git-dir', '--git-common-dir'],
+    { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd().split('\n');
+  return resolve(repoDir, gitDir) !== resolve(repoDir, commonDir);
+}
+
+export function readConfig(repoDir) {
+  const legacy = join(repoDir, 'config.json');
+  // A linked worktree's settings are specific to its build.
+  const override = process.env.ONER_CONFIG || (linkedWorktree(repoDir) ? legacy : null);
+  const file = override ? expandHome(override, repoDir) : join(onerHome(), 'config.json');
+  let text = readConfigText(file);
+  if (text === null && !override && file !== legacy) {
+    const previous = readConfigText(legacy);
+    if (previous !== null) {
+      const raw = parseConfig(previous, legacy);
+      validateConfig(raw, repoDir);
+      if (raw.$schema === './config.schema.json') raw.$schema = configSchema(repoDir, file);
+      for (const target of Object.values(raw.targets ?? {})) {
+        if (typeof target.dir === 'string' && !isAbsolute(target.dir) && target.dir !== '~' && !target.dir.startsWith('~/')) {
+          target.dir = expandHome(target.dir, repoDir);
+        }
+      }
+      const tempDir = join(dirname(file), '.oner');
+      mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+      const temp = join(tempDir, `config-${randomUUID()}.tmp`);
+      try {
+        writeFileSync(temp, `${JSON.stringify(raw, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+        linkSync(temp, file);
+      } catch (err) {
+        if (err.code !== 'EEXIST') throw err;
+      } finally {
+        rmSync(temp, { force: true });
+      }
+      text = readConfigText(file);
+    }
+  }
+  return { file, text, raw: parseConfig(text, file) };
+}
+
+export function saveConfig(file, before, after) {
+  const target = lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? realpathSync(file) : file;
+  const lock = join(dirname(target), '.oner', 'config.lock');
+  return commit([{ file: target, raw: before, next: after }], [lock]);
 }
 
 // An agent that was never installed has no home directory, or one that holds only what
@@ -60,7 +127,7 @@ const RENAMED = { improve: 'improve-code' };
 //   oneshotRelease: 'pr' | 'production', executors: { <provider>: { enabled, tiers: { <tier>: { model, effort? } } } }, assignments: [{ work, executor }],
 //   targets: { <name>: { enabled, dir } } }
 export function loadConfig(repoDir) {
-  return validateConfig(readRawConfig(repoDir), repoDir);
+  return validateConfig(readConfig(repoDir).raw, repoDir);
 }
 
 // The same checks for a config that is not on disk yet, such as one the settings

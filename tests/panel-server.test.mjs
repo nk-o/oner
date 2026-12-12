@@ -9,6 +9,7 @@ const source = resolve('.');
 const PORT = 4890 + (process.pid % 50);
 let home;
 let repo;
+let config;
 let server;
 let env;
 let openLog;
@@ -26,9 +27,12 @@ function exec(args) {
 before(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'panel-home-')));
   repo = join(home, 'oner');
+  config = join(home, '.oner', 'config.json');
   cpSync(source, repo, {
     recursive: true,
-    filter: (p) => !/\/(\.git|\.claude|\.oner|tests|docs|local|config\.json|\.build-state\.json|\.update-check\.json|\.local-clone-[^/]+)(\/|$)/.test(p.slice(source.length)) && !/\.panel-stats/.test(p),
+    filter: (p) => !/^\/workspace(\/|$)/.test(p.slice(source.length)) &&
+      !/\/(\.git|\.claude|\.oner|tests|docs|local|config\.json(?:\.[^/]+\.tmp)?|\.build-state\.json|\.update-check\.json|\.local-clone-[^/]+)(\/|$)/.test(p.slice(source.length)) &&
+      !/\.panel-stats/.test(p),
   });
   execFileSync('git', ['-C', repo, 'init', '-q']);
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']);
@@ -41,7 +45,7 @@ before(async () => {
   }
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh: not logged in" >&2\nexit 1\n');
   chmodSync(join(bin, 'gh'), 0o755);
-  env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` };
+  env = { ...process.env, ONER_CONFIG: '', HOME: home, PATH: `${bin}:${process.env.PATH}` };
 });
 
 after(async () => {
@@ -152,13 +156,15 @@ test('saving work recommendations writes config and executors.md, and a refused 
   const saved = await post('/api/config', { assign });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.deepEqual(saved.body.state.assignments, assign);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo, 'config.json'), 'utf8')).executors.assign, assign);
+  assert.equal(saved.body.state.configPath, config);
+  assert.equal(existsSync(join(repo, 'config.json')), false);
+  assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')).executors.assign, assign);
   const table = join(home, '.claude', 'skills', 'lead', 'executors.md');
   assert.match(readFileSync(table, 'utf8'), /\| code and API \| codex \|\n\| screens and copy \| claude \|/);
   const refused = await post('/api/config', { assign: [...assign, { work: 'code and API', executor: 'claude' }] });
   assert.equal(refused.status, 400);
   assert.match(refused.body.error, /executors\.assign\.2\.work: repeats an earlier entry/);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo, 'config.json'), 'utf8')).executors.assign, assign);
+  assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')).executors.assign, assign);
   const cleared = await post('/api/config', { assign: [] });
   assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
   assert.doesNotMatch(readFileSync(table, 'utf8'), /Recommendations/);
@@ -175,7 +181,7 @@ test('saving a personal repository downloads files and clearing it keeps the che
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.equal(saved.body.state.localRepository, remote);
   assert.equal(readFileSync(join(repo, 'local', 'downloaded.md'), 'utf8'), 'Personal repository download.\n');
-  assert.equal(JSON.parse(readFileSync(join(repo, 'config.json'), 'utf8')).local.repository, remote);
+  assert.equal(JSON.parse(readFileSync(config, 'utf8')).local.repository, remote);
   const cleared = await post('/api/config', { localRepository: null });
   assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
   assert.equal(cleared.body.state.localRepository, null);
@@ -183,7 +189,7 @@ test('saving a personal repository downloads files and clearing it keeps the che
   assert.equal(readFileSync(join(repo, 'local', 'downloaded.md'), 'utf8'), 'Personal repository download.\n');
   const refused = await post('/api/config', { localRepository: 'ext::unsafe' });
   assert.equal(refused.status, 400);
-  assert.equal(JSON.parse(readFileSync(join(repo, 'config.json'), 'utf8')).local.repository, null);
+  assert.equal(JSON.parse(readFileSync(config, 'utf8')).local.repository, null);
 });
 
 test('a server left from before an update of this checkout is replaced', async () => {
@@ -197,7 +203,7 @@ test('a server left from before an update of this checkout is replaced', async (
 });
 
 test('a config.json with a mistake still serves the panel', async () => {
-  writeFileSync(join(repo, 'config.json'), '{ "language": 5 }');
+  writeFileSync(config, '{ "language": 5 }');
   const port = PORT + 30;
   const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], { cwd: repo, env, stdio: ['ignore', 'pipe', 'inherit'] });
   try {
@@ -208,6 +214,6 @@ test('a config.json with a mistake still serves the panel', async () => {
     assert.match((await state.json()).error, /language/);
   } finally {
     child.kill();
-    rmSync(join(repo, 'config.json'));
+    rmSync(config);
   }
 });
