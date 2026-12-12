@@ -257,7 +257,8 @@ function saveTask(id, { log, root, repo, client, force, now }) {
     !Object.hasOwn(files, rel) && !previouslySkipped?.includes(rel));
   const skipped = [...new Set([...localSkipped, ...inherited])];
   const incoming = setKey(files, skipped);
-  const behind = attempt.held === held || (legacy && attempt.rev !== rev && attempt.held === setKey(files));
+  const behind = attempt.held === held || (legacy && attempt.rev !== rev && attempt.held === setKey(files) &&
+    localSkipped.every((rel) => task.skipped?.includes(rel) || Object.hasOwn(task.files, rel)));
   // Behind: nothing changed here since this checkout last synced, so a newer version stays.
   if (task && !force && current !== incoming && behind && !legacyWriter) {
     if (renamed) writeTask(id, { ...task, attempts });

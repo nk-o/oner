@@ -216,6 +216,9 @@ test('a legacy attachment can be removed by its last writer while a stale legacy
   assert.match(m.ws(a, 'save', '--log', m.log(a)), /^unchanged /);
   assert.equal(record().status, 'waiting');
   assert.deepEqual(record().skipped, ['screen-recording.bin']);
+  writeFileSync(join(dirname(m.log(a)), 'second-recording.bin'), Buffer.alloc(5 * 1024 * 1024 + 1));
+  assert.match(m.ws(a, 'save', '--log', m.log(a)), /^conflict /);
+  assert.ok(record().conflicts[0].skipped.includes('second-recording.bin'));
 });
 
 test('a removed legacy checkout log can be restored before cleanup', (t) => {
