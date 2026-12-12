@@ -44,7 +44,7 @@ function machine(t) {
   };
   const run = (cwd, ...args) => ok(runner, cwd, ...args);
   const ws = (cwd, ...args) => ok(workspace, cwd, ...args);
-  const store = join(home, '.local', 'share', 'oner', 'workspace');
+  const store = join(home, '.oner', 'workspace');
   const session = (cwd, event = 'SessionStart') => spawnSync('bash', [hook], {
     env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: event, cwd, source: 'startup' }),
   });

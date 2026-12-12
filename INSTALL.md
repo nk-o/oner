@@ -6,20 +6,29 @@ finish with a working install and a link to the settings page.
 
 ## 1. Get the checkout
 
-If this file is not already inside a clone, clone the repository. The default location is
-`~/.oner`. Use another one only when the user names it.
+If this file is not already inside a clone, clone the repository in `~/work/oner` or the
+location the user names. Keep an existing checkout, including one at `~/.oner`.
 
 ```bash
-git clone https://github.com/nk-o/oner.git ~/.oner
+mkdir -p ~/work
+git clone https://github.com/nk-o/oner.git ~/work/oner
 ```
 
 Never clone into `~/.agents`. Codex, Cursor, and several other agents read `~/.agents/skills` on
 their own, and would load the raw sources next to the built copies. The build refuses to run
 from there.
 
-Runs are kept apart from this checkout, in `~/.local/share/oner/workspace`
-(`$XDG_DATA_HOME/oner/workspace` when that is set, `$ONER_WORKSPACE` to move it), so updating,
-removing, or recloning the checkout keeps them. Nothing in it leaves the machine.
+Oner keeps settings in `~/.oner/config.json` and active runs, archives, the team clone and
+pending changes in `~/.oner/workspace`. Git ignores both paths in older checkouts at
+`~/.oner`. Keep that directory when replacing one of those checkouts.
+
+On upgrade, the first settings read imports the checkout's existing config if the central
+file is missing. The first workspace command moves the previous default workspace in
+`~/.local/share/oner/workspace` and leaves a link there for older clients. If two workspace
+directories already exist, Oner stops and keeps both. Run the upgrade while agents are idle.
+`ONER_CONFIG` selects another settings file. `ONER_WORKSPACE` selects another workspace
+directory, followed by `$XDG_DATA_HOME/oner/workspace` when XDG_DATA_HOME is set. Linked source
+worktrees use their own `config.json` unless `ONER_CONFIG` is set.
 
 A team can share its projects and their rules through a private Git repository, empty at first.
 Connect each computer once, from any checkout: `node skills/oneshot/workspace.mjs connect <url>`.
@@ -71,12 +80,14 @@ the user's answers.
 
 ## 4. Write the config and build
 
-Write `config.json` at the checkout root with only what differs from the defaults in
-`config.schema.json`, plus the `$schema` line:
+Use the config path printed by `node bin/status.mjs`, normally `~/.oner/config.json`. Create
+its parent directory with owner-only permissions when missing. Preserve existing settings
+and edit only the keys the user chose. The optional `$schema` path points to
+`config.schema.json` in the source checkout. For a fresh install at `~/work/oner`:
 
 ```json
 {
-  "$schema": "./config.schema.json",
+  "$schema": "../work/oner/config.schema.json",
   "language": "German",
   "targets": { "cursor": { "enabled": false } },
   "externalReview": { "codex": { "enabled": false } }

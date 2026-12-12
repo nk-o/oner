@@ -1,6 +1,8 @@
 
 .oner/
 config.json
+/config.json.*.tmp
+/workspace/
 local/
 .local-clone-*/
 .build-state.json

@@ -10,9 +10,9 @@ description: >-
 
 # Configure
 
-The checkout is `{{repo_dir}}`. The settings live in its `config.json`, which is the user's own
-file and never committed. `config.schema.json` beside it lists every key, its default, and what
-it does. A missing file means every default.
+The checkout is `{{repo_dir}}`. The settings normally live in `~/.oner/config.json`, which is
+the user's own file and never committed. `config.schema.json` in the checkout lists every key,
+its default, and what it does. A missing config means every default.
 
 Start from the facts: `node {{repo_dir}}/bin/status.mjs` prints what is configured, what is
 installed in each agent, which CLIs exist, and whether an update is waiting. Answer a question
@@ -20,7 +20,8 @@ about the current setup from it without changing anything.
 
 ## Change a setting
 
-1. Change only the keys the request names in `config.json`. Keep the `$schema` line and every
+1. Change only the keys the request names in the config path printed by `bin/status.mjs`.
+   Keep the `$schema` line and every
    other key as it is. Skill names in `skills.disabled` must match a directory under
    `{{repo_dir}}/skills/`.
 2. Run `node {{repo_dir}}/bin/build.mjs`. It checks the file and refuses a wrong key or value with

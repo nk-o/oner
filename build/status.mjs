@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { findCursorCli } from '../skills/external-review/cursor-cli.mjs';
-import { agentDirExists, listSkills, loadConfig, readRawConfig } from './config.mjs';
+import { agentDirExists, listSkills, readConfig, validateConfig } from './config.mjs';
 import { BOT_MODES, EFFORT_STAGES, EXECUTORS, PROVIDERS, REVIEW_BOTS, TARGETS } from './targets.mjs';
 
 const MANIFEST = '.agent-config-manifest.json';
@@ -12,8 +12,8 @@ const MANIFEST = '.agent-config-manifest.json';
 // what is configured, what is installed where, which CLIs exist, which skills
 // ship, and whether the checkout is behind its remote.
 export function status(repo) {
-  const config = loadConfig(repo);
-  const raw = readRawConfig(repo);
+  const { file, text, raw } = readConfig(repo);
+  const config = validateConfig(raw, repo);
   const cursorCli = findCursorCli();
   const resolveCli = (cli) => cli === PROVIDERS.cursor.cli ? cursorCli ?? cli : cli;
   const onPath = (cli) => cli === PROVIDERS.cursor.cli
@@ -81,7 +81,8 @@ export function status(repo) {
   return {
     repo,
     home: homedir(),
-    configExists: existsSync(join(repo, 'config.json')),
+    configPath: file,
+    configExists: text !== null,
     language: config.language,
     localRepository: config.localRepository,
     version: version(repo),

@@ -30,7 +30,7 @@ const yes = (b) => (b ? 'yes' : 'no');
 const width = Math.max(...s.targets.map((t) => t.label.length), ...s.reviewers.map((r) => r.label.length)) + 2;
 console.log(`Checkout   ${s.repo} (${s.version.branch} ${s.version.commit}, ${s.version.date})`);
 if (s.version.behind) console.log(`Update     ${s.version.behind} commit(s) on ${s.version.upstream}`);
-console.log(`Config     ${s.configExists ? 'config.json' : 'none, defaults in use'}`);
+console.log(`Config     ${s.configPath}${s.configExists ? '' : ' (defaults in use)'}`);
 console.log(`Language   ${s.language}`);
 console.log(`Local repo ${s.localRepository ?? 'none, local files only'}`);
 console.log('\nAgents');
