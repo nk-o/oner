@@ -51,7 +51,7 @@ export const orders = [
 ];
 
 const statusLabel = { paid: 'Paid', pending: 'Awaiting payment', refunded: 'Refunded' };
-const money = (n) => `${n.toLocaleString('ru-RU')} ₽`;
+const money = (n) => `$${n.toLocaleString('en-US')}`;
 
 export function renderOrders(root, list = orders) {
   root.innerHTML = `
@@ -71,7 +71,7 @@ EOF
 
 cat > index.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

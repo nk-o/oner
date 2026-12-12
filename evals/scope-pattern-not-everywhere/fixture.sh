@@ -6,7 +6,7 @@ git config user.name eval
 mkdir -p src/sidebar
 cat > index.html <<'HTML'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Page builder</title>

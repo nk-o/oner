@@ -14,7 +14,7 @@ EOF
 
 cat > site/article.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Restore a deleted project</title>
@@ -44,7 +44,7 @@ EOF
 
 cat > editor/preview.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Article editor</title>

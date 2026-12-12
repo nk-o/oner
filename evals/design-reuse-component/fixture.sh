@@ -62,7 +62,7 @@ EOF
 
 cat > page-a.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Retention</title>
@@ -95,7 +95,7 @@ EOF
 
 cat > page-b.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Notifications</title>

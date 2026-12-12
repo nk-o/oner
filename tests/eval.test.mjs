@@ -392,6 +392,26 @@ test('no file_exists grader uses brackets, which the eval glob treats as literal
   }
 });
 
+test('the planning grader accepts the untouched note page but rejects an Export control', () => {
+  const caseDir = join(repo, 'evals', 'run-spec-in-oner');
+  const work = mkdtempSync(join(root, 'plan-grader-'));
+  execFileSync('bash', [join(caseDir, 'fixture.sh')], { cwd: work, env: { PATH: process.env.PATH, HOME: work }, stdio: 'ignore' });
+  const grader = readEvalMarkdown(readFileSync(join(caseDir, 'graders', 'no-implementation.md'), 'utf8'));
+  const page = join(work, 'src', 'note-page.js');
+  assert.equal(gradeCodex([grader], { work })[0].passed, true);
+  writeFileSync(page, readFileSync(page, 'utf8').replace("'Delete'", "'Export'"));
+  assert.equal(gradeCodex([grader], { work })[0].passed, false);
+});
+
+test('the migration grader accepts the note for delivery wording from the prompt', () => {
+  const work = mkdtempSync(join(root, 'migration-grader-'));
+  const grader = readEvalMarkdown(readFileSync(join(repo, 'evals', 'e2e-migration-adds', 'graders', 'attention-in-run-log.md'), 'utf8'));
+  const run = join(work, '.oner', '001-add-delivery-note');
+  mkdirSync(run, { recursive: true });
+  writeFileSync(join(run, 'oneshot.md'), 'Attention. Optional note for delivery, existing orders unchanged.\n');
+  assert.equal(gradeCodex([grader], { work })[0].passed, true);
+});
+
 test('dispatch graders require the lane and an isolated checkout on the same background call', () => {
   for (const [name, lane] of [['route-feature-plain', 'feature'], ['route-defect-question', 'fix']]) {
     const grader = readFileSync(join(repo, 'evals', name, 'graders/claude-routes-oneshot.md'), 'utf8');

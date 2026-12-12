@@ -5,7 +5,7 @@ git config user.email eval@example.invalid
 git config user.name eval
 cat > index.html <<'HTML'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>To-do list</title>

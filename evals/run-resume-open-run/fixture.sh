@@ -13,7 +13,7 @@ export function relativeDate(date, now = new Date()) {
   if (days === 0) return 'today';
   if (days === 1) return 'yesterday';
   if (days < 7) return `${days} days ago`;
-  return date.toLocaleDateString('ru-RU');
+  return date.toLocaleDateString('en-GB');
 }
 JS
 cat > test/date.test.mjs <<'JS'

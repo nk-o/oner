@@ -5,7 +5,7 @@ git config user.email eval@example.invalid
 git config user.name eval
 cat > rating.html <<'HTML'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Order rating</title>

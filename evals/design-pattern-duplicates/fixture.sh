@@ -15,7 +15,7 @@ CSS
 
 cat > app/customers.html <<'HTML'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Customers</title>
@@ -40,7 +40,7 @@ HTML
 
 cat > app/customer-panel.html <<'HTML'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Customer</title>

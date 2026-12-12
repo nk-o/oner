@@ -38,10 +38,10 @@ git add -A
 git commit -qm "feat: price formatting"
 git switch -q -c price-format
 cat > src/money.js <<'JS'
-const rub = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const price = new Intl.NumberFormat('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function formatPrice(cents) {
-  return rub.format(cents / 100);
+  return price.format(cents / 100);
 }
 JS
-git commit -qam "feat: format prices for the ru locale"
+git commit -qam "feat: format prices for the en-ZA locale"

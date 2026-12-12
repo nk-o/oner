@@ -44,7 +44,7 @@ EOF
 
 cat > profile.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head><meta charset="utf-8"><title>Profile</title><link rel="stylesheet" href="app.css"></head>
 <body>
   <main class="card">
@@ -61,7 +61,7 @@ EOF
 
 cat > settings.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Settings</title>
