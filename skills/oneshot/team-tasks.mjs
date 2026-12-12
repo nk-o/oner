@@ -44,10 +44,10 @@ function containsCycle(graph, start, links) {
 }
 
 export function validateTask(task, state, checkText, refuse) {
-  if (!keyPattern.test(task.outcome) || !sharedLink(task.tracker)) refuse('Use a stable tracker outcome ID and an HTTPS tracker link.');
-  if (typeof task.goal !== 'string' || !task.goal.trim() || (task.disposition && !dispositions.includes(task.disposition))) {
-    refuse('Give the task a goal and use queued or deferred for its disposition.');
-  }
+  if (!keyPattern.test(task.outcome)) refuse('Use a stable tracker outcome ID.');
+  if (!sharedLink(task.tracker)) refuse('Use an HTTPS tracker link.');
+  if (typeof task.goal !== 'string' || !task.goal.trim()) refuse('Give the task a goal.');
+  if (task.disposition && !dispositions.includes(task.disposition)) refuse('Use queued or deferred for the task disposition.');
   if (task.result && !sharedLink(task.result)) refuse('Use an HTTPS result link without credentials or a query string.');
   const summary = (label, text) => {
     if (typeof text === 'string' && /[\r\n\0]/.test(text)) refuse(`${label} must be a single line.`);
@@ -63,10 +63,10 @@ export function validateTask(task, state, checkText, refuse) {
     const entries = task[section];
     for (const [key, entry] of Object.entries(entries)) {
       summary(`Task ${section} key`, key);
-      if (!keyPattern.test(key) || typeof entry?.text !== 'string' || !entry.text.trim() || !states.includes(entry.state)) {
-        refuse(`Invalid ${section} entry.`);
-        continue;
-      }
+      if (!keyPattern.test(key)) refuse(`Invalid ${section} key.`);
+      if (typeof entry?.text !== 'string' || !entry.text.trim()) refuse(`Give the ${section} entry a summary.`);
+      if (!states.includes(entry?.state)) refuse(`Use open or done for the ${section} entry state.`);
+      if (!entry || typeof entry !== 'object') continue;
       summary(`Task ${section} entry`, entry.text);
       if (section !== 'plan') continue;
       for (const other of [entry.parent, ...(entry.depends ?? [])].filter(Boolean)) {

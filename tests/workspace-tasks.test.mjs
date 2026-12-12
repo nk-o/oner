@@ -301,7 +301,7 @@ test('an older invalid task field does not bypass validation of a new edit', (t)
   const id = alice.add();
   const task = alice.show(id);
   const clone = join(alice.options.env.ONER_WORKSPACE, 'team', 'repo');
-  writeFileSync(join(clone, 'tasks', `${id}.json`), JSON.stringify({ ...task, outcome: `ghp_${'x'.repeat(36)}` }));
+  writeFileSync(join(clone, 'tasks', `${id}.json`), JSON.stringify({ ...task, goal: ' ', outcome: `ghp_${'x'.repeat(36)}` }));
   const git = (...args) => call('git', ['-C', clone, '-c', 'user.name=Tester', '-c', 'user.email=tester@example.invalid', ...args], alice.options);
   git('add', 'tasks');
   git('commit', '-qm', 'Simulate an older task record');
@@ -309,7 +309,11 @@ test('an older invalid task field does not bypass validation of a new edit', (t)
   const edit = alice.attempt(workspace, 'task', 'set', id, '--goal', 'First line\nSecond line');
   assert.equal(edit.status, 2);
   assert.match(edit.stderr, /Task goal must be a single line/);
+  const disposition = alice.attempt(workspace, 'task', 'set', id, '--disposition', 'invalid');
+  assert.equal(disposition.status, 2);
+  assert.match(disposition.stderr, /Use queued or deferred/);
   alice.ws('task', 'set', id, '--next', 'Verify the receipt');
   assert.equal(alice.show(id).next, 'Verify the receipt');
-  assert.equal(alice.show(id).goal, 'Show total');
+  assert.equal(alice.show(id).goal, ' ');
+  assert.equal(alice.show(id).disposition, 'queued');
 });
