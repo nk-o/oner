@@ -9,7 +9,7 @@ const dispositions = ['queued', 'deferred'];
 const ordered = (values) => [...new Set(values)].sort();
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 export const entryHash = (value) => digest(JSON.stringify(value));
-export const attemptId = /^a-[a-f0-9]{24}$/;
+const attemptId = /^a-[a-f0-9]{24}$/;
 const attemptStates = ['running', 'paused', 'released', 'done'];
 const MAX_HISTORY = 20;
 export const lifecycleOps = new Set(['claim', 'pause', 'release', 'finish', 'archive', 'reopen']);
@@ -245,7 +245,8 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
   const only = (allowed) => {
     if (section || Object.keys(flags).some((flag) => !allowed.includes(flag))) fail(usage);
   };
-  const held = team.launched(id ?? '')?.state === 'running' ? team.launched(id).attempt : undefined;
+  const local = team.launched(id ?? '');
+  const held = local?.state === 'running' ? local.attempt : undefined;
   switch (action) {
     case 'start': {
       only(['executor', 'client']);
