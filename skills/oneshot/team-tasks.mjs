@@ -9,6 +9,32 @@ const dispositions = ['queued', 'deferred'];
 const ordered = (values) => [...new Set(values)].sort();
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 export const entryHash = (value) => digest(JSON.stringify(value));
+export const attemptId = /^a-[a-f0-9]{24}$/;
+const attemptStates = ['running', 'paused', 'released', 'done'];
+const MAX_HISTORY = 20;
+export const lifecycleOps = new Set(['claim', 'pause', 'release', 'finish', 'archive', 'reopen']);
+
+function canonicalAttempt(attempt) {
+  return {
+    id: attempt.id, state: attempt.state, since: attempt.since,
+    ...(attempt.until ? { until: attempt.until } : {}),
+    ...(attempt.executor ? { executor: attempt.executor } : {}),
+    ...(attempt.client ? { client: attempt.client } : {}),
+    ...(attempt.from ? { from: attempt.from } : {}),
+    ...(attempt.handoff ? { handoff: { branch: attempt.handoff.branch, commit: attempt.handoff.commit } } : {}),
+  };
+}
+
+// Who works on a task now, who did before, and whether it is finished or archived. Stored in
+// its own file beside the task, so a client that predates attempts never rewrites it.
+export function canonicalLifecycle(lifecycle) {
+  return {
+    ...(lifecycle.attempt ? { attempt: canonicalAttempt(lifecycle.attempt) } : {}),
+    history: (lifecycle.history ?? []).slice(-MAX_HISTORY).map(canonicalAttempt),
+    ...(lifecycle.closed ? { closed: { at: lifecycle.closed.at, result: lifecycle.closed.result, attempt: lifecycle.closed.attempt ?? null } } : {}),
+    ...(lifecycle.archived ? { archived: lifecycle.archived } : {}),
+  };
+}
 
 export function canonicalTask(task) {
   return {
@@ -19,6 +45,7 @@ export function canonicalTask(task) {
       Object.entries(task[section] ?? {}).sort(([a], [b]) => a.localeCompare(b)),
     )])),
     ...(task.conflicts?.length ? { conflicts: task.conflicts } : {}),
+    ...(task.lifecycle ? { lifecycle: canonicalLifecycle(task.lifecycle) } : {}),
   };
 }
 
@@ -60,6 +87,16 @@ export function validateTask(task, state, checkText, refuse) {
     if (!taskId.test(id) || !state.has(id)) refuse(`Missing task dependency ${id}.`);
   }
   if (containsCycle(allTasks, task.id, (item) => item?.depends ?? [])) refuse('Task dependencies must be acyclic.');
+  const lifecycle = task.lifecycle;
+  for (const attempt of [lifecycle?.attempt, ...(lifecycle?.history ?? [])].filter(Boolean)) {
+    if (!attemptId.test(attempt.id) || !attemptStates.includes(attempt.state)) refuse('Invalid task attempt.');
+    summary('Attempt executor', attempt.executor);
+    summary('Attempt client', attempt.client);
+    if (attempt.handoff && (!/^[a-f0-9]{40}$/.test(attempt.handoff.commit) || !/^[\w./-]{1,200}$/.test(attempt.handoff.branch))) {
+      refuse('A handoff names a pushed branch and a full commit ID.');
+    }
+  }
+  if (lifecycle?.closed && !sharedLink(lifecycle.closed.result)) refuse('Use an HTTPS result link without credentials or a query string.');
   for (const section of sections) {
     const entries = task[section];
     for (const [key, entry] of Object.entries(entries)) {
@@ -80,6 +117,99 @@ export function validateTask(task, state, checkText, refuse) {
   }
 }
 
+export function taskStatus(task) {
+  const { attempt, closed, archived } = task.lifecycle ?? {};
+  if (closed) return `${archived ? 'archived' : 'done'}${closed.attempt ? '' : ' without a recorded attempt'}`;
+  if (!attempt || attempt.state === 'done') return task.disposition ?? 'queued';
+  const who = attempt.executor ? ` by ${attempt.executor}` : '';
+  if (attempt.state === 'running') return `running, attempt ${attempt.id}${who} since ${attempt.since}`;
+  if (attempt.state === 'paused') {
+    return `paused, attempt ${attempt.id}${who}${attempt.handoff ? `, handed over at ${attempt.handoff.commit.slice(0, 12)} on ${attempt.handoff.branch}` : ', no code handed over'}`;
+  }
+  return `released, attempt ${attempt.id}${who} stopped without a handoff`;
+}
+
+const openItems = (task) => ['requests', 'blockers', 'plan', 'checks'].flatMap((section) =>
+  Object.entries(task[section]).filter(([, entry]) => entry.state !== 'done').map(([key]) => `${section}/${key}`));
+
+// Apply an attempt or completion operation to one task. Returns the outcome and, when it
+// changes something, the new lifecycle and task fields. Refusals change nothing.
+export function applyLifecycle(task, op, at) {
+  const lifecycle = structuredClone(task.lifecycle ?? { history: [] });
+  const current = lifecycle.attempt;
+  const describe = current ? `attempt ${current.id} is ${current.state}` : 'no attempt holds it';
+  const lost = (id) => ({ outcome: `refused: Attempt ${id} no longer holds task ${task.id}; ${describe}.` });
+  const retire = () => {
+    if (current) lifecycle.history = [...lifecycle.history, { ...current, until: current.until ?? at }];
+  };
+  const changed = (fields = {}) => ({ outcome: 'applied', lifecycle, fields });
+  switch (op.op) {
+    case 'claim': {
+      if (current?.id === op.attempt.id) return current.state === 'running' ? { outcome: 'unchanged' } : lost(op.attempt.id);
+      if (lifecycle.closed) return { outcome: `refused: Task ${task.id} is finished. Reopen it with \`workspace.mjs task reopen ${task.id}\` before starting it again.` };
+      if (current?.state === 'running') {
+        return { outcome: `refused: Attempt ${current.id}${current.executor ? ` by ${current.executor}` : ''} has held task ${task.id} since ${current.since}. Only one attempt works on a task.` };
+      }
+      if ((current?.id ?? null) !== (op.from ?? null)) {
+        return { outcome: `refused: Task ${task.id} changed after it was read; ${describe}. Read it again before starting.` };
+      }
+      if (current?.state === 'paused' && current.handoff && op.verified !== current.handoff.commit) {
+        return { outcome: `refused: Attempt ${current.id} handed over ${current.handoff.commit} on ${current.handoff.branch}, which this computer has not reached yet.` };
+      }
+      retire();
+      lifecycle.attempt = { ...op.attempt, state: 'running', since: at, ...(current ? { from: current.id } : {}) };
+      return changed();
+    }
+    case 'pause': {
+      if (current?.id !== op.attempt) return lost(op.attempt);
+      if (current.state === 'paused' && JSON.stringify(current.handoff ?? null) === JSON.stringify(op.handoff ?? null)) return { outcome: 'unchanged' };
+      if (current.state !== 'running') return lost(op.attempt);
+      lifecycle.attempt = { ...current, state: 'paused', until: at, ...(op.handoff ? { handoff: op.handoff } : {}) };
+      return changed(op.next ? { next: op.next } : {});
+    }
+    case 'release': {
+      if (current?.id !== op.attempt) return lost(op.attempt);
+      if (current.state === 'released') return { outcome: 'unchanged' };
+      if (current.state !== 'running') return lost(op.attempt);
+      lifecycle.attempt = { ...current, state: 'released', until: at };
+      return changed();
+    }
+    case 'finish': {
+      if (lifecycle.closed) {
+        return lifecycle.closed.attempt === (op.attempt ?? null) ? { outcome: 'unchanged' } : { outcome: `refused: Task ${task.id} is already finished.` };
+      }
+      if (op.attempt && (current?.id !== op.attempt || current.state !== 'running')) return lost(op.attempt);
+      if (!op.attempt && (current || lifecycle.history.length)) {
+        return { outcome: `refused: Task ${task.id} has attempts; finish it from the attempt that holds it.` };
+      }
+      const open = openItems(task);
+      if (open.length) return { outcome: `refused: Task ${task.id} still has open items: ${open.join(', ')}. Finish or answer each one, then retry.` };
+      if (!Object.values(task.checks).some((entry) => entry.state === 'done')) {
+        return { outcome: `refused: Task ${task.id} has no passed check. Record the check that proves the result first.` };
+      }
+      const result = op.result ?? task.result;
+      if (!result) return { outcome: `refused: Task ${task.id} has no result link. Give --result <HTTPS link>.` };
+      if (current) lifecycle.attempt = { ...current, state: 'done', until: at };
+      lifecycle.closed = { at, result, attempt: op.attempt ?? null };
+      return changed({ result });
+    }
+    case 'archive':
+      if (!lifecycle.closed) return { outcome: `refused: Task ${task.id} is not finished; only a finished task is archived.` };
+      if (lifecycle.archived) return { outcome: 'unchanged' };
+      lifecycle.archived = at;
+      return changed();
+    case 'reopen':
+      if (!lifecycle.closed) return { outcome: 'unchanged' };
+      retire();
+      delete lifecycle.attempt;
+      delete lifecycle.closed;
+      delete lifecycle.archived;
+      return changed();
+    default:
+      return { outcome: 'refused: Unknown task operation.' };
+  }
+}
+
 export function taskSummary(task) {
   const lines = [
     `Team task ${task.id}: ${task.goal}`,
@@ -89,6 +219,7 @@ export function taskSummary(task) {
     `Next action: ${task.next ?? 'unset'}`,
     `Dependencies: ${task.depends.join(', ') || 'none'}`,
     `Result: ${task.result ?? 'none'}`,
+    `Status: ${taskStatus(task)}`,
   ];
   for (const [section, label] of [['requests', 'Open requests'], ['blockers', 'Blockers'], ['checks', 'Latest checks']]) {
     const entries = Object.entries(task[section]).filter(([, entry]) => section === 'checks' || entry.state === 'open');
@@ -98,15 +229,57 @@ export function taskSummary(task) {
   return lines;
 }
 
-export function taskCommand(team, [action, id, section, key, extra], flags, repo) {
+// Work the executor does under its attempt: a stale attempt's edits of these are refused.
+const executorSections = ['plan', 'checks', 'blockers'];
+const executorFields = ['next', 'result'];
+
+export function taskCommand(team, [action, id, section, key, extra], flags, repo, root) {
   const fail = (message) => { throw team.refusal(message); };
-  const usage = 'Usage: workspace.mjs task <list|show|refresh|add|set|entry> ...';
+  const usage = 'Usage: workspace.mjs task <list|show|refresh|add|set|entry|start|pause|release|finish|archive|reopen> ...';
   const one = (name) => {
     const values = flags[name];
     if (values?.length > 1) fail(`Use --${name} once.`);
     return values?.[0];
   };
   if (!team.teamMode() || !repo) fail('Run in a registered product checkout with a connected team workspace.');
+  const only = (allowed) => {
+    if (section || Object.keys(flags).some((flag) => !allowed.includes(flag))) fail(usage);
+  };
+  const held = team.launched(id ?? '')?.state === 'running' ? team.launched(id).attempt : undefined;
+  switch (action) {
+    case 'start': {
+      only(['executor', 'client']);
+      const started = team.start(repo, id, { executor: one('executor'), client: one('client'), root });
+      return started.already
+        ? `Attempt ${started.attempt} already holds task ${id} on this computer. Continue it; do not start a second run.\n`
+        : `Started task ${id} as attempt ${started.attempt}; team Git confirms it.\n${taskSummary(started.task).join('\n')}\n`;
+    }
+    case 'pause': {
+      only(['branch', 'commit', 'next', 'no-code']);
+      const { attempt, handoff } = team.pause(repo, id, { root, branch: one('branch'), commit: one('commit'), noCode: Boolean(flags['no-code']), next: one('next') });
+      return `Paused attempt ${attempt}; team Git confirms it. Stop work on task ${id} now.${
+        handoff ? ` Another computer resumes from ${handoff.branch} at ${handoff.commit}.` : ' No code was handed over.'}\n`;
+    }
+    case 'release': {
+      only(['attempt']);
+      if (!one('attempt')) fail('Name the attempt to release with --attempt <id>, as `task show` lists it.');
+      team.release(repo, id, one('attempt'));
+      return `Released attempt ${one('attempt')} of task ${id}; team Git confirms it. Its later edits are refused. Work it did not push is not handed over.\n`;
+    }
+    case 'finish': {
+      only(['result', 'no-attempt']);
+      const finished = team.finish(repo, id, { result: one('result'), noAttempt: Boolean(flags['no-attempt']) });
+      return `Finished task ${id} with ${finished.lifecycle.closed.result}; team Git confirms it. Update the tracker issue: its status and one line with this link.\n`;
+    }
+    case 'archive':
+    case 'reopen':
+      only([]);
+      team.archive(repo, id, action === 'reopen');
+      return action === 'reopen'
+        ? `Reopened task ${id}; team Git confirms it. Finished entries stay finished; a new start is needed to work on it.\n`
+        : `Archived task ${id}; team Git confirms it. \`task list --all\` shows it and \`task reopen ${id}\` brings it back.\n`;
+    default:
+  }
   const result = team.sync({ push: false });
   if (result.busy) fail('Another team sync is running on this computer. Retry this command when it finishes.');
   const state = team.view();
@@ -125,9 +298,9 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
   const task = state.get(id);
   switch (action) {
     case 'list': {
-      if (id || Object.keys(flags).length) fail(usage);
-      const rows = [...state.values()].filter(scope).sort((a, b) => a.id.localeCompare(b.id));
-      return stale + (rows.map((item) => `${item.id}  ${item.disposition ?? 'queued'}  ${item.goal.slice(0, 120)}`).join('\n') || 'No team tasks in this repository.') + '\n';
+      if (id || Object.keys(flags).some((flag) => flag !== 'all')) fail(usage);
+      const rows = [...state.values()].filter((item) => scope(item) && (flags.all || !item.lifecycle?.archived)).sort((a, b) => a.id.localeCompare(b.id));
+      return stale + (rows.map((item) => `${item.id}  ${taskStatus(item).split(',')[0]}  ${item.goal.slice(0, 120)}`).join('\n') || 'No team tasks in this repository.') + '\n';
     }
     case 'show':
     case 'refresh': {
@@ -157,7 +330,8 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
     case 'set': {
       if (section || Object.keys(flags).some((flag) => ![...fields, 'depends-on'].includes(flag))) fail(usage);
       find(task);
-      const edits = fields.filter((name) => flags[name]).map((name) => submitted(task, [name], one(name) || null));
+      const edits = fields.filter((name) => flags[name]).map((name) => ({ ...submitted(task, [name], one(name) || null),
+        ...(held && executorFields.includes(name) ? { attempt: held } : {}) }));
       if (flags['depends-on']) edits.push(submitted(task, ['depends'], ordered(flags['depends-on'].filter(Boolean))));
       if (!edits.length) fail('Give the task fields to update.');
       return `${team.queue(edits)}\n`;
@@ -166,6 +340,7 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
       if (!sections.includes(section) || !keyPattern.test(key ?? '') || extra) fail('Usage: workspace.mjs task entry <id> <plan|requests|checks|decisions|blockers> <key> --text <summary> [--state open|done] [--parent <plan key>] [--depends-on <plan key>]...');
       if (Object.keys(flags).some((flag) => !['text', 'revise', 'state', ...(section === 'plan' ? ['parent', 'depends-on'] : [])].includes(flag))) fail(usage);
       find(task);
+      const fenced = held && executorSections.includes(section);
       const existing = Object.hasOwn(task[section], key) ? task[section][key] : undefined;
       const text = one('text');
       const revise = one('revise');
@@ -180,11 +355,11 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
           if (existing.initial === entryHash(value)) return 'Entry already exists.\n';
           fail('This key already holds a different entry. Use a different key or omit --text to edit the existing entry.');
         }
-        return `${team.queue({ op: 'add-entry', project: id, path: [section, key], value })}\n`;
+        return `${team.queue({ op: 'add-entry', project: id, path: [section, key], value, ...(fenced ? { attempt: held } : {}) })}\n`;
       }
       const updates = { text: revise, state: stateFlag, parent: parent === '' ? null : parent, depends: depends && ordered(depends.filter(Boolean)) };
       const edits = Object.entries(updates).filter(([, value]) => value !== undefined)
-        .map(([field, value]) => submitted(task, [section, key, field], value));
+        .map(([field, value]) => ({ ...submitted(task, [section, key, field], value), ...(fenced ? { attempt: held } : {}) }));
       if (!edits.length) fail('Give --revise <summary>, --state open|done, or new plan relationships.');
       return `${team.queue(edits)}\n`;
     }

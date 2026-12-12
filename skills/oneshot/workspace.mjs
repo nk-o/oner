@@ -16,7 +16,7 @@
 //   workspace.mjs project <list|show|add|repo|set|use> ...
 //   workspace.mjs rule <show|add|set|remove> <project> ...
 //   workspace.mjs rules --ack [--task <id> --revision <revision>]
-//   workspace.mjs task <list|show|refresh|add|set|entry> ...
+//   workspace.mjs task <list|show|refresh|add|set|entry|start|pause|release|finish|archive|reopen> ...
 //
 // The team commands are in team.mjs.
 //
@@ -475,7 +475,7 @@ function main([command, ...args]) {
     }
     default: {
       const root = checkoutRoot();
-      const out = teamCommand(createTeam(store()), command, args, { repo: root ? repoKey(root) : null, normalize: normalizeRemote });
+      const out = teamCommand(createTeam(store()), command, args, { repo: root ? repoKey(root) : null, normalize: normalizeRemote, root });
       if (out !== null) return out;
       throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|where|connect|context|sync|project|rule|rules|task> [arguments]');
     }

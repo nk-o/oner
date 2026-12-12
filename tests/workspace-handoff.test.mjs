@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+// Two members are two independent stores and checkouts on this one computer, each talking to
+// real bare Git repositories: a team repository and a product repository reached over a
+// stand-in for ssh. They simulate two computers; they are not two computers.
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+const workspace = join(repoRoot, 'skills/oneshot/workspace.mjs');
+const runner = join(repoRoot, 'skills/oneshot/run.mjs');
+const exec = promisify(execFile);
+const idFrom = (text) => /\b(t-[a-f0-9]{24})\b/.exec(text)?.[1];
+const attemptFrom = (text) => /\b(a-[a-f0-9]{24})\b/.exec(text)?.[1];
+const quietGit = { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+
+function call(command, args, options) {
+  const result = spawnSync(command, args, { ...options, encoding: 'utf8' });
+  assert.equal(result.status, 0, `${args.join(' ')}\n${result.stderr}`);
+  return result.stdout.trim();
+}
+
+const until = async (check, what) => {
+  for (let tries = 0; tries < 300; tries += 1) {
+    if (check()) return;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+};
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'oner-handoff-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const env = { ...process.env, ...quietGit };
+  const git = (...args) => call('git', args, { env });
+  const team = join(root, 'team.git');
+  git('init', '-q', '--bare', '-b', 'main', team);
+  mkdirSync(join(root, 'remote', 'team'), { recursive: true });
+  const product = join(root, 'remote', 'team', 'shop.git');
+  git('init', '-q', '--bare', '-b', 'main', product);
+  // Stands in for ssh: runs the Git server command against the folder named by its path.
+  const ssh = join(root, 'ssh.sh');
+  writeFileSync(ssh, `#!/bin/sh\nwhile [ $# -gt 1 ]; do shift; done\ncd '${join(root, 'remote')}' || exit 1\nexec sh -c "$(printf %s "$1" | sed "s#'/#'./#")"\n`);
+  chmodSync(ssh, 0o755);
+  const member = (name) => {
+    const home = join(root, name);
+    const cwd = join(home, 'checkout');
+    mkdirSync(home, { recursive: true });
+    const memberEnv = { ...env, HOME: home, ONER_WORKSPACE: join(home, 'workspace'), GIT_ALLOW_PROTOCOL: 'file:ssh',
+      GIT_SSH_COMMAND: ssh, GIT_SSH_VARIANT: 'simple' };
+    const options = { cwd, env: memberEnv };
+    call('git', ['clone', '-q', 'ssh://example.test/team/shop.git', cwd], { env: memberEnv });
+    const g = (...args) => call('git', ['-c', 'user.name=Tester', '-c', 'user.email=tester@example.test', ...args], options);
+    if (!g('branch', '--list', '-r')) {
+      g('commit', '-qm', 'Initialize', '--allow-empty');
+      g('push', '-q', 'origin', 'HEAD:main');
+    }
+    g('switch', '-qc', 'feature/work');
+    const run = (script, ...args) => spawnSync(process.execPath, [script, ...args], { ...options, encoding: 'utf8' });
+    const ws = (...args) => call(process.execPath, [workspace, ...args], options);
+    const wsTry = (...args) => run(workspace, ...args);
+    const later = (...args) => exec(process.execPath, [workspace, ...args], options).then(
+      ({ stdout }) => ({ status: 0, stdout, stderr: '' }), (error) => ({ status: error.code, stdout: error.stdout, stderr: error.stderr }));
+    const show = (id) => JSON.parse(ws('task', 'show', id));
+    ws('connect', team);
+    return { name, home, cwd, env: memberEnv, options, g, run, ws, wsTry, later, show };
+  };
+  const alice = member('alice');
+  alice.ws('project', 'add', '--name', 'Shop', '--purpose', 'Storefront');
+  const bob = member('bob');
+  const add = (key = 'DEMO-1', who = alice) => idFrom(who.ws('task', 'add', '--outcome', key, '--tracker', `https://tracker.example.test/work/${key}`, '--goal', 'Show total'));
+  const shared = (id) => {
+    const text = spawnSync('git', ['-C', team, 'show', `main:attempts/${id}.json`], { env, encoding: 'utf8' });
+    return text.status === 0 ? JSON.parse(text.stdout) : null;
+  };
+  const commits = () => Number(git('-C', team, 'rev-list', '--count', 'main'));
+  return { root, team, product, git, env, member, alice, bob, add, shared, commits };
+}
+
+test('two computers start one task at once and only one attempt runs', async (t) => {
+  const { alice, bob, add, shared } = fixture(t);
+  for (const key of ['RACE-1', 'RACE-2', 'RACE-3', 'RACE-4']) {
+    const id = add(key);
+    bob.ws('task', 'list');
+    const results = await Promise.all([alice.later('task', 'start', id), bob.later('task', 'start', id)]);
+    const won = results.filter((result) => result.status === 0);
+    assert.equal(won.length, 1, results.map((result) => result.stdout + result.stderr).join('\n'));
+    const lost = results.find((result) => result.status !== 0);
+    assert.equal(lost.status, 2);
+    assert.match(lost.stderr, /has held task|changed after it was read/);
+    const record = shared(id);
+    assert.equal(record.attempt.state, 'running');
+    assert.equal(record.attempt.id, attemptFrom(won[0].stdout));
+    assert.deepEqual(record.history, []);
+  }
+});
+
+test('two starts of one task on one computer give one attempt', async (t) => {
+  const { alice, add, shared, commits } = fixture(t);
+  const id = add();
+  const before = commits();
+  const results = await Promise.all([alice.later('task', 'start', id), alice.later('task', 'start', id), alice.later('task', 'start', id)]);
+  const attempt = shared(id).attempt.id;
+  assert.equal(commits(), before + 1);
+  for (const result of results) {
+    if (result.status === 0) assert.equal(attemptFrom(result.stdout), attempt);
+    else assert.match(result.stderr, /Another start of task .* is running on this computer/);
+  }
+  assert.ok(results.some((result) => /^Started task/.test(result.stdout)));
+  assert.match(alice.ws('task', 'start', id), new RegExp(`Attempt ${attempt} already holds task ${id} on this computer`));
+  const opened = alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id);
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.match(opened.stdout, new RegExp(`runs as attempt ${attempt}`));
+  alice.g('switch', '-qc', 'feature/second');
+  const second = alice.run(runner, 'open', '--lane', 'feature', '--slug', 'again', '--team-task', id);
+  assert.equal(second.status, 2);
+  assert.match(second.stderr, /already runs on this computer/);
+});
+
+test('an unreachable team repository refuses a start and leaves nothing to land later', (t) => {
+  const { team, alice, bob, add, shared } = fixture(t);
+  const id = add();
+  bob.ws('task', 'list');
+  renameSync(team, `${team}.away`);
+  const offline = bob.wsTry('task', 'start', id);
+  assert.equal(offline.status, 2);
+  assert.match(offline.stderr, /Could not read team Git .*nothing changed/);
+  const opened = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'offline', '--team-task', id);
+  assert.equal(opened.status, 2);
+  assert.ok(!existsSync(join(bob.cwd, '.oner', '001-offline')));
+  renameSync(`${team}.away`, team);
+  bob.ws('sync');
+  alice.ws('sync');
+  assert.equal(shared(id), null);
+  assert.match(alice.ws('task', 'start', id), /^Started task/);
+});
+
+test('a start whose push arrived but whose answer was lost is found again on retry', async (t) => {
+  const { team, alice, bob, add, shared, commits } = fixture(t);
+  const id = add();
+  const arrived = join(team, 'arrived');
+  const finished = join(team, 'finished');
+  writeFileSync(join(team, 'hooks', 'post-receive'), `#!/bin/sh\ntouch '${arrived}'\nsleep 2\ntouch '${finished}'\n`);
+  chmodSync(join(team, 'hooks', 'post-receive'), 0o755);
+  const child = spawn(process.execPath, [workspace, 'task', 'start', id], { ...alice.options, stdio: 'ignore' });
+  await until(() => existsSync(arrived), 'the claim to reach the team repository');
+  child.kill('SIGKILL');
+  await until(() => existsSync(finished), 'the team repository to finish receiving');
+  rmSync(join(team, 'hooks', 'post-receive'));
+  const landed = shared(id).attempt.id;
+  const count = commits();
+  const retried = alice.ws('task', 'start', id);
+  assert.match(retried, new RegExp(`^Started task ${id} as attempt ${landed}; team Git confirms it`));
+  assert.equal(commits(), count);
+  const other = bob.wsTry('task', 'start', id);
+  assert.equal(other.status, 2);
+  assert.match(other.stderr, new RegExp(`Attempt ${landed} has held task`));
+});
+
+test('edits from a computer that lost the attempt and from one that never held it are refused', (t) => {
+  const { alice, bob, add, shared } = fixture(t);
+  const id = add();
+  const attempt = attemptFrom(alice.ws('task', 'start', id));
+  for (const args of [['pause', id, '--no-code'], ['finish', id, '--result', 'https://example.test/pull/1']]) {
+    const refused = bob.wsTry('task', ...args);
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /This computer holds no attempt/);
+  }
+  alice.ws('task', 'entry', id, 'checks', 'unit', '--text', 'Unit tests pass', '--state', 'done');
+  const opened = alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id);
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.match(bob.ws('task', 'release', id, '--attempt', attempt), /Released attempt/);
+  const stale = alice.wsTry('task', 'entry', id, 'checks', 'browser', '--text', 'Checked in a browser', '--state', 'done');
+  assert.equal(stale.status, 2);
+  assert.match(stale.stderr, new RegExp(`Attempt ${attempt} no longer holds task ${id}`));
+  const late = alice.wsTry('task', 'finish', id, '--result', 'https://example.test/pull/1');
+  assert.equal(late.status, 2);
+  assert.match(late.stderr, /no longer holds/);
+  const step = alice.run(runner, 'next');
+  assert.equal(step.status, 2);
+  assert.match(step.stderr, new RegExp(`Attempt ${attempt} no longer holds team task ${id}: released`));
+  bob.ws('task', 'entry', id, 'requests', 'colors', '--text', 'Use the brand colors');
+  assert.equal(shared(id).attempt.state, 'released');
+  assert.equal(bob.show(id).checks.browser, undefined);
+});
+
+test('a paused attempt hands its pushed work to another computer after the first checkout is gone', (t) => {
+  const { product, alice, bob, add, shared } = fixture(t);
+  const id = add();
+  const opened = alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id);
+  assert.equal(opened.status, 0, opened.stderr);
+  const first = attemptFrom(opened.stdout);
+  alice.ws('task', 'entry', id, 'plan', 'model', '--text', 'Add the total to the model', '--state', 'done');
+  alice.ws('task', 'entry', id, 'plan', 'view', '--text', 'Show the total');
+  writeFileSync(join(alice.cwd, 'total.txt'), 'total\n');
+  alice.g('add', 'total.txt');
+  alice.g('commit', '-qm', 'Add total');
+  const commit = alice.g('rev-parse', 'HEAD');
+  const unpushed = alice.wsTry('task', 'pause', id, '--next', 'Show the total in the view');
+  assert.equal(unpushed.status, 2);
+  assert.match(unpushed.stderr, /Push feature\/work first/);
+  assert.equal(shared(id).attempt.state, 'running');
+  alice.g('push', '-q', 'origin', 'feature/work');
+  assert.match(alice.ws('task', 'pause', id, '--next', 'Show the total in the view'), /Paused attempt .*team Git confirms it/);
+  assert.deepEqual(shared(id).attempt.handoff, { branch: 'feature/work', commit });
+  const step = alice.run(runner, 'next');
+  assert.equal(step.status, 2);
+  assert.match(step.stderr, /no longer holds team task .*: paused/);
+  rmSync(alice.cwd, { recursive: true, force: true });
+
+  bob.g('push', '-q', 'origin', '--delete', 'feature/work');
+  const missing = bob.wsTry('task', 'start', id);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, new RegExp(`cannot reach commit ${commit}`));
+  // The deleted branch's commit is still among the remote's objects; point the branch at it again.
+  call('git', ['-C', product, 'update-ref', 'refs/heads/feature/work', commit], { env: bob.env });
+  const resumed = bob.ws('task', 'start', id, '--executor', 'Codex');
+  const second = attemptFrom(resumed);
+  assert.notEqual(second, first);
+  assert.match(resumed, /Next action: Show the total in the view/);
+  const record = shared(id);
+  assert.equal(record.attempt.from, first);
+  assert.equal(record.history[0].id, first);
+  assert.equal(record.history[0].state, 'paused');
+  const task = bob.show(id);
+  assert.equal(task.plan.model.state, 'done');
+  assert.equal(task.plan.view.state, 'open');
+  bob.g('fetch', '-q', 'origin', 'feature/work');
+  bob.g('switch', '-qc', 'feature/resumed', 'FETCH_HEAD');
+  assert.equal(readFileSync(join(bob.cwd, 'total.txt'), 'utf8'), 'total\n');
+  const run = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, new RegExp(`runs as attempt ${second}`));
+});
+
+test('completion waits for a late request and a passed check, then archives and reopens', (t) => {
+  const { alice, bob, add, shared } = fixture(t);
+  const id = add();
+  alice.ws('task', 'start', id);
+  alice.ws('task', 'entry', id, 'requests', 'total', '--text', 'Show the order total');
+  alice.ws('task', 'entry', id, 'plan', 'build', '--text', 'Build it');
+  const result = 'https://example.test/pull/7';
+  const finish = () => alice.wsTry('task', 'finish', id, '--result', result);
+  let refused = finish();
+  assert.match(refused.stderr, /still has open items: requests\/total, plan\/build/);
+  alice.ws('task', 'entry', id, 'requests', 'total', '--state', 'done');
+  alice.ws('task', 'entry', id, 'plan', 'build', '--state', 'done');
+  refused = finish();
+  assert.match(refused.stderr, /has no passed check/);
+  alice.ws('task', 'entry', id, 'checks', 'unit', '--text', 'Unit tests pass', '--state', 'done');
+  bob.ws('task', 'entry', id, 'requests', 'currency', '--text', 'Also show the currency');
+  refused = finish();
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /open items: requests\/currency/);
+  alice.ws('task', 'entry', id, 'requests', 'currency', '--state', 'done');
+  assert.match(finish().stdout, new RegExp(`Finished task ${id} with ${result}; team Git confirms it`));
+  assert.equal(shared(id).closed.result, result);
+  assert.equal(bob.show(id).result, result);
+  assert.match(bob.ws('task', 'list'), new RegExp(`${id}  done  Show total`));
+  assert.match(bob.ws('task', 'archive', id), /Archived task/);
+  assert.match(alice.ws('task', 'archive', id), /Archived task/);
+  assert.match(bob.ws('task', 'list'), /No team tasks in this repository/);
+  assert.match(bob.ws('task', 'list', '--all'), new RegExp(`${id}  archived`));
+  const again = bob.wsTry('task', 'start', id);
+  assert.match(again.stderr, /is finished\. Reopen it/);
+  assert.match(bob.ws('task', 'reopen', id), /Reopened task/);
+  const reopened = bob.show(id);
+  assert.equal(reopened.checks.unit.state, 'done');
+  assert.equal(reopened.requests.currency.state, 'done');
+  assert.equal(reopened.lifecycle.closed, undefined);
+  const next = attemptFrom(bob.ws('task', 'start', id));
+  const record = shared(id);
+  assert.equal(record.attempt.id, next);
+  assert.equal(record.history.at(-1).state, 'done');
+});
+
+test('a task shipped before attempts existed is finished without inventing one', (t) => {
+  const { alice, bob, add, shared } = fixture(t);
+  const id = add();
+  alice.ws('task', 'set', id, '--result', 'https://example.test/pull/3');
+  const unproven = bob.wsTry('task', 'finish', id, '--no-attempt');
+  assert.match(unproven.stderr, /has no passed check/);
+  alice.ws('task', 'entry', id, 'checks', 'production', '--text', 'Verified after release', '--state', 'done');
+  assert.match(bob.ws('task', 'finish', id, '--no-attempt'), /Finished task .* with https:\/\/example\.test\/pull\/3/);
+  const record = shared(id);
+  assert.deepEqual(record.closed.attempt, null);
+  assert.equal(record.attempt, undefined);
+  assert.deepEqual(record.history, []);
+  assert.match(alice.ws('task', 'show', id), /"closed"/);
+  assert.match(alice.ws('task', 'list'), new RegExp(`${id}  done without a recorded attempt`));
+  const other = add('DEMO-2');
+  alice.ws('task', 'start', other);
+  alice.ws('task', 'entry', other, 'checks', 'unit', '--text', 'Unit tests pass', '--state', 'done');
+  const bypass = bob.wsTry('task', 'finish', other, '--no-attempt', '--result', 'https://example.test/pull/4');
+  assert.match(bypass.stderr, /has attempts; finish it from the attempt that holds it/);
+});
+
+test('a linked run follows a later attempt its own computer started after a pause', (t) => {
+  const { alice, add } = fixture(t);
+  const id = add();
+  const opened = alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id);
+  assert.equal(opened.status, 0, opened.stderr);
+  const first = attemptFrom(opened.stdout);
+  alice.ws('task', 'pause', id, '--no-code');
+  const second = attemptFrom(alice.ws('task', 'start', id));
+  assert.notEqual(second, first);
+  const step = alice.run(runner, 'next');
+  assert.equal(step.status, 0, step.stderr);
+  const log = readFileSync(join(alice.cwd, '.oner', '001-total', 'oneshot.md'), 'utf8');
+  assert.match(log, new RegExp(`^Team attempt\\. ${second}$`, 'm'));
+});
+
+test('a sync from the previous release keeps attempt records', (t) => {
+  const { root, alice, add, shared, env } = fixture(t);
+  const old = join(root, 'previous');
+  mkdirSync(old);
+  const archive = spawnSync('git', ['-C', repoRoot, 'archive', '--format=tar', '2b1f0357809111a7db8333bf0f87cf373f82fdb2', 'skills/oneshot'], { env, maxBuffer: 1 << 26 });
+  if (archive.status !== 0) {
+    t.skip('the previous release is not in this clone');
+    return;
+  }
+  spawnSync('tar', ['-x', '-C', old], { input: archive.stdout });
+  const id = add();
+  const attempt = attemptFrom(alice.ws('task', 'start', id));
+  const home = join(root, 'dave');
+  const cwd = join(home, 'checkout');
+  const options = { cwd, env: { ...alice.env, HOME: home, ONER_WORKSPACE: join(home, 'workspace') } };
+  call('git', ['clone', '-q', 'ssh://example.test/team/shop.git', cwd], { env: options.env });
+  call('git', ['switch', '-qc', 'feature/old'], options);
+  const previous = (...args) => call(process.execPath, [join(old, 'skills/oneshot/workspace.mjs'), ...args], options);
+  previous('connect', join(root, 'team.git'));
+  previous('task', 'entry', id, 'requests', 'tax', '--text', 'Show tax separately');
+  previous('task', 'set', id, '--next', 'Add tax');
+  assert.equal(shared(id).attempt.id, attempt);
+  const task = alice.show(id);
+  assert.equal(task.requests.tax.state, 'open');
+  assert.equal(task.lifecycle.attempt.id, attempt);
+  alice.ws('task', 'entry', id, 'checks', 'unit', '--text', 'Unit tests pass', '--state', 'done');
+});

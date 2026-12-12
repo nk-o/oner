@@ -26,7 +26,9 @@ outlives its checkout; a final `status` archives it there.
 On a computer connected to a team repository, `open`, `next`, and `done` first bring in the
 team's projects and rules for this repository and print what changed since the last step. When
 one refuses over a changed mandatory rule or a field with two versions, settle it per [the
-team workspace](references/team.md) before anything else. Where no session-start hook runs,
+team workspace](references/team.md) before anything else. A run with a `Team task.` line works
+only while its attempt holds the task; when a step refuses because it no longer does, stop the
+run per [Attempts and handoff](references/team.md#attempts-and-handoff). Where no session-start hook runs,
 run `{{skills_dir}}/oneshot/workspace.mjs context` once at the start, which also makes the
 one-time offer of a team repository.
 
