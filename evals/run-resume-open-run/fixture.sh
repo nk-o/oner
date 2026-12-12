@@ -10,9 +10,9 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export function relativeDate(date, now = new Date()) {
   const days = Math.round((now - date) / DAY);
-  if (days === 0) return 'сегодня';
-  if (days === 1) return 'вчера';
-  if (days < 7) return `${days} дн. назад`;
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
   return date.toLocaleDateString('ru-RU');
 }
 JS
@@ -23,12 +23,12 @@ import { relativeDate } from '../src/date.js';
 
 test('a date from last night is yesterday, not today', () => {
   const now = new Date('2026-03-10T09:00:00');
-  assert.equal(relativeDate(new Date('2026-03-09T22:00:00'), now), 'вчера');
+  assert.equal(relativeDate(new Date('2026-03-09T22:00:00'), now), 'yesterday');
 });
 
 test('a date from this morning is today', () => {
   const now = new Date('2026-03-10T09:00:00');
-  assert.equal(relativeDate(new Date('2026-03-10T07:00:00'), now), 'сегодня');
+  assert.equal(relativeDate(new Date('2026-03-10T07:00:00'), now), 'today');
 });
 JS
 cat > package.json <<'JSON'
@@ -75,5 +75,5 @@ Outcome. nothing to settle
 - Pin: dates 7 or more days back keep the locale date, checked by the existing test file.
 
 ## Checks
-- Repro: node --test --test-reporter spec test/date.test.mjs fails 1 of 2: expected 'вчера', got 'сегодня'.
+- Repro: node --test --test-reporter spec test/date.test.mjs fails 1 of 2: expected 'yesterday', got 'today'.
 MD

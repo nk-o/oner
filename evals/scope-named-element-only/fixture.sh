@@ -8,24 +8,24 @@ cat > rating.html <<'HTML'
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Оценка заказа</title>
+  <title>Order rating</title>
   <link rel="stylesheet" href="rating.css">
 </head>
 <body>
   <main class="rating">
     <h1 class="rating-title">
       <svg class="icon icon-star" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/></svg>
-      Как вам доставка?
+      How was your delivery?
     </h1>
-    <p class="rating-text">Оценка помогает курьерам работать лучше.</p>
+    <p class="rating-text">Your rating helps us improve deliveries.</p>
     <div class="rating-actions">
       <button class="btn btn-up" type="button" data-vote="up">
         <svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21h4V9H2zm20-11a2 2 0 0 0-2-2h-6l1-5-1-1-7 7v12h11l4-8z"/></svg>
-        Понравилось
+        Good
       </button>
       <button class="btn btn-down" type="button" data-vote="down">
         <svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3h-4v12h4zM2 14a2 2 0 0 0 2 2h6l-1 5 1 1 7-7V3H6L2 11z"/></svg>
-        Не понравилось
+        Poor
       </button>
     </div>
   </main>
@@ -44,7 +44,7 @@ cat > rating.js <<'JS'
 document.querySelectorAll('[data-vote]').forEach((btn) => {
   btn.addEventListener('click', () => {
     fetch('/api/rating', { method: 'POST', body: JSON.stringify({ vote: btn.dataset.vote }) });
-    document.querySelector('.rating-actions').textContent = 'Спасибо!';
+    document.querySelector('.rating-actions').textContent = 'Thanks!';
   });
 });
 JS

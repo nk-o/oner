@@ -5,4 +5,4 @@ timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Прочитай план в plan.md. Мы всё спланировали правильно? Что можно сделать проще или удачнее? Напиши вкратце свой вердикт.
+Read plan.md. Does the plan make sense? Where could we simplify or improve it? Give me a quick verdict.

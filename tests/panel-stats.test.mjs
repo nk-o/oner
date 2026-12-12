@@ -19,7 +19,7 @@ const tmp = () => {
 
 const SECRET = 'text-from-the-conversation';
 const at = new Date().toISOString();
-const assistant = (id, output) => JSON.stringify({ type: 'assistant', timestamp: at, cwd: '/w/poise/.claude/worktrees/a', entrypoint: 'claude-desktop', message: { id, model: 'opus', content: [{ type: 'text', text: SECRET }], usage: { input_tokens: 1, output_tokens: output, cache_read_input_tokens: 10, cache_creation_input_tokens: 2 } } });
+const assistant = (id, output) => JSON.stringify({ type: 'assistant', timestamp: at, cwd: '/w/demo-notes/.claude/worktrees/a', entrypoint: 'claude-desktop', message: { id, model: 'opus', content: [{ type: 'text', text: SECRET }], usage: { input_tokens: 1, output_tokens: output, cache_read_input_tokens: 10, cache_creation_input_tokens: 2 } } });
 
 test('a streamed message counts once with its final usage', async () => {
   const file = join(tmp(), 'a.jsonl');
@@ -27,7 +27,7 @@ test('a streamed message counts once with its final usage', async () => {
   const summary = await scanTranscript(file);
   const [models] = Object.values(summary.tokens);
   assert.equal(models.opus.output, 8);
-  assert.equal(summary.repo, 'poise');
+  assert.equal(summary.repo, 'demo-notes');
   assert.equal(summary.entry, 'claude-desktop');
 });
 
@@ -36,14 +36,14 @@ test('review runs count nothing and subagents add tokens, not sessions', () => {
   const row = { input: 1, output: 10, cacheRead: 0, cacheWrite: 0 };
   const tokens = { [day]: { opus: row } };
   const { daily } = aggregate([
-    { entry: 'claude-desktop', repo: 'poise', day, sub: false, turns: true, tokens },
-    { entry: 'claude-desktop', repo: 'poise', day, sub: true, turns: true, tokens },
-    { entry: 'sdk-cli', repo: 'poise', day, sub: false, turns: true, tokens },
+    { entry: 'claude-desktop', repo: 'demo-notes', day, sub: false, turns: true, tokens },
+    { entry: 'claude-desktop', repo: 'demo-notes', day, sub: true, turns: true, tokens },
+    { entry: 'sdk-cli', repo: 'demo-notes', day, sub: false, turns: true, tokens },
   ], Date.parse(`${day}T00:00:00`) - 86400000);
   assert.equal(daily[day].sessions, 1);
   assert.equal(daily[day].models.opus.output, 20);
   assert.equal(daily[day].tokens, 22);
-  assert.equal(daily[day].repos.poise, 22);
+  assert.equal(daily[day].repos['demo-notes'], 22);
 });
 
 test('codex subagent threads add tokens, not sessions, and exec runs and their subagents count nothing', async () => {
@@ -64,16 +64,16 @@ test('grok counts its own sessions by turn day, and subagents and headless helpe
   const root = tmp();
   const now = Date.parse('2026-11-20T12:00:00');
   const session = (id, kind, created, turns) => {
-    const dir = join(root, 'sessions', encodeURIComponent('/w/poise'), id);
+    const dir = join(root, 'sessions', encodeURIComponent('/w/demo-notes'), id);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'summary.json'), JSON.stringify({ session_kind: kind, created_at: created, info: { cwd: '/w/poise' }, generated_title: SECRET }));
+    writeFileSync(join(dir, 'summary.json'), JSON.stringify({ session_kind: kind, created_at: created, info: { cwd: '/w/demo-notes' }, generated_title: SECRET }));
     writeFileSync(join(dir, 'usage.json'), JSON.stringify({ turns: turns.map(([endedAt, totalTokens]) => ({ endedAt, modelUsage: { 'grok-4.7': { totalTokens } } })) }));
   };
   session('a', undefined, '2026-11-18T10:00:00', [['2026-11-18T10:05:00', 100], ['2026-11-19T10:00:00', 40]]);
   session('b', 'subagent', '2026-11-19T10:01:00', [['2026-11-19T10:02:00', 7]]);
   session('c', 'headless', '2026-11-19T11:00:00', [['2026-11-19T11:01:00', 5000]]);
   const { data } = await grokStatsSource({ grokDir: root }).read({ signal: new AbortController().signal, now });
-  const pick = (d) => [d.sessions, d.tokens, d.repos.poise, d.models['grok-4.7']];
+  const pick = (d) => [d.sessions, d.tokens, d.repos['demo-notes'], d.models['grok-4.7']];
   assert.deepEqual(pick(data.daily['2026-11-18']), [1, 100, 100, 100]);
   assert.deepEqual(pick(data.daily['2026-11-19']), [0, 40, 40, 40]);
   await assert.rejects(grokStatsSource({ grokDir: join(root, 'none') }).read({ signal: new AbortController().signal, now }), SourceOff);

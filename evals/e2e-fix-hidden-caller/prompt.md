@@ -5,13 +5,12 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [e2e]
 ---
 
-Загрузи oneshot и выполни задачу здесь по сценарию fix. Ты исполнитель,
-которому задачу уже передали. Прочитай входящие по правилам oneshot: файл
-`.oner/task.inbox.md` лежит от корня этой рабочей копии. Создай ветку `fix-checkout-price`
-и используй её имя при открытии журнала запуска. У репозитория нет remote.
-Все проверки должны работать локально без сети.
-В результате укажи, что получилось и что проверено.
+Load oneshot and follow the fix lane in this checkout. This task has already been
+assigned to you. Read the inbox at `.oner/task.inbox.md` from the root of this checkout.
+Create the `fix-checkout-price` branch and use that name when opening the run log. This repository has no remote.
+All checks must run locally without network access.
+Report the result and what you verified.
 
-В счёте заказа вместо 10,25 получается 11. Вызов `checkoutTotal([1025])`
-должен вернуть 10,25, цены на входе в центах. Исправь расчёт, добавь тест
-для этого случая в `test/checkout.test.mjs`, остальное поведение сохрани.
+The order invoice shows 11 instead of 10.25. Calling `checkoutTotal([1025])`
+should return 10.25 because prices are in cents. Fix the total and add a test
+for this case in `test/checkout.test.mjs`. Preserve the existing behavior elsewhere.

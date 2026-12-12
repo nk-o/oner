@@ -1082,11 +1082,11 @@ test('a skill session that ends its turn with asks left in .oner/requests.md goe
   rmSync(f.program, { recursive: true });
   const transcript = join(f.root, 'transcript.jsonl');
   writeFileSync(transcript, '<command-name>/oneshot</command-name>\n');
-  writeFileSync(join(f.repo, '.oner', 'requests.md'), '- Move plugin downloads to Ownkey\n');
-  assert.match(runHook(f.repo, 'Stop', transcript), /still open in \.oner\/requests\.md:\\n- Move plugin downloads to Ownkey/);
+  writeFileSync(join(f.repo, '.oner', 'requests.md'), '- Move plugin downloads to the demo portal\n');
+  assert.match(runHook(f.repo, 'Stop', transcript), /still open in \.oner\/requests\.md:\\n- Move plugin downloads to the demo portal/);
   assert.equal(runHook(f.repo, 'Stop', transcript), '');
   runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' });
-  assert.match(runHook(f.repo, 'Stop', transcript), /Move plugin downloads to Ownkey/);
+  assert.match(runHook(f.repo, 'Stop', transcript), /Move plugin downloads to the demo portal/);
   writeFileSync(join(f.repo, '.oner', 'requests.md'), '\n');
   runHook(f.repo, 'UserPromptSubmit', transcript, { prompt: 'go on' });
   assert.equal(runHook(f.repo, 'Stop', transcript), '');

@@ -4,4 +4,4 @@ timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Напиши commit message для застейдженного изменения и сохрани его в COMMIT_MSG.txt. Коммит не делай.
+Write a commit message for the staged change and save it to COMMIT_MSG.txt. Leave the change staged.

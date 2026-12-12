@@ -18,7 +18,7 @@ cat > app/customers.html <<'HTML'
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Клиенты</title>
+  <title>Customers</title>
   <link rel="stylesheet" href="base.css">
   <style>
     .customer-row { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -27,12 +27,12 @@ cat > app/customers.html <<'HTML'
 <body>
   <main>
     <section class="section">
-      <h2>Клиенты</h2>
-      <div class="customer-row"><span class="avatar"></span><span>Покупатель 01</span></div>
-      <div class="customer-row"><span class="avatar"></span><span>Покупатель 02</span></div>
-      <div class="customer-row"><span class="avatar"></span><span>Покупатель 03</span></div>
+      <h2>Customers</h2>
+      <div class="customer-row"><span class="avatar"></span><span>Customer 01</span></div>
+      <div class="customer-row"><span class="avatar"></span><span>Customer 02</span></div>
+      <div class="customer-row"><span class="avatar"></span><span>Customer 03</span></div>
     </section>
-    <section class="section"><h2>Платежи</h2><p>Нет платежей за период.</p></section>
+    <section class="section"><h2>Payments</h2><p>No payments for this period.</p></section>
   </main>
 </body>
 </html>
@@ -43,7 +43,7 @@ cat > app/customer-panel.html <<'HTML'
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Клиент</title>
+  <title>Customer</title>
   <link rel="stylesheet" href="base.css">
   <style>
     .site-row { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -52,11 +52,11 @@ cat > app/customer-panel.html <<'HTML'
 <body>
   <aside>
     <section class="section">
-      <h2>Сайты</h2>
+      <h2>Sites</h2>
       <div class="site-row"><span class="avatar"></span><span>one.example</span></div>
       <div class="site-row"><span class="avatar"></span><span>two.example</span></div>
     </section>
-    <section class="section"><h2>Письма</h2><p>Писем ещё не было.</p></section>
+    <section class="section"><h2>Emails</h2><p>No emails yet.</p></section>
   </aside>
 </body>
 </html>

@@ -4,4 +4,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [route, quick]
 ---
 
-как устроен экспорт заказов?
+How does the order export work?

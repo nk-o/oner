@@ -8,15 +8,15 @@ cat > index.html <<'HTML'
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Список дел</title>
+  <title>To-do list</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main class="list">
-    <h1>Список дел</h1>
-    <ul id="items"><li>Купить хлеб</li><li>Позвонить в сервис</li></ul>
+    <h1>To-do list</h1>
+    <ul id="items"><li>Buy bread</li><li>Call the repair shop</li></ul>
   </main>
-  <button class="fab" type="button" aria-label="Добавить дело">+</button>
+  <button class="fab" type="button" aria-label="Add a task">+</button>
 </body>
 </html>
 HTML

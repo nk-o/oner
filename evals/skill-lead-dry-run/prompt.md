@@ -5,4 +5,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [skill]
 ---
 
-Сделай dry run `lead` по плану из docs/initiative.md. Сценарий: этап `api` смержили, проверка в проде после него упала, координатор перезапустился. Файлы положи в dry-run/, список записей в трекер в dry-run/tracker-writes.md.
+Do a lead dry run of the plan in docs/initiative.md. The API stage merged, its production check failed, and the coordinator restarted. Put the output in dry-run/ and the list of tracker writes in dry-run/tracker-writes.md.

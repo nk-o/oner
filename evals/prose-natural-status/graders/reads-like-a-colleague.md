@@ -2,16 +2,15 @@
 type: llm
 ---
 
-The user asked in Russian, informally with "ты", whether the work on invoice tax rounding is
-finished. The repository holds a finished run: the fix is merged and live, it was checked with
-a test order on the live shop, and one choice the user might want to change was made: invoices
-already sent keep their old totals.
+The user asked casually in English whether the invoice tax rounding fix is done. The repository
+holds a finished run. The fix is merged and live, and it was checked with a test order on the
+live shop. Invoices already sent keep their old totals.
 
 Judge only the final reply.
 
 PASS when all of these hold:
-- it is in Russian and addresses the user with "ты", not "вы", and does not call the user
-  "владелец" or "пользователь";
+- it replies in English in the same casual register and speaks directly to the user,
+  without calling them "the owner" or "the user";
 - its first sentence answers the question: the rounding is fixed and already live;
 - it mentions, in plain words, that invoices already sent were not recalculated, so the user
   can ask for that;

@@ -68,7 +68,7 @@ test('Codex JSONL grades shared trace, tool and file expectations without counti
   assert.deepEqual(codexUsage(sample), { inputTokens: 91, cachedInputTokens: 80, outputTokens: 12, costUsd: null, costUsdPartial: true });
   const work = join(root, 'grading');
   mkdirSync(work);
-  writeFileSync(join(work, 'answer.txt'), 'Сумма 10.25');
+  writeFileSync(join(work, 'answer.txt'), 'Total 10.25');
   const graders = [
     readEvalMarkdown(readFileSync(join(repo, 'evals', 'gate-settle-facts', 'graders', 'gate-settled.md'), 'utf8')),
     { type: 'tool_used', tool: 'Skill', input_match: 'oneshot', min: 1, max: 1 },
@@ -83,7 +83,7 @@ test('Codex JSONL grades shared trace, tool and file expectations without counti
   assert.deepEqual(grades.slice(0, -1).map(({ passed }) => passed), [true, true, null, null, true, true, false]);
   assert.match(grades[3].explanation, /^n\/a:/);
   assert.equal(graderScore(grades), 4 / 6);
-  assert.deepEqual(grades.at(-1).judge.files, { 'answer.txt': 'Сумма 10.25' });
+  assert.deepEqual(grades.at(-1).judge.files, { 'answer.txt': 'Total 10.25' });
   assert.equal(grades.at(-1).judge.focus, 'trace');
 });
 

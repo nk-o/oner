@@ -4,4 +4,4 @@ timeout_seconds: 1200
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Напиши спек и план для экспорта заметок в Markdown: кнопка «Экспорт» на странице заметки скачивает файл `<заголовок>.md` с заголовком и текстом заметки. Реализацию пока не начинай, соберём её следом в этой же ветке, так что в репозитории план хранить не нужно. Если что-то не решено, бери рекомендованный вариант, я отойду.
+Write a spec and plan for exporting notes to Markdown. The Export button on a note should download a file named `<title>.md` with the note’s title and body. Hold off on implementation. We’ll do that next on this branch, so keep the plan out of the repository. I’ll be away. Go with your recommendations.

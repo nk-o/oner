@@ -17,7 +17,7 @@ cat > site/article.html <<'EOF'
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Как вернуть удалённый проект</title>
+  <title>Restore a deleted project</title>
   <link rel="stylesheet" href="base.css">
   <style>
     .callout { background: #f6f8fa; border-left: 1px solid #d0d7de; padding: 8px 12px; color: #57606a; }
@@ -25,10 +25,10 @@ cat > site/article.html <<'EOF'
 </head>
 <body>
   <article class="article">
-    <h1>Как вернуть удалённый проект</h1>
-    <p>Удалённый проект лежит в корзине, пока его не удалят окончательно.</p>
-    <div class="callout"><p>Проект из корзины удаляется навсегда через 30 дней.</p></div>
-    <p>Откройте корзину, выберите проект и нажмите «Восстановить».</p>
+    <h1>Restore a deleted project</h1>
+    <p>Deleted projects stay in the trash until they are permanently deleted.</p>
+    <div class="callout"><p>Projects in the trash are permanently deleted after 30 days.</p></div>
+    <p>Open the trash, select the project, and click Restore.</p>
   </article>
 </body>
 </html>
@@ -47,7 +47,7 @@ cat > editor/preview.html <<'EOF'
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Редактор статьи</title>
+  <title>Article editor</title>
   <link rel="stylesheet" href="editor.css">
   <link rel="stylesheet" href="../site/base.css">
   <style>
@@ -55,15 +55,15 @@ cat > editor/preview.html <<'EOF'
   </style>
 </head>
 <body>
-  <div class="toolbar"><button>Сохранить черновик</button><button>Опубликовать</button></div>
+  <div class="toolbar"><button>Save draft</button><button>Publish</button></div>
   <div class="split">
-    <textarea class="source">Удалённый проект лежит в корзине...</textarea>
+    <textarea class="source">Deleted projects stay in the trash...</textarea>
     <div class="preview">
       <article class="article">
-        <h1>Как вернуть удалённый проект</h1>
-        <p>Удалённый проект лежит в корзине, пока его не удалят окончательно.</p>
-        <div class="callout"><p>Проект из корзины удаляется навсегда через 30 дней.</p></div>
-        <p>Откройте корзину, выберите проект и нажмите «Восстановить».</p>
+        <h1>Restore a deleted project</h1>
+        <p>Deleted projects stay in the trash until they are permanently deleted.</p>
+        <div class="callout"><p>Projects in the trash are permanently deleted after 30 days.</p></div>
+        <p>Open the trash, select the project, and click Restore.</p>
       </article>
     </div>
   </div>

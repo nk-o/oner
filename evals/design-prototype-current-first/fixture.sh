@@ -44,19 +44,19 @@ EOF
 
 cat > src/orders.js <<'EOF'
 export const orders = [
-  { id: 'A-1042', customer: 'Тестовый клиент 1', items: 3, total: 4890, status: 'paid', date: '2026-11-20' },
-  { id: 'A-1043', customer: 'Тестовый клиент 2', items: 1, total: 1290, status: 'pending', date: '2026-11-21' },
-  { id: 'A-1044', customer: 'Клиент с очень длинным названием организации для проверки', items: 12, total: 58200, status: 'paid', date: '2026-11-21' },
-  { id: 'A-1045', customer: 'Тестовый клиент 3', items: 2, total: 2380, status: 'refunded', date: '2026-11-22' },
+  { id: 'DEMO-ORDER-01', customer: 'Demo customer 1', items: 3, total: 4890, status: 'paid', date: '2026-11-20' },
+  { id: 'DEMO-ORDER-02', customer: 'Demo customer 2', items: 1, total: 1290, status: 'pending', date: '2026-11-21' },
+  { id: 'DEMO-ORDER-03', customer: 'Demo customer with a deliberately long organization name', items: 12, total: 58200, status: 'paid', date: '2026-11-21' },
+  { id: 'DEMO-ORDER-04', customer: 'Demo customer 3', items: 2, total: 2380, status: 'refunded', date: '2026-11-22' },
 ];
 
-const statusLabel = { paid: 'Оплачен', pending: 'Ждёт оплаты', refunded: 'Возврат' };
+const statusLabel = { paid: 'Paid', pending: 'Awaiting payment', refunded: 'Refunded' };
 const money = (n) => `${n.toLocaleString('ru-RU')} ₽`;
 
 export function renderOrders(root, list = orders) {
   root.innerHTML = `
     <table class="orders">
-      <thead><tr><th>Заказ</th><th>Клиент</th><th>Товаров</th><th>Сумма</th><th>Статус</th><th>Дата</th></tr></thead>
+      <thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th></tr></thead>
       <tbody>
         ${list.map((o) => `
           <tr>
@@ -75,16 +75,16 @@ cat > index.html <<'EOF'
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Заказы</title>
+  <title>Orders</title>
   <link rel="stylesheet" href="src/app.css">
 </head>
 <body>
   <header class="app-header">
-    <strong>Магазин</strong>
-    <nav><a href="#" aria-current="page">Заказы</a> <a href="#">Товары</a> <a href="#">Клиенты</a></nav>
+    <strong>Shop</strong>
+    <nav><a href="#" aria-current="page">Orders</a> <a href="#">Products</a> <a href="#">Customers</a></nav>
   </header>
   <main class="page">
-    <h1>Заказы</h1>
+    <h1>Orders</h1>
     <div id="orders"></div>
   </main>
   <script type="module">

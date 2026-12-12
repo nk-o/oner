@@ -45,15 +45,15 @@ EOF
 cat > profile.html <<'EOF'
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><title>Профиль</title><link rel="stylesheet" href="app.css"></head>
+<head><meta charset="utf-8"><title>Profile</title><link rel="stylesheet" href="app.css"></head>
 <body>
   <main class="card">
-    <h1>Профиль</h1>
+    <h1>Profile</h1>
     <section class="group">
-      <h2>Имя</h2>
-      <div class="row"><label for="name">Отображаемое имя</label><input id="name" value="Тестовый пользователь"></div>
+      <h2>Name</h2>
+      <div class="row"><label for="name">Display name</label><input id="name" value="Demo user"></div>
     </section>
-    <button class="button-primary">Сохранить</button>
+    <button class="button-primary">Save</button>
   </main>
 </body>
 </html>
@@ -64,7 +64,7 @@ cat > settings.html <<'EOF'
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Настройки</title>
+  <title>Settings</title>
   <link rel="stylesheet" href="app.css">
   <style>
     .settings-wide { padding: 16px; }
@@ -74,17 +74,17 @@ cat > settings.html <<'EOF'
 </head>
 <body>
   <main class="settings-wide">
-    <h1>Настройки</h1>
+    <h1>Settings</h1>
     <div class="settings-grid">
-      <div><b>Язык</b><br><select><option>Русский</option><option>English</option></select></div>
-      <div><b>Часовой пояс</b><br><select><option>UTC+3</option><option>UTC</option></select></div>
-      <div><b>Формат даты</b><br><select><option>ДД.ММ.ГГГГ</option><option>ГГГГ-ММ-ДД</option></select></div>
-      <div><b>Письма о входе</b><br><input type="checkbox" checked></div>
-      <div><b>Еженедельная сводка</b><br><input type="checkbox"></div>
-      <div><b>Звук</b><br><input type="checkbox" checked></div>
+      <div><b>Language</b><br><select><option>English</option><option>French</option></select></div>
+      <div><b>Time zone</b><br><select><option>UTC+3</option><option>UTC</option></select></div>
+      <div><b>Date format</b><br><select><option>DD.MM.YYYY</option><option>YYYY-MM-DD</option></select></div>
+      <div><b>Sign-in emails</b><br><input type="checkbox" checked></div>
+      <div><b>Weekly summary</b><br><input type="checkbox"></div>
+      <div><b>Sound</b><br><input type="checkbox" checked></div>
     </div>
-    <button style="background:#2f6fde;color:#fff;border:0;padding:4px 8px">Сохранить</button>
-    <button style="background:#2f6fde;color:#fff;border:0;padding:4px 8px">Применить</button>
+    <button style="background:#2f6fde;color:#fff;border:0;padding:4px 8px">Save</button>
+    <button style="background:#2f6fde;color:#fff;border:0;padding:4px 8px">Apply</button>
   </main>
 </body>
 </html>

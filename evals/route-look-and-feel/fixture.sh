@@ -16,9 +16,9 @@ cat > index.html <<'EOF'
   <h1>Example Bakery</h1>
   <div class="carousel">
     <div class="carousel-track">
-      <div class="slide">Хлеб на закваске</div>
-      <div class="slide">Круассаны</div>
-      <div class="slide">Пироги</div>
+      <div class="slide">Sourdough bread</div>
+      <div class="slide">Croissants</div>
+      <div class="slide">Pies</div>
     </div>
   </div>
   <script src="carousel.js"></script>

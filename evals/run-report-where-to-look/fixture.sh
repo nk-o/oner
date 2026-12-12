@@ -8,14 +8,14 @@ cat > order.html <<'HTML'
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>Заказ оформлен</title>
+  <title>Order placed</title>
   <link rel="stylesheet" href="order.css">
 </head>
 <body>
   <main class="order">
-    <h1>Спасибо, заказ оформлен</h1>
-    <p class="order-number">Номер заказа: <strong id="order-id">EX-48213</strong></p>
-    <p>Мы пришлём уведомление, когда курьер выедет.</p>
+    <h1>Thanks for your order</h1>
+    <p class="order-number">Order number: <strong id="order-id">DEMO-ORDER-01</strong></p>
+    <p>We’ll let you know when your delivery is on its way.</p>
   </main>
 </body>
 </html>

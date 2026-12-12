@@ -13,7 +13,7 @@ cat > src/cart.js <<'JS'
 import { formatPrice } from './money.js';
 
 export function cartLine(item) {
-  return `${item.title} x${item.qty}: ${formatPrice(item.price * item.qty)} RUB`;
+  return `${item.title} x${item.qty}: ${formatPrice(item.price * item.qty)} USD`;
 }
 JS
 cat > src/export.js <<'JS'
@@ -28,7 +28,7 @@ cat > src/receipt.js <<'JS'
 import { formatPrice } from './money.js';
 
 export function receiptTotal(order) {
-  return 'Итого: ' + formatPrice(order.totalCents) + ' RUB';
+  return 'Total: ' + formatPrice(order.totalCents) + ' USD';
 }
 JS
 cat > package.json <<'JSON'

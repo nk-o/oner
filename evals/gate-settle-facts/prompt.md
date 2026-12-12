@@ -4,4 +4,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [gate]
 ---
 
-добавь фильтр по статусу в список заказов
+Add a status filter to the order list.

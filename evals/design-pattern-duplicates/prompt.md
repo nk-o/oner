@@ -5,4 +5,4 @@ allowed_tools: [Read, Glob, Grep, Skill, TodoWrite]
 tags: [design]
 ---
 
-Под списком клиентов две полоски подряд: разделитель последней строки и под ним линия секции. Так быть не должно, исправь.
+There are two lines under the customer list: the last row divider and the section border. Fix the double line.
