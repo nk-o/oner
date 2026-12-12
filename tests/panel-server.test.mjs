@@ -132,7 +132,7 @@ test('the editor saves through the real build, and a build refusal restores the 
   assert.equal(readFileSync(join(repo, 'local', file.path), 'utf8'), good);
   assert.match(readFileSync(installed, 'utf8'), /Edited\./);
 
-  const multibyte = `${good}\n${'UTF-8 crosses chunk boundaries. 🌐 '.repeat(8000)}\n`;
+  const multibyte = `${good}\nUTF-8 crosses chunk boundaries.\n${'🌐€'.repeat(80000)}\n`;
   const long = await post('/api/local/save', { path: file.path, text: multibyte, baseHash: saved.body.hash });
   assert.equal(long.status, 200, JSON.stringify(long.body));
   assert.equal(readFileSync(join(repo, 'local', file.path), 'utf8'), multibyte);
