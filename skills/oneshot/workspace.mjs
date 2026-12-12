@@ -96,7 +96,23 @@ export function taskId(text, repo, folder) {
   return header(lines, 'Task') ?? `t${sha(key).slice(0, 15)}`;
 }
 
-const setKey = (files) => sha(JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))));
+function setKey(files, skipped = []) {
+  const entries = Object.entries(files).sort(([a], [b]) => a.localeCompare(b));
+  return sha(JSON.stringify(skipped.length ? [entries, [...skipped].sort()] : entries));
+}
+
+function inboxState(value) {
+  const match = /^(\d+) (.+)$/.exec(value ?? '');
+  if (!match) return 'pending';
+  let messages;
+  try {
+    messages = readText(match[2]);
+  } catch {
+    return 'pending';
+  }
+  if (messages === null) return 'missing';
+  return messages.split(/\r?\n/).filter((line) => line.trim()).length > Number(match[1]) ? 'pending' : 'drained';
+}
 const writerOf = (root) => `${hostname()}:${realpathSync(root)}`;
 
 function writeAtomic(path, data, mode = 0o600) {
@@ -220,7 +236,7 @@ function saveTask(id, { log, root, repo, client, force, now }) {
   const state = OPEN.has(status.split(':')[0]) ? 'open' : 'archived';
   const checkout = realpathSync(root);
   const machine = hostname();
-  const held = setKey(files);
+  const held = setKey(files, skipped);
   const { task } = readTask(id);
   const attempts = (task?.attempts ?? []).map((a) => ({ ...a }));
   let attempt = attempts.find((a) => a.host === machine && a.checkout === checkout);
@@ -231,7 +247,11 @@ function saveTask(id, { log, root, repo, client, force, now }) {
   const rev = task?.rev ?? 0;
   // A record from before checkouts kept their version: the checkout that wrote it last is in sync.
   if (known && task.rev === undefined && task.writer === `${machine}:${checkout}`) attempt.rev = rev;
-  const current = task ? setKey(task.files) : null;
+  const current = task ? setKey(task.files, task.skipped) : null;
+  // Older saves hashed only copied files. A matching revision can identify the skipped paths too.
+  if (task?.skipped?.length && !attempt.log && attempt.rev === rev && attempt.held === setKey(task.files)) {
+    attempt.held = current;
+  }
   // Behind: nothing changed here since this checkout last synced, so a newer version stays.
   if (task && !force && current !== held && attempt.held === held) {
     if (renamed) writeTask(id, { ...task, attempts });
@@ -248,8 +268,8 @@ function saveTask(id, { log, root, repo, client, force, now }) {
   const conflicts = task?.conflicts ?? [];
   if (task && !force && current !== held && attempt.rev !== rev) {
     // Both this copy and the stored one changed since this checkout last synced.
-    if (!conflicts.some((conflict) => setKey(conflict.files) === held)) {
-      conflicts.push({ at: now, host: machine, checkout, files });
+    if (!conflicts.some((conflict) => setKey(conflict.files, conflict.skipped) === held)) {
+      conflicts.push({ at: now, host: machine, checkout, files, skipped });
       writeTask(id, { ...task, attempts, conflicts });
     } else if (!known || renamed) {
       writeTask(id, { ...task, attempts });
@@ -257,20 +277,26 @@ function saveTask(id, { log, root, repo, client, force, now }) {
     return 'conflict';
   }
   // Taking this copy on purpose keeps the version it replaces aside.
-  if (task && force && current !== held && attempt.rev !== rev && !conflicts.some((c) => setKey(c.files) === current)) {
-    conflicts.push({ at: now, host: null, checkout: null, files: task.files });
+  if (task && force && current !== held && attempt.rev !== rev && !conflicts.some((c) => setKey(c.files, c.skipped) === current)) {
+    conflicts.push({ at: now, host: null, checkout: null, files: task.files, skipped: task.skipped });
   }
-  const changed = !task || current !== held || task.status !== status || task.branch !== branch ||
-    task.folder !== folder || JSON.stringify(task.skipped ?? []) !== JSON.stringify(skipped);
-  if (!changed && attempt.rev === rev && attempt.held === held && !renamed) return 'unchanged';
+  const inbox = status === 'done' ? header(lines, 'Inbox') : undefined;
+  const inboxKey = inbox === undefined ? undefined : sha(inbox);
+  const inboxStatus = inboxKey && inboxState(inbox);
+  const drainedInbox = inboxStatus === 'drained' || (inboxStatus === 'missing' && current === held && task?.drainedInbox === inboxKey)
+    ? inboxKey : undefined;
+  const changed = !task || current !== held || task.status !== status || task.branch !== branch || task.folder !== folder;
+  if (!changed && attempt.rev === rev && attempt.held === held && attempt.log === log &&
+      task.drainedInbox === drainedInbox && !renamed) return 'unchanged';
   attempt.last = now;
   attempt.rev = changed ? rev + 1 : rev;
   attempt.held = held;
+  attempt.log = log;
   writeTask(id, {
     id, repo, branch, folder, lane: header(lines, 'Lane') ?? null, status, state,
     goal: section(lines, 'Requests')[0]?.replace(/^- \[[ x]\] /, '').slice(0, 200) ?? null,
     created: task?.created ?? now, updated: changed ? now : task.updated, rev: attempt.rev,
-    files, skipped, attempts, conflicts,
+    files, skipped, attempts, conflicts, drainedInbox,
   });
   return changed ? 'saved' : 'unchanged';
 }
@@ -365,10 +391,11 @@ function restoreTask(id, { root, task }) {
   const now = new Date().toISOString();
   const attempts = (stored.attempts ?? []).filter((a) => !(a.host === hostname() && a.checkout === checkout));
   const before = stored.attempts?.find((a) => a.host === hostname() && a.checkout === checkout);
+  const path = join(oner, folder, 'oneshot.md');
   attempts.push({ host: hostname(), checkout, client: before?.client ?? null, first: before?.first ?? now, last: now,
-    rev: task.rev ?? 0, held: setKey(written) });
+    rev: task.rev ?? 0, held: setKey(written), log: path });
   writeTask(id, { ...stored, attempts });
-  return { path: join(oner, folder, 'oneshot.md'), restored: true };
+  return { path, restored: true };
 }
 
 const byUpdated = (a, b) => (b.updated ?? '').localeCompare(a.updated ?? '');
@@ -442,24 +469,25 @@ function cleanupPlan(id) {
   if (header(lines, 'Team task') || header(lines, 'Program') || task.lane === 'series' || task.files['program.json']) {
     refuse('the run belongs to a team task or series');
   }
-  const inbox = /^(\d+) (.+)$/.exec(header(lines, 'Inbox') ?? '');
-  if (inbox) {
-    const messages = readText(inbox[2]);
-    if (messages === null || messages.split(/\r?\n/).filter((line) => line.trim()).length > Number(inbox[1])) {
+  const inbox = header(lines, 'Inbox');
+  if (inbox !== undefined) {
+    const state = inboxState(inbox);
+    if (state === 'pending' || (state === 'missing' && task.drainedInbox !== sha(inbox))) {
       refuse('the run may have unread requests');
     }
-  } else if (header(lines, 'Inbox') !== undefined) {
-    refuse('the run may have unread requests');
   }
   const held = setKey(task.files);
   for (const attempt of task.attempts) {
     if (attempt.host !== hostname()) refuse('another host may have unsaved work');
     if (!statSync(attempt.checkout, { throwIfNoEntry: false })) continue;
     if (attempt.rev !== task.rev || attempt.held !== held) refuse('a checkout has not synced the final run');
-    const path = join(attempt.checkout, '.oner', task.folder, 'oneshot.md');
-    const local = readText(path);
-    if (local !== null) {
-      const { files, skipped } = snapshot(dirname(path), 'oneshot.md', local);
+    if (!attempt.log) refuse('a checkout has no saved log path. Save its run again');
+    const paths = new Set([attempt.log, ...['.oner', '.specs'].map((state) =>
+      join(attempt.checkout, state, task.folder, 'oneshot.md'))]);
+    for (const path of paths) {
+      const local = readText(path);
+      if (local === null || (path !== attempt.log && taskId(local, task.repo, task.folder) !== id)) continue;
+      const { files, skipped } = snapshot(dirname(path), basename(path), local);
       if (setKey(files) !== held || skipped.length) refuse('a checkout has unsaved files');
     }
   }
@@ -533,27 +561,43 @@ function main([command, ...args]) {
       })();
       migrate(roots);
       const counts = { saved: 0, unchanged: 0, conflict: 0 };
+      let failed = 0;
+      const reportFailure = (path, error) => {
+        failed += 1;
+        if (error instanceof Refusal) process.exitCode ??= 2;
+        else process.exitCode = 1;
+        console.error(`Could not import ${path}: ${error.message}`);
+      };
       for (const root of roots) {
         let names;
         try {
           names = readdirSync(join(root, '.oner'));
-        } catch {
+        } catch (error) {
+          if (error.code !== 'ENOENT') reportFailure(root, error);
           continue;
         }
         let found = false;
         for (const name of names.filter((n) => !n.startsWith('.'))) {
           const log = join(root, '.oner', name, 'oneshot.md');
-          const text = readText(log);
-          if (text === null || !header(text.split('\n'), 'Branch')) continue;
-          counts[save(log).outcome] += 1;
-          found = true;
+          try {
+            const text = readText(log);
+            if (text === null || !header(text.split('\n'), 'Branch')) continue;
+            counts[save(log).outcome] += 1;
+            found = true;
+          } catch (error) {
+            reportFailure(log, error);
+          }
         }
         if (!found) {
           const gitRoot = gitq(root, 'rev-parse', '--show-toplevel');
-          if (gitRoot) syncAsks(gitRoot, repoKey(gitRoot));
+          try {
+            if (gitRoot) syncAsks(gitRoot, repoKey(gitRoot));
+          } catch (error) {
+            reportFailure(root, error);
+          }
         }
       }
-      return `imported ${counts.saved}, unchanged ${counts.unchanged}, conflicts ${counts.conflict}\n`;
+      return `imported ${counts.saved}, unchanged ${counts.unchanged}, conflicts ${counts.conflict}${failed ? `, failed ${failed}` : ''}\n`;
     }
     case 'resume': {
       const id = flag('--task');

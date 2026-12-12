@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -33,7 +33,7 @@ function profile(t) {
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const home = join(base, 'home');
   const store = join(home, '.oner', 'workspace');
-  const env = { ...process.env, HOME: home, XDG_DATA_HOME: '', GIT_CONFIG_NOSYSTEM: '1' };
+  const env = { ...process.env, HOME: home, XDG_DATA_HOME: '', GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: realpathSync(base) };
   delete env.ONER_WORKSPACE;
   mkdirSync(home);
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { env, stdio: 'pipe', encoding: 'utf8' }).trim();
@@ -136,6 +136,57 @@ test('cleanup refuses changed confirmations, unread inbox entries and unsaved ch
   writeFileSync(join(dirname(m.log(a)), 'evidence.txt'), 'Unsaved evidence\n');
   assert.match(m.refused(a, 'cleanup', id, '--confirm', token), /checkout has unsaved files/);
   assert.deepEqual(m.blobs(id), before);
+});
+
+test('a drained inbox can be retired and an unverified missing inbox stays protected', (t) => {
+  const m = profile(t);
+  const a = m.clone('first');
+  const id = m.seedRun(a);
+  const inbox = join(m.base, 'inbox.md');
+  writeFileSync(m.log(a), logText().replace('Status. done', `Status. done\nInbox. 1 ${inbox}`));
+  m.save(a);
+  assert.match(m.refused(a, 'cleanup', id), /unread requests/);
+  writeFileSync(inbox, 'Save the report\n');
+  m.save(a);
+  rmSync(inbox);
+  assert.match(m.ws(a, 'cleanup', id, '--confirm', m.token(a, id)), /Removed/);
+});
+
+test('cleanup rechecks the actual saved log when a checkout uses a different state folder', (t) => {
+  const m = profile(t);
+  const a = m.clone('first');
+  const id = m.seedRun(a);
+  const oldLog = m.log(a, '.specs');
+  renameSync(join(a, '.oner'), join(a, '.specs'));
+  m.ws(a, 'save', '--log', oldLog);
+  const token = m.token(a, id);
+  writeFileSync(oldLog, logText('waiting'));
+  assert.match(m.refused(a, 'cleanup', id, '--confirm', token), /checkout has unsaved files/);
+});
+
+test('an unchanged restored checkout cannot clear a newer skipped attachment', (t) => {
+  const m = profile(t);
+  const a = m.clone('first');
+  const b = m.clone('second');
+  const id = m.seedRun(a);
+  m.ws(b, 'resume', '--task', id);
+  writeFileSync(join(dirname(m.log(a)), 'screen-recording.bin'), Buffer.alloc(5 * 1024 * 1024 + 1));
+  m.save(a);
+  assert.match(m.ws(b, 'save', '--log', m.log(b)), /^unchanged /);
+  const record = JSON.parse(readFileSync(join(m.store, 'tasks', id, 'task.json'), 'utf8'));
+  assert.deepEqual(record.skipped, ['screen-recording.bin']);
+});
+
+test('import still saves later checkouts after one checkout refuses to save', (t) => {
+  const m = profile(t);
+  const bad = m.clone('bad');
+  const good = m.clone('good');
+  mkdirSync(dirname(m.log(bad)), { recursive: true });
+  writeFileSync(m.log(bad), logText().replace('Base. 0123456', 'Base. 0123456\nTask. invalid/identity'));
+  const id = m.seedRun(good, 'waiting');
+  rmSync(join(m.store, 'tasks', id), { recursive: true, force: true });
+  assert.match(m.refused(bad, 'import', bad, good), /Invalid workspace task ID/);
+  assert.match(m.ws(good, 'list'), new RegExp(`${id}  waiting`));
 });
 
 test('cleanup protects waiting, stopped, incomplete, series and conflicted runs', (t) => {
