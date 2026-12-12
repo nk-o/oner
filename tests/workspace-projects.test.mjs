@@ -543,3 +543,82 @@ test('edits stay with their team, pushes go only where reads were checked, and s
   assert.match(a.ws(ra, 'project', 'set', a.id(a.ws(ra, 'project', 'list')), '--purpose', 'Moved'), /which connect did not check/);
   assert.equal(execFileSync('git', ['-C', mirror, 'rev-list', '--all'], { encoding: 'utf8' }).trim(), '');
 });
+
+test('settling and refusing stay precise: whole rules, dotted repositories, combined edits, and old bad records', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const b = w.member('bob');
+  const ra = a.checkout('site', 'https://example.test/acme/site.git');
+  const rb = b.checkout('site', 'https://example.test/acme/site.git');
+  a.ws(ra, 'connect', w.team);
+  const site = a.id(a.ws(ra, 'project', 'add', '--name', 'Site', '--purpose', 'Customer site', '--role', 'site'));
+  a.ws(ra, 'project', 'repo', site, '--repo', 'https://example.test/acme/site.docs.git', '--role', 'docs');
+  const keep = a.rule(a.ws(ra, 'rule', 'add', site, '--text', 'Old text', '--mandatory', '--decision', 'Owner'));
+  const gone = a.rule(a.ws(ra, 'rule', 'add', site, '--text', 'Drop me', '--decision', 'Owner'));
+  b.ws(rb, 'connect', w.team);
+  const show = () => JSON.parse(a.ws(ra, 'project', 'show', site).split('\n}\n')[0] + '\n}');
+
+  // Bob removes a rule Alice edits, and edits a field of a rule Alice removes.
+  w.offline(() => {
+    b.ws(rb, 'rule', 'remove', site, keep);
+    b.ws(rb, 'rule', 'set', site, gone, '--when', 'on Fridays');
+  });
+  a.ws(ra, 'rule', 'set', site, keep, '--text', 'New text');
+  a.ws(ra, 'rule', 'remove', site, gone);
+  b.ws(rb, 'sync');
+  let record = show();
+  assert.equal(record.rules[gone], undefined, 'an edit never brings a removed rule back');
+  assert.deepEqual(record.conflicts.map((c) => c.path).sort(), [`rules.${gone}`, `rules.${keep}`].sort());
+  a.ws(ra, 'rule', 'set', site, keep, '--text', 'New text');
+  a.ws(ra, 'rule', 'remove', site, gone);
+  record = show();
+  assert.equal(record.conflicts, undefined);
+  assert.equal(record.rules[keep].text, 'New text');
+
+  // A role conflict on site.docs is not settled by a role change on site.
+  w.offline(() => b.ws(rb, 'project', 'repo', site, '--repo', 'https://example.test/acme/site.docs.git', '--role', 'manual'));
+  a.ws(ra, 'project', 'repo', site, '--repo', 'https://example.test/acme/site.docs.git', '--role', 'handbook');
+  b.ws(rb, 'sync');
+  a.ws(ra, 'project', 'repo', site, '--role', 'frontend');
+  assert.deepEqual(show().conflicts.map((c) => c.path), ['repos.example.test/acme/site.docs']);
+  a.ws(ra, 'project', 'repo', site, '--repo', 'https://example.test/acme/site.docs.git', '--role', 'handbook');
+  assert.equal(show().conflicts, undefined);
+
+  // Keeping the current text while adding a condition settles the text conflict in one command.
+  w.offline(() => b.ws(rb, 'rule', 'set', site, keep, '--text', 'Bob text'));
+  a.ws(ra, 'rule', 'set', site, keep, '--text', 'Alice text');
+  b.ws(rb, 'sync');
+  a.ws(ra, 'rule', 'set', site, keep, '--text', 'Alice text', '--when', 'touching CSS');
+  record = show();
+  assert.equal(record.conflicts, undefined);
+  assert.equal(record.rules[keep].when, 'touching CSS');
+
+  // A combined edit with one bad field shares nothing.
+  const before = w.commits();
+  const bad = a.tool(workspace, ra, 'rule', 'set', site, keep, '--text', 'Use spaces', '--when', 'ask ops@acme.example first');
+  assert.equal(bad.status, 2);
+  assert.equal(w.commits(), before);
+  assert.equal(show().rules[keep].text, 'Alice text');
+
+  // A record someone wrote by hand with an email still refuses new emails and paths.
+  const hand = join(w.base, 'hand');
+  execFileSync('git', ['clone', '-q', w.team, hand], { env: a.env, stdio: 'ignore' });
+  const file = join(hand, 'projects', `${site}.json`);
+  writeFileSync(file, readFileSync(file, 'utf8').replace('"purpose": "Customer site"', '"purpose": "Ask jane@customer.example"'));
+  execFileSync('git', ['-C', hand, 'commit', '-qam', 'Hand edit'], { env: a.env });
+  execFileSync('git', ['-C', hand, 'push', '-q', 'origin', 'HEAD:main'], { env: a.env });
+  assert.match(a.tool(workspace, ra, 'rule', 'add', site, '--text', 'Mail ops@acme.example', '--decision', 'Owner').stderr, /email/);
+  assert.match(a.tool(workspace, ra, 'project', 'set', site, '--name', `${a.home}/secret`).stderr, /local path/);
+  assert.match(a.ws(ra, 'project', 'set', site, '--name', 'Site EU'), /Saved and shared/);
+
+  // An edit refused at sync is named at the next step.
+  w.offline(() => b.ws(rb, 'rule', 'add', site, '--text', 'x'.repeat(1900), '--decision', 'Owner'));
+  for (let n = 0; n < 16; n += 1) a.ws(ra, 'rule', 'add', site, '--text', String.fromCharCode(97 + n).repeat(1900), '--decision', 'Owner');
+  assert.equal(b.run(rb, 'open', '--lane', 'fix', '--slug', 'big', '--request', 'Fix it').status, 0);
+  const step = b.run(rb, 'next');
+  assert.match(step.stdout, /1 team edit was not shared, the first because Project p-[0-9a-f]{10} is over 32768 bytes/);
+
+  // Reading over a path and pushing over file:// is one repository.
+  writeFileSync(join(a.home, '.gitconfig'), `${readFileSync(join(a.home, '.gitconfig'), 'utf8')}[url "file://${w.team}"]\n\tpushInsteadOf = ${w.team}\n`);
+  assert.match(a.ws(ra, 'project', 'set', site, '--purpose', 'Pushed another way'), /Saved and shared/);
+});
