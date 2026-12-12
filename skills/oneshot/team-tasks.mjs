@@ -7,7 +7,8 @@ const fields = ['goal', 'executor', 'next', 'disposition', 'result'];
 const states = ['open', 'done'];
 const dispositions = ['queued', 'deferred'];
 const ordered = (values) => [...new Set(values)].sort();
-const digest = (value) => createHash('sha256').update(value).digest('hex').slice(0, 24);
+const digest = (value) => createHash('sha256').update(value).digest('hex');
+export const entryHash = (value) => digest(JSON.stringify(value));
 
 export function canonicalTask(task) {
   return {
@@ -146,7 +147,7 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
       const outcome = one('outcome');
       const tracker = one('tracker');
       if (!outcome || !tracker || !keyPattern.test(outcome) || !sharedLink(tracker)) fail('Give --outcome <stable tracker ID>, --tracker <HTTPS link> and --goal <one line>.');
-      const identity = `t-${digest(`${new URL(tracker).host.toLowerCase()}\0${outcome.toLowerCase()}`)}`;
+      const identity = `t-${digest(`${new URL(tracker).host.toLowerCase()}\0${outcome.toLowerCase()}`).slice(0, 24)}`;
       const existing = state.get(identity);
       if (existing) return `Task ${find(existing).id} already exists.\n`;
       const created = canonicalTask({ id: identity, project: project.id, repo: team.repoKeyIn(project, repo),
@@ -171,15 +172,15 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
       const stateFlag = one('state');
       const parent = one('parent');
       const depends = flags['depends-on'];
-      if (!existing) {
+      if (!existing || text !== undefined) {
         if (!text || revise !== undefined) fail('Give the new entry a short --text.');
         const value = { text, state: stateFlag ?? 'open', ...(parent ? { parent } : {}),
           ...(depends ? { depends: ordered(depends.filter(Boolean)) } : {}) };
+        if (existing) {
+          if (existing.initial === entryHash(value)) return 'Entry already exists.\n';
+          fail('This key already holds a different entry. Use a different key or omit --text to edit the existing entry.');
+        }
         return `${team.queue({ op: 'add-entry', project: id, path: [section, key], value })}\n`;
-      }
-      if (text !== undefined) {
-        if (revise !== undefined || stateFlag !== undefined || parent !== undefined || depends) fail('Omit --text when editing an existing entry.');
-        return 'Entry already exists. Reuse its key when editing it.\n';
       }
       const updates = { text: revise, state: stateFlag, parent: parent === '' ? null : parent, depends: depends && ordered(depends.filter(Boolean)) };
       const edits = Object.entries(updates).filter(([, value]) => value !== undefined)

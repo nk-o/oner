@@ -13,7 +13,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, wri
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
-import { canonicalTask, taskCommand, taskId, taskSummary, validateTask } from './team-tasks.mjs';
+import { canonicalTask, entryHash, taskCommand, taskId, taskSummary, validateTask } from './team-tasks.mjs';
 
 export class TeamRefusal extends Error {}
 
@@ -235,7 +235,7 @@ export function createTeam(store) {
     }
     const current = getPath(record, op.path);
     if (op.op === 'add-entry') {
-      const initial = sha(JSON.stringify(op.value));
+      const initial = entryHash(op.value);
       if (!Object.hasOwn(record[op.path[0]], op.path[1])) {
         setPath(record, op.path, { ...op.value, initial });
         state.set(id, canonical(record));

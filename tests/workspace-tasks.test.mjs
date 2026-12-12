@@ -77,6 +77,28 @@ test('assign, defer, and repeat one tracker outcome without starting a run or up
   assert.doesNotMatch(history, /oneshot\.md/);
 });
 
+test('retrying a completed check succeeds without another commit', (t) => {
+  const { bare, alice, bob, git } = fixture(t);
+  const id = alice.add();
+  const entry = ['task', 'entry', id, 'checks', 'summary', '--text', 'Verified totals', '--state', 'done'];
+  alice.ws(...entry);
+  const head = git('-C', bare, 'rev-parse', 'main');
+  bob.ws(...entry);
+  assert.equal(git('-C', bare, 'rev-parse', 'main'), head);
+  assert.deepEqual(bob.show(id).checks.summary, { text: 'Verified totals', state: 'done',
+    initial: '72de18982c2c79f1b99cd1e7adfd9b2da4e4d9f14c7d613822e1ae35001e438f' });
+});
+
+test('a different request cannot silently reuse a key', (t) => {
+  const { alice, bob } = fixture(t);
+  const id = alice.add();
+  alice.ws('task', 'entry', id, 'requests', 'totals', '--text', 'Add totals');
+  const other = bob.attempt(workspace, 'task', 'entry', id, 'requests', 'totals', '--text', 'Show discounts');
+  assert.equal(other.status, 2);
+  assert.match(other.stderr, /different key/);
+  assert.equal(bob.show(id).requests.totals.text, 'Add totals');
+});
+
 test('concurrent entries and field changes survive retry, plan dependencies are checked, and tasks stay in scope', async (t) => {
   const { bare, alice, bob, member, git } = fixture(t);
   const id = alice.add();
