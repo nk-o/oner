@@ -10,7 +10,7 @@ const TOKENS = [...PATH_TOKENS, 'skills_dir_abs', 'repo_dir_abs', 'home', 'reply
 const TOKEN_RE = new RegExp(`\\{\\{(${TOKENS.join('|')})\\}\\}`, 'g');
 
 // Everything the output depends on, the build's own code included.
-const INPUTS = ['AGENTS.md', 'agents', 'bin', 'build', 'config.json', 'local', 'skills', 'targets'];
+const INPUTS = ['AGENTS.md', 'agents', 'bin', 'build', 'local', 'skills', 'targets'];
 
 // `form` is 'tilde' for text a reader sees, 'home' for JSON commands and shell
 // scripts, where a path sits inside quotes and a tilde does not expand, and
@@ -76,8 +76,8 @@ export function renderFile(abs, values) {
   return Buffer.from(renderText(buf.toString('utf8'), values));
 }
 
-export function hashInputs(repoDir) {
-  const h = createHash('sha256');
+export function hashInputs(repoDir, config = null) {
+  const h = createHash('sha256').update(JSON.stringify(config));
   for (const name of INPUTS) {
     const abs = join(repoDir, name);
     if (!existsSync(abs)) continue;

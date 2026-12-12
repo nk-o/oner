@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The local workspace keeps a copy of every oneshot run outside any checkout and any install,
+// The local workspace keeps a copy of every oneshot run in Oner's data directory,
 // so a run survives deleting its checkout or reinstalling oner and resumes in another checkout
 // or client. run.mjs saves after each write and restores a missing run, hook.sh saves at each
 // session start and turn end, and these commands cover a host without hooks.
@@ -28,11 +28,12 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, hostname } from 'node:os';
+import { hostname } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { commit } from './state-lock.mjs';
+import { workspacePath as store } from './oner-home.mjs';
 import { createTeam, TeamRefusal, teamCommand } from './team.mjs';
 
 class Refusal extends Error {}
@@ -41,10 +42,7 @@ class Refusal extends Error {}
 const MAX_FILE = 5 * 1024 * 1024;
 const OPEN = new Set(['running', 'waiting', 'series']);
 
-export function store() {
-  return resolve(process.env.ONER_WORKSPACE ??
-    join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'oner', 'workspace'));
-}
+export { store };
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -142,9 +140,10 @@ const readTask = (id) => {
 export const hasTask = (id) => readTask(id).task !== null;
 
 export function tasks() {
+  const dir = join(store(), 'tasks');
   let names;
   try {
-    names = readdirSync(join(store(), 'tasks'));
+    names = readdirSync(dir);
   } catch {
     return [];
   }

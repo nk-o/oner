@@ -16,7 +16,8 @@
 | `bin/update-check.mjs`, `bin/session-start.mjs` | session-start hooks: the update check, and the context for agents whose hooks take JSON. |
 | `bin/devservers.mjs` | the dev server reaper. Agent hooks run it to stop dev servers in linked worktrees that sat idle, sooner under memory pressure, and agents run its `gate` before a server or a heavy check. |
 | `targets/` | for each agent, the hooks and settings keys the build owns there. |
-| `config.json` | personal settings, ignored by git. `config.schema.json` describes every key, and a missing file means the defaults. |
+| `~/.oner/config.json` | personal settings. `config.schema.json` in the checkout describes every key, and a missing config means the defaults. |
+| `~/.oner/workspace/` | active runs, archives, the private team clone and pending changes. |
 | `local/` | personal additions, ignored by git, including `local/ports.md`, the machine's dev port registry. |
 
 ## The build

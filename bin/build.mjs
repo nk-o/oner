@@ -2,7 +2,7 @@
 import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertCheckoutLocation, BuildError, loadConfig } from '../build/config.mjs';
+import { assertCheckoutLocation, BuildError } from '../build/config.mjs';
 import { build } from '../build/install.mjs';
 
 const USAGE = `Usage: node bin/build.mjs [--auto]
@@ -35,7 +35,7 @@ try {
   const auto = args.includes('--auto');
   // A checkout at ~/.agents can never have built, so auto has nothing to do there.
   if (!auto) assertCheckoutLocation(repo);
-  for (const line of build(repo, loadConfig(repo), { auto })) console.log(line);
+  for (const line of build(repo, undefined, { auto })) console.log(line);
 } catch (err) {
   if (!(err instanceof BuildError)) throw err;
   console.error(`build: ${err.message}`);

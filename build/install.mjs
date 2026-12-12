@@ -18,7 +18,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { BuildError, TargetError } from './config.mjs';
+import { BuildError, loadConfig, TargetError } from './config.mjs';
 import { hashInputs, renderFile, renderJson, tokenValues, walk } from './render.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, OPTIONS, PROVIDERS, TARGETS } from './targets.mjs';
 import { adaptSkill, checkSkillFrontmatter, checkSkillPaths, hostSkillPaths } from './skills.mjs';
@@ -42,9 +42,11 @@ export function build(repo, config, { auto }) {
   const statePath = join(repo, STATE);
   const allState = readJson(statePath) ?? {};
   const state = allState[homedir()];
+  if (auto && !state) return [];
+  config ??= loadConfig(repo);
   const local = auto ? null : syncLocal(repo, config.localRepository);
-  const hash = hashInputs(repo);
-  if (auto && (!state || (state.hash === hash && !state.skipped?.length))) return [];
+  const hash = hashInputs(repo, config);
+  if (auto && state.hash === hash && !state.skipped?.length) return [];
   const retryOnly = auto && state.hash === hash ? new Set(state.skipped) : null;
 
   const ctx = { repo, roots: rootCommits(repo) };

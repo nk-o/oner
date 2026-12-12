@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { BuildError } from './config.mjs';
 import { convertCodexTrace, evalGlob, gradeCodex, graderScore, readEvalMarkdown } from './eval-codex-graders.mjs';
 import { HOSTS } from './eval-codex-host.mjs';
-import { sumMeasurements, writeResult } from './eval.mjs';
+import { evalEnvironment, sumMeasurements, writeResult } from './eval.mjs';
 import { renderTarget } from './install.mjs';
 import { walk } from './render.mjs';
 import { PROVIDERS } from './targets.mjs';
@@ -39,7 +39,7 @@ function authorize(home) {
 }
 
 function cliHome(home, codeHome, path) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('T3CODE_')));
+  const env = Object.fromEntries(Object.entries(evalEnvironment()).filter(([name]) => !name.startsWith('T3CODE_')));
   return { ...env, HOME: home, CODEX_HOME: codeHome, PATH: path };
 }
 

@@ -28,15 +28,19 @@ function read(file) {
   }
 }
 
-export function commit(changes, locks) {
+export function runLocked(args, locks, input) {
   const command = process.platform === 'darwin'
     ? ['lockf', '-k', '-t', '10']
     : ['flock', '-w', '10'];
   for (const lock of locks) mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
   // claude plugin eval refuses to start lockf and flock, and a confined run's registry has no other writer.
   const held = confined ? [] : locks.flatMap((lock) => [...command, lock]);
-  const [cmd, ...args] = [...held, process.execPath, fileURLToPath(import.meta.url)];
-  const result = spawnSync(cmd, args, { input: JSON.stringify(changes), encoding: 'utf8' });
+  const [cmd, ...argv] = [...held, process.execPath, ...args];
+  return spawnSync(cmd, argv, { input, encoding: 'utf8' });
+}
+
+export function commit(changes, locks) {
+  const result = runLocked([fileURLToPath(import.meta.url)], locks, JSON.stringify(changes));
   if (result.status === 42) return false;
   if (result.status !== 0) throw new Error(result.error?.message ?? (result.stderr.trim() || `Could not lock ${locks.join(', ')}`));
   return true;

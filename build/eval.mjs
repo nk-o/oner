@@ -7,6 +7,12 @@ import { TARGETS } from './targets.mjs';
 // eval sandbox will not let the agent read, so the instructions go in smaller pieces.
 export const CHUNK_LIMIT = 8000;
 
+export function evalEnvironment() {
+  const env = { ...process.env };
+  for (const key of ['ONER_CONFIG', 'ONER_WORKSPACE', 'XDG_DATA_HOME']) delete env[key];
+  return env;
+}
+
 export function sumMeasurements(values) {
   const finite = values.filter(Number.isFinite);
   return finite.length ? finite.reduce((total, value) => total + value, 0) : null;
