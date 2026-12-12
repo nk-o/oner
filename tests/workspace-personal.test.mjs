@@ -115,7 +115,7 @@ test('resume on another branch names runs whose checkout is gone, and open refus
   const again = m.clone('again');
   const refused = m.tool(runner, again, 'open', '--lane', 'fix', '--slug', 'notes');
   assert.equal(refused.status, 2);
-  assert.equal(refused.stderr, `A run for this branch is open in the local workspace: ${id}. Run \`run.mjs next\` to restore it.\n`);
+  assert.equal(refused.stderr, `A run for this branch is open in the local workspace: ${id}. Run \`run.mjs next\` to restore it, then \`status stopped "<reason>"\` on it to start over.\n`);
 });
 
 test('importing existing runs twice copies them once and leaves the originals as they were', (t) => {
@@ -226,4 +226,29 @@ test('the commands run when the skill folder is reached through a symlink, as an
   symlinkSync(dirname(workspace), linked);
   const r = m.tool(join(linked, 'workspace.mjs'), m.base, 'where');
   assert.equal(r.stdout, `${m.store}\n`, r.stderr);
+});
+
+test('runs with the same folder and base on two branches stay two tasks', (t) => {
+  const m = machine(t);
+  const a = m.clone('a', 'feature/a');
+  const b = m.clone('b', 'feature/b');
+  m.run(a, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'First');
+  m.run(a, 'done', 'Diagnose');
+  m.run(b, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Second');
+  const branches = readdirSync(join(m.store, 'tasks'))
+    .map((id) => JSON.parse(readFileSync(join(m.store, 'tasks', id, 'task.json'), 'utf8')).branch).sort();
+  assert.deepEqual(branches, ['feature/a', 'feature/b']);
+});
+
+test('a turn end saves an open series program, whose state series.mjs writes on its own', (t) => {
+  const m = machine(t);
+  const dir = m.clone('primary');
+  mkdirSync(join(dir, '.oner', '004-program'), { recursive: true });
+  writeFileSync(join(dir, '.oner', '004-program', 'program.json'), '{"status":"running","stages":[]}\n');
+  writeFileSync(join(dir, '.oner', '004-program', 'oneshot.md'),
+    '# program\n\nLane. series\nBranch. feature/notes\nBase. 0000000\nStatus. series\n\n## Now\nStage one merged.\n');
+  assert.equal(m.session(dir, 'Stop').status, 0);
+  const [id] = readdirSync(join(m.store, 'tasks'));
+  const task = JSON.parse(readFileSync(join(m.store, 'tasks', id, 'task.json'), 'utf8'));
+  assert.deepEqual([task.status, Object.keys(task.files).sort()], ['series', ['oneshot.md', 'program.json']]);
 });

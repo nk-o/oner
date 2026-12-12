@@ -78,7 +78,8 @@ function section(lines, name) {
 
 export function taskId(text, repo, folder) {
   const lines = text.split('\n');
-  return header(lines, 'Task') ?? `t${sha(`${repo}\0${folder}\0${header(lines, 'Base') ?? ''}`).slice(0, 15)}`;
+  const key = [repo, folder, header(lines, 'Branch') ?? '', header(lines, 'Base') ?? ''].join('\0');
+  return header(lines, 'Task') ?? `t${sha(key).slice(0, 15)}`;
 }
 
 // Lines a later state of the same run keeps: a step or request once ticked stays ticked
@@ -222,7 +223,8 @@ export function save(log, { client, force = false, now = new Date().toISOString(
   });
   const asks = readText(join(root, '.oner', 'requests.md'));
   const asksFile = join(repoDir(repo), 'requests.md');
-  if (asks !== null && asks !== readText(asksFile)) writeAtomic(asksFile, asks);
+  // A copy kept aside as behind carries asks that may be behind too.
+  if (outcome !== 'conflict' && asks !== null && asks !== readText(asksFile)) writeAtomic(asksFile, asks);
   return { id, outcome };
 }
 

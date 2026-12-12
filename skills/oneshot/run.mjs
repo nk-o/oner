@@ -187,7 +187,7 @@ function openRun(root, branch, args) {
     const repo = repoKey(root);
     return tasks().find((task) => ['running', 'waiting'].includes(task.status) && task.repo === repo && task.branch === branch);
   });
-  if (kept) throw new Refusal(`A run for this branch is open in the local workspace: ${kept.id}. Run \`run.mjs next\` to restore it.`);
+  if (kept) throw new Refusal(`A run for this branch is open in the local workspace: ${kept.id}. Run \`run.mjs next\` to restore it, then \`status stopped "<reason>"\` on it to start over.`);
 
   const steps = laneSteps(lane);
   const base = git('rev-parse', 'HEAD');

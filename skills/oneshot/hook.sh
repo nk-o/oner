@@ -127,7 +127,12 @@ if [ "$branch" = "HEAD" ]; then
 fi
 case "$(field '.hook_event_name // empty')" in
   SessionStart|Stop)
-    [ -z "$log" ] || node "$(dirname "$0")/workspace.mjs" save --log "$log" --client "$host" >/dev/null 2>&1 || true ;;
+    [ -z "$log" ] || node "$(dirname "$0")/workspace.mjs" save --log "$log" --client "$host" >/dev/null 2>&1 || true
+    # series.mjs writes a program's state on its own, so its log is saved here too.
+    while IFS= read -r program; do
+      [ -z "$program" ] || [ ! -f "$program/oneshot.md" ] ||
+        node "$(dirname "$0")/workspace.mjs" save --log "$program/oneshot.md" --client "$host" >/dev/null 2>&1 || true
+    done <<< "$programs" ;;
 esac
 [ -n "$log" ] || [ -n "$closed" ] || [ -n "$programs" ] || [ "$delegate" = true ] ||
   [ "$(field '.hook_event_name // empty')" = UserPromptSubmit ] ||
