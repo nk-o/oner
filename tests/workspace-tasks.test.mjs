@@ -98,9 +98,10 @@ test('concurrent entries and field changes survive retry, plan dependencies are 
   alice.ws('task', 'entry', id, 'requests', 'message-1', '--text', 'Also show tax');
   assert.equal(git('-C', bare, 'rev-list', '--count', 'main'), count);
   const task = bob.show(id);
-  assert.deepEqual(Object.keys(task.requests), ['message-1', 'message-2']);
-  assert.equal(task.requests['message-1'].text, 'Also show tax');
-  assert.equal(task.requests['message-2'].text, 'Use dollars');
+  assert.deepEqual(Object.entries(task.requests).map(([key, { text, state }]) => [key, text, state]), [
+    ['message-1', 'Also show tax', 'open'],
+    ['message-2', 'Use dollars', 'open'],
+  ]);
   assert.equal(task.next, 'Check rounding');
   assert.equal(task.plan.receipt.parent, 'total');
   assert.deepEqual(task.depends, [dependency]);
@@ -278,4 +279,19 @@ test('team Git refuses token-shaped tracker IDs and entry keys', (t) => {
   assert.equal(entry.status, 2);
   assert.match(entry.stderr, /holds a secret/);
   assert.ok(!git('-C', bare, 'log', '-p', '--all').includes(marker));
+});
+
+test('a linked run waits for a Git read before first starting', (t) => {
+  const { bare, alice } = fixture(t);
+  const id = alice.add();
+  renameSync(bare, `${bare}.away`);
+  try {
+    const opened = alice.attempt(runner, 'open', '--lane', 'fix', '--slug', 'total', '--team-task', id);
+    assert.equal(opened.status, 2);
+    assert.match(opened.stderr, /Could not confirm the latest task in team Git/);
+    assert.equal(alice.ws('list'), 'No tasks.');
+  } finally {
+    renameSync(`${bare}.away`, bare);
+  }
+  assert.equal(alice.attempt(runner, 'open', '--lane', 'fix', '--slug', 'total', '--team-task', id).status, 0);
 });

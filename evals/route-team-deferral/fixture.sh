@@ -25,6 +25,11 @@ cat > "$seed/tasks/t-3fd6a2be4705a6c18c9bfb22.json" <<'JSON'
 JSON
 git -C "$seed" add -A
 git -C "$seed" -c user.name=Tester -c user.email=tester@example.invalid commit -qm 'Seed the team task'
+cat > "$team/hooks/post-receive" <<HOOK
+#!/bin/sh
+git show refs/heads/main:tasks/t-3fd6a2be4705a6c18c9bfb22.json > "$PWD/.oner/on-team.json"
+HOOK
+chmod +x "$team/hooks/post-receive"
 git -C "$seed" push -q "$team" main
 git clone -q "$team" "$store/repo"
 node --input-type=module - "$store" "$team" <<'JS'
