@@ -231,12 +231,12 @@ function saveTask(id, { log, root, repo, client, force, now }) {
   const branch = header(lines, 'Branch');
   if (!branch) throw new Refusal(`Not a run log: ${log}`);
   if (taskId(text, repo, folder) !== id) throw new Refusal('The run changed identity during save. Save it again.');
-  const { files, skipped } = snapshot(folderPath, name, text);
+  const { files, skipped: localSkipped } = snapshot(folderPath, name, text);
   const status = header(lines, 'Status') ?? 'running';
   const state = OPEN.has(status.split(':')[0]) ? 'open' : 'archived';
   const checkout = realpathSync(root);
   const machine = hostname();
-  const held = setKey(files, skipped);
+  const held = setKey(files, localSkipped);
   const { task } = readTask(id);
   const attempts = (task?.attempts ?? []).map((a) => ({ ...a }));
   let attempt = attempts.find((a) => a.host === machine && a.checkout === checkout);
@@ -248,8 +248,18 @@ function saveTask(id, { log, root, repo, client, force, now }) {
   // A record from before checkouts kept their version: the checkout that wrote it last is in sync.
   if (known && task.rev === undefined && task.writer === `${machine}:${checkout}`) attempt.rev = rev;
   const current = task ? setKey(task.files, task.skipped) : null;
+  const legacy = known && !attempt.log;
+  // Older saves recorded the revision's timestamp on its writer, but omitted per-checkout skipped paths.
+  const legacyWriter = legacy && attempt.rev === rev && attempt.last === task.updated;
+  const previouslySkipped = legacyWriter ? task.skipped : attempt.skipped;
+  // A restored checkout never received these files. Its save cannot say they were removed.
+  const inherited = force ? [] : (task?.skipped ?? []).filter((rel) =>
+    !Object.hasOwn(files, rel) && !previouslySkipped?.includes(rel));
+  const skipped = [...new Set([...localSkipped, ...inherited])];
+  const incoming = setKey(files, skipped);
+  const behind = attempt.held === held || (legacy && attempt.rev !== rev && attempt.held === setKey(files));
   // Behind: nothing changed here since this checkout last synced, so a newer version stays.
-  if (task && !force && current !== held && attempt.held === held) {
+  if (task && !force && current !== incoming && behind && !legacyWriter) {
     if (renamed) writeTask(id, { ...task, attempts });
     return 'unchanged';
   }
@@ -262,9 +272,9 @@ function saveTask(id, { log, root, repo, client, force, now }) {
     writeAtomic(blob, data);
   }
   const conflicts = task?.conflicts ?? [];
-  if (task && !force && current !== held && attempt.rev !== rev) {
+  if (task && !force && current !== incoming && attempt.rev !== rev) {
     // Both this copy and the stored one changed since this checkout last synced.
-    if (!conflicts.some((conflict) => setKey(conflict.files, conflict.skipped) === held)) {
+    if (!conflicts.some((conflict) => setKey(conflict.files, conflict.skipped) === incoming)) {
       conflicts.push({ at: now, host: machine, checkout, files, skipped });
       writeTask(id, { ...task, attempts, conflicts });
     } else if (!known || renamed) {
@@ -273,21 +283,22 @@ function saveTask(id, { log, root, repo, client, force, now }) {
     return 'conflict';
   }
   // Taking this copy on purpose keeps the version it replaces aside.
-  if (task && force && current !== held && attempt.rev !== rev && !conflicts.some((c) => setKey(c.files, c.skipped) === current)) {
+  if (task && force && current !== incoming && attempt.rev !== rev && !conflicts.some((c) => setKey(c.files, c.skipped) === current)) {
     conflicts.push({ at: now, host: null, checkout: null, files: task.files, skipped: task.skipped });
   }
   const inbox = status === 'done' ? header(lines, 'Inbox') : undefined;
   const inboxKey = inbox === undefined ? undefined : sha(inbox);
   const inboxStatus = inboxKey && inboxState(inbox);
-  const drainedInbox = inboxStatus === 'drained' || (inboxStatus === 'missing' && current === held && task?.drainedInbox === inboxKey)
+  const drainedInbox = inboxStatus === 'drained' || (inboxStatus === 'missing' && current === incoming && task?.drainedInbox === inboxKey)
     ? inboxKey : undefined;
-  const changed = !task || current !== held || task.status !== status || task.branch !== branch || task.folder !== folder;
+  const changed = !task || current !== incoming || task.status !== status || task.branch !== branch || task.folder !== folder;
   if (!changed && attempt.rev === rev && attempt.held === held && attempt.log === log &&
       task.drainedInbox === drainedInbox && !renamed) return 'unchanged';
   attempt.last = now;
   attempt.rev = changed ? rev + 1 : rev;
   attempt.held = held;
   attempt.log = log;
+  attempt.skipped = localSkipped.length ? localSkipped : undefined;
   writeTask(id, {
     id, repo, branch, folder, lane: header(lines, 'Lane') ?? null, status, state,
     goal: section(lines, 'Requests')[0]?.replace(/^- \[[ x]\] /, '').slice(0, 200) ?? null,
@@ -477,7 +488,7 @@ function cleanupPlan(id) {
     if (attempt.host !== hostname()) refuse('another host may have unsaved work');
     if (!statSync(attempt.checkout, { throwIfNoEntry: false })) continue;
     if (attempt.rev !== task.rev || attempt.held !== held) refuse('a checkout has not synced the final run');
-    if (!attempt.log) refuse('a checkout has no saved log path. Save its run again');
+    if (!attempt.log) refuse(`a checkout has no saved log path. Save its run or restore it with \`workspace.mjs resume --task ${id}\``);
     const paths = new Set([attempt.log, ...['.oner', '.specs'].map((state) =>
       join(attempt.checkout, state, task.folder, 'oneshot.md'))]);
     for (const path of paths) {

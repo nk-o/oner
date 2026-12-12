@@ -33,7 +33,8 @@ function profile(t) {
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const home = join(base, 'home');
   const store = join(home, '.oner', 'workspace');
-  const env = { ...process.env, HOME: home, XDG_DATA_HOME: '', GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: realpathSync(base) };
+  const env = { ...process.env, HOME: home, XDG_DATA_HOME: '', GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CEILING_DIRECTORIES: dirname(realpathSync(base)) };
   delete env.ONER_WORKSPACE;
   mkdirSync(home);
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { env, stdio: 'pipe', encoding: 'utf8' }).trim();
@@ -183,6 +184,52 @@ test('unchanged current and older restored checkouts cannot clear a skipped atta
   writeFileSync(taskFile, JSON.stringify(stored));
   assert.match(m.ws(legacy, 'save', '--log', m.log(legacy)), /^unchanged /);
   assert.deepEqual(record().skipped, ['screen-recording.bin']);
+});
+
+test('a legacy attachment can be removed by its last writer while a stale legacy copy stays unchanged', (t) => {
+  const m = profile(t);
+  const a = m.clone('first');
+  const b = m.clone('second');
+  const id = m.seedRun(a);
+  const taskFile = join(m.store, 'tasks', id, 'task.json');
+  const record = () => JSON.parse(readFileSync(taskFile, 'utf8'));
+  const withoutSkipped = record().attempts[0].held;
+  const attachment = join(dirname(m.log(a)), 'screen-recording.bin');
+  writeFileSync(attachment, Buffer.alloc(5 * 1024 * 1024 + 1));
+  m.save(a);
+  const legacy = () => {
+    const stored = record();
+    delete stored.attempts[0].log;
+    delete stored.attempts[0].skipped;
+    stored.attempts[0].held = withoutSkipped;
+    writeFileSync(taskFile, JSON.stringify(stored));
+  };
+  legacy();
+  rmSync(attachment);
+  assert.match(m.ws(a, 'save', '--log', m.log(a)), /^saved /);
+  assert.deepEqual(record().skipped, []);
+  writeFileSync(attachment, Buffer.alloc(5 * 1024 * 1024 + 1));
+  m.save(a);
+  legacy();
+  m.ws(b, 'resume', '--task', id);
+  m.run(b, 'status', 'waiting');
+  assert.match(m.ws(a, 'save', '--log', m.log(a)), /^unchanged /);
+  assert.equal(record().status, 'waiting');
+  assert.deepEqual(record().skipped, ['screen-recording.bin']);
+});
+
+test('a removed legacy checkout log can be restored before cleanup', (t) => {
+  const m = profile(t);
+  const a = m.clone('first');
+  const id = m.seedRun(a);
+  const taskFile = join(m.store, 'tasks', id, 'task.json');
+  const record = JSON.parse(readFileSync(taskFile, 'utf8'));
+  delete record.attempts[0].log;
+  writeFileSync(taskFile, JSON.stringify(record));
+  rmSync(dirname(m.log(a)), { recursive: true, force: true });
+  assert.match(m.refused(a, 'cleanup', id), /resume --task/);
+  m.ws(a, 'resume', '--task', id);
+  assert.match(m.ws(a, 'cleanup', id, '--confirm', m.token(a, id)), /Removed/);
 });
 
 test('import still saves later checkouts after one checkout refuses to save', (t) => {
