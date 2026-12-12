@@ -479,7 +479,8 @@ function claim(root, task, executor, path) {
       ? `Team task ${task} already runs on this computer in ${other}. Continue that run, or pause the task before opening another.`
       : `Another open of team task ${task} on this computer may still be writing ${other}. Retry in a minute.`);
   }
-  holdsHandoff(root, team, task);
+  // Only the attempt's first run starts from the handoff; later runs may have rewritten it.
+  if (!started.run) holdsHandoff(root, team, task);
   // The run has seen its own start, so the next step does not report it as a change.
   team.taskBoundary(team.view(), repoKey(root), task);
   return started.attempt;
