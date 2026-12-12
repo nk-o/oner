@@ -404,7 +404,7 @@ function saveCopy(path) {
   const saved = workspace(() => save(path));
   if (saved?.outcome === 'conflict') {
     process.stderr.write(`This run changed in another checkout too. The local workspace keeps that version and set this copy aside (\`workspace.mjs show ${saved.id}\`). ` +
-      `To continue from that version, move this run folder out of .oner/ and run \`run.mjs next\`; to make this copy the current one, run \`workspace.mjs save --force --log ${path}\`.\n`);
+      `To continue from that version, move this run folder out of the checkout and run \`run.mjs next\`; to make this copy the current one, run \`workspace.mjs save --force --log ${path}\`.\n`);
   }
 }
 

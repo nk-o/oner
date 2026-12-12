@@ -199,8 +199,8 @@ export function save(log, { client, force = false, now = new Date().toISOString(
     const renamed = Boolean(client && attempt.client !== client);
     if (renamed) attempt.client = client;
     const rev = task?.rev ?? 0;
-    // A record from before checkouts kept their version: the checkout already in it is in sync.
-    if (known && task.rev === undefined && attempt.rev === undefined) attempt.rev = rev;
+    // A record from before checkouts kept their version: the checkout that wrote it last is in sync.
+    if (known && task.rev === undefined && task.writer === `${machine}:${checkout}`) attempt.rev = rev;
     const current = task ? setKey(task.files) : null;
     const synced = attempt.held !== undefined && attempt.rev === rev && attempt.held === held;
     // Behind: nothing changed here since this checkout last synced, so a newer version stays.
@@ -359,7 +359,8 @@ export function summary(task) {
     `Latest checks:${checks.length ? `\n${checks.slice(0, 5).map((c) => clip(c, 200)).join('\n')}` : ' none'}`,
     `Last saved ${task.updated} from ${last?.host ?? 'unknown'}${last ? `:${last.checkout}` : ''}`,
   ];
-  if (task.conflicts?.length) out.push(`Conflicts kept aside: ${task.conflicts.length}, the latest from ${task.conflicts.at(-1).host}:${task.conflicts.at(-1).checkout}`);
+  const aside = task.conflicts?.at(-1);
+  if (aside) out.push(`Conflicts kept aside: ${task.conflicts.length}, the latest ${aside.host ? `from ${aside.host}:${aside.checkout}` : 'the version a forced save replaced'}`);
   return out.join('\n');
 }
 

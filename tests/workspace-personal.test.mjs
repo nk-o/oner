@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -381,7 +381,7 @@ test('a copy set aside can be taken on purpose, which sets the replaced version 
   assert.ok(task.conflicts.some((c) => JSON.stringify(c.files) === JSON.stringify(replaced)));
 });
 
-test('a record written before checkouts kept their version still saves the checkout that wrote it', (t) => {
+test('a record written before checkouts kept their version still saves the checkout that wrote it last', (t) => {
   const m = machine(t);
   const a = m.clone('a');
   m.run(a, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
@@ -390,6 +390,7 @@ test('a record written before checkouts kept their version still saves the check
   const legacy = JSON.parse(readFileSync(file, 'utf8'));
   delete legacy.rev;
   for (const attempt of legacy.attempts) { delete attempt.rev; delete attempt.held; }
+  legacy.writer = `${hostname()}:${realpathSync(a)}`;
   writeFileSync(file, JSON.stringify(legacy));
   m.run(a, 'done', 'Diagnose');
   assert.match(readFileSync(join(m.store, 'tasks', id, 'blobs', taskOf(m).files['oneshot.md']), 'utf8'), /^- \[x\] Diagnose$/m);
