@@ -2,7 +2,7 @@
 
 A team shares projects, rules, and explicit task summaries through one private Git repository.
 Local run logs, notes, and detailed checks stay on each computer. Every command below
-is `{{skills_dir}}/oneshot/workspace.mjs`, run inside a checkout of the product repository.
+runs through `{{skills_dir}}/oneshot/workspace.mjs`.
 
 ## Connecting
 
@@ -13,12 +13,14 @@ and one that already holds other files, and publishes nothing until a project is
 
 ## What an agent reads
 
-`context` prints the project this repository belongs to, its role there, the projects it uses
-and how many use it, the rules for that role, and conflicts. A rule with a condition shows only
-its condition: read it with `rule show <project> <rule>` once the condition holds. A used
-project is named for reference only: its rules do not apply here, and using it gives no right
-to change it. The context of one project does not grow with the team's other projects; open
-another by ID with `project show <id>` when the work needs it.
+Use the session-start context or run `context`. In a grouping folder it lists checkouts up to
+two levels down. Pass repeated `--root <checkout>` flags for roots supplied by the host,
+including repositories nested inside another checkout. Git origins determine project membership.
+Choose the checkout that owns the request, or ask when the choice affects where the change ships.
+
+In that checkout, `context` shows the applicable rules and conflicts. Add `--task <id>` for a
+known team task. For a conditional rule, use the `rule show` command it prints when the
+condition holds. Related projects are reference only and carry their own rules and permissions.
 
 ## Registering a project
 
@@ -42,9 +44,10 @@ redo what it breaks, then run the acknowledgement command shown and repeat the r
 
 ## Team tasks
 
-For each request, read `context`, the current local run or board entry, and `task list` in the
-owning checkout. Read a likely match with `task show <id>` and the linked issue through the
-existing tracker tools. A question gets an answer through the active client. Append a
+Use the [checkout context](#what-an-agent-reads), the current local run or board entry, and
+`task list` to match a request to an existing task. Read the match with `task show <id>` and
+check its linked issue through the tracker tools. If the tracker is unavailable, leave that
+work pending and pause, publish, or finish no team task until the issue can be read. A question gets an answer through the active client. Append a
 follow-up to the existing result. Create or reuse one tracker issue for a result that can
 independently be assigned, deferred, or canceled. A request to create, assign, or defer a
 task ends with the stored assignment or deferral. It needs a separate instruction to start
