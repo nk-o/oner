@@ -14,8 +14,8 @@ const repo = resolve('.');
 const root = mkdtempSync(join(realpathSync(tmpdir()), 'eval-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
-test('shipped eval cases and session instructions contain no Cyrillic examples', () => {
-  const files = ['AGENTS.md', ...walk(join(repo, 'evals')).map(({ rel }) => join('evals', rel))];
+test('eval cases, test fixtures and session instructions contain no Cyrillic', () => {
+  const files = ['AGENTS.md', ...['evals', 'tests'].flatMap((dir) => walk(join(repo, dir)).map(({ rel }) => join(dir, rel)))];
   const matches = files.filter((file) => /\p{Script=Cyrillic}/u.test(readFileSync(join(repo, file), 'utf8')));
   assert.deepEqual(matches, []);
 });
