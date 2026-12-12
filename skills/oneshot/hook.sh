@@ -9,8 +9,7 @@
 # migrate.mjs, then prints the open asks in .oner/requests.md, in any session.
 # In a checkout it also copies the runs there into the local workspace through
 # workspace.mjs and restores this branch's run when the checkout lacks it, then
-# prints the team workspace's projects and rules for this repository, or once
-# offers a team repository.
+# prints the team context for the checkout. A grouping folder gets checkout choices.
 # SessionStart and Stop save the open run there, edits made outside run.mjs too.
 # SessionStart and UserPromptSubmit print one reminder, which the host adds to
 # the model's context. PermissionRequest hands the request to permission.mjs
@@ -48,9 +47,12 @@ if root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
   # primary checkout, which every worktree of the repository can find.
   primary="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -n 1)"
 else
-  [ "$(field '.hook_event_name // empty')" != PermissionRequest ] || exit 0
+  case "$(field '.hook_event_name // empty')" in
+    PermissionRequest) exit 0 ;;
+    SessionStart) node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true ;;
+  esac
   root="$PWD"
-  [ -d .oner ] || compgen -G './*/.git' >/dev/null || exit 0
+  [ -d .oner ] || exit 0
 fi
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
   node "$(dirname "$0")/migrate.mjs" "$root" "$primary" 2>&1 || true
@@ -92,16 +94,10 @@ fi
 log=""
 status=""
 closed=""
-# Outside a checkout, a run log lives in one of the repositories below, on its
-# current branch, and run.mjs runs from inside that repository.
-if [ -n "$primary" ]; then set -- "$root"/.oner/*/oneshot.md; else set -- "$root"/*/.oner/*/oneshot.md; fi
-for candidate in "$@"; do
+for candidate in "$root"/.oner/*/oneshot.md; do
   [ -f "$candidate" ] || continue
-  repo="${candidate%/.oner/*}"
-  on="$branch"
-  [ -n "$primary" ] || on="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)" || continue
-  { [ -n "$on" ] && [ "$on" != "HEAD" ]; } || continue
-  grep -qxF "Branch. $on" "$candidate" 2>/dev/null || continue
+  { [ -n "$branch" ] && [ "$branch" != "HEAD" ]; } || continue
+  grep -qxF "Branch. $branch" "$candidate" 2>/dev/null || continue
   status="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
   if [ -n "$status" ]; then log="$candidate"; break; fi
   grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"
@@ -115,7 +111,6 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary
     node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true
   fi
 fi
-[ -n "$primary" ] || { found="${log:-$closed}"; [ -z "$found" ] || runner="cd \"${found%/.oner/*}\" && $runner"; }
 
 # Every open program, one folder per line. Several can run at once.
 programs=""
@@ -329,14 +324,17 @@ EOF
         printf '%s\n' "The run log is $kb KB, past 16 KB, and every resume reads all of it. Move command output, traces, and finished review rounds into files in the run folder, named from the line they back, and keep each section to what is true now."
       fi
     fi
-    # Every new session hears about an open series once, at its start; after
-    # that only the session coordinating it does.
+    # Other sessions get a read-only pointer at startup. The coordinator keeps its next action.
     while IFS= read -r program; do
       [ -n "$program" ] || continue
-      if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] || coordinates "$program"; then
+      printf -v program_arg '%q' "$program"
+      printf -v series_arg '%q' "$series"
+      if coordinates "$program"; then
+        printf '%s\n' "An oneshot series is $(pstatus "$program") ($(progress "$program")). To continue it, run \`$series_arg next --program $program_arg\`."
+      elif [ "$(field '.hook_event_name // empty')" = "SessionStart" ]; then
         skill=oneshot
         [ -f "$program/tracker.json" ] && skill=lead
-        printf '%s\n' "An oneshot series is open in this repository, status $(pstatus "$program"), $(progress "$program"). Its folder $program holds the approved spec, the plan, and program.json, which is the state. One session coordinates it. If the task at hand is to continue that series, load the $skill SKILL.md and follow lanes/series.md: read ## Now in $program/oneshot.md, then run \`$series next --program $program\`. For its state alone, run \`$series report --program $program\`, which changes nothing. While it is waiting, ask the user for what its pending action needs, then run \`$series resume --program $program\`."
+        printf '%s\n' "An oneshot series is $(pstatus "$program") ($(progress "$program")). Check with \`$series_arg report --program $program_arg\`. To continue it, load the $skill SKILL.md, read ## Now in $program/oneshot.md, then run \`$series_arg next --program $program_arg\`."
       fi
     done <<EOF
 $programs

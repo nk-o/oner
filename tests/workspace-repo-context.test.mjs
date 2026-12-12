@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const workspace = fileURLToPath(new URL('../skills/oneshot/workspace.mjs', import.meta.url));
+const runner = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
+const hook = fileURLToPath(new URL('../skills/oneshot/hook.sh', import.meta.url));
+
+function fixture(t) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'oner-repo-context-')));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const env = {
+    ...process.env, HOME: home, XDG_DATA_HOME: join(home, 'data'), ONER_WORKSPACE: join(home, 'workspace'),
+    GIT_CONFIG_GLOBAL: join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
+  };
+  writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\nname = Example Member\nemail = member@example.test\n');
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const ws = (cwd, ...args) => execFileSync(process.execPath, [workspace, ...args], { cwd, env, encoding: 'utf8' });
+  const lifecycle = (cwd, host, event, fields = {}) => {
+    const result = spawnSync('bash', [hook, '--host', host], {
+      env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: event, cwd, ...fields }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const checkout = (path, origin) => {
+    mkdirSync(path, { recursive: true });
+    git(path, 'init', '-qb', 'main');
+    git(path, 'remote', 'add', 'origin', origin);
+    git(path, 'commit', '-q', '--allow-empty', '-m', 'Initialize');
+    return path;
+  };
+  const remote = join(home, 'team.git');
+  git(home, 'init', '-q', '--bare', '-b', 'main', remote);
+  const start = (cwd, host, fields) => lifecycle(cwd, host, 'SessionStart', fields);
+  return { home, env, git, ws, lifecycle, start, checkout, remote };
+}
+
+function atlas(t) {
+  const f = fixture(t);
+  const group = join(f.home, 'group');
+  const site = f.checkout(join(group, 'renamed site'), 'https://example.test/garden/atlas-site.git');
+  const service = f.checkout(join(f.home, 'service-source'), 'git@EXAMPLE.test:Garden/Atlas-Service.git');
+  const worktreeParent = join(group, 'packages');
+  mkdirSync(worktreeParent);
+  const worktree = join(worktreeParent, 'backend');
+  f.git(service, 'worktree', 'add', '-qb', 'feature/report', worktree);
+  f.ws(site, 'connect', f.remote);
+  const project = /p-[0-9a-f]{10}/.exec(f.ws(site, 'project', 'add', '--name', 'Atlas', '--purpose', 'Garden reports', '--role', 'site'))[0];
+  f.ws(site, 'project', 'repo', project, '--repo', 'https://example.test/garden/atlas-service', '--role', 'service');
+  f.ws(site, 'rule', 'add', project, '--text', 'Validate rendered forms', '--role', 'site', '--mandatory', '--decision', 'Agreed in planning');
+  f.ws(site, 'rule', 'add', project, '--text', 'Check the report schema', '--role', 'service', '--mandatory', '--decision', 'Agreed in planning');
+  f.ws(site, 'rule', 'add', project, '--text', 'Prefer short labels', '--role', 'site', '--decision', 'Agreed in planning');
+  return { ...f, group, site, service, worktree, project };
+}
+
+test('group context recognizes renamed Git checkouts and worktrees without loading role rules', (t) => {
+  const f = atlas(t);
+  const before = f.git(f.remote, 'rev-parse', 'main');
+  const seen = join(f.env.ONER_WORKSPACE, 'team', 'seen.json');
+  const remembered = readFileSync(seen, 'utf8');
+  const result = f.ws(f.group, 'context');
+  assert.match(result, /^Team project Atlas \(p-[0-9a-f]{10}\)$/m);
+  assert.match(result, /"packages\/backend" \(service\)/);
+  assert.match(result, /"renamed site" \(site\)/);
+  assert.match(result, /workspace\.mjs context/);
+  assert.doesNotMatch(result, /Validate rendered forms|Check the report schema|Prefer short labels/);
+  assert.equal(readFileSync(seen, 'utf8'), remembered);
+
+  for (const host of ['claude', 'codex']) {
+    assert.equal(f.start(f.group, host), result);
+    const checkout = f.start(f.site, host);
+    assert.match(checkout, /Validate rendered forms/);
+    assert.doesNotMatch(checkout, /Prefer short labels|Check the report schema|Garden reports/);
+  }
+  assert.match(f.ws(f.site, 'context'), /Prefer short labels/);
+  assert.equal(f.git(f.remote, 'rev-parse', 'main'), before);
+});
+
+test('mixed groups show separate project and unregistered checkout choices', (t) => {
+  const f = atlas(t);
+  const other = f.checkout(join(f.group, 'other'), 'https://example.test/garden/other.git');
+  const spruce = /p-[0-9a-f]{10}/.exec(f.ws(other, 'project', 'add', '--name', 'Spruce', '--purpose', 'Garden notifications'))[0];
+  f.checkout(join(f.group, 'unregistered'), 'https://example.test/garden/unknown.git');
+  const clone = join(f.home, 'team-edit');
+  f.git(f.home, 'clone', '-q', f.remote, clone);
+  const recordPath = join(clone, 'projects', `${spruce}.json`);
+  const record = JSON.parse(readFileSync(recordPath, 'utf8'));
+  record.repos['example.test/garden/atlas-service'] = { role: 'shared' };
+  writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+  f.git(clone, 'commit', '-qam', 'Register a duplicate repository');
+  f.git(clone, 'push', '-q');
+  const result = f.ws(f.group, 'context');
+  assert.match(result, /Choose a checkout for this task/);
+  assert.match(result, /"other".*Spruce/);
+  assert.match(result, /"renamed site".*Atlas/);
+  assert.match(result, /"unregistered".*No team project/);
+  const backend = result.split('\n').find((line) => line.includes('"packages/backend"'));
+  assert.match(backend, /Atlas/);
+  assert.match(backend, /Spruce/);
+  assert.doesNotMatch(result, /Validate rendered forms/);
+});
+
+test('explicit roots include nested and separate checkouts without traversing the product', (t) => {
+  const f = atlas(t);
+  const nested = f.checkout(join(f.site, 'services', 'reports'), 'https://example.test/garden/atlas-service.git');
+  const result = f.ws(f.site, 'context', '--root', f.site, '--root', nested, '--root', f.worktree, '--root', nested);
+  assert.match(result, /^Team project Atlas \(p-[0-9a-f]{10}\)$/m);
+  assert.equal(result.split('services/reports').length - 1, 1);
+  assert.equal(result.split('packages/backend').length - 1, 1);
+  assert.doesNotMatch(result, /Validate rendered forms/);
+  assert.match(f.ws(nested, 'context'), /Check the report schema/);
+  assert.doesNotMatch(f.ws(nested, 'context'), /Validate rendered forms/);
+});
+
+test('discovery ignores symlinks, dependencies, deeper directories and submodules', (t) => {
+  const f = atlas(t);
+  symlinkSync(f.service, join(f.group, 'alias'));
+  f.checkout(join(f.group, 'vendor', 'dependency'), 'https://example.test/garden/vendor.git');
+  f.checkout(join(f.group, 'node_modules', 'dependency'), 'https://example.test/garden/dependency.git');
+  f.checkout(join(f.group, 'one', 'two', 'three'), 'https://example.test/garden/too-deep.git');
+  f.git(f.site, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', f.service, 'embedded');
+  const submodule = join(f.site, 'embedded');
+  symlinkSync(f.home, join(f.group, 'escape'));
+  const automatic = f.ws(f.group, 'context');
+  const explicit = f.ws(f.group, 'context', '--root', f.site, '--root', submodule, '--root', join(f.group, 'alias'),
+    '--root', join(f.group, 'escape', 'service-source'));
+  assert.doesNotMatch(automatic, /alias|vendor|node_modules|three|embedded|escape/);
+  assert.match(explicit, /renamed site/);
+  assert.doesNotMatch(explicit, /alias|embedded|escape|service-source/);
+});
+
+test('offline discovery uses the last project membership without loading unrelated details', (t) => {
+  const f = atlas(t);
+  renameSync(f.remote, `${f.remote}.away`);
+  const result = f.ws(f.group, 'context');
+  assert.match(result, /Team project Atlas/);
+  assert.match(result, /Team workspace offline: using the last copy/);
+  assert.doesNotMatch(result, /Validate rendered forms|team\.git/);
+});
+
+test('session start shows a linked run and its mandatory rule once', (t) => {
+  const f = atlas(t);
+  f.git(f.site, 'switch', '-qc', 'feature/forms');
+  const added = f.ws(f.site, 'task', 'add', '--outcome', 'DEMO-1', '--tracker',
+    'https://tracker.example.test/work/demo', '--goal', 'Improve garden forms');
+  const id = /t-[a-f0-9]{24}/.exec(added)[0];
+  const run = (...args) => execFileSync(process.execPath, [runner, ...args], { cwd: f.site, env: f.env, encoding: 'utf8' });
+  assert.match(run('open', '--lane', 'fix', '--slug', 'forms', '--team-task', id), /confirmed in team Git/);
+  run('status', 'waiting');
+  const sharedHead = f.git(f.remote, 'rev-parse', 'main');
+
+  for (const host of ['claude', 'codex']) {
+    assert.doesNotMatch(f.start(f.group, host), /Improve garden forms|Validate rendered forms/);
+    const output = f.start(f.site, host);
+    assert.ok(output.includes(`Team task ${id}: Improve garden forms`));
+    assert.equal(output.split('Validate rendered forms').length - 1, 1);
+    assert.match(output, /Status waiting/);
+  }
+  assert.equal(f.git(f.remote, 'rev-parse', 'main'), sharedHead);
+  assert.match(run('next'), /^Next:/m);
+});
+
+test('personal group context still gives checkout choices', (t) => {
+  const f = fixture(t);
+  const group = join(f.home, 'group');
+  const site = f.checkout(join(group, 'site'), 'https://example.test/garden/site.git');
+  f.checkout(join(group, 'service'), 'https://example.test/garden/service.git');
+  f.ws(site, 'connect', '--personal');
+  const output = f.start(group, 'codex');
+  assert.match(output, /Choose a checkout for this task/);
+  assert.match(output, /"site"/);
+  assert.match(output, /"service"/);
+  assert.match(output, /run\.mjs next/);
+  assert.equal(f.start(site, 'claude'), '');
+});
+
+test('waiting series startup uses a read-only report pointer and keeps open asks', (t) => {
+  const f = fixture(t);
+  const site = f.checkout(join(f.home, 'garden site'), 'https://example.test/garden/site.git');
+  f.ws(site, 'connect', '--personal');
+  const work = join(site, '.oner');
+  const program = join(work, '001-forms');
+  const record = join(program, 'program.json');
+  mkdirSync(program, { recursive: true });
+  const state = JSON.stringify({ status: 'waiting', stages: [{ id: 'forms', state: 'done' }] });
+  writeFileSync(record, state);
+  writeFileSync(join(work, 'requests.md'), 'Check the report labels\n');
+
+  const startup = f.start(site, 'codex');
+  assert.match(startup, /Check the report labels/);
+  assert.match(startup, /series is waiting \(1 of 1 stages done\)/);
+  assert.match(startup, /series\.mjs report --program .*garden\\ site/);
+  assert.doesNotMatch(startup, /series\.mjs resume|ask the user/i);
+  assert.doesNotMatch(f.lifecycle(site, 'codex', 'UserPromptSubmit'), /series is waiting/);
+
+  const coordinator = join(f.home, 'coordinator.jsonl');
+  writeFileSync(coordinator, `<name>oneshot</name>\nseries program: ${record}\n`);
+  const fields = { transcript_path: coordinator };
+  assert.match(f.lifecycle(site, 'codex', 'UserPromptSubmit', fields), /series\.mjs next --program/);
+  assert.equal(f.lifecycle(site, 'codex', 'Stop', fields), '');
+  assert.equal(readFileSync(record, 'utf8'), state);
+});

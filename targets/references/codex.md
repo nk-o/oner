@@ -1,11 +1,8 @@
 # Codex session
 
-For a connected Oner workspace, read [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks).
-When hooks are unavailable, run `workspace.mjs context` from the product checkout, or
-`workspace.mjs context --task <id>` when continuing a known task. Use the tracker's existing
-tools in this session to check the linked issue. If they are unavailable, leave tracker
-work pending, and pause, publish, or finish no team task, until the issue can be read. Open a
-linked run with `--executor "Codex"` so the team sees which client works on it.
+Use [Oner workspace context]({{skills_dir}}/oneshot/references/team.md#what-an-agent-reads)
+for checkout selection and [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks)
+for linked runs. Open a linked run with `--executor "Codex"`.
 
 Ask clarifications, decisions, and consent in the final response and end the turn in every mode.
 Use neither `request_user_input` nor `request_user_input_async` for these questions. The user
