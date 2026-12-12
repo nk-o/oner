@@ -18,7 +18,13 @@ export class TeamRefusal extends Error {}
 const FORMAT = 1;
 const MAX_TEXT = 2000;
 const MAX_RECORD = 32 * 1024;
+// A command waits this long on the network; a step and a session start wait less, then go on
+// with the last copy.
 const GIT_TIMEOUT = 30_000;
+const STEP_TIMEOUT = 10_000;
+const HOOK_TIMEOUT = 3_000;
+// Commits carry no member's name or email: the repository is shared, its history too.
+const AUTHOR = { GIT_AUTHOR_NAME: 'oner', GIT_AUTHOR_EMAIL: 'oner@users.noreply.invalid', GIT_COMMITTER_NAME: 'oner', GIT_COMMITTER_EMAIL: 'oner@users.noreply.invalid' };
 const LOCK_STALE = 120_000;
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
@@ -42,15 +48,17 @@ function writeJson(path, value) {
 }
 
 // The team's Git runs without a terminal, so a missing credential fails instead of waiting on a prompt.
-function git(cwd, args, { env = {}, allowFail = false } = {}) {
+function git(cwd, args, { env = {}, allowFail = false, timeout = GIT_TIMEOUT } = {}) {
   try {
     return execFileSync('git', cwd ? ['-C', cwd, ...args] : args, {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT,
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
     }).trim();
   } catch (error) {
     if (allowFail) return null;
-    const detail = `${error.stderr ?? ''}`.trim().split('\n').filter(Boolean).at(-1) ?? error.message;
+    const lines = `${error.stderr ?? ''}`.trim().split('\n').filter(Boolean);
+    const detail = (lines.find((line) => /^(fatal|error): /.test(line)) ?? lines[0])?.replace(/^(fatal|error): /, '') ??
+      (error.signal ? 'no answer in time' : error.message);
     const failure = new Error(detail);
     failure.stderr = `${error.stderr ?? ''}`;
     throw failure;
@@ -72,14 +80,14 @@ export function createTeam(store) {
 
   const forbidden = [
     [/(^|[\s"'(=:])(\/Users\/|\/home\/|\/private\/|\/var\/folders\/|\/tmp\/|~\/|[A-Za-z]:\\)/, 'a local path'],
-    [/[\w.+-]+@[\w-]+\.[\w.-]+/, 'an email address'],
+    [/[\w.+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/, 'an email address'],
     [/(ghp_|gho_|github_pat_|glpat-|xox[abpr]-|AKIA[0-9A-Z]{12}|sk-[A-Za-z0-9_-]{16}|-----BEGIN)/, 'a secret'],
   ];
 
   function checkText(label, text) {
     if (typeof text !== 'string') return;
     if (text.length > MAX_TEXT) throw new TeamRefusal(`${label} is longer than ${MAX_TEXT} characters; keep the shared record short and link the rest.`);
-    if (text.includes(homedir())) throw new TeamRefusal(`${label} holds a local path, which stays on this computer.`);
+    if (homedir().length > 1 && text.includes(`${homedir()}/`)) throw new TeamRefusal(`${label} holds a local path, which stays on this computer.`);
     for (const [pattern, what] of forbidden) {
       if (pattern.test(text)) throw new TeamRefusal(`${label} holds ${what}, which the team repository must not carry.`);
     }
@@ -177,8 +185,14 @@ export function createTeam(store) {
       return 'applied';
     }
     const current = getPath(record, op.path);
-    if (same(current, op.value)) return 'unchanged';
     const key = op.path.join('.');
+    if (op.resolves && record.conflicts?.some((conflict) => conflict.path === key)) {
+      setPath(record, op.path, op.value);
+      record.conflicts = record.conflicts.filter((conflict) => conflict.path !== key);
+      state.set(id, canonical(record));
+      return 'applied';
+    }
+    if (same(current, op.value)) return 'unchanged';
     if (same(current, op.base)) {
       setPath(record, op.path, op.value);
       record.conflicts = (record.conflicts ?? []).filter((conflict) => conflict.path !== key);
@@ -243,9 +257,42 @@ export function createTeam(store) {
       .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
   }
 
+  // Apply local operations in order. An operation that would leave its record failing the
+  // checks is undone and set aside; a record that already failed them, written elsewhere,
+  // blocks nobody's edits. An operation the team history already names was delivered.
+  function replay(state, ops, delivered = new Set()) {
+    const outcomes = {};
+    for (const op of ops) {
+      if (delivered.has(op.id)) {
+        outcomes[op.id] = 'delivered';
+        continue;
+      }
+      const before = new Map([...state].map(([id, record]) => [id, structuredClone(record)]));
+      const outcome = apply(state, op, op.at);
+      const id = resolveId(state, op.op === 'create' ? op.project.id : op.project);
+      const valid = (record) => {
+        try {
+          checkRecord(record);
+          return null;
+        } catch (error) {
+          return error.message;
+        }
+      };
+      const problem = id && (!before.has(id) || !valid(before.get(id))) ? valid(state.get(id)) : null;
+      if (problem) {
+        state.clear();
+        for (const [key, record] of before) state.set(key, record);
+        outcomes[op.id] = `refused: ${problem}`;
+        continue;
+      }
+      outcomes[op.id] = outcome;
+    }
+    return outcomes;
+  }
+
   function view() {
     const state = load(clone);
-    for (const op of pending()) apply(state, op, op.at);
+    replay(state, pending());
     repair(state);
     return state;
   }
@@ -266,18 +313,11 @@ export function createTeam(store) {
     }
   }
 
-  function identity() {
-    const name = git(clone, ['config', 'user.name'], { allowFail: true });
-    const email = git(clone, ['config', 'user.email'], { allowFail: true });
-    return name && email ? [] : ['-c', 'user.name=oner', '-c', 'user.email=oner@users.noreply.invalid'];
-  }
-
   function writeState(state) {
     const projects = join(clone, 'projects');
     mkdirSync(projects, { recursive: true });
     const keep = new Set();
     for (const record of state.values()) {
-      checkRecord(record);
       const name = `${record.id}.json`;
       keep.add(name);
       const text = `${JSON.stringify(record, null, 2)}\n`;
@@ -298,14 +338,14 @@ export function createTeam(store) {
 
   // Bring the local copy to the team's latest version, replay local edits on it, and push.
   // Returns { online, pushed, outcomes, error, busy }.
-  function sync() {
+  function sync({ timeout = GIT_TIMEOUT } = {}) {
     if (!teamMode()) return { online: false, personal: true };
     if (!lock()) return { online: false, busy: true };
     try {
       const branch = remoteBranch();
       for (let attempt = 0; attempt < 5; attempt += 1) {
         try {
-          git(clone, ['fetch', '--quiet', '--prune', 'origin']);
+          git(clone, ['fetch', '--quiet', '--prune', 'origin'], { timeout });
         } catch (error) {
           return { online: false, error: error.message };
         }
@@ -321,22 +361,27 @@ export function createTeam(store) {
         git(clone, ['clean', '-fdxq']);
         const state = load(clone);
         const ops = pending();
-        const outcomes = {};
-        for (const op of ops) outcomes[op.id] = apply(state, op, op.at);
+        const history = hasRemoteBranch() ? git(clone, ['log', '-n', '500', '--format=%B', `origin/${branch}`], { allowFail: true }) ?? '' : '';
+        const delivered = new Set([...history.matchAll(/^Ops: (.*)$/gm)].flatMap((match) => match[1].split(' ')));
+        const outcomes = replay(state, ops, delivered);
         repair(state);
         writeState(state);
         git(clone, ['add', '-A']);
         const changed = git(clone, ['status', '--porcelain']);
         if (changed) {
-          git(clone, [...identity(), 'commit', '--quiet', '-m', 'Update team workspace']);
+          const applied = ops.filter((op) => !/^(delivered|unchanged|refused)/.test(outcomes[op.id])).map((op) => op.id);
+          git(clone, ['commit', '--quiet', '-m', `Update team workspace${applied.length ? `\n\nOps: ${applied.join(' ')}` : ''}`], { env: AUTHOR });
           try {
-            git(clone, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`]);
+            git(clone, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], { timeout });
           } catch (error) {
             if (/rejected|non-fast-forward|fetch first|stale info|cannot lock ref/i.test(error.stderr ?? error.message)) continue;
             return { online: false, error: error.message };
           }
         }
-        for (const op of ops) rmSync(join(pendingDir, `${op.id}.json`), { force: true });
+        for (const op of ops) {
+          if (outcomes[op.id].startsWith('refused')) writeJson(join(dir, 'refused', `${op.id}.json`), { ...op, reason: outcomes[op.id] });
+          rmSync(join(pendingDir, `${op.id}.json`), { force: true });
+        }
         return { online: true, pushed: Boolean(changed), outcomes };
       }
       return { online: true, error: 'the team repository kept changing during this sync; the edits stay local and retry at the next step' };
@@ -357,8 +402,10 @@ export function createTeam(store) {
     if (!teamMode()) throw new TeamRefusal('This computer works locally. Connect a private team repository first with `workspace.mjs connect <url>`.');
     const full = { id: randomUUID(), at: new Date().toISOString(), ...op };
     const check = view();
-    apply(check, full, full.at);
-    for (const record of check.values()) checkRecord(record);
+    // Setting a field that holds two versions is the choice between them.
+    if (full.op === 'set' && check.get(resolveId(check, full.project))?.conflicts?.some((c) => c.path === full.path.join('.'))) full.resolves = true;
+    const outcome = replay(check, [full])[full.id];
+    if (outcome.startsWith('refused')) throw new TeamRefusal(outcome.slice('refused: '.length));
     writeJson(join(pendingDir, `${full.id}.json`), full);
     // A rule this computer writes is one its user has read, so it holds no run here.
     if (full.op === 'set' && full.path[0] === 'rules') {
@@ -371,6 +418,8 @@ export function createTeam(store) {
       }
     }
     const result = sync();
+    const late = result.outcomes?.[full.id];
+    if (late?.startsWith('refused')) return `Not shared: ${late.slice('refused: '.length)}`;
     return result.online && !result.error
       ? 'Saved and shared with the team.'
       : `Saved on this computer; it reaches the team at the next sync${result.error ? ` (${result.error})` : ''}.`;
@@ -402,7 +451,7 @@ export function createTeam(store) {
       return { public: true };
     } catch (error) {
       const text = `${error.stderr ?? ''}`;
-      if (/could not read Username|Authentication failed|terminal prompts disabled|Repository not found|\b40[134]\b|access denied|not found/i.test(text)) return { public: false };
+      if (/could not read Username|Authentication failed|terminal prompts disabled|\b40[13]\b|access denied/i.test(text)) return { public: false };
       return { unknown: text.trim().split('\n').at(-1) || error.message };
     }
   }
@@ -539,7 +588,7 @@ export function createTeam(store) {
   // see. Personal mode returns at once without touching the network.
   function boundary(repo, { gate = false } = {}) {
     if (!teamMode()) return { text: '', blocked: false };
-    const result = sync();
+    const result = sync({ timeout: gate ? STEP_TIMEOUT : HOOK_TIMEOUT });
     const state = view();
     const { text, record, role } = context(state, repo);
     const out = [];
@@ -564,7 +613,7 @@ export function createTeam(store) {
       const after = new Set(text.split('\n'));
       const delta = [...[...after].filter((line) => !before.has(line)).map((line) => `+ ${line}`), ...[...before].filter((line) => !after.has(line)).map((line) => `- ${line}`)];
       shown = `Team records changed since the last step:\n${delta.slice(0, 20).join('\n')}`;
-    } else if (gate && seen?.context === text) {
+    } else if (gate && seen?.context === text && !blocked) {
       shown = '';
     }
     if (!blocked) remember(record.id, text);
@@ -622,14 +671,15 @@ export function teamCommand(team, command, args, { repo, normalize }) {
       if (result.busy) return 'Another sync on this computer is running; the edits wait for it.\n';
       if (!result.online) return `Offline: ${result.error}. ${team.pending().length} edit(s) wait on this computer.\n`;
       if (result.error) return `${result.error}\n`;
-      const conflicts = Object.values(result.outcomes).filter((o) => o === 'conflict').length;
-      return `${result.pushed ? 'Shared' : 'Up to date'}${conflicts ? `, ${conflicts} edit(s) kept beside a different version` : ''}.\n`;
+      const outcomes = Object.values(result.outcomes);
+      const conflicts = outcomes.filter((o) => o === 'conflict').length;
+      const refused = outcomes.filter((o) => o.startsWith('refused'));
+      return `${result.pushed ? 'Shared' : 'Up to date'}${conflicts ? `, ${conflicts} edit(s) kept beside a different version` : ''}.\n${
+        refused.map((o) => `Set aside, not shared: ${o.slice('refused: '.length)}\n`).join('')}`;
     }
     case 'context': {
-      if (flags.hook) {
-        const offer = team.offer();
-        if (offer) return `${offer}\n`;
-      }
+      const offer = team.offer();
+      if (offer) return `${offer}\n`;
       if (!team.teamMode()) return flags.hook ? '' : 'This computer works locally; no team projects apply.\n';
       if (!repo) return '';
       const { text } = team.boundary(repo);
@@ -715,7 +765,7 @@ export function teamCommand(team, command, args, { repo, normalize }) {
           return `Rule ${rid}. ${team.queue({ op: 'set', project: record.id, path: ['rules', rid], base: null, value })}\n`;
         }
         case 'set': {
-          const rule = record.rules[ruleId];
+          const rule = record.rules[ruleId] ?? disputed(record, ruleId);
           if (!rule) throw new TeamRefusal(`Project ${record.id} has no rule ${ruleId}.`);
           const next = { ...rule };
           if (one('text') !== undefined) next.text = one('text');
@@ -729,8 +779,8 @@ export function teamCommand(team, command, args, { repo, normalize }) {
         }
         case 'remove': {
           const rule = record.rules[ruleId];
-          if (!rule) throw new TeamRefusal(`Project ${record.id} has no rule ${ruleId}.`);
-          return `${team.queue({ op: 'set', project: record.id, path: ['rules', ruleId], base: rule, value: null })}\n`;
+          if (!rule && !disputed(record, ruleId)) throw new TeamRefusal(`Project ${record.id} has no rule ${ruleId}.`);
+          return `${team.queue({ op: 'set', project: record.id, path: ['rules', ruleId], base: rule ?? null, value: null })}\n`;
         }
         default:
           throw new TeamRefusal('Usage: workspace.mjs rule <show|add|set|remove> <project> ...');
@@ -739,4 +789,9 @@ export function teamCommand(team, command, args, { repo, normalize }) {
     default:
       return null;
   }
+}
+
+// A rule one member removed while another edited it exists only as a version in its conflict.
+function disputed(record, ruleId) {
+  return record.conflicts?.find((conflict) => conflict.path === `rules.${ruleId}`)?.versions.find((version) => version) ?? null;
 }

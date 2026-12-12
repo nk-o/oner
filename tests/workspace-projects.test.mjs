@@ -411,3 +411,62 @@ test('shared records refuse local paths, secrets, personal data, and rules nobod
   assert.equal(w.commits(), count);
   assert.deepEqual(readdirSync(join(a.store, 'team', 'pending')), []);
 });
+
+test('every conflict can be settled, a lost reply never turns into one, and a bad shared record blocks no edit', (t) => {
+  const w = world(t);
+  const a = w.member('alice');
+  const b = w.member('bob');
+  const ra = a.checkout('shop', 'https://example.test/acme/shop.git');
+  const rb = b.checkout('shop', 'https://example.test/acme/shop.git');
+  a.ws(ra, 'connect', w.team);
+  const shop = a.id(a.ws(ra, 'project', 'add', '--name', 'Shop', '--purpose', 'Storefront'));
+  const rule = a.rule(a.ws(ra, 'rule', 'add', shop, '--text', 'Pin node@20.x in CI', '--mandatory', '--decision', 'Owner'));
+  b.ws(rb, 'connect', w.team);
+
+  // Removed on one computer, edited on the other: removing it again settles it.
+  w.offline(() => b.ws(rb, 'rule', 'set', shop, rule, '--text', 'Pin node@22.x in CI'));
+  a.ws(ra, 'rule', 'remove', shop, rule);
+  b.ws(rb, 'sync');
+  const held = a.run(ra, 'open', '--lane', 'fix', '--slug', 'ci', '--request', 'Fix CI');
+  assert.equal(held.status, 2);
+  assert.match(held.stderr, new RegExp(`Conflict in rules\\.${rule}`));
+  const again = a.run(ra, 'open', '--lane', 'fix', '--slug', 'ci', '--request', 'Fix CI');
+  assert.match(again.stderr, /Conflict in rules/, 'a repeated refusal still says why');
+  a.ws(ra, 'rule', 'remove', shop, rule);
+  assert.equal(a.run(ra, 'open', '--lane', 'fix', '--slug', 'ci', '--request', 'Fix CI').status, 0);
+
+  // Two purposes: choosing the one already there settles it too.
+  w.offline(() => b.ws(rb, 'project', 'set', shop, '--purpose', 'Bob purpose'));
+  a.ws(ra, 'project', 'set', shop, '--purpose', 'Alice purpose');
+  b.ws(rb, 'sync');
+  assert.equal(a.run(ra, 'next').status, 2);
+  a.ws(ra, 'project', 'set', shop, '--purpose', 'Alice purpose');
+  assert.equal(a.run(ra, 'next').status, 0);
+
+  // Alice's push lands but she never hears back; Bob edits the field after it.
+  const pendingDir = join(a.store, 'team', 'pending');
+  const kept = join(w.base, 'kept');
+  w.offline(() => a.ws(ra, 'project', 'set', shop, '--name', 'Shop EU'));
+  cpSync(pendingDir, kept, { recursive: true });
+  a.ws(ra, 'sync');
+  b.ws(rb, 'project', 'set', shop, '--name', 'Shop EU and US');
+  cpSync(kept, pendingDir, { recursive: true });
+  a.ws(ra, 'sync');
+  const record = JSON.parse(a.ws(ra, 'project', 'show', shop).split('\n}\n')[0] + '\n}');
+  assert.equal(record.name, 'Shop EU and US');
+  assert.equal(record.conflicts, undefined);
+
+  // Someone writes an email into the shared repository by hand; edits still go through.
+  const hand = join(w.base, 'hand');
+  execFileSync('git', ['clone', '-q', w.team, hand], { env: a.env, stdio: 'ignore' });
+  const file = join(hand, 'projects', `${shop}.json`);
+  writeFileSync(file, readFileSync(file, 'utf8').replace('"purpose": "Alice purpose"', '"purpose": "Ask jane@customer.example"'));
+  execFileSync('git', ['-C', hand, 'commit', '-qam', 'Hand edit'], { env: a.env });
+  execFileSync('git', ['-C', hand, 'push', '-q', 'origin', 'HEAD:main'], { env: a.env });
+  assert.match(a.ws(ra, 'project', 'set', shop, '--purpose', 'Storefront'), /Saved and shared/);
+
+  const authors = execFileSync('git', ['-C', w.team, 'log', '--format=%s|%an %ae %cn %ce', 'main'], { encoding: 'utf8' })
+    .split('\n').filter((line) => line && !line.startsWith('Hand edit|'));
+  assert.ok(authors.length > 5);
+  for (const line of authors) assert.equal(line.split('|')[1], 'oner oner@users.noreply.invalid oner oner@users.noreply.invalid');
+});
