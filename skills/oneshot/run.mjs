@@ -2,7 +2,7 @@
 // Open a oneshot run, track its steps and requests, and record decisions and status.
 // Switch lanes, reopen steps, or read unread messages from the run's inbox.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -415,10 +415,12 @@ function main([command, ...args]) {
     lines.splice(lines.findIndex((line) => line.startsWith('Team task. ')) + 1, 0, `Team attempt. ${claimed}`);
     createTeam(store()).bindRun(teamTask, claimed, path);
   } else if (held.attempt && held.attempt !== attempt) {
-    const bound = createTeam(store()).launched(teamTask)?.run;
-    if (bound && bound !== path && active(bound)) {
+    const local = createTeam(store()).launched(teamTask);
+    const bound = local?.run;
+    if (bound && bound !== path && active(bound, local.at)) {
       throw new Refusal(`Attempt ${held.attempt} of team task ${teamTask} belongs to the run in ${bound}. Continue there; this run's attempt ${attempt} no longer holds the task.`);
     }
+    holdsHandoff(root, createTeam(store()), teamTask);
     lines[attemptAt] = `Team attempt. ${held.attempt}`;
     createTeam(store()).bindRun(teamTask, held.attempt, path);
   }
@@ -447,13 +449,21 @@ function teamBoundary(root, task, confirm = false, attempt = undefined, held = {
 
 // Work on a team task starts only under an attempt team Git confirmed, and one task has one
 // run on this computer.
-// A bound run counts as active until its log says it ended or its checkout is gone; a log not
-// written yet belongs to a run another process is opening.
-const active = (log) => {
-  if (!statSync(log.replace(/\/\.oner\/.*$/, ''), { throwIfNoEntry: false })) return false;
-  if (!statSync(log, { throwIfNoEntry: false })?.isFile()) return true;
+// A bound run counts as active while its log says so. A missing log is a run another process
+// is still opening only right after its claim; openRun writes the log within that minute.
+const OPENING = 60_000;
+const active = (log, since) => {
+  if (!statSync(log, { throwIfNoEntry: false })?.isFile()) return Date.now() - Date.parse(since ?? 0) < OPENING;
   return /^Status\. (running|waiting)$/m.test(readFileSync(log, 'utf8'));
 };
+
+// A run starts from the work its attempt was handed, not from an older copy of the branch.
+function holdsHandoff(root, team, task) {
+  const handoff = team.handedTo(task);
+  if (handoff && spawnSync('git', ['-C', root, 'merge-base', '--is-ancestor', handoff.commit, 'HEAD']).status !== 0) {
+    throw new Refusal(`This checkout does not hold the handed-over commit ${handoff.commit}. Run \`git fetch origin ${handoff.branch}\` and switch to a branch at that commit, then retry.`);
+  }
+}
 
 function claim(root, task, executor, path) {
   const team = createTeam(store());
@@ -464,9 +474,10 @@ function claim(root, task, executor, path) {
     throw new Refusal(error.message);
   }
   const other = started.already && started.run;
-  if (other && other !== path && active(other)) {
+  if (other && other !== path && active(other, started.at)) {
     throw new Refusal(`Team task ${task} already runs on this computer in ${other}. Continue that run, or pause the task before opening another.`);
   }
+  holdsHandoff(root, team, task);
   // The run has seen its own start, so the next step does not report it as a change.
   team.taskBoundary(team.view(), repoKey(root), task);
   return started.attempt;

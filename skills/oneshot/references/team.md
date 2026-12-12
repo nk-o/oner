@@ -101,8 +101,9 @@ run of the same task on that computer is refused.
   wrote no code; when written work cannot be committed or pushed, keep the attempt and tell the
   user what blocks the push. Stop working on the task once it prints that team Git confirms the
   pause.
-- **Resume** on any computer: switch to the handed-over branch and open a linked run. The start
-  refuses until this checkout holds the handed-over commit. Entries already done stay done,
+- **Resume** on any computer: switch to the handed-over branch and open a linked run. `task
+  start` refuses until the shared remote holds the handed-over commit, and a linked run until
+  this checkout holds it. Entries already done stay done,
   so continue from the task's open entries and its next action instead of redoing them. On the
   computer that paused, `task start <id>` and then `run.mjs next` in the paused run carry that
   run on under the new attempt.

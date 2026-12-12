@@ -918,7 +918,7 @@ export function createTeam(store) {
         forget(id);
         local = null;
       }
-      if (local?.state === 'running') return { attempt: local.attempt, task, run: local.run, already: true };
+      if (local?.state === 'running') return { attempt: local.attempt, task, run: local.run, at: local.at, already: true };
       let verified;
       if (current?.state === 'paused' && current.handoff && local?.attempt !== current.id) {
         if (!root) throw new TeamRefusal('Run the start inside a checkout of the task repository, so it can reach the handed-over work.');
@@ -954,6 +954,13 @@ export function createTeam(store) {
     }
   }
 
+  // The commit the attempt now holding the task was handed, when it took over a pause.
+  function handedTo(id) {
+    const lifecycle = view().get(id)?.lifecycle;
+    const from = lifecycle?.attempt?.from;
+    return from ? lifecycle.history.find((attempt) => attempt.id === from)?.handoff : undefined;
+  }
+
   // A run on this computer works under the attempt; one task never has two runs here.
   function bindRun(id, attempt, run) {
     const local = launched(id);
@@ -972,7 +979,7 @@ export function createTeam(store) {
     if (!shared.confirmed) {
       throw new TeamRefusal(`Team Git did not confirm the ${what} (${shared.error}). Attempt ${attempt} still holds task ${id}. Retry the same command.`);
     }
-    lose(id);
+    forget(id);
     return shared.task;
   }
 
@@ -1122,7 +1129,7 @@ export function createTeam(store) {
   return {
     config, teamMode, connect, sync, view, pending, queue, record, context, boundary, ackRules, offer, problems,
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
-    start, bindRun, launched, pause, release, finish, archive,
+    start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
     checkRepo, canonical, describeRule, projectFor, roleIn, repoKeyIn,
   };

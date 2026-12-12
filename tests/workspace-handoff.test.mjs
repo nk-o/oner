@@ -414,8 +414,6 @@ test('a run closes after its own attempt finished the task, and a bad lane claim
   writeFileSync(log, readFileSync(log, 'utf8').replace(/- \[ \]/g, '- [x]'));
   const closed = alice.run(runner, 'status', 'done');
   assert.equal(closed.status, 0, closed.stderr);
-  const stale = alice.wsTry('task', 'entry', id, 'checks', 'more', '--text', 'Late check', '--state', 'done');
-  assert.equal(stale.status, 2);
 });
 
 test('a pause retried after a lost answer reports the pause team Git already holds', (t) => {
@@ -430,15 +428,52 @@ test('a pause retried after a lost answer reports the pause team Git already hol
     return alice.g('rev-parse', 'HEAD');
   };
   const first = commit('one\n');
-  alice.ws('task', 'pause', id);
-  // The answer was lost: this computer still records the attempt as running.
   const launch = join(alice.home, 'workspace', 'team', 'launch');
   const [file] = readdirSync(launch).filter((name) => name.endsWith('.json'));
-  const record = JSON.parse(readFileSync(join(launch, file), 'utf8'));
-  writeFileSync(join(launch, file), JSON.stringify({ ...record, state: 'running' }));
+  const record = readFileSync(join(launch, file), 'utf8');
+  alice.ws('task', 'pause', id);
+  // The answer was lost: this computer still records the attempt as running.
+  writeFileSync(join(launch, file), record);
   commit('two\n');
   const retried = alice.ws('task', 'pause', id);
   assert.match(retried, new RegExp(`resumes from feature/work at ${first}`));
   assert.match(retried, /already held this pause from an earlier try/);
   assert.equal(shared(id).attempt.handoff.commit, first);
+});
+
+test('a linked run checks the handed-over commit even when the attempt was started first, and a deleted run folder frees the task', (t) => {
+  const { alice, bob, add } = fixture(t);
+  const id = add();
+  alice.ws('task', 'start', id);
+  writeFileSync(join(alice.cwd, 'total.txt'), 'total\n');
+  alice.g('add', 'total.txt');
+  alice.g('commit', '-qm', 'Add total');
+  alice.g('push', '-q', 'origin', 'feature/work');
+  const commit = alice.g('rev-parse', 'HEAD');
+  alice.ws('task', 'pause', id);
+  bob.ws('task', 'start', id);
+  const behind = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id);
+  assert.equal(behind.status, 2);
+  assert.match(behind.stderr, new RegExp(`does not hold the handed-over commit ${commit}`));
+  bob.g('fetch', '-q', 'origin', 'feature/work');
+  bob.g('switch', '-qc', 'feature/resumed', 'FETCH_HEAD');
+  assert.equal(bob.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id).status, 0);
+  rmSync(join(bob.cwd, '.oner', '001-total'), { recursive: true, force: true });
+  // The claim is older than the window in which a missing log means a run still opening.
+  const launch = join(bob.home, 'workspace', 'team', 'launch');
+  const [file] = readdirSync(launch).filter((name) => name.endsWith('.json'));
+  const record = JSON.parse(readFileSync(join(launch, file), 'utf8'));
+  writeFileSync(join(launch, file), JSON.stringify({ ...record, at: '2000-01-01T00:00:00.000Z' }));
+  bob.g('switch', '-qc', 'feature/again');
+  const again = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'again', '--team-task', id);
+  assert.equal(again.status, 0, again.stderr);
+});
+
+test('a computer that paused its attempt can still edit the plan', (t) => {
+  const { alice, add } = fixture(t);
+  const id = add();
+  alice.ws('task', 'start', id);
+  alice.ws('task', 'pause', id, '--no-code');
+  alice.ws('task', 'set', id, '--next', 'Pick up the total');
+  alice.ws('task', 'entry', id, 'plan', 'view', '--text', 'Show the total');
 });
