@@ -197,6 +197,22 @@
   .tree { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 8px 18px; border-top: 1px solid var(--line); }
   .machine-block + .machine-block { margin-top: 40px; }
 
+  #view-workspace .page-title { margin-bottom: 0; }
+  #view-settings .page-title { margin-bottom: 4px; }
+  #settings-location { margin-bottom: 24px; }
+  #local-repository-help a { text-decoration: underline; }
+  #workspace { overflow-wrap: anywhere; }
+  #workspace .help { max-width: none; }
+  #workspace .item { grid-template-columns: minmax(0, 1fr); }
+  #workspace summary { padding: 14px 18px; cursor: pointer; }
+  #workspace summary:hover { background: var(--hover); }
+  #workspace summary .sub { margin-left: 8px; }
+  #workspace details + details { border-top: 1px solid var(--line); }
+  .project-info { padding: 0 18px 16px; }
+  .project-info h3 { margin-top: 14px; font-size: 14px; font-weight: 600; }
+  .project-info p + p { margin-top: 8px; }
+  .project-info .notice { margin: 8px 0 0; }
+
   /* Local skills */
   .local-grid { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; }
   .file-list { display: grid; gap: 4px; padding: 8px; }
@@ -301,6 +317,11 @@
     .skills-head input, .lang input { width: 100%; }
     .live-row .sub { display: block; margin-left: 0; }
   }
+  @media (max-width: 480px) {
+    .brand { display: none; }
+    .tabs { width: 100%; justify-content: space-between; font-size: 13px; margin: 0; }
+    .tabs a { padding: 8px 4px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; }
   }
@@ -312,6 +333,7 @@
     <a class="brand" href="/?view=today" data-view-link="today">oner</a>
     <nav class="tabs" aria-label="Panel">
       <a href="/?view=today" data-view-link="today" data-tab>Today</a>
+      <a href="/?view=workspace" data-view-link="workspace" data-tab>Workspace</a>
       <a href="/?view=skills" data-view-link="skills" data-tab>Skills</a>
       <a href="/?view=machine" data-view-link="machine" data-tab>Machine</a>
       <a href="/?view=settings" data-view-link="settings" data-tab>Settings</a>
@@ -330,10 +352,18 @@
     </section>
     <div id="today"><div class="lead"><h2>Checking your work…</h2></div></div>
   </div>
+  <div id="view-workspace" hidden>
+    <div class="lead">
+      <h1 class="page-title">Workspace</h1>
+      <button class="btn" id="workspace-refresh">Refresh</button>
+    </div>
+    <div id="workspace" aria-live="polite"></div>
+  </div>
   <div id="view-machine" hidden><h1 class="page-title">Machine</h1><div id="machine"><p class="loading">Checking this machine…</p></div></div>
   <div id="view-skills" hidden><h1 class="page-title">Local skills</h1><div id="local"><p class="loading">Reading local skills…</p></div></div>
   <div id="view-settings" hidden>
     <h1 class="page-title">Settings</h1>
+    <p class="sub wrap" id="settings-location" hidden>Saved on this computer in <code id="config-path"></code></p>
     <p class="notice quiet" id="update" hidden></p>
     <p class="notice" id="settings-status" hidden></p>
     <div id="settings" hidden>
@@ -353,7 +383,7 @@
 
     <section aria-labelledby="h-local">
       <h2 id="h-local">Personal files</h2>
-      <p class="help" id="local-repository-help">Optional Git repository for local rules and skills. Save and rebuild downloads updates when local files are committed. Commit and push edits to back them up.</p>
+      <p class="help" id="local-repository-help">Optional Git repository for your own rules and skills. Team projects use a separate repository in <a href="/?view=workspace" data-view-link="workspace">Workspace</a>. Save and rebuild downloads updates when local files are committed. Commit and push edits to back them up.</p>
       <div class="card lang">
         <label for="local-repository">Repository</label>
         <input type="text" id="local-repository" placeholder="git@github.com:you/oner-local.git" autocomplete="off" spellcheck="false" aria-describedby="local-repository-help">
@@ -410,7 +440,7 @@
     <div id="result" hidden></div>
 
     <footer>
-      <p>Settings are saved to <code id="config-path"></code>. For anything this page does not cover, ask your agent to configure oner.</p>
+      <p>For anything this page does not cover, ask your agent to configure oner.</p>
       <p id="version"></p>
     </footer>
   </div>
@@ -691,6 +721,7 @@ function render() {
   renderBehavior();
   renderSkills();
   $("config-path").textContent = tilde(state.configPath ?? `${state.repo}/config.json`);
+  $("settings-location").hidden = false;
   const v = state.version;
   $("version").textContent = v.commit ? `Version ${v.commit} from ${v.date}, branch ${v.branch}.` : "";
   $("settings").hidden = false;

@@ -16,6 +16,7 @@ import { status } from '../build/status.mjs';
 import { PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
+import { workspace } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
 const args = process.argv.slice(2);
@@ -111,6 +112,14 @@ function handler(port, panel) {
         if (path === '/api/state') return send(res, 200, status(repo));
         if (path === '/api/today') return send(res, 200, panel.today({ check: url.searchParams.get('check') }));
         if (path === '/api/machine') return send(res, 200, panel.machine());
+        if (path === '/api/workspace') {
+          try {
+            const data = workspace(url.searchParams.get('project'));
+            return data ? send(res, 200, data) : send(res, 404, { error: 'Project unavailable.' });
+          } catch {
+            return send(res, 500, { error: 'Could not read the local workspace.' });
+          }
+        }
         if (path === '/api/stats') return send(res, 200, panel.stats({ check: url.searchParams.get('check'), from: url.searchParams.get('from') }));
         if (path === '/api/local') return send(res, 200, panel.editor.list());
         if (path === '/api/local/file') return send(res, 200, panel.editor.read(url.searchParams.get('path')));
