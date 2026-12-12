@@ -59,9 +59,9 @@ function linkedWorktree(repoDir) {
   const env = { ...process.env };
   for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];
   const [gitDir, commonDir] = execFileSync('git',
-    ['-C', repoDir, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'],
+    ['-C', repoDir, 'rev-parse', '--git-dir', '--git-common-dir'],
     { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd().split('\n');
-  return gitDir !== commonDir;
+  return resolve(repoDir, gitDir) !== resolve(repoDir, commonDir);
 }
 
 export function readConfig(repoDir) {

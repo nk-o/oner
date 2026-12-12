@@ -68,10 +68,12 @@ test('workspace migration completes an interrupted move and keeps both directori
   write(join(f.old, 'record'), 'legacy data');
   const inode = lstatSync(f.old, { bigint: true });
   write(join(f.data, '.oner/workspace-migration'), `${inode.dev}:${inode.ino}`);
+  execFileSync('git', ['init', '-q', f.data]);
   renameSync(f.old, f.current);
   assert.equal(f.where(), f.current);
   assert.equal(readFileSync(join(f.old, 'record'), 'utf8'), 'legacy data');
   assert.equal(existsSync(join(f.data, '.oner/workspace-migration')), false);
+  execFileSync('git', ['-C', f.data, 'check-ignore', '-q', 'workspace/record']);
 
   rmSync(f.old);
   write(join(f.old, 'record'), 'new legacy write');
@@ -102,8 +104,12 @@ test('the default workspace can be created again after the migrated directory is
   const f = fixture(t);
   write(join(f.old, 'record'), 'legacy data');
   assert.equal(f.where(), f.current);
+  const inode = statSync(f.current, { bigint: true });
+  const journal = join(f.data, '.oner/workspace-migration');
+  write(journal, `${inode.dev}:${inode.ino}`);
   rmSync(f.current, { recursive: true });
   assert.equal(f.where(), f.current);
+  assert.equal(existsSync(journal), false);
   rmSync(f.old);
   assert.equal(f.where(), f.current);
 });

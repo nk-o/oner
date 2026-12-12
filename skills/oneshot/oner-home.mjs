@@ -21,7 +21,7 @@ function ignoreWorkspace(home) {
   const git = (...args) => execFileSync('git', ['-C', home, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const tracked = git('ls-files', '-z', '--', 'workspace');
   if (tracked.length) throw new Error(`The Oner source checkout at ${home} already tracks files in workspace/. Set ONER_WORKSPACE to keep the data outside Git.`);
-  const excluded = git('rev-parse', '--path-format=absolute', '--git-path', 'info/exclude').trimEnd();
+  const excluded = resolve(home, git('rev-parse', '--git-path', 'info/exclude').trimEnd());
   const current = entry(excluded) ? readFileSync(excluded, 'utf8') : '';
   if (!current.split(/\r?\n/).includes('/workspace')) {
     mkdirSync(dirname(excluded), { recursive: true });
@@ -85,9 +85,10 @@ function migrateWorkspace() {
     rmSync(journal, { force: true });
     return;
   }
-  if (!expected && (!from || (!to && forwardsTo(source, destination, from)))) {
+  if ((!expected || !to) && (!from || (!to && forwardsTo(source, destination, from)))) {
     if (to && !isDirectory(destination)) throw conflict(source, destination);
     ignoreWorkspace(home);
+    if (expected) rmSync(journal);
     return;
   }
   if (from?.isSymbolicLink() && !to && !expected && isDirectory(source)) {
@@ -95,8 +96,12 @@ function migrateWorkspace() {
     symlinkSync(realpathSync(source), destination, 'dir');
     return;
   }
-  if (from?.isDirectory() && !to && (!expected || expected === identity(from))) {
-    ignoreWorkspace(home);
+  const move = from?.isDirectory() && !to && (!expected || expected === identity(from));
+  if (!move && (from || !to?.isDirectory() || expected !== identity(to))) {
+    throw conflict(source, destination);
+  }
+  ignoreWorkspace(home);
+  if (move) {
     // The inode identifies the moved directory if the process exits between rename and symlink.
     if (!expected) {
       const temp = `${journal}.tmp`;
@@ -105,8 +110,6 @@ function migrateWorkspace() {
     }
     chmodSync(source, 0o700);
     renameSync(source, destination);
-  } else if (from || !to?.isDirectory() || expected !== identity(to)) {
-    throw conflict(source, destination);
   }
   mkdirSync(legacyRoot(), { recursive: true, mode: 0o700 });
   symlinkSync(destination, source, 'dir');
