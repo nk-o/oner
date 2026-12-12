@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
+import { ensureIgnored, resumeBranch, save, store, tasks, repoKey } from './workspace.mjs';
+
 const lanes = new URL('./lanes/', import.meta.url);
 const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
   'Options: open [--inbox <absolute path>], inbox [--attach <absolute path>] [--seen <count>]';
@@ -181,6 +183,11 @@ function openRun(root, branch, args) {
   }
   const existing = findLog(root, branch);
   if (existing) throw new Refusal(`A run is already open: ${relative(root, existing)}`);
+  const kept = workspace(() => {
+    const repo = repoKey(root);
+    return tasks().find((task) => ['running', 'waiting'].includes(task.status) && task.repo === repo && task.branch === branch);
+  });
+  if (kept) throw new Refusal(`A run for this branch is open in the local workspace: ${kept.id}. Run \`run.mjs next\` to restore it.`);
 
   const steps = laneSteps(lane);
   const base = git('rev-parse', 'HEAD');
@@ -203,16 +210,11 @@ function openRun(root, branch, args) {
     '## Gate', '', '## Assumptions', '', '## Checks', '', '## Review', '',
   ];
   const output = nextStep(lines);
-  const ignorePath = join(root, '.gitignore');
-  const ignore = statSync(ignorePath, { throwIfNoEntry: false }) ? readFileSync(ignorePath, 'utf8') : '';
-  if (!ignore.split(/\r?\n/).includes('.oner/')) {
-    const newline = ignore.includes('\r\n') ? '\r\n' : '\n';
-    const separator = ignore && !ignore.endsWith('\n') ? newline : '';
-    writeAtomic(ignorePath, ignore + separator + '.oner/' + newline);
-  }
+  ensureIgnored(root);
   mkdirSync(folder, { recursive: true });
   mkdirSync(directory);
   writeAtomic(path, lines.join('\n'));
+  workspace(() => save(path));
   return `${relative(root, path)}\n${output}`;
 }
 
@@ -382,7 +384,7 @@ function main([command, ...args]) {
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
   if (command === 'open') return openRun(root, branch, args);
 
-  const path = override ?? findLog(root, branch, true);
+  const path = override ?? findLog(root, branch, true) ?? workspace(() => resumeBranch(root, branch)?.path);
   if (!path) throw new Refusal(`No open oneshot run for branch ${branch}.`);
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Refusal(`Run log not found: ${path}`);
   const before = readFileSync(path, 'utf8');
@@ -390,7 +392,18 @@ function main([command, ...args]) {
   const output = updateRun(command, args, lines);
   const after = lines.join('\n');
   if (after !== before) writeAtomic(path, after);
+  workspace(() => save(path, { force: command === 'reopen' }));
   return output;
+}
+
+// The workspace keeps a copy for another checkout or client; a failure there never stops the run.
+function workspace(action) {
+  try {
+    return action();
+  } catch (error) {
+    process.stderr.write(`The local workspace at ${store()} was not updated: ${error.message.trim()}\n`);
+    return undefined;
+  }
 }
 
 try {
