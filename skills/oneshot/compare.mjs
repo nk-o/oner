@@ -7,7 +7,7 @@ import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HOSTS = ['t3', 'codex', 'artifact', 'file'];
-// The Codex app refuses an inline visualization over this size.
+// ChatGPT in Codex mode refuses an inline visualization over this size.
 export const CODEX_LIMIT = 1_000_000;
 const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const VIDEO = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' };

@@ -260,7 +260,7 @@ screen holds or does goes to the product's specs.
 ## Whole tasks
 
 - **Dispatch** is the default in Claude Code (terminal and desktop), T3 Code (Codex inside it
-  included), and Codex or ChatGPT with `codex_app` thread tools. There, when `oneshot` is installed, the session I talk to reads [the
+  included), and the ChatGPT app's Codex mode. There, when `oneshot` is installed, the session I talk to reads [the
   dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md) for a new ask before it
   reads code or runs anything for that ask. Resume an open run on its branch and run an assigned stage brief here.
   Give each new implementation or prototype

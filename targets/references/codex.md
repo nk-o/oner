@@ -18,7 +18,7 @@ if the wait returns before the result. Wait through that tool without sleeps bet
 Follow the active client's tool rules for any app-managed delegate.
 
 For **Dispatch**, use the active client's background worker: in T3 Code, follow [T3
-Code](t3-code.md). In the Codex app or ChatGPT with `codex_app` thread tools, a worker is
+Code](t3-code.md). In the ChatGPT app's Codex mode, which has the `codex_app` tools, a worker is
 a new chat in its own worktree, never a native `spawn_agent` subagent, which lives inside this
 chat's turn and checkout. Take the project's id from `list_projects`, then call
 `create_thread` with `target: { type: "project", projectId, environment: { type: "worktree" } }`,
