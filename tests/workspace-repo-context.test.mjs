@@ -179,6 +179,23 @@ test('personal group context still gives checkout choices', (t) => {
   assert.equal(f.start(site, 'claude'), '');
 });
 
+test('a grouping session with two active checkouts does not continue either run', (t) => {
+  const f = fixture(t);
+  const group = join(f.home, 'group');
+  for (const name of ['site', 'service']) {
+    const checkout = f.checkout(join(group, name), `https://example.test/garden/${name}.git`);
+    f.git(checkout, 'switch', '-qc', 'feature/report');
+    execFileSync(process.execPath, [runner, 'open', '--lane', 'fix', '--slug', 'report', '--request', 'Fix the report totals'],
+      { cwd: checkout, env: f.env, encoding: 'utf8' });
+  }
+  const transcript = join(f.home, 'worker.jsonl');
+  writeFileSync(transcript, '<name>oneshot</name>\n');
+  const fields = { transcript_path: transcript };
+  assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
+  const selected = f.lifecycle(join(group, 'site'), 'codex', 'Stop', fields);
+  assert.match(JSON.parse(selected).reason, /report\/oneshot\.md is open/);
+});
+
 test('waiting series startup uses a read-only report pointer and keeps open asks', (t) => {
   const f = fixture(t);
   const site = f.checkout(join(f.home, 'garden site'), 'https://example.test/garden/site.git');

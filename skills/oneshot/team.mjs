@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { repositoryRoots } from './repo-context.mjs';
 import { applyLifecycle, canonicalTask, entryHash, lifecycleOps, taskCommand, taskId, taskStatus, taskSummary, validateTask } from './team-tasks.mjs';
@@ -1180,7 +1180,7 @@ export function teamCommand(team, command, args, { repo, normalize, root }) {
   const rest = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal', '--all', '--no-code', '--no-attempt'].includes(arg)) flags[arg.slice(2)] = true;
+    if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal', '--all', '--no-code', '--no-attempt', '--checkout-paths'].includes(arg)) flags[arg.slice(2)] = true;
     else if (arg.startsWith('--')) {
       if (args[index + 1] === undefined) throw new TeamRefusal(`${arg} needs a value.`);
       (flags[arg.slice(2)] ??= []).push(args[index + 1]);
@@ -1213,10 +1213,15 @@ export function teamCommand(team, command, args, { repo, normalize, root }) {
       const roots = flags.root;
       const task = one('task');
       const grouped = roots || !root;
+      const pathsOnly = flags['checkout-paths'];
+      if (pathsOnly && !grouped) return `${relative(process.cwd(), root) || '.'}\0`;
       if (grouped && task) throw new TeamRefusal('Read a team task from its own checkout with `workspace.mjs context --task <id>`.');
       if (grouped) {
-        const candidates = repositoryRoots(process.cwd(), roots, normalize, (path, remaining, ...args) =>
+        const candidates = repositoryRoots(process.cwd(), roots, pathsOnly ? null : normalize, (path, remaining, ...args) =>
           git(path, args, { allowFail: true, timeout: Math.min(remaining, 500) }));
+        if (pathsOnly) {
+          return candidates.limited ? '' : candidates.checkouts.map(({ path }) => `${path}\0`).join('');
+        }
         if (candidates.checkouts.length) {
           return [team.offer(), team.groupContext(candidates)].filter(Boolean).join('\n') + '\n';
         }

@@ -41,18 +41,25 @@ fi
 # that folder, and it has no run log or series of its own.
 branch=""
 primary=""
+set --
 if root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
   # A series outlives every stage branch and worktree, so its program lives in the
   # primary checkout, which every worktree of the repository can find.
   primary="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -n 1)"
+  set -- "$root"
 else
   case "$(field '.hook_event_name // empty')" in
     PermissionRequest) exit 0 ;;
     SessionStart) node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true ;;
+    UserPromptSubmit|Stop)
+      while IFS= read -r -d '' path; do
+        set -- "$@" "$PWD/$path"
+      done < <(node "$(dirname "$0")/workspace.mjs" context --checkout-paths 2>/dev/null)
+      ;;
   esac
   root="$PWD"
-  [ -d .oner ] || exit 0
+  [ -d .oner ] || [ "$#" -gt 0 ] || exit 0
 fi
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
   node "$(dirname "$0")/migrate.mjs" "$root" "$primary" 2>&1 || true
@@ -94,13 +101,22 @@ fi
 log=""
 status=""
 closed=""
-for candidate in "$root"/.oner/*/oneshot.md; do
-  [ -f "$candidate" ] || continue
-  { [ -n "$branch" ] && [ "$branch" != "HEAD" ]; } || continue
-  grep -qxF "Branch. $branch" "$candidate" 2>/dev/null || continue
-  status="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
-  if [ -n "$status" ]; then log="$candidate"; break; fi
-  grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"
+for repo in "$@"; do
+  on="$branch"
+  [ -n "$primary" ] || on="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)" || continue
+  { [ -n "$on" ] && [ "$on" != "HEAD" ]; } || continue
+  for candidate in "$repo"/.oner/*/oneshot.md; do
+    [ -f "$candidate" ] && grep -qxF "Branch. $on" "$candidate" 2>/dev/null || continue
+    state="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
+    if [ -n "$state" ]; then
+      # A grouping session can continue a single run without choosing between repositories.
+      if [ -n "$log" ]; then log=""; status=""; break 2; fi
+      log="$candidate"
+      status="$state"
+      break
+    fi
+    [ -z "$primary" ] || { grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"; }
+  done
 done
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
   team_task=""
@@ -110,6 +126,14 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary
   else
     node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true
   fi
+fi
+if [ -z "$primary" ] && [ -n "$log" ]; then
+  run_checkout="${log%/.oner/*}"
+  run_checkout="${run_checkout//\\/\\\\}"
+  run_checkout="${run_checkout//\"/\\\"}"
+  run_checkout="${run_checkout//\$/\\\$}"
+  run_checkout="${run_checkout//\`/\\\`}"
+  runner="cd \"${run_checkout}\" && $runner"
 fi
 
 # Every open program, one folder per line. Several can run at once.

@@ -80,7 +80,7 @@ export function repositoryRoots(cwd, roots, normalize, readGit) {
       limited = true;
       break;
     }
-    const origin = readGit(path, remaining, 'remote', 'get-url', 'origin');
+    const origin = normalize && readGit(path, remaining, 'remote', 'get-url', 'origin');
     checkouts.push({ path: relative(base, path) || '.', repo: origin ? normalize(origin) : null });
   }
   limited ||= performance.now() >= deadline;
