@@ -11,8 +11,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
+import { repositoryRoots } from './repo-context.mjs';
 import { applyLifecycle, canonicalTask, entryHash, lifecycleOps, taskCommand, taskId, taskStatus, taskSummary, validateTask } from './team-tasks.mjs';
 
 export class TeamRefusal extends Error {}
@@ -719,7 +720,7 @@ export function createTeam(store) {
 
   const describeRule = (rule) => `${rule.mandatory ? 'mandatory' : 'advice'}${rule.roles?.length ? `, for ${rule.roles.join(', ')}` : ''}${rule.when ? `, read when ${rule.when}` : ''}: ${rule.text}`;
 
-  function context(state, repo) {
+  function context(state, repo, { compact = false, fullMandatory = false } = {}) {
     const owners = projectsFor(state, repo);
     if (owners.length > 1) {
       return {
@@ -733,28 +734,64 @@ export function createTeam(store) {
       return { text: `Team workspace: this repository (${repo}) is in no team project yet. Add it with \`workspace.mjs project add --name <name> --purpose "<one line>" [--role <role>]\`, or to a project with \`workspace.mjs project repo <id> [--role <role>]\`.` };
     }
     const role = roleIn(record, repo);
-    const lines = [`Team project ${record.name} (${record.id}): ${clip(record.purpose, 200)}`, `This repository: ${repo}${role ? `, role ${role}` : ''}`];
+    const lines = [`Team project ${record.name} (${record.id})${compact ? '' : `: ${clip(record.purpose, 200)}`}`, `This repository: ${repo}${role ? `, role ${role}` : ''}`];
     const uses = record.uses.slice(0, 10).map((id) => {
       const used = state.get(resolveId(state, id));
       return used ? `${used.name} (${used.id}): ${clip(used.purpose, 100)}` : `${id} (missing)`;
     });
-    if (uses.length) lines.push(`Uses, for reference only, its rules do not apply here: ${uses.join('; ')}${record.uses.length > 10 ? `; ${record.uses.length - 10} more` : ''}`);
+    if (!compact && uses.length) lines.push(`Uses, for reference only, its rules do not apply here: ${uses.join('; ')}${record.uses.length > 10 ? `; ${record.uses.length - 10} more` : ''}`);
     const users = projects(state).filter((other) => other.uses.includes(record.id)).map((other) => other.id).sort();
-    if (users.length) lines.push(`Used by ${users.length} project${users.length === 1 ? '' : 's'}: ${users.slice(0, 5).join(', ')}${users.length > 5 ? ', …' : ''}`);
-    const rules = Object.entries(record.rules).filter(([, rule]) => appliesTo(rule, role));
+    if (!compact && users.length) lines.push(`Used by ${users.length} project${users.length === 1 ? '' : 's'}: ${users.slice(0, 5).join(', ')}${users.length > 5 ? ', …' : ''}`);
+    const applicable = Object.entries(record.rules).filter(([, rule]) => appliesTo(rule, role));
+    const full = fullMandatory || compact;
+    const required = full ? applicable.filter(([, rule]) => rule.mandatory) : [];
+    const rules = compact ? required : full ? [...required, ...applicable.filter(([, rule]) => !rule.mandatory)] : applicable;
+    const limit = Math.max(20, required.length);
     if (rules.length) {
       lines.push('Rules for work here:');
-      for (const [id, rule] of rules.slice(0, 20)) {
-        lines.push(rule.when
-          ? `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'}), read when ${clip(rule.when, 120)}: \`workspace.mjs rule show ${record.id} ${id}\``
-          : `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'}): ${clip(rule.text, 300)}`);
+      for (const [id, rule] of rules.slice(0, limit)) {
+        const label = `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'})`;
+        const whole = full && rule.mandatory;
+        if (rule.when) {
+          lines.push(`${label}, read when ${whole ? rule.when : clip(rule.when, 120)}: \`workspace.mjs rule show ${record.id} ${id}\``);
+        } else {
+          lines.push(`${label}: ${whole ? rule.text : clip(rule.text, 300)}`);
+        }
       }
-      if (rules.length > 20) lines.push(`- ${rules.length - 20} more: \`workspace.mjs project show ${record.id}\``);
+      if (rules.length > limit) lines.push(`- ${rules.length - limit} more: \`workspace.mjs project show ${record.id}\``);
     }
+    if (compact && (uses.length || users.length || rules.length !== applicable.length)) lines.push('Project details and advice: `workspace.mjs context`.');
     for (const conflict of record.conflicts ?? []) {
       lines.push(`Conflict in ${conflict.path}: ${conflict.versions.map((version) => JSON.stringify(version)).map((v) => clip(v, 120)).join(' versus ')}. Work on this project waits until the user picks one, set with \`workspace.mjs ${settle(record.id, conflict.keys)}\`.`);
     }
     return { text: lines.join('\n'), record, role };
+  }
+
+  function groupContext({ checkouts, limited }) {
+    const shared = teamMode();
+    const result = shared ? sync({ timeout: HOOK_TIMEOUT, push: false }) : null;
+    const state = shared ? view() : new Map();
+    const rows = checkouts.map(({ path, repo }) => ({ path, repo, owners: projectsFor(state, repo) }));
+    const first = rows[0]?.owners[0];
+    const project = !limited && first && rows.every(({ owners }) => owners.length === 1 && owners[0].id === first.id) ? first : null;
+    const lines = [project ? `Team project ${project.name} (${project.id})` : 'Choose a checkout for this task:'];
+    for (const { path, repo, owners } of rows.slice(0, 12)) {
+      const labels = owners.slice(0, 3).map((owner) => {
+        const role = clip(roleIn(owner, repo), 60);
+        return project ? role : `${clip(owner.name, 80)} (${owner.id})${role ? `, ${role}` : ''}`;
+      }).filter(Boolean);
+      if (owners.length > 3) labels.push(`${owners.length - 3} more projects`);
+      const unknown = repo === undefined ? 'Project unchecked' : 'No team project';
+      const label = labels.length ? labels.join('; ') : shared && !project ? unknown : '';
+      lines.push(`- ${JSON.stringify(path)}${label ? ` (${label})` : ''}`);
+    }
+    if (rows.length > 12 || limited) lines.push('More checkouts may be available. Pass their paths with repeated `--root` flags.');
+    if (result && !result.online && !result.busy) lines.push('Team workspace offline: using the last copy.');
+    else if (result?.error) lines.push('Team workspace: the last sync reported an error. Read it with `workspace.mjs sync`.');
+    lines.push(shared
+      ? 'In the selected checkout, run `workspace.mjs context` for its rules or add `--task <id>` to read a known task.'
+      : 'Open the checkout for this task. To resume an existing run there, use `run.mjs next`.');
+    return lines.join('\n');
   }
 
   function taskSyncNotes(id) {
@@ -808,7 +845,7 @@ export function createTeam(store) {
     return join(dir, 'task-seen', `${sha(JSON.stringify([config().remote, repo.toLowerCase(), id]))}.json`);
   }
 
-  function taskBoundary(state, repo, id, { gate = false, revision, peek = false } = {}) {
+  function taskBoundary(state, repo, id, { gate = false, revision, peek = false, showRules = true } = {}) {
     const { project, task } = scopedTask(state, repo, id);
     const file = taskSeenFile(repo, id);
     const seen = readJson(file, null);
@@ -819,7 +856,7 @@ export function createTeam(store) {
     const plan = Object.fromEntries(['plan', 'requests', 'checks', 'decisions', 'blockers'].flatMap((section) =>
       Object.entries(task[section]).map(([key, value]) => [`${section}/${key}`, sha(JSON.stringify(value))])));
     const out = [];
-    if (!seen && revision === undefined) {
+    if (showRules && !seen && revision === undefined) {
       for (const [key, rule] of Object.entries(project.rules).filter(([, rule]) => appliesTo(rule, role)).slice(0, 20)) {
         out.push(rule.when ? `Rule ${key}: read when ${rule.when} with \`workspace.mjs rule show ${project.id} ${key}\`.` : describeRule(rule));
       }
@@ -1053,12 +1090,15 @@ export function createTeam(store) {
 
   // At session start, a run's start, and each step: refresh, then report what the agent must
   // see. Personal mode returns at once without touching the network.
-  function boundary(repo, { gate = false, task, confirm = false, attempt } = {}) {
+  function boundary(repo, { gate = false, task, confirm = false, attempt, hook = false } = {}) {
     if (!teamMode() && task) throw new TeamRefusal('Connect to the team workspace before reading this task.');
     if (!teamMode()) return { text: '', blocked: false };
     const result = sync(gate ? { timeout: STEP_TIMEOUT } : { timeout: HOOK_TIMEOUT, push: false });
     const state = view();
     const { text, record, role, ambiguous } = context(state, repo);
+    const display = !gate && record
+      ? context(state, repo, { compact: hook, fullMandatory: true }).text
+      : text;
     const out = [];
     if (!result.online && !result.busy && !result.personal) out.push(`Team workspace offline${result.error ? ` (${result.error})` : ''}: using the last copy.`);
     else if (result.error) out.push(`Team workspace: ${result.error}.`);
@@ -1078,11 +1118,11 @@ export function createTeam(store) {
             'Stop work on this run and keep what it changed; `workspace.mjs task show` names who holds the task now.');
         }
       }
-      const active = taskBoundary(state, repo, task, { gate, peek: confirm && !attempt });
+      const active = taskBoundary(state, repo, task, { gate, peek: confirm && !attempt, showRules: gate });
       const unshared = taskSyncNotes(task);
       if (confirm && unshared.length) throw new TeamRefusal(unshared.join('\n'));
       out.push(...unshared);
-      return { ...active, attempt: held, text: [gate ? '' : text, active.text, ...out].filter(Boolean).join('\n') };
+      return { ...active, attempt: held, text: [gate ? '' : display, active.text, ...out].filter(Boolean).join('\n') };
     }
     out.push(...notes());
     if (!record) return { text: [text, ...out].join('\n'), blocked: Boolean(ambiguous) };
@@ -1101,7 +1141,7 @@ export function createTeam(store) {
         : `Mandatory rule ${change.id} of ${record.name} is new:\n+ ${describeRule(change.after)}`);
     }
     if (changes.length) out.push(`Review the current step against it before the next action, then run \`workspace.mjs rules --ack\`.`);
-    let shown = text;
+    let shown = display;
     if (gate && seen?.context && seen.context !== text && !blocked) {
       const before = new Set(seen.context.split('\n'));
       const after = new Set(text.split('\n'));
@@ -1136,7 +1176,7 @@ export function createTeam(store) {
   }
 
   return {
-    config, teamMode, connect, sync, view, pending, queue, record, context, boundary, ackRules, offer, problems,
+    config, teamMode, connect, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
     start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
@@ -1150,7 +1190,7 @@ export function teamCommand(team, command, args, { repo, normalize, root }) {
   const rest = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal', '--all', '--no-code', '--no-attempt'].includes(arg)) flags[arg.slice(2)] = true;
+    if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal', '--all', '--no-code', '--no-attempt', '--checkout-paths'].includes(arg)) flags[arg.slice(2)] = true;
     else if (arg.startsWith('--')) {
       if (args[index + 1] === undefined) throw new TeamRefusal(`${arg} needs a value.`);
       (flags[arg.slice(2)] ??= []).push(args[index + 1]);
@@ -1180,11 +1220,30 @@ export function teamCommand(team, command, args, { repo, normalize, root }) {
         refused.map((o) => `Set aside, not shared: ${o.slice('refused: '.length)}\n`).join('')}`;
     }
     case 'context': {
+      const roots = flags.root;
+      const task = one('task');
+      const grouped = roots || !root;
+      const pathsOnly = flags['checkout-paths'];
+      if (pathsOnly && !grouped) return `${relative(process.cwd(), root) || '.'}\0`;
+      if (grouped && task) throw new TeamRefusal('Read a team task from its own checkout with `workspace.mjs context --task <id>`.');
+      if (grouped) {
+        const key = !pathsOnly && team.teamMode() ? normalize : null;
+        const candidates = repositoryRoots(process.cwd(), roots, key, (path, remaining, ...args) =>
+          git(path, args, { allowFail: true, timeout: Math.min(remaining, 500) }));
+        if (pathsOnly) {
+          return candidates.limited ? '' : candidates.checkouts.map(({ path }) => `${path}\0`).join('');
+        }
+        if (candidates.checkouts.length) {
+          return `${team.groupContext(candidates)}\n`;
+        }
+        if (roots) throw new TeamRefusal('No Git checkouts found in the supplied roots.');
+        if (candidates.limited && !flags.hook) return 'No Git checkouts found in the scanned paths. Pass their paths with repeated `--root` flags.\n';
+        if (flags.hook || team.teamMode()) return '';
+      }
       const offer = team.offer();
       if (offer) return `${offer}\n`;
       if (!team.teamMode()) return flags.hook ? '' : 'This computer works locally; no team projects apply.\n';
-      if (!repo) return '';
-      const { text } = team.boundary(repo, { task: one('task') });
+      const { text } = team.boundary(repo, { task, hook: flags.hook });
       return text ? `${text}\n` : '';
     }
     case 'rules':
