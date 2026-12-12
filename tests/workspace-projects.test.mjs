@@ -569,6 +569,8 @@ test('settling and refusing stay precise: whole rules, dotted repositories, comb
   let record = show();
   assert.equal(record.rules[gone], undefined, 'an edit never brings a removed rule back');
   assert.deepEqual(record.conflicts.map((c) => c.path).sort(), [`rules.${gone}`, `rules.${keep}`].sort());
+  assert.deepEqual(record.conflicts.find((c) => c.path === `rules.${gone}`).versions,
+    [null, { text: 'Drop me', when: 'on Fridays', mandatory: false, decision: 'Owner' }], 'the edited rule is kept whole');
   a.ws(ra, 'rule', 'set', site, keep, '--text', 'New text');
   a.ws(ra, 'rule', 'remove', site, gone);
   record = show();

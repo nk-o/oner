@@ -96,7 +96,7 @@ export function createTeam(store) {
   function checkText(label, text) {
     if (typeof text !== 'string') return;
     if (text.length > MAX_TEXT) throw new TeamRefusal(`${label} is longer than ${MAX_TEXT} characters; keep the shared record short and link the rest.`);
-    if (homedir().length > 1 && text.includes(`${homedir()}/`)) throw new TeamRefusal(`${label} holds a local path, which stays on this computer.`);
+    if (homedir().length > 1 && new RegExp(`${homedir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`).test(text)) throw new TeamRefusal(`${label} holds a local path, which stays on this computer.`);
     for (const [pattern, what] of forbidden) {
       if (pattern.test(text)) throw new TeamRefusal(`${label} holds ${what}, which the team repository must not carry.`);
     }
@@ -216,7 +216,7 @@ export function createTeam(store) {
     if (same(current, op.value)) return 'unchanged';
     // A field of an entry another computer removed: the removal and the edit disagree.
     if (op.path.length > 2 && getPath(record, op.path.slice(0, -1)) == null) {
-      return disagree(state, record, op.path.slice(0, -1), null, { [op.path.at(-1)]: op.value }, at);
+      return disagree(state, record, op.path.slice(0, -1), null, op.whole ?? { [op.path.at(-1)]: op.value }, at);
     }
     if (same(current, op.base)) {
       setPath(record, op.path, op.value);
@@ -876,7 +876,7 @@ export function teamCommand(team, command, args, { repo, normalize }) {
           const fields = [['text', 'text'], ['when', 'when'], ['role', 'roles'], ['mandatory', 'mandatory'], ['advice', 'mandatory'], ['decision', 'decision']]
             .filter(([flag]) => flags[flag] !== undefined).map(([, field]) => field);
           if (!fields.length) throw new TeamRefusal('Usage: workspace.mjs rule set <project> <rule> [--text <text>] [--when <condition>] [--role <role>]... [--mandatory|--advice] [--decision <words>]');
-          return `${team.queue([...new Set(fields)].map((field) => ({ op: 'set', project: record.id, path: ['rules', ruleId, field], base: rule[field] ?? null, value: value[field] ?? null })))}\n`;
+          return `${team.queue([...new Set(fields)].map((field) => ({ op: 'set', project: record.id, path: ['rules', ruleId, field], base: rule[field] ?? null, value: value[field] ?? null, whole: value })))}\n`;
         }
         case 'remove': {
           const rule = record.rules[ruleId];
