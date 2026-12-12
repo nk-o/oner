@@ -451,8 +451,12 @@ function projectRow(project) {
       };
       list('Repositories', repos.map(({ repo, role }) =>
         el('p', {}, el('code', {}, repo), role ? ' · ' + role : null)), 'No repositories yet.');
-      list('Open tasks', tasks.map(({ goal, repo, status, next }) =>
-        el('p', {}, goal, el('br'), el('span', { class: 'sub' }, [status, repo, next].filter(Boolean).join(' · ')))), 'No open tasks.');
+      if (tasks) {
+        list('Open tasks', tasks.map(({ goal, repo, status, next }) =>
+          el('p', {}, goal, el('br'), el('span', { class: 'sub' }, [status, repo, next].filter(Boolean).join(' · ')))), 'No open tasks.');
+      } else {
+        info.append(workspaceNotice('Task status is unconfirmed. Refresh after the next team sync.'));
+      }
       list('Rules', rules.map(({ mandatory, roles, text, when }) =>
         el('p', {}, el('span', { class: 'sub' }, [mandatory ? 'Required' : 'Advice', roles?.join(', ') || 'All roles', when].filter(Boolean).join(' · ')),
           el('br'), text)), 'No rules apply to these repositories.');
@@ -473,8 +477,8 @@ function teamSection(team) {
       workspaceEmpty('No team projects yet. Ask your agent to add a project.')));
 }
 
-function localRuns(runs) {
-  if (!runs) return workspaceNotice('Could not read saved runs. Check the local files and refresh.');
+function localRuns(runs, incomplete) {
+  if (!runs.length && incomplete) return null;
   return el('div', { class: 'card' }, runs.length ? runs.map(({ branch, repo, status, updated }) =>
     el('div', { class: 'item' },
       el('div', { class: 'title' }, branch),
@@ -489,12 +493,14 @@ async function refreshWorkspace() {
   const request = readWorkspace();
   workspaceRead = request;
   try {
-    const { path, team, runs } = await request;
+    const { path, team, runs, incomplete } = await request;
     if (request !== workspaceRead) return;
     region.replaceChildren(
       el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Team projects'), teamSection(team)),
       el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Personal runs'),
-        el('p', { class: 'help' }, 'Runs stay on this computer in ', el('code', {}, path), '.'), localRuns(runs)));
+        el('p', { class: 'help' }, 'Runs stay on this computer in ', el('code', {}, path), '.'),
+        incomplete ? workspaceNotice('Could not read all saved runs. Check the local files and refresh.') : null,
+        localRuns(runs, incomplete)));
   } catch {
     if (request === workspaceRead) region.replaceChildren(workspaceNotice('Could not read the workspace. Check the local files and refresh.'));
   }

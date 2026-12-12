@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -22,6 +23,16 @@ function fixture(t) {
   };
 }
 
+function confirmTeamCopy() {
+  const git = (...args) => execFileSync('git', ['-C', join(process.env.ONER_WORKSPACE, 'team/repo'),
+    '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', ...args]);
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('commit', '-qm', 'Confirmed');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return git;
+}
+
 test('personal mode hides the previous team and keeps open runs without their logs or history', (t) => {
   const put = fixture(t);
   put('team/config.json', { mode: 'personal' });
@@ -42,7 +53,7 @@ test('personal mode hides the previous team and keeps open runs without their lo
 test('the offline summary counts pending edits for one team and opens one project at a time', (t) => {
   const put = fixture(t);
   const remote = 'https://reader:password@example.test/studio/shared.git?key=hidden';
-  put('team/config.json', { mode: 'team', remote });
+  put('team/config.json', { mode: 'team', remote, branch: 'main' });
   const project = 'p-aaaaaaaaaa';
   const repo = 'example.test/studio/reader';
   const edit = { id: 'edit', op: 'create', team: remote, project: {
@@ -57,6 +68,7 @@ test('the offline summary counts pending edits for one team and opens one projec
     put('team/repo/tasks/' + id + '.json', { id, repo, project, goal: letter === 'a' ? 'Index guides' : 'Old work', checks: { one: { text: 'Raw output' } } });
     put('team/repo/attempts/' + id + '.json', letter === 'a' ? { attempt: { state: 'paused' } } : { closed: { at: '2026-01-01' }, archived: letter === 'c' });
   }
+  confirmTeamCopy();
   const result = workspace();
   assert.equal(result.team.pending, 1);
   assert.equal(result.team.repository, 'example.test/studio/shared');
@@ -79,4 +91,49 @@ test('a broken team copy does not hide personal work or return parser details', 
   const result = workspace();
   assert.equal(result.runs[0].branch, 'notes');
   assert.deepEqual(result.team, { error: true });
+});
+
+test('one damaged record keeps readable runs visible and marks the list incomplete', (t) => {
+  const put = fixture(t);
+  put('tasks/local/task.json', { state: 'open', status: 'waiting', branch: 'notes' });
+  writeFileSync(put('tasks/broken/task.json', {}), '{');
+  const result = workspace();
+  assert.equal(result.runs?.[0].branch, 'notes');
+  assert.equal(result.incomplete, true);
+});
+
+test('a file in place of the run directory is a read error', (t) => {
+  const put = fixture(t);
+  put('tasks', {});
+  assert.equal(workspace().incomplete, true);
+});
+
+test('reading a legacy workspace leaves it in place until the CLI upgrades it', (t) => {
+  const put = fixture(t);
+  const old = '.local/share/oner/workspace';
+  put(old + '/tasks/run/task.json', { state: 'open', status: 'running', branch: 'notes' });
+  const env = { ...process.env, HOME: process.env.ONER_WORKSPACE, XDG_DATA_HOME: '' };
+  delete env.ONER_WORKSPACE;
+  const script = "import { workspace } from './panel/workspace.mjs'; console.log(JSON.stringify(workspace()))";
+  const result = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env }));
+  assert.equal(result.runs[0].branch, 'notes');
+  assert.equal(result.path, '~/' + old);
+  assert.equal(existsSync(join(env.HOME, '.oner/workspace')), false);
+});
+
+test('a local attempt that Git did not accept never appears as confirmed work', (t) => {
+  const put = fixture(t);
+  const project = 'p-aaaaaaaaaa';
+  const repo = 'example.test/studio/reader';
+  const id = 't-' + 'a'.repeat(24);
+  put('team/config.json', { mode: 'team', remote: 'git@example.test:studio/shared.git', branch: 'main' });
+  put('team/repo/projects/' + project + '.json', { id: project, name: 'Reader', repos: { [repo]: {} } });
+  put('team/repo/tasks/' + id + '.json', { id, repo, project, goal: 'Index guides' });
+  const git = confirmTeamCopy();
+  put('team/repo/attempts/' + id + '.json', { attempt: { state: 'running' } });
+  git('add', '.');
+  git('commit', '-qm', 'Unconfirmed');
+  assert.equal(workspace(project).tasks, null);
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(workspace(project).tasks[0].status, 'running');
 });
