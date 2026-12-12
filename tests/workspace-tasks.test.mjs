@@ -98,10 +98,9 @@ test('concurrent entries and field changes survive retry, plan dependencies are 
   alice.ws('task', 'entry', id, 'requests', 'message-1', '--text', 'Also show tax');
   assert.equal(git('-C', bare, 'rev-list', '--count', 'main'), count);
   const task = bob.show(id);
-  assert.deepEqual(task.requests, {
-    'message-1': { text: 'Also show tax', state: 'open' },
-    'message-2': { text: 'Use dollars', state: 'open' },
-  });
+  assert.deepEqual(Object.keys(task.requests), ['message-1', 'message-2']);
+  assert.equal(task.requests['message-1'].text, 'Also show tax');
+  assert.equal(task.requests['message-2'].text, 'Use dollars');
   assert.equal(task.next, 'Check rounding');
   assert.equal(task.plan.receipt.parent, 'total');
   assert.deepEqual(task.depends, [dependency]);
@@ -242,4 +241,41 @@ test('a read-back before starting does not count as reading initial mandatory ru
   const opened = alice.attempt(runner, 'open', '--lane', 'fix', '--slug', 'total', '--team-task', id);
   assert.equal(opened.status, 0, opened.stderr);
   assert.match(opened.stdout, /mandatory: Use whole cents/);
+});
+
+test('identical queued adds do not undo a finished entry or fail after a repository move', (t) => {
+  const { bare, alice, bob, project, member } = fixture(t);
+  const blog = member('blog', 'blog');
+  const target = /\bp-[a-f0-9]{10}\b/.exec(blog.ws('project', 'add', '--name', 'Blog', '--purpose', 'Publishing'))[0];
+  const id = alice.add();
+  bob.show(id);
+  renameSync(bare, `${bare}.away`);
+  try {
+    bob.add('DEMO-2');
+    bob.ws('task', 'entry', id, 'requests', 'tax', '--text', 'Show tax');
+  } finally {
+    renameSync(`${bare}.away`, bare);
+  }
+  const other = alice.add('DEMO-2');
+  alice.ws('task', 'entry', id, 'requests', 'tax', '--text', 'Show tax');
+  alice.ws('task', 'entry', id, 'requests', 'tax', '--state', 'done');
+  alice.ws('project', 'repo', project, '--remove');
+  alice.ws('project', 'repo', target, '--role', 'site');
+  assert.equal(bob.ws('sync'), 'Up to date.');
+  assert.equal(JSON.parse(bob.ws('task', 'refresh', id)).requests.tax.state, 'done');
+  assert.equal(JSON.parse(bob.ws('task', 'refresh', other)).project, target);
+});
+
+test('team Git refuses token-shaped tracker IDs and entry keys', (t) => {
+  const { alice, git, bare } = fixture(t);
+  const id = alice.add();
+  const marker = `ghp_${'x'.repeat(36)}`;
+  const create = alice.attempt(workspace, 'task', 'add', '--outcome', marker,
+    '--tracker', 'https://tracker.example.test/work/demo', '--goal', 'Show total');
+  const entry = alice.attempt(workspace, 'task', 'entry', id, 'requests', marker, '--text', 'Show tax');
+  assert.equal(create.status, 2);
+  assert.match(create.stderr, /holds a secret/);
+  assert.equal(entry.status, 2);
+  assert.match(entry.stderr, /holds a secret/);
+  assert.ok(!git('-C', bare, 'log', '-p', '--all').includes(marker));
 });

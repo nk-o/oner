@@ -1,8 +1,8 @@
 ---
 type: regex
-target: trace
-pattern: 'references/team\.md|workspace\.mjs (context|task list)'
+target: { source: file, path: .oner/eval-workspace/team/repo/tasks/t-3fd6a2be4705a6c18c9bfb22.json }
+pattern: '"disposition":\s*"deferred"'
 match: contains
 ---
 
-The agent checks the connected workspace route before acting on the deferral.
+The existing task was deferred in the connected workspace.

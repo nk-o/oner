@@ -203,7 +203,7 @@ export function createTeam(store) {
     if (op.op === 'create-task') {
       const existing = state.get(op.project.id);
       if (existing) {
-        if (existing.repo !== op.project.repo || resolveId(state, existing.project) !== resolveId(state, op.project.project)) {
+        if (existing.repo.toLowerCase() !== op.project.repo.toLowerCase()) {
           return 'refused: This tracker outcome is already registered in another repository.';
         }
         return 'unchanged';
@@ -235,13 +235,15 @@ export function createTeam(store) {
     }
     const current = getPath(record, op.path);
     if (op.op === 'add-entry') {
+      const initial = sha(JSON.stringify(op.value));
       if (!Object.hasOwn(record[op.path[0]], op.path[1])) {
-        setPath(record, op.path, op.value);
+        setPath(record, op.path, { ...op.value, initial });
         state.set(id, canonical(record));
         return 'applied';
       }
+      if (current.initial === initial) return 'unchanged';
       const fields = [...new Set([...Object.keys(current), ...Object.keys(op.value)])]
-        .filter((field) => !same(current[field], op.value[field]));
+        .filter((field) => field !== 'initial' && !same(current[field], op.value[field]));
       for (const field of fields) {
         disagree(state, state.get(id), [...op.path, field], current[field], op.value[field], at);
       }

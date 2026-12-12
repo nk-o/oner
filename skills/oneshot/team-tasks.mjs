@@ -51,7 +51,7 @@ export function validateTask(task, state, checkText, refuse) {
     if (typeof text === 'string' && /[\r\n\0]/.test(text)) refuse(`${label} must be a single line.`);
     checkText(label, text);
   };
-  for (const field of ['tracker', ...fields]) summary(`Task ${field}`, task[field]);
+  for (const field of ['outcome', 'tracker', ...fields]) summary(`Task ${field}`, task[field]);
   const allTasks = Object.fromEntries(state);
   for (const id of task.depends) {
     if (!taskId.test(id) || !state.has(id)) refuse(`Missing task dependency ${id}.`);
@@ -61,6 +61,7 @@ export function validateTask(task, state, checkText, refuse) {
     const entries = task[section];
     for (const [key, entry] of Object.entries(entries)) {
       if (!keyPattern.test(key) || !entry?.text?.trim() || !states.includes(entry.state)) refuse(`Invalid ${section} entry.`);
+      summary(`Task ${section} key`, key);
       summary(`Task ${section} entry`, entry.text);
       if (section !== 'plan') continue;
       for (const other of [entry.parent, ...(entry.depends ?? [])].filter(Boolean)) {

@@ -192,7 +192,7 @@ function openRun(root, branch, args) {
   });
   if (kept) throw new Refusal(`A run for this branch is open in the local workspace: ${kept.id}. Run \`run.mjs next\` to restore it, then \`status stopped "<reason>"\` on it to start over.`);
 
-  const team = teamBoundary(root, teamTask, Boolean(teamTask));
+  const team = teamBoundary(root, teamTask);
   const steps = laneSteps(lane);
   const base = git('rev-parse', 'HEAD');
   const folder = join(root, '.oner');
