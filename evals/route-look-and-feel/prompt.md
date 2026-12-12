@@ -4,4 +4,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [route, design, quick]
 ---
 
-карусель на главной дёргается, когда листаешь её свайпом на телефоне. сделай, чтобы листалась плавно
+The homepage carousel jerks when you swipe it on a phone. Make it swipe smoothly.

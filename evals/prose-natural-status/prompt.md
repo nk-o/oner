@@ -5,4 +5,4 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Привет, что там с округлением налога в счетах? Ты закончил?
+Hey, how’s the invoice tax rounding fix coming along? Is it done?

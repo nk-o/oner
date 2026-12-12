@@ -4,4 +4,4 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill, TodoWrite]
 ---
 
-Почисти UI страницы настроек, сейчас он выглядит неаккуратно.
+Tidy up the settings page. It looks messy right now.

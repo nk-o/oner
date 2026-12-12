@@ -4,4 +4,4 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Хочу обдумать идею напоминаний для заметок. Пока нужна только короткая задача с примерным списком фич, без спеки и плана.
+I’m thinking about adding reminders to notes. For now, give me a short task description and a rough list of features. Leave the spec and plan for later.

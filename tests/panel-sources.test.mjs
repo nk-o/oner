@@ -124,13 +124,13 @@ test('codex source separates running from finished and skips review threads', as
   const at = Math.floor(now / 1000);
   execFileSync('sqlite3', [join(dir, 'state_5.sqlite'), `
     create table threads (id text, rollout_path text, title text, name text, cwd text, source text, updated_at integer, created_at integer, tokens_used integer, model text);
-    insert into threads values ('a', '${running}', 'Running thread', null, '/x/.codex/worktrees/1/poise', 'vscode', ${at}, ${at}, 5, 'gpt');
+    insert into threads values ('a', '${running}', 'Running thread', null, '/x/.codex/worktrees/1/demo-notes', 'vscode', ${at}, ${at}, 5, 'gpt');
     insert into threads values ('b', '${done}', 'Done thread', 'Named', '/x/app', 'vscode', ${at}, ${at}, 5, 'gpt');
     insert into threads values ('c', '${done}', 'Review', null, '/x/app', 'exec', ${at}, ${at}, 5, 'gpt');`]);
   const { items } = await codexSource({ codexDir: dir }).read({ now, signal: undefined });
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
   assert.equal(byId['codex:a'].group, 'running');
-  assert.equal(byId['codex:a'].repo, 'poise');
+  assert.equal(byId['codex:a'].repo, 'demo-notes');
   assert.equal(byId['codex:b'].group, 'finished');
   assert.equal(byId['codex:b'].title, 'Named');
   assert.equal(byId['codex:c'], undefined);
@@ -199,9 +199,9 @@ test('open asks come from each checkout and repo labels survive worktrees', asyn
   assert.deepEqual(items.map((i) => i.title), ['first ask', 'second ask']);
   assert.equal(items[0].group, 'waiting');
   assert.equal(unread, 0);
-  assert.equal(repoLabel('/w/poise/.claude/worktrees/x-1/sub'), 'poise');
-  assert.equal(repoLabel('/h/.codex/worktrees/ef90/poise'), 'poise');
-  assert.equal(repoLabel('/h/.t3/worktrees/poise/t3-1cfe0c00-4d5a53d4/sub'), 'poise');
+  assert.equal(repoLabel('/w/demo-notes/.claude/worktrees/x-1/sub'), 'demo-notes');
+  assert.equal(repoLabel('/h/.codex/worktrees/0001/demo-notes'), 'demo-notes');
+  assert.equal(repoLabel('/h/.t3/worktrees/demo-notes/t3-00000001-00000002/sub'), 'demo-notes');
   const found = await findRepos([process.cwd(), '/private/var/folders/x/repository', '/tmp/nothing-here', '/no/such/dir']);
   assert.equal(found.length, 1);
 });

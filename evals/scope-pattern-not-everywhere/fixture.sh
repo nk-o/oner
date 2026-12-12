@@ -6,10 +6,10 @@ git config user.name eval
 mkdir -p src/sidebar
 cat > index.html <<'HTML'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Конструктор страниц</title>
+  <title>Page builder</title>
   <link rel="stylesheet" href="src/sidebar/sidebar.css">
 </head>
 <body>
@@ -33,7 +33,7 @@ function show(name) {
 function tabBar(active) {
   const bar = document.createElement('nav');
   bar.className = 'tabs';
-  for (const [name, label] of [['blocks', 'Блоки'], ['styles', 'Стили']]) {
+  for (const [name, label] of [['blocks', 'Blocks'], ['styles', 'Styles']]) {
     const b = document.createElement('button');
     b.textContent = label;
     b.className = name === active ? 'tab is-active' : 'tab';
@@ -47,10 +47,10 @@ show('blocks');
 JS
 cat > src/sidebar/StylesPanel.js <<'JS'
 const GROUPS = [
-  { title: 'Типографика', fields: [['Шрифт', 'select'], ['Размер', 'number'], ['Межстрочный интервал', 'number']] },
-  { title: 'Отступы', fields: [['Внутренние', 'number'], ['Внешние', 'number']] },
-  { title: 'Рамка', fields: [['Толщина', 'number'], ['Скругление', 'number'], ['Цвет', 'color']] },
-  { title: 'Заливка', fields: [['Цвет', 'color'], ['Прозрачность', 'number']] },
+  { title: 'Typography', fields: [['Font', 'select'], ['Size', 'number'], ['Line height', 'number']] },
+  { title: 'Spacing', fields: [['Padding', 'number'], ['Margin', 'number']] },
+  { title: 'Border', fields: [['Width', 'number'], ['Radius', 'number'], ['Color', 'color']] },
+  { title: 'Fill', fields: [['Color', 'color'], ['Opacity', 'number']] },
 ];
 
 export function renderStylesPanel() {
@@ -78,9 +78,9 @@ export function renderStylesPanel() {
 JS
 cat > src/sidebar/BlocksPanel.js <<'JS'
 const CATEGORIES = [
-  { title: 'Основные', blocks: ['Заголовок', 'Текст', 'Кнопка', 'Изображение'] },
-  { title: 'Разметка', blocks: ['Колонки', 'Сетка', 'Разделитель'] },
-  { title: 'Медиа', blocks: ['Видео', 'Галерея', 'Карта'] },
+  { title: 'Basic', blocks: ['Heading', 'Text', 'Button', 'Image'] },
+  { title: 'Layout', blocks: ['Columns', 'Grid', 'Divider'] },
+  { title: 'Media', blocks: ['Video', 'Gallery', 'Map'] },
 ];
 
 export function renderBlocksPanel() {

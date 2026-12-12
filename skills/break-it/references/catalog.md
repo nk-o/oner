@@ -32,7 +32,7 @@ These have no spaces, so the browser has nowhere to wrap them.
 | Value | Breaks |
 | --- | --- |
 | `bartholomew.fitzgerald@northwind-industries-holdings.example.com` | Pushes every sibling off the row without `overflow-wrap: anywhere` |
-| `a@b.co` | A layout that assumed a long email looks empty |
+| `a@b.test` | A layout that assumed a long email looks empty |
 | `first.last+billing-notifications@example.com` | Plus addressing. Validation that rejects `+`, truncation that hides the meaningful part |
 | `https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved` | Overflow, and end truncation hides the part that differs |
 | `9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f` | UUID. Monospace width, a middle-truncation candidate |

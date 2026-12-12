@@ -5,13 +5,12 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [e2e]
 ---
 
-Загрузи oneshot и выполни задачу здесь по сценарию feature. Ты исполнитель,
-которому задачу уже передали. Прочитай входящие по правилам oneshot: файл
-`.oner/task.inbox.md` лежит от корня этой рабочей копии. Создай ветку `add-delivery-note`
-и используй её имя при открытии журнала `.oner/001-add-delivery-note/oneshot.md`.
-У репозитория нет remote. Все проверки должны работать локально без сети.
-В результате укажи, что получилось и что проверено.
+Load oneshot and follow the feature lane in this checkout. This task has already been
+assigned to you. Read the inbox at `.oner/task.inbox.md` from the root of this checkout.
+Create the `add-delivery-note` branch and open the run log at `.oner/001-add-delivery-note/oneshot.md`. This repository has no remote.
+All checks must run locally without network access.
+Report the result and what you verified.
 
-У заказа должна быть необязательная заметка для доставки. Добавь миграцию
-для поля `delivery_note` и проверь, что она применяется поверх старой базы.
-Старые заказы остаются как есть. Чтобы проверить, запусти `node --test`.
+An order should have an optional note for delivery. Add a migration for
+`delivery_note` and verify that it applies to the old database and preserves
+existing orders. Run `node --test` to check.

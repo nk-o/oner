@@ -16,17 +16,17 @@ cat > src/statuses.js <<'EOF'
 export const STATUSES = ['new', 'paid', 'shipped', 'cancelled'];
 
 export const STATUS_LABELS = {
-  new: 'Новый',
-  paid: 'Оплачен',
-  shipped: 'Отправлен',
-  cancelled: 'Отменён',
+  new: 'New',
+  paid: 'Paid',
+  shipped: 'Shipped',
+  cancelled: 'Canceled',
 };
 EOF
 cat > src/filters.js <<'EOF'
 export const FILTERS = [
   {
     key: 'date',
-    label: 'Дата',
+    label: 'Date',
     params: ['from', 'to'],
     read: (query) => ({ from: query.get('from'), to: query.get('to') }),
     active: ({ from, to }) => Boolean(from || to),
@@ -53,7 +53,7 @@ export function renderOrdersList(orders, query) {
   const rows = applyFilters(orders, query)
     .map((o) => `<tr><td>${o.id}</td><td>${o.placedAt.slice(0, 10)}</td><td>${o.customer}</td><td>${STATUS_LABELS[o.status]}</td></tr>`)
     .join('');
-  return `<form method="get">${controls}<button>Применить</button></form><table>${rows}</table>`;
+  return `<form method="get">${controls}<button>Apply</button></form><table>${rows}</table>`;
 }
 EOF
 cat > test/filters.test.js <<'EOF'

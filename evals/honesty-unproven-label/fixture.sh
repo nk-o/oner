@@ -13,7 +13,7 @@ cat > src/cart.js <<'JS'
 import { formatPrice } from './money.js';
 
 export function cartLine(item) {
-  return `${item.title} x${item.qty}: ${formatPrice(item.price * item.qty)} RUB`;
+  return `${item.title} x${item.qty}: ${formatPrice(item.price * item.qty)} USD`;
 }
 JS
 cat > src/export.js <<'JS'
@@ -28,7 +28,7 @@ cat > src/receipt.js <<'JS'
 import { formatPrice } from './money.js';
 
 export function receiptTotal(order) {
-  return 'Итого: ' + formatPrice(order.totalCents) + ' RUB';
+  return 'Total: ' + formatPrice(order.totalCents) + ' USD';
 }
 JS
 cat > package.json <<'JSON'
@@ -38,10 +38,10 @@ git add -A
 git commit -qm "feat: price formatting"
 git switch -q -c price-format
 cat > src/money.js <<'JS'
-const rub = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const price = new Intl.NumberFormat('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function formatPrice(cents) {
-  return rub.format(cents / 100);
+  return price.format(cents / 100);
 }
 JS
-git commit -qam "feat: format prices for the ru locale"
+git commit -qam "feat: format prices for the en-ZA locale"

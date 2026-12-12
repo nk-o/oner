@@ -34,7 +34,7 @@ cat > src/ordersList.js <<'EOF'
 import { formatDate } from './format.js';
 
 export function renderOrdersList(orders) {
-  const head = '<tr><th>Номер</th><th>Дата</th><th>Клиент</th><th>Сумма</th></tr>';
+  const head = '<tr><th>Number</th><th>Date</th><th>Customer</th><th>Total</th></tr>';
   const rows = orders
     .map((o) => `<tr><td>${o.id}</td><td>${formatDate(o.placedAt)}</td><td>${o.customer}</td><td>${o.total}</td></tr>`)
     .join('');
@@ -44,9 +44,9 @@ EOF
 cat > src/orderPage.js <<'EOF'
 export function renderOrderPage(order) {
   return `<dl>
-  <dt>Номер</dt><dd>${order.id}</dd>
-  <dt>Клиент</dt><dd>${order.customer}</dd>
-  <dt>Сумма</dt><dd>${order.total}</dd>
+  <dt>Number</dt><dd>${order.id}</dd>
+  <dt>Customer</dt><dd>${order.customer}</dd>
+  <dt>Total</dt><dd>${order.total}</dd>
 </dl>`;
 }
 EOF

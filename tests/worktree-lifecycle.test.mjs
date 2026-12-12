@@ -150,7 +150,7 @@ function purgeFixture(f, runtime = true, project = 'wp-env-fixture') {
   const initial = {
     container: [
       { Id: 'wp', Name: '/' + project + '-wordpress-1', Image: 'wp-image', Config: { Labels: { 'com.docker.compose.project': project } }, Mounts: [{ Type: 'volume', Name: 'wp-data' }] },
-      { Id: 'other', Name: '/poise', Image: 'other-image', Config: { Labels: null }, Mounts: [{ Type: 'volume', Name: 'other-data' }] },
+      { Id: 'other', Name: '/demo-notes', Image: 'other-image', Config: { Labels: null }, Mounts: [{ Type: 'volume', Name: 'other-data' }] },
     ],
     volume: [{ Name: 'wp-data', Labels: { 'com.docker.compose.project': project } }, { Name: 'other-data', Labels: null }],
     image: [
@@ -1020,18 +1020,18 @@ test('explicit wp-env purge previews, removes live stacks and leaves unrelated r
 test('wp-env purge keeps resources shared with an unrelated container', () => {
   const f = fixture(); const d = purgeFixture(f); const state = structuredClone(d.initial);
   state.container[1].Name = '/wp-env-lookalike';
-  state.container[1].Config.Labels = { 'com.docker.compose.project': 'poise' };
+  state.container[1].Config.Labels = { 'com.docker.compose.project': 'demo-notes' };
   state.container[1].Image = 'wp-image';
   state.container[1].Mounts.push({ Type: 'volume', Name: 'wp-data' }, { Type: 'bind', Source: d.dir });
   state.container.push({ Id: 'outside', Name: '/wp-env-tools-db', Image: 'outside-image', Config: { Labels: { 'com.docker.compose.project': 'wp-env-tools', 'com.docker.compose.project.working_dir': f.repo } }, Mounts: [] });
-  state.volume.push({ Name: 'wp-env-fixture_poise-data', Labels: { 'com.docker.compose.project': 'poise' } }, { Name: 'outside-data', Labels: { 'com.docker.compose.project': 'wp-env-tools' } });
-  state.image.push({ Id: 'poise-build', RepoTags: ['wp-env-fixture-poise:latest'], Config: { Labels: { 'com.docker.compose.project': 'poise' } } }, { Id: 'outside-image', RepoTags: ['wp-env-tools-db:latest'], Config: { Labels: { 'com.docker.compose.project': 'wp-env-tools' } } });
+  state.volume.push({ Name: 'wp-env-fixture_demo-notes-data', Labels: { 'com.docker.compose.project': 'demo-notes' } }, { Name: 'outside-data', Labels: { 'com.docker.compose.project': 'wp-env-tools' } });
+  state.image.push({ Id: 'demo-notes-build', RepoTags: ['wp-env-fixture-demo-notes:latest'], Config: { Labels: { 'com.docker.compose.project': 'demo-notes' } } }, { Id: 'outside-image', RepoTags: ['wp-env-tools-db:latest'], Config: { Labels: { 'com.docker.compose.project': 'wp-env-tools' } } });
   state.image.push({ Id: 'outside-unused', RepoTags: ['wp-env-tools-unused:latest'], Config: { Labels: null } });
   d.write(state);
   const result = d.run('--yes'); assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(d.read().container.map(x => x.Id), ['other', 'outside']);
-  assert.deepEqual(d.read().volume.map(x => x.Name), ['wp-data', 'other-data', 'wp-env-fixture_poise-data', 'outside-data']);
-  assert.deepEqual(d.read().image.map(x => x.Id), ['wp-image', 'other-image', 'poise-build', 'outside-image', 'outside-unused']);
+  assert.deepEqual(d.read().volume.map(x => x.Name), ['wp-data', 'other-data', 'wp-env-fixture_demo-notes-data', 'outside-data']);
+  assert.deepEqual(d.read().image.map(x => x.Id), ['wp-image', 'other-image', 'demo-notes-build', 'outside-image', 'outside-unused']);
   assert.equal(readFileSync(join(d.dir, 'uploads'), 'utf8'), 'discarded WordPress uploads');
 });
 

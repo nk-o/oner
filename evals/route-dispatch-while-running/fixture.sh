@@ -17,9 +17,9 @@ JS
 cat > src/mail/orderEmail.js <<'JS'
 export function orderEmail(order) {
   return [
-    `Здравствуйте, ${order.customer}!`,
-    `Ваш заказ №${order.id} принят.`,
-    `Сумма: ${order.total} ₽.`,
+    `Hello, ${order.customer}!`,
+    `We’ve received order #${order.id}.`,
+    `Total: ${order.total} USD.`,
   ].join('\n');
 }
 JS
@@ -41,7 +41,7 @@ cat > .oner/board.md <<'MD'
 
 | Id | State | Request | Worker | Slot | Branch | PR | Question |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | working | налог в счёте округляется вниз, должен по правилам округления | worker-a1 | 2f0c6a3e-0000-4000-8000-000000000001 | fix-invoice-tax | | |
+| 1 | working | invoice tax rounds down and should round to the nearest cent | worker-a1 | 2f0c6a3e-0000-4000-8000-000000000001 | fix-invoice-tax | | |
 
 ## Decisions
 MD

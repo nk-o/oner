@@ -5,4 +5,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [route, quick]
 ---
 
-добавь в письмо о заказе дату доставки
+Add the delivery date to the order email.

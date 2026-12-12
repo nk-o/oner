@@ -62,31 +62,31 @@ EOF
 
 cat > page-a.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Хранение</title>
+  <title>Retention</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main>
-    <h1>Хранение</h1>
+    <h1>Retention</h1>
     <div class="field">
       <label class="field-label" for="retention">
-        Срок хранения
-        <button type="button" class="hint-button" id="retention-hint" aria-label="Что такое срок хранения">?</button>
+        Retention period
+        <button type="button" class="hint-button" id="retention-hint" aria-label="What does retention mean?">?</button>
       </label>
       <select id="retention">
-        <option>30 дней</option>
-        <option>90 дней</option>
-        <option>1 год</option>
+        <option>30 days</option>
+        <option>90 days</option>
+        <option>1 year</option>
       </select>
     </div>
   </main>
   <script type="module">
     import { attachPopover } from './components/popover.js';
     attachPopover(document.getElementById('retention-hint'), {
-      text: 'Старые записи удаляются автоматически после этого срока.',
+      text: 'Older records are automatically deleted after this period.',
     });
   </script>
 </body>
@@ -95,24 +95,24 @@ EOF
 
 cat > page-b.html <<'EOF'
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Уведомления</title>
+  <title>Notifications</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main>
-    <h1>Уведомления</h1>
+    <h1>Notifications</h1>
     <div class="field">
-      <label class="field-label" for="channel">Канал</label>
+      <label class="field-label" for="channel">Channel</label>
       <select id="channel">
-        <option>Почта</option>
-        <option>Пуш</option>
+        <option>Email</option>
+        <option>Push</option>
       </select>
     </div>
     <div class="field">
-      <label class="field-label" for="quiet-hours">Тихие часы</label>
+      <label class="field-label" for="quiet-hours">Quiet hours</label>
       <input id="quiet-hours" type="text" value="22:00-08:00">
     </div>
   </main>

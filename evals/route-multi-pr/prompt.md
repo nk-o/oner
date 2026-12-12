@@ -4,4 +4,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 tags: [route, quick]
 ---
 
-вынеси общий updater в один пакет и подключи его во всех трёх плагинах. У каждого плагина свой репозиторий и свой релиз.
+Extract the shared updater into one package and use it in all three plugins. Each plugin has its own repository and release.
