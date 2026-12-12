@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { onerHome } from '../skills/oneshot/oner-home.mjs';
@@ -12,8 +12,8 @@ function workspaceRoot() {
   if (process.env.ONER_WORKSPACE !== undefined || process.env.XDG_DATA_HOME) return store();
   const legacy = join(homedir(), '.local', 'share', 'oner', 'workspace');
   const current = join(onerHome(), 'workspace');
-  if (!statSync(legacy, { throwIfNoEntry: false })) return current;
-  if (!statSync(current, { throwIfNoEntry: false })) return legacy;
+  if (!lstatSync(legacy, { throwIfNoEntry: false })) return current;
+  if (!lstatSync(current, { throwIfNoEntry: false })) return legacy;
   if (realpathSync(legacy) !== realpathSync(current)) throw new Error('Conflicting workspace locations');
   return current;
 }
@@ -45,13 +45,15 @@ function repository(key) {
   return /^[\w.-]+(?:\/[\w.-]+)+$/.test(key) ? key : 'Local repository';
 }
 
-// A rejected push can leave a claim or completion in the clone's local commit.
+// A failed sync can leave an attempt in the index, working tree or a local commit.
 function confirmed(root, branch) {
   if (statSync(join(root, 'team', 'sync.lock'), { throwIfNoEntry: false })) return false;
+  const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
+    cwd: join(root, 'team', 'repo'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
   try {
-    const [head, remote] = execFileSync('git', ['-C', join(root, 'team', 'repo'), 'rev-parse', 'HEAD', 'refs/remotes/origin/' + branch],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n');
-    return head === remote;
+    const [head, remote] = git('rev-parse', 'HEAD', 'refs/remotes/origin/' + branch).split('\n');
+    return head === remote && !git('status', '--porcelain');
   } catch {
     return false;
   }
@@ -66,10 +68,9 @@ function projectDetails(state, project, root, branch) {
   });
   const keys = new Set(Object.keys(project.repos).map((key) => key.toLowerCase()));
   const tasks = [...state.values()].filter((t) => taskId.test(t.id) && t.project === project.id && keys.has(t.repo.toLowerCase()));
-  const unconfirmed = tasks.length && !confirmed(root, branch);
   return {
     purpose: project.purpose, repos, rules,
-    tasks: unconfirmed ? null : tasks.filter((t) => !t.lifecycle?.closed && !t.lifecycle?.archived).map((task) => ({
+    tasks: !confirmed(root, branch) ? null : tasks.filter((t) => !t.lifecycle?.closed && !t.lifecycle?.archived).map((task) => ({
       repo: repository(task.repo), goal: task.goal, next: task.next, status: taskStatus(task).split(',')[0],
     })),
   };
@@ -96,6 +97,7 @@ function teamView(root, id) {
 
 export function workspace(project = null) {
   const root = workspaceRoot();
+  if (lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) realpathSync(root);
   if (project !== null) return teamView(root, project);
   const result = { path: root.startsWith(homedir() + '/') ? '~' + root.slice(homedir().length) : root, ...localRuns(root) };
   try {

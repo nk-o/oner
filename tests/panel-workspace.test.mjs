@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -25,7 +25,8 @@ function fixture(t) {
 
 function confirmTeamCopy() {
   const git = (...args) => execFileSync('git', ['-C', join(process.env.ONER_WORKSPACE, 'team/repo'),
-    '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', ...args]);
+    '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', ...args],
+    { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
   git('init', '-q', '-b', 'main');
   git('add', '.');
   git('commit', '-qm', 'Confirmed');
@@ -108,6 +109,14 @@ test('a file in place of the run directory is a read error', (t) => {
   assert.equal(workspace().incomplete, true);
 });
 
+test('a disconnected workspace volume is unavailable, not empty', (t) => {
+  fixture(t);
+  const link = join(process.env.ONER_WORKSPACE, 'offline');
+  symlinkSync('missing-volume', link, 'dir');
+  process.env.ONER_WORKSPACE = link;
+  assert.throws(() => workspace(), /ENOENT/);
+});
+
 test('reading a legacy workspace leaves it in place until the CLI upgrades it', (t) => {
   const put = fixture(t);
   const old = '.local/share/oner/workspace';
@@ -132,8 +141,12 @@ test('a local attempt that Git did not accept never appears as confirmed work', 
   const git = confirmTeamCopy();
   put('team/repo/attempts/' + id + '.json', { attempt: { state: 'running' } });
   git('add', '.');
+  assert.equal(workspace(project).tasks, null);
   git('commit', '-qm', 'Unconfirmed');
   assert.equal(workspace(project).tasks, null);
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   assert.equal(workspace(project).tasks[0].status, 'running');
+  put('team/repo/projects/' + project + '.json', { id: project, name: 'Reader', repos: {} });
+  git('commit', '-qam', 'Remove repository locally');
+  assert.equal(workspace(project).tasks, null);
 });
