@@ -78,11 +78,17 @@ delegated work: every subagent and worker, and each `lead` stage. Each takes `en
 `{ "model": "...", "effort": "..." }`. Claude and Codex are on by default, the others
 off, and Cursor has no default models. Turn on only the providers the user pays for. The build
 writes the enabled ones into `{{skills_dir}}/lead/executors.md`. `light` stays read-only
-whatever model it names. `executors.assign` holds the user's preferred split of work, a list of
-`{ "work": "...", "executor": "..." }`, also editable on the settings page. Every delegate follows
-it per **Delegating** in `AGENTS.md`. `lead` follows it as a recommendation in every session, sets it aside for a stage it fits poorly, and handles an
-executor that is off, out of limits, or failing per its **When an executor fails**. Without it `lead` picks by tier, which keeps a
-stage on the session's own provider whenever that provider has a `build` model.
+whatever model it names.
+
+`executors.assign` sets preferences for new delegates and series stages. In Settings, use
+**Who builds what**. In the file, an entry looks like
+`{ "work": "Receipt layout", "executor": "codex", "model": "gpt-6.3-astra", "effort": "high" }`.
+Omit either override to inherit it from the task's tier. Use the same model IDs and effort
+levels as the provider's tiers. Cursor has no effort setting. Changing the provider in the
+panel clears both overrides. Switching a provider on for delegation is separate from installing
+its skills and enabling external review. A host must offer the requested combination. Report
+any unsupported choice before starting. The user's current request wins.
+
 
 ## Review bots
 

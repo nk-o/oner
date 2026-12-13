@@ -327,7 +327,7 @@ function renderOutputs(ctx, spec, dir, config, writes) {
     });
   }
 
-  if (out.has(join(spec.skills, 'lead', 'SKILL.md'))) {
+  if (own && (config.assignments.length || out.has(join(spec.skills, 'lead', 'SKILL.md')))) {
     out.set(join(spec.skills, 'lead', 'executors.md'), { data: Buffer.from(executorsTable(config.executors, config.assignments)), mode: 0o644 });
   }
 
@@ -438,23 +438,22 @@ export function executorsTable(executors, assignments = []) {
   const rows = enabled.flatMap((name) =>
     EXECUTOR_TIERS.filter((tier) => executors[name].tiers[tier])
       .map((tier) => `| ${name} | ${tier} | ${executors[name].tiers[tier].model} | ${executors[name].tiers[tier].effort ?? 'default'} |`));
-  const idle = enabled.filter((name) => !executors[name].tiers.build);
-  const lines = ['# Executors', '', 'Written by bin/build.mjs from `executors` in config.json. Only enabled executors are listed.', ''];
+  const lines = ['# Executors', '', 'Tier defaults for enabled executors. The light tier is read-only.', ''];
   if (rows.length) lines.push('| Executor | Tier | Model | Effort |', '| --- | --- | --- | --- |', ...rows, '');
-  else lines.push('No enabled executor has a model, so every stage runs on the session\'s own provider and model.', '');
-  for (const name of idle) {
-    lines.push(executors[name].tiers.lead
-      ? `${name} is enabled with only a lead model, so it runs screen stages alone. Set \`executors.${name}.build.model\` in config.json to use it for the rest.`
-      : `${name} is enabled with no build model, so it runs no stage. Set \`executors.${name}.build.model\` in config.json to use it.`, '');
+  else lines.push('No enabled executor has a model by tier.', '');
+  for (const name of enabled.filter((name) => !executors[name].tiers.build)) {
+    lines.push(`${name} has no build default. A matching preference can supply the model.`, '');
   }
   if (assignments.length) {
-    lines.push('## Recommendations', '', 'The user\'s preferred split of work, from `executors.assign` in config.json. They route every delegate per **Delegating** in AGENTS.md, and each lead stage per step 2 of the lead skill.', '',
-      '| Work | Executor |', '| --- | --- |', ...assignments.map((a) => `| ${a.work} | ${a.executor} |`), '');
-    for (const name of new Set(assignments.map((a) => a.executor))) {
-      const { enabled, tiers } = executors[name];
-      if (!enabled) lines.push(`${name} is off, so its rows fall back to the tiers.`, '');
-      else if (!tiers.build && !tiers.lead) lines.push(`${name} has no build or lead model, so its rows fall back to the tiers.`, '');
-    }
+    lines.push('## Recommendations', '',
+      'For each new delegate and series stage, match the work first. Use the model and effort below, taking each “by tier” value from the selected executor above. “default” leaves effort unset.',
+      'An explicit request wins. Keep an existing assignment on resume. If the executor is off, the tier lacks a required model or the host cannot honor the choice, report it before launch. Never substitute another provider or model without permission.', '',
+      '| Work | Executor | Model | Effort |', '| --- | --- | --- | --- |',
+      ...assignments.map(({ work, executor, model, effort }) => {
+        const name = executors[executor].enabled ? executor : `${executor} (off)`;
+        const level = EXECUTORS[executor].efforts ? effort ?? 'by tier' : 'default';
+        return `| ${work} | ${name} | ${model ?? 'by tier'} | ${level} |`;
+      }), '');
   }
   return lines.join('\n');
 }

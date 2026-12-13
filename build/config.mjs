@@ -124,7 +124,7 @@ const RENAMED = { improve: 'improve-code' };
 // Returns the config with every default filled in and every dir absolute:
 // { language, disabledSkills, effort: { <stage>: <level> }, reviewers: { <provider>: { enabled, ... } },
 //   reviewBots: { <bot>: <mode> }, browser, attribution, telemetry, guard, autoCompact: <tokens> | null, parallel,
-//   oneshotRelease: 'pr' | 'production', executors: { <provider>: { enabled, tiers: { <tier>: { model, effort? } } } }, assignments: [{ work, executor }],
+//   oneshotRelease: 'pr' | 'production', executors: { <provider>: { enabled, tiers: { <tier>: { model, effort? } } } }, assignments: [{ work, executor, model?, effort? }],
 //   targets: { <name>: { enabled, dir } } }
 export function loadConfig(repoDir) {
   return validateConfig(readConfig(repoDir).raw, repoDir);
@@ -241,6 +241,16 @@ export function validateConfig(raw, repoDir) {
     throw at('orchestration.parallel', 'must be a whole number of stages, 1 or more, or auto');
   }
 
+  function checkModel(choice, spec, path) {
+    if (choice.model !== undefined && (typeof choice.model !== 'string' || !/^[A-Za-z0-9._:-]+$/.test(choice.model))) {
+      throw at(`${path}.model`, 'must be a plain name such as "sonnet"');
+    }
+    if (choice.effort !== undefined && !spec.efforts?.includes(choice.effort)) {
+      if (!spec.efforts) throw at(`${path}.effort`, 'is unsupported for this executor');
+      throw at(`${path}.effort`, `must be one of: ${spec.efforts.join(', ')}`);
+    }
+  }
+
   const executorsIn = objectAt(raw.executors, 'executors', at);
   onlyKeys(executorsIn, [...Object.keys(EXECUTORS), 'assign'], 'executors', at);
   const executors = {};
@@ -253,12 +263,7 @@ export function validateConfig(raw, repoDir) {
     for (const tier of EXECUTOR_TIERS) {
       const t = objectAt(e[tier], `${path}.${tier}`, at);
       onlyKeys(t, spec.efforts ? ['model', 'effort'] : ['model'], `${path}.${tier}`, at);
-      if (t.model !== undefined && (typeof t.model !== 'string' || !/^[A-Za-z0-9._:-]+$/.test(t.model))) {
-        throw at(`${path}.${tier}.model`, 'must be a plain name such as "sonnet"');
-      }
-      if (t.effort !== undefined && !spec.efforts.includes(t.effort)) {
-        throw at(`${path}.${tier}.effort`, `must be one of: ${spec.efforts.join(', ')}`);
-      }
+      checkModel(t, spec, `${path}.${tier}`);
       const merged = { ...spec.tiers[tier], ...t };
       if (merged.model) tiers[tier] = merged;
     }
@@ -269,13 +274,14 @@ export function validateConfig(raw, repoDir) {
   const assignments = assignIn.map((item, i) => {
     const path = `executors.assign.${i}`;
     const a = objectAt(item, path, at);
-    onlyKeys(a, ['work', 'executor'], path, at);
+    onlyKeys(a, ['work', 'executor', 'model', 'effort'], path, at);
     const work = typeof a.work === 'string' ? a.work.trim() : '';
     if (!work) throw at(`${path}.work`, 'is empty, name the kind of work');
     if (/[|\r\n]/.test(work)) throw at(`${path}.work`, 'must be one line naming the kind of work, without "|"');
     if (assignIn.slice(0, i).some((b) => typeof b?.work === 'string' && b.work.trim() === work)) throw at(`${path}.work`, `repeats an earlier entry, "${work}"`);
     if (typeof a.executor !== 'string' || !Object.hasOwn(EXECUTORS, a.executor)) throw at(`${path}.executor`, `must be one of: ${Object.keys(EXECUTORS).join(', ')}`);
-    return { work, executor: a.executor };
+    checkModel(a, EXECUTORS[a.executor], path);
+    return { ...a, work };
   });
 
   const targetsIn = objectAt(raw.targets, 'targets', at);

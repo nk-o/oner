@@ -61,8 +61,8 @@ in the program folder until it is answered.
 
 ## 2. Draft the stage map and executors
 
-Done when the series log holds the stage map, one line per stage with its executor and
-model, and the release facts per step 3 of `series.md`. A dry run writes the map into its
+Done when the series log holds the stage map, one line per stage with its executor,
+model and effort, and the release facts per step 3 of `series.md`. A dry run writes the map into its
 `program.json` and each stage's executor into `tracker.json` instead.
 
 - **Stages.** One per pull request. An owner issue gets one, or more only for a reason **Decide
@@ -93,17 +93,12 @@ measurement on three solved tasks, one run each, so a tier is a starting point, 
 - **`light`** only reads, such as a search, a summary, or a log. It never runs a stage, because
   both light models missed a required behavior when they wrote code.
 
-When the user's words assign kinds of work to executors or to this session ("visual work
-stays with you", "backend to another provider"), that assignment wins over the tiers for every
-stage and delegate it covers. The **Recommendations** table in executors.md is the user's
-preferred split, set once in config: follow a row for the work it names, and set it aside for a
-stage it fits poorly, with one line at the stop saying why. The user's words in this session
-win over a row. Work that goes to an executor by name, this session's provider included, runs
-on its `build` row, or on its `lead` row when the stage's main output is a screen and that row
-exists. Work the user's words keep with this session goes to a delegate on this session's
-provider at its `lead` row, else its `build` row, else the session's own model. A choice of an
-executor that is not enabled, or that the host cannot start, is one line at the stop naming
-the executor used instead.
+For a matching **Recommendations** row, use its executor and apply its model and effort
+independently over the stage's tier per **Delegating** in `AGENTS.md`. Inherit only from that
+executor's tier. Work explicitly kept with this session takes this provider's `lead` row,
+else its `build` row, else this session's model. Check the client can start the result before
+approval. If a preference cannot run, name the unsupported choice and propose an available
+one at the stop. A switch needs the user's agreement.
 
 ## 3. The stop
 
@@ -138,19 +133,21 @@ through:
 
 ```json
 { "tracker": "linear", "project": "<id or url>",
-  "stages": { "<stage id>": { "ownerIssue": "<id>", "executor": "<provider>" } } }
+  "stages": { "<stage id>": { "ownerIssue": "<id>", "executor": "<provider>", "model": "<model>", "effort": "<level>" } } }
 ```
 
-`executor` is the one the stop approved. A `subIssue` that an older version wrote stays as
-it is and gets no new writes. With no
-tracker, the approved executor of each stage is one line in the series log's **Gate**.
+Record the approved values, omitting unset fields. With no tracker, record them in the
+series log's **Gate**. Keep older entries as written, including any `subIssue`. Resume with
+the recorded choice as a unit. An omitted effort stays unset. Only an older entry without a
+model can take values from the approved map, and only for the same provider. Never reapply
+later preferences to existing stages.
 
 ## 5. Run the stages
 
 Work step 5 of `series.md` as the coordinator, with these rules on top of its actions:
 
-- **The delegate.** Each stage run goes to a fresh background delegate on the executor and
-  model recorded for the stage, started per **Delegating** in `AGENTS.md`. Where the host
+- **The delegate.** Each stage run goes to a fresh background delegate on the executor,
+  model and effort recorded for the stage, started per **Delegating** in `AGENTS.md`. Where the host
   starts other providers' delegates, map the row's provider, model, and effort to the ids the
   host lists. In T3 Code, use the [executor reference](references/t3-code.md). Other hosts use
   the providers they support.
@@ -180,13 +177,13 @@ again on a fresh delegate on the same provider. That retry is not a switch, keep
 executor, and asks nothing. A delegate that cannot start, or fails twice on the
 same error, a limit hit twice included, needs another provider, and that switch follows the
 host.
-Where the host's executor reference says a switch needs the user, run `series.mjs wait
+For a selected preference or a host that requires consent to switch, run `series.mjs wait
 decision "<the executor and its failure>; recommended: <the next executor by tier>" --stage
 <id>` and ask. Elsewhere start the stage again on a fresh delegate by the tiers alone, the
 session's own provider first, skipping every executor that already failed on this stage, and
 once every enabled executor the host can start has failed on it, run that `wait decision` and
-ask. Record the executor the stage actually moves to, the tier's or the one the user picked,
-once it starts, where the stop recorded the old one. The next stage tries its recommended executor again.
+ask. Once the new delegate starts, update the approved executor, model and effort together.
+The next stage tries its recommended executor again.
 
 ## From the dispatcher
 
@@ -195,8 +192,9 @@ is a conversation with the user. There step 4 is done when `series.mjs report --
 <folder>` reads the program without a refusal, listing every stage as incomplete, and no
 release command calls a file outside the program folder, which only `next` checks. The
 dispatcher reserves or cancels the program. The runner owns `next`, `wait`, and `resume`.
-Step 5 goes to a background series runner on the executor of the **Recommendations**
-row whose work names orchestration, else on this session's provider at its `lead` row. Every
+Step 5 goes to a background series runner. Resolve the orchestration preference over
+the `lead` tier per **Delegating**, else use this session's provider at its `lead` row.
+Keep the resolved provider, model and effort in the series log for restarts. Every
 start of a runner, a restart included, takes the program's slot first: `series.mjs reserve
 --program <folder>` prints the attempt (exit 75 names the runner that already holds it, so ask
 the host about that one instead), `series.mjs launch --attempt <id>` runs right before the

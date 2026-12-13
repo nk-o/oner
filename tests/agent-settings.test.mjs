@@ -169,25 +169,25 @@ test('the executor table lists enabled executors only, and says when one has no 
     '| claude | lead | opus | high |', '| claude | build | opus | medium |', '| claude | light | haiku | high |',
     '| grok | lead | grok-4.7 | high |', '| grok | build | grok-4.7 | high |', '| grok | light | grok-4.7 | high |',
   ]);
-  assert.match(executorsTable(config.executors), /cursor is enabled with no build model, so it runs no stage/);
+  assert.match(executorsTable(config.executors), /cursor has no build default. A matching preference can supply the model/);
   const lightOnly = validateConfig({ executors: { cursor: { enabled: true, light: { model: 'cursor-x' } } } }, repo);
-  assert.match(executorsTable(lightOnly.executors), /\| cursor \| light \| cursor-x \| default \|\n\ncursor is enabled with no build model/);
+  assert.match(executorsTable(lightOnly.executors), /\| cursor \| light \| cursor-x \| default \|\n\ncursor has no build default/);
   const none = validateConfig({ executors: { claude: { enabled: false }, codex: { enabled: false } } }, repo);
   assert.match(executorsTable(none.executors), /No enabled executor has a model/);
 });
 
-test('a recommendation reaches the executor table, and one to an executor that runs no stage falls back', () => {
+test('a recommendation reaches the executor table, and unavailable executors stay visible', () => {
   const repo = resolve('.');
   const assign = [{ work: 'code, API, infrastructure', executor: 'codex' }, { work: ' screens and copy ', executor: 'claude' }];
   const config = validateConfig({ executors: { assign } }, repo);
-  assert.match(executorsTable(config.executors, config.assignments), /## Recommendations[\s\S]*\| Work \| Executor \|\n\| --- \| --- \|\n\| code, API, infrastructure \| codex \|\n\| screens and copy \| claude \|\n$/);
+  assert.match(executorsTable(config.executors, config.assignments), /## Recommendations[\s\S]*\| Work \| Executor \| Model \| Effort \|\n\| --- \| --- \| --- \| --- \|\n\| code, API, infrastructure \| codex \| by tier \| by tier \|\n\| screens and copy \| claude \| by tier \| by tier \|\n$/);
   assert.doesNotMatch(executorsTable(validateConfig({}, repo).executors, []), /\| Work \|/);
   const off = validateConfig({ executors: { codex: { enabled: false }, assign: [{ work: 'code', executor: 'codex' }, { work: 'ui', executor: 'cursor' }] } }, repo);
-  assert.match(executorsTable(off.executors, off.assignments), /codex is off, so its rows fall back to the tiers\.\n\ncursor is off, so its rows fall back/);
+  assert.match(executorsTable(off.executors, off.assignments), /code \| codex \(off\) \| by tier \| by tier \|\n\| ui \| cursor \(off\) \| by tier \| default \|/);
   const noBuild = validateConfig({ executors: { cursor: { enabled: true }, assign: [{ work: 'ui', executor: 'cursor' }] } }, repo);
-  assert.match(executorsTable(noBuild.executors, noBuild.assignments), /cursor has no build or lead model, so its rows fall back to the tiers/);
+  assert.match(executorsTable(noBuild.executors, noBuild.assignments), /cursor has no build default[\s\S]*ui \| cursor \| by tier \| default \|/);
   const leadOnly = validateConfig({ executors: { cursor: { enabled: true, lead: { model: 'cursor-x' } }, assign: [{ work: 'ui', executor: 'cursor' }] } }, repo);
-  assert.match(executorsTable(leadOnly.executors, leadOnly.assignments), /cursor is enabled with only a lead model, so it runs screen stages alone\.[^\n]*\n\n## Recommendations[\s\S]*\| ui \| cursor \|\n$/);
+  assert.match(executorsTable(leadOnly.executors, leadOnly.assignments), /cursor \| lead \| cursor-x \| default \|[\s\S]*cursor has no build default[\s\S]*\| ui \| cursor \| by tier \| default \|\n$/);
   assert.throws(() => validateConfig({ executors: { assign: [{ work: 'code', executor: ['codex'] }] } }, repo), /executors\.assign\.0\.executor: must be one of/);
   assert.throws(() => validateConfig({ executors: { assign: [{ work: 'code', executor: 'gemini' }] } }, repo), /executors\.assign\.0\.executor: must be one of: claude, codex, grok, cursor, antigravity/);
   assert.throws(() => validateConfig({ executors: { assign: [{ work: 'a | b', executor: 'codex' }] } }, repo), /executors\.assign\.0\.work: must be one line/);
@@ -361,5 +361,45 @@ test('the build links the oner command once and leaves a command it does not own
     assert.match(command()[0], /^command: could not link .+: EACCES/);
   } finally {
     chmodSync(dirname(link), 0o755);
+  }
+});
+
+test('work preferences override model and effort independently without changing tiers or reviews', () => {
+  const repo = resolve('.');
+  const assign = [
+    { work: 'Design', executor: 'codex', model: 'custom:3.1' },
+    { work: 'Write tests', executor: 'claude', effort: 'max' },
+    { work: 'Read logs', executor: 'codex', model: 'mini', effort: 'low' },
+    { work: 'Archive', executor: 'cursor', model: 'custom-id' },
+  ];
+  const config = validateConfig({ executors: { assign, cursor: { enabled: true } } }, repo);
+  assert.deepEqual(config.assignments, assign);
+  const defaults = validateConfig({}, repo);
+  assert.deepEqual(config.executors.codex, defaults.executors.codex);
+  assert.deepEqual(config.reviewers, defaults.reviewers);
+  assert.deepEqual(config.effort, defaults.effort);
+  const table = executorsTable(config.executors, config.assignments);
+  assert.match(table, /\| Design \| codex \| custom:3.1 \| by tier \|/);
+  assert.match(table, /\| Write tests \| claude \| by tier \| max \|/);
+  assert.match(table, /\| Read logs \| codex \| mini \| low \|/);
+  assert.match(table, /\| Archive \| cursor \| custom-id \| default \|/);
+  for (const model of ['', 'a b', 'a|b', 'a\nb', false, null]) {
+    assert.throws(() => validateConfig({ executors: { assign: [{ ...assign[0], model }] } }, repo), /assign\.0\.model/);
+  }
+  for (const [executor, effort] of [['cursor', 'low'], ['codex', 'max'], ['grok', 'max'], ['antigravity', 'max'], ['claude', null]]) {
+    assert.throws(() => validateConfig({ executors: { assign: [{ work: 'Test', executor, effort }] } }, repo), /assign\.0\.effort/);
+  }
+});
+
+test('regular workers still get work preferences when the lead skill is disabled', () => {
+  const repo = resolve('.');
+  const config = validateConfig({
+    skills: { disabled: ['lead'] },
+    executors: { assign: [{ work: 'Write tests', executor: 'codex', model: 'test-model', effort: 'low' }] },
+  }, repo);
+  for (const host of ['claude', 'codex']) {
+    const files = renderTarget(repo, config, host, join(tmpdir(), 'work-preferences', host));
+    assert.equal(files.has('skills/lead/SKILL.md'), false);
+    assert.match(files.get('skills/lead/executors.md').data.toString(), /\| Write tests \| codex \| test-model \| low \|/);
   }
 });

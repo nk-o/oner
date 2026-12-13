@@ -6,8 +6,9 @@ Follow the [session reference]({{target_dir}}/oner/session/claude-code.md). Pass
 `subagent_type: "oneshot-worker"` for a worker, `oneshot-reviewer` for the tail review, and
 `oneshot-qa` for its QA pass. Use `Explore` for read-only exploration and `general-purpose`
 for other reviews, which need `AGENTS.md`. Work that can continue independently uses
-`run_in_background: true` when the session supports it. Pass `model: "sonnet"` for mechanical
-work with a precise brief; omit the model for judgment work.
+`run_in_background: true` when the session supports it. Use the resolved work preference
+when one applies. Otherwise pass `model: "sonnet"` for mechanical work with a precise brief
+and omit the model for judgment work, unless the user specified one.
 
 ## Permissions
 

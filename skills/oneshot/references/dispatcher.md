@@ -94,16 +94,19 @@ dispatcher took.
    as `queued`. Where the host can wake this session when a background command ends and no
    worker on the board runs, run `devservers.mjs gate --wait 1800` in the background so the
    queue moves when memory frees.
-3. **The launch.** Write the row as `working` with the branch, a name no branch has yet, and
-   in **Worker** the launch's request id, `<board root>#<id>@<the inbox's line count>`, so a
-   retry of the same launch is recognized and a restart after a new inbox line is not. Then
-   start the worker per the client's session reference with the brief below, on the executor
-   **Delegating** in `AGENTS.md` picks, passing that request id where the host takes one, and
-   replace it in the row with the host's worker id and link. When
-   the launch fails or the worker never starts, try the other worker the client's session
-   reference names. When none can start, the task runs here through `oneshot`, on its own
-   branch, one task at a time, and its row says so. Never fall back to editing the checkout in
-   place.
+3. **The launch.** Resolve the provider, model and effort per **Delegating** in `AGENTS.md`.
+   On restart keep the recorded choice unless the user changed it. Check the client can
+   honor it first. An unavailable choice leaves the row at `waits on you` with the question,
+   without a launch request id.
+
+   Just before launch, write the row as `working` with an unused branch name for a new task.
+   In **Worker** record the choice and the request id, `<board root>#<id>@<the inbox's line
+   count>`, so a retry of the same launch is recognized and a restart after a new inbox line
+   is not. Pass the launch settings, brief and request id per the client's session reference.
+   Replace only the request id with the worker id and link. If launch fails, use another
+   worker or run here only where the client permits it and the same choice still applies.
+   Otherwise report the failure and wait for a decision. A task run here keeps its own
+   branch, one task at a time, and its row says so. Never edit the original checkout in place.
 
 When a worker returns, compare its last recorded inbox position with the inbox before
 removing the row. If a follow-up arrived after the worker finished, resume it with that

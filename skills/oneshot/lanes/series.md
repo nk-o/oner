@@ -89,7 +89,7 @@ waiting, and failure. This lane adds what only a program of several stages needs
    **The coordinator drives, and a delegate builds.** The coordinator's context is what every
    later turn pays for, so it holds `next`, merges, production checks, the series log, and the
    user's questions, and hands out the rest. Each stage run goes to a fresh background delegate
-   on the stage's executor (the one `lead` recorded, else this session's provider) with its own
+   with the provider, model and effort `lead` recorded, else per **Delegating**, in its own
    checkout, and so does long browser or provider work. The delegate returns its pull request
    and a few lines of summary. Read the pull request's `--stat` and the stage log's **Review**
    and **Checks**, not its transcript: the stage's tail already gave the diff two readers, so

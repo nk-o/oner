@@ -9,9 +9,13 @@ Use the native subagent tool for a child with the same provider, an available mo
 extra settings. Use `delegate_task` for a background child, a different provider, named
 settings, a separate checkout, or a request that names that tool. Use `isolation: "worktree"`
 for independent parallel writers. T3 Code binds the checkout it provides to the child.
-A child on another executor sets `target.providerInstanceId`, `target.model`, and the effort in
-`target.options`, mapped from the ids `orchestrator_capabilities` lists. An executor that
-**Delegating** in `AGENTS.md` picks counts as one the user asked for.
+For every `delegate_task`, including a same-provider worker, map the resolved choice from
+**Delegating** to `target.providerInstanceId`, `target.model` and the provider's effort key in
+`target.options`. Use the IDs and allowed combinations from `orchestrator_capabilities`
+once before the first launch and again after an error or a user-requested provider change.
+For example, Codex may list `reasoningEffort` and Claude `effort`. Omit unset options.
+A saved preference counts as the user's choice. If unavailable, report it and wait.
+Never switch models, providers or launch tools to work around a refusal.
 
 When the delegation tool does not take an agent type, start the task text with the agent
 definition's body. For Markdown use the text below the frontmatter. For a Codex agent use its

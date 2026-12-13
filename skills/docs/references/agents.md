@@ -21,7 +21,8 @@ does.
 | Fresh reader | strongest | Its value is the question a reader would ask and the brief did not foresee |
 | Reading the writers' output before ticking `checked` | the session's own | It is the run's own check and is never delegated |
 
-On Claude Code, pass `model: "sonnet"` for a cheaper lane and no `model` for the others. On
+A user choice or matching work preference per **Delegating** in `AGENTS.md` takes precedence
+over these defaults. Otherwise on Claude Code, pass `model: "sonnet"` for a cheaper lane and no `model` for the others. On
 another agent, take its smaller model for the cheaper rows. A cheaper lane's brief names the
 exact tool calls, the files they read, and what to record, and stops at the first answer that
 differs from the brief: a mechanical lane never decides what to do about one.

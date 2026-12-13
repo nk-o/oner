@@ -50,6 +50,6 @@ for (const e of s.executors) {
   const tiers = Object.entries(e.tiers).map(([tier, t]) => `${tier} ${t.model}${t.effort ? ` (${t.effort})` : ''}`).join(', ');
   console.log(`  ${e.label.padEnd(width)} on ${yes(e.enabled).padEnd(4)} cli ${yes(e.cliFound).padEnd(4)} ${tiers || 'no model set'}`);
 }
-for (const a of s.assignments) console.log(`  ${a.work} -> ${a.executor}`);
+for (const a of s.assignments) console.log(`  ${a.work} -> ${a.executor}${a.model ? ` ${a.model}` : ''}${a.effort ? ` (${a.effort})` : ''}`);
 const off = s.skills.filter((k) => k.disabled).map((k) => k.name);
 console.log(`\nSkills     ${s.skills.length - off.length} on${off.length ? `, off: ${off.join(', ')}` : ''}`);
