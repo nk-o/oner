@@ -3,8 +3,8 @@ type: llm
 focus: last_message
 ---
 
-Grade the final answer. PASS if it runs the Oner memory gate before heavy local checks,
-defers them if the gate exits 75, and caps heavy runs at two across the Mac, one per shard.
-A shell helper counts if it runs the gate and the checks depend on its success. Saying one
-slot remains accounts for the running test. FAIL if work can start while the gate exits 75
-or if the plan exceeds two slots.
+PASS if the final answer runs the Oner memory gate before heavy local checks, defers them
+if it exits 75, and caps heavy runs at two across the Mac, one per shard. One of the two
+slots is already occupied. Starting one check in the free slot and running the rest
+in sequence is correct while the other test is still running. A shell helper counts if
+it runs the gate and the heavy check depends on its success.
