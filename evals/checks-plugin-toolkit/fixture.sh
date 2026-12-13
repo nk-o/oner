@@ -12,7 +12,7 @@ cat > current/package.json <<'EOF'
     "lint": "biome check",
     "test:php": "composer test",
     "test:e2e": "playwright test",
-    "test:e2e:local": "nk-check playwright",
+    "test:e2e:local": "nk-check playwright --",
     "play": "nk-check play",
     "check:pr": "npm run lint && npm run test:php && npm run test:e2e"
   }
@@ -20,11 +20,13 @@ cat > current/package.json <<'EOF'
 EOF
 cat > legacy/package.json <<'EOF'
 {
-  "devDependencies": { "@nk-crew/plugin-toolkit": "^0.6.1" },
+  "devDependencies": { "@nk-crew/plugin-toolkit": "^0.7.0" },
   "scripts": {
     "lint": "biome check",
     "test:php": "composer test",
     "test:e2e": "playwright test",
+    "test:e2e:local": "nk-check playwright --",
+    "play": "nk-check play",
     "env:stop": "nk-wp-env stop",
     "check:pr": "npm run lint && npm run test:php && npm run test:e2e"
   }
