@@ -258,6 +258,19 @@ screen holds or does goes to the product's specs.
   `{{repo_dir}}/bin/devservers.mjs gate` and defer the step while it exits 75. Stop the servers
   you started, other than a preview, when the step ends. **Dev servers** in the `worktree` skill
   has the rest.
+- For WordPress plugin work, check the project's scripts and the installed
+  `@nk-crew/plugin-toolkit` version. With toolkit 0.7.0 or later installed, use the focused
+  PHPUnit or Playwright checks the project supports for iteration and `npm run play` if it
+  provides that script for visual QA. For older or unsupported checkouts, use their existing
+  check commands. Use the project's MariaDB-backed checks for database behavior. Run the
+  complete pre-PR checks before opening a pull request and keep the release checks.
+- Run the memory gate above before heavy local plugin checks. On a Mac, keep at most two
+  heavy plugin checks running across all checkouts, counting one per shard. Use the
+  toolkit's shared slots where supported and coordinate other runs within the same limit.
+  Run PHPUnit and Playwright in sequence when they share a database. Stop only servers you
+  started and remove only disposable environments you created, including on failure or
+  interruption. If a server another person or task owns conflicts with a full check, use a
+  separate checkout or wait until its owner stops it.
 
 ## Whole tasks
 

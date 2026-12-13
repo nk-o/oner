@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: checks-plugin-toolkit
+description: >-
+  AGENTS.md, Worktrees. Pick focused and visual checks from the installed plugin toolkit
+  and project scripts. Keep the full pre-PR suites, honor the Mac's shared capacity, and
+  leave a running WordPress site owned by someone else alone.
+context:
+  scaffold_script: fixture.sh
