@@ -599,7 +599,7 @@ function renderSplit() {
     const provider = state.executors.find((x) => x.name === a.executor);
     const field = (name, control) => el("label", { class: "sub" }, name, control);
     const work = el("input", { type: "text", id: `work-${i}`, value: a.work, placeholder: "e.g. Code and API",
-      required: true, pattern: String.raw`(?=.*\S)[^|]+`, title: "Enter a kind of work without a vertical bar.",
+      required: true, pattern: String.raw`(?=.*\S)[^\|]+`, title: "Enter a kind of work without a vertical bar.",
       "aria-label": `Kind of work ${i + 1}`, autocomplete: "off",
       oninput: (e) => { a.work = e.target.value; refreshBar(); } });
     const agent = el("select", { id: `agent-${i}`, "aria-label": `Agent for kind of work ${i + 1}`,
