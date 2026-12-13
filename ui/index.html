@@ -530,7 +530,11 @@ function changes() {
   if (JSON.stringify(draft.disabledSkills) !== JSON.stringify(base.disabledSkills)) out.disabledSkills = draft.disabledSkills;
   return out;
 }
-const refreshBar = () => $("bar").classList.toggle("show", dirty());
+const refreshBar = () => {
+  const changed = dirty();
+  $("bar").inert = !changed;
+  $("bar").classList.toggle("show", changed);
+};
 
 function targetState(t) {
   if (!t.enabled) return { cls: "", text: "Off" };
@@ -634,7 +638,7 @@ function renderBehavior() {
       const n = Number(e.target.value.trim());
       const ok = e.target.value.trim() === "" || (Number.isInteger(n) && n >= 100000 && n <= 1000000);
       e.target.setCustomValidity(ok ? "" : "A whole number from 100000 to 1000000");
-      draft.autoCompact = e.target.value.trim() === "" ? null : ok ? n : draft.autoCompact;
+      draft.autoCompact = e.target.value.trim() === "" ? null : ok ? n : e.target.value;
       refreshBar();
     } });
   $("behavior").replaceChildren(
@@ -645,7 +649,7 @@ function renderBehavior() {
     el("div", { class: "row" },
       el("span"),
       el("div", {}, el("div", { class: "title" }, "Compact the conversation at"),
-        el("div", { class: "sub" }, "Tokens, for Claude Code and Codex")),
+        el("div", { class: "sub" }, "100,000 to 1,000,000 tokens for Claude Code and Codex")),
       el("div", { class: "model" }, tokens)));
 }
 
@@ -755,7 +759,14 @@ $("local-repository").addEventListener("input", (e) => { draft.localRepository =
 $("filter").addEventListener("input", renderSkills);
 $("discard").addEventListener("click", () => { draft = draftFrom(state); $("result").hidden = true; render(); });
 $("save").addEventListener("click", async () => {
+  const invalid = $("settings").querySelector(":invalid");
+  if (invalid) {
+    invalid.reportValidity();
+    return;
+  }
   const button = $("save");
+  $("settings").inert = true;
+  $("discard").disabled = true;
   button.disabled = true;
   button.textContent = "Saving…";
   try {
@@ -774,6 +785,8 @@ $("save").addEventListener("click", async () => {
   } catch (err) {
     showResult("error", `Not saved: ${err.message}`);
   } finally {
+    $("settings").inert = false;
+    $("discard").disabled = false;
     button.disabled = false;
     button.textContent = "Save and rebuild";
   }

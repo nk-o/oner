@@ -732,7 +732,7 @@ function renderLocal() {
 }
 
 window.addEventListener('beforeunload', (e) => {
-  if (dirtyFile()) e.preventDefault();
+  if (dirtyFile() || (draft && dirty())) e.preventDefault();
 });
 
 // --- Navigation ----------------------------------------------------------
