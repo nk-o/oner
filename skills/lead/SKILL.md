@@ -138,8 +138,9 @@ through:
 
 Record the approved values, omitting unset fields. With no tracker, record them in the
 series log's **Gate**. Keep older entries as written, including any `subIssue`. Resume with
-the recorded choice, using the approved map for missing fields and leaving unset fields
-to the client. Never reapply later preferences to existing stages.
+the recorded choice as a unit. An omitted effort stays unset. Only an older entry without a
+model can take values from the approved map, and only for the same provider. Never reapply
+later preferences to existing stages.
 
 ## 5. Run the stages
 
