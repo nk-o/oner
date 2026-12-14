@@ -234,12 +234,15 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
   }
   for (const [file, text] of [
     ['launch/run.json', '{"state":"running"}'],
+    ['launch/run.json', '{"state":"claiming"}'],
     ['pending/edit.json', JSON.stringify({ team: remote + 'first' })],
     ['repo/unshared', 'draft'],
   ]) {
     mkdirSync(join(dir, file.split('/')[0]), { recursive: true });
     writeFileSync(join(dir, file), text);
-    assert.equal((await change({ version, personal: true })).status, 400);
+    const blocked = await change({ version, personal: true });
+    assert.equal(blocked.status, 400);
+    if (text.includes('claiming')) assert.match(blocked.body.error, /Retry unconfirmed/);
     assert.equal((await change({ version, url: remote + 'second' })).status, 400);
     assert.equal(readFileSync(join(dir, file), 'utf8'), text);
     rmSync(join(dir, file));

@@ -148,7 +148,7 @@ export function changeConnection(body) {
       if (body.version !== current.version) error = stale;
       else if (current.pending) error = 'Sync pending edits before switching workspaces.';
       else if (team.activeLaunch()) {
-        error = 'Pause or finish active team tasks before switching workspaces.';
+        error = 'Retry unconfirmed task starts, then pause or finish active team tasks before switching workspaces.';
       } else if (statSync(repo, { throwIfNoEntry: false })) {
         const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
           cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
