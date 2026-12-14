@@ -357,3 +357,35 @@ test('a configured workspace cannot write operational state into a linked worktr
   assert.match(result.stderr, /outside the project/);
   assert.equal(existsSync(join(worktree, '.oner')), false);
 });
+
+test('a tree retry notices a removed legacy directory in a worktree outside the scanned tree', (t) => {
+  const f = fixture(t);
+  const primary = f.repo('work/one');
+  const worktree = join(f.base, 'other', 'linked');
+  f.git(primary, 'worktree', 'add', '-qb', 'feature/report', worktree);
+  put(join(primary, '.git', 'info', 'exclude'), '.oner/\n');
+  const legacy = join(worktree, '.oner');
+  put(join(legacy, '001-report', 'oneshot.md'), legacyLog('feature/report'));
+  const tree = join(f.base, 'work');
+  f.ok(primary, migrate, '--tree', tree);
+  assert.match(f.ok(worktree, run, 'next'), /Next: Diagnose/);
+  rmSync(legacy, { recursive: true });
+  f.ok(primary, migrate, '--tree', tree);
+  assert.match(f.cli(worktree, run, 'next').stderr, /No open oneshot run/);
+});
+
+test('a recreated legacy directory can be retired again even if its contents are identical', (t) => {
+  const f = fixture(t);
+  const project = f.repo('one');
+  put(join(project, '.git', 'info', 'exclude'), '.oner/\n');
+  const source = join(project, '.oner', 'requests.md');
+  put(source, 'Check the report\n');
+  const first = confirm(f.ok(project, migrate));
+  f.ok(project, migrate, '--confirm', first);
+  put(source, 'Check the report\n');
+  const second = confirm(f.ok(project, migrate));
+  assert.notEqual(first, second);
+  f.ok(project, migrate, '--confirm', second);
+  assert.equal(existsSync(source), false);
+  assert.equal(readFileSync(join(f.state(project), 'requests.md'), 'utf8'), 'Check the report\n');
+});

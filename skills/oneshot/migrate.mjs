@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, copyFileSync, cpSync, mkdirSync, openSync, readFileSync, readlinkSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, cpSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,8 +123,7 @@ function legacySpecs(source) {
     ['oneshot.md', 'program.json', 'plan.md'].some((file) => entry(join(source, name, file))?.isFile()));
 }
 
-function sources(roots, recursive) {
-  const found = discover(roots, recursive);
+function sources(found) {
   const items = new Map();
   function add(item) {
     const stat = entry(item.source);
@@ -215,13 +214,19 @@ function snapshot(source, version) {
   return { hash, archived };
 }
 
+function instanceOf(source) {
+  const stat = lstatSync(source, { bigint: true });
+  return `${stat.dev}:${stat.ino}:${stat.ctimeNs}`;
+}
+
 function prepare(item, reserved) {
   const dir = item.kind === 'machine' ? item.target : projectState(item.root, { create: true });
   const record = migrationRecord(item.source);
   const prior = json(record);
   const backup = snapshot(item.source, join(dirname(record), 'versions'));
+  const instance = instanceOf(item.source);
   const paths = { ...prior?.paths };
-  if (item.kind === 'sidecar') return { record, prior, next: { ...item, ...backup, paths,
+  if (item.kind === 'sidecar') return { record, prior, next: { ...item, ...backup, instance, paths,
     destination: item.target ? join(dir, item.target) : null } };
   for (const [name, target] of Object.entries(paths)) reserved.set(target, join(backup.archived, name));
   for (const name of readdirSync(backup.archived).sort()) {
@@ -239,7 +244,7 @@ function prepare(item, reserved) {
     paths[name] = to;
     reserved.set(to, from);
   }
-  const next = { ...item, ...backup, paths };
+  const next = { ...item, ...backup, instance, paths };
   return { record, prior, next };
 }
 
@@ -352,7 +357,8 @@ function wasRetired(record) {
   if (!entry(dir)) return false;
   return readdirSync(dir).some((token) => {
     const plan = json(join(migration(), 'plans', token + '.json'));
-    return plan?.some(({ source, hash }) => source === record.source && hash === record.hash);
+    return plan?.some(({ source, hash, instance }) =>
+      source === record.source && hash === record.hash && instance === record.instance);
   });
 }
 
@@ -379,7 +385,8 @@ function retireMissingLog(old, target, root, mapping, conflicts, identity, recor
 
 function importState(roots, recursive) {
   const reserved = new Map();
-  const imports = sources(roots, recursive).map((item) => prepare(item, reserved));
+  const discovered = discover(roots, recursive);
+  const imports = sources(discovered).map((item) => prepare(item, reserved));
   const records = new Map(imports.map(({ next }) => [next.source, next]));
   for (const name of readdirSync(migration())) {
     const record = json(join(migration(), name, 'current.json'));
@@ -428,22 +435,21 @@ function importState(roots, recursive) {
       put(record, JSON.stringify({ ...next, complete: true, conflicts }));
     } else {
       conflicts.push(...(prior.conflicts ?? []));
+      if (prior.instance !== next.instance) put(record, JSON.stringify({ ...prior, instance: next.instance, missingProcessed: false }));
     }
     for (const { live, original } of conflicts) {
       const marker = migrationConflict(live);
       if (prior?.complete && prior.hash === next.hash && marker && !entry(marker)) continue;
       console.error(`Kept both versions of ${live}; compare with ${original}.`);
     }
-    plan.push({ source: next.source, archived: next.archived, hash: next.hash, tracked: next.tracked ?? null });
+    plan.push({ source: next.source, archived: next.archived, hash: next.hash, instance: next.instance, tracked: next.tracked ?? null });
   }
   // An old writer can remove the directory itself. A removed checkout,
   // or a directory retired by confirmation, still has resumable state.
-  const scopes = roots.map((root) => entry(root) ? realpathSync(root) : root);
-  const projects = new Set(roots.filter((root) => entry(root)?.isDirectory()).map(projectRoot));
   for (const record of records.values()) {
     if (!record.complete || record.missingProcessed || entry(record.source) || !entry(dirname(record.source))?.isDirectory() ||
         ![NEW, OLD].includes(record.kind)) continue;
-    const scoped = projects.has(record.root) || (recursive && scopes.some((root) => contains(root, record.source)));
+    const scoped = discovered.has(record.root) || discovered.has(dirname(record.source));
     if (!scoped || wasRetired(record)) continue;
     const conflicts = [];
     for (const [name, target] of Object.entries(record.paths)) {
@@ -472,11 +478,11 @@ function retire(token) {
   if (!plan || digest(JSON.stringify(plan)) !== token) throw new Error('Unknown migration plan. Run migrate.mjs again.');
   const pending = [];
   let otherDisk = false;
-  for (const { source, archived, hash, tracked } of plan) {
+  for (const { source, archived, hash, instance, tracked } of plan) {
     const retired = join(dirname(dirname(archived)), 'retired', token);
     if (fingerprint(archived) !== hash) throw new Error(`Recovery copy differs: ${archived}`);
     if (!entry(source) && fingerprint(retired) === hash) continue;
-    if (fingerprint(source) !== hash || entry(retired)) throw new Error(`State changed since verification: ${source}. Run migrate.mjs again.`);
+    if (fingerprint(source) !== hash || instanceOf(source) !== instance || entry(retired)) throw new Error(`State changed since verification: ${source}. Run migrate.mjs again.`);
     if (tracked && (git(tracked, 'ls-files', '-z', '--', basename(source)) || headPath(tracked, basename(source)))) {
       throw new Error(`Git now tracks files in ${source}.`);
     }
