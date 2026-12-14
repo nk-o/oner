@@ -685,7 +685,7 @@ export function createTeam(store, repo, name) {
       if (!project) {
         process.stderr.write(`Cannot read ${path} in workspace ${name}. Checking local history.\n`);
         // Stop at a deletion so a reused filename cannot bring back a removed project.
-        const history = git(clone, ['log', '--format=%H', revision, '--', path]);
+        const history = git(clone, ['log', '--first-parent', '--format=%H', revision, '--', path]);
         for (const previous of history.split('\n').slice(1)) {
           project = readProject(previous);
           if (project !== undefined) break;

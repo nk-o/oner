@@ -1035,10 +1035,15 @@ test('a malformed update keeps the last published mandatory rules in force', t =
   b.ws(clone, 'connect', w.team);
   assert.match(b.ws(clone, 'context'), /Check links/);
   const source = join(a.store, 'team', 'repo');
+  a.git(source, 'branch', 'side');
+  a.ws(app, 'rule', 'add', id, '--text', 'Check styles', '--mandatory', '--decision', 'Review');
+  a.git(source, 'switch', '-q', 'side');
   writeFileSync(join(source, 'projects', id + '.json'), '{');
   a.git(source, 'commit', '-qam', 'Publish an incomplete update');
+  a.git(source, 'switch', '-q', 'main');
+  a.git(source, 'merge', '-q', '-X', 'theirs', '--no-edit', 'side');
   a.git(source, 'push', '-q', 'origin', 'main');
   assert.match(b.ws(clone, 'context'), /Check links/);
-  assert.match(b.session(clone).stdout, /Check links/);
+  assert.match(b.session(clone).stdout, /Check styles/);
   assert.match(b.ws(clone, 'access'), /rules default/);
 });
