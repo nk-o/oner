@@ -17,7 +17,7 @@ host that takes a request id gets the launch again with that same id. Any other 
 whether a worker for the task runs, as after a compaction below, and the owner when it cannot
 tell.
 
-When this checkout is approved for a team workspace, route the message through [Team tasks](team.md#team-tasks)
+When this checkout has Team access, route the message through [Team tasks](team.md#team-tasks)
 first. Start a worker below only for work the user asked to start. A worker on a team task
 opens its run with the task ID, which confirms its attempt; when that refuses, the refusal is
 the reply to the owner. A message asking to hand a team task over or to stop one goes to its

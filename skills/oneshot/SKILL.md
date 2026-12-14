@@ -23,7 +23,7 @@ step out of order and a `done` status with lines still open. Each write also cop
 folder into the local workspace in Oner's data directory, so a run
 outlives its checkout; a final `status` archives it there.
 
-In a checkout approved for a team workspace, `open`, `next`, and `done` first bring in the
+In a checkout with workspace rules, `open`, `next`, and `done` first bring in the
 team's projects and rules for this repository and print what changed since the last step. When
 one refuses over a changed mandatory rule or a field with two versions, settle it per [the
 team workspace](references/team.md) before anything else. A run with a `Team task.` line works

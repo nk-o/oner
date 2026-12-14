@@ -12,26 +12,17 @@ and one that already holds other files, and publishes nothing on connection.
 Use `connect <url> --workspace client` for another team. The unnamed connection is
 `default`. `connect --personal` disconnects the selected connection.
 
-A connection alone grants no checkout access. Run `access` in the checkout to see its local
-choice. Personal and unclassified repositories work offline. In either case skip team tasks,
-rules and registration prompts. Never change access unless the user specifically asks.
-Never edit access files or automate the confirmation.
+Run `access list` for connected workspaces and published projects, and `access` in the
+checkout for its effective mode. An exact origin in one workspace gets that project's
+rules automatically. If several match, ask which to use and set `access rules --workspace
+<name>`. Personal and unknown repositories stay offline.
 
-- `access rules --workspace client` reads matching project rules and keeps tasks and edits local.
-  Use `context` to see the rules. Skip team tasks and registration in this mode.
-- `access team --workspace client` approves the current repository for that destination.
-- `access team --org github.com/acme` approves direct repositories of that organization for
-  the default workspace. An exact choice always wins, including `access personal`.
-- `access personal` keeps this repository local across clones and worktrees with the same
-  origin. This stops pending edits until approved again. It cannot erase shared Git history.
-  Use `access personal --org github.com/acme` to revoke an organization default.
-
-Approval and registration each require confirmation in the macOS dialog or on the controlling
-terminal on Linux and WSL. Run commands from the owning checkout. The connection is selected
-automatically. Changing its URL or reconnecting after a disconnect requires new approval. Settings → Team workspace lists each connection and its cached projects.
-To change an exact list in one review, repeat `--origin host/owner/repository` with
-`access rules`, `access team` or `access personal`. Use the same list with `access status`
-to check it. Selecting a project applies only to the origins shown at the time.
+Only change access on request. Use `access personal` to stay local, `access rules --workspace
+<name>` for rules alone, or `access team --workspace <name>` for shared edits and team tasks.
+Team access can resume waiting edits for that destination. Repeat `--origin host/owner/repo`
+for the exact repositories requested. Verify with `access status` and the same origins.
+Choices apply across clones. Reconnecting after a disconnect requires fresh Team access.
+Never edit permission files, register a project by default or publish private runs.
 
 ## What an agent reads
 
@@ -46,12 +37,11 @@ condition holds. Related projects are reference only and carry their own rules a
 
 ## Registering a project
 
-When `context` says the repository is in no project, ask the user which project it belongs to
-before adding anything. `project add --name <name> --purpose "<one line>" [--role <role>]`
-starts a project with this repository, `project repo <id> --role <role>` adds this repository
-to one that exists (`--repo <url>` names another without a checkout), and `project use <id>
-<used id>` records that one project uses another. Roles are free words, such as theme, site,
-plugin, or pro.
+A request to add a repository covers both commands. From that checkout, even if unknown,
+check `access list` and run `access team --workspace <name>` for the requested destination.
+Then run `project add --name <name> --purpose "<one line>" [--role <role>]` for a new project
+or `project repo <id> [--role <role>]` for an existing one. Ask only for missing choices.
+Check `context` and report whether the edit was shared or is waiting locally.
 
 ## Rules
 

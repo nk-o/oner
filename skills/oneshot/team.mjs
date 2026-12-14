@@ -123,6 +123,7 @@ function unlock(path) {
   if (readText(join(path, 'pid')) === `${process.pid}`) rmSync(path, { recursive: true, force: true });
 }
 
+const publishedCopies = new Map();
 const registry = store => join(store, 'access', 'permissions.json');
 const accessId = key => sha(key.toLowerCase());
 // Existing connections use the remote hash until their first switch or disconnect.
@@ -133,67 +134,13 @@ function accessFor(store, repo, entries = readJson(registry(store), {})) {
   const lookup = key => entries[accessId(key)]?.grant ?? readJson(join(store, 'access', accessId(key) + '.json'), null);
   const exact = lookup(repo);
   if (exact) return exact;
+  // An old organization exclusion still protects private checkouts.
   const parts = repo.split('/');
-  if (parts.length !== 3 || !/^[\w.-]+\/[\w.-]+\/[\w.-]+$/.test(repo) || parts.some(p => p === '.' || p === '..')) return null;
-  return lookup(parts.slice(0, 2).join('/') + '/*');
+  const legacy = parts.length === 3 && lookup(parts.slice(0, 2).join('/') + '/*');
+  return legacy?.mode === 'personal' ? legacy : null;
 }
 
 const displayRemote = url => url.replace(/(:\/\/)[^/]*@/, '$1').split(/[?#]/)[0];
-
-const reviewScript = `
-ObjC.import('AppKit')
-function run(argv) {
-  const app = $.NSApplication.sharedApplication
-  // osascript starts with a prohibited activation policy.
-  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory)
-  const alert = $.NSAlert.alloc.init
-  alert.messageText = 'Review workspace access'
-  const cancel = alert.addButtonWithTitle('Cancel')
-  alert.addButtonWithTitle('Allow')
-  const box = $.NSScrollView.alloc.initWithFrame($.NSMakeRect(0, 0, 520, 320))
-  box.hasVerticalScroller = true
-  const text = $.NSTextView.alloc.initWithFrame($.NSMakeRect(0, 0, 490, 320))
-  text.editable = false
-  text.minSize = $.NSMakeSize(0, 320)
-  text.maxSize = $.NSMakeSize(1000000, 1000000)
-  text.verticallyResizable = true
-  text.horizontallyResizable = false
-  text.autoresizingMask = $.NSViewWidthSizable
-  text.textContainer.containerSize = $.NSMakeSize(490, 1000000)
-  text.textContainer.widthTracksTextView = true
-  text.font = $.NSFont.systemFontOfSize(14)
-  text.string = argv[0]
-  box.documentView = text
-  alert.accessoryView = box
-  const panel = alert.window
-  panel.defaultButtonCell = cancel.cell
-  panel.collectionBehavior = $.NSWindowCollectionBehaviorCanJoinAllSpaces |
-    $.NSWindowCollectionBehaviorFullScreenAuxiliary
-  // JXA does not export NSWindowCollectionBehaviorCanJoinAllApplications (macOS 13+).
-  if ($.NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 13) panel.collectionBehavior |= 1 << 18
-  // runModal resets the level. Raise the review above floating overlays but below the menu bar.
-  $.NSNotificationCenter.defaultCenter.addObserverForNameObjectQueueUsingBlock(
-    $.NSWindowDidBecomeKeyNotification, panel, $.NSOperationQueue.mainQueue, () => {
-      panel.level = $.NSMainMenuWindowLevel - 1
-    })
-  app.activateIgnoringOtherApps(true)
-  if (alert.runModal !== 1001) throw Error('Cancelled')
-}`;
-
-function confirmSharing(message, batch = false) {
-  if (/[\x00-\x09\x0b-\x1f\x7f]/.test(message)) throw new TeamRefusal('Cannot display control characters in a sharing prompt.');
-  try {
-    if (process.platform === 'darwin') {
-      execFileSync('/usr/bin/osascript', batch ? ['-l', 'JavaScript', '-e', reviewScript, message] : ['-e', 'on run argv', '-e',
-        'display dialog (item 1 of argv) with title "Oner workspace" buttons {"Cancel", "Allow"} default button "Cancel" cancel button "Cancel"',
-        '-e', 'end run', message], { stdio: 'ignore' });
-    } else {
-      execFileSync('/bin/sh', ['-c', 'printf "%s\\nType ALLOW to continue: " "$1" >/dev/tty && read -r answer </dev/tty && test "$answer" = ALLOW', 'oner-confirm', message], { stdio: 'ignore' });
-    }
-  } catch {
-    throw new TeamRefusal('Sharing was not confirmed. Nothing was authorized. Retry from an interactive session.');
-  }
-}
 
 function exactOrigin(key) {
   return typeof key === 'string' && /^[\w.-]+(?::\d+)?(?:\/[\w.+-]+)+$/.test(key) &&
@@ -210,14 +157,38 @@ function connectionFor(store, name) {
   return config?.mode === 'team' ? config : null;
 }
 
-function statusFor(store, key, entries) {
+function publishedWorkspaces(store) {
+  const workspaces = [];
+  for (const name of workspaceNames(store)) {
+    const team = createTeam(store, null, name);
+    const config = team.config();
+    if (config?.mode !== 'team') continue;
+    const projects = [...team.publishedProjects().values()];
+    const keys = new Set(projects.flatMap(project => Object.keys(project.repos).map(key => key.toLowerCase())));
+    workspaces.push({ name, destination: team.destination, projects, keys });
+    if (!same(config, team.config())) throw new TeamRefusal('Connection changed. Reload permissions.');
+  }
+  return workspaces;
+}
+
+function statusFor(store, key, entries, published) {
   const grant = accessFor(store, key, entries);
+  if (grant?.mode === 'personal') return { mode: 'personal' };
   if (grant?.name) {
     const config = connectionFor(store, grant.name);
     if (config && destinationId(config) === grant.destination) return { mode: grant.mode, name: grant.name, destination: displayRemote(config.remote) };
   }
-  return { mode: grant?.mode === 'personal' ? 'personal' : 'unclassified' };
+  if (!exactOrigin(key)) return { mode: 'unclassified' };
+  const matches = (published ?? publishedWorkspaces(store)).filter(workspace => workspace.keys.has(key.toLowerCase()));
+  if (matches.length === 1) {
+    const { name, destination } = matches[0];
+    return { mode: 'rules', name, destination };
+  }
+  if (matches.length > 1) return { mode: 'unclassified', choices: matches.map(match => match.name) };
+  return { mode: 'unclassified' };
 }
+
+const chooseWorkspace = choices => `Choose a workspace for this repository (${choices.join(', ')}) with workspace.mjs access rules --workspace <name>.`;
 
 export function permissions(store, lookup) {
   const entries = readJson(registry(store), {});
@@ -241,12 +212,15 @@ export function permissions(store, lookup) {
     workspaces.push({ name, destination: team.destination, projects, waiting: team.localEditCount() });
     if (!same(config, team.config())) throw new TeamRefusal('Connection changed. Reload permissions.');
   }
-  const repositories = [...origins].map(origin => ({ origin, ...statusFor(store, origin, entries) }));
+  const published = publishedWorkspaces(store);
+  const repositories = [...origins].map(origin => ({ origin, ...statusFor(store, origin, entries, published) }));
   return { workspaces, repositories, version: sha(JSON.stringify([connections, workspaces, repositories, entries])) };
 }
 
+const checkoutKey = key => exactOrigin(key) || /^commit:(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(key);
+
 export function changeAccess(store, keys, mode, name, version, lookup) {
-  if (!keys.length || !['personal', 'team', 'rules'].includes(mode)) throw new TeamRefusal('Choose repositories and a permission.');
+  if (!keys.length || !keys.every(checkoutKey) || !['personal', 'team', 'rules'].includes(mode)) throw new TeamRefusal('Choose repositories and a permission.');
   const before = readJson(registry(store), {});
   const config = mode === 'personal' ? null : connectionFor(store, name);
   if (!config && mode !== 'personal') throw new TeamRefusal('Connect this workspace first.');
@@ -260,10 +234,6 @@ export function changeAccess(store, keys, mode, name, version, lookup) {
     if (!same(previous, grant)) next[id] = { key, grant, revision: randomUUID() };
   }
   if (same(before, next)) return;
-  if (config) {
-    const scope = mode === 'rules' ? 'Read rules only. No task sharing or publishing.' : 'Share team tasks and edits, including waiting edits for this destination. Personal runs stay local.';
-    confirmSharing(`Workspace ${name}\nDestination: ${displayRemote(config.remote)}\n${scope}\nRegistration needs separate approval.\n\nRepositories (${keys.length})\n${keys.join('\n')}`, keys.length > 1);
-  }
   const paths = [join(store, 'access.lock'), ...workspaceNames(store).flatMap(n => ['sync.lock', 'edit.lock'].map(file => join(teamDir(store, n), file)))];
   const held = [];
   try {
@@ -279,21 +249,34 @@ export function changeAccess(store, keys, mode, name, version, lookup) {
   }
 }
 
-function accessCommand(store, repo, action = 'status', org, name, origins) {
-  if (org && !/^[\w.-]+\/[\w.-]+$/.test(org)) throw new TeamRefusal('Use --org host/organization.');
-  if (origins && !origins.every(exactOrigin)) throw new TeamRefusal('Use exact --origin host/owner/repository values.');
-  const keys = origins ? [...new Set(origins)] : [org ? org + '/*' : repo];
-  if (keys.some(key => /[\r\n]/.test(key))) throw new TeamRefusal('Use a single line for each repository.');
+function accessCommand(store, repo, action = 'status', name, origins) {
+  if (action === 'list') {
+    const rows = publishedWorkspaces(store).map(({ name, destination, projects }) =>
+      [`${name} (${destination})`, ...projects.map(project =>
+        `  ${project.id}  ${project.name}  ${Object.keys(project.repos).filter(exactOrigin).join(', ')}`)].join('\n'));
+    return rows.length ? rows.join('\n') + '\n' : 'No connected workspaces.\n';
+  }
+  const keys = origins ? [...new Set(origins)] : [repo];
   if (!keys[0]) throw new TeamRefusal('Run access in a checkout or specify --origin host/owner/repository.');
+  if (!keys.every(origins ? exactOrigin : checkoutKey)) throw new TeamRefusal('Use exact --origin host/owner/repository values.');
+  if (!name && ['team', 'rules'].includes(action)) {
+    const names = workspaceNames(store).filter(n => connectionFor(store, n));
+    if (names.length > 1) throw new TeamRefusal(chooseWorkspace(names));
+    name = names[0] ?? 'default';
+  }
   if (action !== 'status') changeAccess(store, keys, action, name);
   const entries = readJson(registry(store), {});
+  const published = keys.length > 1 ? publishedWorkspaces(store) : undefined;
   return keys.map(key => {
-    const { mode, name, destination } = statusFor(store, key, entries);
+    const { mode, name, destination, choices } = statusFor(store, key, entries, published);
+    if (choices) return `${key}: ${chooseWorkspace(choices)}\n`;
     return `${key}: ${mode} ${name ? name + ' (' + destination + ')' : '(local only)'}\n`;
   }).join('');
 }
 
-export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? 'default') {
+export function createTeam(store, repo, name) {
+  const route = !name && repo ? statusFor(store, repo) : null;
+  name ??= route?.name ?? 'default';
   const dir = teamDir(store, name);
   const configFile = join(dir, 'config.json');
   const clone = join(dir, 'repo');
@@ -346,11 +329,10 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     return grant?.mode === 'team' && grant.name === name && destination && grant.destination === approval;
   }
   function canRead() {
-    const grant = accessFor(store, repo);
-    if (!['team', 'rules'].includes(grant?.mode)) return false;
+    const grant = statusFor(store, repo);
     const current = config();
     return current?.mode === 'team' && destinationId(current) === approval &&
-      grant.name === name && grant.destination === approval;
+      grant.name === name;
   }
   function teamMode() {
     const current = config();
@@ -677,12 +659,15 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     const state = new Map();
     const revision = hasRemoteBranch();
     if (!revision) return state;
+    const cached = publishedCopies.get(clone);
+    if (cached?.revision === revision) return structuredClone(cached.state);
     const paths = git(clone, ['ls-tree', '-r', '--name-only', revision, '--', 'projects']).split('\n');
     for (const path of paths) {
       if (!/^projects\/p-[a-f0-9]{10}\.json$/.test(path)) continue;
       const record = JSON.parse(git(clone, ['show', revision + ':' + path]));
       if (path === `projects/${record?.id}.json`) state.set(record.id, canonical(record));
     }
+    publishedCopies.set(clone, { revision, state: structuredClone(state) });
     return state;
   }
 
@@ -979,7 +964,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     }
 
     return `Connected to the team repository${branches.length ? `, ${count} project${count === 1 ? '' : 's'} so far` : ', which is empty; the first project you add starts it'}. ` +
-      `Workspace ${name}. Checkouts stay local until approved with workspace.mjs access team --workspace ${name}.`;
+      `Workspace ${name}. Matching projects supply rules automatically. Use workspace.mjs access to check this repository.`;
   }
 
   // ---- what an agent reads ----
@@ -1072,7 +1057,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     const record = owners[0];
     if (!record) {
       if (!teamMode()) return { text: 'Rules only. No project rules match this repository.' };
-      return { text: `Team workspace: this repository (${repo}) is in no team project yet. Add it with \`workspace.mjs project add --name <name> --purpose "<one line>" [--role <role>]\`, or to a project with \`workspace.mjs project repo <id> [--role <role>]\`.` };
+      return { text: `Team workspace: this repository (${repo}) is in no team project yet. Only on request, add it with \`workspace.mjs project add --name <name> --purpose "<one line>" [--role <role>]\`, or to a project with \`workspace.mjs project repo <id> [--role <role>]\`.` };
     }
     const role = roleIn(record, repo);
     const lines = [`Team project ${record.name} (${record.id})${compact ? '' : `: ${clip(record.purpose, 200)}`}`, `This repository: ${repo}${role ? `, role ${role}` : ''}`];
@@ -1116,9 +1101,9 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     const states = new Map();
     const results = [];
     const rows = checkouts.map(({ path, repo }) => {
-      const grant = accessFor(store, repo);
-      if (!grant?.name) return { path, repo, owners: [] };
-      const team = createTeam(store, repo);
+      const grant = statusFor(store, repo);
+      if (!grant.name) return { path, repo, owners: [], choices: grant.choices };
+      const team = createTeam(store, repo, grant.name);
       if (!team.canRead()) return { path, repo, owners: [] };
       const scope = grant.name + '/' + grant.mode;
       if (!states.has(scope)) {
@@ -1132,13 +1117,13 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     const first = rows[0]?.owners[0];
     const project = !limited && states.size === 1 && first && rows.every(({ owners }) => owners.length === 1 && owners[0].id === first.id) ? first : null;
     const lines = [project ? `Team project ${project.name} (${project.id})` : 'Choose a checkout for this task:'];
-    for (const { path, repo, owners } of rows.slice(0, 12)) {
+    for (const { path, repo, owners, choices } of rows.slice(0, 12)) {
       const labels = owners.slice(0, 3).map((owner) => {
         const role = clip(roleIn(owner, repo), 60);
         return project ? role : `${clip(owner.name, 80)} (${owner.id})${role ? `, ${role}` : ''}`;
       }).filter(Boolean);
       if (owners.length > 3) labels.push(`${owners.length - 3} more projects`);
-      const unknown = repo === undefined ? 'Project unchecked' : 'No team project';
+      const unknown = choices ? chooseWorkspace(choices) : repo === undefined ? 'Project unchecked' : 'No team project';
       const label = labels.length ? labels.join('; ') : checking && !project ? unknown : '';
       lines.push(`- ${JSON.stringify(path)}${label ? ` (${label})` : ''}`);
     }
@@ -1449,6 +1434,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   // see. Personal mode returns at once without touching the network.
   function boundary(repo, { gate = false, task, confirm = false, attempt, hook = false } = {}) {
     if (!teamMode() && task) throw new TeamRefusal('Connect to the team workspace before reading this task.');
+    if (route?.choices) return { text: chooseWorkspace(route.choices), blocked: true };
     if (!canRead()) return { text: '', blocked: false };
     const result = sync(gate ? { timeout: STEP_TIMEOUT, push: teamMode() && pending().length > 0 } : { timeout: HOOK_TIMEOUT, push: false });
     if (!canRead()) throw new TeamRefusal('Access changed. Check permissions before continuing.');
@@ -1535,13 +1521,13 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
 
   // The one-time offer of a team repository, shown at the first session start.
   function offer() {
-    if (config()) return '';
+    if (config() || workspaceNames(store).some(n => connectionFor(store, n))) return '';
     writeJson(configFile, { mode: 'personal', offered: new Date().toISOString() });
     return 'Oner keeps runs on this computer and works offline. Tell the user once, in one sentence, that a team can share projects and rules through a private Git repository with `workspace.mjs connect <url>`, and that nothing personal is published. Do not repeat it.';
   }
 
   return {
-    config, destination: destination && displayRemote(destination), teamMode, canRead, localEditCount: () => localEdits().length, connect, activeLaunch, hasLocalEdits: () => localEdits().length > 0, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
+    publishedProjects, choices: route?.choices, config, destination: destination && displayRemote(destination), teamMode, canRead, localEditCount: () => localEdits().length, connect, activeLaunch, hasLocalEdits: () => localEdits().length > 0, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
     start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
@@ -1571,17 +1557,17 @@ export function teamCommand(store, command, args, { repo, normalize, root }) {
   const name = one('workspace') ?? 'default';
   if (flags.workspace && !['access', 'connect'].includes(command)) throw new TeamRefusal('The checkout selects the workspace. Check it with workspace.mjs access.');
   if (command === 'access') {
-    if (rest.length > 1 || (flags.org && (flags.origin || rest[0] === 'rules')) || Object.entries(flags).some(([key, values]) =>
-      key !== 'origin' && (!(key === 'org' || (key === 'workspace' && ['team', 'rules'].includes(rest[0]))) || values.length !== 1 || !values[0]))) {
-      throw new TeamRefusal('Use access [status|personal|rules|team] with repeated --origin host/owner/repository or in a checkout.');
+    if (rest.length > 1 || (rest[0] === 'list' && flags.origin) || Object.entries(flags).some(([key, values]) =>
+      key !== 'origin' && (!(key === 'workspace' && ['team', 'rules'].includes(rest[0])) || values.length !== 1 || !values[0]))) {
+      throw new TeamRefusal('Use access [list|status|personal|rules|team] with repeated --origin host/owner/repository or in a checkout.');
     }
-    return accessCommand(store, repo, rest[0], one('org'), name, flags.origin);
+    return accessCommand(store, repo, rest[0], one('workspace'), flags.origin);
   }
   const team = createTeam(store, repo, command === 'connect' ? name : undefined);
   const needsTeam = ['task', 'rule', 'project'].includes(command) || (command === 'context' && one('task') && root && !flags.root);
   if ((needsTeam && !team.teamMode()) || (command === 'rules' && !(flags.task ? team.teamMode() : team.canRead()))) {
     if (repo) team.checkRepo(repo);
-    throw new TeamRefusal('This checkout works locally. Team commands need local workspace approval.');
+    throw new TeamRefusal('This checkout works locally. Use workspace.mjs access team --workspace <name> only on request.');
   }
   switch (command) {
     case 'connect':
@@ -1620,6 +1606,7 @@ export function teamCommand(store, command, args, { repo, normalize, root }) {
         if (candidates.limited && !flags.hook) return 'No Git checkouts found in the scanned paths. Pass their paths with repeated `--root` flags.\n';
         if (flags.hook || team.teamMode()) return '';
       }
+      if (team.choices) return chooseWorkspace(team.choices) + '\n';
       const offer = accessFor(store, repo) ? '' : team.offer();
       if (offer) return `${offer}\n`;
       if (!team.canRead()) return flags.hook ? '' : 'This checkout works locally; no team projects apply.\n';
@@ -1662,7 +1649,6 @@ export function teamCommand(store, command, args, { repo, normalize, root }) {
             repos: Object.fromEntries(repos.map((r) => [r, { role: one('role') ?? '' }])), uses: [], rules: {},
           });
           if (!repos.every(team.allowed)) throw new TeamRefusal('Each repository needs local approval for this workspace.');
-          confirmSharing(`Publish this project to ${team.destination}?\n${JSON.stringify(project, null, 2)}`);
           return `Project ${project.id}. ${team.queue({ op: 'create', project }, repos)}\n`;
         }
         case 'repo': {
@@ -1674,7 +1660,6 @@ export function teamCommand(store, command, args, { repo, normalize, root }) {
           const base = record.repos[r] ?? null;
           const value = flags.remove ? null : { role: one('role') ?? base?.role ?? '' };
           if (!team.allowed(r)) throw new TeamRefusal('This repository needs local approval for this workspace.');
-          if (!base && value) confirmSharing(`Publish ${r} to ${team.destination}?\nProject: ${record.name} (${record.id})\nRole: ${value.role}`);
           return `${team.queue({ op: 'set', project: record.id, path: ['repos', r], base, value }, [r])}\n`;
         }
         case 'set': {
