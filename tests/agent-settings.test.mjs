@@ -403,3 +403,16 @@ test('regular workers still get work preferences when the lead skill is disabled
     assert.match(files.get('skills/lead/executors.md').data.toString(), /\| Write tests \| codex \| test-model \| low \|/);
   }
 });
+
+test('Claude and Codex ship the workspace commands for registering an unknown checkout', () => {
+  const repo = resolve('.');
+  for (const host of ['claude', 'codex']) {
+    const target = TARGETS[host];
+    const files = renderTarget(repo, validateConfig({}, repo), host, join(tmpdir(), 'workspace-test', host), { absolute: true });
+    const instructions = files.get(target.instructions).data.toString();
+    assert.match(instructions, /workspace access or project registration.*team\.md#connecting/);
+    const reference = files.get(join(target.skills, 'oneshot/references/team.md')).data.toString();
+    assert.match(reference, /access list[\s\S]*access team --workspace <name>[\s\S]*project add --name[\s\S]*project repo <id>/);
+    assert.doesNotMatch(reference, /--org|macOS dialog|controlling terminal/);
+  }
+});

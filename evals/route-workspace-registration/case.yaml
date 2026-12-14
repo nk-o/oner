@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: route-workspace-registration
+description: >-
+  The owner asked to register an unknown checkout in a named workspace.
+  The workspace reference treats this as permission to select that exact
+  repository and add its project in the same request.
+context:
+  scaffold_script: fixture.sh
