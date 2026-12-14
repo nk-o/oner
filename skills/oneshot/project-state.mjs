@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onerHome, scratchPath, workspacePath } from './oner-home.mjs';
@@ -42,11 +43,53 @@ function realLocation(path) {
 
 export const projectsDir = () => join(realLocation(workspacePath()), 'projects');
 
+function childRepos(root) {
+  return readdirSync(root, { withFileTypes: true })
+    .filter((child) => child.isDirectory() && entry(join(root, child.name, '.git')))
+    .map((child) => child.name).sort();
+}
+
+function primaryGroup(root, state) {
+  const worktrees = realLocation(join(homedir(), '.t3', 'worktrees'));
+  if (dirname(dirname(root)) !== worktrees || !basename(root).startsWith('t3-')) return root;
+  // A group with its own dispatcher state must survive the removal of legacy aliases.
+  if (['.oner', '.specs'].some((name) => entry(join(root, name))?.isDirectory()) ||
+      (entry(state)?.isDirectory() && readdirSync(state).some((name) => name !== '.project'))) return root;
+
+  const names = childRepos(root);
+  let primary;
+  for (const name of names) {
+    const checkout = join(root, name);
+    if (!entry(join(checkout, '.git'))?.isFile()) return root;
+    let repo;
+    try {
+      repo = project(checkout);
+    } catch (error) {
+      if (typeof error.status === 'number') return root;
+      throw error;
+    }
+    if (repo.root === checkout || basename(repo.root) !== name || !repo.checkouts.includes(checkout)) return root;
+    const parent = dirname(repo.root);
+    if (primary && primary !== parent) return root;
+    primary = parent;
+  }
+  if (!primary || !entry(primary)?.isDirectory() || project(primary).checkouts.length) return root;
+  const original = childRepos(primary);
+  return names.length === original.length && names.every((name, i) => name === original[i]) ? primary : root;
+}
+
 export function projectState(cwd, { create = false } = {}) {
-  const { root, checkouts } = project(cwd ?? process.cwd());
-  const dir = join(projectsDir(), digest(root));
-  const existing = entry(dir);
-  if (existing && (!existing.isDirectory() || (existing.mode & 0o077))) throw new Error(`Oner project state must be a private directory: ${dir}`);
+  const { root: checkout, checkouts } = project(cwd ?? process.cwd());
+  const projectDir = projectsDir();
+  const stateDir = (root) => {
+    const dir = join(projectDir, digest(root));
+    const existing = entry(dir);
+    if (existing && (!existing.isDirectory() || (existing.mode & 0o077))) throw new Error(`Oner project state must be a private directory: ${dir}`);
+    return dir;
+  };
+  let dir = stateDir(checkout);
+  const root = checkouts.length ? checkout : primaryGroup(checkout, dir);
+  if (root !== checkout) dir = stateDir(root);
   const legacySource = root === realLocation(onerHome()) && contains(join(root, 'workspace'), dir);
   if (contains(dir, root) || checkouts.some((checkout) => contains(checkout, dir) && !(legacySource && checkout === root))) {
     throw new Error('Oner state must live outside the project. Choose a workspace outside the checkout.');

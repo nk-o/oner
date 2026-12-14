@@ -306,12 +306,16 @@ test('Claude and Codex session starts read the same board in a primary group and
   const f = groupingFixture(t);
   const existing = f.mirror(join(f.t3, 't3-existing'));
   const fresh = f.mirror(join(f.t3, 't3-fresh'));
+  const legacy = join(existing, '.oner');
+  put(join(f.group, '.oner', 'board.md'), '| 6 | working | Save the report |\n');
+  put(join(f.group, '.oner', '6.inbox.md'), 'Check the report totals\n');
+  symlinkSync(join(f.group, '.oner'), legacy);
+  f.ok(f.group, migrate, '--confirm', confirm(f.ok(f.group, migrate, f.group)));
+  rmSync(legacy);
   const state = f.state(f.group);
   const oldState = join(dirname(state), createHash('sha256').update(existing).digest('hex'));
   mkdirSync(oldState, { mode: 0o700 });
   put(join(oldState, '.project'), existing);
-  put(join(state, 'board.md'), '| 6 | working | Save the report |\n');
-  put(join(state, '6.inbox.md'), 'Check the report totals\n');
 
   for (const group of [f.group, existing, fresh]) {
     for (const host of ['claude', 'codex']) {
@@ -343,7 +347,9 @@ test('distinct migrated state, partial mirrors and independent grouping folders 
 
   const partial = f.mirror(join(f.t3, 't3-partial'), [f.repos[0]]);
   const independent = f.mirror(join(f.base, 'release-worktrees'));
-  for (const group of [partial, independent]) {
+  const broken = f.mirror(join(f.t3, 't3-broken'), [f.repos[0]]);
+  put(join(broken, 'pro', '.git'), 'gitdir: missing\n');
+  for (const group of [partial, independent, broken]) {
     assert.notEqual(f.state(group), state);
     assert.doesNotMatch(f.start(group, 'claude'), /6 working/);
   }
