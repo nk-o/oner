@@ -864,7 +864,10 @@ function renderPermissions() {
     if (!single) checkbox(keys, group.name, true, plural(keys.length, 'repository', 'repositories'));
     for (const key of keys) {
       const row = rows.get(key);
-      const mode = { team: 'Team', rules: 'Rules only', personal: 'Personal', unclassified: 'Unclassified · Local only' }[row.mode];
+      const mode = {
+        team: 'Team', rules: 'Rules only', personal: 'Personal',
+        unclassified: row.choices ? `Choose workspace · ${row.choices.join(', ')}` : 'Unclassified · Local only',
+      }[row.mode];
       const status = row.name && row.name !== workspace.name ? `${mode} · ${row.name} · ${row.destination}` : mode;
       visible.add(key);
       checkbox([key], el('span', { class: 'repo-name' }, single ? group.name : key,
