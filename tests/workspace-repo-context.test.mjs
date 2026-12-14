@@ -14,7 +14,7 @@ function fixture(t) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'oner-repo-context-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const env = {
-    ...process.env, HOME: home, NODE_OPTIONS: `--import=${new URL('./fixtures/workspace-confirm.mjs', import.meta.url)}`, XDG_DATA_HOME: join(home, 'data'), ONER_WORKSPACE: join(home, 'workspace'),
+    ...process.env, HOME: home, XDG_DATA_HOME: join(home, 'data'), ONER_WORKSPACE: join(home, 'workspace'),
     GIT_CONFIG_GLOBAL: join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
   };
   writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\nname = Example Member\nemail = member@example.test\n');
@@ -50,7 +50,7 @@ function atlas(t) {
   const worktree = join(worktreeParent, 'backend');
   f.git(service, 'worktree', 'add', '-qb', 'feature/report', worktree);
   f.ws(site, 'connect', f.remote);
-  f.ws(site, 'access', 'team', '--org', 'example.test/garden');
+  f.ws(site, 'access', 'team', '--origin', 'example.test/garden/atlas-site', '--origin', 'example.test/garden/atlas-service');
   const project = /p-[0-9a-f]{10}/.exec(f.ws(site, 'project', 'add', '--name', 'Atlas', '--purpose', 'Garden reports', '--role', 'site'))[0];
   f.ws(site, 'project', 'repo', project, '--repo', 'https://example.test/garden/atlas-service', '--role', 'service');
   f.ws(site, 'rule', 'add', project, '--text', 'Validate rendered forms', '--role', 'site', '--mandatory', '--decision', 'Agreed in planning');
@@ -85,6 +85,7 @@ test('group context recognizes renamed Git checkouts and worktrees without loadi
 test('mixed groups show separate project and unregistered checkout choices', (t) => {
   const f = atlas(t);
   const other = f.checkout(join(f.group, 'other'), 'https://example.test/garden/other.git');
+  f.ws(other, 'access', 'team');
   const spruce = /p-[0-9a-f]{10}/.exec(f.ws(other, 'project', 'add', '--name', 'Spruce', '--purpose', 'Garden notifications'))[0];
   f.checkout(join(f.group, 'unregistered'), 'https://example.test/garden/unknown.git');
   const clone = join(f.home, 'team-edit');
@@ -322,4 +323,16 @@ test('waiting series startup uses a read-only report pointer and keeps open asks
   assert.match(f.lifecycle(site, 'codex', 'UserPromptSubmit', fields), /series\.mjs next --program/);
   assert.equal(f.lifecycle(site, 'codex', 'Stop', fields), '');
   assert.equal(readFileSync(record, 'utf8'), state);
+});
+
+test('both hosts route a fresh workspace by published origins and apply only the checkout role', t => {
+  const f = atlas(t);
+  f.env.ONER_WORKSPACE = join(f.home, 'reader');
+  f.ws(f.site, 'connect', f.remote, '--workspace', 'garden');
+  for (const host of ['claude', 'codex']) {
+    assert.match(f.start(f.group, host), /Team project Atlas[\s\S]*backend.*service/);
+    const context = f.start(f.site, host);
+    assert.match(context, /Rules only[\s\S]*Validate rendered forms/);
+    assert.doesNotMatch(context, /Check the report schema/);
+  }
 });

@@ -29,7 +29,7 @@ function fixture(t) {
     const home = join(root, name);
     const cwd = join(home, 'checkout');
     mkdirSync(cwd, { recursive: true });
-    const env = { ...process.env, HOME: home, NODE_OPTIONS: `--import=${new URL('./fixtures/workspace-confirm.mjs', import.meta.url)}`, ONER_WORKSPACE: join(home, 'workspace'),
+    const env = { ...process.env, HOME: home, ONER_WORKSPACE: join(home, 'workspace'),
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ALLOW_PROTOCOL: 'file' };
     const options = { cwd, env };
     call('git', ['init', '-q', '-b', 'main'], options);
@@ -42,7 +42,7 @@ function fixture(t) {
     const add = (key = 'DEMO-1') => idFrom(ws('task', 'add', '--outcome', key, '--tracker', 'https://tracker.example.test/work/demo',
       '--goal', 'Show total'));
     ws('connect', bare);
-    ws('access', 'team', '--org', 'example.test/team');
+    ws('access', 'team');
     return { ws, attempt, show, add, options, async: (...args) => exec(process.execPath, [workspace, ...args], options) };
   };
   const alice = member('alice');
