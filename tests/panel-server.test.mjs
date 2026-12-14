@@ -238,6 +238,8 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
   assert.equal((await change({ name: 'studio', create: true, url: remote + 'first' })).status, 400);
   const permissions = () => post('/api/permissions', {});
   const initialAccess = (await permissions()).body;
+  assert.equal('terminal' in initialAccess, false);
+  assert.equal('workspacePath' in initialAccess, false);
   assert.deepEqual(initialAccess.workspaces.map(item => item.name), ['default', 'studio']);
   assert.equal((await read()).repository, 'example.test/first');
   const studio = join(env.ONER_WORKSPACE, 'teams', 'studio');
@@ -272,10 +274,6 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     const page = await browser.newPage({ hasTouch: true });
     page.setDefaultTimeout(5000);
     await page.route('https://**', route => route.abort());
-    await page.route('**/api/permissions', async route => {
-      const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), terminal: true, workspacePath: "/sample/team's workspace" } });
-    });
     await page.goto(url('/?view=settings&section=team'));
     await page.selectOption('#connection-name', 'studio');
     await page.waitForSelector('#permission-list .project');
@@ -288,10 +286,14 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.setViewportSize({ width: 360, height: 720 });
     await page.tap('#select-visible');
     assert.equal(await page.textContent('#selection-count'), '1 of 1 selected');
-    assert.equal(await page.isVisible('#apply-access'), false);
-    assert.equal(await page.inputValue('#access-command'), "ONER_WORKSPACE='/sample/team'\\''s workspace' node skills/oneshot/workspace.mjs access rules --workspace studio --origin example.test/group/repository-50");
+    assert.equal(await page.textContent('#apply-access'), 'Save permissions');
+    assert.equal(await page.locator('#access-command').count(), 0);
+    await page.selectOption('#permission-mode', 'team');
+    assert.equal(await page.isEnabled('#apply-access'), true);
     await page.selectOption('#permission-mode', 'personal');
-    assert.equal(await page.isVisible('#apply-access'), true);
+    await page.tap('#apply-access');
+    await page.waitForSelector('#permission-message:has-text("Updated 1 repository.")');
+    assert.equal(await page.textContent('#selection-count'), '0 of 1 selected');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
     await page.reload();
     await page.waitForSelector('#permission-list .project');
@@ -301,6 +303,10 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.waitForSelector('#workspace details');
     assert.match(await page.textContent('#workspace-view option:checked'), /studio.*example.test\/second/i);
     assert.doesNotMatch(await page.textContent('#workspace'), /null/);
+    await page.route('**/api/workspace*', route => route.fulfill({ status: 500, json: { error: 'Unavailable' } }), { times: 1 });
+    await page.click('#workspace-refresh');
+    await page.waitForSelector('#workspace .notice');
+    assert.equal(await page.isVisible('#workspace-view'), true);
     await page.selectOption('#workspace-view', '');
     await page.waitForSelector('#workspace details', { state: 'detached' });
     await page.selectOption('#workspace-view', 'studio');
@@ -402,10 +408,12 @@ test('a legacy server shows recovery instructions instead of empty workspace con
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.route('https://**', route => route.abort());
+  await page.route('**/api/panel', route => route.fulfill({ json: { app: 'oner-panel', pid: 1 } }));
   await page.route('**/api/workspace*', route => route.fulfill({ json: { runs: [], path: 'local' } }));
   await page.route('**/api/connection*', route => route.fulfill({ json: { repository: null } }));
   await page.goto(url('/?view=workspace'));
   await page.waitForSelector('#workspace > :not(.loading)');
+  assert.match(await page.textContent('#panel-update'), /oner.*terminal/i);
   assert.equal(await page.isVisible('#workspace-view'), false);
   assert.match(await page.textContent('#workspace'), /oner.*terminal/i);
   await page.click('#view-workspace a[data-view-link=settings]');
@@ -416,6 +424,11 @@ test('a legacy server shows recovery instructions instead of empty workspace con
   await page.click('#retry-connection');
   await page.waitForSelector('#connection-name:enabled');
   assert.match(await page.textContent('#connection-name option:checked'), /default/i);
+  await page.goto(url('/?view=settings&section=team&name=missing'));
+  await page.waitForSelector('#connection-message.error');
+  assert.equal(await page.inputValue('#connection-name'), '');
+  await page.selectOption('#connection-name', 'default');
+  await page.waitForSelector('#team-url:enabled');
 });
 
 test('a server left from before an update of this checkout is replaced', async (t) => {
@@ -456,6 +469,14 @@ test('a server left from before an update of this checkout is replaced', async (
     await draft.evaluate(() => window.dispatchEvent(new Event('focus')));
     await draft.waitForSelector('#panel-update');
     assert.equal(await draft.inputValue('#language'), 'Italian');
+    await draft.route(url('/'), async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/const panelId = "[^"]+"/, 'const panelId = "other"');
+      await route.fulfill({ response, body });
+    }, { times: 1 });
+    await draft.click('#save');
+    await draft.waitForSelector('#result.error');
+    assert.notEqual(JSON.parse(readFileSync(config)).language, 'Italian');
     await draft.click('#save');
     await draft.waitForSelector('#result[role=status]');
     assert.equal(JSON.parse(readFileSync(config)).language, 'Italian');

@@ -482,7 +482,7 @@
       </form>
       <div id="permissions" hidden>
         <h2>Repository permissions</h2>
-        <p class="help">Select repositories, choose access and review the changes. Personal runs stay on this computer.</p>
+        <p class="help">Project rules apply automatically to matching repositories. Personal runs stay on this computer.</p>
         <p class="sub" id="permission-message" role="status"></p>
         <fieldset class="card" disabled hidden>
           <p id="permission-note" class="sub"></p>
@@ -498,13 +498,9 @@
               <option value="team">Team</option>
               <option value="personal">Personal</option>
             </select>
-            <button type="button" class="btn primary" id="apply-access" disabled>Review access</button>
+            <button type="button" class="btn primary" id="apply-access" disabled>Save permissions</button>
           </div>
           <p class="sub" id="access-help"></p>
-          <div id="terminal-access" hidden>
-            <p class="sub">Run this command from the Oner checkout in a terminal to review the selection. Reload permissions after confirming.</p>
-            <textarea class="editor small" id="access-command" aria-label="Terminal command" readonly></textarea>
-          </div>
           <div id="permission-list"></div>
           <details>
             <summary>Check another repository</summary>
@@ -613,6 +609,7 @@
 
 <script>
 const TOKEN = "__TOKEN__";
+const panelId = "__PANEL_ID__";
 const panelPid = Number("__PANEL_PID__");
 let writeToken = TOKEN;
 
@@ -625,7 +622,9 @@ async function panelPost(path, body) {
   const response = await post(token);
   // Only a refused token proves the server never started the write.
   if (response.status !== 403) return response;
-  const fresh = /const TOKEN = "([0-9a-f]+)"/.exec(await (await fetch("/")).text())?.[1];
+  const page = await (await fetch("/")).text();
+  if (/const panelId = "([0-9a-f]+)"/.exec(page)?.[1] !== panelId) return response;
+  const fresh = /const TOKEN = "([0-9a-f]+)"/.exec(page)?.[1];
   if (!fresh || fresh === token) return response;
   writeToken = fresh;
   return post(fresh);

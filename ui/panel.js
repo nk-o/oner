@@ -510,19 +510,18 @@ async function refreshWorkspace() {
   region.replaceChildren(el('p', { class: 'loading' }, 'Reading workspace…'));
   const name = selectedWorkspace();
   document.querySelector('#view-workspace a[data-view-link=settings]').href = '/?view=settings&section=team&name=' + encodeURIComponent(name || 'default');
-  workspaceView.hidden = true;
   const request = readWorkspace('?name=' + encodeURIComponent(name));
   workspaceRead = request;
   try {
     const { path, team, runs, incomplete, connections, version } = await request;
     if (request !== workspaceRead) return;
+    workspaceView.hidden = !connections?.length;
     if (connections?.length) {
       workspaceView.replaceChildren(...connectionOptions(connections), el('option', { value: '' }, 'Personal runs only'));
       if (name && !connections.some(item => item.name === name)) {
         workspaceView.prepend(el('option', { value: name, disabled: true }, 'Workspace unavailable'));
       }
       workspaceView.value = name;
-      workspaceView.hidden = false;
     }
     region.replaceChildren(
       !connections && !team?.error ? workspaceNotice(restartPanel) : '',
@@ -842,16 +841,11 @@ function renderPermissions() {
     $('selection-count').textContent = `${selected.size} of ${visible.size} selected`;
     $('apply-access').disabled = $('clear-selection').disabled = !selected.size;
     $('select-visible').disabled = selected.size === visible.size;
-    const terminal = snapshot.terminal && accessMode.value !== 'personal';
-    $('apply-access').hidden = terminal;
-    $('terminal-access').hidden = !terminal || !selected.size;
-    $('access-command').value = terminal ? [`ONER_WORKSPACE='${snapshot.workspacePath.replaceAll("'", "'\\''")}'`,
-      'node skills/oneshot/workspace.mjs access', accessMode.value,
-      '--workspace', workspace.name, ...[...selected].map(key => '--origin ' + key)].join(' ') : '';
-    $('access-help').textContent = accessMode.value === 'personal' ? 'Personal keeps these repositories offline.' :
-      (accessMode.value === 'team' ? 'Team shares tasks and edits.' : 'Rules only reads project rules without sharing edits.') +
-      (terminal ? ' Confirm in the terminal.' : ' Confirm in the system dialog after clicking Review access.');
-    $('apply-access').textContent = accessMode.value === 'personal' ? 'Make personal' : 'Review access';
+    $('access-help').textContent = {
+      rules: 'Use project rules without sharing tasks or edits.',
+      team: 'Share team tasks and edits, including pending edits for this workspace.',
+      personal: 'Keep repositories offline and ignore workspace rules.',
+    }[accessMode.value];
   }
   function select(keys, checked) {
     for (const key of keys) checked ? selected.add(key) : selected.delete(key);
@@ -891,9 +885,7 @@ async function readPermissions(change = {}) {
   $('connection').inert = true;
   const message = $('permission-message');
   message.classList.remove('error');
-  message.textContent = 'Reading permissions…';
-  if (change.origins) message.textContent = change.mode === 'personal' ? 'Applying selection…' :
-    'Waiting for confirmation in the system dialog…';
+  message.textContent = change.origins ? 'Saving permissions…' : 'Reading permissions…';
   try {
     const response = await panelPost('/api/permissions', change);
     if (response.status === 404) throw new Error(restartPanel);
@@ -901,6 +893,7 @@ async function readPermissions(change = {}) {
     if (!response.ok) throw new Error(data.error);
     snapshot = data;
     lookup = change.lookup;
+    if (lookup) $('lookup-origin').value = '';
     searchOrigins.value = change.origins ? searchOrigins.value : lookup || '';
     renderPermissions();
     message.textContent = permissionFields.hidden ? 'Connect a workspace to manage access.' :
@@ -980,6 +973,7 @@ async function readConnection(change) {
       message.textContent = result.connections ? 'Workspace unavailable. Choose another workspace.' : restartPanel;
       if (result.connections?.length) {
         destination.replaceChildren(el('option', { value: '', disabled: true }, 'Choose a workspace'), ...connectionOptions(result.connections));
+        destination.value = '';
         destination.hidden = false;
       }
       return;
@@ -1104,10 +1098,12 @@ async function checkPanel() {
     const panel = await response.json();
     if (panel.app !== 'oner-panel') return;
     const notice = $('panel-update');
-    const replaced = panel.outdated === false && panel.pid !== panelPid;
-    notice.hidden = !panel.outdated && !replaced;
-    if (panel.outdated) notice.textContent = restartPanel;
-    else if (replaced) {
+    const outdated = panel.outdated !== false;
+    const different = panelPid && panel.panelId !== panelId;
+    notice.hidden = !outdated && !different && panel.pid === panelPid;
+    if (outdated) notice.textContent = restartPanel;
+    else if (different) notice.textContent = 'Another checkout is using this address. Reopen the original panel before saving.';
+    else if (panel.pid !== panelPid) {
       const editing = dirtyFile() || file?.saving || (draft && dirty()) || $('settings').inert ||
         connecting || loadingAccess || hasWorkspaceDraft() ||
         [...document.querySelectorAll('.new-skill input')].some(input => input.value);

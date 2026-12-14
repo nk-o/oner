@@ -4,7 +4,7 @@
 // binds to loopback, checks the Host header against DNS rebinding, and a write must
 // carry the token the page was served with, so another site open in the browser cannot post.
 import { execFileSync, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
@@ -31,10 +31,13 @@ if (!Number.isInteger(first) || first < 1 || first > 65535 || unknown) {
 }
 
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
+const panelId = createHash('sha256').update(JSON.stringify([
+  repo, homedir(), process.env.ONER_CONFIG, process.env.ONER_WORKSPACE,
+])).digest('hex');
 const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const page = readFileSync(join(repo, 'ui', 'index.html'), 'utf8')
-  .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid));
+  .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
 const scripts = new Map(['panel.js', 'range.js'].map(name => ['/' + name, readFileSync(join(repo, 'ui', name), 'utf8')]));
 
 function revision() {
@@ -135,7 +138,7 @@ function handler(port, panel) {
       if (req.method === 'GET') {
         if (path === '/') return send(res, 200, page, 'text/html; charset=utf-8');
         if (scripts.has(path)) return send(res, 200, scripts.get(path), 'text/javascript; charset=utf-8');
-        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, pid: process.pid, revision: startedAt, outdated: startedAt !== revision() });
+        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: startedAt !== revision() });
         if (path === '/api/state') return send(res, 200, status(repo));
         if (path === '/api/today') return send(res, 200, panel.today({ check: url.searchParams.get('check') }));
         if (path === '/api/machine') return send(res, 200, panel.machine());
