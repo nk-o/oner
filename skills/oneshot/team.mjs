@@ -143,7 +143,7 @@ function accessFor(store, repo, entries = readJson(registry(store), {})) {
 const displayRemote = url => url.replace(/(:\/\/)[^/]*@/, '$1').split(/[?#]/)[0];
 
 function exactOrigin(key) {
-  return typeof key === 'string' && /^[\w.-]+(?::\d+)?(?:\/[\w.+-]+)+$/.test(key) &&
+  return typeof key === 'string' && /^[\w.-]+(?::\d+)?(?:\/(?:[\w.+-]|%[a-fA-F0-9]{2})+)+$/.test(key) &&
     key.split('/').every(part => part !== '.' && part !== '..');
 }
 
@@ -188,7 +188,7 @@ function statusFor(store, key, entries, published) {
   return { mode: 'unclassified' };
 }
 
-const chooseWorkspace = choices => `Choose a workspace for this repository (${choices.join(', ')}) with workspace.mjs access rules --workspace <name>.`;
+const chooseWorkspace = (choices, mode = 'rules') => `Choose a workspace for this repository (${choices.join(', ')}) with workspace.mjs access ${mode} --workspace <name>.`;
 
 export function permissions(store, lookup) {
   const entries = readJson(registry(store), {});
@@ -204,7 +204,14 @@ export function permissions(store, lookup) {
     const config = team.config();
     if (config?.mode !== 'team') continue;
     connections.push(config);
-    const projects = team.projects(team.view()).map(({ name, repos }) => {
+    let state;
+    try {
+      state = team.view();
+    } catch (error) {
+      if (!(error instanceof SyntaxError || error instanceof TypeError)) throw error;
+      state = team.publishedProjects();
+    }
+    const projects = team.projects(state).map(({ name, repos }) => {
       const keys = Object.keys(repos).filter(exactOrigin);
       for (const key of keys) origins.add(key);
       return { name, origins: keys };
@@ -261,7 +268,7 @@ function accessCommand(store, repo, action = 'status', name, origins) {
   if (!keys.every(origins ? exactOrigin : checkoutKey)) throw new TeamRefusal('Use exact --origin host/owner/repository values.');
   if (!name && ['team', 'rules'].includes(action)) {
     const names = workspaceNames(store).filter(n => connectionFor(store, n));
-    if (names.length > 1) throw new TeamRefusal(chooseWorkspace(names));
+    if (names.length > 1) throw new TeamRefusal(chooseWorkspace(names, action));
     name = names[0] ?? 'default';
   }
   if (action !== 'status') changeAccess(store, keys, action, name);
@@ -664,8 +671,14 @@ export function createTeam(store, repo, name) {
     const paths = git(clone, ['ls-tree', '-r', '--name-only', revision, '--', 'projects']).split('\n');
     for (const path of paths) {
       if (!/^projects\/p-[a-f0-9]{10}\.json$/.test(path)) continue;
-      const record = JSON.parse(git(clone, ['show', revision + ':' + path]));
-      if (path === `projects/${record?.id}.json`) state.set(record.id, canonical(record));
+      const blob = git(clone, ['show', revision + ':' + path]);
+      try {
+        const record = JSON.parse(blob);
+        if (path === `projects/${record?.id}.json`) state.set(record.id, canonical(record));
+      } catch (error) {
+        if (!(error instanceof SyntaxError || error instanceof TypeError)) throw error;
+        process.stderr.write(`Cannot read ${path} in workspace ${name}. Check the published project.\n`);
+      }
     }
     publishedCopies.set(clone, { revision, state: structuredClone(state) });
     return state;

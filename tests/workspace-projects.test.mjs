@@ -957,7 +957,7 @@ test('fresh checkouts use published role rules and require a choice across works
   b.ws(clone, 'connect', second, '--workspace', 'client');
   assert.match(b.ws(clone, 'access'), /Choose a workspace.*client.*studio/);
   assert.match(b.session(clone).stdout, /Choose a workspace/);
-  assert.equal(b.tool(workspace, clone, 'access', 'team').status, 2);
+  assert.match(b.tool(workspace, clone, 'access', 'team').stderr, /access team --workspace/);
   assert.deepEqual(permissions(b.store).repositories[0].choices, ['client', 'studio']);
   assert.equal(b.run(clone, 'next').status, 2);
   b.ws(clone, 'access', 'rules', '--workspace', 'studio');
@@ -990,4 +990,32 @@ test('every access transition agrees with the panel and rejects stale writes', t
     }
   }
   assert.equal(w.commits(), 0);
+});
+
+test('encoded checkout names allow an exact choice and revocation', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'https://example.test/studio/shop%20site.git');
+  a.ws(app, 'connect', w.team);
+  assert.match(a.ws(app, 'access', 'team'), /team default/);
+  assert.match(a.ws(app, 'access', 'personal'), /personal/);
+  assert.equal(a.tool(workspace, app, 'task', 'list').status, 2);
+});
+
+test('one broken published project cannot block unrelated checkouts', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'https://example.test/studio/app.git');
+  const other = a.checkout('other', 'https://example.test/studio/other.git');
+  a.ws(app, 'connect', w.team);
+  a.ws(app, 'access', 'team');
+  a.ws(app, 'project', 'add', '--name', 'App', '--purpose', 'Published');
+  const clone = join(a.store, 'team', 'repo');
+  writeFileSync(join(clone, 'projects', 'p-0123456789.json'), '{');
+  a.git(clone, 'add', '.');
+  a.git(clone, 'commit', '-qm', 'Include incomplete project data');
+  a.git(clone, 'push', '-q', 'origin', 'main');
+  assert.match(a.ws(other, 'access'), /unclassified/);
+  assert.match(a.ws(other, 'context'), /works locally/);
+  assert.equal(permissions(a.store).repositories[0].mode, 'team');
 });

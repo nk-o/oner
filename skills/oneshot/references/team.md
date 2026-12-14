@@ -13,8 +13,9 @@ Use `connect <url> --workspace client` for another team. The unnamed connection 
 `default`. `connect --personal` disconnects the selected connection.
 
 Run `access list` for connected workspaces and published projects, and `access` in the
-checkout for its effective mode. An exact origin in one workspace gets that project's
-rules automatically. If several match, ask which to use and set `access rules --workspace
+checkout for its effective mode. Discovery uses the local copy. To refresh missing projects,
+run `sync` from a known rules-only checkout or reconnect the same URL under the same name.
+An exact origin in one workspace gets that project's rules automatically. If several match, ask which to use and set `access rules --workspace
 <name>`. Personal and unknown repositories stay offline.
 
 Only change access on request. Use `access personal` to stay local, `access rules --workspace
