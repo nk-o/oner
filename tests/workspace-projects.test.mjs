@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { permissions } from '../skills/oneshot/team.mjs';
+import { changeAccess, createTeam, permissions } from '../skills/oneshot/team.mjs';
 
 const runner = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
 const workspace = fileURLToPath(new URL('../skills/oneshot/workspace.mjs', import.meta.url));
@@ -966,4 +966,28 @@ test('fresh checkouts use published role rules and require a choice across works
   b.ws(clone, 'access', 'personal');
   assert.equal(b.session(clone).stdout, '');
   assert.doesNotMatch(w.history(), /Private text/);
+});
+
+test('every access transition agrees with the panel and rejects stale writes', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const key = 'example.test/studio/shop';
+  const repo = a.checkout('shop', 'https://' + key);
+  a.ws(repo, 'connect', w.team);
+  const modes = ['team', 'rules', 'personal'];
+  for (const before of modes) {
+    for (const after of modes) {
+      changeAccess(a.store, [key], before, 'default');
+      const snapshot = permissions(a.store);
+      changeAccess(a.store, [key], after, 'default', snapshot.version);
+      const current = permissions(a.store);
+      assert.equal(current.repositories[0].mode, after);
+      const team = createTeam(a.store, key);
+      assert.equal(team.canRead(), after !== 'personal');
+      assert.equal(team.teamMode(), after === 'team');
+      if (before === after) assert.equal(current.version, snapshot.version);
+      else assert.throws(() => changeAccess(a.store, [key], before, 'default', snapshot.version), /changed/);
+    }
+  }
+  assert.equal(w.commits(), 0);
 });
