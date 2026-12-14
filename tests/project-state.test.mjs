@@ -354,9 +354,14 @@ test('Claude and Codex session starts read the same board in a primary group and
 
   const peer = join(existing, 'pro');
   f.git(peer, 'switch', '-qc', 'feature/summary');
-  f.ok(peer, run, 'open', '--lane', 'fix', '--slug', 'summary');
+  const peerLog = f.ok(peer, run, 'open', '--lane', 'fix', '--slug', 'summary').split('\n')[0];
   const stopped = f.start(existing, 'codex', { hook_event_name: 'Stop', transcript_path: transcript });
   assert.ok(stopped.includes(`The oneshot run in ${log} is open`));
+
+  put(join(state, `.run-stop-target-${sessionTag}`), peerLog + '\n');
+  f.ok(worker, run, 'request', 'Check the printed summary');
+  f.start(existing, 'codex', { hook_event_name: 'UserPromptSubmit', transcript_path: transcript, prompt: 'Start a new task' });
+  assert.equal(f.start(existing, 'codex', { hook_event_name: 'Stop', transcript_path: transcript }), '');
 
   const nested = f.mirror(join(f.t3, 't3-nested'));
   f.git(nested, 'init', '-qb', 'main');

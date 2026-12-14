@@ -120,11 +120,15 @@ runner_log=""
 run_directory="$root"
 if [ -z "$primary" ] && { [ -n "$transcript" ] || [ -n "$session_id" ]; }; then
   group_state="$project_state/.run-stop-target-$session_tag"
+  old_binding=""
   # Older T3 sessions recorded their active run before grouping mirrors shared state.
-  if [ ! -f "$group_state" ] && [[ "${root##*/}" == t3-* ]] &&
-    checkout_id="$(node "$state_path" --checkout-id "$root" 2>/dev/null)"; then
+  if [[ "${root##*/}" == t3-* ]] && checkout_id="$(node "$state_path" --checkout-id "$root" 2>/dev/null)"; then
     old_binding="${project_state%/*}/$checkout_id/${group_state##*/}"
-    if [ -f "$old_binding" ] && [ ! -L "$old_binding" ]; then group_state="$old_binding"; fi
+    if [ "$old_binding" = "$group_state" ] || [ ! -f "$old_binding" ] || [ -L "$old_binding" ]; then
+      old_binding=""
+    elif [ ! -f "$group_state" ]; then
+      group_state="$old_binding"
+    fi
   fi
   [ ! -L "$group_state" ] || group_state=""
   if [ -n "$group_state" ] && [ -f "$group_state" ]; then
@@ -133,7 +137,9 @@ if [ -z "$primary" ] && { [ -n "$transcript" ] || [ -n "$session_id" ]; }; then
       "UserPromptSubmit:The oneshot run in "*" is open and this turn ended with steps still open:"*| \
       "UserPromptSubmit:The oneshot series in "*" is open, "*| \
       "UserPromptSubmit:Asks are still open in $requests:"*) ;;
-      UserPromptSubmit:*) rm -f "$group_state" 2>/dev/null ;;
+      UserPromptSubmit:*)
+        rm -f "$group_state" 2>/dev/null
+        if [ -n "$old_binding" ] && [ "$old_binding" != "$group_state" ]; then rm -f "$old_binding" 2>/dev/null; fi ;;
     esac
     if [ -f "$group_state" ]; then bound_run="$previous_run"; fi
   fi
