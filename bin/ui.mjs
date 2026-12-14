@@ -32,9 +32,10 @@ if (!Number.isInteger(first) || first < 1 || first > 65535 || unknown) {
 
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const token = randomBytes(16).toString('hex');
-const page = () => readFileSync(join(repo, 'ui', 'index.html'), 'utf8').replace('__TOKEN__', token);
-const SCRIPTS = new Set(['/panel.js', '/range.js']);
-const script = (path) => readFileSync(join(repo, 'ui', path.slice(1)), 'utf8');
+// Keep the assets and the loaded API on the same revision until the next launch.
+const page = readFileSync(join(repo, 'ui', 'index.html'), 'utf8')
+  .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid));
+const scripts = new Map(['panel.js', 'range.js'].map(name => ['/' + name, readFileSync(join(repo, 'ui', name), 'utf8')]));
 
 function revision() {
   try {
@@ -132,9 +133,9 @@ function handler(port, panel) {
         }
       }
       if (req.method === 'GET') {
-        if (path === '/') return send(res, 200, page(), 'text/html; charset=utf-8');
-        if (SCRIPTS.has(path)) return send(res, 200, script(path), 'text/javascript; charset=utf-8');
-        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, pid: process.pid, revision: startedAt });
+        if (path === '/') return send(res, 200, page, 'text/html; charset=utf-8');
+        if (scripts.has(path)) return send(res, 200, scripts.get(path), 'text/javascript; charset=utf-8');
+        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, pid: process.pid, revision: startedAt, outdated: startedAt !== revision() });
         if (path === '/api/state') return send(res, 200, status(repo));
         if (path === '/api/today') return send(res, 200, panel.today({ check: url.searchParams.get('check') }));
         if (path === '/api/machine') return send(res, 200, panel.machine());

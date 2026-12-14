@@ -300,6 +300,7 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.goto(url('/?view=workspace&name=studio'));
     await page.waitForSelector('#workspace details');
     assert.match(await page.textContent('#workspace-view option:checked'), /studio.*example.test\/second/i);
+    assert.doesNotMatch(await page.textContent('#workspace'), /null/);
     await page.selectOption('#workspace-view', '');
     await page.waitForSelector('#workspace details', { state: 'detached' });
     await page.selectOption('#workspace-view', 'studio');
@@ -456,7 +457,7 @@ test('a server left from before an update of this checkout is replaced', async (
     await draft.waitForSelector('#panel-update');
     assert.equal(await draft.inputValue('#language'), 'Italian');
     await draft.click('#save');
-    await draft.waitForSelector('#result.ok');
+    await draft.waitForSelector('#result[role=status]');
     assert.equal(JSON.parse(readFileSync(config)).language, 'Italian');
   }
 });

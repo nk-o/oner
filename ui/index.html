@@ -206,7 +206,7 @@
   #workspace .item { grid-template-columns: minmax(0, 1fr); }
   #workspace summary { padding: 14px 18px; cursor: pointer; }
   #workspace summary:hover { background: var(--hover); }
-  #workspace summary .sub { margin-left: 8px; }
+  #workspace summary .sub { float: right; margin-left: 8px; }
   #workspace details + details { border-top: 1px solid var(--line); }
   .project-info { padding: 0 18px 16px; }
   .project-info h3 { margin-top: 14px; font-size: 14px; font-weight: 600; }
@@ -257,8 +257,21 @@
   #settings section:not([hidden]) ~ section { margin-top: 32px; }
   #settings :is(input, select) { scroll-margin-block: 100px; }
   #settings .help a, #view-workspace .lead a { text-decoration: underline; text-underline-offset: 3px; }
-  #team-url, #connection-name, #new-name { width: 100%; }
-  #workspace-view { max-width: 100%; }
+  #team-url, #connection-name, #workspace-name { width: 100%; }
+  #workspace-view { width: min(100%, 440px); margin-bottom: 24px; }
+  #connection { margin-top: 12px; }
+  #connection-edit { width: 100%; }
+  #connection-edit summary, #permissions summary { cursor: pointer; font-size: 14px; }
+  #connection-edit .actions { align-items: center; }
+  #connection-edit label { font-size: 14px; font-weight: 560; }
+  #connection-status { font-size: 14px; color: var(--mute); }
+  #connection-status:empty, #permission-note:empty, #permission-message:empty { display: none; }
+  #permissions #permission-mode { width: auto; flex: 1 1 120px; }
+  #selection-count { margin-left: auto; }
+  #permission-list .repo { padding-left: 31px; }
+  #permission-list .repo-name { flex: 1; min-width: 0; font-size: 14px; }
+  #permission-list .mode { margin-left: auto; text-align: right; font-weight: 400; max-width: 40%; }
+  #permission-list .project + .project { border-top: 1px solid var(--line); }
   #view-workspace .lead .actions { margin: 0; align-items: center; gap: 16px; font-size: 14px; }
   #settings-nav a:nth-last-child(2) { margin-top: 12px; }
   #connection button:disabled { opacity: .5; cursor: default; }
@@ -272,14 +285,13 @@
   #permissions input[type=checkbox] { width: 17px; height: 17px; flex: none; accent-color: var(--ink); }
   #permissions button:disabled { opacity: .5; cursor: default; }
   #permissions fieldset .actions { margin: 0; align-items: center; }
-  #permission-list { max-height: 380px; overflow: auto; }
-  #permission-list label { padding: 6px 4px; }
+  #permission-list { border-block: 1px solid var(--line); max-height: 380px; overflow: auto; }
+  #permission-list label { padding: 6px 4px; line-height: 20px; }
   #permission-list label:hover { background: var(--hover); }
   #permission-list .project { font-weight: 560; }
   #permission-list small { display: block; color: var(--mute); }
-  #permissions summary { cursor: pointer; }
   #lookup-origin { margin: 8px 0; }
-  #permission-message { overflow-wrap: anywhere; }
+  #permission-message { margin-bottom: 12px; overflow-wrap: anywhere; }
   #permission-message.error { color: var(--danger); }
   #parallel { width: 96px; }
   @media (max-width: 880px) {
@@ -394,6 +406,7 @@
   </div>
 </header>
 <main>
+  <p class="notice quiet" id="panel-update" role="status" hidden></p>
   <div id="view-today" hidden>
     <h1 class="sr-only">Today</h1>
     <section class="activity" aria-labelledby="h-activity">
@@ -408,10 +421,10 @@
   <div id="view-workspace" hidden>
     <div class="lead">
       <h1 class="page-title">Workspace</h1>
-      <div class="actions"><a href="/?view=settings&amp;section=team" data-view-link="settings">Team workspace</a>
+      <div class="actions"><a href="/?view=settings&amp;section=team" data-view-link="settings">Manage access</a>
         <button class="btn" id="workspace-refresh">Refresh</button></div>
     </div>
-    <select id="workspace-view" aria-label="Workspace to view"></select>
+    <select id="workspace-view" aria-label="Workspace to view" hidden></select>
     <div id="workspace" aria-live="polite"></div>
   </div>
   <div id="view-machine" hidden><h1 class="page-title">Machine</h1><div id="machine"><p class="loading">Checking this machine…</p></div></div>
@@ -450,21 +463,27 @@
 
     <section data-category="team" aria-labelledby="h-team">
       <h2 id="h-team">Team workspace</h2>
-      <p class="help">Choose a workspace to manage its connection and repository permissions. Switching views leaves permissions unchanged.</p>
       <form class="card lang" id="connection">
-        <select id="connection-name" aria-label="Workspace to manage" disabled></select>
-        <input type="text" id="new-name" aria-label="New workspace name" placeholder="Workspace name, e.g. studio" pattern="[a-z][a-z0-9\-]{0,39}" maxlength="40" hidden>
+        <select id="connection-name" aria-label="Workspace to manage" hidden disabled></select>
+        <input type="text" id="workspace-name" aria-label="New workspace name" placeholder="Workspace name, e.g. studio" pattern="[a-z][a-z0-9\-]{0,39}" maxlength="40" hidden>
         <p id="connection-status" role="status">Reading connection…</p>
-        <label for="team-url">Private Git URL</label>
-        <input type="text" id="team-url" placeholder="git@example.com:studio/workspace.git" autocomplete="off" spellcheck="false" aria-describedby="git-help" disabled>
-        <p class="sub" id="git-help">Use an empty private repository or an existing Oner workspace. Git uses this computer’s sign-in. Leave out passwords and tokens.</p>
-        <button class="btn primary" id="connect" disabled>Connect</button>
-        <button class="btn" type="button" id="personal" hidden>Disconnect</button>
+        <button class="btn" type="button" id="retry-connection" hidden>Retry</button>
+        <details id="connection-edit" hidden>
+          <summary>Connection settings</summary>
+          <div class="actions">
+            <label for="team-url">Private Git URL</label>
+            <input type="text" id="team-url" placeholder="git@example.com:studio/workspace.git" autocomplete="off" spellcheck="false" aria-describedby="git-help" disabled>
+            <p class="sub" id="git-help">Use an empty private repository or an existing Oner workspace. Git uses this computer’s sign-in. Leave out passwords and tokens.</p>
+            <button class="btn primary" id="connect" disabled>Connect</button>
+            <button class="btn" type="button" id="personal" hidden>Disconnect</button>
+          </div>
+        </details>
         <p class="sub" id="connection-message" role="status"></p>
       </form>
-      <div id="permissions">
+      <div id="permissions" hidden>
         <h2>Repository permissions</h2>
-        <p class="help">Personal repositories stay offline. Choose Rules only to read project rules without sharing edits. Team also allows shared tasks and edits. Your personal runs always stay on this computer.</p>
+        <p class="help">Select repositories, choose access and review the changes. Personal runs stay on this computer.</p>
+        <p class="sub" id="permission-message" role="status"></p>
         <fieldset class="card" disabled hidden>
           <p id="permission-note" class="sub"></p>
           <input type="text" id="permission-search" aria-label="Search projects or repositories" placeholder="Search projects or repositories" autocomplete="off">
@@ -473,7 +492,6 @@
             <button type="button" class="btn" id="clear-selection">Clear</button>
             <span class="sub" role="status" id="selection-count"></span>
           </div>
-          <div id="permission-list"></div>
           <div class="actions">
             <select id="permission-mode" aria-label="Access for selected repositories">
               <option value="rules">Rules only</option>
@@ -482,10 +500,12 @@
             </select>
             <button type="button" class="btn primary" id="apply-access" disabled>Review access</button>
           </div>
+          <p class="sub" id="access-help"></p>
           <div id="terminal-access" hidden>
             <p class="sub">Run this command from the Oner checkout in a terminal to review the selection. Reload permissions after confirming.</p>
             <textarea class="editor small" id="access-command" aria-label="Terminal command" readonly></textarea>
           </div>
+          <div id="permission-list"></div>
           <details>
             <summary>Check another repository</summary>
             <p class="sub">Look up an exact origin locally. This won’t register it with the team.</p>
@@ -495,7 +515,6 @@
         </fieldset>
         <div class="actions">
           <button type="button" class="btn" id="reload-access">Reload permissions</button>
-          <p class="sub" id="permission-message" role="status"></p>
         </div>
       </div>
     </section>
@@ -594,6 +613,24 @@
 
 <script>
 const TOKEN = "__TOKEN__";
+const panelPid = Number("__PANEL_PID__");
+let writeToken = TOKEN;
+
+async function panelPost(path, body) {
+  const post = token => fetch(path, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Token": token },
+    body: JSON.stringify(body),
+  });
+  const token = writeToken;
+  const response = await post(token);
+  // Only a refused token proves the server never started the write.
+  if (response.status !== 403) return response;
+  const fresh = /const TOKEN = "([0-9a-f]+)"/.exec(await (await fetch("/")).text())?.[1];
+  if (!fresh || fresh === token) return response;
+  writeToken = fresh;
+  return post(fresh);
+}
+
 const $ = (id) => document.getElementById(id);
 let state = null;
 let draft = null;
@@ -977,11 +1014,7 @@ $("save").addEventListener("click", async () => {
   button.disabled = true;
   button.textContent = "Saving…";
   try {
-    const res = await fetch("/api/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Token": TOKEN },
-      body: JSON.stringify(changes()),
-    });
+    const res = await panelPost("/api/config", changes());
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
     state = body.state;
