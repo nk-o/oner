@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { stateFor } from './project-state-fixture.mjs';
 
@@ -278,6 +279,74 @@ test('a grouping session above the workspace still reads its board', (t) => {
   });
   assert.equal(start.status, 0, start.stderr);
   assert.match(start.stdout, /6 working/);
+});
+
+function groupingFixture(t) {
+  const f = fixture(t);
+  const group = join(f.base, 'work', 'plugins');
+  const repos = ['free', 'pro'].map((name) => f.repo(`work/plugins/${name}`));
+  const mirror = (folder, children = repos) => {
+    for (const repo of children) {
+      f.git(repo, 'worktree', 'add', '--detach', join(folder, basename(repo)));
+    }
+    return folder;
+  };
+  const t3 = join(f.home, '.t3', 'worktrees', 'plugins');
+  const start = (cwd, host) => {
+    const result = spawnSync('bash', [hook, '--host', host], {
+      env: f.env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SessionStart', cwd }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  return { ...f, group, repos, t3, mirror, start };
+}
+
+test('Claude and Codex session starts read the same board in a primary group and its T3 mirrors', (t) => {
+  const f = groupingFixture(t);
+  const existing = f.mirror(join(f.t3, 't3-existing'));
+  const fresh = f.mirror(join(f.t3, 't3-fresh'));
+  const state = f.state(f.group);
+  const oldState = join(dirname(state), createHash('sha256').update(existing).digest('hex'));
+  mkdirSync(oldState, { mode: 0o700 });
+  put(join(oldState, '.project'), existing);
+  put(join(state, 'board.md'), '| 6 | working | Save the report |\n');
+  put(join(state, '6.inbox.md'), 'Check the report totals\n');
+
+  for (const group of [f.group, existing, fresh]) {
+    for (const host of ['claude', 'codex']) {
+      assert.match(f.start(group, host), /6 working/, `${host} misses the shared board from ${group}`);
+    }
+    assert.equal(f.state(group), state);
+    assert.equal(readFileSync(join(f.state(group), '6.inbox.md'), 'utf8'), 'Check the report totals\n');
+    assert.deepEqual(readdirSync(group).sort(), ['free', 'pro']);
+  }
+  assert.notEqual(f.state(join(fresh, 'free')), state);
+  assert.equal(f.state(join(fresh, 'free')), f.state(f.repos[0]));
+});
+
+test('distinct migrated state, partial mirrors and independent grouping folders keep their identities', (t) => {
+  const f = groupingFixture(t);
+  const state = f.state(f.group);
+  put(join(state, 'board.md'), '| 6 | working | Save the report |\n');
+
+  const distinct = f.mirror(join(f.t3, 't3-distinct'));
+  put(join(distinct, '.oner', 'board.md'), '| 9 | working | Separate release |\n');
+  put(join(distinct, '.oner', '9.inbox.md'), 'Prepare the release notes\n');
+  const token = confirm(f.ok(distinct, migrate, distinct));
+  f.ok(distinct, migrate, '--confirm', token);
+  const distinctState = f.state(distinct);
+  assert.notEqual(distinctState, state);
+  assert.match(f.start(distinct, 'codex'), /9 working/);
+  assert.equal(readFileSync(join(distinctState, '9.inbox.md'), 'utf8'), 'Prepare the release notes\n');
+  assert.equal(existsSync(join(distinct, '.oner')), false);
+
+  const partial = f.mirror(join(f.t3, 't3-partial'), [f.repos[0]]);
+  const independent = f.mirror(join(f.base, 'release-worktrees'));
+  for (const group of [partial, independent]) {
+    assert.notEqual(f.state(group), state);
+    assert.doesNotMatch(f.start(group, 'claude'), /6 working/);
+  }
 });
 
 test('retry stops only an unchanged migrated log that disappeared from the legacy run', (t) => {
