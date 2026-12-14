@@ -29,6 +29,9 @@ test('every target ships the session references linked from its installed rules 
     assert.deepEqual(links, ['claude-code.md', 'codex.md', 'cursor.md', 't3-code.md'], name);
     for (const link of links) assert.ok(files.get(join('oner/session', link))?.data.length, `${name}: ${link}`);
     assert.equal(files.has(join(spec.skills, 'oneshot/SKILL.md')), false, name);
+    if (!spec.sharesSkillsWith || !config.targets[spec.sharesSkillsWith].enabled) {
+      assert.ok(files.has(join(spec.skills, 'oneshot/project-state.mjs')), name);
+    }
   }
 });
 

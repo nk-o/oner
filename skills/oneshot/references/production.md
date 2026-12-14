@@ -39,7 +39,7 @@ production as it is, and paste what it printed into **Checks**.
 ## The program
 
 The program folder lives in the primary checkout (the first entry of `git worktree list`), at
-`.oner/NNN-slug/` with the next free number there, so a branch switch or a removed worktree
+`NNN-slug/` in the directory printed by `node {{skills_dir}}/oneshot/project-state.mjs "$PWD" --create`, with the next free number there, so a branch switch or a removed worktree
 never touches it. It holds `program.json` and a series log `oneshot.md` with a `## Now`
 section. Write `program.json` once; after that it changes only through `series.mjs`, `amend`
 included, never by hand.

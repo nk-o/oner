@@ -17,7 +17,7 @@
 | `bin/devservers.mjs` | the dev server reaper. Agent hooks run it to stop dev servers in linked worktrees that sat idle, sooner under memory pressure, and agents run its `gate` before a server or a heavy check. |
 | `targets/` | for each agent, the hooks and settings keys the build owns there. |
 | `~/.oner/config.json` | personal settings. `config.schema.json` in the checkout describes every key, and a missing config means the defaults. |
-| `~/.oner/workspace/` | active runs, archives, the private team clone and pending changes. |
+| `~/.oner/workspace/` | project state shared by worktrees, local run history, the private team clone, and pending changes. |
 | `local/` | personal additions, ignored by git, including `local/ports.md`, the machine's dev port registry. |
 
 ## The build
@@ -37,7 +37,7 @@ there and every hook or settings key it owns. The build deletes only files on th
 own skills and anything the agent puts there stay. `enabled: false` for an agent removes what the
 build put there, and a new `dir` moves it. The build also links `~/.local/bin/oner` to
 `bin/oner.mjs`, which opens the panel. It replaces only a link whose target no longer exists, and
-leaves anything else at that path alone. `.build-state.json` records which directories the
+leaves anything else at that path alone. The private build record remembers which directories the
 checkout installed into for each home directory, and which agents the last build skipped, so the
 hooks retry a skipped agent and report it until it installs. A worktree of this repository has no
 such file, so it never rebuilds over the main checkout's install.

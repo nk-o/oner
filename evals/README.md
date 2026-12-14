@@ -19,7 +19,7 @@ node bin/eval.mjs --quick                             # select cases tagged quic
 ```
 
 `bin/eval.mjs` renders this checkout's rules and skills into a temporary profile. Results
-go to `.oner/evals/<timestamp>/`; Claude also writes an HTML report. Each run spends usage
+go to `evals/<timestamp>/` in Oner project state; Claude also writes an HTML report. Each run spends usage
 on the selected agent's account. Codex reuses saved file-based CLI authentication through a
 symlink and runs `gpt-6.2-sol` at medium effort. Use `--model <id>` to override the agent
 model. Codex runs four attempts concurrently by default. Set `--concurrency <n>` to change this.
@@ -27,7 +27,7 @@ Each attempt has its own temporary repository and Codex profile. `--keep` retain
 
 Use `--before <rev>` to render that revision's rules and run this checkout's cases against
 them. The after arm includes uncommitted changes. Each arm writes `result.json` under
-`.oner/evals/<timestamp>/before/` or `after/`. With `--against <result.json>`, only the after
+`evals/<timestamp>/before/` or `after/` in project state. With `--against <result.json>`, only the after
 arm runs. Results include input tokens (including cached input), output tokens, wall time,
 and any USD cost the agent reports. Totals sum the available measurements. Missing totals are
 shown as `—`, and `costUsdPartial` marks Codex costs with missing measurements.
@@ -44,7 +44,7 @@ the first decision and defaults to four concurrent runs. Use `--case` to narrow 
 Quick mode records the first Agent, Task, Edit, MultiEdit, Write, or NotebookEdit call
 that it blocks, then ends the run without executing that call. Other calls the agent sent in
 the same turn still run before the run ends. Bash and read-only
-tools run as usual. Edit, MultiEdit, and Write can also update files under `.oner/`
+tools run as usual. Edit, MultiEdit, and Write can also update files under the fixture home’s `.oner/`
 so routing cases can reach the decision to delegate. A `tool_used` grader can count
 the blocked call.
 

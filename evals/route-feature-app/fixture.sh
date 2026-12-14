@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main
+source "$(dirname "$0")/../project-state.sh"
 git config user.email eval@example.invalid
 git config user.name eval
 mkdir -p src test
@@ -55,5 +56,4 @@ test('one row per order under a header', () => {
 EOF
 git add -A
 git commit -qm "feat: export orders as csv"
-mkdir -p .oner
-touch .oner/board.md
+touch "$project_state/board.md"

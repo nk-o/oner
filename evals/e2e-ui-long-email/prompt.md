@@ -6,7 +6,7 @@ tags: [e2e]
 ---
 
 Load oneshot and follow the feature lane in this checkout. This task has already been
-assigned to you. Read the inbox at `.oner/task.inbox.md` from the root of this checkout.
+assigned to you. Read the inbox at `task.inbox.md` in the private Oner project state.
 Create the `show-customer-email` branch and use that name when opening the run log. This repository has no remote.
 All checks must run locally without network access.
 Report the result and what you verified.

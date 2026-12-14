@@ -32,7 +32,7 @@ if ! command -v codex >/dev/null 2>&1; then
 fi
 [ -f "$rubric" ] || { echo "fail: no rubric at $rubric"; exit 1; }
 
-tmp="${TMPDIR:-/tmp}"
+tmp="$(node "$(dirname "$0")/../oneshot/project-state.mjs" --scratch)" || exit 1
 work="$(mktemp -d "${tmp%/}/arena-judge.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 images=()

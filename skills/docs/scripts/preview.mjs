@@ -8,16 +8,17 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
+import { relocatedPath, stateProject } from '../../oneshot/project-state.mjs';
+
 const args = process.argv.slice(2);
-const run = args[0] && resolve(args[0]);
+const run = args[0] && relocatedPath(resolve(args[0]));
 if (!run || !['articles', 'edits', 'run.md'].some((name) => existsSync(join(run, name)))) {
   console.error('Usage: node preview.mjs <run folder with run.md, articles/ or edits/> [--site <host>]');
   process.exit(2);
 }
 const siteIndex = args.indexOf('--site');
 const site = siteIndex === -1 ? '' : args[siteIndex + 1];
-// The run folder sits in <repo>/.oner/, beside the repo's .claude/docs.json.
-const contract = join(run, '..', '..', '.claude', 'docs.json');
+const contract = join(stateProject(run) ?? process.cwd(), '.claude', 'docs.json');
 const product = existsSync(contract) ? JSON.parse(readFileSync(contract, 'utf8')).product ?? '' : '';
 const name = `${product ? `${product} ` : ''}Docs Preview`;
 

@@ -5,16 +5,20 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { createTeam } from './team.mjs';
-import { ensureIgnored, hasTask, resumeBranch, save, store, taskId, tasks, repoKey, teamRepoKey } from './workspace.mjs';
+import { hasTask, resumeBranch, save, store, taskId, tasks, repoKey, teamRepoKey } from './workspace.mjs';
 
 const lanes = new URL('./lanes/', import.meta.url);
 const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
   'Options: open [--inbox <absolute path>] [--team-task <id> [--executor <name>]], inbox [--attach <absolute path>] [--seen <count>]';
 const itemPattern = /^- \[([ x])\] (.*)$/;
 const skipPattern = /^(.*?)( skip: .*)?$/;
+
+import { checkMigrationConflict, contains, projectState, relocatedPath } from './project-state.mjs';
+import { commit, runLocked } from './state-lock.mjs';
 
 class Refusal extends Error {}
 
@@ -59,18 +63,20 @@ function readDirectory(path) {
 
 function findLog(root, branch, includeDone = false) {
   if (branch === 'HEAD') return;
-  const folder = join(root, '.oner');
+  const folder = projectState(root);
   let latestDone;
+  const active = [];
   for (const name of readDirectory(folder).map((entry) => entry.name).sort()) {
     if (name.startsWith('.')) continue;
     const path = join(folder, name, 'oneshot.md');
     if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
     const lines = readFileSync(path, 'utf8').split('\n');
     if (!lines.includes(`Branch. ${branch}`)) continue;
-    if (lines.includes('Status. running') || lines.includes('Status. waiting')) return path;
+    if (lines.includes('Status. running') || lines.includes('Status. waiting')) active.push(path);
     if (includeDone && /^\d{3}-/.test(name) && lines.includes('Status. done')) latestDone = path;
   }
-  return latestDone;
+  if (active.length > 1) throw new Refusal(`Several open logs for ${branch}. Pass --log with one of these paths:\n${active.join('\n')}`);
+  return active[0] ?? latestDone;
 }
 
 function writeAtomic(path, text) {
@@ -177,7 +183,7 @@ function openRun(root, branch, args) {
     else if (flag === '--slug' && slug === undefined) slug = value;
     else if (flag === '--team-task' && teamTask === undefined) teamTask = value;
     else if (flag === '--executor' && executor === undefined) executor = value;
-    else if (flag === '--inbox' && inbox === undefined && isAbsolute(value)) inbox = value;
+    else if (flag === '--inbox' && inbox === undefined && isAbsolute(value)) inbox = relocatedPath(value);
     else requireArgs(false);
   }
   requireArgs(lane && slug && !/[\\/]/.test(slug) && (teamTask || executor === undefined));
@@ -187,7 +193,7 @@ function openRun(root, branch, args) {
     throw new Refusal(`Cannot open a run on the default branch: ${branch}`);
   }
   const existing = findLog(root, branch);
-  if (existing) throw new Refusal(`A run is already open: ${relative(root, existing)}`);
+  if (existing) throw new Refusal(`A run is already open: ${existing}`);
   const kept = workspace(() => {
     const repo = repoKey(root);
     return tasks().find((task) => ['running', 'waiting'].includes(task.status) && task.repo === repo && task.branch === branch);
@@ -197,7 +203,7 @@ function openRun(root, branch, args) {
   const team = teamBoundary(root, teamTask, Boolean(teamTask));
   const steps = laneSteps(lane);
   const base = git('rev-parse', 'HEAD');
-  const folder = join(root, '.oner');
+  const folder = projectState(root, { create: true });
   let number = 0;
   for (const parent of [folder, join(root, 'specs')]) {
     for (const entry of readDirectory(parent)) {
@@ -222,20 +228,19 @@ function openRun(root, branch, args) {
     lines.splice(3, 0, `Task. t${randomUUID().replaceAll('-', '').slice(0, 15)}`);
   }
   const output = nextStep(lines);
-  ensureIgnored(root);
-  mkdirSync(folder, { recursive: true });
-  mkdirSync(directory);
+  mkdirSync(directory, { mode: 0o700 });
   writeAtomic(path, lines.join('\n'));
-  saveCopy(path);
+  saveCopy(path, root);
   if (teamTask) createTeam(store(), teamRepoKey(root)).bindRun(teamTask, attempt, path);
-  return `${summary ?? team}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in team Git.\n` : ''}${relative(root, path)}\n${output}`;
+  return `${summary ?? team}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in team Git.\n` : ''}${path}\n${output}`;
 }
 
 function updateInbox(lines, seen, attach) {
   const index = lines.findIndex((line) => line.startsWith('Inbox. '));
   const match = /^Inbox\. (\d+) (.+)$/.exec(lines[index]?.replace(/\r$/, '') ?? '');
   if (attach !== undefined) {
-    const kept = match?.[2] === attach ? Number(match[1]) : 0;
+    attach = relocatedPath(attach);
+    const kept = match && relocatedPath(match[2]) === attach ? Number(match[1]) : 0;
     const header = `Inbox. ${kept} ${attach}`;
     if (index !== -1) {
       replaceLine(lines, index, header);
@@ -247,7 +252,9 @@ function updateInbox(lines, seen, attach) {
     return seen === undefined ? '' : updateInbox(lines, seen);
   }
   if (!match) return '';
-  const [, stored, path] = match;
+  const [, stored, inbox] = match;
+  const path = relocatedPath(inbox);
+  checkMigrationConflict(path);
   const count = Number(stored);
   let messages = [];
   try {
@@ -256,7 +263,7 @@ function updateInbox(lines, seen, attach) {
     if (error.code !== 'ENOENT') throw error;
   }
   // A restart's brief carries the lines its worker never read, so --seen records them too.
-  const read = seen === undefined ? messages.length : Math.max(count, Number(seen));
+  const read = seen === undefined ? Math.max(count, messages.length) : Math.max(count, Number(seen));
   const unread = messages.slice(count, read);
   const asks = unread.filter((line) => !/^(hold|cancel)$/i.test(line.trim()));
   if (asks.length && lines.some((line) => line.replace(/\r$/, '') === '## Requests')) {
@@ -358,7 +365,7 @@ function main([command, ...args]) {
     const index = args.indexOf('--log');
     if (index !== -1) {
       requireArgs(singleLine(args[index + 1]));
-      override = resolve(args[index + 1]);
+      override = relocatedPath(resolve(args[index + 1]));
       args.splice(index, 2);
     }
     const [first, second, third] = args;
@@ -395,11 +402,25 @@ function main([command, ...args]) {
 
   const root = git('rev-parse', '--show-toplevel');
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-  if (command === 'open') return openRun(root, branch, args);
+  if (command === 'open') {
+    if (process.env.ONER_OPEN_LOCKED === '1') return openRun(root, branch, args);
+    const result = runLocked([fileURLToPath(import.meta.url), ...process.argv.slice(2)],
+      [join(projectState(root), '.runs.lock')], undefined, { ...process.env, ONER_OPEN_LOCKED: '1' });
+    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.status !== 0) {
+      process.exitCode = result.status ?? 1;
+      if (result.error) throw result.error;
+    }
+    return result.stdout ?? '';
+  }
 
   const path = override ?? findLog(root, branch, true) ?? workspace(() => resumeBranch(root, branch)?.path);
   if (!path) throw new Refusal(`No open oneshot run for branch ${branch}.`);
+  if (!contains(projectState(root), path)) {
+    throw new Refusal(`Run log is outside this project's Oner state: ${path}. Import it with migrate.mjs first.`);
+  }
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Refusal(`Run log not found: ${path}`);
+  checkMigrationConflict(path);
   const before = readFileSync(path, 'utf8');
   const lines = before.split('\n');
   const teamTask = lines.find((line) => line.startsWith('Team task. '))?.slice('Team task. '.length);
@@ -418,7 +439,7 @@ function main([command, ...args]) {
   } else if (held.attempt && held.attempt !== attempt) {
     const workspaceTeam = createTeam(store(), teamRepoKey(root));
     const local = workspaceTeam.launched(teamTask);
-    const bound = local?.run;
+    const bound = local?.run && relocatedPath(local.run);
     if (bound && bound !== path && active(bound, local.at)) {
       throw new Refusal(`Attempt ${held.attempt} of team task ${teamTask} belongs to the run in ${bound}. Continue there; this run's attempt ${attempt} no longer holds the task.`);
     }
@@ -428,8 +449,10 @@ function main([command, ...args]) {
   }
   const output = updateRun(command, args, lines);
   const after = lines.join('\n');
-  if (after !== before) writeAtomic(path, after);
-  saveCopy(path);
+  if (after !== before && !commit([{ file: path, raw: before, next: after }], [path + '.lock'])) {
+    throw new Refusal('Another session updated the run. Read its current state and retry.');
+  }
+  saveCopy(path, root);
   return team + output;
 }
 
@@ -477,7 +500,7 @@ function claim(root, task, executor, path) {
   } catch (error) {
     throw new Refusal(error.message);
   }
-  const other = started.already && started.run;
+  const other = started.already && started.run && relocatedPath(started.run);
   if (other && other !== path && active(other, started.at)) {
     throw new Refusal(statSync(other, { throwIfNoEntry: false })
       ? `Team task ${task} already runs on this computer in ${other}. Continue that run, or pause the task before opening another.`
@@ -490,11 +513,11 @@ function claim(root, task, executor, path) {
   return { attempt: started.attempt, summary: `${context.text}\n` };
 }
 
-function saveCopy(path) {
-  const saved = workspace(() => save(path));
+function saveCopy(path, root) {
+  const saved = workspace(() => save(path, { root }));
   if (saved?.outcome === 'conflict') {
     process.stderr.write(`This run changed in another checkout too. The local workspace keeps that version and set this copy aside (\`workspace.mjs show ${saved.id}\`). ` +
-      `To continue from that version, move this run folder out of the checkout and run \`run.mjs next\`; to make this copy the current one, run \`workspace.mjs save --force --log ${path}\`.\n`);
+      `To continue from that version, move this run folder aside within the private workspace and run \`run.mjs next\`; to make this copy the current one, run \`workspace.mjs save --force --log ${path}\`.\n`);
   }
 }
 

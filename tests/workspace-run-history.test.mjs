@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { stateFor } from './project-state-fixture.mjs';
+
 const workspace = fileURLToPath(new URL('../skills/oneshot/workspace.mjs', import.meta.url));
 const runner = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
 const branch = 'feature/report';
@@ -61,7 +63,8 @@ function profile(t) {
     assert.equal(result.status, 2, result.stderr);
     return result.stderr;
   };
-  const log = (cwd, state = '.oner') => join(cwd, state, folder, 'oneshot.md');
+  const state = (cwd) => stateFor(cwd, env);
+  const log = (cwd, legacy) => join(legacy ? join(cwd, legacy) : state(cwd), folder, 'oneshot.md');
   const save = (cwd) => ws(cwd, 'save', '--log', log(cwd)).trim().split(' ')[1];
   const seedRun = (cwd, status = 'done') => {
     mkdirSync(dirname(log(cwd)), { recursive: true });
@@ -75,7 +78,7 @@ function profile(t) {
   };
   const blobs = (id) => readdirSync(join(store, 'tasks', id, 'blobs')).sort();
   const token = (cwd, id) => /--confirm ([a-f0-9]{64})\n$/.exec(ws(cwd, 'cleanup', id))?.[1];
-  return { base, home, store, env, clone, log, seedRun, save, blobs, token, ws, run, refused };
+  return { base, home, store, env, git, clone, log, state, seedRun, save, blobs, token, ws, run, refused };
 }
 
 test('closed and unrelated runs stay out of default discovery and history restores on request', (t) => {
@@ -158,7 +161,9 @@ test('cleanup rechecks the actual saved log when a checkout uses a different sta
   const a = m.clone('first');
   const id = m.seedRun(a);
   const oldLog = m.log(a, '.specs');
-  renameSync(join(a, '.oner'), join(a, '.specs'));
+  mkdirSync(dirname(oldLog), { recursive: true });
+  renameSync(m.log(a), oldLog);
+  renameSync(join(dirname(m.log(a)), 'evidence.txt'), join(dirname(oldLog), 'evidence.txt'));
   m.ws(a, 'save', '--log', oldLog);
   const token = m.token(a, id);
   writeFileSync(oldLog, logText('waiting'));
@@ -336,7 +341,7 @@ test('older checkout and workspace paths preserve waiting work and late requests
   mkdirSync(legacy, { recursive: true });
   const hash = createHash('sha256').update(readFileSync(oldLog)).digest('hex');
   assert.match(m.ws(a, 'import'), /imported 1, unchanged 0, conflicts 0/);
-  assert.equal(existsSync(oldLog), false);
+  assert.equal(existsSync(oldLog), true, 'import leaves the legacy copy until confirmation');
   assert.match(m.ws(a, 'list'), /waiting.*Confirm the example/);
   assert.match(m.run(a, 'next'), /Open requests: 1/);
   assert.match(m.ws(a, 'import'), /imported 0, unchanged 1, conflicts 0/);
@@ -345,7 +350,37 @@ test('older checkout and workspace paths preserve waiting work and late requests
   rmSync(a, { recursive: true, force: true });
   const b = m.clone('fresh');
   assert.match(m.run(b, 'next'), /Open requests: 1/);
-  assert.equal(readFileSync(join(b, '.oner', 'requests.md'), 'utf8'), 'Check the export later\n');
+  assert.equal(readFileSync(join(m.state(b), 'requests.md'), 'utf8'), 'Check the export later\n');
   m.run(b, 'status', 'running');
   assert.match(m.ws(b, 'list'), /running.*Confirm the example/);
+});
+
+test('cleanup accepts a retired attempt that shares its final run with another worktree', (t) => {
+  const m = profile(t);
+  const primary = m.clone('primary');
+  const linked = join(m.base, 'linked');
+  m.git(primary, 'worktree', 'add', '-qb', 'backup', linked);
+  const id = m.seedRun(primary);
+  const record = join(m.store, 'tasks', id, 'task.json');
+  const task = JSON.parse(readFileSync(record, 'utf8'));
+  const [attempt] = task.attempts;
+  for (const root of [primary, linked]) {
+    const old = m.log(root, '.oner');
+    mkdirSync(dirname(old), { recursive: true });
+    writeFileSync(old, logText());
+    writeFileSync(join(dirname(old), 'evidence.txt'), 'Final evidence\n');
+  }
+  writeFileSync(record, JSON.stringify({
+    ...task,
+    attempts: [
+      { ...attempt, log: m.log(primary, '.oner') },
+      { ...attempt, checkout: realpathSync(linked), log: m.log(linked, '.oner'), rev: task.rev - 1 },
+    ],
+  }));
+  const imported = m.ws(primary, 'import');
+  const token = /--confirm ([a-f0-9]{64})/.exec(imported)[1];
+  assert.match(m.refused(primary, 'cleanup', id), /has not synced the final run/);
+  const migration = fileURLToPath(new URL('../skills/oneshot/migrate.mjs', import.meta.url));
+  execFileSync(process.execPath, [migration, '--confirm', token], { cwd: primary, env: m.env });
+  assert.match(m.ws(primary, 'cleanup', id), /superseded files/);
 });

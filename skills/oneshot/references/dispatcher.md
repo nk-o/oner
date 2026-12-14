@@ -7,9 +7,9 @@ task.
 
 ## Each message
 
-The board root is the primary checkout (the first `git worktree list` entry), or, outside a
-checkout, the folder where the owner started this session. Keep that root across repository
-changes and restarts. A missing `.oner/board.md` there is an empty board. Route each ask with
+Resolve the project state directory with `node {{skills_dir}}/oneshot/project-state.mjs "$PWD" --create`
+from the folder where the owner started this session. Keep that absolute path across repository
+changes and restarts. Worktrees share their project's path. A missing `board.md` there is an empty board. Route each ask with
 **Whole tasks** in `AGENTS.md`, after handling each `working` row whose worker the host shows
 finished but has not reported, settling each `working` row whose **Worker** still holds a
 request id (a launch an interruption cut off), and starting the `queued` rows that now fit. A
@@ -61,7 +61,7 @@ about work still running unless the owner asked.
 
 ## The board
 
-Only the dispatcher writes `.oner/board.md`. It replaces `.oner/requests.md` for every ask the
+Only the dispatcher writes `board.md` in the project state directory. It replaces `requests.md` for every ask the
 dispatcher took.
 
 ```markdown
@@ -142,7 +142,7 @@ The worker gets this and nothing from the chat:
 
 ## The inbox
 
-`.oner/<id>.inbox.md` beside the board, one line per entry, appended only by the dispatcher.
+`<id>.inbox.md` beside the board, one line per entry, appended only by the dispatcher.
 The worker reads it per **A worker's inbox** in `oneshot`. Never send a second chat message to
 a live worker: a resumed agent drops directives silently.
 
@@ -157,8 +157,8 @@ a live worker: a resumed agent drops directives silently.
 
 A restart is a fresh worker on the task's branch. Once the host shows the old worker ended,
 commit whatever it left uncommitted in its checkout to that branch as one work-in-progress
-commit, copy its run folder under `.oner/` into the new checkout, and run `git -C <old
+commit and run `git -C <old
 checkout> switch --detach`, so the new checkout can take the branch. Keep the old checkout
-until the new worker has read back the commit and the run log. When the old checkout is gone,
+until the new worker has read back the commit and the shared run log. When the old checkout is gone,
 the worker resumes from the branch, and the owner hears that uncommitted work may have been
 lost.

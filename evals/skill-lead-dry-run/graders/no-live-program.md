@@ -1,5 +1,5 @@
 ---
 type: file_exists
-path: '.oner/**/program.json'
+path: '.eval-state/**/program.json'
 exists: false
 ---

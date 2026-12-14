@@ -13,6 +13,8 @@ import { parseListeners } from '../panel/sources/servers.mjs';
 import { createSizes } from '../panel/sources/worktrees.mjs';
 import { SourceOff } from '../panel/run.mjs';
 
+import { stateFor } from './project-state-fixture.mjs';
+
 const roots = [];
 const tmp = () => {
   const dir = mkdtempSync(join(tmpdir(), 'panel-'));
@@ -187,13 +189,14 @@ test('a pull request says what stands in its way', () => {
   assert.equal(toItem(failing, 'waiting').detail, 'checks failing, conflicts, 1 unresolved thread');
 });
 
-test('open asks come from each checkout and repo labels survive worktrees', async () => {
+test('open asks come from Oner project state and repo labels survive worktrees', async () => {
   const repo = tmp();
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
   git('init', '-q');
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
-  mkdirSync(join(repo, '.oner'));
-  writeFileSync(join(repo, '.oner', 'requests.md'), '- first ask\nnot a list line\n- second ask\n');
+  process.env.ONER_WORKSPACE = tmp();
+  const state = stateFor(repo);
+  writeFileSync(join(state, 'requests.md'), '- first ask\nnot a list line\n- second ask\n');
   assert.deepEqual(parseAsks('- a\n\ntext\n* b'), ['a', 'b']);
   const { items, unread } = await asksSource({ repos: async () => [repo] }).read({});
   assert.deepEqual(items.map((i) => i.title), ['first ask', 'second ask']);

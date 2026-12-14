@@ -19,9 +19,8 @@ brief in this checkout. Otherwise, in the owner's Claude Code or T3 Code session
 the next step with its full text, `done "<title>"` ticks it (`--skip "<reason>"` for a step
 you decide not to run), `reopen "<title>"` opens it and every step after it again, `lane`
 switches the lane, and `request`, `decide`, `inbox`, and `status` write the rest. It refuses a
-step out of order and a `done` status with lines still open. Each write also copies the run
-folder into the local workspace in Oner's data directory, so a run
-outlives its checkout; a final `status` archives it there.
+step out of order and a `done` status with lines still open. Each write saves a revision of the run folder in local history. Both the live files and
+history outlive the checkout; a final `status` archives the run.
 
 In a checkout with workspace rules, `open`, `next`, and `done` first bring in the
 team's projects and rules for this repository and print what changed since the last step. When
@@ -64,7 +63,7 @@ and the next step follows.
 **A message during the run.** Before acting on it, add each ask with `run.mjs request "<the
 user's words>"`, one per item of a list. An ask inside the current work joins it. One that needs
 its own pull request becomes a new stage per **Changing the plan** in `series.md` when it serves
-the program, and otherwise a line in `.oner/requests.md`. A question gets its answer in a
+the program, and otherwise a line in the project state directory’s `requests.md`. A question gets its answer in a
 status note. Tick each with `run.mjs request --tick <n> "<commit | answered | declined: why |
 moved: where>"`.
 
@@ -196,10 +195,10 @@ it, `git switch -c <slug>`. A worktree the app created counts: adopt it per `AGE
 create the branch there.
 
 Then `run.mjs open --lane <lane> --slug <slug> --request "<the request, verbatim>"`, one
-`--request` per ask when the task holds several, plus each line of `.oner/requests.md` this run
-takes on (delete it there). It ignores `.oner/` in `.gitignore`, takes the next free number
-across `.oner/` and `specs/`, writes `.oner/NNN-slug/oneshot.md` with the lane's steps and the
-tail's, and prints the first step. Every later step reuses that folder, `spec` included; a kept
+`--request` per ask when the task holds several, plus each line of `requests.md` this run
+takes on (delete it there). It prints the absolute path to `NNN-slug/oneshot.md` in the
+project state directory, with the next free number across that directory and kept specs.
+Every later step reuses that folder, `spec` included; a kept
 spec puts `spec.md` and `plan.md` under `specs/NNN-slug/` while the log stays here. Mirror the
 steps in the host's todo tool when it has one.
 
@@ -216,10 +215,8 @@ Fill the `Issue.` line with **Find the issue before the work** in `issue-tracker
 first step. If the issue is in progress elsewhere, recommend waiting and ask before duplicating
 the work; an away run stops there. Move each issue to started once the gate is settled.
 
-**An improve-code plan.** A task that names a `.oner/` folder whose plan.md has a `Source.
-improve-code` line takes the lane its `Lane.` line names. Move its files from the primary
-checkout into the run folder and delete the source. In the primary checkout's
-`.oner/improve-code.md`, put this branch on each **Planned** line that names the folder, and take
+**An improve-code plan.** A task that names a folder in the project state directory whose plan.md has a `Source.
+improve-code` line takes the lane its `Lane.` line names. Move its files from that folder into the run folder and delete the source. In the project state directory’s `improve-code.md`, put this branch on each **Planned** line that names the folder, and take
 those lines out if the run ends stopped. Copy the plan's **Decisions** into **Gate**; the gate
 step posts its screen and asks only the stop-list items they leave open. In the feature lane,
 skip **Ground and gate** and **Spec** as `approved improve-code plan <path>` and build the moved

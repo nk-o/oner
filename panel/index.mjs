@@ -11,6 +11,8 @@ import { createSizes, worktreesSource } from './sources/worktrees.mjs';
 import { claudeStatsSource, codexStatsSource, grokStatsSource, historyStart, prStatsSource, windowStart } from './stats.mjs';
 import { assemble } from './today.mjs';
 
+import { projectState } from '../skills/oneshot/project-state.mjs';
+
 const WORK = ['claude', 'codex', 'github', 'asks'];
 const MACHINE = ['worktrees', 'servers'];
 const STATS = ['stats-claude', 'stats-codex', 'stats-grok', 'stats-prs'];
@@ -42,7 +44,8 @@ const brief = ({ items, data, ...view }) => view;
 export function createPanel({ repo, claudeDir, codexDir, grokDir, rebuild, clock = Date.now, store = desktopStore(), sizes = createSizes() }) {
   const records = createRecords(store);
   const repos = createRepos({ records, codexDir, self: repo, clock });
-  const prStats = prStatsSource({ cacheFile: join(repo, '.panel-stats-prs.json') });
+  const state = projectState(repo, { create: true });
+  const prStats = prStatsSource({ cacheFile: join(state, '.panel-stats-prs.json') });
   const hub = createHub(
     [
       claudeSource({ claudeDir, records }),
@@ -51,7 +54,7 @@ export function createPanel({ repo, claudeDir, codexDir, grokDir, rebuild, clock
       asksSource({ repos }),
       worktreesSource({ repos, sizes }),
       serversSource({ repos }),
-      claudeStatsSource({ claudeDir, cacheFile: join(repo, '.panel-stats.json') }),
+      claudeStatsSource({ claudeDir, cacheFile: join(state, '.panel-stats.json') }),
       codexStatsSource({ codexDir }),
       grokStatsSource({ grokDir }),
       prStats,

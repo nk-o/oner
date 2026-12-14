@@ -11,7 +11,7 @@ argument-hint: "[feature name; defaults to the current discussion]"
 
 Existing specs in this repo:
 
-!`r="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; out=$( { ls -1 "$r/.oner" 2>/dev/null | sed 's|$|  (this branch)|'; ls -1 "$r/specs" 2>/dev/null | sed 's|$|  (kept)|'; } | sort ); echo "${out:-(none yet)}"`
+!`r="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; out=$( { ls -1 "$(node {{skills_dir}}/oneshot/project-state.mjs "$PWD")" 2>/dev/null | sed 's|$|  (this branch)|'; ls -1 "$r/specs" 2>/dev/null | sed 's|$|  (kept)|'; } | sort ); echo "${out:-(none yet)}"`
 
 # Spec: write the files
 
@@ -27,15 +27,14 @@ Both files are written in English. Both checkpoints are written in the user's la
 
 One question picks the folder. Is this spec still worth reading after the branch merges?
 
-- **No, it exists to build the branch in front of you.** `.oner/NNN-slug/`, which git ignores.
-  /implement reads it, no commit ever contains it, and it goes away with the worktree. This is
-  the default.
+- **No, it exists to build the branch in front of you.** `NNN-slug/` in the project's private Oner state.
+  Use the directory printed by `node {{skills_dir}}/oneshot/project-state.mjs "$PWD" --create`.
+  This is the default.
 - **Yes, the repo should keep it.** `specs/NNN-slug/`, committed with the feature, so it lands
   in the PR and outlives the branch. Use it when the user says the work is for later, for the
   team, or otherwise worth keeping.
 
-Both sit at the repo root. NNN is the next free number across the two, so promoting never
-collides. The slug is a short kebab-case feature name.
+NNN is the next free number across project state and the repo’s `specs/`, so promoting never collides. The slug is a short kebab-case feature name.
 
 ## Depth
 
@@ -48,14 +47,6 @@ collides. The slug is a short kebab-case feature name.
   cases need prose the checkboxes cannot carry. A spec in `specs/` is always full, because the
   contract is what the folder is for.
 
-Before the first write into `.oner/`, check that `.gitignore` carries a `.oner/` line. Add the
-bare line when it is missing, with no comment naming a skill above it, and say so in the
-checkpoint. Otherwise the throwaway folder shows up as untracked in every status. `specs/` is never ignored. Changing your mind later is one move:
-
-```
-mv .oner/NNN-slug specs/NNN-slug
-```
-
 When the target folder already carries a plan.md (re-planning after an interruption or after the code
 has drifted), keep the approved spec.md. Confirm it still matches the intent, then go
 straight to step 2 and regenerate plan.md against the current code. A plan-only folder has no
@@ -64,8 +55,8 @@ spec.md: reconfirm its Done when instead.
 ## Unattended
 
 When `oneshot` runs this skill, the decisions were already settled at its gate and the run
-does not stop again. The folder is the one the run log opened, with its number and slug: under
-`.oner/` for a feature, under `specs/` for a plan lane. Take no number of your own. Both
+does not stop again. The folder is the one the run log opened, with its number and slug: in
+project state for a feature, under `specs/` for a plan lane. Take no number of your own. Both
 checkpoints stay, and both become status notes with no question after them, posted in the same
 message as the next tool call. Step 2's closing stop does not apply either, since `oneshot` goes
 straight on from there, to `implement` or to the pull request.

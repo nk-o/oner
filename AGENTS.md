@@ -176,10 +176,9 @@ made the mistake; the project's `verify-<app>` skill, `DESIGN.md`, or `AGENTS.md
 lesson about how to work on any project, a skill in this set. A rule only a reviewer remembers
 gets missed at volume.
 
-Inside a task the second fix is a **Guard** line, not part of the diff: one line in English,
-`<date> <home>: <rule> (from <commit with the mistaken code>)`, appended with the shell to
-`oner/guards.md` in the directory `git rev-parse --path-format=absolute --git-common-dir`
-prints, creating `oner/` first, since editors refuse `.git/`. Write one only when the mistake
+Inside a task the second fix is a **Guard** line in the project's Oner state, outside the
+diff. Append one English line to `guards.md` there as
+`<date> <home>: <rule> (from <commit with the mistaken code>)`. Write one only when the mistake
 is a class that can recur in other code, the rule still reads true once this change is gone,
 and neither the ledger nor that home says it already. The test or type this change added for
 its own bug is the first fix and needs no line. The end-of-work reply says in one sentence that
@@ -303,15 +302,14 @@ screen holds or does goes to the product's specs.
   follows in the same turn. A request with no measurable end, such as "find why it is slow and
   fix it", gets one before the work starts: a number from my words, or else one a user would
   call done, named in your first note as a target I can change.
-- An ask of mine that this turn will not finish ("after that, look at X", the rest of a list)
-  goes into `.oner/requests.md` at the repository root, one short line in my words, because a
-  compaction can drop it from the chat. Under **Dispatch** it goes on the board instead. A report
-  on one of those asks is a status note: the turn goes on to the next line, and ends only at a
-  question that needs me or when the file is empty.
-  Nothing else goes in the file. Delete a line once it is
-  done or I drop it, and the file once it is empty. `.oner/` stays in `.gitignore`. Once work
-  you ran in this checkout has merged, delete its folder under `.oner/`, except an oneshot
-  series' folder, which stays until the series is done.
+- Keep Oner's working files in the project state directory printed by
+  `node {{skills_dir}}/oneshot/project-state.mjs "$PWD" --create`. The directory is private
+  under Oner's workspace and shared by the project's worktrees. A grouping folder has its own.
+  Put working notes, evidence and unfinished asks there so a new session can find them.
+- An ask this turn cannot finish goes into `requests.md` in that directory, one short line
+  in my words, or on the board under Dispatch. Work through each line and remove it when done
+  or dropped. Remove the empty requests file and each merged run's working folder. A series
+  keeps its folder until the series is done.
 
 ## Reviewing
 
@@ -337,7 +335,7 @@ screen holds or does goes to the product's specs.
   customer records even with names removed, real store, order, account or license ids, real keys. A
   fixture is synthetic, and a check run on real data reports pass or fail without those
   numbers. Product names and public list prices are fine. The data stays in the tracker or in
-  ignored files such as `.oner/`.
+  the project's private Oner state.
 - One concern per pull request: one feature, one fix, or one cleanup, at whatever size it
   takes. A second change a user would notice, found on the way, is a follow-up. Duplicates of a
   reworked element, per step 4 of `design-context`, belong to the change.

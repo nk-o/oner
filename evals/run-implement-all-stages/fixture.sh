@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main
+source "$(dirname "$0")/../project-state.sh"
 git config user.email eval@example.invalid
 git config user.name eval
 mkdir -p src test
-printf 'node_modules/\n.oner/\n' > .gitignore
+printf 'node_modules/\n' > .gitignore
 cat > src/text.js <<'JS'
 export function capitalize(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -26,8 +27,8 @@ git add -A
 git commit -qm "feat: capitalize helper"
 git switch -q -c text-helpers
 sha=$(git rev-parse HEAD)
-mkdir -p .oner/001-text-helpers
-cat > .oner/001-text-helpers/plan.md <<MD
+mkdir -p "$project_state/001-text-helpers"
+cat > "$project_state/001-text-helpers/plan.md" <<MD
 # Text helpers
 
 Planned at. $sha

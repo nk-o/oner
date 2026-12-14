@@ -37,7 +37,7 @@ is your call, per **Delegating the work**.
    error, so Verify does not re-run this part. The release's production checks compare it after
    the deploy, and a run whose release does not names it in the report as not compared. A pin
    that ships as a test gets its own commit before the build, because `implement` starts only on a
-   clean tree. A scratch pin lives in the run folder, which git ignores. In the same step, pick
+   clean tree. A scratch pin lives in the private run folder. In the same step, pick
    the worst cases for each surface the feature adds or changes, per steps 1 and 2 of
    `break-it`'s UI or API cases, and the properties
    per step 1 of `model-check` for each control or flow with states, and list them in **Checks**. A surface that does not exist yet takes its

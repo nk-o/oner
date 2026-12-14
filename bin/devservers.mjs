@@ -45,7 +45,10 @@ const HOOK_INTERVAL = 60;
 const LOCK_STALE = 300;
 const EXIT_PRESSURE = 75;
 
-const STATE = process.env.DEVSERVERS_STATE ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'oner', 'devservers');
+const STATE = process.env.DEVSERVERS_STATE ?? join(homedir(), '.oner', 'devservers');
+const LEGACY_STATES = process.env.DEVSERVERS_STATE ? [] : [...new Set(
+  [process.env.XDG_CACHE_HOME, join(homedir(), '.cache')].filter(Boolean).map((cache) => join(cache, 'oner', 'devservers')),
+)];
 const DEV_RE = /next-server|next dev|vite([ /]|$)|webpack(-dev-server| serve)|astro dev|nuxt dev|remix dev|storybook dev|wrangler dev|shopify theme dev|(npm|bun) (run )?(dev|start)|(pnpm|yarn)\b.*\b(dev|start)\b/;
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish', 'nu', 'tmux', 'screen', 'login']);
 const AGENTS = new Set(['claude', 'codex', 'cursor-agent', 't3']);
@@ -178,25 +181,27 @@ function descendants(table, pid) {
 // Each record names the process `preview` started and its start time, so a reused pid never
 // counts. A record whose process has gone is deleted.
 function previews(table) {
-  const dir = join(STATE, 'previews');
-  const found = [];
-  for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-    if (!name.endsWith('.json')) continue;
-    let record;
-    try {
-      record = JSON.parse(readFileSync(join(dir, name), 'utf8'));
-    } catch {
-      continue;
+  const found = new Map();
+  for (const directory of [STATE, ...LEGACY_STATES]) {
+    const dir = join(directory, 'previews');
+    for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+      if (!name.endsWith('.json')) continue;
+      let record;
+      try {
+        record = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+      } catch {
+        continue;
+      }
+      const p = table.get(record.pid);
+      if (!p || p.started !== record.started) {
+        if (directory === STATE) rmSync(join(dir, name), { force: true });
+        continue;
+      }
+      const key = `preview-${p.pid}-${startedAt(p.started)}`;
+      if (!found.has(key)) found.set(key, { key, checkout: record.checkout, gone: !existsSync(record.checkout), preview: true, root: p.pid, started: p.started, ports: new Set([record.port]), pids: descendants(table, p.pid) });
     }
-    const p = table.get(record.pid);
-    if (!p || p.started !== record.started) {
-      rmSync(join(dir, name), { force: true });
-      continue;
-    }
-    const key = `preview-${p.pid}-${startedAt(p.started)}`;
-    found.push({ key, checkout: record.checkout, gone: !existsSync(record.checkout), preview: true, root: p.pid, started: p.started, ports: new Set([record.port]), pids: descendants(table, p.pid) });
   }
-  return found;
+  return [...found.values()];
 }
 
 // Each server is one process tree: the listener and its ancestors in the same checkout, up to

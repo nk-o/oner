@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const workspace = fileURLToPath(new URL('../skills/oneshot/workspace.mjs', import.meta.url));
+import { stateFor } from './project-state-fixture.mjs';
+
 const runner = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
 const hook = fileURLToPath(new URL('../skills/oneshot/hook.sh', import.meta.url));
 
@@ -242,8 +244,9 @@ test('a grouping session with two active checkouts does not continue either run'
   writeFileSync(transcript, '<name>oneshot</name>\n');
   const fields = { transcript_path: transcript };
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
-  const serviceLog = join(group, 'service', '.oner');
-  symlinkSync(join(group, 'site', '.oner', '001-report'), join(serviceLog, '000-shadow'));
+  const serviceLog = stateFor(join(group, 'service'), f.env);
+  const siteState = stateFor(join(group, 'site'), f.env);
+  symlinkSync(join(siteState, '001-report'), join(serviceLog, '000-shadow'));
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
   unlinkSync(join(serviceLog, '000-shadow'));
   const selected = f.lifecycle(join(group, 'site'), 'codex', 'Stop', fields);
@@ -251,18 +254,18 @@ test('a grouping session with two active checkouts does not continue either run'
   const moved = join(f.home, 'unrelated-run');
   renameSync(serviceLog, moved);
   symlinkSync(moved, serviceLog);
-  const shadow = join(group, 'site', '.oner', '000-shadow');
+  const shadow = join(siteState, '000-shadow');
   symlinkSync(join(moved, '001-report'), shadow);
-  assert.match(f.lifecycle(group, 'codex', 'UserPromptSubmit', fields), /run\.mjs next --log .*site\/\.oner\/001-report\/oneshot\.md/);
+  assert.match(f.lifecycle(group, 'codex', 'UserPromptSubmit', fields), /run\.mjs next --log .*\/001-report\/oneshot\.md/);
   const single = f.lifecycle(group, 'codex', 'Stop', fields);
-  assert.match(JSON.parse(single).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
-  assert.match(JSON.parse(single).reason, /run\.mjs status waiting --log .*site\/\.oner\/001-report\/oneshot\.md/);
+  assert.match(JSON.parse(single).reason, /001-report\/oneshot\.md is open/);
+  assert.match(JSON.parse(single).reason, /run\.mjs status waiting --log .*\/001-report\/oneshot\.md/);
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
   writeFileSync(join(group, 'site', 'report.txt'), 'Review the report totals.\n');
   const groupAlias = group.replace(/^\/private(?=\/(?:var|tmp)\/)/, '');
   const changed = f.lifecycle(groupAlias, 'codex', 'Stop', fields);
-  assert.match(JSON.parse(changed).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
-  const siteLog = join(group, 'site', '.oner', '001-report', 'oneshot.md');
+  assert.match(JSON.parse(changed).reason, /001-report\/oneshot\.md is open/);
+  const siteLog = join(siteState, '001-report', 'oneshot.md');
   const command = /\x60([^\x60]*run\.mjs status waiting --log [^\x60]+)\x60/.exec(JSON.parse(changed).reason)[1];
   execFileSync('bash', ['-c', command], { cwd: group, env: f.env, encoding: 'utf8' });
   assert.match(readFileSync(siteLog, 'utf8'), /^Status\. waiting$/m);
@@ -272,8 +275,8 @@ test('a grouping session with two active checkouts does not continue either run'
   renameSync(moved, serviceLog);
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
   const nextPrompt = f.lifecycle(group, 'codex', 'UserPromptSubmit', { ...fields, prompt: 'Continue the service report' });
-  assert.match(nextPrompt, /service\/\.oner\/001-report\/oneshot\.md/);
-  assert.match(JSON.parse(f.lifecycle(group, 'codex', 'Stop', fields)).reason, /service\/\.oner\/001-report\/oneshot\.md is open/);
+  assert.ok(nextPrompt.includes(join(serviceLog, '001-report', 'oneshot.md')));
+  assert.match(JSON.parse(f.lifecycle(group, 'codex', 'Stop', fields)).reason, /001-report\/oneshot\.md is open/);
 });
 
 test('a follow-up lists both open runs and identifies the previous selection', (t) => {
@@ -289,12 +292,12 @@ test('a follow-up lists both open runs and identifies the previous selection', (
   writeFileSync(transcript, '<name>oneshot</name>\n');
   const fields = { transcript_path: transcript };
   open('site');
-  assert.match(JSON.parse(f.lifecycle(group, 'codex', 'Stop', fields)).reason, /site\/\.oner\/001-report\/oneshot\.md is open/);
+  assert.match(JSON.parse(f.lifecycle(group, 'codex', 'Stop', fields)).reason, /001-report\/oneshot\.md is open/);
   open('service');
   const prompt = f.lifecycle(group, 'codex', 'UserPromptSubmit', { ...fields, prompt: 'Continue the site report' });
   assert.match(prompt, /Choose the checkout/);
-  assert.match(prompt, /site\/\.oner\/001-report\/oneshot\.md \(previous run\)/);
-  assert.match(prompt, /service\/\.oner\/001-report\/oneshot\.md/);
+  assert.match(prompt, /001-report\/oneshot\.md \(previous run\)/);
+  assert.ok(prompt.includes(join(stateFor(join(group, 'service'), f.env), '001-report', 'oneshot.md')));
   assert.equal(f.lifecycle(group, 'codex', 'Stop', fields), '');
 });
 
@@ -302,7 +305,7 @@ test('waiting series startup uses a read-only report pointer and keeps open asks
   const f = fixture(t);
   const site = f.checkout(join(f.home, 'garden site'), 'https://example.test/garden/site.git');
   f.ws(site, 'connect', '--personal');
-  const work = join(site, '.oner');
+  const work = stateFor(site, f.env);
   const program = join(work, '001-forms');
   const record = join(program, 'program.json');
   mkdirSync(program, { recursive: true });
@@ -313,7 +316,7 @@ test('waiting series startup uses a read-only report pointer and keeps open asks
   const startup = f.start(site, 'codex');
   assert.match(startup, /Check the report labels/);
   assert.match(startup, /series is open, waiting \(1 of 1 stages done\)/);
-  assert.match(startup, /series\.mjs report --program .*garden\\ site/);
+  assert.match(startup, /series\.mjs report --program .*001-forms/);
   assert.doesNotMatch(startup, /series\.mjs resume|ask the user/i);
   assert.doesNotMatch(f.lifecycle(site, 'codex', 'UserPromptSubmit'), /An oneshot series/);
 

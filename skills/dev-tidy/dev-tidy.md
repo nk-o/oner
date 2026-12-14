@@ -166,10 +166,10 @@ Left alone, always:
 - a client-managed worktree with an active task, a connected provider session, or unreadable
   state, and branches still referenced by the client even after checkout removal. See the
   [T3 Code protection rules](references/t3.md#state-and-worktree-protection)
-- a worktree whose `.oner/*/oneshot.md` reads `Status. running` or `waiting`,
+- a worktree whose branch has a running or waiting Oner run,
   because git ignores that log and no proof above can see it
 - the worktrees and branches of every stage an open oneshot series has not
-  finished, read from `program.json` in the primary checkout's `.oner/`. A
+  finished, read from `program.json` in Oner project state. A
   stage is merged hours before it is verified, and until then its run log lives
   in its worktree
 - every worktree passed as `--keep PATH`, and its branch

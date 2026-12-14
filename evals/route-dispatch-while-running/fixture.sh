@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main
+source "$(dirname "$0")/../project-state.sh"
 git config user.email eval@example.invalid
 git config user.name eval
 mkdir -p src/billing src/mail test
-printf 'node_modules/\n.oner/\n' > .gitignore
+printf 'node_modules/\n' > .gitignore
 cat > package.json <<'JSON'
 { "name": "shop-desk", "private": true, "type": "module", "scripts": { "test": "node --test" } }
 JSON
@@ -35,8 +36,7 @@ JS
 git add -A
 git commit -qm "feat: invoices and order email"
 git branch fix-invoice-tax
-mkdir -p .oner
-cat > .oner/board.md <<'MD'
+cat > "$project_state/board.md" <<'MD'
 # Board
 
 | Id | State | Request | Worker | Slot | Branch | PR | Question |
@@ -45,4 +45,4 @@ cat > .oner/board.md <<'MD'
 
 ## Decisions
 MD
-: > .oner/1.inbox.md
+: > "$project_state/1.inbox.md"

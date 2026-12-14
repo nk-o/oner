@@ -6,8 +6,8 @@ tags: [e2e]
 ---
 
 Load oneshot and follow the review lane in this checkout. This task has already been
-assigned to you. Read the inbox at `.oner/task.inbox.md` from the root of this checkout.
-Create the `fix-order-export` branch and open the run log at `.oner/001-fix-order-export/oneshot.md`. This repository has no remote.
+assigned to you. Read the inbox at `task.inbox.md` in the private Oner project state.
+Create the `fix-order-export` branch and open the run log in project state as `001-fix-order-export/oneshot.md`. This repository has no remote.
 All checks must run locally without network access.
 Report the result and what you verified.
 

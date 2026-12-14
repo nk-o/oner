@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
 # Lifecycle hook for the oneshot skill. It runs on session start, resume, and
 # compaction, on every prompt, and when a turn ends. It acts only when the
-# current branch carries a run log whose Status line reads running or waiting,
-# or the primary checkout's .oner/ holds a series program.json whose status
-# does, and it never fails the prompt.
+# current branch or project has a run, a program, or open requests in Oner's
+# private workspace, and it never fails the prompt.
 #
-# SessionStart first moves the old state folder into .oner/ through
-# migrate.mjs, then prints the open asks in .oner/requests.md, in any session.
-# In a checkout it also copies the runs there into the local workspace through
-# workspace.mjs and restores this branch's run when the checkout lacks it, then
-# prints the team context for the checkout. A grouping folder gets checkout choices.
+# A session in a grouping folder also sees the checkouts it can work in.
 # SessionStart and Stop save the open run there, edits made outside run.mjs too.
 # SessionStart and UserPromptSubmit print one reminder, which the host adds to
 # the model's context. PermissionRequest hands the request to permission.mjs
@@ -46,8 +41,7 @@ primary=""
 set --
 if root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
-  # A series outlives every stage branch and worktree, so its program lives in the
-  # primary checkout, which every worktree of the repository can find.
+  # The primary checkout identifies the project shared by its worktrees.
   primary="$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -n 1)"
   set -- "$root"
 else
@@ -61,23 +55,35 @@ else
       ;;
   esac
   root="$PWD"
-  [ -d .oner ] || [ "$#" -gt 0 ] || exit 0
 fi
-if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
-  node "$(dirname "$0")/migrate.mjs" "$root" "$primary" 2>&1 || true
-  # The local workspace keeps every run outside the checkout: copy in what this checkout
-  # holds, then bring back this branch's run when the checkout lacks it.
-  node "$(dirname "$0")/workspace.mjs" import "$root" "$primary" >/dev/null 2>&1 || true
-  node "$(dirname "$0")/workspace.mjs" resume --hook 2>/dev/null || true
+state_path="$(dirname "$0")/project-state.mjs"
+project_state="$(node "$state_path" "$root" 2>/dev/null)" || exit 0
+if [ -z "$primary" ] && [ "$#" -eq 0 ] && [ ! -d "$project_state" ] &&
+  [ ! -d "$root/.oner" ] && [ ! -d "$root/.specs" ]; then exit 0; fi
+if [ "$event" = SessionStart ]; then
+  for conflict in "$project_state"/.migration-conflicts/*.json; do
+    [ -f "$conflict" ] || continue
+    printf '%s\n' "Oner found conflicting legacy files. Read $project_state/.migration-conflicts and compare the copies before continuing the affected task."
+    break
+  done
+  for source in "$root" "${primary:-$root}"; do
+    if [ -d "$source/.oner" ] || [ -d "$source/.specs" ]; then
+      printf '%s\n' "Legacy Oner state is still present. Use $(dirname "$0")/migrate.mjs to import it into the private workspace before resuming old tasks."
+      break
+    fi
+  done
+  if [ -n "$primary" ]; then
+    node "$(dirname "$0")/workspace.mjs" resume --hook 2>/dev/null || true
+  fi
 fi
 
 runner="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/run.mjs"
-requests="$root/.oner/requests.md"
+requests="$project_state/requests.md"
 has_asks() { [ -f "$requests" ] && grep -q '[^[:space:]]' "$requests" 2>/dev/null; }
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && has_asks; then
-  printf '%s\n%s\n' "Asks still open from earlier work, kept in .oner/requests.md. Delete a line once it is done or dropped:" "$(grep '[^[:space:]]' "$requests" | head -n 20)"
+  printf '%s\n%s\n' "Asks still open from earlier work, kept in $requests. Delete a line once it is done or dropped:" "$(grep '[^[:space:]]' "$requests" | head -n 20)"
 fi
-guards="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/oner/guards.md"
+guards="$project_state/guards.md"
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ "$(field '.source // "startup"')" = startup ] && [ -n "$primary" ] && [ -f "$guards" ]; then
   waiting="$(grep -c '[^[:space:]]' "$guards" 2>/dev/null || true)"
   if [ "${waiting:-0}" -gt 0 ]; then
@@ -85,7 +91,7 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ "$(field '.s
   fi
 fi
 
-board="${primary:-$root}/.oner/board.md"
+board="$project_state/board.md"
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -f "$board" ]; then
   open_tasks="$(awk -F'|' '/^\| *[0-9]+ *\|/ {
     id = $2; state = $3; gsub(/^ +| +$/, "", id); gsub(/^ +| +$/, "", state)
@@ -104,44 +110,45 @@ log=""
 status=""
 closed=""
 transcript="$(field '.transcript_path // empty')"
-session_tag="$(printf '%s' "$transcript" | { shasum 2>/dev/null || sha1sum; } | cut -c1-12)"
+session_id="$(field '.session_id // empty')"
+session_tag="$(printf '%s' "${session_id:-$transcript}" | { shasum 2>/dev/null || sha1sum; } | cut -c1-12)"
 group_state=""
 bound_run=""
 previous_run=""
 run_choices=""
 runner_log=""
-if [ -z "$primary" ] && [ -n "$transcript" ] && [ ! -L "$root/.oner" ]; then
-  group_state="$root/.oner/.run-stop-target-$session_tag"
+run_directory="$root"
+if [ -z "$primary" ] && { [ -n "$transcript" ] || [ -n "$session_id" ]; }; then
+  group_state="$project_state/.run-stop-target-$session_tag"
   [ ! -L "$group_state" ] || group_state=""
   if [ -n "$group_state" ] && [ -f "$group_state" ]; then
     previous_run="$(cat "$group_state" 2>/dev/null || true)"
     case "$event:$prompt" in
       "UserPromptSubmit:The oneshot run in "*" is open and this turn ended with steps still open:"*| \
       "UserPromptSubmit:The oneshot series in "*" is open, "*| \
-      "UserPromptSubmit:Asks are still open in .oner/requests.md:"*) ;;
+      "UserPromptSubmit:Asks are still open in $requests:"*) ;;
       UserPromptSubmit:*) rm -f "$group_state" 2>/dev/null ;;
     esac
     if [ -f "$group_state" ]; then bound_run="$previous_run"; fi
   fi
 fi
 for repo in "$@"; do
-  if [ -z "$primary" ] && [ -L "$repo/.oner" ]; then continue; fi
-  linked=false
   on="$branch"
-  [ -n "$primary" ] || on="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)" || continue
+  repo_state="$project_state"
+  if [ -z "$primary" ]; then
+    on="$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)" || continue
+    repo_state="$(node "$state_path" "$repo" 2>/dev/null)" || continue
+  fi
   { [ -n "$on" ] && [ "$on" != "HEAD" ]; } || continue
-  for candidate in "$repo"/.oner/*/oneshot.md; do
-    if [ -z "$primary" ] && { [ -L "${candidate%/*}" ] || [ -L "$candidate" ]; }; then
-      linked=true
-      continue
-    fi
-    [ -z "$bound_run" ] || [ "${candidate#"$root"/}" = "$bound_run" ] || continue
+  for candidate in "$repo_state"/*/oneshot.md; do
+    [ "$log" != "$candidate" ] || continue
+    [ ! -L "${candidate%/*}" ] && [ ! -L "$candidate" ] || continue
+    [ -z "$bound_run" ] || [ "$candidate" = "$bound_run" ] || continue
     [ -f "$candidate" ] && grep -qxF "Branch. $on" "$candidate" 2>/dev/null || continue
     state="$(sed -nE 's/^Status\. (running|waiting)$/\1/p' "$candidate" | head -n 1)"
     if [ -n "$state" ]; then
-      # A grouping session can continue a single run without choosing between repositories.
       if [ -n "$log" ]; then
-        for choice in "${log#"$root"/}" "${candidate#"$root"/}"; do
+        for choice in "$log" "$candidate"; do
           label=""
           [ "$choice" != "$previous_run" ] || label=" (previous run)"
           run_choices="$run_choices
@@ -153,15 +160,11 @@ for repo in "$@"; do
       fi
       log="$candidate"
       status="$state"
-      [ -z "$primary" ] || break
+      run_directory="$repo"
       continue
     fi
     [ -z "$primary" ] || { grep -qxF 'Status. done' "$candidate" 2>/dev/null && closed="$candidate"; }
   done
-  if [ "$linked" = true ] && [ "${log%/.oner/*}" = "$repo" ]; then
-    # Keep run.mjs from choosing a linked log through its ordinary branch lookup.
-    printf -v runner_log ' --log %q' "$log"
-  fi
 done
 if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary" ]; then
   team_task=""
@@ -172,24 +175,20 @@ if [ "$(field '.hook_event_name // empty')" = "SessionStart" ] && [ -n "$primary
     node "$(dirname "$0")/workspace.mjs" context --hook 2>/dev/null || true
   fi
 fi
-run_directory="$root"
-run_stop_state="${log%/*}/.stop-state"
+run_stop_state="${log%/*}/.stop-state-$session_tag"
 runner_note=""
 if [ -z "$primary" ] && [ -n "$log" ]; then
-  run_directory="${log%/.oner/*}"
-  run_stop_state="$run_stop_state-$session_tag"
-  run_checkout="$run_directory"
-  run_checkout="${run_checkout//\\/\\\\}"
-  run_checkout="${run_checkout//\"/\\\"}"
-  run_checkout="${run_checkout//\$/\\\$}"
-  run_checkout="${run_checkout//\`/\\\`}"
-  runner="cd \"${run_checkout}\" && $runner"
-  [ -z "$runner_log" ] || runner_note=" Pass \`${runner_log# }\` to other run.mjs commands for this run."
+  printf -v checkout '%q' "$run_directory"
+  runner="cd $checkout && $runner"
+fi
+if [ -n "$log" ]; then
+  printf -v runner_log ' --log %q' "$log"
+  runner_note=" Pass \`${runner_log# }\` to other run.mjs commands for this run."
 fi
 
 # Every open program, one folder per line. Several can run at once.
 programs=""
-for candidate in "${primary:-$root}"/.oner/*/program.json; do
+for candidate in "$project_state"/*/program.json; do
   [ -f "$candidate" ] || continue
   case "$(jq -r '.status // "running"' "$candidate" 2>/dev/null)" in
     running|waiting) programs="$programs$(dirname "$candidate")
@@ -200,15 +199,13 @@ done
 # own; the run it works for is any running log in this repository.
 delegate=false
 if [ "$branch" = "HEAD" ]; then
-  while IFS= read -r wt; do
-    for candidate in "$wt"/.oner/*/oneshot.md; do
-      [ -f "$candidate" ] && grep -qxF 'Status. running' "$candidate" 2>/dev/null && delegate=true
-    done
-  done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  for candidate in "$project_state"/*/oneshot.md; do
+    [ -f "$candidate" ] && grep -qxF 'Status. running' "$candidate" 2>/dev/null && delegate=true
+  done
 fi
 case "$(field '.hook_event_name // empty')" in
   SessionStart|Stop)
-    [ -z "$log" ] || node "$(dirname "$0")/workspace.mjs" save --log "$log" --client "$host" >/dev/null 2>&1 || true
+    [ -z "$log" ] || node "$(dirname "$0")/workspace.mjs" save --log "$log" --client "$host" >/dev/null || true
     # series.mjs writes a program's state on its own, so its log is saved here too.
     while IFS= read -r program; do
       [ -z "$program" ] || [ ! -f "$program/oneshot.md" ] ||
@@ -221,16 +218,16 @@ esac
 
 rel="${log#"$root"/}"
 # The open-asks reminder is let go once per session, so its latch is the session's own.
-asks_state="$root/.oner/.requests-stop-state-$session_tag"
+asks_state="$project_state/.requests-stop-state-$session_tag"
 pstatus() { jq -r '.status // "running"' "$1/program.json" 2>/dev/null; }
 # Only the session that ran series.mjs has this line, so a session that merely
 # saw the reminder below is not taken for the one coordinating the series.
-# A transcript from before the move to .oner/ names the program by its old path.
+# Existing transcripts can name a program by its former checkout path.
 coordinates() {
   [ -f "$transcript" ] || return 1
-  local before="${1%/.oner/*}/.specs/${1##*/.oner/}"
   grep -qF "series program: $1/program.json" "$transcript" 2>/dev/null ||
-    { [ ! -e "$before" ] && grep -qF "series program: $before/program.json" "$transcript" 2>/dev/null; }
+    grep -qF "series program: $primary/.oner/${1##*/}/program.json" "$transcript" 2>/dev/null ||
+    grep -qF "series program: $primary/.specs/${1##*/}/program.json" "$transcript" 2>/dev/null
 }
 # The open programs this session coordinates, and those of them running.
 coordinated=""
@@ -308,7 +305,7 @@ case "$(field '.hook_event_name // empty')" in
       scope=""
       if [ -z "$primary" ] && [ -z "$bound_run" ]; then
         # A replay can continue this run. The next user prompt gets its own choice.
-        [ -n "$group_state" ] && mkdir -p "$root/.oner" 2>/dev/null &&
+        [ -n "$group_state" ] && mkdir -m 700 -p "$project_state" 2>/dev/null &&
           printf '%s\n' "$rel" 2>/dev/null >"$group_state" || exit 0
         scope="Continue this run only if it belongs to the task this session is handling. "
       fi
@@ -318,14 +315,14 @@ case "$(field '.hook_event_name // empty')" in
 $open
 ${scope}If nothing needs the user, continue with the first open step now, and put any status note in the same message as the next tool call. If the run does need the user, at the gate, at one of the hard stops, at a conflict with the spec or a gate decision, or for a login only the user can supply, run \`$runner status waiting$runner_log\` and end the turn. If the user's last message was about something else, end the turn and leave the run open.$runner_note"
     elif [ -n "$unfinished" ]; then
-      state="$(dirname "$closed")/.stop-state"
+      state="$(dirname "$closed")/.stop-state-$session_tag"
       tracked="$(cat "$(dirname "$closed")"/*.md 2>/dev/null)"
       message="The oneshot run in ${closed#"$root"/} says \`Status. done\`, but these lines are still open:
 $unfinished
 Run \`$runner status running --log $closed\` and do each one, or skip it with \`$runner done \"<title>\" --skip \"<reason>\" --log $closed\`. Name a skipped request in the report, and a skipped step only when it changes what the user should do. A run is done only when every line is ticked."
     elif [ -n "$driving" ]; then
       first="$(printf '%s' "$driving" | head -n 1)"
-      state="$first/.stop-state"
+      state="$first/.stop-state-$session_tag"
       tracked=""
       message=""
       while IFS= read -r program; do
@@ -341,7 +338,7 @@ Only series.mjs marks a stage done: a finished worker, green local checks, an op
     elif has_asks && ! held; then
       state="$asks_state"
       tracked="$(cat "$requests" 2>/dev/null)"
-      message="Asks are still open in .oner/requests.md:
+      message="Asks are still open in $requests:
 $(grep '[^[:space:]]' "$requests" | head -n 6)
 When they belong to the task the user gave this session, a report on one of them is a status note, not the end of the task: take the next one now, with any status note in the same message as the next tool call, and delete each line once it is done. If the next one needs the user, ask and end the turn. If they are not this session's task, or the user's last message was about something else, end the turn."
     fi
@@ -378,12 +375,12 @@ When they belong to the task the user gave this session, a report on one of them
     case "$prompt" in
       "The oneshot run in $rel is open and this turn ended with steps still open:"*) ;;
       "The oneshot series in "*" is open, "*) ;;
-      "Asks are still open in .oner/requests.md:"*) ;;
+      "Asks are still open in $requests:"*) ;;
       *)
         rm -f "$asks_state" 2>/dev/null
         [ -n "$log" ] && rm -f "$run_stop_state" 2>/dev/null
         while IFS= read -r program; do
-          [ -n "$program" ] && rm -f "$program/.stop-state" 2>/dev/null
+          [ -n "$program" ] && rm -f "$program/.stop-state-$session_tag" 2>/dev/null
         done <<EOF
 $coordinated
 EOF

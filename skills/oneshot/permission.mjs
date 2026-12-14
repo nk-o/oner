@@ -12,6 +12,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
+import { projectState } from './project-state.mjs';
+
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const READS = new Set(['Read', 'Glob', 'Grep']);
 const ASK_TOOLS = ['sudo', 'doas', 'su', 'ssh', 'scp', 'launchctl', 'vercel', 'netlify', 'fly', 'flyctl', 'heroku',
@@ -67,11 +69,12 @@ function mergeIsAuthorized(command, primary) {
   const merges = command.match(/\bgh\s+pr\s+merge\b[^;&|\n]*/g) ?? [];
   if (!merges.length) return true;
   if (!merges.every((m) => /--match-head-commit[\s=]+[0-9a-f]{7,40}\b/.test(m))) return false;
+  const state = projectState(primary);
   let folders = [];
-  try { folders = readdirSync(join(primary, '.oner')); } catch { return false; }
+  try { folders = readdirSync(state); } catch { return false; }
   return folders.some((folder) => {
     try {
-      const program = JSON.parse(readFileSync(join(primary, '.oner', folder, 'program.json'), 'utf8'));
+      const program = JSON.parse(readFileSync(join(state, folder, 'program.json'), 'utf8'));
       return (program.status ?? 'running') === 'running' && typeof program.authorization === 'string' && program.authorization.trim() !== '';
     } catch { return false; }
   });
@@ -96,7 +99,7 @@ function decide(input, skillsDir) {
   const args = input.tool_input ?? {};
   const worktrees = git(cwd, ['worktree', 'list', '--porcelain']).split('\n')
     .filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length));
-  const writable = [...worktrees, input.scratchpad_dir].filter(Boolean);
+  const writable = [...worktrees, ...(worktrees.length ? [projectState(cwd)] : []), input.scratchpad_dir].filter(Boolean);
   const readable = [...writable, skillsDir, realpathSync(skillsDir)];
 
   if (EDITS.has(tool)) {

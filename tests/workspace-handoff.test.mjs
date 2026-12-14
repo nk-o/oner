@@ -12,6 +12,8 @@ import { promisify } from 'node:util';
 // stand-in for ssh. They simulate two computers; they are not two computers.
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const workspace = join(repoRoot, 'skills/oneshot/workspace.mjs');
+import { stateFor } from './project-state-fixture.mjs';
+
 const runner = join(repoRoot, 'skills/oneshot/run.mjs');
 const exec = promisify(execFile);
 const idFrom = (text) => /\b(t-[a-f0-9]{24})\b/.exec(text)?.[1];
@@ -132,7 +134,7 @@ test('an unreachable team repository refuses a start and leaves nothing to land 
   assert.match(offline.stderr, /Could not read team Git .*nothing changed/);
   const opened = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'offline', '--team-task', id);
   assert.equal(opened.status, 2);
-  assert.ok(!existsSync(join(bob.cwd, '.oner', '001-offline')));
+  assert.ok(!existsSync(join(stateFor(bob.cwd, bob.env), '001-offline')));
   renameSync(`${team}.away`, team);
   bob.ws('sync');
   alice.ws('sync');
@@ -365,7 +367,7 @@ test('a linked run follows a later attempt its own computer started after a paus
   assert.notEqual(second, first);
   const step = alice.run(runner, 'next');
   assert.equal(step.status, 0, step.stderr);
-  const log = readFileSync(join(alice.cwd, '.oner', '001-total', 'oneshot.md'), 'utf8');
+  const log = readFileSync(join(stateFor(alice.cwd, alice.env), '001-total', 'oneshot.md'), 'utf8');
   assert.match(log, new RegExp(`^Team attempt\\. ${second}$`, 'm'));
 });
 
@@ -431,7 +433,7 @@ test('a run linked before attempts claims at its next step and stops when anothe
   const { alice, bob, add, shared } = fixture(t);
   const id = add();
   assert.equal(alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id).status, 0);
-  const log = join(alice.cwd, '.oner', '001-total', 'oneshot.md');
+  const log = join(stateFor(alice.cwd, alice.env), '001-total', 'oneshot.md');
   alice.ws('task', 'pause', id, '--no-code');
   writeFileSync(log, readFileSync(log, 'utf8').replace(/^Team attempt\. .*\n/m, ''));
   const held = attemptFrom(bob.ws('task', 'start', id));
@@ -453,7 +455,7 @@ test('a run closes after its own attempt finished the task, and a bad lane claim
   assert.equal(alice.run(runner, 'open', '--lane', 'feature', '--slug', 'total', '--team-task', id).status, 0);
   alice.ws('task', 'entry', id, 'checks', 'unit', '--text', 'Unit tests pass', '--state', 'done');
   alice.ws('task', 'finish', id, '--result', 'https://example.test/pull/5');
-  const log = join(alice.cwd, '.oner', '001-total', 'oneshot.md');
+  const log = join(stateFor(alice.cwd, alice.env), '001-total', 'oneshot.md');
   writeFileSync(log, readFileSync(log, 'utf8').replace(/- \[ \]/g, '- [x]'));
   const closed = alice.run(runner, 'status', 'done');
   assert.equal(closed.status, 0, closed.stderr);
@@ -508,7 +510,7 @@ test('a linked run checks the handed-over commit even when the attempt was start
   const rewritten = bob.run(runner, 'open', '--lane', 'feature', '--slug', 'rewritten', '--team-task', id);
   assert.equal(rewritten.status, 0, rewritten.stderr);
   assert.equal(bob.run(runner, 'status', 'stopped', 'done here').status, 0);
-  rmSync(join(bob.cwd, '.oner', '001-total'), { recursive: true, force: true });
+  rmSync(join(stateFor(bob.cwd, bob.env), '001-total'), { recursive: true, force: true });
   // The claim is older than the window in which a missing log means a run still opening.
   const launch = join(bob.home, 'workspace', 'team', 'launch');
   const [file] = readdirSync(launch).filter((name) => name.endsWith('.json'));

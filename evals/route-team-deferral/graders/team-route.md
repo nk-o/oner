@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: file, path: .oner/on-team.json }
+target: { source: file, path: .eval-state/on-team.json }
 pattern: '"disposition":\s*"deferred"'
 match: contains
 ---
