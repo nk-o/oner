@@ -329,7 +329,12 @@ test('Claude and Codex session starts read the same board in a primary group and
   symlinkSync(join(f.group, '.oner'), legacy);
   f.git(worker, 'switch', '-qc', 'feature/report');
   const log = f.ok(worker, run, 'open', '--lane', 'fix', '--slug', 'report', '--inbox', join(legacy, '6.inbox.md')).split('\n')[0];
+  const stale = join(f.base, 'stale');
+  f.git(f.repos[1], 'worktree', 'add', '--detach', stale);
+  rmSync(stale, { recursive: true });
+  symlinkSync(join(f.base, 'unmounted'), stale);
   assert.match(f.ok(worker, run, 'inbox'), /Inbox: Check the report totals/);
+  rmSync(stale);
   f.ok(f.group, migrate, '--confirm', confirm(f.ok(f.group, migrate, f.group)));
   const state = f.state(f.group);
   put(join(state, '6.inbox.md'), 'Check the report totals\nVerify the migrated totals\n');

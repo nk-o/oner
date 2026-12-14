@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +28,7 @@ function project(cwd, { probe = false } = {}) {
       .filter((line) => line.startsWith('worktree ')).map((line) => realLocation(line.slice('worktree '.length)));
   } catch (error) {
     if (!/not a git repository/i.test(error.stderr ?? '')) {
-      if (probe && typeof error.status === 'number') return null;
+      if (probe && (typeof error.status === 'number' || error.code === 'ENOENT')) return null;
       throw error;
     }
   }
@@ -175,7 +175,8 @@ export function relocatedPath(path) {
   let target = moved(canonical);
   const group = dirname(canonical);
   const legacyDir = target ? null : entry(canonical);
-  if (!target && (!legacyDir || legacyDir.isSymbolicLink()) && entry(group)?.isDirectory()) {
+  const danglingAlias = legacyDir?.isSymbolicLink() && !existsSync(canonical);
+  if (!target && (!legacyDir || danglingAlias) && entry(group)?.isDirectory()) {
     const primary = primaryGroup(group);
     if (primary !== group && project(group, { probe: true })?.checkouts.length === 0) {
       const primarySource = join(primary, basename(canonical));
