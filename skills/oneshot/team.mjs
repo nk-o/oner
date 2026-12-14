@@ -78,29 +78,100 @@ function git(cwd, args, { env = {}, allowFail = false, timeout = GIT_TIMEOUT } =
   }
 }
 
-function teamDir(store, name) {
-  if (!/^[a-z][a-z0-9-]{0,39}$/.test(name)) throw new TeamRefusal('Use a lowercase workspace name with letters, digits and hyphens.');
+export function teamDir(store, name) {
+  if (typeof name !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(name)) throw new TeamRefusal('Use a lowercase workspace name with letters, digits and hyphens.');
   return name === 'default' ? join(store, 'team') : join(store, 'teams', name);
 }
 
-const accessFile = (store, key) => join(store, 'access', sha(key.toLowerCase()) + '.json');
+function lock(path) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  try {
+    mkdirSync(path);
+    writeFileSync(join(path, 'pid'), `${process.pid}`);
+    return true;
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const age = Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+    const owner = readText(join(path, 'pid'));
+    let alive = true;
+    try {
+      process.kill(Number(owner), 0);
+    } catch (failure) {
+      alive = failure.code === 'EPERM' || (owner === null && age < 1000);
+    }
+    if (alive && age < LOCK_STALE) return false;
+    // Take the dead holder's lock aside in one rename; when another process already took it
+    // over, the lock moved aside is that process's, so put it back and wait.
+    const aside = `${path}.${randomUUID()}`;
+    try {
+      renameSync(path, aside);
+    } catch {
+      return false;
+    }
+    if (readText(join(aside, 'pid')) !== owner) {
+      try {
+        renameSync(aside, path);
+      } catch {}
+      return false;
+    }
+    rmSync(aside, { recursive: true, force: true });
+    return lock(path);
+  }
+}
 
-function accessFor(store, repo) {
+function unlock(path) {
+  if (readText(join(path, 'pid')) === `${process.pid}`) rmSync(path, { recursive: true, force: true });
+}
+
+const registry = store => join(store, 'access', 'permissions.json');
+const accessId = key => sha(key.toLowerCase());
+// Existing connections use the remote hash until their first switch or disconnect.
+const destinationId = config => config.connectionId ? sha(JSON.stringify([config.remote, config.connectionId])) : sha(config.remote);
+
+function accessFor(store, repo, entries = readJson(registry(store), {})) {
   if (!repo) return null;
-  const exact = readJson(accessFile(store, repo), null);
+  const lookup = key => entries[accessId(key)]?.grant ?? readJson(join(store, 'access', accessId(key) + '.json'), null);
+  const exact = lookup(repo);
   if (exact) return exact;
   const parts = repo.split('/');
   if (parts.length !== 3 || !/^[\w.-]+\/[\w.-]+\/[\w.-]+$/.test(repo) || parts.some(p => p === '.' || p === '..')) return null;
-  return readJson(accessFile(store, parts.slice(0, 2).join('/') + '/*'), null);
+  return lookup(parts.slice(0, 2).join('/') + '/*');
 }
 
 const displayRemote = url => url.replace(/(:\/\/)[^/]*@/, '$1').split(/[?#]/)[0];
 
-function confirmSharing(message) {
+const reviewScript = `
+ObjC.import('AppKit')
+function run(argv) {
+  const app = $.NSApplication.sharedApplication
+  app.activateIgnoringOtherApps(true)
+  const alert = $.NSAlert.alloc.init
+  alert.messageText = 'Review workspace access'
+  alert.addButtonWithTitle('Cancel')
+  alert.addButtonWithTitle('Allow')
+  const box = $.NSScrollView.alloc.initWithFrame($.NSMakeRect(0, 0, 520, 320))
+  box.hasVerticalScroller = true
+  const text = $.NSTextView.alloc.initWithFrame($.NSMakeRect(0, 0, 490, 320))
+  text.editable = false
+  text.minSize = $.NSMakeSize(0, 320)
+  text.maxSize = $.NSMakeSize(1000000, 1000000)
+  text.verticallyResizable = true
+  text.horizontallyResizable = false
+  text.autoresizingMask = $.NSViewWidthSizable
+  text.textContainer.containerSize = $.NSMakeSize(490, 1000000)
+  text.textContainer.widthTracksTextView = true
+  text.font = $.NSFont.systemFontOfSize(14)
+  text.string = argv[0]
+  box.documentView = text
+  alert.accessoryView = box
+  if (alert.runModal !== 1001) throw Error('Cancelled')
+}`;
+
+function confirmSharing(message, batch = false) {
   if (/[\x00-\x09\x0b-\x1f\x7f]/.test(message)) throw new TeamRefusal('Cannot display control characters in a sharing prompt.');
   try {
     if (process.platform === 'darwin') {
-      execFileSync('/usr/bin/osascript', ['-e', 'on run argv', '-e',
+      execFileSync('/usr/bin/osascript', batch ? ['-l', 'JavaScript', '-e', reviewScript, message] : ['-e', 'on run argv', '-e',
         'display dialog (item 1 of argv) with title "Oner workspace" buttons {"Cancel", "Allow"} default button "Cancel" cancel button "Cancel"',
         '-e', 'end run', message], { stdio: 'ignore' });
     } else {
@@ -111,30 +182,102 @@ function confirmSharing(message) {
   }
 }
 
-function accessCommand(store, repo, action, org, name) {
-  if (org && !/^[\w.-]+\/[\w.-]+$/.test(org)) throw new TeamRefusal('Use --org host/organization.');
-  const key = org ? org + '/*' : repo;
-  if (!key) throw new TeamRefusal('Run access in a checkout or specify --org host/organization.');
-  const path = accessFile(store, key);
-  if (action === 'personal') {
-    writeJson(path, { mode: 'personal' });
-  } else if (action === 'team') {
-    const config = readJson(join(teamDir(store, name), 'config.json'), null);
-    if (config?.mode !== 'team') throw new TeamRefusal('Connect this workspace first.');
-    const grant = { mode: 'team', name, destination: sha(config.remote) };
-    if (!same(readJson(path, null), grant)) {
-      confirmSharing(`Allow ${key} to use workspace ${name}?\n${displayRemote(config.remote)}\n\nTeam rules and tasks will sync. Team edits can be published. Registering a new repository needs separate confirmation.`);
-      writeJson(path, grant);
+function exactOrigin(key) {
+  return typeof key === 'string' && /^[\w.-]+(?::\d+)?(?:\/[\w.+-]+)+$/.test(key) &&
+    key.split('/').every(part => part !== '.' && part !== '..');
+}
+
+export function workspaceNames(store) {
+  const dir = join(store, 'teams');
+  return ['default', ...(statSync(dir, { throwIfNoEntry: false }) ? readdirSync(dir).filter(n => n !== 'default' && /^[a-z][a-z0-9-]{0,39}$/.test(n)).sort() : [])];
+}
+
+function connectionFor(store, name) {
+  const config = readJson(join(teamDir(store, name), 'config.json'), null);
+  return config?.mode === 'team' ? config : null;
+}
+
+function statusFor(store, key, entries) {
+  const grant = accessFor(store, key, entries);
+  if (grant?.name) {
+    const config = connectionFor(store, grant.name);
+    if (config && destinationId(config) === grant.destination) return { mode: grant.mode, name: grant.name, destination: displayRemote(config.remote) };
+  }
+  return { mode: grant?.mode === 'personal' ? 'personal' : 'unclassified' };
+}
+
+export function permissions(store, lookup) {
+  const entries = readJson(registry(store), {});
+  const origins = new Set(Object.values(entries).map(entry => entry.key).filter(exactOrigin));
+  if (lookup) {
+    if (!exactOrigin(lookup)) throw new TeamRefusal('Enter an exact origin such as example.test/studio/shop.');
+    origins.add(lookup);
+  }
+  const connections = [];
+  const workspaces = [];
+  for (const name of workspaceNames(store)) {
+    const team = createTeam(store, null, name);
+    const config = team.config();
+    if (config?.mode !== 'team') continue;
+    connections.push(config);
+    const projects = team.projects(team.view()).map(({ name, repos }) => {
+      const keys = Object.keys(repos).filter(exactOrigin);
+      for (const key of keys) origins.add(key);
+      return { name, origins: keys };
+    });
+    workspaces.push({ name, destination: team.destination, projects, waiting: team.localEditCount() });
+    if (!same(config, team.config())) throw new TeamRefusal('Connection changed. Reload permissions.');
+  }
+  const repositories = [...origins].map(origin => ({ origin, ...statusFor(store, origin, entries) }));
+  return { workspaces, repositories, version: sha(JSON.stringify([connections, workspaces, repositories, entries])) };
+}
+
+export function changeAccess(store, keys, mode, name, version, lookup) {
+  if (!keys.length || !['personal', 'team', 'rules'].includes(mode)) throw new TeamRefusal('Choose repositories and a permission.');
+  const before = readJson(registry(store), {});
+  const config = mode === 'personal' ? null : connectionFor(store, name);
+  if (!config && mode !== 'personal') throw new TeamRefusal('Connect this workspace first.');
+  const grant = config ? { mode, name, destination: destinationId(config) } : { mode };
+  const stale = () => { throw new TeamRefusal('Permissions or projects changed. Reload and select the repositories again.'); };
+  if (version !== undefined && version !== permissions(store, lookup).version) stale();
+  const next = { ...before };
+  for (const key of keys) {
+    const id = accessId(key);
+    const previous = before[id]?.grant ?? readJson(join(store, 'access', id + '.json'), null);
+    if (!same(previous, grant)) next[id] = { key, grant, revision: randomUUID() };
+  }
+  if (same(before, next)) return;
+  if (config) {
+    const scope = mode === 'rules' ? 'Read rules only. No task sharing or publishing.' : 'Share team tasks and edits, including waiting edits for this destination. Personal runs stay local.';
+    confirmSharing(`Workspace ${name}\n${displayRemote(config.remote)}\n${scope}\nRegistration needs separate approval.\n\nRepositories (${keys.length})\n${keys.join('\n')}`, keys.length > 1);
+  }
+  const paths = [join(store, 'access.lock'), ...workspaceNames(store).flatMap(n => ['sync.lock', 'edit.lock'].map(file => join(teamDir(store, n), file)))];
+  const held = [];
+  try {
+    for (const path of paths) {
+      if (!lock(path)) throw new TeamRefusal('Workspace busy. Retry when syncing finishes.');
+      held.push(path);
     }
-  } else if (action && action !== 'status') {
-    throw new TeamRefusal('Usage: workspace.mjs access [status|personal|team] [--org host/organization] [--workspace name]');
+    if (!same(before, readJson(registry(store), {})) || (config && !same(config, connectionFor(store, name)))) stale();
+    if (version !== undefined && version !== permissions(store, lookup).version) stale();
+    writeJson(registry(store), next);
+  } finally {
+    for (const path of held.reverse()) unlock(path);
   }
-  const access = accessFor(store, key);
-  if (access?.mode === 'team') {
-    const config = readJson(join(teamDir(store, access.name), 'config.json'), null);
-    if (config?.mode === 'team' && sha(config.remote) === access.destination) return `${key}: team ${access.name} (${displayRemote(config.remote)})\n`;
-  }
-  return `${key}: ${access?.mode === 'personal' ? 'personal' : 'unclassified'} (local only)\n`;
+}
+
+function accessCommand(store, repo, action = 'status', org, name, origins) {
+  if (org && !/^[\w.-]+\/[\w.-]+$/.test(org)) throw new TeamRefusal('Use --org host/organization.');
+  if (origins && !origins.every(exactOrigin)) throw new TeamRefusal('Use exact --origin host/owner/repository values.');
+  const keys = origins ? [...new Set(origins)] : [org ? org + '/*' : repo];
+  if (keys.some(key => /[\r\n]/.test(key))) throw new TeamRefusal('Use a single line for each repository.');
+  if (!keys[0]) throw new TeamRefusal('Run access in a checkout or specify --origin host/owner/repository.');
+  if (action !== 'status') changeAccess(store, keys, action, name);
+  const entries = readJson(registry(store), {});
+  return keys.map(key => {
+    const { mode, name, destination } = statusFor(store, key, entries);
+    return `${key}: ${mode} ${name ? name + ' (' + destination + ')' : '(local only)'}\n`;
+  }).join('');
 }
 
 export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? 'default') {
@@ -170,26 +313,35 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
 
   function config() {
     if (statSync(journal, { throwIfNoEntry: false })) {
-      if (!lock()) throw new TeamRefusal('The team connection is changing. Retry in a moment.');
+      if (!lock(lockDir)) throw new TeamRefusal('The team connection is changing. Retry in a moment.');
       try {
         recoverSwitch();
       } finally {
-        unlock();
+        unlock(lockDir);
       }
     }
     return readJson(configFile, null);
   }
-  const destination = config()?.remote;
+  const initial = config();
+  const destination = initial?.remote;
+  const approval = destination && destinationId(initial);
   function matchesDestination(url) {
     return url === destination || (isAbsolute(destination) && url === pathToFileURL(destination).href);
   }
   function allowed(key) {
     const grant = accessFor(store, key);
-    return grant?.mode === 'team' && grant.name === name && destination && grant.destination === sha(destination);
+    return grant?.mode === 'team' && grant.name === name && destination && grant.destination === approval;
+  }
+  function canRead() {
+    const grant = accessFor(store, repo);
+    if (!['team', 'rules'].includes(grant?.mode)) return false;
+    const current = config();
+    return current?.mode === 'team' && destinationId(current) === approval &&
+      grant.name === name && grant.destination === approval;
   }
   function teamMode() {
     const current = config();
-    return current?.mode === 'team' && current.remote === destination && allowed(repo);
+    return current?.mode === 'team' && destinationId(current) === approval && allowed(repo);
   }
   function permitted(op) {
     return op.team === destination && op.sources?.length && op.sources.every(allowed);
@@ -507,55 +659,31 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     return new Set([...history.matchAll(/^Ops: (.*)$/gm)].flatMap((match) => match[1].split(' ')));
   }
 
+  // During a push the checkout can already contain an edit that the remote will refuse.
+  function publishedProjects() {
+    const state = new Map();
+    const revision = hasRemoteBranch();
+    if (!revision) return state;
+    const paths = git(clone, ['ls-tree', '-r', '--name-only', revision, '--', 'projects']).split('\n');
+    for (const path of paths) {
+      if (!/^projects\/p-[a-f0-9]{10}\.json$/.test(path)) continue;
+      const record = JSON.parse(git(clone, ['show', revision + ':' + path]));
+      if (path === `projects/${record?.id}.json`) state.set(record.id, canonical(record));
+    }
+    return state;
+  }
+
   function view() {
-    config();
-    const state = load(clone);
-    replay(state, pending(), delivered());
+    const current = config();
+    if (destination && (current?.mode !== 'team' || destinationId(current) !== approval)) throw new TeamRefusal('Workspace changed. Retry with the current connection.');
+    const readOnly = repo && !teamMode();
+    const state = readOnly ? publishedProjects() : load(clone);
+    if (!readOnly) replay(state, pending(), delivered());
     repair(state);
     return state;
   }
 
   // ---- the shared repository ----
-
-  function lock(path = lockDir) {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    try {
-      mkdirSync(path);
-      writeFileSync(join(path, 'pid'), `${process.pid}`);
-      return true;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      const age = Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-      const owner = readText(join(path, 'pid'));
-      let alive = true;
-      try {
-        process.kill(Number(owner), 0);
-      } catch (failure) {
-        alive = failure.code === 'EPERM' || (owner === null && age < 1000);
-      }
-      if (alive && age < LOCK_STALE) return false;
-      // Take the dead holder's lock aside in one rename; when another process already took it
-      // over, the lock moved aside is that process's, so put it back and wait.
-      const aside = `${path}.${randomUUID()}`;
-      try {
-        renameSync(path, aside);
-      } catch {
-        return false;
-      }
-      if (readText(join(aside, 'pid')) !== owner) {
-        try {
-          renameSync(aside, path);
-        } catch {}
-        return false;
-      }
-      rmSync(aside, { recursive: true, force: true });
-      return lock(path);
-    }
-  }
-
-  function unlock(path = lockDir) {
-    if (readText(join(path, 'pid')) === `${process.pid}`) rmSync(path, { recursive: true, force: true });
-  }
 
   function writeState(state) {
     for (const folder of ['projects', 'tasks']) {
@@ -604,11 +732,11 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   // Returns { online, pushed, outcomes, error, busy }.
   // `extra` operations are pushed in this sync or not at all: they never wait in the queue.
   function sync({ timeout = GIT_TIMEOUT, push = true, extra = [] } = {}) {
-    if (!teamMode()) return { online: false, personal: true };
-    if (!lock()) return { online: false, busy: true };
+    if (!canRead()) return { online: false, personal: true };
+    if (!lock(lockDir)) return { online: false, busy: true };
     let unconfirmed = false;
     try {
-      if (!teamMode()) return { online: false, personal: true };
+      if (!canRead()) return { online: false, personal: true };
       if (!matchesDestination(git(clone, ['remote', 'get-url', '--all', 'origin']))) {
         throw new TeamRefusal('The workspace fetch address changed. Reconnect before syncing.');
       }
@@ -621,6 +749,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
         }
         restoreTeamCopy(branch);
         unconfirmed = false;
+        if (!teamMode()) return { online: true, pushed: false, outcomes: {} };
         if (!push) {
           const done = delivered();
           for (const op of pending()) if (done.has(op.id)) rmSync(join(pendingDir, `${op.id}.json`), { force: true });
@@ -652,6 +781,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
           }
         }
         unconfirmed = false;
+        acknowledgeEdits(state, queued.filter(op => outcomes[op.id] === 'applied'), true);
         for (const op of queued) {
           if (outcomes[op.id].startsWith('refused')) writeJson(join(dir, 'refused', `${op.id}.json`), { ...op, reason: outcomes[op.id] });
           rmSync(join(pendingDir, `${op.id}.json`), { force: true });
@@ -664,7 +794,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
         // Readers see the confirmed copy plus permitted pending edits, even after a failed push.
         if (unconfirmed) restoreTeamCopy(remoteBranch());
       } finally {
-        unlock();
+        unlock(lockDir);
       }
     }
   }
@@ -698,23 +828,12 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     }
     if (!lock(edits)) throw new TeamRefusal('Another workspace edit is in progress. Retry in a moment.');
     try {
-      if (!same(connection, config())) throw new TeamRefusal('The team connection changed. Check the workspace and retry.');
+      if (!same(connection, config()) || !sources.every(allowed)) throw new TeamRefusal('The team connection changed. Check the workspace and retry.');
       for (const full of ops) writeJson(join(pendingDir, `${full.id}.json`), full);
     } finally {
       unlock(edits);
     }
-    // A rule this computer writes is one its user has read, so it holds no run here.
-    const seen = readJson(seenFile, {});
-    for (const full of ops.filter((op) => op.op === 'set' && op.path[0] === 'rules')) {
-      const project = resolveId(check, full.project);
-      const rule = check.get(project)?.rules[full.path[1]];
-      for (const [key, entry] of Object.entries(seen.projects ?? {})) {
-        if (!key.startsWith(`${project}#`) || !entry.rules) continue;
-        if (rule?.mandatory && appliesTo(rule, key.slice(project.length + 1))) entry.rules[full.path[1]] = { hash: ruleHash(rule), rule };
-        else delete entry.rules[full.path[1]];
-      }
-    }
-    writeJson(seenFile, seen);
+    acknowledgeEdits(check, ops, false);
     const result = sync();
     const late = ops.map((op) => result.outcomes?.[op.id]).find((outcome) => outcome?.startsWith('refused'));
     if (late) {
@@ -761,12 +880,12 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   }
 
   function connect(target, beforeSwitch) {
-    if (!lock()) throw new TeamRefusal('A sync is running. Retry after it finishes.');
+    if (!lock(lockDir)) throw new TeamRefusal('A sync is running. Retry after it finishes.');
     try {
       recoverSwitch();
       return replaceConnection(target, beforeSwitch);
     } finally {
-      unlock();
+      unlock(lockDir);
     }
   }
 
@@ -839,7 +958,9 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
       const state = load(temp);
       repair(state);
       count = projects(state).length;
-      switchConnection({ mode: 'team', remote: url, branch, chosen: now }, temp, beforeSwitch);
+      const previous = config();
+      const connectionId = previous?.remote === url ? previous.connectionId : randomUUID();
+      switchConnection({ mode: 'team', remote: url, branch, chosen: now, connectionId }, temp, beforeSwitch);
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
@@ -871,7 +992,26 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   // Mandatory rules that changed since this computer last acknowledged them for the project.
   // What this computer has seen of a project, per role, since each repository of a project
   // reads its own rules.
-  const seenKey = (record, role) => `${record.id}#${role}`;
+  const seenKey = (record, role) => teamMode() ? `${record.id}#${role}` : `rules:${approval}:${record.id}#${role}`;
+
+  // The author has read the exact version they wrote. Readers see it only after publication.
+  function acknowledgeEdits(check, ops, published) {
+    const changes = ops.filter(op => op.op === 'set' && op.path[0] === 'rules');
+    if (!changes.length) return;
+    const seen = readJson(seenFile, {});
+    for (const full of changes) {
+      const project = resolveId(check, full.project);
+      const rule = check.get(project)?.rules[full.path[1]];
+      if (published && !same(rule, full.whole ?? full.value)) continue;
+      const prefix = published ? `rules:${approval}:${project}#` : `${project}#`;
+      for (const [key, entry] of Object.entries(seen.projects ?? {})) {
+        if (!key.startsWith(prefix) || !entry.rules) continue;
+        if (rule?.mandatory && appliesTo(rule, key.slice(prefix.length))) entry.rules[full.path[1]] = { hash: ruleHash(rule), rule };
+        else delete entry.rules[full.path[1]];
+      }
+    }
+    writeJson(seenFile, seen);
+  }
 
   function ruleChanges(record, role) {
     const seen = readJson(seenFile, {}).projects?.[seenKey(record, role)];
@@ -918,10 +1058,13 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     }
     const record = owners[0];
     if (!record) {
+      if (!teamMode()) return { text: 'Rules only. No project rules match this repository.' };
       return { text: `Team workspace: this repository (${repo}) is in no team project yet. Add it with \`workspace.mjs project add --name <name> --purpose "<one line>" [--role <role>]\`, or to a project with \`workspace.mjs project repo <id> [--role <role>]\`.` };
     }
     const role = roleIn(record, repo);
     const lines = [`Team project ${record.name} (${record.id})${compact ? '' : `: ${clip(record.purpose, 200)}`}`, `This repository: ${repo}${role ? `, role ${role}` : ''}`];
+    const readOnly = !teamMode();
+    if (readOnly) lines.push('Rules only. Keep tasks and edits local.');
     const uses = record.uses.slice(0, 10).map((id) => {
       const used = state.get(resolveId(state, id));
       return used ? `${used.name} (${used.id}): ${clip(used.purpose, 100)}` : `${id} (missing)`;
@@ -933,13 +1076,15 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     const full = fullMandatory || compact;
     const required = full ? applicable.filter(([, rule]) => rule.mandatory) : [];
     const rules = compact ? required : full ? [...required, ...applicable.filter(([, rule]) => !rule.mandatory)] : applicable;
-    const limit = Math.max(20, required.length);
+    const limit = readOnly ? rules.length : Math.max(20, required.length);
     if (rules.length) {
       lines.push('Rules for work here:');
       for (const [id, rule] of rules.slice(0, limit)) {
         const label = `- ${id} (${rule.mandatory ? 'mandatory' : 'advice'})`;
-        const whole = full && rule.mandatory;
-        if (rule.when) {
+        const whole = readOnly || (full && rule.mandatory);
+        if (readOnly && rule.when) {
+          lines.push(`${label}, read when ${rule.when}: ${rule.text}`);
+        } else if (rule.when) {
           lines.push(`${label}, read when ${whole ? rule.when : clip(rule.when, 120)}: \`workspace.mjs rule show ${record.id} ${id}\``);
         } else {
           lines.push(`${label}: ${whole ? rule.text : clip(rule.text, 300)}`);
@@ -959,14 +1104,15 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     const results = [];
     const rows = checkouts.map(({ path, repo }) => {
       const grant = accessFor(store, repo);
-      if (grant?.mode !== 'team') return { path, repo, owners: [] };
+      if (!grant?.name) return { path, repo, owners: [] };
       const team = createTeam(store, repo);
-      if (!team.teamMode()) return { path, repo, owners: [] };
-      if (!states.has(grant.name)) {
+      if (!team.canRead()) return { path, repo, owners: [] };
+      const scope = grant.name + '/' + grant.mode;
+      if (!states.has(scope)) {
         results.push(team.sync({ timeout: HOOK_TIMEOUT, push: false }));
-        states.set(grant.name, team.view());
+        states.set(scope, team.view());
       }
-      return { path, repo, owners: projectsFor(states.get(grant.name), repo) };
+      return { path, repo, owners: projectsFor(states.get(scope), repo) };
     });
     const shared = states.size > 0;
     const result = results.find(item => !item.online || item.error);
@@ -987,7 +1133,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     if (result && !result.online && !result.busy) lines.push('Team workspace offline: using the last copy.');
     else if (result?.error) lines.push('Team workspace: the last sync reported an error. Read it with `workspace.mjs sync`.');
     lines.push(shared
-      ? 'In the selected checkout, run `workspace.mjs context` for its rules or add `--task <id>` to read a known task.'
+      ? 'In the selected checkout, run `workspace.mjs context` for its rules. Only team access allows `--task <id>`.'
       : 'Open the checkout for this task. To resume an existing run there, use `run.mjs next`.');
     return lines.join('\n');
   }
@@ -1290,8 +1436,9 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   // see. Personal mode returns at once without touching the network.
   function boundary(repo, { gate = false, task, confirm = false, attempt, hook = false } = {}) {
     if (!teamMode() && task) throw new TeamRefusal('Connect to the team workspace before reading this task.');
-    if (!teamMode()) return { text: '', blocked: false };
-    const result = sync(gate ? { timeout: STEP_TIMEOUT } : { timeout: HOOK_TIMEOUT, push: false });
+    if (!canRead()) return { text: '', blocked: false };
+    const result = sync(gate ? { timeout: STEP_TIMEOUT, push: teamMode() && pending().length > 0 } : { timeout: HOOK_TIMEOUT, push: false });
+    if (!canRead()) throw new TeamRefusal('Access changed. Check permissions before continuing.');
     const state = view();
     const { text, record, role, ambiguous } = context(state, repo);
     const display = !gate && record
@@ -1322,9 +1469,16 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
       out.push(...unshared);
       return { ...active, attempt: held, text: [gate ? '' : display, active.text, ...out].filter(Boolean).join('\n') };
     }
-    out.push(...notes());
+    if (teamMode()) out.push(...notes());
     if (!record) return { text: [text, ...out].join('\n'), blocked: Boolean(ambiguous) };
-    const seen = readJson(seenFile, {}).projects?.[seenKey(record, role)];
+    const history = readJson(seenFile, {});
+    const key = seenKey(record, role);
+    const previous = history.projects?.[`${record.id}#${role}`];
+    if (!history.projects?.[key] && previous && !localEdits().some(op => op.project === record.id && op.path?.[0] === 'rules')) {
+      history.projects[key] = previous;
+      writeJson(seenFile, history);
+    }
+    const seen = history.projects?.[key];
     if (!seen?.rules) acknowledge(record, role, text);
     const changes = ruleChanges(record, role);
     const conflicts = record.conflicts ?? [];
@@ -1374,7 +1528,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   }
 
   return {
-    config, destination: destination && displayRemote(destination), teamMode, connect, activeLaunch, hasLocalEdits: () => localEdits().length > 0, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
+    config, destination: destination && displayRemote(destination), teamMode, canRead, localEditCount: () => localEdits().length, connect, activeLaunch, hasLocalEdits: () => localEdits().length > 0, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
     start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
@@ -1404,14 +1558,15 @@ export function teamCommand(store, command, args, { repo, normalize, root }) {
   const name = one('workspace') ?? 'default';
   if (flags.workspace && !['access', 'connect'].includes(command)) throw new TeamRefusal('The checkout selects the workspace. Check it with workspace.mjs access.');
   if (command === 'access') {
-    if (rest.length > 1 || Object.entries(flags).some(([key, values]) =>
-      !(key === 'org' || (key === 'workspace' && rest[0] === 'team')) || values.length !== 1 || !values[0])) {
-      throw new TeamRefusal('Use access [status|personal|team] in the checkout, or specify one --org host/organization.');
+    if (rest.length > 1 || (flags.org && (flags.origin || rest[0] === 'rules')) || Object.entries(flags).some(([key, values]) =>
+      key !== 'origin' && (!(key === 'org' || (key === 'workspace' && ['team', 'rules'].includes(rest[0]))) || values.length !== 1 || !values[0]))) {
+      throw new TeamRefusal('Use access [status|personal|rules|team] with repeated --origin host/owner/repository or in a checkout.');
     }
-    return accessCommand(store, repo, rest[0], one('org'), name);
+    return accessCommand(store, repo, rest[0], one('org'), name, flags.origin);
   }
   const team = createTeam(store, repo, command === 'connect' ? name : undefined);
-  if (!team.teamMode() && (['task', 'rules', 'rule', 'project'].includes(command) || (command === 'context' && one('task') && root && !flags.root))) {
+  const needsTeam = ['task', 'rule', 'project'].includes(command) || (command === 'context' && one('task') && root && !flags.root);
+  if ((needsTeam && !team.teamMode()) || (command === 'rules' && !(flags.task ? team.teamMode() : team.canRead()))) {
     if (repo) team.checkRepo(repo);
     throw new TeamRefusal('This checkout works locally. Team commands need local workspace approval.');
   }
@@ -1454,7 +1609,7 @@ export function teamCommand(store, command, args, { repo, normalize, root }) {
       }
       const offer = accessFor(store, repo) ? '' : team.offer();
       if (offer) return `${offer}\n`;
-      if (!team.teamMode()) return flags.hook ? '' : 'This checkout works locally; no team projects apply.\n';
+      if (!team.canRead()) return flags.hook ? '' : 'This checkout works locally; no team projects apply.\n';
       const { text } = team.boundary(repo, { task, hook: flags.hook });
       return text ? `${text}\n` : '';
     }

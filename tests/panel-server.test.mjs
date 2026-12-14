@@ -91,7 +91,7 @@ test('a forged Host is refused, and a write needs the token', async () => {
     child.on('exit', () => done(out));
   });
   assert.equal(forged, '403');
-  for (const path of ['/api/local/save', '/api/connection', '/api/config', '/api/today']) {
+  for (const path of ['/api/local/save', '/api/connection', '/api/permissions', '/api/config', '/api/today']) {
     assert.equal((await fetch(url(path), { method: 'POST', body: '{}' })).status, 403, path);
   }
   assert.equal((await fetch(url('/api/today'), { method: 'DELETE', headers: { 'X-Token': token } })).status, 405);
@@ -233,6 +233,87 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     assert.deepEqual(await read(), first.body);
     assert.equal(git('-C', join(dir, 'repo'), 'config', 'remote.origin.url').toString().trim(), remote + 'first');
   }
+  const named = await change({ name: 'studio', create: true, url: remote + 'second' });
+  assert.equal(named.body.repository, 'example.test/second');
+  assert.equal((await change({ name: 'studio', create: true, url: remote + 'first' })).status, 400);
+  const permissions = () => post('/api/permissions', {});
+  const initialAccess = (await permissions()).body;
+  assert.deepEqual(initialAccess.workspaces.map(item => item.name), ['default', 'studio']);
+  assert.equal((await read()).repository, 'example.test/first');
+  const studio = join(env.ONER_WORKSPACE, 'teams', 'studio');
+  const project = 'p-aaaaaaaaaa';
+  const origins = Array.from({ length: 51 }, (_, index) => 'example.test/group/repository-' + index);
+  const projectFile = join(studio, 'repo', 'projects', project + '.json');
+  mkdirSync(join(studio, 'repo', 'projects'));
+  writeFileSync(projectFile, JSON.stringify({
+    id: project, name: 'Studio', purpose: 'A shared project',
+    repos: Object.fromEntries(origins.map(origin => [origin, { role: 'app' }])),
+  }));
+  const detail = await fetch(url('/api/workspace?name=studio&project=' + project));
+  assert.equal((await detail.json()).repos.length, 51);
+  assert.equal((await fetch(url('/api/workspace?project=' + project))).status, 404);
+  assert.equal((await (await fetch(url('/api/workspace?name='))).json()).team, null);
+  const batch = { name: 'studio', origins, mode: 'personal', version: initialAccess.version };
+  assert.equal((await post('/api/permissions', batch)).status, 400);
+  assert.equal(existsSync(join(env.ONER_WORKSPACE, 'access')), false);
+  const current = (await permissions()).body;
+  assert.equal(current.repositories.filter(row => row.mode === 'unclassified').length, 51);
+  const attempts = await Promise.all([0, 1].map(() => post('/api/permissions', { ...batch, version: current.version })));
+  assert.deepEqual(attempts.map(result => result.status).sort(), [200, 400]);
+  const updated = attempts.find(result => result.status === 200);
+  assert.equal(updated.body.repositories.filter(row => row.mode === 'personal').length, 51);
+  assert.equal((await post('/api/permissions', { ...batch, version: current.version })).status, 400);
+  const disconnect = { name: 'studio', version: named.body.version, personal: true };
+  assert.equal((await change(disconnect)).status, 400);
+  if (process.env.PLAYWRIGHT_CORE) {
+    const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ hasTouch: true });
+    page.setDefaultTimeout(5000);
+    await page.route('https://**', route => route.abort());
+    await page.route('**/api/permissions', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), terminal: true, workspacePath: "/sample/team's workspace" } });
+    });
+    await page.goto(url('/?view=settings&section=team'));
+    await page.selectOption('#connection-name', 'studio');
+    await page.waitForSelector('#permission-list .project');
+    await page.locator('#permission-list .project input').first().press('Space');
+    assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
+    await page.fill('#permission-search', 'repository-50');
+    assert.equal(await page.textContent('#selection-count'), '0 of 1 selected');
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.tap('#select-visible');
+    assert.equal(await page.textContent('#selection-count'), '1 of 1 selected');
+    assert.equal(await page.isVisible('#apply-access'), false);
+    assert.equal(await page.inputValue('#access-command'), "ONER_WORKSPACE='/sample/team'\\''s workspace' node skills/oneshot/workspace.mjs access rules --workspace studio --origin example.test/group/repository-50");
+    await page.selectOption('#permission-mode', 'personal');
+    assert.equal(await page.isVisible('#apply-access'), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
+    await page.reload();
+    await page.waitForSelector('#permission-list .project');
+    assert.equal(await page.inputValue('#connection-name'), 'studio');
+    assert.equal(await page.textContent('#selection-count'), '0 of 51 selected');
+    await page.goto(url('/?view=workspace&name=studio'));
+    await page.waitForSelector('#workspace details');
+    await page.selectOption('#workspace-view', '');
+    await page.waitForSelector('#workspace details', { state: 'detached' });
+    await page.selectOption('#workspace-view', 'studio');
+    await page.waitForSelector('#workspace details');
+    await page.tap('#view-workspace a[data-view-link=settings]');
+    await page.waitForSelector('#permission-list .project');
+    assert.equal(await page.inputValue('#connection-name'), 'studio');
+    assert.equal((await permissions()).body.version, updated.body.version);
+    await browser.close();
+  }
+  rmSync(projectFile);
+  mkdirSync(join(studio, 'launch'));
+  writeFileSync(join(studio, 'launch', 'run.json'), '{"state":"running"}');
+  assert.match((await change(disconnect)).body.error, /active team tasks/);
+  rmSync(join(studio, 'launch', 'run.json'));
+  assert.equal((await change(disconnect)).body.repository, null);
+  assert.equal((await read()).repository, 'example.test/first');
   for (const [file, text] of [
     ['launch/run.json', '{"state":"running"}'],
     ['launch/run.json', '{"state":"claiming"}'],

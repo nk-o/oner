@@ -430,7 +430,7 @@ async function readWorkspace(query = '') {
   return response.json();
 }
 
-function projectRow(project) {
+function projectRow(project, name, version) {
   const info = el('div', { class: 'project-info' });
   const row = el('details', {},
     el('summary', {}, el('span', { class: 'title' }, project.name),
@@ -440,7 +440,7 @@ function projectRow(project) {
     if (!row.open || info.childElementCount) return;
     info.replaceChildren(el('p', { class: 'loading' }, 'Reading project…'));
     try {
-      const { purpose, repos, rules, tasks } = await readWorkspace('?project=' + encodeURIComponent(project.id));
+      const { purpose, repos, rules, tasks } = await readWorkspace('?' + new URLSearchParams({ name, version, project: project.id }));
       info.replaceChildren();
       if (project.conflicts) info.append(workspaceNotice('Conflicting edits need a decision before work can continue.'));
       if (purpose) info.append(el('p', {}, purpose));
@@ -467,13 +467,13 @@ function projectRow(project) {
   return row;
 }
 
-function teamSection(team) {
+function teamSection(team, name, version) {
   if (team?.error) return workspaceNotice('Could not read the team workspace. Check the local copy and refresh.');
   if (!team) return el('p', { class: 'help' }, 'No team connected. Ask your agent to connect a private Git repository to share projects and rules.');
   return el('div', {},
     el('p', { class: 'help' }, el('code', {}, team.repository), el('br'),
       'Local copy · ', team.pending ? plural(team.pending, 'edit') + ' pending sync' : 'No pending edits'),
-    el('div', { class: 'card' }, team.projects.length ? team.projects.map(projectRow) :
+    el('div', { class: 'card' }, team.projects.length ? team.projects.map(project => projectRow(project, name, version)) :
       workspaceEmpty('No team projects yet. Ask your agent to add a project.')));
 }
 
@@ -486,17 +486,35 @@ function localRuns(runs, incomplete) {
     workspaceEmpty('No open runs on this computer.'));
 }
 
+const workspaceView = $('workspace-view');
+const selectedWorkspace = () => new URLSearchParams(location.search).get('name') ?? 'default';
+function rememberWorkspace(name) {
+  const url = new URL(location.href);
+  url.searchParams.set('name', name);
+  history.replaceState(null, '', url);
+}
+function connectionOptions(items) {
+  return items.map(({ name, destination }) => el('option', { value: name }, name + ' · ' + (destination || 'Disconnected')));
+}
+workspaceView.onchange = () => {
+  rememberWorkspace(workspaceView.value);
+  refreshWorkspace();
+};
 let workspaceRead;
 async function refreshWorkspace() {
   const region = $('workspace');
   region.replaceChildren(el('p', { class: 'loading' }, 'Reading workspace…'));
-  const request = readWorkspace();
+  const name = selectedWorkspace();
+  const request = readWorkspace('?name=' + encodeURIComponent(name));
   workspaceRead = request;
   try {
-    const { path, team, runs, incomplete } = await request;
+    const { path, team, runs, incomplete, connections = [], version } = await request;
     if (request !== workspaceRead) return;
+    workspaceView.replaceChildren(el('option', { value: '' }, 'Personal runs only'), ...connectionOptions(connections));
+    workspaceView.value = name;
+    document.querySelector('#view-workspace a[data-view-link=settings]').href = '/?view=settings&section=team&name=' + encodeURIComponent(name || 'default');
     region.replaceChildren(
-      el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Team projects'), teamSection(team)),
+      name ? el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Team projects'), teamSection(team, name, version)) : '',
       el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Personal runs'),
         el('p', { class: 'help' }, 'Runs stay on this computer in ', el('code', {}, path), '.'),
         incomplete ? workspaceNotice('Could not read all saved runs. Check the local files and refresh.') : null,
@@ -777,23 +795,153 @@ function navigateCategory(key) {
 
 $('category').addEventListener('change', (e) => navigateCategory(e.target.value));
 
+const permissionFields = document.querySelector('#permissions fieldset');
+const destination = $('connection-name');
+const newName = $('new-name');
+const accessMode = $('permission-mode');
+const searchOrigins = $('permission-search');
+const selected = new Set();
+let snapshot;
+let lookup;
+let loadingAccess = false;
+
+function renderPermissions() {
+  selected.clear();
+  const workspace = snapshot.workspaces.find(item => item.name === destination.value);
+  const list = $('permission-list');
+  list.replaceChildren();
+  permissionFields.hidden = !workspace;
+  if (!workspace) return;
+  $('permission-note').textContent = [workspace.destination, 'Changes apply only to selected origins. New repositories stay unchanged.',
+    workspace.waiting ? `${workspace.waiting} pending edits stay here until team access and sync resume.` : ''].filter(Boolean).join(' · ');
+  const query = searchOrigins.value.trim().toLowerCase();
+  const rows = new Map(snapshot.repositories.map(row => [row.origin, row]));
+  const known = new Set(workspace.projects.flatMap(project => project.origins));
+  const other = [...rows.keys()].filter(key => !known.has(key) &&
+    (rows.get(key).name === workspace.name || key === lookup || (query && key.toLowerCase().includes(query))));
+  const groups = [...workspace.projects, { name: 'Outside this workspace’s projects', origins: other }];
+  const boxes = [];
+  const visible = new Set();
+  function update() {
+    for (const { box, keys } of boxes) {
+      const count = keys.filter(key => selected.has(key)).length;
+      box.checked = count === keys.length;
+      box.indeterminate = count > 0 && !box.checked;
+    }
+    $('selection-count').textContent = `${selected.size} of ${visible.size} selected`;
+    $('apply-access').disabled = $('clear-selection').disabled = !selected.size;
+    $('select-visible').disabled = selected.size === visible.size;
+    const terminal = snapshot.terminal && accessMode.value !== 'personal';
+    $('apply-access').hidden = terminal;
+    $('terminal-access').hidden = !terminal || !selected.size;
+    $('access-command').value = terminal ? [`ONER_WORKSPACE='${snapshot.workspacePath.replaceAll("'", "'\\''")}'`,
+      'node skills/oneshot/workspace.mjs access', accessMode.value,
+      '--workspace', workspace.name, ...[...selected].map(key => '--origin ' + key)].join(' ') : '';
+    $('apply-access').textContent = accessMode.value === 'personal' ? 'Make personal' : 'Review access';
+  }
+  function select(keys, checked) {
+    for (const key of keys) checked ? selected.add(key) : selected.delete(key);
+    update();
+  }
+  function checkbox(keys, label, group = false) {
+    const box = el('input', { type: 'checkbox', onchange: () => select(keys, box.checked) });
+    boxes.push({ box, keys });
+    list.append(el('label', { class: group ? 'project' : '' }, box, label));
+  }
+  for (const group of groups) {
+    const keys = group.origins.filter(key => group.name.toLowerCase().includes(query) || key.toLowerCase().includes(query));
+    if (!keys.length) continue;
+    checkbox(keys, `${group.name} · ${keys.length}`, true);
+    for (const key of keys) {
+      const row = rows.get(key);
+      const mode = { team: 'Team', rules: 'Rules only', personal: 'Personal', unclassified: 'Unclassified · Local only' }[row.mode];
+      const status = row.name ? `${mode} · ${row.name} · ${row.destination}` : mode;
+      visible.add(key);
+      checkbox([key], el('span', {}, key, el('small', {}, status)));
+    }
+  }
+  if (!visible.size) list.append(el('p', { class: 'sub' }, query ? 'No matching repositories.' : 'No repositories yet. Check an origin below.'));
+  $('select-visible').onclick = () => select(visible, true);
+  $('clear-selection').onclick = () => select(visible, false);
+  accessMode.onchange = update;
+  update();
+}
+
+async function readPermissions(change = {}) {
+  if (loadingAccess) return;
+  loadingAccess = permissionFields.disabled = $('reload-access').disabled = true;
+  destination.disabled = true;
+  $('connection').inert = true;
+  const message = $('permission-message');
+  message.classList.remove('error');
+  message.textContent = change.origins ? 'Applying selection…' : 'Reading permissions…';
+  try {
+    const response = await fetch('/api/permissions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN }, body: JSON.stringify(change),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    snapshot = data;
+    lookup = change.lookup;
+    searchOrigins.value = change.origins ? searchOrigins.value : lookup || '';
+    renderPermissions();
+    message.textContent = permissionFields.hidden ? 'Connect a workspace to manage access.' :
+      change.origins ? `Updated ${plural(change.origins.length, 'repository', 'repositories')}.` : '';
+  } catch (error) {
+    message.classList.add('error');
+    message.textContent = error.message || 'Could not verify access. Reload permissions.';
+  } finally {
+    destination.disabled = connecting;
+    $('connection').inert = false;
+    loadingAccess = permissionFields.disabled = $('reload-access').disabled = false;
+  }
+}
+destination.onchange = () => {
+  $('team-url').value = '';
+  newName.value = '';
+  accessMode.value = 'rules';
+  $('lookup-origin').value = '';
+  permissionFields.hidden = true;
+  newName.hidden = destination.value !== '';
+  newName.required = !newName.hidden;
+  if (!newName.hidden) {
+    $('connection-status').textContent = 'New workspace';
+    $('connection-message').textContent = $('permission-message').textContent = '';
+    $('personal').hidden = true;
+    $('connect').textContent = 'Connect';
+    newName.focus();
+    return;
+  }
+  rememberWorkspace(destination.value);
+  readConnection();
+};
+searchOrigins.oninput = renderPermissions;
+$('lookup').onclick = () => readPermissions({ lookup: $('lookup-origin').value.trim() });
+$('reload-access').onclick = () => readPermissions();
+$('apply-access').onclick = () => readPermissions({
+  name: destination.value, origins: [...selected], mode: accessMode.value, version: snapshot.version, lookup,
+});
+
 let connectionVersion;
 let connecting = false;
 async function readConnection(change) {
-  if (connecting) return;
+  if (connecting || loadingAccess) return;
   connecting = true;
+  const create = Boolean(change && !destination.value);
+  const name = create ? newName.value.trim() : change ? destination.value : selectedWorkspace() || 'default';
   const message = $('connection-message');
   const field = $('team-url');
   const status = $('connection-status');
   const button = $('connect');
   const personal = $('personal');
-  field.disabled = button.disabled = personal.disabled = true;
+  destination.disabled = newName.disabled = field.disabled = button.disabled = personal.disabled = true;
+  $('permissions').inert = true;
   message.classList.remove('error');
   message.textContent = change ? 'Switching workspace…' : '';
   try {
-    const response = await fetch('/api/connection', change ? {
+    const response = await fetch('/api/connection?name=' + encodeURIComponent(name), change ? {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN },
-      body: JSON.stringify({ ...change, version: connectionVersion }),
+      body: JSON.stringify({ ...change, version: connectionVersion, name, create }),
     } : {});
     const result = await response.json();
     if (!response.ok) {
@@ -803,9 +951,15 @@ async function readConnection(change) {
       return;
     }
     connectionVersion = result.version;
+    destination.replaceChildren(...connectionOptions(result.connections), el('option', { value: '' }, 'Add workspace…'));
+    destination.value = result.name;
+    newName.hidden = true;
+    newName.required = false;
+    if (view === 'settings' && $('category').value === 'team') rememberWorkspace(result.name);
+    await readPermissions();
     status.textContent = result.repository
       ? `Connected to ${result.repository}${result.pending ? ' · Pending edits: ' + result.pending : ''}`
-      : 'Personal mode · No default workspace connected';
+      : 'Disconnected · Repositories stay local';
     personal.hidden = !result.repository;
     button.textContent = result.repository ? 'Change repository' : 'Connect';
     if (change) {
@@ -819,8 +973,13 @@ async function readConnection(change) {
     message.textContent = 'Could not confirm the connection. Reload to check its status.';
   } finally {
     connecting = false;
+    $('permissions').inert = false;
+    destination.disabled = newName.disabled = false;
     field.disabled = button.disabled = personal.disabled = !connectionVersion;
-    if (!connectionVersion) status.textContent = 'Connection unknown';
+    if (!connectionVersion) {
+      status.textContent = 'Connection unknown';
+      permissionFields.hidden = true;
+    }
   }
 }
 

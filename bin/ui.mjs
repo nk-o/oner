@@ -115,10 +115,11 @@ function handler(port, panel) {
         if (req.headers['x-token'] !== token) return send(res, 403, { error: 'Reload the page and try again.' });
         if (req.method !== 'POST') return send(res, 405, { error: 'Not allowed.' });
       }
-      if (path === '/api/connection') {
+      if (path === '/api/connection' || path === '/api/permissions') {
         try {
-          if (req.method === 'GET') return send(res, 200, connection());
-          const workerData = await readBody(req, 4096);
+          if (req.method === 'GET' && path === '/api/connection') return send(res, 200, connection(url.searchParams.get('name') ?? 'default'));
+          const body = req.method === 'GET' ? {} : await readBody(req, path === '/api/permissions' ? 128 * 1024 : 4096);
+          const workerData = { path, body };
           const result = await new Promise((resolve, reject) => {
             const worker = new Worker(new URL('../panel/connection.mjs', import.meta.url), { workerData });
             worker.once('message', resolve);
@@ -139,7 +140,7 @@ function handler(port, panel) {
         if (path === '/api/machine') return send(res, 200, panel.machine());
         if (path === '/api/workspace') {
           try {
-            const data = workspace(url.searchParams.get('project'));
+            const data = workspace(url.searchParams.get('project'), url.searchParams.get('name') ?? 'default', url.searchParams.get('version'));
             return data ? send(res, 200, data) : send(res, 404, { error: 'Project unavailable.' });
           } catch {
             return send(res, 500, { error: 'Could not read the local workspace.' });
