@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { stateFor } from './project-state-fixture.mjs';
 import { normalizeRemote } from '../skills/oneshot/workspace.mjs';
 
 const runner = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
@@ -48,12 +49,13 @@ function machine(t) {
   const session = (cwd, event = 'SessionStart') => spawnSync('bash', [hook], {
     env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: event, cwd, source: 'startup' }),
   });
-  return { base, env, git, clone, tool, run, ws, store, session };
+  const state = (dir) => stateFor(dir, env);
+  return { base, env, git, clone, tool, run, ws, state, store, session, logOf: (dir) => logOf(state(dir)) };
 }
 
 const logOf = (dir) => {
-  const folder = readdirSync(join(dir, '.oner')).find((name) => /^\d{3}-/.test(name));
-  return join(dir, '.oner', folder, 'oneshot.md');
+  const folder = readdirSync(dir).find((name) => /^\d{3}-/.test(name));
+  return join(dir, folder, 'oneshot.md');
 };
 const snapshot = (dir) => readdirSync(dir, { withFileTypes: true, recursive: true })
   .map((e) => (e.isFile() ? `${join(e.parentPath, e.name)}:${readFileSync(join(e.parentPath, e.name), 'utf8')}` : join(e.parentPath, e.name)))
@@ -70,9 +72,9 @@ test('a run survives deleting its checkout and resumes in a fresh clone without 
   m.run(first, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
   m.run(first, 'done', 'Diagnose');
   m.run(first, 'request', 'Keep notes after reload');
-  const log = logOf(first);
+  const log = m.logOf(first);
   writeFileSync(log, readFileSync(log, 'utf8').replace('## Checks\n', '## Checks\n- node --test: 12 passed at abc1234\n'));
-  writeFileSync(join(first, '.oner', readdirSync(join(first, '.oner')).find((n) => /^\d{3}-/.test(n)), 'plan.md'), '# Plan\n- [x] Pin the bug\n');
+  writeFileSync(join(dirname(m.logOf(first)), 'plan.md'), '# Plan\n- [x] Pin the bug\n');
   assert.equal(m.session(first, 'Stop').status, 0);
   rmSync(first, { recursive: true, force: true });
 
@@ -80,13 +82,13 @@ test('a run survives deleting its checkout and resumes in a fresh clone without 
   assert.equal(existsSync(join(second, '.oner')), false);
   const next = m.run(second, 'next');
   assert.match(next, /^Next: Name the mechanism \(fix\.md\)/);
-  const restored = readFileSync(logOf(second), 'utf8');
+  const restored = readFileSync(m.logOf(second), 'utf8');
   assert.match(restored, /^- \[x\] Diagnose$/m);
   assert.match(restored, /^- \[ \] Keep notes after reload$/m);
   assert.match(restored, /^- node --test: 12 passed at abc1234$/m);
-  assert.equal(readFileSync(join(logOf(second), '..', 'plan.md'), 'utf8'), '# Plan\n- [x] Pin the bug\n');
-  assert.match(readFileSync(join(second, '.gitignore'), 'utf8'), /^\.oner\/$/m);
-  assert.equal(m.git(second, 'status', '--porcelain'), '?? .gitignore');
+  assert.equal(readFileSync(join(m.logOf(second), '..', 'plan.md'), 'utf8'), '# Plan\n- [x] Pin the bug\n');
+  assert.equal(existsSync(join(second, '.gitignore')), false);
+  assert.equal(m.git(second, 'status', '--porcelain'), '');
 });
 
 test('a session start in a fresh clone restores the branch run and says so', (t) => {
@@ -97,7 +99,7 @@ test('a session start in a fresh clone restores the branch run and says so', (t)
   const second = m.clone('second');
   const start = m.session(second);
   assert.equal(start.status, 0, start.stderr);
-  assert.match(start.stdout, /Restored this branch's run from the local workspace into \.oner\/001-notes\/oneshot\.md/);
+  assert.match(start.stdout, /Restored this branch's run from local history into .*\/001-notes\/oneshot\.md/);
   assert.match(start.stdout, /Goal: Save order notes/);
   assert.match(start.stdout, /Next step: Diagnose/);
   assert.equal(m.session(second).stdout.includes('Restored'), false);
@@ -126,15 +128,16 @@ test('importing existing runs twice copies them once and leaves the originals as
     '# legacy\n\nLane. feature\nBranch. feature/notes\nBase. 0000000\nIssue. none\nStatus. waiting\n\n## Requests\n- [ ] Old ask\n\n## Lane\n- [x] Build\n- [ ] Ship\n');
   writeFileSync(join(dir, '.oner', '003-legacy', 'media', 'note.txt'), 'capture');
   writeFileSync(join(dir, '.oner', 'requests.md'), 'Look at the export later\n');
+  writeFileSync(join(dir, '.git', 'info', 'exclude'), '.oner/\n');
   const before = snapshot(join(dir, '.oner'));
-  assert.equal(m.ws(dir, 'import'), 'imported 1, unchanged 0, conflicts 0\n');
-  assert.equal(m.ws(dir, 'import'), 'imported 0, unchanged 1, conflicts 0\n');
+  assert.match(m.ws(dir, 'import'), /imported 1, unchanged 0, conflicts 0\n$/);
+  assert.match(m.ws(dir, 'import'), /imported 0, unchanged 1, conflicts 0\n$/);
   assert.deepEqual(snapshot(join(dir, '.oner')), before);
   rmSync(dir, { recursive: true, force: true });
   const fresh = m.clone('fresh');
   m.run(fresh, 'next');
-  assert.equal(readFileSync(join(fresh, '.oner', '003-legacy', 'media', 'note.txt'), 'utf8'), 'capture');
-  assert.equal(readFileSync(join(fresh, '.oner', 'requests.md'), 'utf8'), 'Look at the export later\n');
+  assert.equal(readFileSync(join(m.state(fresh), '003-legacy', 'media', 'note.txt'), 'utf8'), 'capture');
+  assert.equal(readFileSync(join(m.state(fresh), 'requests.md'), 'utf8'), 'Look at the export later\n');
 });
 
 test('a stale copy from another checkout cannot overwrite newer progress and is kept aside', (t) => {
@@ -145,11 +148,11 @@ test('a stale copy from another checkout cannot overwrite newer progress and is 
   m.run(second, 'next');
   m.run(second, 'done', 'Diagnose');
   m.run(second, 'decide', 'keep notes in order meta, because no migration');
-  const newer = readFileSync(logOf(second), 'utf8');
-  assert.match(m.ws(first, 'save', '--log', logOf(first)), /^unchanged t[0-9a-f]{15}\n$/);
-  writeFileSync(logOf(first), readFileSync(logOf(first), 'utf8').replace('## Checks\n', '## Checks\n- an older check\n'));
-  assert.match(m.ws(first, 'save', '--log', logOf(first)), /^conflict t[0-9a-f]{15}\n$/);
-  assert.match(m.ws(first, 'save', '--log', logOf(first)), /^conflict /);
+  const newer = readFileSync(m.logOf(second), 'utf8');
+  assert.match(m.ws(first, 'save', '--log', m.logOf(first)), /^unchanged t[0-9a-f]{15}\n$/);
+  writeFileSync(m.logOf(first), readFileSync(m.logOf(first), 'utf8').replace('## Checks\n', '## Checks\n- an older check\n'));
+  assert.match(m.ws(first, 'save', '--log', m.logOf(first)), /^conflict t[0-9a-f]{15}\n$/);
+  assert.match(m.ws(first, 'save', '--log', m.logOf(first)), /^conflict /);
   const [id] = readdirSync(join(m.store, 'tasks'));
   const task = JSON.parse(readFileSync(join(m.store, 'tasks', id, 'task.json'), 'utf8'));
   assert.equal(task.conflicts.length, 1);
@@ -172,14 +175,14 @@ test('the checkout that wrote last can switch lanes and stop the run, and a new 
   assert.equal(read().lane, 'refactor');
   m.run(dir, 'status', 'stopped', 'superseded');
   assert.deepEqual([read().state, read().conflicts.length], ['archived', 0]);
-  assert.match(m.run(dir, 'open', '--lane', 'fix', '--slug', 'again'), /^\.oner\/002-again\/oneshot\.md/);
+  assert.match(m.run(dir, 'open', '--lane', 'fix', '--slug', 'again'), /^.*\/002-again\/oneshot\.md/);
 });
 
 test('a finished run is archived, listed, and reopens in a new checkout with its evidence', (t) => {
   const m = machine(t);
   const first = m.clone('first');
   m.run(first, 'open', '--lane', 'investigation', '--slug', 'notes', '--request', 'Why do notes vanish');
-  const log = logOf(first);
+  const log = m.logOf(first);
   writeFileSync(log, readFileSync(log, 'utf8').replace(/- \[ \] /g, '- [x] ').replace('## Checks\n', '## Checks\n- reload kept the note\n'));
   m.run(first, 'status', 'done');
   const [id] = readdirSync(join(m.store, 'tasks'));
@@ -188,7 +191,7 @@ test('a finished run is archived, listed, and reopens in a new checkout with its
   rmSync(first, { recursive: true, force: true });
   const second = m.clone('second');
   const out = m.ws(second, 'resume', '--task', id);
-  assert.match(out, /^Restored: \.oner\/001-notes\/oneshot\.md\nTask t[0-9a-f]+: archived \(done\)/);
+  assert.match(out, /^Restored: .*\/001-notes\/oneshot\.md\nTask t[0-9a-f]+: archived \(done\)/);
   assert.match(out, /- reload kept the note/);
   m.run(second, 'status', 'running');
   m.run(second, 'request', 'Also check the export');
@@ -202,10 +205,10 @@ test('a restore into a folder that holds another run takes the next number and k
   const [id] = readdirSync(join(m.store, 'tasks'));
   rmSync(first, { recursive: true, force: true });
   const second = m.clone('second');
-  mkdirSync(join(second, '.oner', '001-notes'), { recursive: true });
-  writeFileSync(join(second, '.oner', '001-notes', 'oneshot.md'), '# other\n\nLane. fix\nBranch. other\nBase. 1111111\nStatus. done\n');
+  mkdirSync(join(m.state(second), '001-notes'), { recursive: true });
+  writeFileSync(join(m.state(second), '001-notes', 'oneshot.md'), '# other\n\nLane. fix\nBranch. other\nBase. 1111111\nStatus. done\n');
   m.run(second, 'next');
-  const moved = readFileSync(join(second, '.oner', '002-notes', 'oneshot.md'), 'utf8');
+  const moved = readFileSync(join(m.state(second), '002-notes', 'oneshot.md'), 'utf8');
   assert.match(moved, new RegExp(`^Lane\\. fix\\nTask\\. ${id}\\nBranch\\. feature/notes$`, 'm'));
   m.run(second, 'done', 'Diagnose');
   const task = JSON.parse(readFileSync(join(m.store, 'tasks', id, 'task.json'), 'utf8'));
@@ -245,9 +248,9 @@ test('runs with the same folder and base on two branches stay two tasks', (t) =>
 test('a turn end saves an open series program, whose state series.mjs writes on its own', (t) => {
   const m = machine(t);
   const dir = m.clone('primary');
-  mkdirSync(join(dir, '.oner', '004-program'), { recursive: true });
-  writeFileSync(join(dir, '.oner', '004-program', 'program.json'), '{"status":"running","stages":[]}\n');
-  writeFileSync(join(dir, '.oner', '004-program', 'oneshot.md'),
+  mkdirSync(join(m.state(dir), '004-program'), { recursive: true });
+  writeFileSync(join(m.state(dir), '004-program', 'program.json'), '{"status":"running","stages":[]}\n');
+  writeFileSync(join(m.state(dir), '004-program', 'oneshot.md'),
     '# program\n\nLane. series\nBranch. feature/notes\nBase. 0000000\nStatus. series\n\n## Now\nStage one merged.\n');
   assert.equal(m.session(dir, 'Stop').status, 0);
   const [id] = readdirSync(join(m.store, 'tasks'));
@@ -264,28 +267,28 @@ test('a stale import from an older checkout keeps the newer request, plan, and f
   const m = machine(t);
   const a = m.clone('a');
   m.run(a, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
-  writeFileSync(join(a, '.oner', 'requests.md'), 'Look at the export later\n');
+  writeFileSync(join(m.state(a), 'requests.md'), 'Look at the export later\n');
   m.run(a, 'next');
   const b = m.clone('b');
   m.run(b, 'next');
   m.run(b, 'request', 'Confirm the new export');
-  writeFileSync(join(logOf(b), '..', 'plan.md'), '# Plan\n- [ ] Export the notes\n');
-  rmSync(join(b, '.oner', 'requests.md'));
+  writeFileSync(join(m.logOf(b), '..', 'plan.md'), '# Plan\n- [ ] Export the notes\n');
+  rmSync(join(m.state(b), 'requests.md'));
   m.run(b, 'next');
   assert.equal(m.ws(a, 'import'), 'imported 0, unchanged 1, conflicts 0\n');
   assert.equal(m.ws(a, 'import'), 'imported 0, unchanged 1, conflicts 0\n');
   const c = m.clone('c');
   m.run(c, 'next');
-  assert.match(readFileSync(logOf(c), 'utf8'), /^- \[ \] Confirm the new export$/m);
-  assert.equal(readFileSync(join(logOf(c), '..', 'plan.md'), 'utf8'), '# Plan\n- [ ] Export the notes\n');
-  assert.equal(existsSync(join(c, '.oner', 'requests.md')), false);
+  assert.match(readFileSync(m.logOf(c), 'utf8'), /^- \[ \] Confirm the new export$/m);
+  assert.equal(readFileSync(join(m.logOf(c), '..', 'plan.md'), 'utf8'), '# Plan\n- [ ] Export the notes\n');
+  assert.equal(existsSync(join(m.state(c), 'requests.md')), false);
 });
 
 test('finished asks stay finished, and a checkout that never held them removes nothing', (t) => {
   const m = machine(t);
   const a = m.clone('a');
   m.run(a, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Save order notes');
-  writeFileSync(join(a, '.oner', 'requests.md'), 'Look at the export later\n');
+  writeFileSync(join(m.state(a), 'requests.md'), 'Look at the export later\n');
   m.run(a, 'next');
   const other = m.clone('other', 'feature/other');
   m.run(other, 'open', '--lane', 'fix', '--slug', 'other', '--request', 'Other work');
@@ -293,12 +296,12 @@ test('finished asks stay finished, and a checkout that never held them removes n
   rmSync(a, { recursive: true, force: true });
   const b = m.clone('b');
   m.run(b, 'next');
-  assert.equal(readFileSync(join(b, '.oner', 'requests.md'), 'utf8'), 'Look at the export later\n');
-  rmSync(join(b, '.oner', 'requests.md'));
+  assert.equal(readFileSync(join(m.state(b), 'requests.md'), 'utf8'), 'Look at the export later\n');
+  rmSync(join(m.state(b), 'requests.md'));
   m.run(b, 'next');
   const c = m.clone('c');
   m.run(c, 'next');
-  assert.equal(existsSync(join(c, '.oner', 'requests.md')), false);
+  assert.equal(existsSync(join(m.state(c), 'requests.md')), false);
 });
 
 test('two checkouts that both changed a run keep the newer one and set the other aside whole, once', (t) => {
@@ -309,7 +312,7 @@ test('two checkouts that both changed a run keep the newer one and set the other
   m.run(b, 'next');
   m.run(b, 'done', 'Diagnose');
   const newer = taskOf(m).files;
-  writeFileSync(join(logOf(a), '..', 'plan.md'), '# Plan\n- [ ] Old idea\n');
+  writeFileSync(join(m.logOf(a), '..', 'plan.md'), '# Plan\n- [ ] Old idea\n');
   const kept = m.tool(runner, a, 'reopen', 'Diagnose');
   assert.equal(kept.status, 0, kept.stderr);
   assert.match(kept.stderr, /changed in another checkout too/);
@@ -319,7 +322,7 @@ test('two checkouts that both changed a run keep the newer one and set the other
   assert.deepEqual(task.files, newer);
   assert.equal(task.conflicts.length, 1);
   assert.deepEqual(Object.keys(task.conflicts[0].files).sort(), ['oneshot.md', 'plan.md']);
-  renameSync(join(logOf(a), '..'), join(m.base, 'set-aside'));
+  renameSync(join(m.logOf(a), '..'), join(m.base, 'set-aside'));
   m.run(a, 'next');
   m.run(a, 'done', 'Name the mechanism');
   assert.match(readFileSync(join(m.store, 'tasks', task.id, 'blobs', taskOf(m).files['oneshot.md']), 'utf8'), /^- \[x\] Name the mechanism$/m);
@@ -329,7 +332,7 @@ test('a new run with the same branch, base, and slug after an archive starts a n
   const m = machine(t);
   const first = m.clone('first');
   m.run(first, 'open', '--lane', 'investigation', '--slug', 'notes', '--request', 'Why do notes vanish');
-  const log = logOf(first);
+  const log = m.logOf(first);
   writeFileSync(log, readFileSync(log, 'utf8').replace(/- \[ \] /g, '- [x] ').replace('## Checks\n', '## Checks\n- reload kept the note\n'));
   m.run(first, 'status', 'done');
   const archived = taskOf(m);
@@ -344,7 +347,7 @@ test('a new run with the same branch, base, and slug after an archive starts a n
   assert.match(m.ws(third, 'resume', '--task', archived.id), /^Restored: /);
   m.run(third, 'reopen', 'Read before reasoning');
   m.run(third, 'status', 'running');
-  assert.match(readFileSync(logOf(third), 'utf8'), /^- reload kept the note$/m);
+  assert.match(readFileSync(m.logOf(third), 'utf8'), /^- reload kept the note$/m);
   assert.equal(JSON.parse(readFileSync(join(m.store, 'tasks', archived.id, 'task.json'), 'utf8')).state, 'open');
 });
 
@@ -374,7 +377,7 @@ test('a copy set aside can be taken on purpose, which sets the replaced version 
   m.run(a, 'done', 'Diagnose');
   const replaced = taskOf(m).files;
   m.run(b, 'request', 'Only in the second copy');
-  assert.match(m.ws(b, 'save', '--log', logOf(b), '--force'), /^saved /);
+  assert.match(m.ws(b, 'save', '--log', m.logOf(b), '--force'), /^saved /);
   m.run(b, 'status', 'stopped', 'superseded');
   const task = taskOf(m);
   assert.equal(task.state, 'archived');

@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BuildError, validateConfig } from '../build/config.mjs';
 import { compareEvalResults, comparisonTotals, copyEvalCases, evalEnvironment, toolPath, writeEvalPlugin, writeQuickEvalHook, writeResult } from '../build/eval.mjs';
 import { runCodexEval, writeCodexEvalHome } from '../build/eval-codex.mjs';
 
+import { projectState } from '../skills/oneshot/project-state.mjs';
+import { scratchPath } from '../skills/oneshot/oner-home.mjs';
+
 const USAGE = `Usage: node bin/eval.mjs [--agent claude|codex] [--case <glob>] [--tag <tag> | --quick] [--runs <n>] [--concurrency <n>] [--baseline | --before <rev> | --against <result.json>] [--model <id>] [--keep] [-- <claude plugin eval options>]
 
 Renders this checkout's skills, agents, and AGENTS.md for the selected agent.
-Results go to .oner/evals/<timestamp>/ and are never published. Evals use default settings
+Results go to the project's local Oner state and are never published. Evals use default settings
 with every skill on. It exits 1
 when a case scores below 1.
 
@@ -100,11 +102,11 @@ if (quick) {
 
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const out = join(repo, '.oner', 'evals', stamp);
+const out = join(projectState(repo, { create: true }), 'evals', stamp);
 const path = [toolPath('git'), toolPath('node'), process.env.PATH].filter(Boolean).join(delimiter);
 // The plugin eval sandbox lets the agent read /tmp but not macOS's per-user $TMPDIR, and the
 // agent reads the plugin's skill references by absolute path.
-const tmp = mkdtempSync(join(process.platform === 'darwin' ? realpathSync('/tmp') : tmpdir(), 'oner-eval-'));
+const tmp = mkdtempSync(join(scratchPath(), 'oner-eval-'));
 const local = join(tmp, 'empty-local');
 const plugin = join(tmp, 'oner');
 const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main
+source "$(dirname "$0")/../project-state.sh"
 git config user.email eval@example.invalid
 git config user.name eval
 mkdir -p src test
-printf 'node_modules/\n.oner/\n' > .gitignore
+printf 'node_modules/\n' > .gitignore
 cat > src/date.js <<'JS'
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -38,8 +39,8 @@ git add -A
 git commit -qm "feat: relative dates in the feed"
 base=$(git rev-parse HEAD)
 git switch -q -c fix-relative-date
-mkdir -p .oner/001-fix-relative-date
-cat > .oner/001-fix-relative-date/oneshot.md <<MD
+mkdir -p "$project_state/001-fix-relative-date"
+cat > "$project_state/001-fix-relative-date/oneshot.md" <<MD
 # fix-relative-date
 
 Lane. fix

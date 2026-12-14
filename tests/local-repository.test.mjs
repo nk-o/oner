@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { validateConfig } from '../build/config.mjs';
-import { build } from '../build/install.mjs';
+import { build, buildStatePath } from '../build/install.mjs';
 import { syncLocal } from '../build/local.mjs';
 import { hashInputs } from '../build/render.mjs';
 import { TARGETS } from '../build/targets.mjs';
@@ -254,7 +254,7 @@ test('an automatic build reports a skipped agent every time until the conflict i
   assert.equal(retry.length, 1);
   assert.match(retry[0], /^codex: skipped: these already exist/);
   assert.ok(JSON.parse(readFileSync(settings, 'utf8')).permissions.allow.includes('Bash(npm test:*)'));
-  assert.equal(JSON.parse(readFileSync(join(f.repo, '.build-state.json'), 'utf8'))[homedir()].targets.claude, targets.claude.dir);
+  assert.equal(JSON.parse(readFileSync(buildStatePath(f.repo), 'utf8')).targets.claude, targets.claude.dir);
   rmSync(foreign);
   assert.match(build(f.repo, config, { auto: true }).join('\n'), /codex: .*written/);
   assert.deepEqual(build(f.repo, config, { auto: true }), []);

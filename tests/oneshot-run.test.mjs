@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { stateFor } from './project-state-fixture.mjs';
 
 const script = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
 const lanes = fileURLToPath(new URL('../skills/oneshot/lanes/', import.meta.url));
@@ -31,7 +33,10 @@ function fixture(t) {
   git('init', '-q', '-b', 'main');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'Fixture', '--allow-empty');
   const head = git('rev-parse', 'HEAD');
-  const path = '.oner/001-example/oneshot.md';
+  const state = stateFor(root);
+  const local = (file) => file.startsWith('/') ? file : file.startsWith('.oner/')
+    ? join(state, file.slice('.oner/'.length)) : join(root, file);
+  const path = join(state, '001-example/oneshot.md');
   const run = (...args) => execFileSync(script, args, { cwd: root, encoding: 'utf8' });
   const refuse = (args, message) => {
     const result = spawnSync(script, args, { cwd: root, encoding: 'utf8' });
@@ -41,17 +46,17 @@ function fixture(t) {
   };
   const branch = () => git('switch', '-qc', 'feature/example');
   const open = (lane = 'fix', ...args) => run('open', '--lane', lane, '--slug', 'example', ...args);
-  const read = (file = path) => readFileSync(join(root, file), 'utf8');
+  const read = (file = path) => readFileSync(local(file), 'utf8');
   const write = (file, contents) => {
-    const fullPath = join(root, file);
+    const fullPath = local(file);
     mkdirSync(dirname(fullPath), { recursive: true });
     writeFileSync(fullPath, contents);
   };
-  return { root, git, head, path, run, refuse, branch, open, read, write };
+  return { root, git, head, path, local, run, refuse, branch, open, read, write };
 }
 
-test('open writes the exact log and Git ignores it', (t) => {
-  const { git, head, path, branch, open, read } = fixture(t);
+test('open writes the exact log outside the checkout', (t) => {
+  const { git, head, path, local, branch, open, read } = fixture(t);
   branch();
   assert.equal(open('investigation', '--request', 'Read the caller', '--request', 'Check the result'), `${path}
 Next: Read before reasoning (investigation.md)
@@ -85,8 +90,8 @@ Status. running
 
 ## Review
 `);
-  assert.equal(read('.gitignore'), '.oner/\n');
-  assert.equal(git('check-ignore', path), path);
+  assert.equal(existsSync(local('.gitignore')), false);
+  assert.equal(git('status', '--short'), '');
 });
 
 test('open refuses on the default branch and on detached HEAD', (t) => {
@@ -111,17 +116,17 @@ test('open refuses a second running or waiting log and prints the existing path'
   refuse(args, `A run is already open: ${path}`);
 });
 
-test('open numbers runs after folders in both locations and appends the ignore line once', (t) => {
-  const { branch, open, read, run, write } = fixture(t);
+test('open numbers runs after folders in project state and tracked specs without editing Git ignores', (t) => {
+  const { branch, open, read, run, write, local } = fixture(t);
   branch();
   write('.gitignore', 'scratch');
   write('.oner/006-earlier/oneshot.md', 'Status. done\n');
   write('specs/008-kept/plan.md', '# Plan\n');
-  assert.equal(open(), '.oner/009-example/oneshot.md\n' + diagnose);
+  assert.equal(open(), local('.oner/009-example/oneshot.md') + '\n' + diagnose);
   run('status', 'stopped', 'Request withdrawn');
   write('.oner/012-other/oneshot.md', 'Status. done\n');
-  assert.equal(open(), '.oner/013-example/oneshot.md\n' + diagnose);
-  assert.equal(read('.gitignore'), 'scratch\n.oner/\n');
+  assert.equal(open(), local('.oner/013-example/oneshot.md') + '\n' + diagnose);
+  assert.equal(read('.gitignore'), 'scratch');
 });
 
 test('next prints the full fix step and the fix checklist continues into the tail', (t) => {
@@ -227,7 +232,7 @@ test('status done lists open steps and requests and succeeds after both are tick
 });
 
 test('follow-ups use the newest finished run on the branch until an active run exists', (t) => {
-  const { root, path, branch, open, run, read, write } = fixture(t);
+  const { root, path, branch, open, run, read, write, local } = fixture(t);
   branch();
   open();
   const finished = read().replace('Status. running\n', 'Status. done\n').replaceAll('- [ ] ', '- [x] ');
@@ -248,9 +253,9 @@ test('follow-ups use the newest finished run on the branch until an active run e
   run('status', 'waiting');
   write('.oner/012-finished/oneshot.md', finished);
   assert.equal(run('next'), diagnose + 'Open requests: 1\n');
-  assert.equal(run('next', '--log', join(root, path)), 'All steps done.\n');
+  assert.equal(run('next', '--log', path), 'All steps done.\n');
   run('status', 'stopped', 'Follow-up withdrawn');
-  assert.equal(open(), '.oner/013-example/oneshot.md\n' + diagnose);
+  assert.equal(open(), local('.oner/013-example/oneshot.md') + '\n' + diagnose);
 });
 
 test('multiline requests keep their continuation lines when appended and ticked', (t) => {
@@ -270,13 +275,13 @@ test('multiline requests keep their continuation lines when appended and ticked'
 });
 
 test('lookup matches the current branch and finds waiting runs, with an explicit override', (t) => {
-  const { root, path, git, branch, open, run, refuse, read, write } = fixture(t);
+  const { root, path, git, branch, open, run, refuse, read, write, local } = fixture(t);
   branch();
   write('.oner/001-other/oneshot.md', 'Branch. another\nStatus. running\n');
   write('.oner/board.md', '# Board\n');
   open();
   const before = read('.oner/002-example/oneshot.md');
-  const active = join(root, '.oner/002-example/oneshot.md');
+  const active = local('.oner/002-example/oneshot.md');
   assert.equal(run('status', 'waiting'), '');
   assert.equal(run('next'), diagnose);
   git('switch', '-qc', 'feature/another');
@@ -331,13 +336,13 @@ test('status series hands off the log while steps and requests are open', (t) =>
   assert.equal(run('status', 'series'), '');
   assert.equal(read(), before.replace('Status. running\n', 'Status. series\n'));
   refuse(['next'], 'No open oneshot run for branch feature/example.');
-  assert.equal(run('next', '--log', join(root, path)).split('\n')[0], 'Next: Ground and gate (feature.md)');
+  assert.equal(run('next', '--log', path).split('\n')[0], 'Next: Ground and gate (feature.md)');
 });
 
 test('inbox prints unread lines before next and done, records the count, and keeps each ask as an open request', (t) => {
-  const { root, path, branch, open, run, read, write } = fixture(t);
+  const { root, path, branch, open, run, read, write, local } = fixture(t);
   const file = '.oner/messages for this run';
-  const inbox = join(root, file);
+  const inbox = local(file);
   const asks = (text, ...lines) => text.replace('## Requests\n', '## Requests\n' + lines.map((line) => `- [ ] ${line}\n`).join(''));
   branch();
   assert.equal(open('fix', '--inbox', inbox), path + '\n' + diagnose);
@@ -372,9 +377,9 @@ test('inbox prints unread lines before next and done, records the count, and kee
 });
 
 test('a follow-up arriving after the last step prevents completion until read', (t) => {
-  const { root, branch, open, run, refuse, write } = fixture(t);
+  const { root, branch, open, run, refuse, write, local } = fixture(t);
   branch();
-  open('investigation', '--inbox', join(root, '.oner/7.inbox.md'));
+  open('investigation', '--inbox', local('.oner/7.inbox.md'));
   run('done', 'Read before reasoning');
   run('done', 'Prove each claim as far as is cheap');
   run('done', 'Answer');
@@ -386,8 +391,8 @@ test('a follow-up arriving after the last step prevents completion until read', 
 });
 
 test('a run cannot close while a follow-up from its inbox is still open', (t) => {
-  const { root, branch, open, run, write } = fixture(t);
-  const inbox = join(root, '.oner/7.inbox.md');
+  const { root, branch, open, run, write, local } = fixture(t);
+  const inbox = local('.oner/7.inbox.md');
   branch();
   open('fix', '--inbox', inbox, '--request', 'Round the tax half up');
   write('.oner/7.inbox.md', 'Also show the order date in the export\n');
@@ -401,14 +406,14 @@ test('a run cannot close while a follow-up from its inbox is still open', (t) =>
 });
 
 test('inbox --attach adds the inbox after Status and keeps the larger seen count on replacement', (t) => {
-  const { root, path, branch, open, run, read, write } = fixture(t);
+  const { root, path, branch, open, run, read, write, local } = fixture(t);
   branch();
   open('series');
   run('status', 'series');
   const before = read();
-  const first = join(root, '.oner/first inbox');
-  const second = join(root, '.oner/second inbox');
-  const log = ['--log', join(root, path)];
+  const first = local('.oner/first inbox');
+  const second = local('.oner/second inbox');
+  const log = ['--log', path];
   assert.equal(run('inbox', '--attach', first, ...log), '');
   assert.equal(read(), before.replace('Status. series\n', `Status. series\nInbox. 0 ${first}\n`));
   write('.oner/second inbox', 'First\nSecond\n');

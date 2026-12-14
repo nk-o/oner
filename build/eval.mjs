@@ -160,12 +160,13 @@ export function writeQuickEvalHook(dir) {
   });
   write(hookFile, JSON.stringify(config, null, 2) + '\n');
   write(join(dir, 'hooks', 'quick.cjs'), `const { readFileSync } = require('node:fs');
-const { normalize, sep } = require('node:path');
+const { resolve, sep } = require('node:path');
+const { homedir } = require('node:os');
 const { tool_name, tool_input } = JSON.parse(readFileSync(0, 'utf8'));
 if (!${JSON.stringify(blocked)}.includes(tool_name)) process.exit(0);
 const path = tool_input?.file_path;
 if (${JSON.stringify(edits)}.includes(tool_name) &&
-    typeof path === 'string' && normalize(path).split(sep).includes('.oner')) process.exit(0);
+    typeof path === 'string' && resolve(path).startsWith(resolve(homedir(), '.oner') + sep)) process.exit(0);
 const reason = 'Quick eval stopped at ' + tool_name;
 console.log(JSON.stringify({
   continue: false,

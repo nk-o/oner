@@ -133,34 +133,28 @@ pick_port() {
   die "No free port in ${min}-${max}. Free one, or finish a stale worktree."
 }
 
-# Git compare-and-swap publishes the owner atomically and releases only that owner.
-port_lock_ref="refs/oner/worktree-ports"
-port_lock_owner=""
-release_port_lock() {
-  [ -n "$port_lock_owner" ] || return 0
-  git -C "$PRIMARY" update-ref -d "$port_lock_ref" "$port_lock_owner" 2>/dev/null || true
-  port_lock_owner=""
+with_port_lock() {
+  local dir="$1" action="$2" state
+  state="$(node "$(dirname "$0")/../oneshot/project-state.mjs" "$dir" --create)" || return 1
+  if command -v lockf >/dev/null 2>&1; then
+    lockf -k -t 30 "$state/.ports.lock" bash "$0" "$action" "$dir" "$state"
+  else
+    flock -w 30 "$state/.ports.lock" bash "$0" "$action" "$dir" "$state"
+  fi
 }
 
-acquire_port_lock() {
-  local owner_object observed owner attempt
-  owner_object="$(printf '%s\n' "$$" "$RANDOM-$RANDOM" | git -C "$PRIMARY" hash-object -w --stdin)"
-  for ((attempt = 0; attempt < 300; attempt++)); do
-    if git -C "$PRIMARY" update-ref "$port_lock_ref" "$owner_object" "" 2>/dev/null; then
-      port_lock_owner="$owner_object"
-      trap release_port_lock EXIT
-      trap 'exit 130' INT
-      trap 'exit 143' TERM
-      return 0
-    fi
-    observed="$(git -C "$PRIMARY" rev-parse --verify "$port_lock_ref" 2>/dev/null || true)"
-    owner="$(git -C "$PRIMARY" cat-file -p "$observed" 2>/dev/null | sed -n '1p' || true)"
-    if [[ "$owner" =~ ^[0-9]+$ ]] && ! kill -0 "$owner" 2>/dev/null; then
-      git -C "$PRIMARY" update-ref -d "$port_lock_ref" "$observed" 2>/dev/null || true
-    fi
-    sleep 0.1
-  done
-  die "Port allocation is busy. Retry after the other bootstrap finishes."
+released_launch() {
+  local dir="$1" state="$2" key
+  key="$(node "$(dirname "$0")/../oneshot/project-state.mjs" --checkout-id "$dir")" || return 1
+  printf '%s/ports/%s.json' "$state" "$key"
+}
+
+release_launch() {
+  local dir="$1" state="$2" target
+  target="$(released_launch "$dir" "$state")" || return 1
+  [ -f "$dir/.claude/launch.json" ] || return 0
+  mkdir -m 700 -p "$(dirname "$target")"
+  mv "$dir/.claude/launch.json" "$target"
 }
 
 port_belongs_to() {
@@ -186,7 +180,9 @@ port_belongs_to() {
 set_env_var() {
   local file="$1" key="$2" value="$3" tmp
   [ -f "$file" ] || return 0
-  tmp="$(mktemp)"
+  local scratch
+  scratch="$(node "$(dirname "$0")/../oneshot/project-state.mjs" --scratch)"
+  tmp="$(mktemp "$scratch/worktree-env.XXXXXX")"
   if grep -qE "^${key}=" "$file"; then
     awk -v k="$key" -v v="$value" 'index($0, k "=") == 1 { print k "=" v; next } { print }' "$file" >"$tmp"
   else
@@ -352,14 +348,20 @@ launch_config_is_own() {
 # unless another checkout claims their port, as in a copy of the primary's file.
 # No-op for a repo that declares no servers.
 write_launch_config() {
-  local dir="$1" servers configs="[]" claimed assigned=""
+  local dir="$1" servers
   servers="$(cfg '.servers')"
   [ -z "$servers" ] || [ "$servers" = "null" ] && return 0
-
   command -v lsof >/dev/null 2>&1 || die "lsof is required to assign dev ports."
-  acquire_port_lock
-  local released
-  released="$(git -C "$dir" rev-parse --absolute-git-dir)/launch.released.json"
+  with_port_lock "$dir" --assign-launch
+}
+
+assign_launch() {
+  local dir="$1" state="$2" servers configs="[]" claimed assigned="" released
+  servers="$(cfg '.servers')"
+  released="$(released_launch "$dir" "$state")"
+  if [ ! -f "$released" ]; then
+    released="$(git -C "$dir" rev-parse --absolute-git-dir)/launch.released.json"
+  fi
   if [ ! -f "$dir/.claude/launch.json" ] && [ -f "$released" ]; then
     mkdir -p "$dir/.claude"
     cp "$released" "$dir/.claude/launch.json"
@@ -368,7 +370,6 @@ write_launch_config() {
   if [ -f "$dir/.claude/launch.json" ]; then
     if launch_config_is_own "$dir/.claude/launch.json" "$servers" "$claimed"; then
       echo "  ports   kept, .claude/launch.json already present"
-      release_port_lock
       return 0
     fi
     echo "  ports   .claude/launch.json has a port outside its range or used by another checkout, reassigning"
@@ -425,7 +426,6 @@ write_launch_config() {
     printf '%s' "$configs" | jq '{version: "0.0.1", configurations: .}' >"$dir/.claude/launch.json"
     echo "  wrote   .claude/launch.json"
   fi
-  release_port_lock
 }
 
 # Everything a checkout needs beyond git: env copies, ports, install. Shared by
@@ -638,6 +638,9 @@ cmd_finish() {
 }
 
 case "${1:-}" in
+  --assign-launch) assign_launch "$2" "$3" ;;
+  --release-launch) release_launch "$2" "$3" ;;
+  --retire-ports) with_port_lock "$2" --release-launch ;;
   init)   shift; cmd_init "$@" ;;
   new)    shift; cmd_new "$@" ;;
   adopt)  shift; cmd_adopt "$@" ;;

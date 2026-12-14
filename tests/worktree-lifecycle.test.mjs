@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import netModule from 'node:net';
+import { createHash } from 'node:crypto';
+import { stateFor } from './project-state-fixture.mjs';
 import { OLD } from '../skills/oneshot/migrate.mjs';
 
 const wt = resolve('skills/worktree/wt.sh');
@@ -54,7 +56,7 @@ function fixture() {
   runGit('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
   writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor arg in "$@"; do [ "$arg" = fetch ] && exit 0; done\nexec '${git}' "$@"\n`, { mode: 0o755 });
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\n[ "${FAIL_GH:-}" = 1 ] && exit 1\nprintf "feature\\t%s\\t%s\\n" "$FIXTURE_SHA" "${FIXTURE_STATE:-MERGED}"\n', { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FIXTURE_SHA: sha,
+  const env = { ...process.env, HOME: root, ONER_WORKSPACE: join(root, 'workspace'), PATH: `${bin}:${process.env.PATH}`, FIXTURE_SHA: sha,
     DEV_TIDY_CLAUDE_SESSIONS: join(root, 'sessions'), DEV_TIDY_CODEX_HOME: join(root, 'codex'), DEV_TIDY_T3_HOME: join(root, 't3') };
   const worktree = (name) => { const dir = join(repo, '.claude/worktrees', name); runGit('worktree', 'add', '-qb', name, dir); return dir; };
   const launch = (dir, port = 38101) => { mkdirSync(join(dir, '.claude'), { recursive: true }); writeFileSync(join(dir, '.claude/launch.json'), JSON.stringify({ version: '0.0.1', configurations: [{ name: 'web', runtimeExecutable: 'node', runtimeArgs: ['server.mjs', '--port', String(port)], port }] })); };
@@ -380,31 +382,10 @@ test('parallel adopt reserves different ports', async () => {
 
 test('allocation recovers after its owner dies before publishing a port', () => {
   const f = fixture(); const dir = f.worktree('feature');
-  const lock = join(f.runGit('rev-parse', '--path-format=absolute', '--git-common-dir'), 'worktree-ports.lock');
-  const killed = join(f.root, 'allocator-killed');
-  writeFileSync(join(f.root, 'bin/mkdir'), `#!/bin/sh
-/bin/mkdir "$@" || exit $?
-if [ "$1" = '${lock}' ] && [ ! -e '${killed}' ]; then
-  touch '${killed}'
-  kill -KILL "$PPID"
-fi
-`, { mode: 0o755 });
-  writeFileSync(join(f.root, 'bin/git'), `#!/bin/sh
-for arg in "$@"; do [ "$arg" = fetch ] && exit 0; done
-'${git}' "$@"
-result=$?
-case "$*" in
-  *'update-ref refs/oner/worktree-ports '*)
-    if [ "$result" = 0 ] && [ ! -e '${killed}' ]; then
-      touch '${killed}'
-      kill -KILL "$PPID"
-    fi ;;
-esac
-exit "$result"
-`, { mode: 0o755 });
-  writeFileSync(join(f.root, 'bin/sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  const interrupted = f.run(wt, ['adopt', '--no-install'], dir);
-  assert.equal(interrupted.signal, 'SIGKILL');
+  const lock = join(stateFor(dir, f.env), '.ports.lock');
+  const lockCommand = process.platform === 'darwin' ? ['lockf', '-k', '-t', '1'] : ['flock', '-w', '1'];
+  const interrupted = spawnSync(lockCommand[0], [...lockCommand.slice(1), lock, 'sh', '-c', 'kill -KILL $$'], { env: f.env });
+  assert.ok(interrupted.signal === 'SIGKILL' || interrupted.status !== 0);
   const result = f.run(wt, ['adopt', '--no-install'], dir);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(readFileSync(join(dir, '.claude/launch.json'))).configurations[0].port, 38101);
@@ -459,26 +440,37 @@ test('overlapping server ranges still assign distinct ports with an owned listen
 test('port cleanup waits for the same clone reservation as adopt', async () => {
   const f = fixture(); const dir = f.worktree('feature'); f.launch(dir);
   const waiting = join(f.root, 'cleanup-waiting');
-  const owner = execFileSync(git, ['-C', f.repo, 'hash-object', '-w', '--stdin'], {input:`${process.pid}\nfixture\n`, encoding:'utf8'}).trim();
-  f.runGit('update-ref','refs/oner/worktree-ports',owner);
-  writeFileSync(join(f.root,'bin/git'), `#!/bin/sh
-for arg in "$@"; do [ "$arg" = fetch ] && exit 0; done
-case "$*" in *'rev-parse --verify refs/oner/worktree-ports'*) touch '${waiting}' ;; esac
-exec '${git}' "$@"
-`,{mode:0o755});
-  const child=spawn('bash',[tidy,'--ports-only','--yes','--root',f.repo],{cwd:f.repo,env:f.env,stdio:'ignore'});
-  children.push(child);
-  const closed=new Promise(resolvePromise=>child.once('exit',resolvePromise));
+  const release = join(f.root, 'release');
+  const lock = join(stateFor(dir, f.env), '.ports.lock');
+  const lockCommand = process.platform === 'darwin' ? ['lockf', '-k', '-t', '5'] : ['flock', '-w', '5'];
+  const command = lockCommand[0];
+  const realLock = execFileSync('which', [command], { encoding: 'utf8' }).trim();
+  const holder = spawn(realLock, [...lockCommand.slice(1), lock, 'sh', '-c',
+    'touch "$1"; while [ ! -e "$2" ]; do sleep 0.02; done', 'hold', waiting, release], { env: f.env, stdio: 'ignore' });
+  children.push(holder);
+  let child;
   try {
-    const deadline=Date.now()+5000;
-    while(!existsSync(waiting)&&child.exitCode===null&&Date.now()<deadline) await new Promise(resolvePromise=>setTimeout(resolvePromise,20));
-    assert.equal(existsSync(join(dir,'.claude/launch.json')),true);
-    assert.equal(existsSync(waiting),true,'cleanup never attempted the shared allocator reservation');
-    f.runGit('update-ref','-d','refs/oner/worktree-ports',owner);
-    assert.equal(await closed,0);
-    assert.equal(existsSync(join(dir,'.claude/launch.json')),false);
+    const until = Date.now() + 5000;
+    while (!existsSync(waiting) && holder.exitCode === null && Date.now() < until) {
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    assert.equal(existsSync(waiting), true, 'the allocator acquired its reservation');
+    const before = join(f.root, 'cleanup-reached-lock');
+    writeFileSync(join(f.root, 'bin', command), `#!/bin/sh\ntouch '${before}'\nexec '${realLock}' "$@"\n`, { mode: 0o755 });
+    child = spawn('bash', [tidy, '--ports-only', '--yes', '--root', f.repo], { cwd: f.repo, env: f.env, stdio: 'ignore' });
+    children.push(child);
+    const closed = new Promise((done) => child.once('exit', done));
+    const deadline = Date.now() + 5000;
+    while (!existsSync(before) && child.exitCode === null && Date.now() < deadline) {
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    assert.equal(existsSync(before), true, 'cleanup reached the shared allocator reservation');
+    assert.equal(existsSync(join(dir, '.claude/launch.json')), true);
+    writeFileSync(release, '');
+    assert.equal(await closed, 0);
+    assert.equal(existsSync(join(dir, '.claude/launch.json')), false);
   } finally {
-    f.runGit('update-ref','-d','refs/oner/worktree-ports');
+    writeFileSync(release, '');
   }
 });
 
@@ -509,8 +501,8 @@ test('ports-only releases a closed task with dirty files and adopt restores it',
   assert.equal(existsSync(join(dir, '.claude/launch.json')), false);
   assert.equal(readFileSync(join(dir, 'content'), 'utf8'), 'uncommitted work\n');
   assert.match(f.runGit('branch', '--list', 'feature'), /feature/);
-  const gitdir = execFileSync(git, ['-C', dir, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim();
-  assert.equal(JSON.parse(readFileSync(join(gitdir, 'launch.released.json'))).configurations[0].port, 38101);
+  const key = createHash('sha256').update(realpathSync(dir)).digest('hex');
+  assert.equal(JSON.parse(readFileSync(join(stateFor(dir, f.env), 'ports', key + '.json'))).configurations[0].port, 38101);
   const repeat = f.run(tidy, args, f.repo, { FIXTURE_STATE: 'CLOSED' });
   assert.equal(repeat.status, 0, repeat.stderr);
   assert.match(repeat.stdout, /Released 0 launch reservation/);

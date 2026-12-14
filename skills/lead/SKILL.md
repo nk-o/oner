@@ -249,7 +249,7 @@ production verified it.
 When the user asks what `lead` would do, or for a dry run, run steps 1, 2, and 4 on the plan
 as read, ask nothing, and write nothing to the tracker and start no stage. Write `program.json`,
 `tracker.json`, and `tracker-writes.md` to a folder the user names, else to the session's
-scratch directory, never under `.oner/`, where the hook and `series.mjs` would take it for a
+scratch directory under Oner’s private home, outside the project state directory, where the hook and `series.mjs` would take it for a
 live program. `tracker-writes.md` lists every write the run would make to the tracker the plan
 names, whether or not this session has its tool, in order, as if every stage shipped without a
 wait, unless the user names a scenario, such as a stage whose production check failed. A

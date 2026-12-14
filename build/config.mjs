@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { onerHome } from '../skills/oneshot/oner-home.mjs';
+import { onerHome, scratchPath } from '../skills/oneshot/oner-home.mjs';
+import { digest } from '../skills/oneshot/project-state.mjs';
 import { commit } from '../skills/oneshot/state-lock.mjs';
 import { BOT_MODES, EFFORT_LEVELS, EFFORT_STAGES, EXECUTOR_TIERS, EXECUTORS, PROVIDERS, REVIEW_BOTS, TARGETS } from './targets.mjs';
 
@@ -81,8 +82,7 @@ export function readConfig(repoDir) {
           target.dir = expandHome(target.dir, repoDir);
         }
       }
-      const tempDir = join(dirname(file), '.oner');
-      mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+      const tempDir = scratchPath();
       const temp = join(tempDir, `config-${randomUUID()}.tmp`);
       try {
         writeFileSync(temp, `${JSON.stringify(raw, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
@@ -100,7 +100,7 @@ export function readConfig(repoDir) {
 
 export function saveConfig(file, before, after) {
   const target = lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? realpathSync(file) : file;
-  const lock = join(dirname(target), '.oner', 'config.lock');
+  const lock = join(onerHome(), 'config-locks', digest(target) + '.lock');
   return commit([{ file: target, raw: before, next: after }], [lock]);
 }
 

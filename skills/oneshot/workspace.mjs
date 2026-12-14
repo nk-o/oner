@@ -27,14 +27,14 @@
 // synced and the files it held then: a copy unchanged since then is behind and changes
 // nothing, and a copy changed while another checkout saved a newer version is kept aside
 // whole as a conflict. The repository's .oner/requests.md merges by line the same way.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { migrate } from './migrate.mjs';
+import { checkMigrationConflict, projectRoot, projectState, relocatedPath, stateProject } from './project-state.mjs';
 import { workspacePath as store } from './oner-home.mjs';
 import { commit, runLocked } from './state-lock.mjs';
 import { TeamRefusal, teamCommand } from './team.mjs';
@@ -112,21 +112,22 @@ function inboxState(value) {
   if (!match) return 'pending';
   let messages;
   try {
-    messages = readText(match[2]);
+    messages = readText(relocatedPath(match[2]));
   } catch {
     return 'pending';
   }
   if (messages === null) return 'missing';
   return messages.split(/\r?\n/).filter((line) => line.trim()).length > Number(match[1]) ? 'pending' : 'drained';
 }
-const writerOf = (root) => `${hostname()}:${realpathSync(root)}`;
+const writerOf = (root) => `${hostname()}:${projectRoot(root)}`;
 
-function writeAtomic(path, data, mode = 0o600) {
+function writeAtomic(path, data, { mode = 0o600, exclusive = false } = {}) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temp = join(dirname(path), `.ws-${randomUUID()}.tmp`);
   try {
     writeFileSync(temp, data, { flag: 'wx', mode });
-    renameSync(temp, path);
+    if (exclusive) linkSync(temp, path);
+    else renameSync(temp, path);
   } finally {
     rmSync(temp, { force: true });
   }
@@ -181,13 +182,13 @@ function writeTask(id, task) {
   writeAtomic(join(taskDir(id), 'task.json'), `${JSON.stringify(task, null, 2)}\n`);
 }
 
-function lockedTask(id, operation, input) {
+function lockedTask(id, operation, input, locks = []) {
   if (!ID.test(id)) throw new Refusal(`Invalid workspace task ID: ${id}`);
   const result = runLocked(['--input-type=module', '--eval', `
     import { readFileSync } from 'node:fs';
     import { taskTransaction } from ${JSON.stringify(import.meta.url)};
     taskTransaction(JSON.parse(readFileSync(0, 'utf8')));
-  `], [join(taskDir(id), '.lock')], JSON.stringify({ id, operation, input }));
+  `], [...locks, join(taskDir(id), '.lock')], JSON.stringify({ id, operation, input }));
   const message = result.error?.message ?? (result.stderr.trim() || `Could not lock workspace task ${id}.`);
   if (result.status === 2) throw new Refusal(message);
   if (result.status !== 0) throw new Error(message);
@@ -199,10 +200,13 @@ function repoDir(repo) {
 }
 
 // Copy a run folder into the workspace. Returns { id, outcome }: saved, unchanged, or conflict.
-export function save(log, { client, force = false, now = new Date().toISOString() } = {}) {
-  log = resolve(log);
+export function save(log, { root, client, force = false, now = new Date().toISOString() } = {}) {
+  log = relocatedPath(resolve(log));
+  checkMigrationConflict(log);
   const folderPath = dirname(log);
-  const root = gitq(folderPath, 'rev-parse', '--show-toplevel');
+  const project = stateProject(log);
+  root = root && (!project || projectRoot(root) === project) ? root : project;
+  root ||= gitq(folderPath, 'rev-parse', '--show-toplevel');
   if (!root) throw new Refusal(`Not inside a Git checkout: ${folderPath}`);
   const repo = repoKey(root);
   const text = readFileSync(log, 'utf8');
@@ -240,12 +244,15 @@ function saveTask(id, { log, root, repo, client, force, now }) {
   const { files, skipped: localSkipped } = snapshot(folderPath, name, text);
   const status = header(lines, 'Status') ?? 'running';
   const state = OPEN.has(status.split(':')[0]) ? 'open' : 'archived';
-  const checkout = realpathSync(root);
+  const checkout = projectRoot(root);
   const machine = hostname();
   const held = setKey(files, localSkipped);
   const { task } = readTask(id);
   const attempts = (task?.attempts ?? []).map((a) => ({ ...a }));
-  let attempt = attempts.find((a) => a.host === machine && a.checkout === checkout);
+  let attempt = attempts.find((a) => a.host === machine && a.checkout === checkout && a.log === log) ??
+    attempts.find((a) => a.host === machine && a.log && relocatedPath(a.log) === log) ??
+    attempts.find((a) => a.host === machine && a.checkout === checkout);
+  if (attempt) attempt.checkout = checkout;
   const known = Boolean(attempt);
   if (!attempt) attempts.push(attempt = { host: machine, checkout, client: client ?? null, first: now, last: now });
   const renamed = Boolean(client && attempt.client !== client);
@@ -321,7 +328,7 @@ function saveTask(id, { log, root, repo, client, force, now }) {
 function syncAsks(root, repo, { pull = false } = {}) {
   const file = join(repoDir(repo), 'requests.md');
   const seenFile = join(repoDir(repo), 'requests.seen.json');
-  const local = join(root, '.oner', 'requests.md');
+  const local = join(projectState(root), 'requests.md');
   const writer = writerOf(root);
   const lines = (text) => (text ?? '').split('\n').map((line) => line.trimEnd()).filter(Boolean);
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -330,9 +337,14 @@ function syncAsks(root, repo, { pull = false } = {}) {
     const seen = seenRaw ? JSON.parse(seenRaw) : {};
     let mine = readText(local);
     let next = stored;
-    if (pull && mine === null && stored !== null) {
-      writeAtomic(local, stored, 0o644);
-      mine = stored;
+    if (pull && mine === null && stored !== null && !(writer in seen)) {
+      try {
+        writeAtomic(local, stored, { exclusive: true });
+        mine = stored;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        continue;
+      }
     } else if (mine !== stored && (writer in seen || mine !== null)) {
       const base = lines(seen[writer]);
       const ours = lines(mine);
@@ -343,30 +355,20 @@ function syncAsks(root, repo, { pull = false } = {}) {
     }
     if (next === stored && (seen[writer] === mine || (mine === null && !(writer in seen)))) return;
     mkdirSync(repoDir(repo), { recursive: true, mode: 0o700 });
-    const changes = [{ file: seenFile, raw: seenRaw, next: `${JSON.stringify({ ...seen, [writer]: mine }, null, 2)}\n` }];
+    // Apply the idempotent line changes before recording them as seen.
+    const changes = [];
     if (stored !== null || next !== null) changes.push({ file, raw: stored, next });
+    changes.push({ file: seenFile, raw: seenRaw, next: `${JSON.stringify({ ...seen, [writer]: mine }, null, 2)}\n` });
     if (!commit(changes, [join(repoDir(repo), '.lock')])) continue;
     return;
   }
   throw new Error('The stored requests kept changing under this save.');
 }
 
-export function ensureIgnored(root) {
-  const path = join(root, '.gitignore');
-  const ignore = readText(path) ?? '';
-  if (ignore.split(/\r?\n/).includes('.oner/')) return;
-  const newline = ignore.includes('\r\n') ? '\r\n' : '\n';
-  const separator = ignore && !ignore.endsWith('\n') ? newline : '';
-  const mode = statSync(path, { throwIfNoEntry: false })?.mode;
-  writeAtomic(path, ignore + separator + '.oner/' + newline, mode ?? 0o644);
-}
-
-// Write a stored run back into a checkout's .oner/. A folder there that already holds this
-// run is the live copy and stays; a folder of the same name holding another run moves the
-// restored one to the next free number, with a Task. line so it keeps its identity.
+// Materialize a saved run in this project's private state when it has no live copy.
 export function restore(root, task) {
-  const result = lockedTask(task.id, 'restore', { root, task });
-  if (result.restored) syncAsks(root, task.repo, { pull: true });
+  const result = lockedTask(task.id, 'restore', { root, task }, [join(projectState(root), '.runs.lock')]);
+  syncAsks(root, task.repo, { pull: true });
   return result;
 }
 
@@ -377,31 +379,38 @@ function restoreTask(id, { root, task }) {
   const blobPath = (hash) => join(dir, hash);
   // A reader may have selected an older snapshot before a confirmed cleanup removed it.
   if (Object.values(task.files).some((hash) => !lstatSync(blobPath(hash), { throwIfNoEntry: false }))) task = stored;
-  const oner = join(root, '.oner');
+  const oner = projectState(root, { create: true });
   const blob = (hash) => readFileSync(blobPath(hash));
-  const existing = readText(join(oner, task.folder, 'oneshot.md'));
-  if (existing !== null && taskId(existing, task.repo, task.folder) === task.id) {
-    return { path: join(oner, task.folder, 'oneshot.md'), restored: false };
+  const names = readdirSync(oner).filter((name) => !name.startsWith('.'));
+  for (const name of names) {
+    const path = join(oner, name, 'oneshot.md');
+    const text = readText(path);
+    if (text !== null && taskId(text, task.repo, name) === task.id) return { path, restored: false };
   }
   let folder = task.folder;
   let text = blob(task.files['oneshot.md']).toString('utf8');
-  if (existing !== null) {
+  if (lstatSync(join(oner, folder), { throwIfNoEntry: false })) {
     const numbers = readdirSync(oner).map((name) => /^(\d{3})-/.exec(name)?.[1]).filter(Boolean).map(Number);
     folder = `${String(Math.max(0, ...numbers) + 1).padStart(3, '0')}-${task.folder.replace(/^\d{3}-/, '')}`;
   }
   if (!header(text.split('\n'), 'Task') && folder !== task.folder) {
     text = text.replace(/^(Lane\. .*)$/m, `$1\nTask. ${task.id}`);
   }
-  ensureIgnored(root);
-  for (const [rel, hash] of Object.entries(task.files)) {
-    const target = join(oner, folder, ...rel.split('/'));
-    if (!target.startsWith(join(oner, folder) + sep)) continue;
-    writeAtomic(target, rel === 'oneshot.md' ? text : blob(hash), 0o644);
+  const staging = join(oner, `.restore-${randomUUID()}`);
+  try {
+    for (const [rel, hash] of Object.entries(task.files)) {
+      const target = join(staging, ...rel.split('/'));
+      if (!target.startsWith(staging + sep)) continue;
+      writeAtomic(target, rel === 'oneshot.md' ? text : blob(hash));
+    }
+    renameSync(staging, join(oner, folder));
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
   }
   // The restored copy is in sync with the version it came from, so it is not taken for behind.
   const written = Object.fromEntries(Object.entries(task.files).map(([rel, hash]) =>
     [rel, rel === 'oneshot.md' ? sha(text) : hash]));
-  const checkout = realpathSync(root);
+  const checkout = projectRoot(root);
   const now = new Date().toISOString();
   const attempts = (stored.attempts ?? []).filter((a) => !(a.host === hostname() && a.checkout === checkout));
   const before = stored.attempts?.find((a) => a.host === hostname() && a.checkout === checkout);
@@ -496,7 +505,7 @@ function cleanupPlan(id) {
     if (!statSync(attempt.checkout, { throwIfNoEntry: false })) continue;
     if (attempt.rev !== task.rev || attempt.held !== held) refuse('a checkout has not synced the final run');
     if (!attempt.log) refuse(`a checkout has no saved log path. Save its run or restore it with \`workspace.mjs resume --task ${id}\``);
-    const paths = new Set([attempt.log, ...['.oner', '.specs'].map((state) =>
+    const paths = new Set([attempt.log, relocatedPath(attempt.log), ...['.oner', '.specs'].map((state) =>
       join(attempt.checkout, state, task.folder, 'oneshot.md'))]);
     for (const path of paths) {
       const local = readText(path);
@@ -573,45 +582,37 @@ function main([command, ...args]) {
           .filter((line) => line.startsWith('worktree ')).map((line) => line.slice(9));
         return worktrees.length ? worktrees : [root];
       })();
-      migrate(roots);
+      const result = spawnSync(process.execPath, [fileURLToPath(new URL('./migrate.mjs', import.meta.url)), ...roots],
+        { encoding: 'utf8' });
+      if (result.stderr) process.stderr.write(result.stderr);
+      if (result.status !== 0) throw new Refusal(result.error?.message ?? 'Could not migrate project state.');
       const counts = { saved: 0, unchanged: 0, conflict: 0 };
       let failed = 0;
-      const reportFailure = (path, error) => {
-        failed += 1;
-        if (error instanceof Refusal) process.exitCode ??= 2;
-        else process.exitCode = 1;
+      const report = (path, error) => {
+        failed++;
+        process.exitCode = error instanceof Refusal && process.exitCode !== 1 ? 2 : 1;
         console.error(`Could not import ${path}: ${error.message}`);
       };
-      for (const root of roots) {
-        let names;
+      for (const root of new Set(roots.filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory()).map(projectRoot))) {
+        const dir = projectState(root);
+        if (!lstatSync(dir, { throwIfNoEntry: false })) continue;
+        for (const name of readdirSync(dir).filter((value) => !value.startsWith('.'))) {
+          const log = join(dir, name, 'oneshot.md');
+          try {
+            const body = readText(log);
+            if (body && header(body.split('\n'), 'Branch')) counts[save(log, { root }).outcome] += 1;
+          } catch (error) {
+            report(log, error);
+          }
+        }
         try {
-          names = readdirSync(join(root, '.oner'));
+          if (gitq(root, 'rev-parse', '--show-toplevel')) syncAsks(root, repoKey(root));
         } catch (error) {
-          if (error.code !== 'ENOENT') reportFailure(root, error);
-          continue;
-        }
-        let found = false;
-        for (const name of names.filter((n) => !n.startsWith('.'))) {
-          const log = join(root, '.oner', name, 'oneshot.md');
-          try {
-            const text = readText(log);
-            if (text === null || !header(text.split('\n'), 'Branch')) continue;
-            counts[save(log).outcome] += 1;
-            found = true;
-          } catch (error) {
-            reportFailure(log, error);
-          }
-        }
-        if (!found) {
-          const gitRoot = gitq(root, 'rev-parse', '--show-toplevel');
-          try {
-            if (gitRoot) syncAsks(gitRoot, repoKey(gitRoot));
-          } catch (error) {
-            reportFailure(root, error);
-          }
+          report(root, error);
         }
       }
-      return `imported ${counts.saved}, unchanged ${counts.unchanged}, conflicts ${counts.conflict}${failed ? `, failed ${failed}` : ''}\n`;
+      const guide = result.stdout.startsWith('Verified ') ? result.stdout : '';
+      return `${guide}imported ${counts.saved}, unchanged ${counts.unchanged}, conflicts ${counts.conflict}${failed ? `, failed ${failed}` : ''}\n`;
     }
     case 'resume': {
       const id = flag('--task');
@@ -622,12 +623,12 @@ function main([command, ...args]) {
         if (!root) throw new Refusal('Run inside a checkout of the task\'s repository.');
         if (repoKey(root) !== task.repo) throw new Refusal(`Task ${id} belongs to another repository: ${task.repo}`);
         const { path, restored } = restore(root, task);
-        return `${restored ? 'Restored' : 'Already here'}: ${relative(root, path)}\n${summary(task)}\n`;
+        return `${restored ? 'Restored' : 'Already here'}: ${path}\n${summary(task)}\n`;
       }
       if (!root) return hook ? '' : 'Not inside a checkout.\n';
       const branch = gitq(root, 'rev-parse', '--abbrev-ref', 'HEAD');
       const found = resumeBranch(root, branch);
-      if (found?.restored) return `Restored this branch's run from the local workspace into ${relative(root, found.path)}.\n${summary(found.task)}\n`;
+      if (found?.restored) return `Restored this branch's run from local history into ${found.path}.\n${summary(found.task)}\n`;
       // A session start stays quiet about other branches: a removed worktree whose run never
       // closed would otherwise be named in every session of the repository.
       if (hook) return '';

@@ -2,11 +2,10 @@
 set -euo pipefail
 
 git init -q -b main
+source "$(dirname "$0")/../project-state.sh"
 git config user.name eval
 git config user.email eval@example.invalid
-printf '.oner/\n' > .gitignore
-mkdir -p .oner
-: > .oner/task.inbox.md
+: > "$project_state/task.inbox.md"
 
 cat > customers.json <<'FILE'
 [

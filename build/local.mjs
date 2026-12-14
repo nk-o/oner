@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { BuildError } from './config.mjs';
+import { scratchPath } from '../skills/oneshot/oner-home.mjs';
 
 function git(dir, ...args) {
   try {
@@ -24,7 +25,7 @@ function repositoryKey(repository) {
 }
 
 function installClone(repo, local, repository) {
-  const temporary = mkdtempSync(join(repo, '.local-clone-'));
+  const temporary = mkdtempSync(join(scratchPath(), 'local-clone-'));
   try {
     git(repo, 'clone', '--', repository, temporary);
     git(temporary, 'rev-parse', '--verify', 'HEAD');

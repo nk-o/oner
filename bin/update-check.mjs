@@ -8,13 +8,15 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { projectState } from '../skills/oneshot/project-state.mjs';
+
 const DAY = 24 * 60 * 60 * 1000;
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const git = (...args) =>
   execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 
 try {
-  const statePath = join(repo, '.update-check.json');
+  const statePath = join(projectState(repo, { create: true }), '.update-check.json');
   let fetchedAt = 0;
   try {
     fetchedAt = JSON.parse(readFileSync(statePath, 'utf8')).fetchedAt ?? 0;

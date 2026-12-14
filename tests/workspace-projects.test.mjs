@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { changeAccess, createTeam, permissions } from '../skills/oneshot/team.mjs';
 
+import { stateFor } from './project-state-fixture.mjs';
+
 const runner = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
 const workspace = fileURLToPath(new URL('../skills/oneshot/workspace.mjs', import.meta.url));
 const hook = fileURLToPath(new URL('../skills/oneshot/hook.sh', import.meta.url));
@@ -361,7 +363,7 @@ test('a mandatory rule changed mid-run holds the next step until reviewed; advic
   const held = a.run(ra, 'done', step);
   assert.equal(held.status, 2);
   assert.match(held.stderr, /Mandatory rule r-[0-9a-f]{10} of Theme changed:\n- mandatory: Run the visual check\n\+ mandatory: Run the visual check on three sites/);
-  assert.match(readFileSync(join(ra, '.oner', '001-header', 'oneshot.md'), 'utf8'), new RegExp(`- \\[ \\] ${step}`));
+  assert.match(readFileSync(join(stateFor(ra, a.env), '001-header', 'oneshot.md'), 'utf8'), new RegExp(`- \\[ \\] ${step}`));
   a.ws(ra, 'rules', '--ack');
   assert.equal(a.run(ra, 'done', step).status, 0);
 

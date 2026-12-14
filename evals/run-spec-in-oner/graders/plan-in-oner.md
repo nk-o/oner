@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: '.oner/*/plan.md'
+path: '.eval-state/*/plan.md'
 ---

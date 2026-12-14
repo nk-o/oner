@@ -1,13 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { userInfo } from 'node:os';
+import { copyFileSync, constants, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // claude plugin eval gives each run its own HOME and denies the user's real cache.
 const confined = Boolean(process.env.CLAUDE_CODE_EVAL_CONFINED);
-const home = confined ? process.env.HOME : userInfo().homedir;
-const slotsDir = join(home, '.cache', 'oner-series-workers');
+const slotsDir = join(homedir(), '.oner', 'series-workers');
 export const slotsFile = join(slotsDir, 'worker-slots.json');
 
 export function readSlots() {
@@ -15,6 +14,14 @@ export function readSlots() {
   const stat = lstatSync(slotsDir);
   if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o022)) {
     throw new Error(`The worker registry directory must be owned by this user and writable only by its owner: ${slotsDir}`);
+  }
+  if (!lstatSync(slotsFile, { throwIfNoEntry: false })) {
+    const legacy = join(homedir(), '.cache', 'oner-series-workers', 'worker-slots.json');
+    try {
+      copyFileSync(legacy, slotsFile, constants.COPYFILE_EXCL);
+    } catch (error) {
+      if (!['ENOENT', 'EEXIST'].includes(error.code)) throw error;
+    }
   }
   return read(slotsFile);
 }
@@ -28,7 +35,7 @@ function read(file) {
   }
 }
 
-export function runLocked(args, locks, input) {
+export function runLocked(args, locks, input, env = process.env) {
   const command = process.platform === 'darwin'
     ? ['lockf', '-k', '-t', '10']
     : ['flock', '-w', '10'];
@@ -36,7 +43,7 @@ export function runLocked(args, locks, input) {
   // claude plugin eval refuses to start lockf and flock, and a confined run's registry has no other writer.
   const held = confined ? [] : locks.flatMap((lock) => [...command, lock]);
   const [cmd, ...argv] = [...held, process.execPath, ...args];
-  return spawnSync(cmd, argv, { input, encoding: 'utf8' });
+  return spawnSync(cmd, argv, { input, env, encoding: 'utf8' });
 }
 
 export function commit(changes, locks) {

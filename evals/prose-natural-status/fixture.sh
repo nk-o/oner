@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main
+source "$(dirname "$0")/../project-state.sh"
 git config user.email eval@example.invalid
 git config user.name eval
-mkdir -p src .oner/007-fix-invoice-tax
-printf '.oner/\n' > .gitignore
+mkdir -p src "$project_state/007-fix-invoice-tax"
 git remote add origin https://example.invalid/shop.git
 cat > src/tax.js <<'JS'
 export function invoiceTax(amount, rate) {
@@ -25,7 +25,7 @@ JS
 printf '{ "type": "module", "scripts": { "test": "node --test" } }\n' > package.json
 git add -A
 git commit -qm "fix(invoice): round tax half up"
-cat > .oner/007-fix-invoice-tax/oneshot.md <<'MD'
+cat > "$project_state/007-fix-invoice-tax/oneshot.md" <<'MD'
 # Run: fix invoice tax rounding
 
 Status. done

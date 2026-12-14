@@ -296,19 +296,27 @@ is_protected() {
   printf '%s\n' $PROTECTED_BRANCHES | grep -qxF "$1"
 }
 
-# An oneshot run whose log still reads running or waiting is resumed from this
-# worktree, and its log is ignored by git, so no proof above can see it. A
-# worktree no session has opened since the move to .oner/ keeps it in .specs/.
+# Keep a worktree whose branch has an open run, including old logs that still
+# need migrating. A sibling's central run does not keep this worktree.
 open_run_in() {
-  grep -qxE 'Status\. (running|waiting)' "$1"/.oner/*/oneshot.md "$1"/.specs/*/oneshot.md 2>/dev/null
+  local state branch log
+  grep -qxE 'Status\. (running|waiting)' "$1"/.oner/*/oneshot.md "$1"/.specs/*/oneshot.md 2>/dev/null && return 0
+  branch="$(git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
+  [ "$branch" != HEAD ] || return 1
+  state="$(node "$(dirname "$0")/../oneshot/project-state.mjs" "$1" 2>/dev/null)" || return 1
+  for log in "$state"/*/oneshot.md; do
+    if grep -qxF "Branch. $branch" "$log" 2>/dev/null && grep -qxE 'Status\. (running|waiting)' "$log"; then return 0; fi
+  done
+  return 1
 }
 
 # Branches of the stages an open oneshot series has not finished, its fix
 # branches included. A stage is merged long before it is verified, and its
 # worktree holds its run log until series.mjs archives it. "*" without jq.
 series_branches() {
-  local program slug
-  for program in "$1"/.oner/*/program.json "$1"/.specs/*/program.json; do
+  local program slug state
+  state="$(node "$(dirname "$0")/../oneshot/project-state.mjs" "$1" 2>/dev/null)" || state=""
+  for program in "${state:-$1/.oner}"/*/program.json "$1"/.oner/*/program.json "$1"/.specs/*/program.json; do
     [ -f "$program" ] || continue
     command -v jq >/dev/null 2>&1 || { echo '*'; return 0; }
     slug="$(basename "$(dirname "$program")" | sed -E 's/^[0-9]+-//')"
@@ -677,38 +685,16 @@ gap_note() {
   return 0
 }
 
-port_lock_ref="refs/oner/worktree-ports"
-port_lock_owner=""
-die() { echo "$*" >&2; exit 1; }
-release_port_lock() {
-  [ -n "$port_lock_owner" ] || return 0
-  git -C "$PRIMARY" update-ref -d "$port_lock_ref" "$port_lock_owner" 2>/dev/null || true
-  port_lock_owner=""
+oner_temp() {
+  local scratch
+  scratch="$(node "$(dirname "$0")/../oneshot/project-state.mjs" --scratch)" || return 1
+  mktemp -d "$scratch/dev-tidy.XXXXXX"
 }
 
-acquire_port_lock() {
-  local owner_object observed owner attempt
-  owner_object="$(printf '%s\n' "$$" "$RANDOM-$RANDOM" | git -C "$PRIMARY" hash-object -w --stdin)"
-  for ((attempt = 0; attempt < 300; attempt++)); do
-    if git -C "$PRIMARY" update-ref "$port_lock_ref" "$owner_object" "" 2>/dev/null; then
-      port_lock_owner="$owner_object"
-      trap 'release_port_lock; [ -z "$PR_CACHE" ] || rm -rf "$PR_CACHE"' EXIT
-      trap 'exit 130' INT
-      trap 'exit 143' TERM
-      return 0
-    fi
-    observed="$(git -C "$PRIMARY" rev-parse --verify "$port_lock_ref" 2>/dev/null || true)"
-    owner="$(git -C "$PRIMARY" cat-file -p "$observed" 2>/dev/null | sed -n '1p' || true)"
-    if [[ "$owner" =~ ^[0-9]+$ ]] && ! kill -0 "$owner" 2>/dev/null; then
-      git -C "$PRIMARY" update-ref -d "$port_lock_ref" "$observed" 2>/dev/null || true
-    fi
-    sleep 0.1
-  done
-  die "Port allocation is busy. Retry after the other bootstrap finishes."
-}
+worktree_script="$(cd "$(dirname "$0")" && pwd)/../worktree/wt.sh"
 
 release_ports() {
-  local dir="$1" PRIMARY="$2" gitdir source
+  local dir="$1" source
   source="$dir/.claude/launch.json"
   [ -f "$source" ] || return 0
   if busy_under "$dir"; then
@@ -716,21 +702,13 @@ release_ports() {
     return 0
   fi
   if [ "$apply" = true ]; then
-    acquire_port_lock || return 1
-    if ! kill_pids "$(server_pids_under "$dir")" "in completed task $dir"; then
-      release_port_lock
-      return 1
-    fi
-    gitdir="$(git -C "$dir" rev-parse --absolute-git-dir)" || { release_port_lock; return 1; }
-    if [ -f "$source" ]; then
-      mv "$source" "$gitdir/launch.released.json" || { release_port_lock; return 1; }
-    fi
-    release_port_lock
+    kill_pids "$(server_pids_under "$dir")" "in completed task $dir" || return 1
+    (cd "$dir" && bash "$worktree_script" --retire-ports "$dir") || return 1
   else
     kill_pids "$(server_pids_under "$dir")" "in completed task $dir"
   fi
   ports_released=$((ports_released + 1))
-  changed "  ports     $dir (launch configuration saved in its git directory)"
+  changed "  ports     $dir (launch configuration saved in Oner)"
 }
 
 t3_terminal_under() {
@@ -1038,7 +1016,7 @@ inspect_target() {
         --jq "\"\(.state | ascii_downcase) into \(.baseRefName)\t#$n\"" 2>/dev/null
     done | awk -F'\t' '{ g[$1] = g[$1] " " $2 } END { for (k in g) print "  " k ":" g[k] }'
 
-  tmp="$(mktemp -d)"
+  tmp="$(oner_temp)"
   if [ -n "$wt" ]; then
     git -C "$wt" diff --name-only "$mb" > "$tmp/files"
   else
@@ -1136,7 +1114,7 @@ tidy_git() {
     load_procs
     say "Checkouts"
 
-    PR_CACHE="$(mktemp -d)"
+    PR_CACHE="$(oner_temp)"
     trap 'rm -rf "$PR_CACHE"' EXIT INT TERM
     index_sessions > "$PR_CACHE/sessions.tsv"
 

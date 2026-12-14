@@ -170,7 +170,7 @@ if ! git rev-parse --verify --quiet --end-of-options "${base}^{commit}" >/dev/nu
   exit 2
 fi
 
-tmp="${TMPDIR:-/tmp}"
+tmp="$(node "$(dirname "$0")/../oneshot/project-state.mjs" --scratch)" || exit 1
 outdir="$(mktemp -d "${tmp%/}/ext-review.XXXXXX")"
 snapshot="$outdir/repository"
 # A Grok or Antigravity voice stopped at its deadline or from outside never ran its own cleanup.

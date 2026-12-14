@@ -1,9 +1,10 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { addAbortListener } from 'node:events';
 import {
-  appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, symlinkSync, writeFileSync,
+  appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
+import { digest } from '../skills/oneshot/project-state.mjs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BuildError } from './config.mjs';
@@ -66,7 +67,7 @@ async function codexExec({ work, env, model, timeout, prompt, file, signal, read
     '--model', model, '-c', `model_reasoning_effort="${PROVIDERS.codex.defaults.effort}"`,
     '-c', 'project_doc_max_bytes=131072', '-c', 'skills.bundled.enabled=false',
     '-c', 'shell_environment_policy.exclude=["*API_KEY","*TOKEN","CODEX_HOME"]',
-    ...(readOnly ? ['--skip-git-repo-check', '--ephemeral'] : []), '-',
+    ...(readOnly ? ['--skip-git-repo-check', '--ephemeral'] : ['--add-dir', join(env.HOME, '.oner')]), '-',
   ];
   const stderr = file.replace(/\.jsonl$/, '.stderr');
   const stdoutFd = openSync(file, 'w');
@@ -177,10 +178,13 @@ async function runCase(test, { directory, output, prepareHome, model, path, sign
   // Codex discovers user skills in HOME/.agents/skills.
   symlinkSync(join(codeHome, 'skills'), join(home, '.agents', 'skills'));
   mkdirSync(work, { recursive: true });
+  mkdirSync(join(home, '.oner'), { recursive: true, mode: 0o700 });
   mkdirSync(output, { recursive: true });
   addEvalHost(codeHome, test.prompt.tags?.find((tag) => tag.startsWith('host-'))?.slice('host-'.length), work);
   execFileSync('bash', [test.fixture], { cwd: work, env: { HOME: home, PATH: path }, stdio: ['ignore', 'ignore', 'inherit'] });
-  const originalFiles = new Set(walk(work).map(({ rel }) => rel));
+  const state = join(home, '.oner', 'workspace', 'projects', digest(realpathSync(work)));
+  const files = () => [...walk(work), ...walk(state).map(({ rel, ...file }) => ({ ...file, rel: join('.eval-state', rel) }))];
+  const originalFiles = new Set(files().map(({ rel }) => rel));
   const git = (...args) => execFileSync('git', args, { cwd: work, env: { HOME: home, PATH: path } });
   const base = git('rev-parse', 'HEAD').toString().trim();
   const tracePath = join(output, 'trace.jsonl');
@@ -190,7 +194,7 @@ async function runCase(test, { directory, output, prepareHome, model, path, sign
   });
   const transcript = convertCodexTrace(run.events, work);
   writeFileSync(tracePath, transcript.trace + '\n');
-  const created = walk(work).filter(({ rel }) => !originalFiles.has(rel));
+  const created = files().filter(({ rel }) => !originalFiles.has(rel));
   writeFileSync(join(output, 'changes.patch'), git('diff', '--no-ext-diff', base, '--'));
   for (const { abs, rel } of created) {
     const destination = join(output, 'created', rel);
@@ -198,7 +202,7 @@ async function runCase(test, { directory, output, prepareHome, model, path, sign
     copyFileSync(abs, destination);
   }
   const graders = run.error ? [] : await judgeGraders(
-    gradeCodex(test.graders, { ...transcript, work, created: created.map(({ rel }) => rel) }),
+    gradeCodex(test.graders, { ...transcript, work, state, created: created.map(({ rel }) => rel) }),
     { directory: judgeHome, env: cliHome(judgeHome, join(judgeHome, '.codex'), path), output, signal },
   );
   const error = run.error ?? graders.find((grader) => grader.error)?.error ?? null;

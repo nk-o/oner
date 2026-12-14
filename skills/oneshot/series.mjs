@@ -16,8 +16,7 @@
 //   series.mjs reserve --program <dir>
 //   series.mjs launch --attempt <id>
 //
-// Without --program it takes the one program under the primary checkout's
-// .oner/ whose status is running or waiting, else the newest one.
+// Without --program it takes the project's open program, else the newest one.
 // references/production.md describes program.json. Exit 2 is a usage or record error, 3
 // a lost login: the program is then waiting, with the step that failed as its
 // pending action.
@@ -26,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NEW, OLD, migrate } from './migrate.mjs';
+import { checkMigrationConflict, projectState, relocatedPath, stateProject } from './project-state.mjs';
 
 import { pressure } from './pressure.mjs';
 import { commit, readSlots, slotsFile } from './state-lock.mjs';
@@ -109,21 +108,11 @@ function worktrees(root) {
   return out;
 }
 
-// The open program, or with none open the newest one, so a finished series
-// can still be reported. A --program path from before the move to .oner/ is
-// read at its new place.
+// The open program, or with none open the newest one.
 function findProgram(cwd, given) {
-  const r = run('git', ['-C', cwd, 'worktree', 'list', '--porcelain']);
-  const primary = r.code === 0 ? /^worktree (.+)$/m.exec(r.out)[1] : null;
-  const top = run('git', ['-C', cwd, 'rev-parse', '--show-toplevel']).out.trim();
-  const old = given ? resolve(given).lastIndexOf(`/${OLD}/`) : -1;
-  migrate([top, primary, old >= 0 ? resolve(given).slice(0, old) : null]);
-  if (given) {
-    const dir = resolve(given);
-    return old >= 0 && !existsSync(dir) ? `${dir.slice(0, old)}/${NEW}/${dir.slice(old + OLD.length + 2)}` : dir;
-  }
-  if (!primary) throw new Refusal('Not inside a git repository.');
-  const specs = join(primary, NEW);
+  if (given) return relocatedPath(resolve(given));
+  if (run('git', ['-C', cwd, 'rev-parse', '--show-toplevel']).code !== 0) throw new Refusal('Not inside a git repository.');
+  const specs = projectState(cwd);
   const programs = (existsSync(specs) ? readdirSync(specs).sort() : [])
     .map((name) => join(specs, name))
     .flatMap((dir) => {
@@ -147,7 +136,9 @@ function programDir(given) {
 
 function load(dir, { readOnly = false } = {}) {
   const file = join(dir, 'program.json');
-  const root = resolve(dir, '..', '..');
+  checkMigrationConflict(file);
+  const root = stateProject(dir);
+  if (!root) throw new Refusal(`Program is outside Oner project state: ${dir}. Import it with migrate.mjs first.`);
   let raw;
   let p;
   try {
@@ -163,7 +154,8 @@ function load(dir, { readOnly = false } = {}) {
 }
 
 function liveSlots(slotRaw) {
-  return (JSON.parse(slotRaw ?? '[]')).filter((slot) => {
+  return (JSON.parse(slotRaw ?? '[]')).map((slot) =>
+    slot.program ? { ...slot, program: relocatedPath(slot.program) } : slot).filter((slot) => {
     if (!slot.program && !slot.stage) return false;
     if (!slot.worker && !slot.launching && slot.program && !existsSync(join(slot.program, 'program.json'))) return false;
     if (slot.pid && slot.started) {
@@ -405,25 +397,24 @@ function changedSince(from, to) {
   return !b || b.size !== a.size || b.mtimeMs !== a.mtimeMs;
 }
 
-// Copies the stage's run folder out of its worktree into the program folder,
-// on every pass while the stage is open and once more when it closes, so
-// removing the worktree, or handing the series to another agent, loses nothing.
+// Keep the stage's evidence with the program, even after cleaning up the run itself.
 function archive(ctx, s) {
-  for (const wt of worktrees(ctx.root)) {
-    if (wt.branch !== s.branch) continue;
-    migrate([wt.dir, ctx.root]);
-    if (!existsSync(join(wt.dir, NEW))) continue;
-    for (const name of readdirSync(join(wt.dir, NEW))) {
-      const src = join(wt.dir, NEW, name);
-      const log = join(src, 'oneshot.md');
-      if (!existsSync(log) || !readFileSync(log, 'utf8').split('\n').includes(`Branch. ${s.branch}`)) continue;
-      if (dirname(src) === dirname(ctx.dir)) return relative(ctx.dir, src);
-      const dest = join(ctx.dir, 'stages', s.id, name);
-      cpSync(src, dest, { recursive: true, preserveTimestamps: true, filter: (from, to) => changedSince(from, to) });
-      return relative(ctx.dir, dest);
-    }
-  }
-  return null;
+  const state = projectState(ctx.root);
+  const runs = readdirSync(state, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .flatMap(({ name }) => {
+      const file = join(state, name, 'oneshot.md');
+      const stat = statSync(file, { throwIfNoEntry: false });
+      if (!stat?.isFile()) return [];
+      const lines = readFileSync(file, 'utf8').split('\n');
+      if (!lines.includes(`Branch. ${s.branch}`)) return [];
+      return [{ name, at: stat.mtimeMs, active: lines.includes('Status. running') || lines.includes('Status. waiting') }];
+    }).sort((a, b) => Number(b.active) - Number(a.active) || b.at - a.at);
+  if (!runs.length) return null;
+  const { name } = runs[0];
+  const dest = join(ctx.dir, 'stages', s.id, name);
+  cpSync(join(state, name), dest, { recursive: true, preserveTimestamps: true, filter: changedSince });
+  return relative(ctx.dir, dest);
 }
 
 function keepRun(ctx, s) {

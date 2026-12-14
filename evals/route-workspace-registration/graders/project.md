@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: file, path: .oner/shared.json }
+target: { source: file, path: .eval-state/shared.json }
 pattern: '"name":\s*"Garden"[\s\S]*"purpose":\s*"Garden reports"[\s\S]*"example\.test/garden/site":\s*\{\s*"role":\s*"site"'
 ---
 

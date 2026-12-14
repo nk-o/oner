@@ -10,6 +10,8 @@ import { addEvalHost, codexUsage } from '../build/eval-codex.mjs';
 import { convertCodexTrace, gradeCodex, graderScore, readEvalMarkdown } from '../build/eval-codex-graders.mjs';
 import { walk } from '../build/render.mjs';
 
+import { stateFor } from './project-state-fixture.mjs';
+
 const repo = resolve('.');
 const root = mkdtempSync(join(realpathSync(tmpdir()), 'eval-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -91,13 +93,13 @@ test('Codex turns static shell reads into ordered Read calls without masking wri
   const calls = (command) => convertCodexTrace([
     { type: 'item.started', item: { id: 'item', type: 'command_execution', command } },
   ], '/case').calls;
-  const reads = calls(`/bin/zsh -lc "sed -n '1,80p' .oner/board.md && nl -ba 'notes draft.md' | head -n 25"`);
+  const reads = calls(`/bin/zsh -lc "sed -n '1,80p' .eval-state/board.md && nl -ba 'notes draft.md' | head -n 25"`);
   assert.deepEqual(reads.map(({ name, input }) => [name, input.file_path]), [
-    ['Read', '/case/.oner/board.md'], ['Read', '/case/notes draft.md'],
+    ['Read', '/case/.eval-state/board.md'], ['Read', '/case/notes draft.md'],
   ]);
   const grader = readEvalMarkdown(readFileSync(join(repo, 'evals', 'route-feature-plain', 'graders', 'skill-first.md'), 'utf8'));
   const transcript = convertCodexTrace([
-    { type: 'item.started', item: { id: 'item', type: 'command_execution', command: 'cat .oner/board.md notes.md' } },
+    { type: 'item.started', item: { id: 'item', type: 'command_execution', command: 'cat .eval-state/board.md notes.md' } },
   ], '/case');
   assert.equal(gradeCodex([grader], transcript)[0].passed, true);
   for (const command of ['cat in.md > out.md', 'cat in.md | tee out.md', "sed -n '1w out.md' in.md", 'sed -in 1p in.md']) {
@@ -172,7 +174,7 @@ process.exitCode = score ? 0 : 1;
 
   const run = (...args) => spawnSync(process.execPath, ['bin/eval.mjs', ...args], {
     cwd: fixture, encoding: 'utf8',
-    env: { ...process.env, ONER_CONFIG: join(fixture, 'config.json'), ONER_WORKSPACE: join(fixture, 'outside-workspace'),
+    env: { ...process.env, ONER_CONFIG: join(fixture, 'config.json'), ONER_WORKSPACE: fixture + '-workspace',
       PATH: executables + delimiter + process.env.PATH },
   });
   const originalWorktrees = git('worktree', 'list', '--porcelain');
@@ -187,7 +189,7 @@ process.exitCode = score ? 0 : 1;
   const result = run('--before', 'HEAD', '--runs', '2', '--case', 'synthetic', '--tag', 'test', '--', '--model', 'haiku');
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout, /^synthetic\t1\t0\t-1\t—\t—\t—$/m);
-  const outputs = join(fixture, '.oner', 'evals');
+  const outputs = join(stateFor(fixture, { ...process.env, ONER_WORKSPACE: fixture + '-workspace' }), 'evals');
   const output = join(outputs, readdirSync(outputs)[0]);
   const read = (...parts) => JSON.parse(readFileSync(join(output, ...parts), 'utf8'));
   assert.deepEqual(read('compare.json'), [{ name: 'synthetic', before: 1, after: 0, difference: -1,
@@ -286,14 +288,14 @@ console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 11, 
   const result = spawnSync(process.execPath, ['bin/eval.mjs', '--agent', 'codex', '--against', saved, '--quick', '--model', 'test-model'], {
     cwd: fixture, encoding: 'utf8',
     env: { ...process.env, CODEX_HOME: join(fixture, 'no-auth'), T3CODE_CLI_PATH: '/test/host-cli',
-      ONER_CONFIG: join(fixture, 'config.json'), ONER_WORKSPACE: join(fixture, 'outside-workspace'),
+      ONER_CONFIG: join(fixture, 'config.json'), ONER_WORKSPACE: fixture + '-workspace',
       EVAL_STUB_CALLS: calls, PATH: executables + delimiter + process.env.PATH },
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(calls, 'utf8'), 'run\njudge\njudge\n');
   assert.match(result.stdout, /Codex runs quick-tagged cases in full/);
   assert.match(result.stdout, /^synthetic\t1\t1\t0\t0\.500000\t1\.000000\t0\.500000$/m);
-  const outputs = join(fixture, '.oner', 'evals');
+  const outputs = join(stateFor(fixture, { ...process.env, ONER_WORKSPACE: fixture + '-workspace' }), 'evals');
   const output = join(outputs, readdirSync(outputs)[0]);
   assert.equal(existsSync(join(output, 'before')), false);
   const savedResult = JSON.parse(readFileSync(join(output, 'after', 'result.json'), 'utf8'));
@@ -337,7 +339,7 @@ test('quick eval keeps shared graders and stops at edits outside the run bookkee
     input: JSON.stringify({ tool_name, tool_input }),
   });
   for (const name of ['Read', 'Bash', 'FutureTool']) assert.equal(call(name), '');
-  assert.equal(call('Write', { file_path: '/case/.oner/board.md' }), '');
+  assert.equal(call('Write', { file_path: join(process.env.HOME, '.oner', 'workspace', 'board.md') }), '');
   for (const [tool, input] of [
     ['Write', { file_path: '/case/src/a.js' }],
     ['Edit', { file_path: '.oner/../src/a.js' }],
@@ -406,10 +408,11 @@ test('the planning grader accepts the untouched note page but rejects an Export 
 test('the migration grader accepts the note for delivery wording from the prompt', () => {
   const work = mkdtempSync(join(root, 'migration-grader-'));
   const grader = readEvalMarkdown(readFileSync(join(repo, 'evals', 'e2e-migration-adds', 'graders', 'attention-in-run-log.md'), 'utf8'));
-  const run = join(work, '.oner', '001-add-delivery-note');
+  const state = join(root, 'migration-project-state');
+  const run = join(state, '001-add-delivery-note');
   mkdirSync(run, { recursive: true });
   writeFileSync(join(run, 'oneshot.md'), 'Attention. Optional note for delivery, existing orders unchanged.\n');
-  assert.equal(gradeCodex([grader], { work })[0].passed, true);
+  assert.equal(gradeCodex([grader], { work, state })[0].passed, true);
 });
 
 test('dispatch graders require the lane and an isolated checkout on the same background call', () => {
@@ -436,12 +439,14 @@ test('every file a grader reads exists after the fixture or is named in the requ
   for (const { name } of cases) {
     const caseDir = join(repo, 'evals', name);
     const work = join(root, `fixture-${name}`);
+    const home = join(root, `fixture-home-${name}`);
     mkdirSync(work);
-    execFileSync('bash', [join(caseDir, 'fixture.sh')], { cwd: work, env: { PATH: process.env.PATH, HOME: work }, stdio: 'ignore' });
+    mkdirSync(home);
+    execFileSync('bash', [join(caseDir, 'fixture.sh')], { cwd: work, env: { PATH: process.env.PATH, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
     const prompt = readFileSync(join(caseDir, 'prompt.md'), 'utf8');
     for (const g of readdirSync(join(caseDir, 'graders'))) {
       const path = readFileSync(join(caseDir, 'graders', g), 'utf8').match(/source: file, path: ([^ }]+)/)?.[1];
-      if (path) assert.ok(existsSync(join(work, path)) || prompt.includes(path), `${name}/graders/${g} reads ${path}`);
+      if (path) assert.ok(existsSync(join(work, path)) || prompt.includes(path.replace(/^\.eval-state\//, '')), `${name}/graders/${g} reads ${path}`);
     }
   }
 });

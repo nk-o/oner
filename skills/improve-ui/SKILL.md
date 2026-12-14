@@ -18,10 +18,8 @@ Screens drift: a gap set by hand, a state nobody rendered, a control that works 
 mouse. This run looks at each screen where a user meets it, fixes the defects inside the
 product's own system, and looks again, until a fresh look finds nothing it may fix. It edits the
 current checkout on its own branch, and commits only the setup in step 1 and the checkpoint in
-step 2. Its evidence goes to the run folder,
-`.oner/improve-ui-<YYYY-MM-DD>/` in this checkout, and its ledger to `.oner/improve-ui.md` in
-the primary checkout, the first entry of `git worktree list`. Keep `.oner/` out of git as
-`improve-code` step 1 does.
+step 2. Keep `improve-ui-<YYYY-MM-DD>/` and the ledger `improve-ui.md` in the directory
+printed by `node {{skills_dir}}/oneshot/project-state.mjs "$PWD" --create`.
 
 ## 1. Set up
 
@@ -53,7 +51,7 @@ the primary checkout, the first entry of `git worktree list`. Keep `.oner/` out 
   as the user's screenshots gets its component anatomy written in `run.md` instead, per
   **Study a reference** in `design-context`, and every surface's rows, headers, stats, and
   badges are held to it.
-- **Ledger.** Read `.oner/improve-ui.md` in the primary checkout. Create it when missing, with
+- **Ledger.** Read `improve-ui.md` in project state. Create it when missing, with
   two sections, `## Open` and `## Rejected`, one line per decision:
   `<surface> | <decision> | <reason> | <default branch sha> | <YYYY-MM-DD>`. A finding that
   matches a **Rejected** line is dropped unless a file it cites changed since that line's sha.

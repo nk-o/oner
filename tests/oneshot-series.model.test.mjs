@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { stateFor } from './project-state-fixture.mjs';
 import { isolateWorkerRegistry } from './series-worker-registry.mjs';
 
 const seriesScript = resolve('skills/oneshot/series.mjs');
@@ -51,7 +52,7 @@ function world() {
   writeFileSync(join(root, 'bin', 'gh'), FAKE_GH, { mode: 0o755 });
   const { env: registryEnv, registry } = isolateWorkerRegistry(root);
   const env = { ...process.env, ...registryEnv, DEVSERVERS_PRESSURE: 'normal', PATH: `${join(root, 'bin')}:${process.env.PATH}`, GH_DIR: ghDir };
-  const program = join(repo, '.oner', '001-model');
+  const program = join(stateFor(repo, env), '001-model');
   mkdirSync(program, { recursive: true });
   const record = join(program, 'program.json');
   const prs = { a: 1, b: 2 };

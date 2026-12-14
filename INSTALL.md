@@ -32,6 +32,36 @@ directories already exist, Oner stops and keeps both. Run the upgrade while agen
 directory, followed by `$XDG_DATA_HOME/oner/workspace` when XDG_DATA_HOME is set. Linked source
 worktrees use their own `config.json` unless `ONER_CONFIG` is set.
 
+### Move older working files
+
+Pause sessions that can write Oner state before upgrading. From the updated Oner checkout,
+run the migration against the directories that hold your repositories, worktrees, and grouping
+folders. With no arguments it inspects the current repository and its registered worktrees.
+
+```sh
+node skills/oneshot/migrate.mjs --tree "$HOME/work" "$HOME/.t3/worktrees"
+node bin/build.mjs
+```
+
+The migration copies the live files into `~/.oner/workspace/projects` and verifies independent
+recovery copies under `~/.oner/workspace/migration`. Large files, hidden files, and symlinks are
+retained there. Git-tracked files and unignored checkout folders stay in place. If two copies of
+an active log, series, board, or inbox differ, compare the paths the command prints, put the
+chosen contents at the live path, and run `node skills/oneshot/migrate.mjs --resolve <live-path>`.
+The old paths on run, inbox, and series commands resolve to the migrated files.
+
+Before resuming sessions, use the confirmation token from that migration to move the verified
+legacy directories out of projects. Use the same token again if this step was interrupted.
+If a source changed after it was copied, run the migration again and use its new token.
+
+```sh
+node skills/oneshot/migrate.mjs --confirm <token>
+```
+
+Open new sessions in Claude and Codex so both load the updated instructions. Recovery copies
+stay local even after confirmation. A legacy directory on a separate filesystem stays in place
+with its verified recovery location printed, so it can be handled without a partial move.
+
 A team can share its projects and their rules through a private Git repository, empty at first.
 Connect with `node skills/oneshot/workspace.mjs connect <url>`. An exact repository match in one
 workspace applies its project rules automatically. Ask your agent to [select repositories or

@@ -7,6 +7,17 @@ import { runLocked } from './state-lock.mjs';
 
 export const onerHome = () => join(homedir(), '.oner');
 
+export function scratchPath() {
+  const home = onerHome();
+  const dir = join(entry(join(home, '.git')) ? workspacePath() : home, 'tmp');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = lstatSync(dir);
+  if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077)) {
+    throw new Error(`Oner scratch must be a private directory: ${dir}`);
+  }
+  return realpathSync(dir);
+}
+
 const script = fileURLToPath(import.meta.url);
 const entry = (path) => lstatSync(path, { throwIfNoEntry: false, bigint: true });
 const legacyRoot = () => join(homedir(), '.local', 'share', 'oner');

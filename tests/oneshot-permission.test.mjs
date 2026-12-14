@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, test } from 'node:test';
 
+import { stateFor } from './project-state-fixture.mjs';
+
 const hook = resolve('skills/oneshot/hook.sh');
 // Keep every spawned hook and run out of the user's own local workspace.
 const workspace = mkdtempSync(join(tmpdir(), 'oneshot-workspace-'));
@@ -30,9 +32,10 @@ function fixture({ status = 'running', transcript = '<command-name>/oneshot</com
   g('add', '.');
   g('commit', '-qm', 'Initialize fixture');
   g('switch', '-q', '-c', 'feature');
+  const state = stateFor(repo);
   const log = (s) => {
-    mkdirSync(join(repo, '.oner', '001-feature'), { recursive: true });
-    writeFileSync(join(repo, '.oner', '001-feature', 'oneshot.md'),
+    mkdirSync(join(state, '001-feature'), { recursive: true });
+    writeFileSync(join(state, '001-feature', 'oneshot.md'),
       `# feature\n\nLane. feature\nBranch. feature\nStatus. ${s}\n\n## Lane\n- [ ] Build\n`);
   };
   log(status);
@@ -45,7 +48,7 @@ function fixture({ status = 'running', transcript = '<command-name>/oneshot</com
     assert.equal(JSON.parse(out).hookSpecificOutput.decision.behavior, 'allow');
     return 'allow';
   };
-  return { root, repo, g, log, ask };
+  return { root, repo, state, g, log, ask };
 }
 
 test('an open run gets its local work approved and leaves the rest to the user', () => {
@@ -93,7 +96,7 @@ test('a lead session is approved only for the series it drives, never for a run 
   const f = fixture({ transcript: lead });
   const edit = { file_path: join(f.repo, 'app.ts') };
   assert.equal(f.ask('Edit', edit), 'ask');
-  const program = join(f.repo, '.oner', '002-initiative');
+  const program = join(f.state, '002-initiative');
   mkdirSync(program, { recursive: true });
   writeFileSync(join(program, 'program.json'), '{"status":"running","stages":[]}');
   const driver = join(f.root, 'driver.jsonl');
@@ -131,8 +134,8 @@ test('a delegate in a detached worktree and an oneshot-auto session count as the
 test('a merge is approved only for a verified head inside a series the user authorized', () => {
   const f = fixture();
   const program = (fields) => {
-    mkdirSync(join(f.repo, '.oner', '002-series'), { recursive: true });
-    writeFileSync(join(f.repo, '.oner', '002-series', 'program.json'), JSON.stringify({ stages: [], ...fields }));
+    mkdirSync(join(f.state, '002-series'), { recursive: true });
+    writeFileSync(join(f.state, '002-series', 'program.json'), JSON.stringify({ stages: [], ...fields }));
   };
   const merge = 'gh pr merge 7 --squash --match-head-commit abc1234';
   program({ status: 'running' });

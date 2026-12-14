@@ -25,23 +25,22 @@ import { adaptSkill, checkSkillFrontmatter, checkSkillPaths, hostSkillPaths } fr
 import { mergeReviewPolicy, reviewPolicy } from './review-policy.mjs';
 import { mergeTables, mergeTopKeys } from './codex-config.mjs';
 import { syncLocal } from './local.mjs';
+import { digest, projectState } from '../skills/oneshot/project-state.mjs';
 
 const MANIFEST = '.agent-config-manifest.json';
-// Gitignored, in the checkout, keyed by home directory: which dirs this checkout
-// installed into for that user, the input hash they were built from, and the
-// agents the last build skipped. --auto does nothing without an entry, so a
-// worktree of this repository, or a run under another HOME, cannot overwrite
-// what the main checkout installed.
-const STATE = '.build-state.json';
+// Build state is per checkout, so --auto in a worktree does not replace the main install.
+export function buildStatePath(repo) {
+  return join(projectState(repo), 'build', digest(realpathSync(repo)) + '.json');
+}
 
 // Builds every target in config and returns one report line per target that
 // changed. With auto, nothing happens unless this checkout has built before and
 // its inputs changed since. With unchanged inputs, auto retries only the agents
 // the last build skipped, so the skip is reported again until it is fixed.
 export function build(repo, config, { auto }) {
-  const statePath = join(repo, STATE);
-  const allState = readJson(statePath) ?? {};
-  const state = allState[homedir()];
+  const statePath = buildStatePath(repo);
+  const stored = readJson(statePath);
+  const state = stored?.[homedir()] ?? (stored?.hash ? stored : readJson(join(repo, '.build-state.json'))?.[homedir()]);
   if (auto && !state) return [];
   config ??= loadConfig(repo);
   const local = auto ? null : syncLocal(repo, config.localRepository);
@@ -83,7 +82,9 @@ export function build(repo, config, { auto }) {
   }
   const command = linkCommand(repo, auto);
   if (command) lines.push(`command: ${command}`);
-  writeJson(statePath, { ...allState, [homedir()]: next });
+  projectState(repo, { create: true });
+  mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 });
+  writeJson(statePath, next);
   return lines;
 }
 

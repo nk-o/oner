@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { scratchPath } from './oner-home.mjs';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -99,7 +99,7 @@ function shrinkImages(images, width, quality) {
   });
   if (!found) return null;
   const [cmd, , argsFor] = found;
-  const dir = mkdtempSync(join(tmpdir(), 'compare-'));
+  const dir = mkdtempSync(join(scratchPath(), 'compare-'));
   const out = new Map();
   try {
     for (const [i, src] of images.entries()) {

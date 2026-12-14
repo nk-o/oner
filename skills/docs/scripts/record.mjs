@@ -11,7 +11,7 @@
 // headless page has no visible pointer.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { scratchPath } from '../../oneshot/oner-home.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { loadPlaywright, savedSession } from './browser.mjs';
 
@@ -41,7 +41,7 @@ for (const rec of list.recordings) {
   }
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale, ...(session && { storageState: session }) });
   for (const pattern of list.block ?? []) await context.route(pattern, (route) => route.abort());
-  const frames = mkdtempSync(join(tmpdir(), 'record-'));
+  const frames = mkdtempSync(join(scratchPath(), 'record-'));
   try {
     const page = await context.newPage();
     await page.goto(new URL(rec.url, list.baseUrl).href, { waitUntil: 'load', timeout: 60000 });

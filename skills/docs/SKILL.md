@@ -25,8 +25,8 @@ Published docs live on the platform `.claude/docs.json` names: a hosted help cen
 Markdown files in the product's repository that a site builds. Every step that reads or writes
 an article does it through that platform's file, below.
 
-A run works in `.oner/NNN-docs-<slug>/` in the product's repository, numbered and ignored the
-way the `spec` skill's Location section says. Nothing in the folder is committed. A folder whose
+A run works in `NNN-docs-<slug>/` in the project state directory printed by
+`node {{skills_dir}}/oneshot/project-state.mjs "$PWD" --create`. Nothing in the folder is committed. A folder whose
 `run.md` reads `Status. running` or `waiting` is a run in progress: continue from its first
 open checklist line instead of opening a second one.
 
