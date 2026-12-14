@@ -11,7 +11,8 @@
 //   workspace.mjs show <id>
 //   workspace.mjs cleanup <id> [--confirm <preview-token>]
 //   workspace.mjs where
-//   workspace.mjs connect <private Git URL> | connect --personal
+//   workspace.mjs connect <private Git URL> [--workspace name] | connect --personal
+//   workspace.mjs access [status|personal|team] [--org host/org] [--workspace name]
 //   workspace.mjs context [--hook]
 //   workspace.mjs sync
 //   workspace.mjs project <list|show|add|repo|set|use> ...
@@ -36,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { migrate } from './migrate.mjs';
 import { workspacePath as store } from './oner-home.mjs';
 import { commit, runLocked } from './state-lock.mjs';
-import { createTeam, TeamRefusal, teamCommand } from './team.mjs';
+import { TeamRefusal, teamCommand } from './team.mjs';
 
 class Refusal extends Error {}
 
@@ -63,7 +64,7 @@ export function normalizeRemote(url) {
   const text = url.trim();
   const scp = /^[^/@:]+@([^/:]+):(.+)$/.exec(text);
   if (scp) return `${scp[1].toLowerCase()}/${trim(scp[2])}`;
-  const web = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(text);
+  const web = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+(?::\d+)?)\/(.+)$/i.exec(text);
   if (web && !/^file:/i.test(text)) return `${web[1].toLowerCase()}/${trim(web[2])}`;
   let path = text.replace(/^file:\/\//i, '');
   try {
@@ -73,12 +74,17 @@ export function normalizeRemote(url) {
 }
 
 // The same repository in any clone, whatever its folder is called.
-export function repoKey(root) {
+export function teamRepoKey(root) {
   const url = gitq(root, 'remote', 'get-url', 'origin');
   if (url) return normalizeRemote(url);
   const first = gitq(root, 'rev-list', '--max-parents=0', 'HEAD').split('\n').filter(Boolean).sort()[0];
   if (first) return `commit:${first}`;
   return `path:${realpathSync(gitq(root, 'rev-parse', '--path-format=absolute', '--git-common-dir') || root)}`;
+}
+
+// Local history predates port-aware workspace permissions. Keep its persisted keys stable.
+export function repoKey(root) {
+  return teamRepoKey(root).replace(/^([^/:]+):\d+\//, '$1/');
 }
 
 const header = (lines, name) => lines.find((line) => line.startsWith(`${name}. `))?.slice(name.length + 2).trim();
@@ -669,9 +675,9 @@ function main([command, ...args]) {
     }
     default: {
       const root = checkoutRoot();
-      const out = teamCommand(createTeam(store()), command, args, { repo: root ? repoKey(root) : null, normalize: normalizeRemote, root });
+      const out = teamCommand(store(), command, args, { repo: root ? teamRepoKey(root) : null, normalize: normalizeRemote, root });
       if (out !== null) return out;
-      throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|cleanup|where|connect|context|sync|project|rule|rules|task> [arguments]');
+      throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|cleanup|where|connect|access|context|sync|project|rule|rules|task> [arguments]');
     }
   }
 }

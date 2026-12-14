@@ -33,11 +33,12 @@ directory, followed by `$XDG_DATA_HOME/oner/workspace` when XDG_DATA_HOME is set
 worktrees use their own `config.json` unless `ONER_CONFIG` is set.
 
 A team can share its projects and their rules through a private Git repository, empty at first.
-Connect each computer once, from any checkout: `node skills/oneshot/workspace.mjs connect <url>`.
-It refuses a repository anyone can read and publishes none of the local runs. Without it, oner
-stays local and makes no network call of its own.
-When the team workspace is connected, use the [team task instructions](skills/oneshot/references/team.md#team-tasks)
-to route messages and share compact task state across clients.
+Connect with `node skills/oneshot/workspace.mjs connect <url>`. Each checkout stays local
+until you [approve it or its organization](skills/oneshot/references/team.md#connecting).
+This also applies after upgrading. Existing connections remain available, but edits queued by
+older clients lack a source checkout and stay on disk. Sync approved edits before upgrading
+or review and re-enter them afterwards. Team members can read the entire workspace history.
+Use separate private repositories for teams with different access.
 
 ## 2. Check the machine, without asking
 

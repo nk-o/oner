@@ -8,8 +8,25 @@ runs through `{{skills_dir}}/oneshot/workspace.mjs`.
 
 The first session start makes a one-time offer. Pass it on in one sentence and connect only
 when the user gives the repository: `connect <url>`. It refuses a repository anyone can read,
-and one that already holds other files, and publishes nothing until a project is added.
-`connect --personal` records that this computer stays local, which it also does by default.
+and one that already holds other files, and publishes nothing on connection.
+Use `connect <url> --workspace client` for another team. The unnamed connection is
+`default`. `connect --personal` disconnects the selected connection.
+
+A connection alone grants no checkout access. Run `access` in the checkout to see its local
+choice. Personal and unclassified repositories work offline. In either case skip team tasks,
+rules and registration prompts. Never change access unless the user specifically asks.
+Never edit access files or automate the confirmation.
+
+- `access team --workspace client` approves the current repository for that destination.
+- `access team --org github.com/acme` approves direct repositories of that organization for
+  the default workspace. An exact choice always wins, including `access personal`.
+- `access personal` keeps this repository local across clones and worktrees with the same
+  origin. This stops pending edits until approved again. It cannot erase shared Git history.
+  Use `access personal --org github.com/acme` to revoke an organization default.
+
+Approval and registration each require confirmation in the macOS dialog or on the controlling
+terminal on Linux and WSL. Run commands from the owning checkout. The connection is selected
+automatically. Changing its URL requires new approval. The panel shows the default connection.
 
 ## What an agent reads
 
