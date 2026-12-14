@@ -815,6 +815,7 @@ test('one review covers exactly 51 origins, with cancellation, retry and exact o
   for (let i = 0; i < 2; i++) assert.equal(a.ws(app, ...grant).match(/rules studio/g).length, 51);
   const prompts = readFileSync(a.env.DIALOG_LOG, 'utf8');
   assert.equal(prompts.split(w.team).length, 3);
+  assert.ok(prompts.startsWith(`Workspace studio\nDestination: ${w.team}\n`));
   assert.deepEqual(prompts.split('\n').filter(line => origins.includes(line)), [...origins, ...origins]);
   assert.match(a.ws(app, 'access'), /unclassified/);
   assert.match(a.ws(app, 'access', 'status', '--origin', 'example.test/studio/repo-51'), /unclassified/);
