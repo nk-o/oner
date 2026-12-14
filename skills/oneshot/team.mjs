@@ -671,14 +671,27 @@ export function createTeam(store, repo, name) {
     const paths = git(clone, ['ls-tree', '-r', '--name-only', revision, '--', 'projects']).split('\n');
     for (const path of paths) {
       if (!/^projects\/p-[a-f0-9]{10}\.json$/.test(path)) continue;
-      const blob = git(clone, ['show', revision + ':' + path]);
-      try {
-        const record = JSON.parse(blob);
-        if (path === `projects/${record?.id}.json`) state.set(record.id, canonical(record));
-      } catch (error) {
-        if (!(error instanceof SyntaxError || error instanceof TypeError)) throw error;
-        process.stderr.write(`Cannot read ${path} in workspace ${name}. Check the published project.\n`);
+      const readProject = ref => {
+        const blob = git(clone, ['show', ref + ':' + path], { allowFail: true });
+        if (blob === null) return null;
+        try {
+          const record = JSON.parse(blob);
+          if (path === `projects/${record?.id}.json`) return canonical(record);
+        } catch (error) {
+          if (!(error instanceof SyntaxError || error instanceof TypeError)) throw error;
+        }
+      };
+      let project = readProject(revision);
+      if (!project) {
+        process.stderr.write(`Cannot read ${path} in workspace ${name}. Checking local history.\n`);
+        // Stop at a deletion so a reused filename cannot bring back a removed project.
+        const history = git(clone, ['log', '--format=%H', revision, '--', path]);
+        for (const previous of history.split('\n').slice(1)) {
+          project = readProject(previous);
+          if (project !== undefined) break;
+        }
       }
+      if (project) state.set(project.id, project);
     }
     publishedCopies.set(clone, { revision, state: structuredClone(state) });
     return state;

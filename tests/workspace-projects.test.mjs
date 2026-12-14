@@ -957,7 +957,9 @@ test('fresh checkouts use published role rules and require a choice across works
   b.ws(clone, 'connect', second, '--workspace', 'client');
   assert.match(b.ws(clone, 'access'), /Choose a workspace.*client.*studio/);
   assert.match(b.session(clone).stdout, /Choose a workspace/);
-  assert.match(b.tool(workspace, clone, 'access', 'team').stderr, /access team --workspace/);
+  const ambiguous = b.tool(workspace, clone, 'access', 'team');
+  assert.equal(ambiguous.status, 2);
+  assert.match(ambiguous.stderr, /access team --workspace/);
   assert.deepEqual(permissions(b.store).repositories[0].choices, ['client', 'studio']);
   assert.equal(b.run(clone, 'next').status, 2);
   b.ws(clone, 'access', 'rules', '--workspace', 'studio');
@@ -1018,4 +1020,25 @@ test('one broken published project cannot block unrelated checkouts', t => {
   assert.match(a.ws(other, 'access'), /unclassified/);
   assert.match(a.ws(other, 'context'), /works locally/);
   assert.equal(permissions(a.store).repositories[0].mode, 'team');
+});
+
+test('a malformed update keeps the last published mandatory rules in force', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'https://example.test/studio/app.git');
+  a.ws(app, 'connect', w.team);
+  a.ws(app, 'access', 'team');
+  const id = a.id(a.ws(app, 'project', 'add', '--name', 'App', '--purpose', 'Published'));
+  a.ws(app, 'rule', 'add', id, '--text', 'Check links', '--mandatory', '--decision', 'Review');
+  const b = w.member('reader');
+  const clone = b.checkout('app', 'git@example.test:studio/app.git');
+  b.ws(clone, 'connect', w.team);
+  assert.match(b.ws(clone, 'context'), /Check links/);
+  const source = join(a.store, 'team', 'repo');
+  writeFileSync(join(source, 'projects', id + '.json'), '{');
+  a.git(source, 'commit', '-qam', 'Publish an incomplete update');
+  a.git(source, 'push', '-q', 'origin', 'main');
+  assert.match(b.ws(clone, 'context'), /Check links/);
+  assert.match(b.session(clone).stdout, /Check links/);
+  assert.match(b.ws(clone, 'access'), /rules default/);
 });
