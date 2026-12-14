@@ -17,7 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
-import { connection, workspace, workspaceRoot } from '../panel/workspace.mjs';
+import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
 const args = process.argv.slice(2);
@@ -31,17 +31,9 @@ if (!Number.isInteger(first) || first < 1 || first > 65535 || unknown) {
 }
 
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
-function panelIdentity() {
-  try {
-    return createHash('sha256').update(JSON.stringify([
-      repo, homedir(), process.env.ONER_CONFIG, workspaceRoot(),
-    ])).digest('hex');
-  } catch {
-    // Conflicting store locations must not prevent startup or allow retries across restarts.
-    return randomBytes(32).toString('hex');
-  }
-}
-const panelId = panelIdentity();
+const panelId = createHash('sha256').update(JSON.stringify([
+  repo, homedir(), process.env.ONER_CONFIG, workspaceOverride(),
+])).digest('hex');
 const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path), 'utf8');
@@ -212,13 +204,13 @@ function handler(port, panel) {
   };
 }
 
-// The panel of this checkout on a port, or null. Another checkout's panel, or any other
-// program, is not ours to reuse.
+// Legacy panels have no profile ID. Recognize them by checkout so they can be replaced.
 async function ours(port) {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/panel`, { signal: AbortSignal.timeout(3000) });
     const body = await res.json();
-    return body.app === 'oner-panel' && body.repo === repo ? { ...body, port } : null;
+    if (body.app !== 'oner-panel' || body.repo !== repo || (body.panelId && body.panelId !== panelId)) return null;
+    return { ...body, port };
   } catch {
     return null;
   }
@@ -230,7 +222,7 @@ const scan = async () => (await Promise.all(Array.from({ length: PORT_TRIES + 1 
 // checkout stops here instead of serving old modules behind the new page.
 async function findRunning() {
   const running = await scan();
-  if (!running || (!running.outdated && running.revision === startedAt)) return running?.port ?? null;
+  if (!running || running.outdated === false) return running?.port ?? null;
   try {
     process.kill(running.pid);
   } catch (err) {

@@ -551,15 +551,35 @@ test('launching after a local script edit serves the changed script without a co
   assert.ok((await (await fetch(url('/range.js'))).text()).endsWith('// local edit'));
 });
 
-test('different XDG workspace directories have distinct panel identities across restarts', async () => {
+async function openProfile(environment) {
+  const run = await exec(['--open'], { ...env, ONER_WORKSPACE: undefined, XDG_DATA_HOME: undefined, ...environment });
+  assert.equal(run.code, 0, run.out);
+  const address = /Panel: (http:\/\/127\.0\.0\.1:\d+)/.exec(run.out)[1];
+  assert.notEqual(address, url(''));
+  return { address, ...await (await fetch(address + '/api/panel')).json() };
+}
+
+test('different XDG workspace directories open separate panels on the same revision', async (t) => {
   const ids = new Set();
   for (const profile of ['first', 'second']) {
-    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', profile]);
-    const run = await exec(['--open'], { ...env, ONER_WORKSPACE: undefined, XDG_DATA_HOME: join(home, profile) });
-    assert.equal(run.code, 0, run.out);
-    ids.add((await (await fetch(url('/api/panel'))).json()).panelId);
+    const panel = await openProfile({ XDG_DATA_HOME: join(home, profile) });
+    assert.ok(!ids.has(panel.panelId));
+    t.after(() => process.kill(panel.pid));
+    ids.add(panel.panelId);
+    assert.equal((await (await fetch(panel.address + '/api/workspace')).json()).path, '~/' + profile + '/oner/workspace');
   }
-  assert.equal(ids.size, 2);
+});
+
+test('moving the default workspace keeps the open panel identity', async (t) => {
+  const profile = { HOME: join(home, 'moving'), ONER_WORKSPACE: undefined, XDG_DATA_HOME: undefined };
+  mkdirSync(join(profile.HOME, '.local/share/oner/workspace'), { recursive: true });
+  const before = await openProfile(profile);
+  t.after(() => process.kill(before.pid));
+  execFileSync(process.execPath, [join(repo, 'skills/oneshot/workspace.mjs'), 'where'], { cwd: repo, env: { ...env, ...profile } });
+  assert.ok(existsSync(join(profile.HOME, '.oner/workspace')));
+  const after = await openProfile(profile);
+  if (before.pid !== after.pid) t.after(() => process.kill(after.pid));
+  assert.equal(after.panelId, before.panelId);
 });
 
 test('a config.json with a mistake still serves the panel', async () => {

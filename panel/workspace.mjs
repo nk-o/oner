@@ -8,9 +8,14 @@ import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceN
 import { taskId, taskStatus } from '../skills/oneshot/team-tasks.mjs';
 import { normalizeRemote, store } from '../skills/oneshot/workspace.mjs';
 
-// The CLI migrates the default store. A panel read must leave both locations alone.
-export function workspaceRoot() {
+export function workspaceOverride() {
   if (process.env.ONER_WORKSPACE !== undefined || process.env.XDG_DATA_HOME) return store();
+}
+
+// The CLI migrates the default store. A panel read must leave both locations alone.
+function workspaceRoot() {
+  const override = workspaceOverride();
+  if (override) return override;
   const legacy = join(homedir(), '.local', 'share', 'oner', 'workspace');
   const current = join(onerHome(), 'workspace');
   if (!lstatSync(legacy, { throwIfNoEntry: false })) return current;
