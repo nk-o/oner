@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -80,6 +81,12 @@ function teamView(root, id) {
   const team = createTeam(root);
   const config = team.config();
   if (config?.mode !== 'team') return null;
+  const result = projectView(team, root, id, config);
+  if (JSON.stringify(team.config()) !== JSON.stringify(config)) throw new Error('Workspace changed during read.');
+  return result;
+}
+
+function projectView(team, root, id, config) {
   const state = team.view();
   const projects = team.projects(state);
   if (id !== null) {
@@ -106,4 +113,54 @@ export function workspace(project = null) {
     result.team = { error: true };
   }
   return result;
+}
+
+export function connection() {
+  const team = createTeam(workspaceRoot());
+  const config = team.config();
+  const version = createHash('sha256').update(JSON.stringify(config)).digest('hex');
+  if (config?.mode !== 'team') return { version, repository: null };
+  return { version, repository: repository(normalizeRemote(config.remote.split(/[?#]/)[0])), pending: team.pending().length };
+}
+
+function gitAddress(url) {
+  if (typeof url !== 'string' || url.length > 1024 || /[\s\\?#%]/.test(url)) return false;
+  const match = /^(?:https:\/\/|ssh:\/\/(?:git@)?)([\w.-]+)(?::\d+)?\/(.+)$/.exec(url)
+    ?? /^git@([\w.-]+):(.+)$/.exec(url);
+  return match && match[1].split('.').every((part) => /^[a-z0-9][a-z0-9-]*$/i.test(part))
+    && match[2].split('/').every((part) => /^[\w][\w.-]*$/.test(part));
+}
+
+export function changeConnection(body) {
+  if (!body || (body.personal !== true && !gitAddress(body.url)) || (body.personal === true && body.url !== undefined)) {
+    return { error: 'Enter an HTTPS or SSH Git address without passwords, tokens or query parameters.' };
+  }
+  const root = workspaceRoot();
+  const team = createTeam(root);
+  const stale = 'The connection changed. Reload before switching.';
+  if (body.version !== connection().version) return { error: stale };
+  let error;
+  try {
+    team.connect(body.personal ? '--personal' : body.url, () => {
+      const current = connection();
+      const folder = join(root, 'team');
+      const repo = join(folder, 'repo');
+      if (body.version !== current.version) error = stale;
+      else if (current.pending) error = 'Sync pending edits before switching workspaces.';
+      else if (team.hasLocalEdits()) error = 'This workspace has unshared edits. Check repository access and sync before switching.';
+      else if (team.activeLaunch()) {
+        error = 'Retry unconfirmed task starts, then pause or finish active team tasks before switching workspaces.';
+      } else if (statSync(repo, { throwIfNoEntry: false })) {
+        const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
+          cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim();
+        const refs = git('branch', '--show-current') ? [] : ['HEAD'];
+        if (git('status', '--porcelain', '--ignored') || git('rev-list', '--max-count=1', ...refs, '--all', '--not', '--remotes=origin')) error = 'Share or back up local Git changes before switching workspaces.';
+      }
+      if (error) throw new Error(error);
+    });
+  } catch {
+    return { error: error ?? 'Could not switch. Check that the repository is private, empty or an Oner workspace, Git has access and no sync is running.' };
+  }
+  return connection();
 }

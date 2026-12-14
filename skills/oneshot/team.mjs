@@ -145,7 +145,40 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   const seenFile = join(dir, 'seen.json');
   const lockDir = join(dir, 'sync.lock');
 
-  const config = () => readJson(configFile, null);
+  const edits = join(dir, 'edit.lock');
+  const journal = join(dir, 'switch.json');
+  const backup = join(dir, 'repo.previous');
+
+  // The atomic config rename commits a switch. Until then the previous clone wins,
+  // including when the process stopped between the two directory renames.
+  function recoverSwitch() {
+    const change = readJson(journal, null);
+    if (!change) return;
+    if (readJson(configFile, null)?.chosen === change.chosen) {
+      try {
+        rmSync(backup, { recursive: true, force: true });
+      } catch {
+        // A read-only file in an old clone must not hide the committed connection.
+        renameSync(backup, `${backup}.${randomUUID()}`);
+      }
+    } else if (!change.previous || statSync(backup, { throwIfNoEntry: false })) {
+      rmSync(clone, { recursive: true, force: true });
+      if (change.previous) renameSync(backup, clone);
+    }
+    rmSync(journal);
+  }
+
+  function config() {
+    if (statSync(journal, { throwIfNoEntry: false })) {
+      if (!lock()) throw new TeamRefusal('The team connection is changing. Retry in a moment.');
+      try {
+        recoverSwitch();
+      } finally {
+        unlock();
+      }
+    }
+    return readJson(configFile, null);
+  }
   const destination = config()?.remote;
   function matchesDestination(url) {
     return url === destination || (isAbsolute(destination) && url === pathToFileURL(destination).href);
@@ -420,12 +453,18 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
 
   // ---- pending operations ----
 
-  function pending() {
+  function localEdits() {
     let names = [];
     try {
       names = readdirSync(pendingDir).filter((name) => name.endsWith('.json'));
-    } catch {}
-    return names.map((name) => readJson(join(pendingDir, name), null)).filter((op) => op && permitted(op))
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    return names.map((name) => readJson(join(pendingDir, name), null)).filter((op) => op && op.team === destination);
+  }
+
+  function pending() {
+    return localEdits().filter(permitted)
       .sort((a, b) => a.at.localeCompare(b.at) || (a.seq ?? 0) - (b.seq ?? 0) || a.id.localeCompare(b.id));
   }
 
@@ -469,6 +508,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   }
 
   function view() {
+    config();
     const state = load(clone);
     replay(state, pending(), delivered());
     repair(state);
@@ -639,6 +679,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
 
   // Save one command's edits together: all are checked before any is kept, then one sync.
   function queue(input, targets = []) {
+    const connection = config();
     if (!teamMode()) throw new TeamRefusal('This computer works locally. Connect a private team repository first with `workspace.mjs connect <url>`.');
     const sources = [...new Set([repo, ...targets])];
     if (!sources.every(allowed)) throw new TeamRefusal('Each repository needs local approval for this workspace.');
@@ -655,7 +696,13 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
       if (outcome === 'missing') throw new TeamRefusal('The team record no longer exists.');
       if (outcome.startsWith('refused')) throw new TeamRefusal(outcome.slice('refused: '.length));
     }
-    for (const full of ops) writeJson(join(pendingDir, `${full.id}.json`), full);
+    if (!lock(edits)) throw new TeamRefusal('Another workspace edit is in progress. Retry in a moment.');
+    try {
+      if (!same(connection, config())) throw new TeamRefusal('The team connection changed. Check the workspace and retry.');
+      for (const full of ops) writeJson(join(pendingDir, `${full.id}.json`), full);
+    } finally {
+      unlock(edits);
+    }
     // A rule this computer writes is one its user has read, so it holds no run here.
     const seen = readJson(seenFile, {});
     for (const full of ops.filter((op) => op.op === 'set' && op.path[0] === 'rules')) {
@@ -713,19 +760,55 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     }
   }
 
-  function connect(target) {
+  function connect(target, beforeSwitch) {
     if (!lock()) throw new TeamRefusal('A sync is running. Retry after it finishes.');
     try {
-      return replaceConnection(target);
+      recoverSwitch();
+      return replaceConnection(target, beforeSwitch);
     } finally {
       unlock();
     }
   }
 
-  function replaceConnection(target) {
+  function switchConnection(next, temp, beforeSwitch) {
+    if (!lock(edits)) throw new TeamRefusal('Another workspace edit is in progress.');
+    try {
+      beforeSwitch?.();
+      if (temp) {
+        if (statSync(backup, { throwIfNoEntry: false })) throw new TeamRefusal('A previous workspace backup needs attention.');
+        const previous = Boolean(statSync(clone, { throwIfNoEntry: false }));
+        writeJson(journal, { chosen: next.chosen, previous });
+        if (previous) renameSync(clone, backup);
+        renameSync(temp, clone);
+      }
+      writeJson(configFile, next);
+    } catch (error) {
+      recoverSwitch();
+      throw error;
+    } finally {
+      unlock(edits);
+    }
+    // A failed cleanup is retried on the next read.
+    try { recoverSwitch(); } catch {}
+  }
+
+  function activeLaunch() {
+    const launch = join(dir, 'launch');
+    if (!statSync(launch, { throwIfNoEntry: false })) return false;
+    return readdirSync(launch).some((name) => {
+      const file = join(launch, name);
+      if (name.endsWith('.json')) return readJson(file, null)?.state !== 'lost';
+      if (!name.endsWith('.lock')) return false;
+      if (!lock(file)) return true;
+      unlock(file);
+      return false;
+    });
+  }
+
+  function replaceConnection(target, beforeSwitch) {
     const now = new Date().toISOString();
     if (target === '--personal') {
-      writeJson(configFile, { mode: 'personal', chosen: now });
+      switchConnection({ mode: 'personal', chosen: now }, null, beforeSwitch);
       return `Disconnected workspace ${name}. Other connections are unchanged.`;
     }
     const url = isLocal(target) && !/^file:/i.test(target) ? resolve(target) : target;
@@ -743,22 +826,24 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     const head = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(heads)?.[1];
     const branches = [...heads.matchAll(/\srefs\/heads\/(\S+)$/gm)].map((match) => match[1]);
     const branch = head ?? (branches.includes('main') ? 'main' : branches[0]) ?? 'main';
+    let count;
     const temp = `${clone}.${randomUUID().slice(0, 8)}`;
     try {
       git(null, ['clone', '--quiet', '--no-checkout', url, temp]);
       if (branches.length) {
         git(temp, ['checkout', '--quiet', '-B', branch, `origin/${branch}`]);
-        if (!readJson(join(temp, 'oner.json'), null)) {
+        if (readJson(join(temp, 'oner.json'), null)?.format !== FORMAT) {
           throw new TeamRefusal(`${target} already holds other files and no oner.json, so it is not a team workspace. Use an empty private repository.`);
         }
       }
-      rmSync(clone, { recursive: true, force: true });
-      renameSync(temp, clone);
+      const state = load(temp);
+      repair(state);
+      count = projects(state).length;
+      switchConnection({ mode: 'team', remote: url, branch, chosen: now }, temp, beforeSwitch);
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
-    writeJson(configFile, { mode: 'team', remote: url, branch, chosen: now });
-    const count = projects(load(clone)).length;
+
     return `Connected to the team repository${branches.length ? `, ${count} project${count === 1 ? '' : 's'} so far` : ', which is empty; the first project you add starts it'}. ` +
       `Workspace ${name}. Checkouts stay local until approved with workspace.mjs access team --workspace ${name}.`;
   }
@@ -1289,7 +1374,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   }
 
   return {
-    config, destination: destination && displayRemote(destination), teamMode, connect, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
+    config, destination: destination && displayRemote(destination), teamMode, connect, activeLaunch, hasLocalEdits: () => localEdits().length > 0, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
     start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
