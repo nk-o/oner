@@ -331,8 +331,10 @@ test('Claude and Codex session starts read the same board in a primary group and
   const log = f.ok(worker, run, 'open', '--lane', 'fix', '--slug', 'report', '--inbox', join(legacy, '6.inbox.md')).split('\n')[0];
   assert.match(f.ok(worker, run, 'inbox'), /Inbox: Check the report totals/);
   f.ok(f.group, migrate, '--confirm', confirm(f.ok(f.group, migrate, f.group)));
-  rmSync(legacy);
   const state = f.state(f.group);
+  put(join(state, '6.inbox.md'), 'Check the report totals\nVerify the migrated totals\n');
+  assert.match(f.ok(worker, run, 'inbox'), /Inbox: Verify the migrated totals/);
+  rmSync(legacy);
   const oldState = join(dirname(state), createHash('sha256').update(existing).digest('hex'));
   mkdirSync(oldState, { mode: 0o700 });
   put(join(oldState, '.project'), existing);
@@ -346,10 +348,10 @@ test('Claude and Codex session starts read the same board in a primary group and
       assert.match(f.start(group, host), /6 working/, `${host} misses the shared board from ${group}`);
     }
     assert.equal(f.state(group), state);
-    assert.equal(readFileSync(join(f.state(group), '6.inbox.md'), 'utf8'), 'Check the report totals\n');
+    assert.equal(readFileSync(join(f.state(group), '6.inbox.md'), 'utf8'), 'Check the report totals\nVerify the migrated totals\n');
     assert.deepEqual(readdirSync(group).sort(), ['free', 'pro']);
   }
-  put(join(state, '6.inbox.md'), 'Check the report totals\nAdd the summary\n');
+  put(join(state, '6.inbox.md'), 'Check the report totals\nVerify the migrated totals\nAdd the summary\n');
   assert.match(f.ok(worker, run, 'inbox'), /Inbox: Add the summary/);
 
   const peer = join(existing, 'pro');
@@ -415,6 +417,18 @@ test('a migration record takes precedence over an inaccessible old specs directo
   } finally {
     chmodSync(specs, 0o700);
   }
+});
+
+test('a configured workspace cannot write shared dispatcher state into a T3 group mirror', (t) => {
+  const f = groupingFixture(t);
+  const mirror = f.mirror(join(f.t3, 't3-report'));
+  const helper = resolve('skills/oneshot/project-state.mjs');
+  const result = spawnSync(process.execPath, [helper, mirror, '--create'], {
+    cwd: mirror, env: { ...f.env, ONER_WORKSPACE: 'workspace' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /outside the project/);
+  assert.equal(existsSync(join(mirror, 'workspace')), false);
 });
 
 test('retry stops only an unchanged migrated log that disappeared from the legacy run', (t) => {

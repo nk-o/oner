@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,13 +21,16 @@ export function git(root, ...args) {
   return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-function project(cwd) {
+function project(cwd, { probe = false } = {}) {
   let checkouts = [];
   try {
     checkouts = git(cwd, 'worktree', 'list', '--porcelain', '-z').split('\0')
       .filter((line) => line.startsWith('worktree ')).map((line) => realLocation(line.slice('worktree '.length)));
   } catch (error) {
-    if (!/not a git repository/i.test(error.stderr ?? '')) throw error;
+    if (!/not a git repository/i.test(error.stderr ?? '')) {
+      if (probe && typeof error.status === 'number') return null;
+      throw error;
+    }
   }
   return { root: checkouts[0] ?? realpathSync(cwd), checkouts };
 }
@@ -70,19 +73,13 @@ function primaryGroup(root, projects) {
   for (const name of names) {
     const checkout = join(root, name);
     if (!entry(join(checkout, '.git'))?.isFile()) return root;
-    let repo;
-    try {
-      repo = project(checkout);
-    } catch (error) {
-      if (typeof error.status === 'number') return root;
-      throw error;
-    }
-    if (repo.root === checkout || basename(repo.root) !== name || !repo.checkouts.includes(checkout)) return root;
+    const repo = project(checkout, { probe: true });
+    if (!repo || repo.root === checkout || basename(repo.root) !== name || !repo.checkouts.includes(checkout)) return root;
     const parent = dirname(repo.root);
     if (primary && primary !== parent) return root;
     primary = parent;
   }
-  if (!primary || !entry(primary)?.isDirectory() || project(primary).checkouts.length) return root;
+  if (!primary || !entry(primary)?.isDirectory() || project(primary, { probe: true })?.checkouts.length !== 0) return root;
   const original = childRepos(primary);
   return names.length === original.length && names.every((name, i) => name === original[i]) ? primary : root;
 }
@@ -99,8 +96,9 @@ export function projectState(cwd, { create = false } = {}) {
   let dir = stateDir(checkout);
   const root = checkouts.length ? checkout : primaryGroup(checkout, projectDir);
   if (root !== checkout) dir = stateDir(root);
+  const overlapsMirror = root !== checkout && (contains(dir, checkout) || contains(checkout, dir));
   const legacySource = root === realLocation(onerHome()) && contains(join(root, 'workspace'), dir);
-  if (contains(dir, root) || checkouts.some((checkout) => contains(checkout, dir) && !(legacySource && checkout === root))) {
+  if (overlapsMirror || contains(dir, root) || checkouts.some((checkout) => contains(checkout, dir) && !(legacySource && checkout === root))) {
     throw new Error('Oner state must live outside the project. Choose a workspace outside the checkout.');
   }
   if (create) {
@@ -176,9 +174,15 @@ export function relocatedPath(path) {
     ? get(join(dirname(source), '.oner')) : null);
   let target = moved(canonical);
   const group = dirname(canonical);
-  if (!target && !entry(canonical) && entry(group)?.isDirectory()) {
+  const legacyDir = target ? null : entry(canonical);
+  if (!target && (!legacyDir || legacyDir.isSymbolicLink()) && entry(group)?.isDirectory()) {
     const primary = primaryGroup(group);
-    if (primary !== group && !project(group).checkouts.length) target = moved(join(primary, basename(canonical)));
+    if (primary !== group && project(group, { probe: true })?.checkouts.length === 0) {
+      const primarySource = join(primary, basename(canonical));
+      if (!legacyDir || (resolve(group, readlinkSync(canonical)) === primarySource && !entry(primarySource))) {
+        target = moved(primarySource);
+      }
+    }
   }
   return target ? target + suffix : path;
 }
