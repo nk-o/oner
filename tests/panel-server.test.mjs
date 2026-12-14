@@ -559,6 +559,14 @@ async function openProfile(environment) {
   return { address, ...await (await fetch(address + '/api/panel')).json() };
 }
 
+test('the panel tracks its own revision when launched from another Git checkout', async (t) => {
+  const other = join(home, 'other');
+  execFileSync('git', ['init', '-q', other]);
+  const panel = await openProfile({ XDG_DATA_HOME: other, GIT_DIR: join(other, '.git') });
+  t.after(() => process.kill(panel.pid));
+  assert.equal(panel.revision, execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
+});
+
 test('different XDG workspace directories open separate panels on the same revision', async (t) => {
   const ids = new Set();
   for (const profile of ['first', 'second']) {
