@@ -4,7 +4,7 @@ import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'no
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { onerHome } from '../skills/oneshot/oner-home.mjs';
-import { createTeam } from '../skills/oneshot/team.mjs';
+import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceNames } from '../skills/oneshot/team.mjs';
 import { taskId, taskStatus } from '../skills/oneshot/team-tasks.mjs';
 import { normalizeRemote, store } from '../skills/oneshot/workspace.mjs';
 
@@ -48,9 +48,9 @@ function repository(key) {
 
 // A failed sync can leave an attempt in the index, working tree or a local commit.
 function confirmed(root, branch) {
-  if (statSync(join(root, 'team', 'sync.lock'), { throwIfNoEntry: false })) return false;
+  if (statSync(join(root, 'sync.lock'), { throwIfNoEntry: false })) return false;
   const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
-    cwd: join(root, 'team', 'repo'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    cwd: join(root, 'repo'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
   }).trim();
   try {
     const [head, remote] = git('rev-parse', 'HEAD', 'refs/remotes/origin/' + branch).split('\n');
@@ -77,11 +77,12 @@ function projectDetails(state, project, root, branch) {
   };
 }
 
-function teamView(root, id) {
-  const team = createTeam(root);
+function teamView(root, id, name, version) {
+  const team = createTeam(root, null, name);
   const config = team.config();
   if (config?.mode !== 'team') return null;
-  const result = projectView(team, root, id, config);
+  if (version && version !== revision(name, config)) throw new Error('Workspace changed during read.');
+  const result = projectView(team, teamDir(root, name), id, config);
   if (JSON.stringify(team.config()) !== JSON.stringify(config)) throw new Error('Workspace changed during read.');
   return result;
 }
@@ -102,25 +103,40 @@ function projectView(team, root, id, config) {
   };
 }
 
-export function workspace(project = null) {
+export function workspace(project = null, name = 'default', version) {
   const root = workspaceRoot();
   if (lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) realpathSync(root);
-  if (project !== null) return teamView(root, project);
+  if (project !== null) return teamView(root, project, name, version);
   const result = { path: root.startsWith(homedir() + '/') ? '~' + root.slice(homedir().length) : root, ...localRuns(root) };
   try {
-    result.team = teamView(root, null);
+    result.connections = connections(root);
+    result.team = name === '' ? null : teamView(root, null, name);
+    if (result.team) result.version = result.connections.find(item => item.name === name)?.version;
   } catch {
     result.team = { error: true };
   }
   return result;
 }
 
-export function connection() {
-  const team = createTeam(workspaceRoot());
+function revision(name, config) {
+  return createHash('sha256').update(JSON.stringify([name, config])).digest('hex');
+}
+
+function connections(root) {
+  return workspaceNames(root).map(name => {
+    const team = createTeam(root, null, name);
+    const config = team.config();
+    return { name, version: revision(name, config), destination: config?.mode === 'team' ? team.destination : null };
+  });
+}
+
+export function connection(name = 'default') {
+  const root = workspaceRoot();
+  const team = createTeam(root, null, name);
   const config = team.config();
-  const version = createHash('sha256').update(JSON.stringify(config)).digest('hex');
-  if (config?.mode !== 'team') return { version, repository: null };
-  return { version, repository: repository(normalizeRemote(config.remote.split(/[?#]/)[0])), pending: team.pending().length };
+  const result = { name, version: revision(name, config), connections: connections(root), repository: null };
+  if (config?.mode !== 'team') return result;
+  return { ...result, repository: repository(normalizeRemote(config.remote.split(/[?#]/)[0])), pending: team.pending().length };
 }
 
 function gitAddress(url) {
@@ -136,16 +152,19 @@ export function changeConnection(body) {
     return { error: 'Enter an HTTPS or SSH Git address without passwords, tokens or query parameters.' };
   }
   const root = workspaceRoot();
-  const team = createTeam(root);
+  const name = body.name ?? 'default';
+  if (typeof name !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(name)) return { error: 'Use a lowercase workspace name with letters, digits and hyphens.' };
+  const team = createTeam(root, null, name);
+  const version = body.create === true ? revision(name, null) : body.version;
   const stale = 'The connection changed. Reload before switching.';
-  if (body.version !== connection().version) return { error: stale };
+  if (version !== connection(name).version) return { error: stale };
   let error;
   try {
     team.connect(body.personal ? '--personal' : body.url, () => {
-      const current = connection();
-      const folder = join(root, 'team');
+      const current = connection(name);
+      const folder = teamDir(root, name);
       const repo = join(folder, 'repo');
-      if (body.version !== current.version) error = stale;
+      if (version !== current.version) error = stale;
       else if (current.pending) error = 'Sync pending edits before switching workspaces.';
       else if (team.hasLocalEdits()) error = 'This workspace has unshared edits. Check repository access and sync before switching.';
       else if (team.activeLaunch()) {
@@ -162,5 +181,23 @@ export function changeConnection(body) {
   } catch {
     return { error: error ?? 'Could not switch. Check that the repository is private, empty or an Oner workspace, Git has access and no sync is running.' };
   }
-  return connection();
+  return connection(name);
+}
+
+export function repositoryPermissions(body) {
+  const root = workspaceRoot();
+  try {
+    const { lookup, origins, name, mode, version } = body;
+    const snapshot = permissions(root, lookup);
+    if (origins === undefined) return snapshot;
+    const available = new Set(snapshot.repositories.map(row => row.origin));
+    if (version !== snapshot.version || !Array.isArray(origins) || !origins.every(key => available.has(key)) ||
+        !snapshot.workspaces.some(workspace => workspace.name === name)) {
+      return { error: 'Permissions or projects changed. Reload and select the repositories again.' };
+    }
+    changeAccess(root, origins, mode, name, version, lookup);
+    return permissions(root, lookup);
+  } catch (error) {
+    return { error: error instanceof TeamRefusal ? error.message : 'Could not verify access. Reload permissions.' };
+  }
 }

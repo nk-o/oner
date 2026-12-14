@@ -17,6 +17,8 @@ choice. Personal and unclassified repositories work offline. In either case skip
 rules and registration prompts. Never change access unless the user specifically asks.
 Never edit access files or automate the confirmation.
 
+- `access rules --workspace client` reads matching project rules and keeps tasks and edits local.
+  Use `context` to see the rules. Skip team tasks and registration in this mode.
 - `access team --workspace client` approves the current repository for that destination.
 - `access team --org github.com/acme` approves direct repositories of that organization for
   the default workspace. An exact choice always wins, including `access personal`.
@@ -26,7 +28,10 @@ Never edit access files or automate the confirmation.
 
 Approval and registration each require confirmation in the macOS dialog or on the controlling
 terminal on Linux and WSL. Run commands from the owning checkout. The connection is selected
-automatically. Changing its URL requires new approval. The panel shows the default connection.
+automatically. Changing its URL or reconnecting after a disconnect requires new approval. Settings → Team workspace lists each connection and its cached projects.
+To change an exact list in one review, repeat `--origin host/owner/repository` with
+`access rules`, `access team` or `access personal`. Use the same list with `access status`
+to check it. Selecting a project applies only to the origins shown at the time.
 
 ## What an agent reads
 

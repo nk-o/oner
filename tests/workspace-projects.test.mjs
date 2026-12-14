@@ -681,6 +681,13 @@ test('unclassified checkouts stay offline even after connecting a workspace', (t
   assert.match(a.ws(repo, 'context'), /works locally/);
   assert.match(a.ws(repo, 'sync'), /nothing to sync/);
   assert.equal(a.run(repo, 'open', '--lane', 'fix', '--slug', 'private', '--request', 'Private notes').status, 0);
+  assert.equal(a.run(repo, 'done', 'Diagnose').status, 0);
+  assert.equal(a.run(repo, 'status', 'stopped', 'Private finish').status, 0);
+  a.ws(repo, 'access', 'personal');
+  assert.equal(a.session(repo).stdout, '');
+  assert.equal(a.run(repo, 'open', '--lane', 'fix', '--slug', 'second', '--request', 'Keep private').status, 0);
+  assert.equal(a.run(repo, 'done', 'Diagnose').status, 0);
+  assert.equal(a.run(repo, 'status', 'stopped', 'Still private').status, 0);
   for (const args of [['project', 'add', '--name', 'Notes', '--purpose', 'Private'], ['task', 'list'], ['rule', 'show', 'p-x'], ['context', '--task', 't-x']]) {
     assert.equal(a.tool(workspace, repo, ...args).status, 2);
   }
@@ -790,4 +797,91 @@ test('access refuses unsupported targets without changing the current checkout',
     assert.equal(a.tool(workspace, app, 'access', 'personal', ...flags).status, 2);
     assert.match(a.ws(app, 'access'), /unclassified/);
   }
+});
+
+test('one review covers exactly 51 origins, with cancellation, retry and exact overrides', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'git@example.test:studio/app.git');
+  a.ws(app, 'connect', w.team, '--workspace', 'studio');
+  const origins = Array.from({ length: 51 }, (_, i) => 'example.test/studio/repo-' + i);
+  const args = origins.flatMap(origin => ['--origin', origin]);
+  const grant = ['access', 'rules', '--workspace', 'studio', ...args];
+  a.env.DIALOG_LOG = join(a.home, 'review');
+  a.env.DIALOG_CANCEL = 'yes';
+  assert.match(a.tool(workspace, app, ...grant).stderr, /not confirmed/);
+  assert.equal(a.ws(app, 'access', 'status', ...args).match(/unclassified/g).length, 51);
+  delete a.env.DIALOG_CANCEL;
+  for (let i = 0; i < 2; i++) assert.equal(a.ws(app, ...grant).match(/rules studio/g).length, 51);
+  const prompts = readFileSync(a.env.DIALOG_LOG, 'utf8');
+  assert.equal(prompts.split(w.team).length, 3);
+  assert.deepEqual(prompts.split('\n').filter(line => origins.includes(line)), [...origins, ...origins]);
+  assert.match(a.ws(app, 'access'), /unclassified/);
+  assert.match(a.ws(app, 'access', 'status', '--origin', 'example.test/studio/repo-51'), /unclassified/);
+  assert.equal(a.tool(workspace, app, ...grant, '--origin', 'example.test/studio/*').status, 2);
+  assert.equal(a.ws(app, 'access', 'personal', ...args).match(/personal/g).length, 51);
+  assert.equal(w.commits(), 0);
+});
+
+test('rules-only hooks and ordinary runs never publish or replay waiting team edits', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'git@example.test:studio/app.git');
+  a.ws(app, 'connect', w.team, '--workspace', 'studio');
+  a.ws(app, 'access', 'team', '--workspace', 'studio');
+  const id = a.id(a.ws(app, 'project', 'add', '--name', 'App', '--purpose', 'Published'));
+  a.ws(app, 'rule', 'add', id, '--text', 'Keep labels short', '--mandatory', '--decision', 'Design review');
+  w.offline(() => a.ws(app, 'project', 'set', id, '--purpose', 'Waiting locally'));
+  const commits = w.commits();
+  a.ws(app, 'access', 'rules', '--workspace', 'studio');
+  assert.match(a.session(app).stdout, /Keep labels short/);
+  assert.doesNotMatch(a.ws(app, 'context'), /Waiting locally/);
+  assert.equal(a.tool(workspace, app, 'task', 'list').status, 2);
+  assert.equal(a.tool(workspace, app, 'project', 'set', id, '--purpose', 'Private').status, 2);
+  assert.equal(a.run(app, 'open', '--lane', 'fix', '--slug', 'private', '--request', 'Private notes').status, 0);
+  assert.equal(a.run(app, 'done', 'Diagnose').status, 0);
+  assert.equal(a.run(app, 'status', 'stopped', 'Private finish').status, 0);
+  a.ws(app, 'sync');
+  assert.equal(w.commits(), commits);
+  a.ws(app, 'access', 'team', '--workspace', 'studio');
+  a.ws(app, 'sync');
+  assert.match(w.history(), /Waiting locally/);
+  assert.doesNotMatch(w.history(), /Private notes|Private finish/);
+});
+
+test('reconnecting a workspace keeps waiting edits private until a new grant', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'git@example.test:studio/app.git');
+  a.ws(app, 'connect', w.team);
+  a.ws(app, 'access', 'team');
+  const id = a.id(a.ws(app, 'project', 'add', '--name', 'App', '--purpose', 'Published'));
+  w.offline(() => a.ws(app, 'project', 'set', id, '--purpose', 'Waiting locally'));
+  const commits = w.commits();
+  a.ws(app, 'connect', '--personal');
+  a.ws(app, 'connect', w.team);
+  assert.match(a.ws(app, 'access'), /unclassified/);
+  assert.equal(a.session(app).stdout, '');
+  a.ws(app, 'sync');
+  assert.equal(w.commits(), commits);
+  a.ws(app, 'access', 'team');
+  a.ws(app, 'sync');
+  assert.match(w.history(), /Waiting locally/);
+});
+
+test('team approval never creates a shared task from a private run', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'git@example.test:studio/app.git');
+  a.ws(app, 'connect', w.team);
+  a.ws(app, 'access', 'team');
+  a.ws(app, 'project', 'add', '--name', 'App', '--purpose', 'Published');
+  const before = w.history();
+  const trace = join(a.home, 'trace');
+  a.env.GIT_TRACE = trace;
+  assert.equal(a.run(app, 'open', '--lane', 'fix', '--slug', 'private', '--request', 'Private notes').status, 0);
+  assert.equal(a.run(app, 'done', 'Diagnose').status, 0);
+  assert.equal(a.run(app, 'status', 'stopped', 'Private finish').status, 0);
+  assert.doesNotMatch(readFileSync(trace, 'utf8'), /git push\b/);
+  assert.equal(w.history(), before);
 });

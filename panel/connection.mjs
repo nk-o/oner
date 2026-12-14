@@ -1,4 +1,4 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { changeConnection } from './workspace.mjs';
+import { changeConnection, repositoryPermissions } from './workspace.mjs';
 
-parentPort.postMessage(changeConnection(workerData));
+parentPort.postMessage(workerData.path === '/api/permissions' ? repositoryPermissions(workerData.body) : changeConnection(workerData.body));
