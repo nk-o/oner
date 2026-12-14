@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -281,6 +281,10 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     assert.equal(await page.isVisible('#team-url'), false);
     await page.locator('#permission-list .project input').first().press('Space');
     assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
+    await page.click('#settings-nav [data-section=general]');
+    await page.click('#settings-nav [data-section=team]');
+    assert.equal(await page.textContent('#connection-message'), '');
+    assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
     await page.fill('#permission-search', 'repository-50');
     assert.equal(await page.textContent('#selection-count'), '0 of 1 selected');
     await page.setViewportSize({ width: 360, height: 720 });
@@ -315,7 +319,6 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.waitForSelector('#permission-list .project');
     assert.equal(await page.inputValue('#connection-name'), 'studio');
     assert.equal((await permissions()).body.version, updated.body.version);
-    await browser.close();
   }
   rmSync(projectFile);
   mkdirSync(join(studio, 'launch'));
@@ -456,6 +459,28 @@ test('settings preserve drafts through keyboard navigation, history, validation 
   await page.waitForSelector('#connection-message.error');
   assert.doesNotMatch(await page.textContent('#connection-message'), /password@example/);
   assert.doesNotMatch(page.url(), /reader/);
+});
+
+test('one broken workspace leaves the other workspace choices available', async (t) => {
+  const dir = join(env.ONER_WORKSPACE, 'teams', 'broken');
+  mkdirSync(dir, { recursive: true });
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(join(dir, 'config.json'), '{');
+  const data = await (await fetch(url('/api/workspace?name=broken'))).json();
+  assert.equal(data.team.error, true);
+  assert.ok(data.connections.some(item => item.name === 'default'));
+  assert.equal(data.connections.find(item => item.name === 'broken').error, true);
+  assert.equal((await (await fetch(url('/api/workspace?name='))).json()).team, null);
+});
+
+test('a failed revision read does not report an update', async () => {
+  const head = join(repo, '.git', 'HEAD');
+  renameSync(head, head + '.saved');
+  try {
+    assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, false);
+  } finally {
+    renameSync(head + '.saved', head);
+  }
 });
 
 test('a legacy server shows recovery instructions instead of empty workspace controls', {

@@ -495,8 +495,9 @@ function rememberWorkspace(name) {
 }
 const restartPanel = 'Run oner in a terminal to start the updated panel.';
 function connectionOptions(items) {
-  return items.map(({ name, destination }) => {
+  return items.map(({ name, destination, error }) => {
     const label = name === 'default' ? 'Default' : name;
+    if (error) return el('option', { value: name, disabled: true }, label + ' · Unavailable');
     return el('option', { value: name }, label + ' · ' + (destination?.split('/').slice(-2).join('/') || 'Not connected'));
   });
 }
@@ -774,7 +775,8 @@ for (const [key, label, path] of categories) {
 }
 
 function showCategory() {
-  const requested = new URLSearchParams(location.search).get('section');
+  const params = new URLSearchParams(location.search);
+  const requested = params.get('section');
   const current = categories.some(([key]) => key === requested) ? requested : 'general';
   $('category').value = current;
   for (const link of $('settings-nav').children) {
@@ -785,7 +787,7 @@ function showCategory() {
   $('settings-location').hidden = current === 'team';
   if (current === 'team' && !connecting) {
     if (connectionVersion && hasWorkspaceDraft()) {
-      if (destination.value !== selectedWorkspace()) {
+      if (params.has('name') && destination.value !== params.get('name')) {
         $('connection-message').textContent = 'Finish your selection or choose another workspace above.';
       }
       rememberWorkspace(destination.value);

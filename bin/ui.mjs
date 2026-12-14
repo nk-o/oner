@@ -43,7 +43,8 @@ const page = assets.get('/index.html')
 
 function outdated() {
   try {
-    return startedAt !== revision() || [...assets].some(([path, text]) => asset(path) !== text);
+    const current = revision();
+    return (current !== null && current !== startedAt) || [...assets].some(([path, text]) => asset(path) !== text);
   } catch {
     return true;
   }

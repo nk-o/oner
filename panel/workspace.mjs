@@ -129,9 +129,13 @@ function revision(name, config) {
 
 function connections(root) {
   return workspaceNames(root).map(name => {
-    const team = createTeam(root, null, name);
-    const config = team.config();
-    return { name, version: revision(name, config), destination: config?.mode === 'team' ? team.destination : null };
+    try {
+      const team = createTeam(root, null, name);
+      const config = team.config();
+      return { name, version: revision(name, config), destination: config?.mode === 'team' ? team.destination : null };
+    } catch {
+      return { name, error: true };
+    }
   });
 }
 
