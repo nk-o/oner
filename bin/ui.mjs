@@ -17,7 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
-import { connection, workspace } from '../panel/workspace.mjs';
+import { connection, workspace, workspaceRoot } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
 const args = process.argv.slice(2);
@@ -31,14 +31,31 @@ if (!Number.isInteger(first) || first < 1 || first > 65535 || unknown) {
 }
 
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
-const panelId = createHash('sha256').update(JSON.stringify([
-  repo, homedir(), process.env.ONER_CONFIG, process.env.ONER_WORKSPACE,
-])).digest('hex');
+function panelIdentity() {
+  try {
+    return createHash('sha256').update(JSON.stringify([
+      repo, homedir(), process.env.ONER_CONFIG, workspaceRoot(),
+    ])).digest('hex');
+  } catch {
+    // Conflicting store locations must not prevent startup or allow retries across restarts.
+    return randomBytes(32).toString('hex');
+  }
+}
+const panelId = panelIdentity();
 const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
-const page = readFileSync(join(repo, 'ui', 'index.html'), 'utf8')
+const asset = path => readFileSync(join(repo, 'ui', path), 'utf8');
+const assets = new Map(['/index.html', '/panel.js', '/range.js'].map(path => [path, asset(path)]));
+const page = assets.get('/index.html')
   .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
-const scripts = new Map(['panel.js', 'range.js'].map(name => ['/' + name, readFileSync(join(repo, 'ui', name), 'utf8')]));
+
+function outdated() {
+  try {
+    return startedAt !== revision() || [...assets].some(([path, text]) => asset(path) !== text);
+  } catch {
+    return true;
+  }
+}
 
 function revision() {
   try {
@@ -137,8 +154,8 @@ function handler(port, panel) {
       }
       if (req.method === 'GET') {
         if (path === '/') return send(res, 200, page, 'text/html; charset=utf-8');
-        if (scripts.has(path)) return send(res, 200, scripts.get(path), 'text/javascript; charset=utf-8');
-        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: startedAt !== revision() });
+        if (path !== '/index.html' && assets.has(path)) return send(res, 200, assets.get(path), 'text/javascript; charset=utf-8');
+        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
         if (path === '/api/state') return send(res, 200, status(repo));
         if (path === '/api/today') return send(res, 200, panel.today({ check: url.searchParams.get('check') }));
         if (path === '/api/machine') return send(res, 200, panel.machine());
@@ -213,7 +230,7 @@ const scan = async () => (await Promise.all(Array.from({ length: PORT_TRIES + 1 
 // checkout stops here instead of serving old modules behind the new page.
 async function findRunning() {
   const running = await scan();
-  if (!running || running.revision === revision()) return running?.port ?? null;
+  if (!running || (!running.outdated && running.revision === startedAt)) return running?.port ?? null;
   try {
     process.kill(running.pid);
   } catch (err) {

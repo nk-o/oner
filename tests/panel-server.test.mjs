@@ -15,9 +15,9 @@ let server;
 let env;
 let openLog;
 
-function exec(args) {
+function exec(args, environment = env) {
   return new Promise((done) => {
-    const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(PORT), ...args], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(PORT), ...args], { cwd: repo, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -540,6 +540,26 @@ test('a server left from before an update of this checkout is replaced', async (
     await draft.waitForSelector('#result[role=status]');
     assert.equal(JSON.parse(readFileSync(config)).language, 'Italian');
   }
+});
+
+test('launching after a local script edit serves the changed script without a commit', async () => {
+  const script = join(repo, 'ui', 'range.js');
+  writeFileSync(script, readFileSync(script, 'utf8') + '\n// local edit');
+  assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, true);
+  const run = await exec(['--open']);
+  assert.equal(run.code, 0, run.out);
+  assert.ok((await (await fetch(url('/range.js'))).text()).endsWith('// local edit'));
+});
+
+test('different XDG workspace directories have distinct panel identities across restarts', async () => {
+  const ids = new Set();
+  for (const profile of ['first', 'second']) {
+    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', profile]);
+    const run = await exec(['--open'], { ...env, ONER_WORKSPACE: undefined, XDG_DATA_HOME: join(home, profile) });
+    assert.equal(run.code, 0, run.out);
+    ids.add((await (await fetch(url('/api/panel'))).json()).panelId);
+  }
+  assert.equal(ids.size, 2);
 });
 
 test('a config.json with a mistake still serves the panel', async () => {
