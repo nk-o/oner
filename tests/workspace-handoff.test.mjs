@@ -50,7 +50,7 @@ function fixture(t) {
     const home = join(root, name);
     const cwd = join(home, 'checkout');
     mkdirSync(home, { recursive: true });
-    const memberEnv = { ...env, HOME: home, ONER_WORKSPACE: join(home, 'workspace'), GIT_ALLOW_PROTOCOL: 'file:ssh',
+    const memberEnv = { ...env, HOME: home, NODE_OPTIONS: `--import=${new URL('./fixtures/workspace-confirm.mjs', import.meta.url)}`, ONER_WORKSPACE: join(home, 'workspace'), GIT_ALLOW_PROTOCOL: 'file:ssh',
       GIT_SSH_COMMAND: ssh, GIT_SSH_VARIANT: 'simple' };
     const options = { cwd, env: memberEnv };
     call('git', ['clone', '-q', 'ssh://example.test/team/shop.git', cwd], { env: memberEnv });
@@ -67,6 +67,7 @@ function fixture(t) {
       ({ stdout }) => ({ status: 0, stdout, stderr: '' }), (error) => ({ status: error.code, stdout: error.stdout, stderr: error.stderr }));
     const show = (id) => JSON.parse(ws('task', 'show', id));
     ws('connect', team);
+    ws('access', 'team', '--org', 'example.test/team');
     return { name, home, cwd, env: memberEnv, options, g, run, ws, wsTry, later, show };
   };
   const alice = member('alice');

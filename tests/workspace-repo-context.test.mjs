@@ -14,7 +14,7 @@ function fixture(t) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'oner-repo-context-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const env = {
-    ...process.env, HOME: home, XDG_DATA_HOME: join(home, 'data'), ONER_WORKSPACE: join(home, 'workspace'),
+    ...process.env, HOME: home, NODE_OPTIONS: `--import=${new URL('./fixtures/workspace-confirm.mjs', import.meta.url)}`, XDG_DATA_HOME: join(home, 'data'), ONER_WORKSPACE: join(home, 'workspace'),
     GIT_CONFIG_GLOBAL: join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
   };
   writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\nname = Example Member\nemail = member@example.test\n');
@@ -50,6 +50,7 @@ function atlas(t) {
   const worktree = join(worktreeParent, 'backend');
   f.git(service, 'worktree', 'add', '-qb', 'feature/report', worktree);
   f.ws(site, 'connect', f.remote);
+  f.ws(site, 'access', 'team', '--org', 'example.test/garden');
   const project = /p-[0-9a-f]{10}/.exec(f.ws(site, 'project', 'add', '--name', 'Atlas', '--purpose', 'Garden reports', '--role', 'site'))[0];
   f.ws(site, 'project', 'repo', project, '--repo', 'https://example.test/garden/atlas-service', '--role', 'service');
   f.ws(site, 'rule', 'add', project, '--text', 'Validate rendered forms', '--role', 'site', '--mandatory', '--decision', 'Agreed in planning');
@@ -124,6 +125,7 @@ test('a checkout registered by its initial commit keeps its project without an o
   const site = f.checkout(join(group, 'site'), 'https://example.test/garden/site.git');
   f.git(site, 'remote', 'remove', 'origin');
   f.ws(site, 'connect', f.remote);
+  f.ws(site, 'access', 'team');
   f.ws(site, 'project', 'add', '--name', 'Atlas', '--purpose', 'Garden reports', '--role', 'site');
   const result = f.ws(group, 'context');
   assert.match(result, /^Team project Atlas /m);
