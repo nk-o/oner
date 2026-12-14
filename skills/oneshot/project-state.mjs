@@ -49,12 +49,21 @@ function childRepos(root) {
     .map((child) => child.name).sort();
 }
 
-function primaryGroup(root, state) {
-  const worktrees = realLocation(join(homedir(), '.t3', 'worktrees'));
-  if (dirname(dirname(root)) !== worktrees || !basename(root).startsWith('t3-')) return root;
+function primaryGroup(root, projects) {
+  if (!basename(root).startsWith('t3-')) return root;
+  let worktrees;
+  try {
+    worktrees = realpathSync(join(homedir(), '.t3', 'worktrees'));
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return root;
+    throw error;
+  }
+  if (dirname(dirname(root)) !== worktrees) return root;
+  const state = join(projects ?? projectsDir(), digest(root));
+  const bookkeeping = /^(?:\.project(?:-[a-f0-9-]+\.tmp)?|\.run-stop-target-[a-f0-9]{12})$/;
   // A group with its own dispatcher state must survive the removal of legacy aliases.
   if (['.oner', '.specs'].some((name) => entry(join(root, name))?.isDirectory()) ||
-      (entry(state)?.isDirectory() && readdirSync(state).some((name) => name !== '.project'))) return root;
+      (entry(state)?.isDirectory() && readdirSync(state).some((name) => !bookkeeping.test(name)))) return root;
 
   const names = childRepos(root);
   let primary;
@@ -88,7 +97,7 @@ export function projectState(cwd, { create = false } = {}) {
     return dir;
   };
   let dir = stateDir(checkout);
-  const root = checkouts.length ? checkout : primaryGroup(checkout, dir);
+  const root = checkouts.length ? checkout : primaryGroup(checkout, projectDir);
   if (root !== checkout) dir = stateDir(root);
   const legacySource = root === realLocation(onerHome()) && contains(join(root, 'workspace'), dir);
   if (contains(dir, root) || checkouts.some((checkout) => contains(checkout, dir) && !(legacySource && checkout === root))) {
@@ -155,17 +164,23 @@ export function relocatedPath(path) {
   const [, checkout, name, suffix = ''] = match;
   const source = path.slice(0, checkout.length + (path.startsWith('/.oner/', checkout.length) ? 6 : 7));
   const canonical = entry(checkout) ? join(realpathSync(checkout), source.slice(checkout.length + 1)) : source;
-  const record = migrationRecord(canonical);
   const key = name.slice(1);
-  const get = (file) => {
+  const get = (source) => {
+    const file = migrationRecord(source);
     if (!entry(file)) return null;
     const paths = JSON.parse(readFileSync(file, 'utf8')).paths;
     return Object.hasOwn(paths, key) ? paths[key] : null;
   };
-  let target = get(record);
-  if (!target && basename(canonical) === '.specs' && !entry(join(canonical, key))) {
+  const moved = (source) => {
     // Older releases already moved these entries from .specs into .oner.
-    target = get(migrationRecord(join(dirname(canonical), '.oner')));
+    const renamed = basename(source) === '.specs' && !entry(join(source, key));
+    return get(source) ?? (renamed ? get(join(dirname(source), '.oner')) : null);
+  };
+  let target = moved(canonical);
+  const group = dirname(canonical);
+  if (!target && !entry(canonical) && entry(group)?.isDirectory()) {
+    const primary = primaryGroup(group);
+    if (primary !== group) target = moved(join(primary, basename(canonical)));
   }
   return target ? target + suffix : path;
 }

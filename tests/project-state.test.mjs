@@ -281,6 +281,22 @@ test('a grouping session above the workspace still reads its board', (t) => {
   assert.match(start.stdout, /6 working/);
 });
 
+test('a grouping folder still reads its board if T3 worktree storage is unavailable', (t) => {
+  const f = fixture(t);
+  const group = join(f.base, 't3-reporting');
+  mkdirSync(group);
+  const state = f.state(group);
+  put(join(state, 'board.md'), '| 6 | working | Save the report |\n');
+  mkdirSync(join(f.home, '.t3'));
+  symlinkSync(join(f.base, 'missing-volume'), join(f.home, '.t3', 'worktrees'));
+  const start = spawnSync('bash', [hook, '--host', 'codex'], {
+    env: f.env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: group }),
+  });
+  assert.equal(start.status, 0, start.stderr);
+  assert.match(start.stdout, /6 working/);
+  assert.equal(f.state(group), state);
+});
+
 function groupingFixture(t) {
   const f = fixture(t);
   const group = join(f.base, 'work', 'plugins');
@@ -307,15 +323,20 @@ test('Claude and Codex session starts read the same board in a primary group and
   const existing = f.mirror(join(f.t3, 't3-existing'));
   const fresh = f.mirror(join(f.t3, 't3-fresh'));
   const legacy = join(existing, '.oner');
+  const worker = join(existing, 'free');
   put(join(f.group, '.oner', 'board.md'), '| 6 | working | Save the report |\n');
   put(join(f.group, '.oner', '6.inbox.md'), 'Check the report totals\n');
   symlinkSync(join(f.group, '.oner'), legacy);
+  f.git(worker, 'switch', '-qc', 'feature/report');
+  f.ok(worker, run, 'open', '--lane', 'fix', '--slug', 'report', '--inbox', join(legacy, '6.inbox.md'));
+  assert.match(f.ok(worker, run, 'inbox'), /Inbox: Check the report totals/);
   f.ok(f.group, migrate, '--confirm', confirm(f.ok(f.group, migrate, f.group)));
   rmSync(legacy);
   const state = f.state(f.group);
   const oldState = join(dirname(state), createHash('sha256').update(existing).digest('hex'));
   mkdirSync(oldState, { mode: 0o700 });
   put(join(oldState, '.project'), existing);
+  put(join(oldState, '.run-stop-target-0123456789ab'), 'A previous session target\n');
 
   for (const group of [f.group, existing, fresh]) {
     for (const host of ['claude', 'codex']) {
@@ -325,6 +346,8 @@ test('Claude and Codex session starts read the same board in a primary group and
     assert.equal(readFileSync(join(f.state(group), '6.inbox.md'), 'utf8'), 'Check the report totals\n');
     assert.deepEqual(readdirSync(group).sort(), ['free', 'pro']);
   }
+  put(join(state, '6.inbox.md'), 'Check the report totals\nAdd the summary\n');
+  assert.match(f.ok(worker, run, 'inbox'), /Inbox: Add the summary/);
   assert.notEqual(f.state(join(fresh, 'free')), state);
   assert.equal(f.state(join(fresh, 'free')), f.state(f.repos[0]));
 });
