@@ -138,12 +138,10 @@ export function changeConnection(body) {
     team.connect(body.personal ? '--personal' : body.url, () => {
       const current = connection();
       const folder = join(root, 'team');
-      const launch = join(folder, 'launch');
       const repo = join(folder, 'repo');
       if (body.version !== current.version) error = stale;
       else if (current.pending) error = 'Sync pending edits before switching workspaces.';
-      else if (statSync(launch, { throwIfNoEntry: false }) && readdirSync(launch).some((name) =>
-        name.endsWith('.lock') || (name.endsWith('.json') && JSON.parse(readFileSync(join(launch, name))).state !== 'lost'))) {
+      else if (team.activeLaunch()) {
         error = 'Pause or finish active team tasks before switching workspaces.';
       } else if (statSync(repo, { throwIfNoEntry: false })) {
         const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {

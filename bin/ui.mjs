@@ -10,13 +10,14 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { assertCheckoutLocation, BuildError, configSchema, loadConfig, readConfig, saveConfig, validateConfig } from '../build/config.mjs';
 import { build } from '../build/install.mjs';
 import { status } from '../build/status.mjs';
 import { EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
-import { changeConnection, connection, workspace } from '../panel/workspace.mjs';
+import { connection, workspace } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
 const args = process.argv.slice(2);
@@ -117,7 +118,13 @@ function handler(port, panel) {
       if (path === '/api/connection') {
         try {
           if (req.method === 'GET') return send(res, 200, connection());
-          const result = changeConnection(await readBody(req, 4096));
+          const workerData = await readBody(req, 4096);
+          const result = await new Promise((resolve, reject) => {
+            const worker = new Worker(new URL('../panel/connection.mjs', import.meta.url), { workerData });
+            worker.once('message', resolve);
+            worker.once('error', reject);
+            worker.once('exit', reject);
+          });
           return send(res, result.error ? 400 : 200, result);
         } catch {
           return send(res, 400, { error: 'Could not read the workspace. Check the local files and reload.' });

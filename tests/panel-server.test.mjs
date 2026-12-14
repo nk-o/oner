@@ -244,6 +244,8 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     assert.equal(readFileSync(join(dir, file), 'utf8'), text);
     rmSync(join(dir, file));
   }
+  mkdirSync(join(dir, 'launch', 'stale.lock'));
+  writeFileSync(join(dir, 'launch', 'stale.lock', 'pid'), '2147483647');
   const second = await change({ version, url: remote + 'second' });
   assert.equal(second.body.repository, 'example.test/second');
   assert.equal((await change({ version: second.body.version, personal: true })).body.repository, null);
@@ -261,17 +263,18 @@ test('settings preserve drafts through keyboard navigation, history, validation 
   page.setDefaultTimeout(5000);
   await page.route('https://**', (route) => route.abort());
   await page.goto(url('/?view=settings&section=workflow'));
-  await page.fill('#parallel', '0');
+  await page.fill('#parallel', '999999999999999999999');
   await page.locator('#settings-nav [data-section=general]').press('Enter');
   await page.fill('#language', 'German');
   await page.goBack();
-  assert.equal(await page.inputValue('#parallel'), '0');
+  assert.equal(await page.inputValue('#parallel'), '999999999999999999999');
   await page.goForward();
   assert.equal(await page.inputValue('#language'), 'German');
   await page.click('#save');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'parallel');
   await page.click('#discard');
   assert.equal(await page.inputValue('#parallel'), '');
+  assert.equal(await page.locator('#parallel').evaluate((field) => field.validity.valid), true);
   await page.setViewportSize({ width: 360, height: 720 });
   for (const key of ['general', 'agents', 'team', 'personal', 'skills', 'reviews', 'delegation', 'workflow']) {
     await page.selectOption('#category', key);

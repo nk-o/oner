@@ -161,3 +161,13 @@ test('the panel accepts only credential-free team Git addresses and keeps the pr
   }
   assert.equal(JSON.parse(readFileSync(file)).chosen, 'before');
 });
+
+test('an interrupted clone swap restores the previous team before reading projects', (t) => {
+  const put = fixture(t);
+  put('team/config.json', { mode: 'team', chosen: 'first', remote: 'git@example.test:demo/first.git', branch: 'main' });
+  put('team/switch.json', { chosen: 'second', previous: true });
+  put('team/repo.previous/projects/p-aaaaaaaaaa.json', { id: 'p-aaaaaaaaaa', name: 'First' });
+  put('team/repo/projects/p-bbbbbbbbbb.json', { id: 'p-bbbbbbbbbb', name: 'Second' });
+  assert.deepEqual(workspace().team.projects.map((p) => p.name), ['First']);
+  assert.deepEqual(workspace().team.projects.map((p) => p.name), ['First']);
+});

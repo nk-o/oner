@@ -848,6 +848,7 @@ function render() {
   $("local-repository").value = draft.localRepository ?? "";
   renderUpdate();
   $("release").value = draft.oneshotRelease;
+  $("parallel").setCustomValidity("");
   $("parallel").value = draft.parallel === "auto" ? "" : draft.parallel;
   $("providers").replaceChildren(...state.executors.map((x) => el("div", { class: "row" },
     toggle(`delegate-${x.name}`, draft.executors[x.name], `Delegate to ${x.label}`, (e) => {

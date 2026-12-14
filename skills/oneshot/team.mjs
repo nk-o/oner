@@ -85,7 +85,35 @@ export function createTeam(store) {
   const seenFile = join(dir, 'seen.json');
   const lockDir = join(dir, 'sync.lock');
 
-  const config = () => readJson(configFile, null);
+  const edits = join(dir, 'edit.lock');
+  const journal = join(dir, 'switch.json');
+  const backup = join(dir, 'repo.previous');
+
+  // The atomic config rename commits a switch. Until then the previous clone wins,
+  // including when the process stopped between the two directory renames.
+  function recoverSwitch() {
+    const change = readJson(journal, null);
+    if (!change) return;
+    if (readJson(configFile, null)?.chosen === change.chosen) {
+      rmSync(backup, { recursive: true, force: true });
+    } else if (!change.previous || statSync(backup, { throwIfNoEntry: false })) {
+      rmSync(clone, { recursive: true, force: true });
+      if (change.previous) renameSync(backup, clone);
+    }
+    rmSync(journal);
+  }
+
+  function config() {
+    if (statSync(journal, { throwIfNoEntry: false })) {
+      if (!lock()) throw new TeamRefusal('The team connection is changing. Retry in a moment.');
+      try {
+        recoverSwitch();
+      } finally {
+        unlock();
+      }
+    }
+    return readJson(configFile, null);
+  }
   const teamMode = () => config()?.mode === 'team';
 
   // ---- privacy ----
@@ -396,6 +424,7 @@ export function createTeam(store) {
   }
 
   function view() {
+    config();
     const state = load(clone);
     replay(state, pending(), delivered());
     repair(state);
@@ -548,9 +577,10 @@ export function createTeam(store) {
 
   // Save one command's edits together: all are checked before any is kept, then one sync.
   function queue(input) {
-    if (!teamMode()) throw new TeamRefusal('This computer works locally. Connect a private team repository first with `workspace.mjs connect <url>`.');
+    const connection = config();
+    if (connection?.mode !== 'team') throw new TeamRefusal('This computer works locally. Connect a private team repository first with `workspace.mjs connect <url>`.');
     const at = new Date().toISOString();
-    const ops = (Array.isArray(input) ? input : [input]).map((op, seq) => ({ id: randomUUID(), at, seq, team: config().remote, ...op }));
+    const ops = (Array.isArray(input) ? input : [input]).map((op, seq) => ({ id: randomUUID(), at, seq, team: connection.remote, ...op }));
     const check = view();
     for (const full of ops) {
       // Setting a field that holds two versions is the choice between the versions shown.
@@ -562,7 +592,13 @@ export function createTeam(store) {
       if (outcome === 'missing') throw new TeamRefusal('The team record no longer exists.');
       if (outcome.startsWith('refused')) throw new TeamRefusal(outcome.slice('refused: '.length));
     }
-    for (const full of ops) writeJson(join(pendingDir, `${full.id}.json`), full);
+    if (!lock(edits)) throw new TeamRefusal('Another workspace edit is in progress. Retry in a moment.');
+    try {
+      if (!same(connection, config())) throw new TeamRefusal('The team connection changed. Check the workspace and retry.');
+      for (const full of ops) writeJson(join(pendingDir, `${full.id}.json`), full);
+    } finally {
+      unlock(edits);
+    }
     // A rule this computer writes is one its user has read, so it holds no run here.
     const seen = readJson(seenFile, {});
     for (const full of ops.filter((op) => op.op === 'set' && op.path[0] === 'rules')) {
@@ -623,17 +659,52 @@ export function createTeam(store) {
   function connect(target, beforeSwitch) {
     if (!lock()) throw new TeamRefusal('Another workspace operation is running.');
     try {
+      recoverSwitch();
       return installConnection(target, beforeSwitch);
     } finally {
       unlock();
     }
   }
 
+  function switchConnection(next, temp, beforeSwitch) {
+    if (!lock(edits)) throw new TeamRefusal('Another workspace edit is in progress.');
+    try {
+      beforeSwitch?.();
+      if (temp) {
+        if (statSync(backup, { throwIfNoEntry: false })) throw new TeamRefusal('A previous workspace backup needs attention.');
+        const previous = Boolean(statSync(clone, { throwIfNoEntry: false }));
+        writeJson(journal, { chosen: next.chosen, previous });
+        if (previous) renameSync(clone, backup);
+        renameSync(temp, clone);
+      }
+      writeJson(configFile, next);
+    } catch (error) {
+      recoverSwitch();
+      throw error;
+    } finally {
+      unlock(edits);
+    }
+    // A failed cleanup is retried on the next read.
+    try { recoverSwitch(); } catch {}
+  }
+
+  function activeLaunch() {
+    const launch = join(dir, 'launch');
+    if (!statSync(launch, { throwIfNoEntry: false })) return false;
+    return readdirSync(launch).some((name) => {
+      const file = join(launch, name);
+      if (name.endsWith('.json')) return readJson(file, null)?.state !== 'lost';
+      if (!name.endsWith('.lock')) return false;
+      if (!lock(file)) return true;
+      unlock(file);
+      return false;
+    });
+  }
+
   function installConnection(target, beforeSwitch) {
     const now = new Date().toISOString();
     if (target === '--personal') {
-      beforeSwitch?.();
-      writeJson(configFile, { mode: 'personal', chosen: now });
+      switchConnection({ mode: 'personal', chosen: now }, null, beforeSwitch);
       return 'This computer works locally. Nothing leaves it; connect a team repository later with `workspace.mjs connect <url>`.';
     }
     const url = isLocal(target) && !/^file:/i.test(target) ? resolve(target) : target;
@@ -664,20 +735,7 @@ export function createTeam(store) {
       const state = load(temp);
       repair(state);
       count = projects(state).length;
-      beforeSwitch?.();
-      const backup = `${temp}.previous`;
-      const previous = statSync(clone, { throwIfNoEntry: false });
-      if (previous) renameSync(clone, backup);
-      try {
-        renameSync(temp, clone);
-        writeJson(configFile, { mode: 'team', remote: url, branch, chosen: now });
-      } catch (error) {
-        if (!statSync(temp, { throwIfNoEntry: false })) renameSync(clone, temp);
-        if (previous) renameSync(backup, clone);
-        throw error;
-      }
-      // A cleanup failure cannot undo an already committed switch.
-      if (previous) try { rmSync(backup, { recursive: true, force: true }); } catch {}
+      switchConnection({ mode: 'team', remote: url, branch, chosen: now }, temp, beforeSwitch);
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
@@ -1201,7 +1259,7 @@ export function createTeam(store) {
   }
 
   return {
-    config, teamMode, connect, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
+    config, teamMode, connect, activeLaunch, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
     start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
