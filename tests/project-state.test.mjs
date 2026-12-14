@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -308,9 +308,9 @@ function groupingFixture(t) {
     return folder;
   };
   const t3 = join(f.home, '.t3', 'worktrees', 'plugins');
-  const start = (cwd, host) => {
+  const start = (cwd, host, fields) => {
     const result = spawnSync('bash', [hook, '--host', host], {
-      env: f.env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SessionStart', cwd }),
+      env: f.env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SessionStart', cwd, ...fields }),
     });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
@@ -328,7 +328,7 @@ test('Claude and Codex session starts read the same board in a primary group and
   put(join(f.group, '.oner', '6.inbox.md'), 'Check the report totals\n');
   symlinkSync(join(f.group, '.oner'), legacy);
   f.git(worker, 'switch', '-qc', 'feature/report');
-  f.ok(worker, run, 'open', '--lane', 'fix', '--slug', 'report', '--inbox', join(legacy, '6.inbox.md'));
+  const log = f.ok(worker, run, 'open', '--lane', 'fix', '--slug', 'report', '--inbox', join(legacy, '6.inbox.md')).split('\n')[0];
   assert.match(f.ok(worker, run, 'inbox'), /Inbox: Check the report totals/);
   f.ok(f.group, migrate, '--confirm', confirm(f.ok(f.group, migrate, f.group)));
   rmSync(legacy);
@@ -336,7 +336,10 @@ test('Claude and Codex session starts read the same board in a primary group and
   const oldState = join(dirname(state), createHash('sha256').update(existing).digest('hex'));
   mkdirSync(oldState, { mode: 0o700 });
   put(join(oldState, '.project'), existing);
-  put(join(oldState, '.run-stop-target-0123456789ab'), 'A previous session target\n');
+  const transcript = join(f.base, 'session.jsonl');
+  put(transcript, '<name>oneshot</name>\n');
+  const sessionTag = createHash('sha1').update(transcript).digest('hex').slice(0, 12);
+  put(join(oldState, `.run-stop-target-${sessionTag}`), log + '\n');
 
   for (const group of [f.group, existing, fresh]) {
     for (const host of ['claude', 'codex']) {
@@ -348,6 +351,20 @@ test('Claude and Codex session starts read the same board in a primary group and
   }
   put(join(state, '6.inbox.md'), 'Check the report totals\nAdd the summary\n');
   assert.match(f.ok(worker, run, 'inbox'), /Inbox: Add the summary/);
+
+  const peer = join(existing, 'pro');
+  f.git(peer, 'switch', '-qc', 'feature/summary');
+  f.ok(peer, run, 'open', '--lane', 'fix', '--slug', 'summary');
+  const stopped = f.start(existing, 'codex', { hook_event_name: 'Stop', transcript_path: transcript });
+  assert.ok(stopped.includes(`The oneshot run in ${log} is open`));
+
+  const nested = f.mirror(join(f.t3, 't3-nested'));
+  f.git(nested, 'init', '-qb', 'main');
+  const nestedWorker = join(nested, 'free');
+  f.git(nestedWorker, 'switch', '-qc', 'feature/nested');
+  f.ok(nestedWorker, run, 'open', '--lane', 'fix', '--slug', 'nested', '--inbox', join(nested, '.oner', '6.inbox.md'));
+  assert.equal(f.ok(nestedWorker, run, 'inbox'), '');
+
   assert.notEqual(f.state(join(fresh, 'free')), state);
   assert.equal(f.state(join(fresh, 'free')), f.state(f.repos[0]));
 });
@@ -375,6 +392,23 @@ test('distinct migrated state, partial mirrors and independent grouping folders 
   for (const group of [partial, independent, broken]) {
     assert.notEqual(f.state(group), state);
     assert.doesNotMatch(f.start(group, 'claude'), /6 working/);
+  }
+});
+
+test('a migration record takes precedence over an inaccessible old specs directory', (t) => {
+  const f = fixture(t);
+  const project = f.repo('one');
+  const specs = join(project, '.specs');
+  const log = join(specs, '001-report', 'oneshot.md');
+  f.git(project, 'switch', '-qc', 'feature/report');
+  put(join(project, '.git', 'info', 'exclude'), '.specs/\n');
+  put(log, legacyLog('feature/report'));
+  f.ok(project, migrate);
+  chmodSync(specs, 0o000);
+  try {
+    assert.match(f.ok(project, run, 'next', '--log', log), /Next: Diagnose/);
+  } finally {
+    chmodSync(specs, 0o700);
   }
 });
 

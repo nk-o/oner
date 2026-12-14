@@ -60,7 +60,7 @@ function primaryGroup(root, projects) {
   }
   if (dirname(dirname(root)) !== worktrees) return root;
   const state = join(projects ?? projectsDir(), digest(root));
-  const bookkeeping = /^(?:\.project(?:-[a-f0-9-]+\.tmp)?|\.run-stop-target-[a-f0-9]{12})$/;
+  const bookkeeping = /^(?:\.project(?:-[a-f0-9-]+\.tmp)?|\.(?:run-stop-target|requests-stop-state)-[a-f0-9]{12})$/;
   // A group with its own dispatcher state must survive the removal of legacy aliases.
   if (['.oner', '.specs'].some((name) => entry(join(root, name))?.isDirectory()) ||
       (entry(state)?.isDirectory() && readdirSync(state).some((name) => !bookkeeping.test(name)))) return root;
@@ -171,16 +171,14 @@ export function relocatedPath(path) {
     const paths = JSON.parse(readFileSync(file, 'utf8')).paths;
     return Object.hasOwn(paths, key) ? paths[key] : null;
   };
-  const moved = (source) => {
-    // Older releases already moved these entries from .specs into .oner.
-    const renamed = basename(source) === '.specs' && !entry(join(source, key));
-    return get(source) ?? (renamed ? get(join(dirname(source), '.oner')) : null);
-  };
+  // Older releases already moved these entries from .specs into .oner.
+  const moved = (source) => get(source) ?? (basename(source) === '.specs' && !entry(join(source, key))
+    ? get(join(dirname(source), '.oner')) : null);
   let target = moved(canonical);
   const group = dirname(canonical);
   if (!target && !entry(canonical) && entry(group)?.isDirectory()) {
     const primary = primaryGroup(group);
-    if (primary !== group) target = moved(join(primary, basename(canonical)));
+    if (primary !== group && !project(group).checkouts.length) target = moved(join(primary, basename(canonical)));
   }
   return target ? target + suffix : path;
 }

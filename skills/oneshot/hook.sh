@@ -120,6 +120,12 @@ runner_log=""
 run_directory="$root"
 if [ -z "$primary" ] && { [ -n "$transcript" ] || [ -n "$session_id" ]; }; then
   group_state="$project_state/.run-stop-target-$session_tag"
+  # Older T3 sessions recorded their active run before grouping mirrors shared state.
+  if [ ! -f "$group_state" ] && [[ "${root##*/}" == t3-* ]] &&
+    checkout_id="$(node "$state_path" --checkout-id "$root" 2>/dev/null)"; then
+    old_binding="${project_state%/*}/$checkout_id/${group_state##*/}"
+    if [ -f "$old_binding" ] && [ ! -L "$old_binding" ]; then group_state="$old_binding"; fi
+  fi
   [ ! -L "$group_state" ] || group_state=""
   if [ -n "$group_state" ] && [ -f "$group_state" ]; then
     previous_run="$(cat "$group_state" 2>/dev/null || true)"
