@@ -183,7 +183,7 @@ function confirmSharing(message, batch = false) {
 }
 
 function exactOrigin(key) {
-  return typeof key === 'string' && /^[\w.-]+(?::\d+)?(?:\/[\w.-]+)+$/.test(key) &&
+  return typeof key === 'string' && /^[\w.-]+(?::\d+)?(?:\/[\w.+-]+)+$/.test(key) &&
     key.split('/').every(part => part !== '.' && part !== '..');
 }
 
@@ -659,11 +659,26 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     return new Set([...history.matchAll(/^Ops: (.*)$/gm)].flatMap((match) => match[1].split(' ')));
   }
 
+  // During a push the checkout can already contain an edit that the remote will refuse.
+  function publishedProjects() {
+    const state = new Map();
+    const revision = hasRemoteBranch();
+    if (!revision) return state;
+    const paths = git(clone, ['ls-tree', '-r', '--name-only', revision, '--', 'projects']).split('\n');
+    for (const path of paths) {
+      if (!/^projects\/p-[a-f0-9]{10}\.json$/.test(path)) continue;
+      const record = JSON.parse(git(clone, ['show', revision + ':' + path]));
+      if (path === `projects/${record.id}.json`) state.set(record.id, canonical(record));
+    }
+    return state;
+  }
+
   function view() {
     const current = config();
     if (destination && (current?.mode !== 'team' || destinationId(current) !== approval)) throw new TeamRefusal('Workspace changed. Retry with the current connection.');
-    const state = load(clone);
-    if (!repo || teamMode()) replay(state, pending(), delivered());
+    const readOnly = repo && !teamMode();
+    const state = readOnly ? publishedProjects() : load(clone);
+    if (!readOnly) replay(state, pending(), delivered());
     repair(state);
     return state;
   }
@@ -987,7 +1002,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   // Mandatory rules that changed since this computer last acknowledged them for the project.
   // What this computer has seen of a project, per role, since each repository of a project
   // reads its own rules.
-  const seenKey = (record, role) => `${record.id}#${role}`;
+  const seenKey = (record, role) => teamMode() ? `${record.id}#${role}` : `rules:${approval}:${record.id}#${role}`;
 
   function ruleChanges(record, role) {
     const seen = readJson(seenFile, {}).projects?.[seenKey(record, role)];

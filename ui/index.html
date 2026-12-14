@@ -482,6 +482,10 @@
             </select>
             <button type="button" class="btn primary" id="apply-access" disabled>Review access</button>
           </div>
+          <div id="terminal-access" hidden>
+            <p class="sub">Run this command from the Oner checkout in a terminal to review the selection. Reload permissions after confirming.</p>
+            <textarea class="editor small" id="access-command" aria-label="Terminal command" readonly></textarea>
+          </div>
           <details>
             <summary>Check another repository</summary>
             <p class="sub">Look up an exact origin locally. This won’t register it with the team.</p>

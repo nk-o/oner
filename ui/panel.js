@@ -831,6 +831,11 @@ function renderPermissions() {
     $('selection-count').textContent = `${selected.size} of ${visible.size} selected`;
     $('apply-access').disabled = $('clear-selection').disabled = !selected.size;
     $('select-visible').disabled = selected.size === visible.size;
+    const terminal = snapshot.terminal && accessMode.value !== 'personal';
+    $('apply-access').hidden = terminal;
+    $('terminal-access').hidden = !terminal || !selected.size;
+    $('access-command').value = terminal ? ['node skills/oneshot/workspace.mjs access', accessMode.value,
+      '--workspace', workspace.name, ...[...selected].map(key => '--origin ' + key)].join(' ') : '';
     $('apply-access').textContent = accessMode.value === 'personal' ? 'Make personal' : 'Review access';
   }
   function select(keys, checked) {

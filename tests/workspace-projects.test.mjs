@@ -885,3 +885,28 @@ test('team approval never creates a shared task from a private run', t => {
   assert.doesNotMatch(readFileSync(trace, 'utf8'), /git push\b/);
   assert.equal(w.history(), before);
 });
+
+test('rules-only ignores unpublished files and keeps separate mandatory rule acknowledgements', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'git@example.test:studio/app+.git');
+  const docs = a.checkout('docs', 'git@example.test:studio/docs.git');
+  a.ws(app, 'connect', w.team);
+  a.ws(app, 'access', 'team');
+  a.ws(docs, 'access', 'team');
+  const id = a.id(a.ws(app, 'project', 'add', '--name', 'App', '--purpose', 'Published'));
+  a.ws(docs, 'project', 'repo', id);
+  const rule = a.rule(a.ws(app, 'rule', 'add', id, '--text', 'Shared policy', '--mandatory', '--decision', 'Review'));
+  a.ws(app, 'access', 'rules');
+  assert.match(a.ws(app, 'context'), /Shared policy/);
+  w.offline(() => {
+    a.ws(docs, 'rule', 'set', id, rule, '--text', 'Pending policy');
+    const file = join(a.store, 'team', 'repo', 'projects', id + '.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('Shared policy', 'Unconfirmed policy'));
+    const context = a.ws(app, 'context');
+    assert.match(context, /Shared policy/);
+    assert.doesNotMatch(context, /Unconfirmed policy|Pending policy|rules --ack/);
+    assert.equal(a.run(app, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Draft').status, 0);
+  });
+  assert.match(a.ws(app, 'access', 'status', '--origin', 'example.test/studio/app+'), /rules default/);
+});

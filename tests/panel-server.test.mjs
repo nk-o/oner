@@ -272,6 +272,10 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     const page = await browser.newPage({ hasTouch: true });
     page.setDefaultTimeout(5000);
     await page.route('https://**', route => route.abort());
+    await page.route('**/api/permissions', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), terminal: true } });
+    });
     await page.goto(url('/?view=settings&section=team'));
     await page.selectOption('#connection-name', 'studio');
     await page.waitForSelector('#permission-list .project');
@@ -282,6 +286,10 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.setViewportSize({ width: 360, height: 720 });
     await page.tap('#select-visible');
     assert.equal(await page.textContent('#selection-count'), '1 of 1 selected');
+    assert.equal(await page.isVisible('#apply-access'), false);
+    assert.equal(await page.inputValue('#access-command'), 'node skills/oneshot/workspace.mjs access rules --workspace studio --origin example.test/group/repository-50');
+    await page.selectOption('#permission-mode', 'personal');
+    assert.equal(await page.isVisible('#apply-access'), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
     await page.reload();
     await page.waitForSelector('#permission-list .project');
