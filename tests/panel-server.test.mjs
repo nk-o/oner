@@ -279,6 +279,8 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.goto(url('/?view=settings&section=team'));
     await page.selectOption('#connection-name', 'studio');
     await page.waitForSelector('#permission-list .project');
+    assert.match(await page.textContent('#connection-name option:checked'), /studio.*example.test\/second/i);
+    assert.equal(await page.isVisible('#team-url'), false);
     await page.locator('#permission-list .project input').first().press('Space');
     assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
     await page.fill('#permission-search', 'repository-50');
@@ -297,6 +299,7 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     assert.equal(await page.textContent('#selection-count'), '0 of 51 selected');
     await page.goto(url('/?view=workspace&name=studio'));
     await page.waitForSelector('#workspace details');
+    assert.match(await page.textContent('#workspace-view option:checked'), /studio.*example.test\/second/i);
     await page.selectOption('#workspace-view', '');
     await page.waitForSelector('#workspace details', { state: 'detached' });
     await page.selectOption('#workspace-view', 'studio');
@@ -389,14 +392,73 @@ test('settings preserve drafts through keyboard navigation, history, validation 
   assert.doesNotMatch(page.url(), /reader/);
 });
 
-test('a server left from before an update of this checkout is replaced', async () => {
+test('a legacy server shows recovery instructions instead of empty workspace controls', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async (t) => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.route('https://**', route => route.abort());
+  await page.route('**/api/workspace*', route => route.fulfill({ json: { runs: [], path: 'local' } }));
+  await page.route('**/api/connection*', route => route.fulfill({ json: { repository: null } }));
+  await page.goto(url('/?view=workspace'));
+  await page.waitForSelector('#workspace > :not(.loading)');
+  assert.equal(await page.isVisible('#workspace-view'), false);
+  assert.match(await page.textContent('#workspace'), /oner.*terminal/i);
+  await page.click('#view-workspace a[data-view-link=settings]');
+  await page.waitForSelector('#connection-message.error');
+  assert.equal(await page.isVisible('#connection-name'), false);
+  assert.match(await page.textContent('#connection-message'), /oner.*terminal/i);
+  await page.unroute('**/api/connection*');
+  await page.click('#retry-connection');
+  await page.waitForSelector('#connection-name:enabled');
+  assert.match(await page.textContent('#connection-name option:checked'), /default/i);
+});
+
+test('a server left from before an update of this checkout is replaced', async (t) => {
+  let clean, draft;
+  if (process.env.PLAYWRIGHT_CORE) {
+    const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    clean = await browser.newPage();
+    draft = await browser.newPage();
+    for (const page of [clean, draft]) {
+      page.setDefaultTimeout(5000);
+      await page.route('https://**', route => route.abort());
+    }
+    await clean.goto(url('/?view=workspace'));
+    await draft.goto(url('/?view=settings'));
+    await draft.fill('#language', 'Italian');
+  }
   const before = await (await fetch(url('/api/panel'))).json();
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'update']);
+  const script = join(repo, 'ui', 'panel.js');
+  const original = readFileSync(script, 'utf8');
+  writeFileSync(script, original + '\n// updated');
+  assert.equal((await (await fetch(url('/panel.js'))).text()).endsWith('// updated'), false);
+  assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, true);
+  if (clean) {
+    await clean.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await clean.waitForSelector('#panel-update');
+  }
   const run = await exec(['--open']);
   assert.equal(run.code, 0, run.out);
   const after_ = await (await fetch(url('/api/panel'))).json();
   assert.notEqual(after_.pid, before.pid);
   assert.notEqual(after_.revision, before.revision);
+  if (clean) {
+    await Promise.all([clean.waitForEvent('load'), clean.evaluate(() => window.dispatchEvent(new Event('focus')))]);
+    assert.equal(await clean.isVisible('#panel-update'), false);
+    await draft.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await draft.waitForSelector('#panel-update');
+    assert.equal(await draft.inputValue('#language'), 'Italian');
+    await draft.click('#save');
+    await draft.waitForSelector('#result.ok');
+    assert.equal(JSON.parse(readFileSync(config)).language, 'Italian');
+  }
 });
 
 test('a config.json with a mistake still serves the panel', async () => {
