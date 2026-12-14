@@ -95,7 +95,12 @@ export function createTeam(store) {
     const change = readJson(journal, null);
     if (!change) return;
     if (readJson(configFile, null)?.chosen === change.chosen) {
-      rmSync(backup, { recursive: true, force: true });
+      try {
+        rmSync(backup, { recursive: true, force: true });
+      } catch {
+        // A read-only file in an old clone must not hide the committed connection.
+        renameSync(backup, `${backup}.${randomUUID()}`);
+      }
     } else if (!change.previous || statSync(backup, { throwIfNoEntry: false })) {
       rmSync(clone, { recursive: true, force: true });
       if (change.previous) renameSync(backup, clone);

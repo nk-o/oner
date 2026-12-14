@@ -81,6 +81,12 @@ function teamView(root, id) {
   const team = createTeam(root);
   const config = team.config();
   if (config?.mode !== 'team') return null;
+  const result = projectView(team, root, id, config);
+  if (JSON.stringify(team.config()) !== JSON.stringify(config)) throw new Error('Workspace changed during read.');
+  return result;
+}
+
+function projectView(team, root, id, config) {
   const state = team.view();
   const projects = team.projects(state);
   if (id !== null) {

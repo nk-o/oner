@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -170,4 +170,37 @@ test('an interrupted clone swap restores the previous team before reading projec
   put('team/repo/projects/p-bbbbbbbbbb.json', { id: 'p-bbbbbbbbbb', name: 'Second' });
   assert.deepEqual(workspace().team.projects.map((p) => p.name), ['First']);
   assert.deepEqual(workspace().team.projects.map((p) => p.name), ['First']);
+});
+
+test('cleanup of an unreadable backup cannot hide a committed workspace', (t) => {
+  const put = fixture(t);
+  put('team/config.json', { mode: 'team', chosen: 'second', remote: 'git@example.test:demo/second.git', branch: 'main' });
+  put('team/switch.json', { chosen: 'second', previous: true });
+  const dir = dirname(put('team/repo.previous/data/file.json', {}));
+  chmodSync(dir, 0o500);
+  try {
+    assert.equal(workspace().team.repository, 'example.test/demo/second');
+  } finally {
+    const root = join(process.env.ONER_WORKSPACE, 'team');
+    for (const name of readdirSync(root).filter((entry) => entry.startsWith('repo.previous'))) {
+      chmodSync(join(root, name, 'data'), 0o700);
+    }
+  }
+});
+
+test('a concurrent switch cannot combine an old repository name with another team’s projects', (t) => {
+  const put = fixture(t);
+  const file = put('team/config.json', { mode: 'team', chosen: 'first', remote: 'git@example.test:demo/first.git', branch: 'main' });
+  put('team/repo/projects/p-aaaaaaaaaa.json', { id: 'p-aaaaaaaaaa', name: 'First' });
+  confirmTeamCopy();
+  const path = process.env.PATH;
+  const bin = join(process.env.ONER_WORKSPACE, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+echo '{"mode":"personal"}' > "${file}"
+exit 1
+`, { mode: 0o755 });
+  process.env.PATH = bin + ':' + path;
+  t.after(() => { process.env.PATH = path; });
+  assert.deepEqual(workspace().team, { error: true });
 });
