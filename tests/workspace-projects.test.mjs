@@ -908,5 +908,32 @@ test('rules-only ignores unpublished files and keeps separate mandatory rule ack
     assert.doesNotMatch(context, /Unconfirmed policy|Pending policy|rules --ack/);
     assert.equal(a.run(app, 'open', '--lane', 'fix', '--slug', 'notes', '--request', 'Draft').status, 0);
   });
+  a.ws(docs, 'sync');
+  const published = a.ws(app, 'context');
+  assert.match(published, /Pending policy/);
+  assert.doesNotMatch(published, /rules --ack/);
   assert.match(a.ws(app, 'access', 'status', '--origin', 'example.test/studio/app+'), /rules default/);
+});
+
+test('switching to rules-only still reports a mandatory change since the last team read', t => {
+  const w = world(t);
+  const a = w.member('member');
+  const app = a.checkout('app', 'git@example.test:studio/app.git');
+  a.ws(app, 'connect', w.team);
+  a.ws(app, 'access', 'team');
+  const id = a.id(a.ws(app, 'project', 'add', '--name', 'App', '--purpose', 'Published'));
+  const rule = a.rule(a.ws(app, 'rule', 'add', id, '--text', 'First policy', '--mandatory', '--decision', 'Review'));
+  assert.match(a.ws(app, 'context'), /First policy/);
+  const b = w.member('editor');
+  const other = b.checkout('app', 'git@example.test:studio/app.git');
+  b.ws(other, 'connect', w.team);
+  b.ws(other, 'access', 'team');
+  b.ws(other, 'rule', 'set', id, rule, '--text', 'New policy');
+  const clone = join(b.store, 'team', 'repo');
+  writeFileSync(join(clone, 'projects', 'p-aaaaaaaaaa.json'), 'null');
+  b.git(clone, 'add', '.');
+  b.git(clone, 'commit', '-qm', 'Include an empty project');
+  b.git(clone, 'push', '-q', 'origin', 'main');
+  a.ws(app, 'access', 'rules');
+  assert.match(a.ws(app, 'context'), /First policy[\s\S]*New policy[\s\S]*rules --ack/);
 });

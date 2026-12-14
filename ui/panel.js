@@ -834,7 +834,8 @@ function renderPermissions() {
     const terminal = snapshot.terminal && accessMode.value !== 'personal';
     $('apply-access').hidden = terminal;
     $('terminal-access').hidden = !terminal || !selected.size;
-    $('access-command').value = terminal ? ['node skills/oneshot/workspace.mjs access', accessMode.value,
+    $('access-command').value = terminal ? [`ONER_WORKSPACE='${snapshot.workspacePath.replaceAll("'", "'\\''")}'`,
+      'node skills/oneshot/workspace.mjs access', accessMode.value,
       '--workspace', workspace.name, ...[...selected].map(key => '--origin ' + key)].join(' ') : '';
     $('apply-access').textContent = accessMode.value === 'personal' ? 'Make personal' : 'Review access';
   }

@@ -668,7 +668,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     for (const path of paths) {
       if (!/^projects\/p-[a-f0-9]{10}\.json$/.test(path)) continue;
       const record = JSON.parse(git(clone, ['show', revision + ':' + path]));
-      if (path === `projects/${record.id}.json`) state.set(record.id, canonical(record));
+      if (path === `projects/${record?.id}.json`) state.set(record.id, canonical(record));
     }
     return state;
   }
@@ -781,6 +781,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
           }
         }
         unconfirmed = false;
+        acknowledgeEdits(state, queued.filter(op => outcomes[op.id] === 'applied'), true);
         for (const op of queued) {
           if (outcomes[op.id].startsWith('refused')) writeJson(join(dir, 'refused', `${op.id}.json`), { ...op, reason: outcomes[op.id] });
           rmSync(join(pendingDir, `${op.id}.json`), { force: true });
@@ -832,18 +833,7 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     } finally {
       unlock(edits);
     }
-    // A rule this computer writes is one its user has read, so it holds no run here.
-    const seen = readJson(seenFile, {});
-    for (const full of ops.filter((op) => op.op === 'set' && op.path[0] === 'rules')) {
-      const project = resolveId(check, full.project);
-      const rule = check.get(project)?.rules[full.path[1]];
-      for (const [key, entry] of Object.entries(seen.projects ?? {})) {
-        if (!key.startsWith(`${project}#`) || !entry.rules) continue;
-        if (rule?.mandatory && appliesTo(rule, key.slice(project.length + 1))) entry.rules[full.path[1]] = { hash: ruleHash(rule), rule };
-        else delete entry.rules[full.path[1]];
-      }
-    }
-    writeJson(seenFile, seen);
+    acknowledgeEdits(check, ops, false);
     const result = sync();
     const late = ops.map((op) => result.outcomes?.[op.id]).find((outcome) => outcome?.startsWith('refused'));
     if (late) {
@@ -1003,6 +993,25 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
   // What this computer has seen of a project, per role, since each repository of a project
   // reads its own rules.
   const seenKey = (record, role) => teamMode() ? `${record.id}#${role}` : `rules:${approval}:${record.id}#${role}`;
+
+  // The author has read the exact version they wrote. Readers see it only after publication.
+  function acknowledgeEdits(check, ops, published) {
+    const changes = ops.filter(op => op.op === 'set' && op.path[0] === 'rules');
+    if (!changes.length) return;
+    const seen = readJson(seenFile, {});
+    for (const full of changes) {
+      const project = resolveId(check, full.project);
+      const rule = check.get(project)?.rules[full.path[1]];
+      if (published && !same(rule, full.whole ?? full.value)) continue;
+      const prefix = published ? `rules:${approval}:${project}#` : `${project}#`;
+      for (const [key, entry] of Object.entries(seen.projects ?? {})) {
+        if (!key.startsWith(prefix) || !entry.rules) continue;
+        if (rule?.mandatory && appliesTo(rule, key.slice(prefix.length))) entry.rules[full.path[1]] = { hash: ruleHash(rule), rule };
+        else delete entry.rules[full.path[1]];
+      }
+    }
+    writeJson(seenFile, seen);
+  }
 
   function ruleChanges(record, role) {
     const seen = readJson(seenFile, {}).projects?.[seenKey(record, role)];
@@ -1462,7 +1471,14 @@ export function createTeam(store, repo, name = accessFor(store, repo)?.name ?? '
     }
     if (teamMode()) out.push(...notes());
     if (!record) return { text: [text, ...out].join('\n'), blocked: Boolean(ambiguous) };
-    const seen = readJson(seenFile, {}).projects?.[seenKey(record, role)];
+    const history = readJson(seenFile, {});
+    const key = seenKey(record, role);
+    const previous = history.projects?.[`${record.id}#${role}`];
+    if (!history.projects?.[key] && previous && !localEdits().some(op => op.project === record.id && op.path?.[0] === 'rules')) {
+      history.projects[key] = previous;
+      writeJson(seenFile, history);
+    }
+    const seen = history.projects?.[key];
     if (!seen?.rules) acknowledge(record, role, text);
     const changes = ruleChanges(record, role);
     const conflicts = record.conflicts ?? [];

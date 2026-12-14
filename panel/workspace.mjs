@@ -190,14 +190,15 @@ export function repositoryPermissions(body) {
     const { lookup, origins, name, mode, version } = body;
     const snapshot = permissions(root, lookup);
     const terminal = process.platform !== 'darwin';
-    if (origins === undefined) return { ...snapshot, terminal };
+    const workspacePath = terminal ? root : undefined;
+    if (origins === undefined) return { ...snapshot, terminal, workspacePath };
     const available = new Set(snapshot.repositories.map(row => row.origin));
     if (version !== snapshot.version || !Array.isArray(origins) || !origins.every(key => available.has(key)) ||
         !snapshot.workspaces.some(workspace => workspace.name === name)) {
       return { error: 'Permissions or projects changed. Reload and select the repositories again.' };
     }
     changeAccess(root, origins, mode, name, version, lookup);
-    return { ...permissions(root, lookup), terminal };
+    return { ...permissions(root, lookup), terminal, workspacePath };
   } catch (error) {
     return { error: error instanceof TeamRefusal ? error.message : 'Could not verify access. Reload permissions.' };
   }

@@ -274,7 +274,7 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.route('https://**', route => route.abort());
     await page.route('**/api/permissions', async route => {
       const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), terminal: true } });
+      await route.fulfill({ response, json: { ...await response.json(), terminal: true, workspacePath: "/sample/team's workspace" } });
     });
     await page.goto(url('/?view=settings&section=team'));
     await page.selectOption('#connection-name', 'studio');
@@ -287,7 +287,7 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.tap('#select-visible');
     assert.equal(await page.textContent('#selection-count'), '1 of 1 selected');
     assert.equal(await page.isVisible('#apply-access'), false);
-    assert.equal(await page.inputValue('#access-command'), 'node skills/oneshot/workspace.mjs access rules --workspace studio --origin example.test/group/repository-50');
+    assert.equal(await page.inputValue('#access-command'), "ONER_WORKSPACE='/sample/team'\\''s workspace' node skills/oneshot/workspace.mjs access rules --workspace studio --origin example.test/group/repository-50");
     await page.selectOption('#permission-mode', 'personal');
     assert.equal(await page.isVisible('#apply-access'), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
