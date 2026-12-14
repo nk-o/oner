@@ -503,6 +503,13 @@ function cleanupPlan(id) {
   for (const attempt of task.attempts) {
     if (attempt.host !== hostname()) refuse('another host may have unsaved work');
     if (!statSync(attempt.checkout, { throwIfNoEntry: false })) continue;
+    const relocated = attempt.log && relocatedPath(attempt.log);
+    if (relocated !== attempt.log && !lstatSync(attempt.log, { throwIfNoEntry: false }) &&
+        task.attempts.some((current) => current.host === attempt.host && current.log === relocated &&
+          current.rev === task.rev && current.held === held)) {
+      // The retired checkout copy shares the canonical attempt after migration.
+      continue;
+    }
     if (attempt.rev !== task.rev || attempt.held !== held) refuse('a checkout has not synced the final run');
     if (!attempt.log) refuse(`a checkout has no saved log path. Save its run or restore it with \`workspace.mjs resume --task ${id}\``);
     const paths = new Set([attempt.log, relocatedPath(attempt.log), ...['.oner', '.specs'].map((state) =>

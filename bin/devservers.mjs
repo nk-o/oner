@@ -268,12 +268,11 @@ export function discover(roots = []) {
 }
 
 function readState(key) {
-  for (const dir of [STATE, ...LEGACY_STATES]) {
-    try {
-      return JSON.parse(readFileSync(join(dir, 'servers', `${key}.json`), 'utf8'));
-    } catch {}
+  try {
+    return JSON.parse(readFileSync(join(STATE, 'servers', `${key}.json`), 'utf8'));
+  } catch {
+    return null;
   }
-  return null;
 }
 
 // One file per server, so parallel samplers never write the same file.
