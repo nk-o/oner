@@ -4,7 +4,7 @@
 // binds to loopback, checks the Host header against DNS rebinding, and a write must
 // carry the token the page was served with, so another site open in the browser cannot post.
 import { execFileSync, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
@@ -17,7 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
-import { connection, workspace } from '../panel/workspace.mjs';
+import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
 const args = process.argv.slice(2);
@@ -31,14 +31,30 @@ if (!Number.isInteger(first) || first < 1 || first > 65535 || unknown) {
 }
 
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
+const panelId = createHash('sha256').update(JSON.stringify([
+  repo, homedir(), process.env.ONER_CONFIG, workspaceOverride(),
+])).digest('hex');
 const token = randomBytes(16).toString('hex');
-const page = () => readFileSync(join(repo, 'ui', 'index.html'), 'utf8').replace('__TOKEN__', token);
-const SCRIPTS = new Set(['/panel.js', '/range.js']);
-const script = (path) => readFileSync(join(repo, 'ui', path.slice(1)), 'utf8');
+// Keep the assets and the loaded API on the same revision until the next launch.
+const asset = path => readFileSync(join(repo, 'ui', path), 'utf8');
+const assets = new Map(['/index.html', '/panel.js', '/range.js'].map(path => [path, asset(path)]));
+const page = assets.get('/index.html')
+  .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
+
+function outdated() {
+  try {
+    const current = revision();
+    return (current !== null && current !== startedAt) || [...assets].some(([path, text]) => asset(path) !== text);
+  } catch {
+    return true;
+  }
+}
 
 function revision() {
   try {
-    return execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const env = { ...process.env };
+    for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];
+    return execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
     return null;
   }
@@ -132,9 +148,9 @@ function handler(port, panel) {
         }
       }
       if (req.method === 'GET') {
-        if (path === '/') return send(res, 200, page(), 'text/html; charset=utf-8');
-        if (SCRIPTS.has(path)) return send(res, 200, script(path), 'text/javascript; charset=utf-8');
-        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, pid: process.pid, revision: startedAt });
+        if (path === '/') return send(res, 200, page, 'text/html; charset=utf-8');
+        if (path !== '/index.html' && assets.has(path)) return send(res, 200, assets.get(path), 'text/javascript; charset=utf-8');
+        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
         if (path === '/api/state') return send(res, 200, status(repo));
         if (path === '/api/today') return send(res, 200, panel.today({ check: url.searchParams.get('check') }));
         if (path === '/api/machine') return send(res, 200, panel.machine());
@@ -191,13 +207,13 @@ function handler(port, panel) {
   };
 }
 
-// The panel of this checkout on a port, or null. Another checkout's panel, or any other
-// program, is not ours to reuse.
+// Legacy panels have no profile ID. Recognize them by checkout so they can be replaced.
 async function ours(port) {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/panel`, { signal: AbortSignal.timeout(3000) });
     const body = await res.json();
-    return body.app === 'oner-panel' && body.repo === repo ? { ...body, port } : null;
+    if (body.app !== 'oner-panel' || body.repo !== repo || (body.panelId && body.panelId !== panelId)) return null;
+    return { ...body, port };
   } catch {
     return null;
   }
@@ -209,7 +225,7 @@ const scan = async () => (await Promise.all(Array.from({ length: PORT_TRIES + 1 
 // checkout stops here instead of serving old modules behind the new page.
 async function findRunning() {
   const running = await scan();
-  if (!running || running.revision === revision()) return running?.port ?? null;
+  if (!running || running.outdated === false) return running?.port ?? null;
   try {
     process.kill(running.pid);
   } catch (err) {

@@ -8,9 +8,14 @@ import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceN
 import { taskId, taskStatus } from '../skills/oneshot/team-tasks.mjs';
 import { normalizeRemote, store } from '../skills/oneshot/workspace.mjs';
 
+export function workspaceOverride() {
+  if (process.env.ONER_WORKSPACE !== undefined || process.env.XDG_DATA_HOME) return store();
+}
+
 // The CLI migrates the default store. A panel read must leave both locations alone.
 function workspaceRoot() {
-  if (process.env.ONER_WORKSPACE !== undefined || process.env.XDG_DATA_HOME) return store();
+  const override = workspaceOverride();
+  if (override) return override;
   const legacy = join(homedir(), '.local', 'share', 'oner', 'workspace');
   const current = join(onerHome(), 'workspace');
   if (!lstatSync(legacy, { throwIfNoEntry: false })) return current;
@@ -124,9 +129,13 @@ function revision(name, config) {
 
 function connections(root) {
   return workspaceNames(root).map(name => {
-    const team = createTeam(root, null, name);
-    const config = team.config();
-    return { name, version: revision(name, config), destination: config?.mode === 'team' ? team.destination : null };
+    try {
+      const team = createTeam(root, null, name);
+      const config = team.config();
+      return { name, version: revision(name, config), destination: config?.mode === 'team' ? team.destination : null };
+    } catch {
+      return { name, error: true };
+    }
   });
 }
 
@@ -189,16 +198,14 @@ export function repositoryPermissions(body) {
   try {
     const { lookup, origins, name, mode, version } = body;
     const snapshot = permissions(root, lookup);
-    const terminal = process.platform !== 'darwin';
-    const workspacePath = terminal ? root : undefined;
-    if (origins === undefined) return { ...snapshot, terminal, workspacePath };
+    if (origins === undefined) return snapshot;
     const available = new Set(snapshot.repositories.map(row => row.origin));
     if (version !== snapshot.version || !Array.isArray(origins) || !origins.every(key => available.has(key)) ||
         !snapshot.workspaces.some(workspace => workspace.name === name)) {
       return { error: 'Permissions or projects changed. Reload and select the repositories again.' };
     }
     changeAccess(root, origins, mode, name, version, lookup);
-    return { ...permissions(root, lookup), terminal, workspacePath };
+    return permissions(root, lookup);
   } catch (error) {
     return { error: error instanceof TeamRefusal ? error.message : 'Could not verify access. Reload permissions.' };
   }

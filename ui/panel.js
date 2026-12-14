@@ -469,10 +469,10 @@ function projectRow(project, name, version) {
 
 function teamSection(team, name, version) {
   if (team?.error) return workspaceNotice('Could not read the team workspace. Check the local copy and refresh.');
-  if (!team) return el('p', { class: 'help' }, 'No team connected. Ask your agent to connect a private Git repository to share projects and rules.');
+  if (!team) return el('p', { class: 'help' }, 'Choose Manage access to connect a private Git repository.');
   return el('div', {},
-    el('p', { class: 'help' }, el('code', {}, team.repository), el('br'),
-      'Local copy · ', team.pending ? plural(team.pending, 'edit') + ' pending sync' : 'No pending edits'),
+    el('p', { class: 'help' },
+      el('code', {}, team.repository), ' · Local copy · ', team.pending ? plural(team.pending, 'edit') + ' pending sync' : 'No pending edits'),
     el('div', { class: 'card' }, team.projects.length ? team.projects.map(project => projectRow(project, name, version)) :
       workspaceEmpty('No team projects yet. Ask your agent to add a project.')));
 }
@@ -493,8 +493,13 @@ function rememberWorkspace(name) {
   url.searchParams.set('name', name);
   history.replaceState(null, '', url);
 }
+const restartPanel = 'Run oner in a terminal to start the updated panel.';
 function connectionOptions(items) {
-  return items.map(({ name, destination }) => el('option', { value: name }, name + ' · ' + (destination || 'Disconnected')));
+  return items.map(({ name, destination, error }) => {
+    const label = name === 'default' ? 'Default' : name;
+    if (error) return el('option', { value: name, disabled: true }, label + ' · Unavailable');
+    return el('option', { value: name }, label + ' · ' + (destination?.split('/').slice(-2).join('/') || 'Not connected'));
+  });
 }
 workspaceView.onchange = () => {
   rememberWorkspace(workspaceView.value);
@@ -505,15 +510,22 @@ async function refreshWorkspace() {
   const region = $('workspace');
   region.replaceChildren(el('p', { class: 'loading' }, 'Reading workspace…'));
   const name = selectedWorkspace();
+  document.querySelector('#view-workspace a[data-view-link=settings]').href = '/?view=settings&section=team&name=' + encodeURIComponent(name || 'default');
   const request = readWorkspace('?name=' + encodeURIComponent(name));
   workspaceRead = request;
   try {
-    const { path, team, runs, incomplete, connections = [], version } = await request;
+    const { path, team, runs, incomplete, connections, version } = await request;
     if (request !== workspaceRead) return;
-    workspaceView.replaceChildren(el('option', { value: '' }, 'Personal runs only'), ...connectionOptions(connections));
-    workspaceView.value = name;
-    document.querySelector('#view-workspace a[data-view-link=settings]').href = '/?view=settings&section=team&name=' + encodeURIComponent(name || 'default');
+    workspaceView.hidden = !connections?.length;
+    if (connections?.length) {
+      workspaceView.replaceChildren(...connectionOptions(connections), el('option', { value: '' }, 'Personal runs only'));
+      if (name && !connections.some(item => item.name === name)) {
+        workspaceView.prepend(el('option', { value: name, disabled: true }, 'Workspace unavailable'));
+      }
+      workspaceView.value = name;
+    }
     region.replaceChildren(
+      !connections && !team?.error ? workspaceNotice(restartPanel) : '',
       name ? el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Team projects'), teamSection(team, name, version)) : '',
       el('section', { class: 'machine-block' }, el('h2', { class: 'section-title' }, 'Personal runs'),
         el('p', { class: 'help' }, 'Runs stay on this computer in ', el('code', {}, path), '.'),
@@ -596,21 +608,9 @@ let file = null;
 
 const dirtyFile = () => file && file.text !== file.saved;
 
-let token = TOKEN;
-
-// A server restarted after an update has a new token. The page takes it from a fresh copy
-// of itself, so an open editor keeps its text instead of asking for a reload.
-async function api(path, body, retried = false) {
-  const res = await fetch(`/api/local${path}`, body
-    ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify(body) }
-    : undefined);
-  if (res.status === 403 && body && !retried) {
-    const fresh = /const TOKEN = "([0-9a-f]+)"/.exec(await (await fetch('/')).text())?.[1];
-    if (fresh && fresh !== token) {
-      token = fresh;
-      return api(path, body, true);
-    }
-  }
+async function api(path, body) {
+  const url = '/api/local' + path;
+  const res = await (body ? panelPost(url, body) : fetch(url));
   const json = await res.json();
   if (!res.ok) throw Object.assign(new Error(json.error), json, { status: res.status });
   return json;
@@ -775,7 +775,8 @@ for (const [key, label, path] of categories) {
 }
 
 function showCategory() {
-  const requested = new URLSearchParams(location.search).get('section');
+  const params = new URLSearchParams(location.search);
+  const requested = params.get('section');
   const current = categories.some(([key]) => key === requested) ? requested : 'general';
   $('category').value = current;
   for (const link of $('settings-nav').children) {
@@ -784,7 +785,14 @@ function showCategory() {
   }
   for (const section of document.querySelectorAll('[data-category]')) section.hidden = section.dataset.category !== current;
   $('settings-location').hidden = current === 'team';
-  if (current === 'team' && !connecting) readConnection();
+  if (current === 'team' && !connecting) {
+    if (connectionVersion && hasWorkspaceDraft()) {
+      if (params.has('name') && destination.value !== params.get('name')) {
+        $('connection-message').textContent = 'Finish your selection or choose another workspace above.';
+      }
+      rememberWorkspace(destination.value);
+    } else readConnection();
+  }
 }
 
 function navigateCategory(key) {
@@ -797,13 +805,18 @@ $('category').addEventListener('change', (e) => navigateCategory(e.target.value)
 
 const permissionFields = document.querySelector('#permissions fieldset');
 const destination = $('connection-name');
-const newName = $('new-name');
+const newName = $('workspace-name');
+const editConnection = $('connection-edit');
 const accessMode = $('permission-mode');
 const searchOrigins = $('permission-search');
 const selected = new Set();
 let snapshot;
 let lookup;
 let loadingAccess = false;
+
+function hasWorkspaceDraft() {
+  return selected.size || newName.value || $('team-url').value || $('lookup-origin').value;
+}
 
 function renderPermissions() {
   selected.clear();
@@ -812,8 +825,7 @@ function renderPermissions() {
   list.replaceChildren();
   permissionFields.hidden = !workspace;
   if (!workspace) return;
-  $('permission-note').textContent = [workspace.destination, 'Changes apply only to selected origins. New repositories stay unchanged.',
-    workspace.waiting ? `${workspace.waiting} pending edits stay here until team access and sync resume.` : ''].filter(Boolean).join(' · ');
+  $('permission-note').textContent = workspace.waiting ? `${workspace.waiting} pending edits stay here until team access and sync resume.` : '';
   const query = searchOrigins.value.trim().toLowerCase();
   const rows = new Map(snapshot.repositories.map(row => [row.origin, row]));
   const known = new Set(workspace.projects.flatMap(project => project.origins));
@@ -831,33 +843,37 @@ function renderPermissions() {
     $('selection-count').textContent = `${selected.size} of ${visible.size} selected`;
     $('apply-access').disabled = $('clear-selection').disabled = !selected.size;
     $('select-visible').disabled = selected.size === visible.size;
-    const terminal = snapshot.terminal && accessMode.value !== 'personal';
-    $('apply-access').hidden = terminal;
-    $('terminal-access').hidden = !terminal || !selected.size;
-    $('access-command').value = terminal ? [`ONER_WORKSPACE='${snapshot.workspacePath.replaceAll("'", "'\\''")}'`,
-      'node skills/oneshot/workspace.mjs access', accessMode.value,
-      '--workspace', workspace.name, ...[...selected].map(key => '--origin ' + key)].join(' ') : '';
-    $('apply-access').textContent = accessMode.value === 'personal' ? 'Make personal' : 'Review access';
+    $('access-help').textContent = {
+      rules: 'Use project rules without sharing tasks or edits.',
+      team: 'Share team tasks and edits, including pending edits for this workspace.',
+      personal: 'Keep repositories offline and ignore workspace rules.',
+    }[accessMode.value];
   }
   function select(keys, checked) {
     for (const key of keys) checked ? selected.add(key) : selected.delete(key);
     update();
   }
-  function checkbox(keys, label, group = false) {
+  function checkbox(keys, label, group, status) {
     const box = el('input', { type: 'checkbox', onchange: () => select(keys, box.checked) });
     boxes.push({ box, keys });
-    list.append(el('label', { class: group ? 'project' : '' }, box, label));
+    list.append(el('label', { class: group ? 'project' : 'repo' }, box, label,
+      status ? el('span', { class: 'sub mode' }, status) : null));
   }
   for (const group of groups) {
     const keys = group.origins.filter(key => group.name.toLowerCase().includes(query) || key.toLowerCase().includes(query));
     if (!keys.length) continue;
-    checkbox(keys, `${group.name} · ${keys.length}`, true);
+    const single = group.origins.length === 1;
+    if (!single) checkbox(keys, group.name, true, plural(keys.length, 'repository', 'repositories'));
     for (const key of keys) {
       const row = rows.get(key);
-      const mode = { team: 'Team', rules: 'Rules only', personal: 'Personal', unclassified: 'Unclassified · Local only' }[row.mode];
-      const status = row.name ? `${mode} · ${row.name} · ${row.destination}` : mode;
+      const mode = {
+        team: 'Team', rules: 'Rules only', personal: 'Personal',
+        unclassified: row.choices ? `Choose workspace · ${row.choices.join(', ')}` : 'Unclassified · Local only',
+      }[row.mode];
+      const status = row.name && row.name !== workspace.name ? `${mode} · ${row.name} · ${row.destination}` : mode;
       visible.add(key);
-      checkbox([key], el('span', {}, key, el('small', {}, status)));
+      checkbox([key], el('span', { class: 'repo-name' }, single ? group.name : key,
+        single ? el('small', {}, key) : null), single, status);
     }
   }
   if (!visible.size) list.append(el('p', { class: 'sub' }, query ? 'No matching repositories.' : 'No repositories yet. Check an origin below.'));
@@ -874,15 +890,15 @@ async function readPermissions(change = {}) {
   $('connection').inert = true;
   const message = $('permission-message');
   message.classList.remove('error');
-  message.textContent = change.origins ? 'Applying selection…' : 'Reading permissions…';
+  message.textContent = change.origins ? 'Saving permissions…' : 'Reading permissions…';
   try {
-    const response = await fetch('/api/permissions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN }, body: JSON.stringify(change),
-    });
+    const response = await panelPost('/api/permissions', change);
+    if (response.status === 404) throw new Error(restartPanel);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     snapshot = data;
     lookup = change.lookup;
+    if (lookup) $('lookup-origin').value = '';
     searchOrigins.value = change.origins ? searchOrigins.value : lookup || '';
     renderPermissions();
     message.textContent = permissionFields.hidden ? 'Connect a workspace to manage access.' :
@@ -902,10 +918,13 @@ destination.onchange = () => {
   accessMode.value = 'rules';
   $('lookup-origin').value = '';
   permissionFields.hidden = true;
+  selected.clear();
+  $('permissions').hidden = true;
   newName.hidden = destination.value !== '';
   newName.required = !newName.hidden;
   if (!newName.hidden) {
-    $('connection-status').textContent = 'New workspace';
+    editConnection.open = true;
+    $('connection-status').textContent = '';
     $('connection-message').textContent = $('permission-message').textContent = '';
     $('personal').hidden = true;
     $('connect').textContent = 'Connect';
@@ -936,13 +955,16 @@ async function readConnection(change) {
   const personal = $('personal');
   destination.disabled = newName.disabled = field.disabled = button.disabled = personal.disabled = true;
   $('permissions').inert = true;
+  if (!change) {
+    $('retry-connection').hidden = true;
+    status.textContent = 'Reading connection…';
+    destination.hidden = editConnection.hidden = $('permissions').hidden = true;
+  }
   message.classList.remove('error');
   message.textContent = change ? 'Switching workspace…' : '';
   try {
-    const response = await fetch('/api/connection?name=' + encodeURIComponent(name), change ? {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN },
-      body: JSON.stringify({ ...change, version: connectionVersion, name, create }),
-    } : {});
+    const url = '/api/connection?name=' + encodeURIComponent(name);
+    const response = await (change ? panelPost(url, { ...change, version: connectionVersion, name, create }) : fetch(url));
     const result = await response.json();
     if (!response.ok) {
       message.classList.add('error');
@@ -950,39 +972,59 @@ async function readConnection(change) {
       if (!change) connectionVersion = undefined;
       return;
     }
+    if (!result.connections?.some(item => item.name === result.name)) {
+      connectionVersion = undefined;
+      message.classList.add('error');
+      message.textContent = result.connections ? 'Workspace unavailable. Choose another workspace.' : restartPanel;
+      if (result.connections?.length) {
+        destination.replaceChildren(el('option', { value: '', disabled: true }, 'Choose a workspace'), ...connectionOptions(result.connections));
+        destination.value = '';
+        destination.hidden = false;
+      }
+      return;
+    }
     connectionVersion = result.version;
+    destination.hidden = false;
     destination.replaceChildren(...connectionOptions(result.connections), el('option', { value: '' }, 'Add workspace…'));
     destination.value = result.name;
     newName.hidden = true;
     newName.required = false;
     if (view === 'settings' && $('category').value === 'team') rememberWorkspace(result.name);
-    await readPermissions();
+    editConnection.open = !result.repository || Boolean(field.value && !change);
+    $('permissions').hidden = !result.repository;
+    permissionFields.hidden = true;
+    selected.clear();
+    if (result.repository) await readPermissions();
     status.textContent = result.repository
       ? `Connected to ${result.repository}${result.pending ? ' · Pending edits: ' + result.pending : ''}`
       : 'Disconnected · Repositories stay local';
     personal.hidden = !result.repository;
     button.textContent = result.repository ? 'Change repository' : 'Connect';
     if (change) {
-      field.value = '';
+      newName.value = field.value = '';
       message.textContent = 'Workspace updated.';
       if (view === 'workspace') refreshWorkspace();
     }
   } catch {
     connectionVersion = undefined;
     message.classList.add('error');
-    message.textContent = 'Could not confirm the connection. Reload to check its status.';
+    message.textContent = 'Could not read the connection. Check the local workspace and try again.';
   } finally {
     connecting = false;
     $('permissions').inert = false;
     destination.disabled = newName.disabled = false;
+    editConnection.hidden = !connectionVersion;
+    $('retry-connection').hidden = Boolean(connectionVersion);
     field.disabled = button.disabled = personal.disabled = !connectionVersion;
     if (!connectionVersion) {
-      status.textContent = 'Connection unknown';
+      status.textContent = '';
+      $('permissions').hidden = true;
       permissionFields.hidden = true;
     }
   }
 }
 
+$('retry-connection').onclick = () => readConnection();
 $('connection').addEventListener('submit', (event) => {
   event.preventDefault();
   readConnection({ url: $('team-url').value.trim() });
@@ -1051,3 +1093,37 @@ buildControls();
 renderChartsLoading();
 show(fromUrl());
 document.fonts?.ready.then(() => { if (view === 'today') renderControls(); });
+
+let checkingPanel = false;
+async function checkPanel() {
+  if (checkingPanel || document.hidden) return;
+  checkingPanel = true;
+  try {
+    const response = await fetch('/api/panel');
+    const panel = await response.json();
+    if (panel.app !== 'oner-panel') return;
+    const notice = $('panel-update');
+    const outdated = panel.outdated !== false;
+    const different = panelPid && panel.panelId !== panelId;
+    notice.hidden = !outdated && !different && panel.pid === panelPid;
+    if (outdated) notice.textContent = restartPanel;
+    else if (different) notice.textContent = 'Another checkout is using this address. Reopen the original panel before saving.';
+    else if (panel.pid !== panelPid) {
+      const editing = dirtyFile() || file?.saving || (draft && dirty()) || $('settings').inert ||
+        connecting || loadingAccess || hasWorkspaceDraft() ||
+        [...document.querySelectorAll('.new-skill input')].some(input => input.value);
+      if (editing) notice.textContent = 'Panel updated. Finish your changes, then reload this tab.';
+      else if (sessionStorage.getItem('panelReload') !== String(panel.pid)) {
+        sessionStorage.setItem('panelReload', String(panel.pid));
+        location.reload();
+      } else notice.textContent = 'Panel updated. Reload this tab to continue.';
+    }
+  } catch {
+    // The port can be unavailable briefly while the panel restarts.
+  } finally {
+    checkingPanel = false;
+  }
+}
+window.addEventListener('focus', checkPanel);
+setInterval(checkPanel, 15000);
+checkPanel();

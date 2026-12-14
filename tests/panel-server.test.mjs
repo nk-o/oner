@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,9 +15,9 @@ let server;
 let env;
 let openLog;
 
-function exec(args) {
+function exec(args, environment = env) {
   return new Promise((done) => {
-    const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(PORT), ...args], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(PORT), ...args], { cwd: repo, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
@@ -238,6 +238,8 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
   assert.equal((await change({ name: 'studio', create: true, url: remote + 'first' })).status, 400);
   const permissions = () => post('/api/permissions', {});
   const initialAccess = (await permissions()).body;
+  assert.equal('terminal' in initialAccess, false);
+  assert.equal('workspacePath' in initialAccess, false);
   assert.deepEqual(initialAccess.workspaces.map(item => item.name), ['default', 'studio']);
   assert.equal((await read()).repository, 'example.test/first');
   const studio = join(env.ONER_WORKSPACE, 'teams', 'studio');
@@ -272,24 +274,30 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     const page = await browser.newPage({ hasTouch: true });
     page.setDefaultTimeout(5000);
     await page.route('https://**', route => route.abort());
-    await page.route('**/api/permissions', async route => {
-      const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), terminal: true, workspacePath: "/sample/team's workspace" } });
-    });
     await page.goto(url('/?view=settings&section=team'));
     await page.selectOption('#connection-name', 'studio');
     await page.waitForSelector('#permission-list .project');
+    assert.match(await page.textContent('#connection-name option:checked'), /studio.*example.test\/second/i);
+    assert.equal(await page.isVisible('#team-url'), false);
     await page.locator('#permission-list .project input').first().press('Space');
+    assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
+    await page.click('#settings-nav [data-section=general]');
+    await page.click('#settings-nav [data-section=team]');
+    assert.equal(await page.textContent('#connection-message'), '');
     assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
     await page.fill('#permission-search', 'repository-50');
     assert.equal(await page.textContent('#selection-count'), '0 of 1 selected');
     await page.setViewportSize({ width: 360, height: 720 });
     await page.tap('#select-visible');
     assert.equal(await page.textContent('#selection-count'), '1 of 1 selected');
-    assert.equal(await page.isVisible('#apply-access'), false);
-    assert.equal(await page.inputValue('#access-command'), "ONER_WORKSPACE='/sample/team'\\''s workspace' node skills/oneshot/workspace.mjs access rules --workspace studio --origin example.test/group/repository-50");
+    assert.equal(await page.textContent('#apply-access'), 'Save permissions');
+    assert.equal(await page.locator('#access-command').count(), 0);
+    await page.selectOption('#permission-mode', 'team');
+    assert.equal(await page.isEnabled('#apply-access'), true);
     await page.selectOption('#permission-mode', 'personal');
-    assert.equal(await page.isVisible('#apply-access'), true);
+    await page.tap('#apply-access');
+    await page.waitForSelector('#permission-message:has-text("Updated 1 repository.")');
+    assert.equal(await page.textContent('#selection-count'), '0 of 1 selected');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
     await page.reload();
     await page.waitForSelector('#permission-list .project');
@@ -297,6 +305,12 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     assert.equal(await page.textContent('#selection-count'), '0 of 51 selected');
     await page.goto(url('/?view=workspace&name=studio'));
     await page.waitForSelector('#workspace details');
+    assert.match(await page.textContent('#workspace-view option:checked'), /studio.*example.test\/second/i);
+    assert.doesNotMatch(await page.textContent('#workspace'), /null/);
+    await page.route('**/api/workspace*', route => route.fulfill({ status: 500, json: { error: 'Unavailable' } }), { times: 1 });
+    await page.click('#workspace-refresh');
+    await page.waitForSelector('#workspace .notice');
+    assert.equal(await page.isVisible('#workspace-view'), true);
     await page.selectOption('#workspace-view', '');
     await page.waitForSelector('#workspace details', { state: 'detached' });
     await page.selectOption('#workspace-view', 'studio');
@@ -305,7 +319,6 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.waitForSelector('#permission-list .project');
     assert.equal(await page.inputValue('#connection-name'), 'studio');
     assert.equal((await permissions()).body.version, updated.body.version);
-    await browser.close();
   }
   rmSync(projectFile);
   mkdirSync(join(studio, 'launch'));
@@ -334,6 +347,65 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
   const second = await change({ version, url: remote + 'second' });
   assert.equal(second.body.repository, 'example.test/second');
   assert.equal((await change({ version: second.body.version, personal: true })).body.repository, null);
+});
+
+test('published projects route rules and a single save resolves overlapping workspaces', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async (t) => {
+  const origin = 'example.test/demo/shop';
+  const checkout = join(home, 'shop');
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { env });
+  mkdirSync(checkout);
+  git(checkout, 'init', '-q');
+  git(checkout, 'remote', 'add', 'origin', 'https://' + origin);
+  const workspace = (...args) => execFileSync(process.execPath, [join(repo, 'skills/oneshot/workspace.mjs'), ...args],
+    { cwd: checkout, env, encoding: 'utf8' });
+  function publish(name) {
+    const dir = join(env.ONER_WORKSPACE, 'teams', name);
+    const clone = join(dir, 'repo');
+    mkdirSync(join(clone, 'projects'), { recursive: true });
+    t.after(() => rmSync(dir, { recursive: true }));
+    const remote = join(home, name + '.git');
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ mode: 'team', remote, branch: 'main' }));
+    const id = 'p-bbbbbbbbbb';
+    writeFileSync(join(clone, 'projects', id + '.json'), JSON.stringify({
+      id, name: 'Shop', purpose: 'Demo', repos: { [origin]: { role: 'app' } }, rules: { demo: { text: 'Follow ' + name } },
+    }));
+    git(clone, 'init', '-q', '-b', 'main');
+    git(clone, 'add', '.');
+    git(clone, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', 'commit', '-qm', 'Publish shop');
+    git(clone, 'init', '--bare', '-q', '-b', 'main', remote);
+    git(clone, 'remote', 'add', 'origin', remote);
+    git(clone, 'push', '-q', 'origin', 'main');
+  }
+  publish('east');
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 720 } });
+  page.setDefaultTimeout(5000);
+  await page.route('https://**', route => route.abort());
+  await page.goto(url('/?view=settings&section=team&name=east'));
+  const status = page.locator('#permission-list .mode');
+  assert.equal(await status.textContent(), 'Rules only');
+  assert.match(workspace('context'), /Follow east/);
+  publish('west');
+  await page.reload();
+  assert.equal(await status.textContent(), 'Choose workspace · east, west');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
+  for (const [mode, label] of [['rules', 'Rules only'], ['team', 'Team'], ['personal', 'Personal']]) {
+    await page.check('#permission-list input');
+    await page.selectOption('#permission-mode', mode);
+    await page.click('#apply-access');
+    await page.waitForSelector('#selection-count:has-text("0 of 1 selected")');
+    assert.equal(await status.textContent(), label);
+    assert.match(workspace('access'), mode === 'personal' ? /personal/ : new RegExp(mode + ' east'));
+    if (mode === 'rules') {
+      const context = workspace('context');
+      assert.match(context, /Follow east/);
+      assert.doesNotMatch(context, /Follow west/);
+    }
+  }
 });
 
 test('settings preserve drafts through keyboard navigation, history, validation and mobile saves', {
@@ -389,14 +461,158 @@ test('settings preserve drafts through keyboard navigation, history, validation 
   assert.doesNotMatch(page.url(), /reader/);
 });
 
-test('a server left from before an update of this checkout is replaced', async () => {
+test('one broken workspace leaves the other workspace choices available', async (t) => {
+  const dir = join(env.ONER_WORKSPACE, 'teams', 'broken');
+  mkdirSync(dir, { recursive: true });
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(join(dir, 'config.json'), '{');
+  const data = await (await fetch(url('/api/workspace?name=broken'))).json();
+  assert.equal(data.team.error, true);
+  assert.ok(data.connections.some(item => item.name === 'default'));
+  assert.equal(data.connections.find(item => item.name === 'broken').error, true);
+  assert.equal((await (await fetch(url('/api/workspace?name='))).json()).team, null);
+});
+
+test('a failed revision read does not report an update', async () => {
+  const head = join(repo, '.git', 'HEAD');
+  renameSync(head, head + '.saved');
+  try {
+    assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, false);
+  } finally {
+    renameSync(head + '.saved', head);
+  }
+});
+
+test('a legacy server shows recovery instructions instead of empty workspace controls', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async (t) => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.route('https://**', route => route.abort());
+  await page.route('**/api/panel', route => route.fulfill({ json: { app: 'oner-panel', pid: 1 } }));
+  await page.route('**/api/workspace*', route => route.fulfill({ json: { runs: [], path: 'local' } }));
+  await page.route('**/api/connection*', route => route.fulfill({ json: { repository: null } }));
+  await page.goto(url('/?view=workspace'));
+  await page.waitForSelector('#workspace > :not(.loading)');
+  assert.match(await page.textContent('#panel-update'), /oner.*terminal/i);
+  assert.equal(await page.isVisible('#workspace-view'), false);
+  assert.match(await page.textContent('#workspace'), /oner.*terminal/i);
+  await page.click('#view-workspace a[data-view-link=settings]');
+  await page.waitForSelector('#connection-message.error');
+  assert.equal(await page.isVisible('#connection-name'), false);
+  assert.match(await page.textContent('#connection-message'), /oner.*terminal/i);
+  await page.unroute('**/api/connection*');
+  await page.click('#retry-connection');
+  await page.waitForSelector('#connection-name:enabled');
+  assert.match(await page.textContent('#connection-name option:checked'), /default/i);
+  await page.goto(url('/?view=settings&section=team&name=missing'));
+  await page.waitForSelector('#connection-message.error');
+  assert.equal(await page.inputValue('#connection-name'), '');
+  await page.selectOption('#connection-name', 'default');
+  await page.waitForSelector('#team-url:enabled');
+});
+
+test('a server left from before an update of this checkout is replaced', async (t) => {
+  let clean, draft;
+  if (process.env.PLAYWRIGHT_CORE) {
+    const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    clean = await browser.newPage();
+    draft = await browser.newPage();
+    for (const page of [clean, draft]) {
+      page.setDefaultTimeout(5000);
+      await page.route('https://**', route => route.abort());
+    }
+    await clean.goto(url('/?view=workspace'));
+    await draft.goto(url('/?view=settings'));
+    await draft.fill('#language', 'Italian');
+  }
   const before = await (await fetch(url('/api/panel'))).json();
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'update']);
+  const script = join(repo, 'ui', 'panel.js');
+  const original = readFileSync(script, 'utf8');
+  writeFileSync(script, original + '\n// updated');
+  assert.equal((await (await fetch(url('/panel.js'))).text()).endsWith('// updated'), false);
+  assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, true);
+  if (clean) {
+    await clean.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await clean.waitForSelector('#panel-update');
+  }
   const run = await exec(['--open']);
   assert.equal(run.code, 0, run.out);
   const after_ = await (await fetch(url('/api/panel'))).json();
   assert.notEqual(after_.pid, before.pid);
   assert.notEqual(after_.revision, before.revision);
+  if (clean) {
+    await Promise.all([clean.waitForEvent('load'), clean.evaluate(() => window.dispatchEvent(new Event('focus')))]);
+    assert.equal(await clean.isVisible('#panel-update'), false);
+    await draft.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await draft.waitForSelector('#panel-update');
+    assert.equal(await draft.inputValue('#language'), 'Italian');
+    await draft.route(url('/'), async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/const panelId = "[^"]+"/, 'const panelId = "other"');
+      await route.fulfill({ response, body });
+    }, { times: 1 });
+    await draft.click('#save');
+    await draft.waitForSelector('#result.error');
+    assert.notEqual(JSON.parse(readFileSync(config)).language, 'Italian');
+    await draft.click('#save');
+    await draft.waitForSelector('#result[role=status]');
+    assert.equal(JSON.parse(readFileSync(config)).language, 'Italian');
+  }
+});
+
+test('launching after a local script edit serves the changed script without a commit', async () => {
+  const script = join(repo, 'ui', 'range.js');
+  writeFileSync(script, readFileSync(script, 'utf8') + '\n// local edit');
+  assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, true);
+  const run = await exec(['--open']);
+  assert.equal(run.code, 0, run.out);
+  assert.ok((await (await fetch(url('/range.js'))).text()).endsWith('// local edit'));
+});
+
+async function openProfile(environment) {
+  const run = await exec(['--open'], { ...env, ONER_WORKSPACE: undefined, XDG_DATA_HOME: undefined, ...environment });
+  assert.equal(run.code, 0, run.out);
+  const address = /Panel: (http:\/\/127\.0\.0\.1:\d+)/.exec(run.out)[1];
+  assert.notEqual(address, url(''));
+  return { address, ...await (await fetch(address + '/api/panel')).json() };
+}
+
+test('the panel tracks its own revision when launched from another Git checkout', async (t) => {
+  const other = join(home, 'other');
+  execFileSync('git', ['init', '-q', other]);
+  const panel = await openProfile({ XDG_DATA_HOME: other, GIT_DIR: join(other, '.git') });
+  t.after(() => process.kill(panel.pid));
+  assert.equal(panel.revision, execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
+});
+
+test('different XDG workspace directories open separate panels on the same revision', async (t) => {
+  const ids = new Set();
+  for (const profile of ['first', 'second']) {
+    const panel = await openProfile({ XDG_DATA_HOME: join(home, profile) });
+    assert.ok(!ids.has(panel.panelId));
+    t.after(() => process.kill(panel.pid));
+    ids.add(panel.panelId);
+    assert.equal((await (await fetch(panel.address + '/api/workspace')).json()).path, '~/' + profile + '/oner/workspace');
+  }
+});
+
+test('moving the default workspace keeps the open panel identity', async (t) => {
+  const profile = { HOME: join(home, 'moving'), ONER_WORKSPACE: undefined, XDG_DATA_HOME: undefined };
+  mkdirSync(join(profile.HOME, '.local/share/oner/workspace'), { recursive: true });
+  const before = await openProfile(profile);
+  t.after(() => process.kill(before.pid));
+  execFileSync(process.execPath, [join(repo, 'skills/oneshot/workspace.mjs'), 'where'], { cwd: repo, env: { ...env, ...profile } });
+  assert.ok(existsSync(join(profile.HOME, '.oner/workspace')));
+  const after = await openProfile(profile);
+  if (before.pid !== after.pid) t.after(() => process.kill(after.pid));
+  assert.equal(after.panelId, before.panelId);
 });
 
 test('a config.json with a mistake still serves the panel', async () => {
