@@ -144,10 +144,11 @@ const reviewScript = `
 ObjC.import('AppKit')
 function run(argv) {
   const app = $.NSApplication.sharedApplication
-  app.activateIgnoringOtherApps(true)
+  // osascript starts with a prohibited activation policy.
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory)
   const alert = $.NSAlert.alloc.init
   alert.messageText = 'Review workspace access'
-  alert.addButtonWithTitle('Cancel')
+  const cancel = alert.addButtonWithTitle('Cancel')
   alert.addButtonWithTitle('Allow')
   const box = $.NSScrollView.alloc.initWithFrame($.NSMakeRect(0, 0, 520, 320))
   box.hasVerticalScroller = true
@@ -164,6 +165,18 @@ function run(argv) {
   text.string = argv[0]
   box.documentView = text
   alert.accessoryView = box
+  const panel = alert.window
+  panel.defaultButtonCell = cancel.cell
+  panel.collectionBehavior = $.NSWindowCollectionBehaviorCanJoinAllSpaces |
+    $.NSWindowCollectionBehaviorFullScreenAuxiliary
+  // JXA does not export NSWindowCollectionBehaviorCanJoinAllApplications (macOS 13+).
+  if ($.NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 13) panel.collectionBehavior |= 1 << 18
+  // runModal resets the level. Raise the review above floating overlays but below the menu bar.
+  $.NSNotificationCenter.defaultCenter.addObserverForNameObjectQueueUsingBlock(
+    $.NSWindowDidBecomeKeyNotification, panel, $.NSOperationQueue.mainQueue, () => {
+      panel.level = $.NSMainMenuWindowLevel - 1
+    })
+  app.activateIgnoringOtherApps(true)
   if (alert.runModal !== 1001) throw Error('Cancelled')
 }`;
 
@@ -249,7 +262,7 @@ export function changeAccess(store, keys, mode, name, version, lookup) {
   if (same(before, next)) return;
   if (config) {
     const scope = mode === 'rules' ? 'Read rules only. No task sharing or publishing.' : 'Share team tasks and edits, including waiting edits for this destination. Personal runs stay local.';
-    confirmSharing(`Workspace ${name}\n${displayRemote(config.remote)}\n${scope}\nRegistration needs separate approval.\n\nRepositories (${keys.length})\n${keys.join('\n')}`, keys.length > 1);
+    confirmSharing(`Workspace ${name}\nDestination: ${displayRemote(config.remote)}\n${scope}\nRegistration needs separate approval.\n\nRepositories (${keys.length})\n${keys.join('\n')}`, keys.length > 1);
   }
   const paths = [join(store, 'access.lock'), ...workspaceNames(store).flatMap(n => ['sync.lock', 'edit.lock'].map(file => join(teamDir(store, n), file)))];
   const held = [];
