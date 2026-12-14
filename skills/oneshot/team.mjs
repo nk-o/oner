@@ -620,9 +620,19 @@ export function createTeam(store) {
     }
   }
 
-  function connect(target) {
+  function connect(target, beforeSwitch) {
+    if (!lock()) throw new TeamRefusal('Another workspace operation is running.');
+    try {
+      return installConnection(target, beforeSwitch);
+    } finally {
+      unlock();
+    }
+  }
+
+  function installConnection(target, beforeSwitch) {
     const now = new Date().toISOString();
     if (target === '--personal') {
+      beforeSwitch?.();
       writeJson(configFile, { mode: 'personal', chosen: now });
       return 'This computer works locally. Nothing leaves it; connect a team repository later with `workspace.mjs connect <url>`.';
     }
@@ -641,22 +651,37 @@ export function createTeam(store) {
     const head = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(heads)?.[1];
     const branches = [...heads.matchAll(/\srefs\/heads\/(\S+)$/gm)].map((match) => match[1]);
     const branch = head ?? (branches.includes('main') ? 'main' : branches[0]) ?? 'main';
+    let count;
     const temp = `${clone}.${randomUUID().slice(0, 8)}`;
     try {
       git(null, ['clone', '--quiet', '--no-checkout', url, temp]);
       if (branches.length) {
         git(temp, ['checkout', '--quiet', '-B', branch, `origin/${branch}`]);
-        if (!readJson(join(temp, 'oner.json'), null)) {
+        if (readJson(join(temp, 'oner.json'), null)?.format !== FORMAT) {
           throw new TeamRefusal(`${target} already holds other files and no oner.json, so it is not a team workspace. Use an empty private repository.`);
         }
       }
-      rmSync(clone, { recursive: true, force: true });
-      renameSync(temp, clone);
+      const state = load(temp);
+      repair(state);
+      count = projects(state).length;
+      beforeSwitch?.();
+      const backup = `${temp}.previous`;
+      const previous = statSync(clone, { throwIfNoEntry: false });
+      if (previous) renameSync(clone, backup);
+      try {
+        renameSync(temp, clone);
+        writeJson(configFile, { mode: 'team', remote: url, branch, chosen: now });
+      } catch (error) {
+        if (!statSync(temp, { throwIfNoEntry: false })) renameSync(clone, temp);
+        if (previous) renameSync(backup, clone);
+        throw error;
+      }
+      // A cleanup failure cannot undo an already committed switch.
+      if (previous) try { rmSync(backup, { recursive: true, force: true }); } catch {}
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
-    writeJson(configFile, { mode: 'team', remote: url, branch, chosen: now });
-    const count = projects(load(clone)).length;
+
     return `Connected to the team repository${branches.length ? `, ${count} project${count === 1 ? '' : 's'} so far` : ', which is empty; the first project you add starts it'}. ` +
       'Personal runs and notes stay on this computer; only team records you explicitly add are shared.';
   }

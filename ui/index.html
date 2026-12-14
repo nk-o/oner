@@ -247,8 +247,34 @@
   /* Settings */
   input[type="text"], select { padding: 6px 10px; min-width: 0; border: 0; border-radius: var(--r-control); background: var(--hover); box-shadow: var(--shadow-ring); font-size: 14px; }
   input[type="text"]:focus, select:focus, .date-pop input:focus { outline: 2px solid var(--ink); outline-offset: 0; }
-  #view-settings section { margin-top: 40px; }
-  #view-settings section:first-of-type { margin-top: 0; }
+  #settings { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 32px; align-items: start; }
+  #settings-nav { position: sticky; top: 76px; display: grid; gap: 3px; }
+  #settings-nav a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--r-control); color: var(--prose); font-size: 14px; }
+  #settings-nav a:hover { background: var(--hover); }
+  #settings-nav a[aria-current] { color: var(--ink); background: var(--surface); box-shadow: var(--shadow-control); font-weight: 560; }
+  #settings-nav svg { width: 17px; height: 17px; }
+  #category { display: none; }
+  #settings section:not([hidden]) ~ section { margin-top: 32px; }
+  #settings :is(input, select) { scroll-margin-block: 100px; }
+  #settings .help a, #view-workspace .lead a { text-decoration: underline; text-underline-offset: 3px; }
+  #team-url { width: 100%; }
+  #view-workspace .lead .actions { margin: 0; align-items: center; gap: 16px; font-size: 14px; }
+  #settings-nav a:nth-last-child(2) { margin-top: 12px; }
+  #connection button:disabled { opacity: .5; cursor: default; }
+  #connection-status, #connection-message { flex-basis: 100%; overflow-wrap: anywhere; }
+  #connection-message:empty { display: none; }
+  #connection-message.error { color: var(--danger); }
+  #parallel { width: 96px; }
+  @media (max-width: 880px) {
+    #settings { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    #settings-nav { display: none; }
+    #category { display: block; width: 100%; min-height: 44px; }
+  }
+  @media (max-width: 480px) {
+    .bar-inner p { display: none; }
+    .bar-inner { justify-content: flex-end; }
+    #settings .lang select { max-width: 100%; }
+  }
   #view-settings h2 { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
   .help { color: var(--prose); font-size: 14px; line-height: 22px; margin-bottom: 14px; max-width: 62ch; }
   #view-settings .row + .row { border-top: 1px solid var(--line); }
@@ -365,7 +391,8 @@
   <div id="view-workspace" hidden>
     <div class="lead">
       <h1 class="page-title">Workspace</h1>
-      <button class="btn" id="workspace-refresh">Refresh</button>
+      <div class="actions"><a href="/?view=settings&amp;section=team" data-view-link="settings">Team workspace</a>
+        <button class="btn" id="workspace-refresh">Refresh</button></div>
     </div>
     <div id="workspace" aria-live="polite"></div>
   </div>
@@ -377,7 +404,10 @@
     <p class="notice quiet" id="update" hidden></p>
     <p class="notice" id="settings-status" hidden></p>
     <div id="settings" hidden>
-    <section aria-labelledby="h-lang">
+      <nav id="settings-nav" aria-label="Settings"></nav>
+      <select id="category" aria-label="Settings category"></select>
+      <div>
+    <section data-category="general" aria-labelledby="h-lang">
       <h2 id="h-lang">Language</h2>
       <p class="help">The language your agents reply in. Code, commit messages, and pull requests stay in English.</p>
       <div class="card lang">
@@ -391,52 +421,90 @@
       </div>
     </section>
 
-    <section aria-labelledby="h-local">
+    <section data-category="personal" aria-labelledby="h-local">
       <h2 id="h-local">Personal files</h2>
-      <p class="help" id="local-repository-help">Optional Git repository for your own rules and skills. Team projects use a separate repository in <a href="/?view=workspace" data-view-link="workspace">Workspace</a>. Save and rebuild downloads updates when local files are committed. Commit and push edits to back them up.</p>
+      <p class="help" id="local-repository-help">Optional Git repository for your own rules and skills. Team projects use a separate repository in <a href="/?view=settings&amp;section=team" data-view-link="settings">Team workspace</a>. Save and rebuild downloads updates when local files are committed. Commit and push edits to back them up.</p>
       <div class="card lang">
         <label for="local-repository">Repository</label>
         <input type="text" id="local-repository" placeholder="git@github.com:you/oner-local.git" autocomplete="off" spellcheck="false" aria-describedby="local-repository-help">
       </div>
     </section>
 
-    <section aria-labelledby="h-agents">
+    <section data-category="team" aria-labelledby="h-team">
+      <h2 id="h-team">Team workspace</h2>
+      <p class="help">Share projects, rules and tasks through a private Git repository. Personal runs and files stay separate. Connection changes apply immediately.</p>
+      <form class="card lang" id="connection">
+        <p id="connection-status" role="status">Reading connection…</p>
+        <label for="team-url">Private Git URL</label>
+        <input type="text" id="team-url" placeholder="git@example.com:studio/workspace.git" autocomplete="off" spellcheck="false" aria-describedby="git-help" disabled>
+        <p class="sub" id="git-help">Use an empty repository or an existing Oner workspace. Git uses this computer’s sign-in. Leave out passwords and tokens.</p>
+        <button class="btn primary" id="connect" disabled>Connect</button>
+        <button class="btn" type="button" id="personal" hidden>Use personal mode</button>
+        <p class="sub" id="connection-message" role="status"></p>
+      </form>
+    </section>
+
+    <section data-category="agents" aria-labelledby="h-agents">
       <h2 id="h-agents">Agents</h2>
       <p class="help">Choose where to install rules and skills. Turning an agent off removes only files installed by oner. Delegation and external review have separate settings.</p>
       <div class="card" id="agents"></div>
     </section>
 
-    <section aria-labelledby="h-effort">
+    <section data-category="agents" aria-labelledby="h-effort">
       <h2 id="h-effort">Effort by stage</h2>
       <p class="help">How hard Claude Code and Codex think in the parts of a oneshot run they hand to a subagent. The rest of the run keeps the level you started the session at.</p>
       <div class="card" id="effort"></div>
     </section>
 
-    <section aria-labelledby="h-split">
+    <section data-category="delegation" aria-labelledby="h-providers">
+      <h2 id="h-providers">Delegation</h2>
+      <p class="help">Choose which agents can take delegated work. This does not install agents or enable external review.</p>
+      <div class="card" id="providers"></div>
+    </section>
+
+    <section data-category="delegation" aria-labelledby="h-split">
       <h2 id="h-split">Who builds what</h2>
       <p class="help">Choose who handles new tasks and stages. Model and effort follow the defaults below unless you override them. Changing agents resets both.</p>
       <div class="card" id="split"></div>
     </section>
 
-    <section aria-labelledby="h-review">
+    <section data-category="workflow" aria-labelledby="h-release">
+      <h2 id="h-release">Pull requests</h2>
+      <p class="help">Automatic merging authorizes agents to merge their own pull requests after checks and review. This can trigger production deployments.</p>
+      <div class="card lang">
+        <label for="release">After review</label>
+        <select id="release"><option value="pr">Stop at pull request</option><option value="production">Merge automatically</option></select>
+      </div>
+    </section>
+
+    <section data-category="workflow" aria-labelledby="h-parallel">
+      <h2 id="h-parallel">Parallel work</h2>
+      <p class="help">Limit how many independent stages can run at once. Leave blank for automatic scheduling.</p>
+      <div class="card lang">
+        <label for="parallel">Concurrent stages</label>
+        <input type="text" inputmode="numeric" id="parallel" pattern="[1-9][0-9]*" title="Enter a whole number above zero or leave blank" placeholder="Auto">
+      </div>
+    </section>
+
+    <section data-category="reviews" aria-labelledby="h-review">
       <h2 id="h-review">External review</h2>
       <p class="help">Models that review a change before you see it. Each needs its own CLI and subscription.</p>
       <div class="card" id="reviewers"></div>
     </section>
 
-    <section aria-labelledby="h-bots">
+    <section data-category="reviews" aria-labelledby="h-bots">
       <h2 id="h-bots">Review bots</h2>
       <p class="help">Bots that review a pull request on the repository's side. Wait holds a pull request until the bot finishes, once it shows up there. Request also asks it with a comment after each push. Their comments are answered in every mode.</p>
       <div class="card" id="bots"></div>
     </section>
 
-    <section aria-labelledby="h-behavior">
+    <section data-category="general" aria-labelledby="h-behavior">
       <h2 id="h-behavior">Agent settings</h2>
       <p class="help">Written into each agent's own settings, so they hold in every app that runs it. Model, effort, and permissions stay with that app.</p>
       <div class="card" id="behavior"></div>
     </section>
 
-    <section aria-labelledby="h-skills">
+    <section data-category="skills" aria-labelledby="h-skills">
       <div class="skills-head">
         <div>
           <h2 id="h-skills">Skills</h2>
@@ -453,6 +521,7 @@
       <p>For anything this page does not cover, ask your agent to configure oner.</p>
       <p id="version"></p>
     </footer>
+      </div>
   </div>
   </div>
 </main>
@@ -498,6 +567,9 @@ function draftFrom(s) {
     effort: Object.fromEntries(s.effort.map((e) => [e.stage, e.level])),
     reviewers: Object.fromEntries(s.reviewers.map((r) => [r.name, { enabled: r.enabled, model: r.model, ...(r.effort ? { effort: r.effort } : {}) }])),
     reviewBots: Object.fromEntries(s.reviewBots.map((b) => [b.name, b.mode])),
+    executors: Object.fromEntries((s.executors ?? []).map((x) => [x.name, x.enabled])),
+    parallel: s.parallel,
+    oneshotRelease: s.oneshotRelease,
     assignments: s.assignments.map((a) => ({ ...a })),
     browser: s.browser,
     attribution: s.attribution,
@@ -521,6 +593,9 @@ function changes() {
   for (const [name, on] of Object.entries(draft.targets)) {
     if (on !== base.targets[name]) (out.targets ??= {})[name] = on;
   }
+  for (const [name, on] of Object.entries(draft.executors)) {
+    if (on !== base.executors[name]) (out.executors ??= {})[name] = on;
+  }
   for (const [stage, level] of Object.entries(draft.effort)) {
     if (level !== base.effort[stage]) (out.effort ??= {})[stage] = level;
   }
@@ -532,7 +607,7 @@ function changes() {
   for (const [name, mode] of Object.entries(draft.reviewBots)) {
     if (mode !== base.reviewBots[name]) (out.reviewBots ??= {})[name] = mode;
   }
-  for (const key of ["browser", "attribution", "telemetry", "guard", "autoCompact", "localRepository"]) {
+  for (const key of ["browser", "attribution", "telemetry", "guard", "autoCompact", "localRepository", "parallel", "oneshotRelease"]) {
     if (draft[key] !== base[key]) out[key] = draft[key];
   }
   const assign = draft.assignments.map((a) => ({ ...a, work: a.work.trim() }));
@@ -598,9 +673,10 @@ function renderReviewers() {
 }
 
 function renderSplit() {
-  const enabled = state.executors.filter((x) => x.enabled);
+  const executors = state.executors.map((x) => ({ ...x, enabled: draft.executors[x.name] }));
+  const enabled = executors.filter((x) => x.enabled);
   const rows = draft.assignments.map((a, i) => {
-    const provider = state.executors.find((x) => x.name === a.executor);
+    const provider = executors.find((x) => x.name === a.executor);
     const field = (name, control) => el("label", { class: "sub" }, name, control);
     const work = el("input", { type: "text", id: `work-${i}`, value: a.work, placeholder: "e.g. Code and API",
       required: true, pattern: String.raw`(?=.*\S)[^\|]+`, title: "Enter a kind of work without a vertical bar.",
@@ -612,7 +688,7 @@ function renderSplit() {
         renderSplit();
         refreshBar();
         $(`agent-${i}`).focus();
-      } }, state.executors.map((x) => el("option", { value: x.name, selected: x.name === a.executor,
+      } }, executors.map((x) => el("option", { value: x.name, selected: x.name === a.executor,
         disabled: !x.enabled }, x.enabled ? x.label : `${x.label} (off)`)));
     const tiers = Object.entries(provider.tiers);
     const labels = { lead: "Planning and design", build: "Implementation", light: "Read-only" };
@@ -658,7 +734,7 @@ function renderSplit() {
       el("div", { class: "assignment-actions" }, reset, remove));
   });
   const add = el("div", { class: "row" }, el("span"),
-    el("div", { class: "sub" }, !enabled.length ? "Enable an executor in your configuration to add a preference." :
+    el("div", { class: "sub" }, !enabled.length ? "Enable an agent above to add a preference." :
       rows.length ? "" : "No work preferences set."),
     el("button", { type: "button", class: "btn", id: "add-work", disabled: !enabled.length, onclick: () => {
       draft.assignments.push({ work: "", executor: enabled[0].name });
@@ -771,6 +847,14 @@ function render() {
   $("language").value = draft.language;
   $("local-repository").value = draft.localRepository ?? "";
   renderUpdate();
+  $("release").value = draft.oneshotRelease;
+  $("parallel").value = draft.parallel === "auto" ? "" : draft.parallel;
+  $("providers").replaceChildren(...state.executors.map((x) => el("div", { class: "row" },
+    toggle(`delegate-${x.name}`, draft.executors[x.name], `Delegate to ${x.label}`, (e) => {
+      draft.executors[x.name] = e.target.checked;
+      renderSplit();
+      refreshBar();
+    }), el("span", { class: "title" }, x.label), el("span", { class: "aside" }, x.cliFound ? "CLI found" : "CLI not found"))));
   renderAgents();
   renderEffort();
   renderSplit();
@@ -779,7 +863,7 @@ function render() {
   renderBehavior();
   renderSkills();
   $("config-path").textContent = tilde(state.configPath ?? `${state.repo}/config.json`);
-  $("settings-location").hidden = false;
+  $("settings-location").hidden = $("category").value === "team";
   const v = state.version;
   $("version").textContent = v.commit ? `Version ${v.commit} from ${v.date}, branch ${v.branch}.` : "";
   $("settings").hidden = false;
@@ -808,6 +892,13 @@ async function load() {
   }
 }
 
+$("release").addEventListener("change", (e) => { draft.oneshotRelease = e.target.value; refreshBar(); });
+$("parallel").addEventListener("input", ({ target }) => {
+  const n = Number(target.value);
+  target.setCustomValidity(!target.value || Number.isSafeInteger(n) ? "" : "Enter a whole number in range.");
+  draft.parallel = !target.value ? "auto" : target.validity.valid ? n : target.value;
+  refreshBar();
+});
 $("language").addEventListener("input", (e) => { draft.language = e.target.value.trim(); refreshBar(); });
 $("local-repository").addEventListener("input", (e) => { draft.localRepository = e.target.value.trim() || null; refreshBar(); });
 $("filter").addEventListener("input", renderSkills);
@@ -815,6 +906,11 @@ $("discard").addEventListener("click", () => { draft = draftFrom(state); $("resu
 $("save").addEventListener("click", async () => {
   const invalid = $("settings").querySelector(":invalid");
   if (invalid) {
+    const category = invalid.closest?.("[data-category]")?.dataset.category;
+    if (category && category !== $("category").value) {
+      $("category").value = category;
+      $("category").dispatchEvent(new Event("change"));
+    }
     invalid.reportValidity();
     return;
   }
@@ -840,6 +936,7 @@ $("save").addEventListener("click", async () => {
     showResult("error", `Not saved: ${err.message}`);
   } finally {
     $("settings").inert = false;
+    if (document.body?.dataset.view === "settings") $("result").scrollIntoView({ block: "center" });
     $("discard").disabled = false;
     button.disabled = false;
     button.textContent = "Save and rebuild";

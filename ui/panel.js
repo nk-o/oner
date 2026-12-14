@@ -735,6 +735,101 @@ window.addEventListener('beforeunload', (e) => {
   if (dirtyFile() || (draft && dirty())) e.preventDefault();
 });
 
+// --- Settings ------------------------------------------------------------
+
+const categories = [
+  ['general', 'General', 'M3 7h4m4 0h10M3 17h10m4 0h4M7 4v6h4V4zM13 14v6h4v-6z'],
+  ['agents', 'Agents', 'M5 6h14a2 2 0 0 1 2 2v10H3V8a2 2 0 0 1 2-2ZM12 3v3M8 11v2m8-2v2'],
+  ['delegation', 'Delegation', 'M4 3h6v6H4zM14 15h6v6h-6zM7 9v6q0 3 3 3h4M13 6h5v5m-6 1 6-6'],
+  ['reviews', 'Reviews', 'M4 4h16v13H9l-5 4zM8 10l3 3 5-5'],
+  ['workflow', 'Workflow', 'M6 9v6m12-6v3q0 6-6 6H9M3 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0'],
+  ['skills', 'Skills', 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'],
+  ['personal', 'Personal files', 'M3 5h7l2 3h9v11H3z'],
+  ['team', 'Team workspace', 'M2 20v-2q0-5 7-5t7 5v2M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M16 4q6 3 0 6m2 4q4 1 4 6'],
+];
+
+for (const [key, label, path] of categories) {
+  const link = el('a', { href: `/?view=settings&section=${key}`, 'data-view-link': 'settings', 'data-section': key });
+  link.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+  link.append(label);
+  $('settings-nav').append(link);
+  $('category').append(el('option', { value: key }, label));
+}
+
+function showCategory() {
+  const requested = new URLSearchParams(location.search).get('section');
+  const current = categories.some(([key]) => key === requested) ? requested : 'general';
+  $('category').value = current;
+  for (const link of $('settings-nav').children) {
+    if (link.dataset.section === current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const section of document.querySelectorAll('[data-category]')) section.hidden = section.dataset.category !== current;
+  $('settings-location').hidden = current === 'team';
+  if (current === 'team' && !connecting) readConnection();
+}
+
+function navigateCategory(key) {
+  history.pushState(null, '', `/?view=settings&section=${key}`);
+  showCategory();
+  window.scrollTo(0, 0);
+}
+
+$('category').addEventListener('change', (e) => navigateCategory(e.target.value));
+
+let connectionVersion;
+let connecting = false;
+async function readConnection(change) {
+  if (connecting) return;
+  connecting = true;
+  const message = $('connection-message');
+  const field = $('team-url');
+  const status = $('connection-status');
+  const button = $('connect');
+  const personal = $('personal');
+  field.disabled = button.disabled = personal.disabled = true;
+  message.classList.remove('error');
+  message.textContent = change ? 'Switching workspace…' : '';
+  try {
+    const response = await fetch('/api/connection', change ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN },
+      body: JSON.stringify({ ...change, version: connectionVersion }),
+    } : {});
+    const result = await response.json();
+    if (!response.ok) {
+      message.classList.add('error');
+      message.textContent = result.error;
+      if (!change) connectionVersion = undefined;
+      return;
+    }
+    connectionVersion = result.version;
+    status.textContent = result.repository
+      ? `Connected to ${result.repository}${result.pending ? ' · Pending edits: ' + result.pending : ''}`
+      : 'Personal mode · No team connected';
+    personal.hidden = !result.repository;
+    button.textContent = result.repository ? 'Change repository' : 'Connect';
+    if (change) {
+      field.value = '';
+      message.textContent = 'Workspace updated.';
+      if (view === 'workspace') refreshWorkspace();
+    }
+  } catch {
+    connectionVersion = undefined;
+    message.classList.add('error');
+    message.textContent = 'Could not confirm the connection. Reload to check its status.';
+  } finally {
+    connecting = false;
+    field.disabled = button.disabled = personal.disabled = !connectionVersion;
+    if (!connectionVersion) status.textContent = 'Connection unknown';
+  }
+}
+
+$('connection').addEventListener('submit', (event) => {
+  event.preventDefault();
+  readConnection({ url: $('team-url').value.trim() });
+});
+$('personal').addEventListener('click', () => readConnection({ personal: true }));
+
 // --- Navigation ----------------------------------------------------------
 
 function show(next) {
@@ -758,6 +853,7 @@ function show(next) {
   if (next === 'workspace') refreshWorkspace();
   if (next === 'machine') pollMachine();
   if (next === 'skills' && !local) refreshLocal().catch((err) => { $('local').replaceChildren(el('p', { class: 'loading', role: 'alert' }, err.message)); });
+  if (next === 'settings') showCategory();
   if (next === 'settings' && !settingsLoaded) {
     settingsLoaded = true;
     load();
@@ -775,6 +871,7 @@ for (const a of document.querySelectorAll('[data-view-link]')) {
     e.preventDefault();
     history.pushState(null, '', a.getAttribute('href'));
     show(a.dataset.viewLink);
+    if (a.dataset.viewLink === 'settings') window.scrollTo(0, 0);
   });
 }
 window.addEventListener('popstate', () => {

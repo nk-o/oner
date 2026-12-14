@@ -150,3 +150,14 @@ test('a local attempt that Git did not accept never appears as confirmed work', 
   git('commit', '-qam', 'Remove repository locally');
   assert.equal(workspace(project).tasks, null);
 });
+
+test('the panel accepts only credential-free team Git addresses and keeps the previous connection on failure', async (t) => {
+  const put = fixture(t);
+  const { changeConnection, connection } = await import('../panel/workspace.mjs');
+  const file = put('team/config.json', { mode: 'personal', chosen: 'before' });
+  for (const url of ['--personal', '/tmp/demo', 'file:///tmp/demo', 'https://user:pass@example.test/demo',
+    'https://example.test/demo?token=test', 'git@-host:repo', 'ssh://other@example.test/repo', 'https://example.test/../demo']) {
+    assert.match(changeConnection({ url, version: connection().version }).error, /address/);
+  }
+  assert.equal(JSON.parse(readFileSync(file)).chosen, 'before');
+});

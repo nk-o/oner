@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -45,7 +46,7 @@ before(async () => {
   }
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh: not logged in" >&2\nexit 1\n');
   chmodSync(join(bin, 'gh'), 0o755);
-  env = { ...process.env, ONER_CONFIG: '', HOME: home, PATH: `${bin}:${process.env.PATH}` };
+  env = { ...process.env, ONER_CONFIG: '', ONER_WORKSPACE: join(home, '.oner', 'workspace'), HOME: home, PATH: `${bin}:${process.env.PATH}` };
 });
 
 after(async () => {
@@ -90,7 +91,7 @@ test('a forged Host is refused, and a write needs the token', async () => {
     child.on('exit', () => done(out));
   });
   assert.equal(forged, '403');
-  for (const path of ['/api/local/save', '/api/config', '/api/today']) {
+  for (const path of ['/api/local/save', '/api/connection', '/api/config', '/api/today']) {
     assert.equal((await fetch(url(path), { method: 'POST', body: '{}' })).status, 403, path);
   }
   assert.equal((await fetch(url('/api/today'), { method: 'DELETE', headers: { 'X-Token': token } })).status, 405);
@@ -196,6 +197,108 @@ test('saving a personal repository downloads files and clearing it keeps the che
   const refused = await post('/api/config', { localRepository: 'ext::unsafe' });
   assert.equal(refused.status, 400);
   assert.equal(JSON.parse(readFileSync(config, 'utf8')).local.repository, null);
+});
+
+test('team connection stages real Git clones and protects work when switching', async (t) => {
+  const wrapper = join(home, 'bin', 'git');
+  const actual = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  const git = (...args) => execFileSync(actual, args, { env });
+  const dir = join(env.ONER_WORKSPACE, 'team');
+  const remote = 'https://example.test/';
+  const change = (body) => post('/api/connection', body);
+  const read = async () => (await fetch(url('/api/connection'))).json();
+  for (const name of ['first', 'second', 'broken']) git('init', '-q', '-b', 'main', join(home, name));
+  const broken = join(home, 'broken');
+  writeFileSync(join(broken, 'oner.json'), '{"format":1}');
+  mkdirSync(join(broken, 'projects'));
+  writeFileSync(join(broken, 'projects', 'bad.json'), '{');
+  git('-C', broken, 'add', '.');
+  git('-C', broken, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', 'commit', '-qm', 'Malformed project');
+  // Simulate the anonymous Git host only. Signed-in Git reads the local fixtures.
+  writeFileSync(wrapper, `#!/bin/sh
+if [ "$GIT_CONFIG_GLOBAL" = /dev/null ]; then echo "Authentication failed" >&2; exit 1; fi
+exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
+`, { mode: 0o755 });
+  t.after(() => rmSync(wrapper));
+  const initial = await read();
+  const first = await change({ version: initial.version, url: remote + 'first' });
+  assert.equal(first.body.repository, 'example.test/first');
+  const { version } = first.body;
+  assert.equal((await change({ version: initial.version, personal: true })).status, 400);
+  for (const name of ['broken', 'missing']) {
+    const refused = await change({ version, url: remote + name });
+    assert.equal(refused.status, 400);
+    assert.doesNotMatch(refused.body.error, /example.test|broken|missing/);
+    assert.deepEqual(await read(), first.body);
+    assert.equal(git('-C', join(dir, 'repo'), 'config', 'remote.origin.url').toString().trim(), remote + 'first');
+  }
+  for (const [file, text] of [
+    ['launch/run.json', '{"state":"running"}'],
+    ['pending/edit.json', JSON.stringify({ team: remote + 'first' })],
+    ['repo/unshared', 'draft'],
+  ]) {
+    mkdirSync(join(dir, file.split('/')[0]), { recursive: true });
+    writeFileSync(join(dir, file), text);
+    assert.equal((await change({ version, personal: true })).status, 400);
+    assert.equal((await change({ version, url: remote + 'second' })).status, 400);
+    assert.equal(readFileSync(join(dir, file), 'utf8'), text);
+    rmSync(join(dir, file));
+  }
+  const second = await change({ version, url: remote + 'second' });
+  assert.equal(second.body.repository, 'example.test/second');
+  assert.equal((await change({ version: second.body.version, personal: true })).body.repository, null);
+});
+
+test('settings preserve drafts through keyboard navigation, history, validation and mobile saves', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async (t) => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const assign = [{ work: 'Design', executor: 'codex', model: 'demo', effort: 'high' }];
+  assert.equal((await post('/api/config', { assign })).status, 200);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.route('https://**', (route) => route.abort());
+  await page.goto(url('/?view=settings&section=workflow'));
+  await page.fill('#parallel', '0');
+  await page.locator('#settings-nav [data-section=general]').press('Enter');
+  await page.fill('#language', 'German');
+  await page.goBack();
+  assert.equal(await page.inputValue('#parallel'), '0');
+  await page.goForward();
+  assert.equal(await page.inputValue('#language'), 'German');
+  await page.click('#save');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'parallel');
+  await page.click('#discard');
+  assert.equal(await page.inputValue('#parallel'), '');
+  await page.setViewportSize({ width: 360, height: 720 });
+  for (const key of ['general', 'agents', 'team', 'personal', 'skills', 'reviews', 'delegation', 'workflow']) {
+    await page.selectOption('#category', key);
+    assert.equal(await page.locator('[data-category]:visible').first().getAttribute('data-category'), key);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0, key);
+  }
+  await page.fill('#parallel', '3');
+  await page.selectOption('#release', 'production');
+  await page.selectOption('#category', 'delegation');
+  const provider = page.locator('#delegate-codex');
+  const enabled = await provider.isChecked();
+  await provider.click();
+  await page.click('#save');
+  await page.waitForSelector('#result');
+  assert.match(await page.textContent('#result'), /Saved and rebuilt/);
+  const saved = JSON.parse(readFileSync(config));
+  assert.equal(saved.orchestration.parallel, 3);
+  assert.equal(saved.oneshot.release, 'production');
+  assert.equal(saved.executors.codex.enabled, !enabled);
+  assert.deepEqual(saved.executors.assign, assign);
+  await page.click('[data-tab][data-view-link=workspace]');
+  await page.click('#view-workspace a[data-view-link=settings]');
+  await page.fill('#team-url', 'https://reader:password@example.test/repo');
+  await page.click('#connect');
+  await page.waitForSelector('#connection-message.error');
+  assert.doesNotMatch(await page.textContent('#connection-message'), /password@example/);
+  assert.doesNotMatch(page.url(), /reader/);
 });
 
 test('a server left from before an update of this checkout is replaced', async () => {

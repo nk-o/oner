@@ -13,10 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { assertCheckoutLocation, BuildError, configSchema, loadConfig, readConfig, saveConfig, validateConfig } from '../build/config.mjs';
 import { build } from '../build/install.mjs';
 import { status } from '../build/status.mjs';
-import { PROVIDERS, TARGETS } from '../build/targets.mjs';
+import { EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
-import { workspace } from '../panel/workspace.mjs';
+import { changeConnection, connection, workspace } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
 const args = process.argv.slice(2);
@@ -65,7 +65,16 @@ function merge(raw, body, file) {
     if (r && typeof r === 'object') next.externalReview[name] = { ...raw.externalReview?.[name], ...r };
   }
   if (body.reviewBots && typeof body.reviewBots === 'object') next.reviewBots = { ...raw.reviewBots, ...body.reviewBots };
-  if (Array.isArray(body.assign)) next.executors = { ...raw.executors, assign: body.assign };
+  if (body.executors || Array.isArray(body.assign)) {
+    next.executors = { ...raw.executors };
+    if (Array.isArray(body.assign)) next.executors.assign = body.assign;
+    for (const name of Object.keys(EXECUTORS)) {
+      const enabled = body.executors?.[name];
+      if (typeof enabled === 'boolean') next.executors[name] = { ...raw.executors?.[name], enabled };
+    }
+  }
+  if (body.parallel !== undefined) next.orchestration = { ...raw.orchestration, parallel: body.parallel };
+  if (body.oneshotRelease !== undefined) next.oneshot = { ...raw.oneshot, release: body.oneshotRelease };
   for (const key of ['browser', 'attribution', 'telemetry', 'guard']) {
     if (typeof body[key] === 'boolean') next[key] = { ...raw[key], enabled: body[key] };
   }
@@ -104,6 +113,15 @@ function handler(port, panel) {
       if (req.method !== 'GET') {
         if (req.headers['x-token'] !== token) return send(res, 403, { error: 'Reload the page and try again.' });
         if (req.method !== 'POST') return send(res, 405, { error: 'Not allowed.' });
+      }
+      if (path === '/api/connection') {
+        try {
+          if (req.method === 'GET') return send(res, 200, connection());
+          const result = changeConnection(await readBody(req, 4096));
+          return send(res, result.error ? 400 : 200, result);
+        } catch {
+          return send(res, 400, { error: 'Could not read the workspace. Check the local files and reload.' });
+        }
       }
       if (req.method === 'GET') {
         if (path === '/') return send(res, 200, page(), 'text/html; charset=utf-8');
