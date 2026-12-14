@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -57,7 +58,10 @@ test('the offline summary counts pending edits for one team and opens one projec
   put('team/config.json', { mode: 'team', remote, branch: 'main' });
   const project = 'p-aaaaaaaaaa';
   const repo = 'example.test/studio/reader';
-  const edit = { id: 'edit', op: 'create', team: remote, project: {
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const access = `access/${hash(repo)}.json`;
+  put(access, { mode: 'team', name: 'default', destination: hash(remote) });
+  const edit = { id: 'edit', op: 'create', team: remote, sources: [repo], project: {
     id: project, name: 'Reader', purpose: 'Read guides', repos: { [repo]: { role: 'app' } },
     rules: { first: { mandatory: true, roles: ['app'], text: 'Check the index' }, other: { roles: ['service'], text: 'Other role' } },
   } };
@@ -83,6 +87,9 @@ test('the offline summary counts pending edits for one team and opens one projec
   assert.doesNotMatch(JSON.stringify(details), /password|hidden|Other role|Old work|Raw output|Unrelated purpose/);
   assert.equal(workspace('../config'), null);
   assert.deepEqual(JSON.parse(readFileSync(path)), edit);
+  put(access, { mode: 'personal' });
+  assert.equal(workspace().team.pending, 0);
+  assert.equal(workspace(project), null);
 });
 
 test('a broken team copy does not hide personal work or return parser details', (t) => {

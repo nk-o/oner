@@ -805,7 +805,7 @@ async function readConnection(change) {
     connectionVersion = result.version;
     status.textContent = result.repository
       ? `Connected to ${result.repository}${result.pending ? ' · Pending edits: ' + result.pending : ''}`
-      : 'Personal mode · No team connected';
+      : 'Personal mode · No default workspace connected';
     personal.hidden = !result.repository;
     button.textContent = result.repository ? 'Change repository' : 'Connect';
     if (change) {

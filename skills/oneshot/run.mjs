@@ -8,7 +8,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, wri
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { createTeam } from './team.mjs';
-import { ensureIgnored, hasTask, resumeBranch, save, store, taskId, tasks, repoKey } from './workspace.mjs';
+import { ensureIgnored, hasTask, resumeBranch, save, store, taskId, tasks, repoKey, teamRepoKey } from './workspace.mjs';
 
 const lanes = new URL('./lanes/', import.meta.url);
 const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
@@ -227,7 +227,7 @@ function openRun(root, branch, args) {
   mkdirSync(directory);
   writeAtomic(path, lines.join('\n'));
   saveCopy(path);
-  if (teamTask) createTeam(store()).bindRun(teamTask, attempt, path);
+  if (teamTask) createTeam(store(), teamRepoKey(root)).bindRun(teamTask, attempt, path);
   return `${summary ?? team}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in team Git.\n` : ''}${relative(root, path)}\n${output}`;
 }
 
@@ -414,16 +414,17 @@ function main([command, ...args]) {
     const { attempt: claimed, summary } = claim(root, teamTask, undefined, path);
     team = summary;
     lines.splice(lines.findIndex((line) => line.startsWith('Team task. ')) + 1, 0, `Team attempt. ${claimed}`);
-    createTeam(store()).bindRun(teamTask, claimed, path);
+    createTeam(store(), teamRepoKey(root)).bindRun(teamTask, claimed, path);
   } else if (held.attempt && held.attempt !== attempt) {
-    const local = createTeam(store()).launched(teamTask);
+    const workspaceTeam = createTeam(store(), teamRepoKey(root));
+    const local = workspaceTeam.launched(teamTask);
     const bound = local?.run;
     if (bound && bound !== path && active(bound, local.at)) {
       throw new Refusal(`Attempt ${held.attempt} of team task ${teamTask} belongs to the run in ${bound}. Continue there; this run's attempt ${attempt} no longer holds the task.`);
     }
-    holdsHandoff(root, createTeam(store()), teamTask);
+    holdsHandoff(root, workspaceTeam, teamTask);
     lines[attemptAt] = `Team attempt. ${held.attempt}`;
-    createTeam(store()).bindRun(teamTask, held.attempt, path);
+    workspaceTeam.bindRun(teamTask, held.attempt, path);
   }
   const output = updateRun(command, args, lines);
   const after = lines.join('\n');
@@ -437,7 +438,8 @@ function main([command, ...args]) {
 function teamBoundary(root, task, confirm = false, attempt = undefined, held = {}) {
   let result;
   try {
-    result = createTeam(store()).boundary(repoKey(root), { gate: true, task, confirm, attempt });
+    const repo = teamRepoKey(root);
+    result = createTeam(store(), repo).boundary(repo, { gate: true, task, confirm, attempt });
   } catch (error) {
     if (task) throw new Refusal(error.message);
     process.stderr.write(`The team workspace was not checked: ${error.message.trim()}\n`);
@@ -467,10 +469,11 @@ function holdsHandoff(root, team, task) {
 }
 
 function claim(root, task, executor, path) {
-  const team = createTeam(store());
+  const repo = teamRepoKey(root);
+  const team = createTeam(store(), repo);
   let started;
   try {
-    started = team.start(repoKey(root), task, { executor, root, here: true, run: path });
+    started = team.start(repo, task, { executor, root, here: true, run: path });
   } catch (error) {
     throw new Refusal(error.message);
   }
@@ -482,7 +485,7 @@ function claim(root, task, executor, path) {
   }
   // Only the attempt's first run starts from the handoff; later runs may have rewritten it.
   if (!started.run) holdsHandoff(root, team, task);
-  const context = team.taskBoundary(team.view(), repoKey(root), task);
+  const context = team.taskBoundary(team.view(), repo, task);
   if (context.blocked) throw new Refusal(context.text);
   return { attempt: started.attempt, summary: `${context.text}\n` };
 }

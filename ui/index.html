@@ -432,12 +432,12 @@
 
     <section data-category="team" aria-labelledby="h-team">
       <h2 id="h-team">Team workspace</h2>
-      <p class="help">Share projects, rules and tasks through a private Git repository. Personal runs and files stay separate. Connection changes apply immediately.</p>
+      <p class="help">Connect the default workspace for shared projects, rules and tasks. Each repository needs separate approval to share with this team. Changes apply immediately.</p>
       <form class="card lang" id="connection">
         <p id="connection-status" role="status">Reading connection…</p>
         <label for="team-url">Private Git URL</label>
         <input type="text" id="team-url" placeholder="git@example.com:studio/workspace.git" autocomplete="off" spellcheck="false" aria-describedby="git-help" disabled>
-        <p class="sub" id="git-help">Use an empty repository or an existing Oner workspace. Git uses this computer’s sign-in. Leave out passwords and tokens.</p>
+        <p class="sub" id="git-help">Use an empty private repository or an existing Oner workspace. Git uses this computer’s sign-in. Leave out passwords and tokens.</p>
         <button class="btn primary" id="connect" disabled>Connect</button>
         <button class="btn" type="button" id="personal" hidden>Use personal mode</button>
         <p class="sub" id="connection-message" role="status"></p>

@@ -223,6 +223,7 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
   const initial = await read();
   const first = await change({ version: initial.version, url: remote + 'first' });
   assert.equal(first.body.repository, 'example.test/first');
+  assert.equal(existsSync(join(env.ONER_WORKSPACE, 'access')), false);
   const { version } = first.body;
   assert.equal((await change({ version: initial.version, personal: true })).status, 400);
   for (const name of ['broken', 'missing']) {

@@ -147,6 +147,7 @@ export function changeConnection(body) {
       const repo = join(folder, 'repo');
       if (body.version !== current.version) error = stale;
       else if (current.pending) error = 'Sync pending edits before switching workspaces.';
+      else if (team.hasLocalEdits()) error = 'This workspace has unshared edits. Check repository access and sync before switching.';
       else if (team.activeLaunch()) {
         error = 'Retry unconfirmed task starts, then pause or finish active team tasks before switching workspaces.';
       } else if (statSync(repo, { throwIfNoEntry: false })) {
