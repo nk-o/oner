@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { BuildError } from './config.mjs';
 import { scratchPath } from '../skills/oneshot/oner-home.mjs';
@@ -25,7 +25,14 @@ function repositoryKey(repository) {
 }
 
 function installClone(repo, local, repository) {
-  const temporary = mkdtempSync(join(scratchPath(), 'local-clone-'));
+  const scratch = scratchPath();
+  const destination = existsSync(local) ? local : repo;
+  // The final rename can only publish a complete clone on the destination filesystem.
+  const prefix = statSync(scratch).dev === statSync(destination).dev
+    ? join(scratch, 'local-clone-')
+    : statSync(dirname(repo)).dev === statSync(destination).dev
+      ? join(dirname(repo), '.oner-local-clone-') : join(dirname(local), '.local-clone-');
+  const temporary = mkdtempSync(prefix);
   try {
     git(repo, 'clone', '--', repository, temporary);
     git(temporary, 'rev-parse', '--verify', 'HEAD');

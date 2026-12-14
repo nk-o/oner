@@ -5,6 +5,11 @@ for checkout selection and [Team tasks]({{skills_dir}}/oneshot/references/team.m
 for linked runs. Open a linked run with `--executor "T3 Code"`.
 When T3 lists several repository roots, pass each as `--root <checkout>` to `context`.
 
+If the Codex sandbox refuses writes to Oner state, get the absolute directory from
+`workspace.mjs where` and use the host's approval path for commands that write there.
+For a writable directory the host already grants, use the same path for the dispatcher and
+its workers; the board, inbox, and run state must all resolve to the same workspace.
+
 Use the native subagent tool for a child with the same provider, an available model, and no
 extra settings. Use `delegate_task` for a background child, a different provider, named
 settings, a separate checkout, or a request that names that tool. Use `isolation: "worktree"`

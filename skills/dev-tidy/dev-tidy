@@ -300,11 +300,30 @@ is_protected() {
 # need migrating. A sibling's central run does not keep this worktree.
 open_run_in() {
   local state branch log
-  grep -qxE 'Status\. (running|waiting)' "$1"/.oner/*/oneshot.md "$1"/.specs/*/oneshot.md 2>/dev/null && return 0
+  for log in "$1"/.oner/*/oneshot.md "$1"/.specs/*/oneshot.md; do
+    [ -f "$log" ] || continue
+    if [ ! -r "$log" ]; then
+      printf '%s\n' "Kept $1 because $log could not be read." >&2
+      return 0
+    fi
+    grep -qxE 'Status\. (running|waiting)' "$log" && return 0
+  done
   branch="$(git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
   [ "$branch" != HEAD ] || return 1
-  state="$(node "$(dirname "$0")/../oneshot/project-state.mjs" "$1" 2>/dev/null)" || return 1
+  if ! state="$(node "$(dirname "$0")/../oneshot/project-state.mjs" "$1" 2>/dev/null)"; then
+    printf '%s\n' "Kept $1 because its Oner state could not be inspected." >&2
+    return 0
+  fi
+  if [ -d "$state" ] && [ ! -r "$state" ]; then
+    printf '%s\n' "Kept $1 because its Oner state could not be read." >&2
+    return 0
+  fi
   for log in "$state"/*/oneshot.md; do
+    [ -f "$log" ] || continue
+    if [ ! -r "$log" ]; then
+      printf '%s\n' "Kept $1 because $log could not be read." >&2
+      return 0
+    fi
     if grep -qxF "Branch. $branch" "$log" 2>/dev/null && grep -qxE 'Status\. (running|waiting)' "$log"; then return 0; fi
   done
   return 1
@@ -315,9 +334,15 @@ open_run_in() {
 # worktree holds its run log until series.mjs archives it. "*" without jq.
 series_branches() {
   local program slug state
-  state="$(node "$(dirname "$0")/../oneshot/project-state.mjs" "$1" 2>/dev/null)" || state=""
+  if ! state="$(node "$(dirname "$0")/../oneshot/project-state.mjs" "$1" 2>/dev/null)" ||
+    { [ -d "$state" ] && [ ! -r "$state" ]; }; then
+    printf '%s\n' "Kept worktrees of $1 because its Oner series could not be inspected." >&2
+    echo '*'
+    return 0
+  fi
   for program in "${state:-$1/.oner}"/*/program.json "$1"/.oner/*/program.json "$1"/.specs/*/program.json; do
     [ -f "$program" ] || continue
+    [ -r "$program" ] || { printf '%s\n' "Kept worktrees of $1 because $program could not be read." >&2; echo '*'; return 0; }
     command -v jq >/dev/null 2>&1 || { echo '*'; return 0; }
     slug="$(basename "$(dirname "$program")" | sed -E 's/^[0-9]+-//')"
     jq -r --arg slug "$slug" '

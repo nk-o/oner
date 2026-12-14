@@ -137,7 +137,7 @@ export function writeEvalPlugin(repo, config, dir, { local, quick = false } = {}
   if (quick) writeQuickEvalHook(dir);
 }
 
-export function copyEvalCases(source, destination, { quick = false } = {}) {
+export function copyEvalCases(source, destination, { quick = false, legacyState = false } = {}) {
   const excluded = quick ? 'full-' : 'quick-';
   cpSync(source, destination, {
     recursive: true,
@@ -147,9 +147,14 @@ export function copyEvalCases(source, destination, { quick = false } = {}) {
       return !name.startsWith(excluded) && !/^(?:(?:quick|full)-)?codex-/.test(name);
     },
   });
+  const fixtureState = join(destination, 'project-state.sh');
+  if (legacyState && existsSync(fixtureState)) {
+    const script = readFileSync(fixtureState, 'utf8');
+    write(fixtureState, 'ONER_EVAL_LEGACY_STATE=1\n' + script);
+  }
 }
 
-export function writeQuickEvalHook(dir) {
+export function writeQuickEvalHook(dir, { legacyState = false } = {}) {
   const edits = ['Edit', 'MultiEdit', 'Write'];
   const blocked = [...edits, 'NotebookEdit', 'Agent', 'Task'];
   const hookFile = join(dir, 'hooks', 'hooks.json');
@@ -166,7 +171,7 @@ const { tool_name, tool_input } = JSON.parse(readFileSync(0, 'utf8'));
 if (!${JSON.stringify(blocked)}.includes(tool_name)) process.exit(0);
 const path = tool_input?.file_path;
 if (${JSON.stringify(edits)}.includes(tool_name) &&
-    typeof path === 'string' && resolve(path).startsWith(resolve(homedir(), '.oner') + sep)) process.exit(0);
+    typeof path === 'string' && resolve(path).startsWith(resolve(${legacyState ? 'process.cwd()' : 'homedir()'}, '.oner') + sep)) process.exit(0);
 const reason = 'Quick eval stopped at ' + tool_name;
 console.log(JSON.stringify({
   continue: false,

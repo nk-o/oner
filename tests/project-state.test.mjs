@@ -268,3 +268,92 @@ test('scanning a home never treats the active Oner home as an old grouping folde
   assert.match(result.stdout, /No legacy Oner directories found/);
   assert.equal(readFileSync(join(local, 'config.json'), 'utf8'), '{"language":"English"}\n');
 });
+
+test('a grouping session above the workspace still reads its board', (t) => {
+  const f = fixture(t);
+  const project = f.state(f.home);
+  put(join(project, 'board.md'), '| 6 | working | Save the report |\n');
+  const start = spawnSync('bash', [hook, '--host', 'codex'], {
+    env: f.env, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: f.home }),
+  });
+  assert.equal(start.status, 0, start.stderr);
+  assert.match(start.stdout, /6 working/);
+});
+
+test('retry stops only an unchanged migrated log that disappeared from the legacy run', (t) => {
+  const f = fixture(t);
+  const project = f.repo('one');
+  f.git(project, 'switch', '-qc', 'feature/report');
+  put(join(project, '.git', 'info', 'exclude'), '.oner/\n');
+  const old = join(project, '.oner', '001-report', 'oneshot.md');
+  put(old, legacyLog('feature/report'));
+  put(join(dirname(old), 'evidence.txt'), 'Keep the evidence\n');
+  f.ok(project, migrate);
+  rmSync(old);
+  f.ok(project, migrate);
+  const live = join(f.state(project), '001-report');
+  assert.match(readFileSync(join(live, 'oneshot.md'), 'utf8'), /Status\. stopped: Legacy run was removed/);
+  assert.equal(readFileSync(join(live, 'evidence.txt'), 'utf8'), 'Keep the evidence\n');
+  assert.match(f.cli(project, run, 'next').stderr, /No open oneshot run/);
+});
+
+test('a pre-rename log path still resolves after the newer legacy folder retires', (t) => {
+  const f = fixture(t);
+  const project = f.repo('one');
+  f.git(project, 'switch', '-qc', 'feature/report');
+  put(join(project, '.git', 'info', 'exclude'), '.oner/\n');
+  put(join(project, '.oner', '001-report', 'oneshot.md'), legacyLog('feature/report'));
+  const token = confirm(f.ok(project, migrate));
+  f.ok(project, migrate, '--confirm', token);
+  const previous = join(project, '.specs', '001-report', 'oneshot.md');
+  assert.match(f.ok(project, run, 'next', '--log', previous), /Next: Diagnose/);
+});
+
+test('retry still sees a duplicate legacy log, then stops the last copy removed before confirmation', (t) => {
+  const f = fixture(t);
+  const project = f.repo('one');
+  f.git(project, 'switch', '-qc', 'feature/report');
+  const worktree = join(f.base, 'linked');
+  f.git(project, 'worktree', 'add', '-qb', 'backup', worktree);
+  put(join(project, '.git', 'info', 'exclude'), '.oner/\n');
+  for (const root of [project, worktree]) {
+    put(join(root, '.oner', '001-report', 'oneshot.md'), legacyLog('feature/report'));
+  }
+  f.ok(project, migrate);
+  rmSync(join(project, '.oner'), { recursive: true });
+  f.ok(project, migrate);
+  assert.match(f.ok(project, run, 'next'), /Next: Diagnose/);
+  rmSync(join(worktree, '.oner'), { recursive: true });
+  f.ok(project, migrate);
+  assert.match(f.cli(project, run, 'next').stderr, /No open oneshot run/);
+});
+
+test('migration retries an updated launch sidecar and preserves its latest bytes', (t) => {
+  const f = fixture(t);
+  const project = f.repo('one');
+  const legacy = join(project, '.git', 'launch.released.json');
+  put(legacy, '{"port":3010}\n');
+  f.ok(project, migrate);
+  const ports = join(f.state(project), 'ports');
+  const live = join(ports, readdirSync(ports)[0]);
+  assert.equal(readFileSync(live, 'utf8'), '{"port":3010}\n');
+  put(legacy, '{"port":3011}\n');
+  const token = confirm(f.ok(project, migrate));
+  f.ok(project, migrate, '--confirm', token);
+  assert.equal(existsSync(legacy), false);
+  assert.equal(readFileSync(live, 'utf8'), '{"port":3011}\n');
+});
+
+test('a configured workspace cannot write operational state into a linked worktree', (t) => {
+  const f = fixture(t);
+  const primary = f.repo('one');
+  const worktree = join(f.base, 'linked');
+  f.git(primary, 'worktree', 'add', '-qb', 'feature/report', worktree);
+  const helper = resolve('skills/oneshot/project-state.mjs');
+  const result = spawnSync(process.execPath, [helper, worktree, '--create'], {
+    cwd: worktree, env: { ...f.env, ONER_WORKSPACE: join(worktree, '.oner') }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /outside the project/);
+  assert.equal(existsSync(join(worktree, '.oner')), false);
+});

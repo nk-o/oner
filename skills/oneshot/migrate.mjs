@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onerHome, workspacePath } from './oner-home.mjs';
 import { contains, digest, entry, git, migrationConflict, migrationRecord, projectRoot, projectState } from './project-state.mjs';
-import { taskId, repoKey } from './workspace.mjs';
+import { taskId, repoKey, save } from './workspace.mjs';
 import { runLocked } from './state-lock.mjs';
 
 export const OLD = '.specs';
@@ -342,6 +342,41 @@ function install(from, to, previous, mapping, conflicts, identity) {
   }
 }
 
+function hasLegacyLog(target, records) {
+  return [...records.values()].some(({ source, paths }) => Object.entries(paths).some(([name, path]) =>
+    path === target && entry(join(source, name, 'oneshot.md'))?.isFile()));
+}
+
+function wasRetired(record) {
+  const dir = join(dirname(dirname(record.archived)), 'retired');
+  if (!entry(dir)) return false;
+  return readdirSync(dir).some((token) => {
+    const plan = json(join(migration(), 'plans', token + '.json'));
+    return plan?.some(({ source, hash }) => source === record.source && hash === record.hash);
+  });
+}
+
+function retireMissingLog(old, target, root, mapping, conflicts, identity, records) {
+  const prior = join(old, 'oneshot.md');
+  if (!entry(prior)?.isFile() || hasLegacyLog(target, records)) return;
+  const live = join(target, 'oneshot.md');
+  const text = read(live);
+  const stopped = 'Status. stopped: Legacy run was removed during migration';
+  if (!text) return;
+  if (text.split('\n').includes(stopped)) {
+    if (repoInfo(root)) save(live, { root });
+    return;
+  }
+  if (!/^Status\. (running|waiting)$/m.test(text)) return;
+  const previous = rewriteFile(read(prior), live, mapping, identity);
+  if (text !== previous) {
+    conflicts.push({ live, original: prior });
+    return;
+  }
+  put(live, text.replace(/^Status\. (running|waiting)$/m, stopped));
+  if (repoInfo(root)) save(live, { root });
+}
+
 function importState(roots, recursive) {
   const reserved = new Map();
   const imports = sources(roots, recursive).map((item) => prepare(item, reserved));
@@ -362,30 +397,34 @@ function importState(roots, recursive) {
     }
   }
   const plan = [];
+  const recordConflicts = (conflicts) => {
+    for (const conflict of conflicts) {
+      const { live } = conflict;
+      if (/^(?:board\.md|.*\.inbox\.md|oneshot\.md|program\.json|plan\.md|spec\.md)$/.test(basename(live)) || live.includes('/release/')) {
+        const marker = migrationConflict(live);
+        if (marker) put(marker, JSON.stringify(conflict));
+      }
+    }
+  };
   for (const { record, prior, next } of imports) {
     const conflicts = [];
     if (!prior?.complete || prior.hash !== next.hash) {
-      if (next.destination && !entry(next.destination)) install(next.archived, next.destination, null, mapping, conflicts);
+      if (next.destination) install(next.archived, next.destination, next.previous, mapping, conflicts);
       for (const [name, target] of Object.entries(next.paths)) {
         const source = join(next.archived, name);
         const old = next.previous ? join(next.previous, name) : null;
+        const log = basename(target) !== name && (read(join(source, 'oneshot.md')) ?? (old && read(join(old, 'oneshot.md'))));
+        const id = log && taskId(log, repoKey(next.root), name);
+        if (old) retireMissingLog(old, target, next.root, mapping, conflicts, id, records);
         if (!entry(source)) {
           if (name === 'requests.md' && old && entry(old)?.isFile() && entry(target)?.isFile()) {
             mergeRequests(target, null, rewrite(read(old), mapping));
           }
           continue;
         }
-        const log = basename(target) !== name && read(join(source, 'oneshot.md'));
-        const id = log && taskId(log, repoKey(next.root), name);
         install(source, target, old, mapping, conflicts, id);
       }
-      for (const conflict of conflicts) {
-        const { live } = conflict;
-        if (/^(?:board\.md|.*\.inbox\.md|oneshot\.md|program\.json|plan\.md|spec\.md)$/.test(basename(live)) || live.includes('/release/')) {
-          const marker = migrationConflict(live);
-          if (marker) put(marker, JSON.stringify(conflict));
-        }
-      }
+      recordConflicts(conflicts);
       put(record, JSON.stringify({ ...next, complete: true, conflicts }));
     } else {
       conflicts.push(...(prior.conflicts ?? []));
@@ -396,6 +435,26 @@ function importState(roots, recursive) {
       console.error(`Kept both versions of ${live}; compare with ${original}.`);
     }
     plan.push({ source: next.source, archived: next.archived, hash: next.hash, tracked: next.tracked ?? null });
+  }
+  // An old writer can remove the directory itself. A removed checkout,
+  // or a directory retired by confirmation, still has resumable state.
+  const scopes = roots.map((root) => entry(root) ? realpathSync(root) : root);
+  const projects = new Set(roots.filter((root) => entry(root)?.isDirectory()).map(projectRoot));
+  for (const record of records.values()) {
+    if (!record.complete || record.missingProcessed || entry(record.source) || !entry(dirname(record.source))?.isDirectory() ||
+        ![NEW, OLD].includes(record.kind)) continue;
+    const scoped = projects.has(record.root) || (recursive && scopes.some((root) => contains(root, record.source)));
+    if (!scoped || wasRetired(record)) continue;
+    const conflicts = [];
+    for (const [name, target] of Object.entries(record.paths)) {
+      const old = join(record.archived, name);
+      const log = basename(target) !== name && read(join(old, 'oneshot.md'));
+      const id = log && taskId(log, repoKey(record.root), name);
+      retireMissingLog(old, target, record.root, mapping, conflicts, id, records);
+    }
+    recordConflicts(conflicts);
+    for (const { live, original } of conflicts) console.error(`Kept both versions of ${live}; compare with ${original}.`);
+    put(migrationRecord(record.source), JSON.stringify({ ...record, missingProcessed: true }));
   }
   if (!plan.length) {
     console.log('No legacy Oner directories found.');

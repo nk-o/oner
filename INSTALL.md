@@ -62,6 +62,20 @@ Open new sessions in Claude and Codex so both load the updated instructions. Rec
 stay local even after confirmation. A legacy directory on a separate filesystem stays in place
 with its verified recovery location printed, so it can be handled without a partial move.
 
+### Codex sessions with restricted writes
+
+Oner's commands and hooks need to write to the directory printed by
+`node skills/oneshot/workspace.mjs where`. In Codex CLI, add it to the session's
+writable directories with `codex --add-dir "$(node skills/oneshot/workspace.mjs where)"`.
+Run the path command from the Oner checkout, then start Codex in your project with
+that absolute path. Sessions that create scratch files or coordinate series also use
+`~/.oner/tmp` or `~/.oner/series-workers`. Grant only the directories the session needs.
+[Codex CLI permission flags](https://learn.chatgpt.com/docs/developer-commands?surface=cli#global-flags)
+
+If your host manages the sandbox, authorize Oner's state directories through that host
+or approve individual commands it restricts. Keep the existing sandbox for the rest
+of your files. In Codex, review the updated hooks with `/hooks` after rebuilding.
+
 A team can share its projects and their rules through a private Git repository, empty at first.
 Connect with `node skills/oneshot/workspace.mjs connect <url>`. An exact repository match in one
 workspace applies its project rules automatically. Ask your agent to [select repositories or

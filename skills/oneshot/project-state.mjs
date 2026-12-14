@@ -20,14 +20,19 @@ export function git(root, ...args) {
   return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-export function projectRoot(cwd = process.cwd()) {
-  let primary;
+function project(cwd) {
+  let checkouts = [];
   try {
-    primary = git(cwd, 'worktree', 'list', '--porcelain', '-z').split('\0')[0].slice('worktree '.length);
+    checkouts = git(cwd, 'worktree', 'list', '--porcelain', '-z').split('\0')
+      .filter((line) => line.startsWith('worktree ')).map((line) => realLocation(line.slice('worktree '.length)));
   } catch (error) {
     if (!/not a git repository/i.test(error.stderr ?? '')) throw error;
   }
-  return realpathSync(primary || cwd);
+  return { root: checkouts[0] ?? realpathSync(cwd), checkouts };
+}
+
+export function projectRoot(cwd = process.cwd()) {
+  return project(cwd).root;
 }
 
 function realLocation(path) {
@@ -38,12 +43,12 @@ function realLocation(path) {
 export const projectsDir = () => join(realLocation(workspacePath()), 'projects');
 
 export function projectState(cwd, { create = false } = {}) {
-  const root = projectRoot(cwd);
+  const { root, checkouts } = project(cwd ?? process.cwd());
   const dir = join(projectsDir(), digest(root));
   const existing = entry(dir);
   if (existing && (!existing.isDirectory() || (existing.mode & 0o077))) throw new Error(`Oner project state must be a private directory: ${dir}`);
   const legacySource = root === realLocation(onerHome()) && contains(join(root, 'workspace'), dir);
-  if (!legacySource && (contains(root, dir) || contains(dir, root))) {
+  if (contains(dir, root) || checkouts.some((checkout) => contains(checkout, dir) && !(legacySource && checkout === root))) {
     throw new Error('Oner state must live outside the project. Choose a workspace outside the checkout.');
   }
   if (create) {
@@ -108,9 +113,17 @@ export function relocatedPath(path) {
   const source = path.slice(0, checkout.length + (path.startsWith('/.oner/', checkout.length) ? 6 : 7));
   const canonical = entry(checkout) ? join(realpathSync(checkout), source.slice(checkout.length + 1)) : source;
   const record = migrationRecord(canonical);
-  if (!entry(record)) return path;
-  const paths = JSON.parse(readFileSync(record, 'utf8')).paths;
-  const target = Object.hasOwn(paths, name.slice(1)) ? paths[name.slice(1)] : null;
+  const key = name.slice(1);
+  const get = (file) => {
+    if (!entry(file)) return null;
+    const paths = JSON.parse(readFileSync(file, 'utf8')).paths;
+    return Object.hasOwn(paths, key) ? paths[key] : null;
+  };
+  let target = get(record);
+  if (!target && basename(canonical) === '.specs' && !entry(join(canonical, key))) {
+    // Older releases already moved these entries from .specs into .oner.
+    target = get(migrationRecord(join(dirname(canonical), '.oner')));
+  }
   return target ? target + suffix : path;
 }
 

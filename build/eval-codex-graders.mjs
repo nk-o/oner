@@ -146,11 +146,11 @@ export function convertCodexTrace(events, work = '.') {
   return { calls, lastMessage, trace: messages.map((entry) => JSON.stringify(entry)).join('\n') };
 }
 
-export function readEvalFile(work, path, state) {
+export function readEvalFile(work, path, state, accessDir) {
   const virtual = path.startsWith('.eval-state/');
   if (virtual && !state) return null;
-  const access = virtual && path === '.eval-state/access/permissions.json';
-  const root = access ? resolve(state, '../..', 'access') : virtual ? state : work;
+  const access = accessDir && virtual && path === '.eval-state/access/permissions.json';
+  const root = access ? accessDir : virtual ? state : work;
   const file = resolve(root, access ? 'permissions.json' : virtual ? path.slice('.eval-state/'.length) : path);
   try {
     const resolved = realpathSync(file);
@@ -163,11 +163,11 @@ export function readEvalFile(work, path, state) {
   }
 }
 
-export function gradeCodex(graders, { calls, lastMessage, trace, created, work, state }) {
+export function gradeCodex(graders, { calls, lastMessage, trace, created, work, state, access }) {
   return graders.map(({ name, type, body, weight = 1, ...options }) => {
     const result = (passed, explanation) => ({ name, passed, weight, explanation, scored: passed !== null });
     const target = (focus) => {
-      if (focus?.source === 'file') return readEvalFile(work, focus.path, state);
+      if (focus?.source === 'file') return readEvalFile(work, focus.path, state, access);
       if (focus === 'trace') return trace;
       if (focus === 'files') return created.join('\n');
       return lastMessage;
@@ -200,7 +200,7 @@ export function gradeCodex(graders, { calls, lastMessage, trace, created, work, 
       const files = new Set([...body.matchAll(/`([\w./-]+\.[\w-]+)(?::\d+)?`|\b((?:[\w.-]+\/)+[\w.-]+\.[\w-]+)/g)]
         .map((match) => match[1] ?? match[2]));
       if (options.focus?.source === 'file') files.add(options.focus.path);
-      const evidence = Object.fromEntries([...files].map((path) => [path, readEvalFile(work, path, state)]));
+      const evidence = Object.fromEntries([...files].map((path) => [path, readEvalFile(work, path, state, access)]));
       return { name, weight, judge: { grader: body, focus: options.focus ?? 'last_message', trace, files: evidence, lastMessage } };
     }
     return result(null, `n/a: no Codex equivalent for ${options.tool ?? type}`);

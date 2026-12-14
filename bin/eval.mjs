@@ -170,11 +170,12 @@ async function renderAndRun(source, dir, output) {
   }
   const configModule = source === repo ? { validateConfig } : await import(pathToFileURL(join(source, 'build', 'config.mjs')));
   const config = configModule.validateConfig({}, source);
+  const legacyState = !existsSync(join(source, 'skills', 'oneshot', 'project-state.mjs'));
   if (agent === 'codex') {
     const { renderTarget } = await import(pathToFileURL(renderer));
     const prepareHome = (home) => writeCodexEvalHome(source, config, home, { local, render: renderTarget });
     return runCodexEval({ casesDir: join(repo, 'evals'), prepareHome, tmp, output, path, runs: Number(runs),
-      pattern: selector('--case'), tag: selector('--tag'), quick, model, concurrency: Number(concurrency ?? 4) });
+      pattern: selector('--case'), tag: selector('--tag'), quick, model, legacyState, concurrency: Number(concurrency ?? 4) });
   }
   if (source === repo) {
     writeEvalPlugin(repo, config, dir, { local, quick });
@@ -182,8 +183,8 @@ async function renderAndRun(source, dir, output) {
     const previous = await import(pathToFileURL(renderer));
     previous.writeEvalPlugin(source, config, dir, { local });
     rmSync(join(dir, 'evals'), { recursive: true, force: true });
-    copyEvalCases(join(repo, 'evals'), join(dir, 'evals'), { quick });
-    if (quick) writeQuickEvalHook(dir);
+    copyEvalCases(join(repo, 'evals'), join(dir, 'evals'), { quick, legacyState });
+    if (quick) writeQuickEvalHook(dir, { legacyState });
   }
   return runEval(dir, output);
 }

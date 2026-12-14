@@ -165,7 +165,7 @@ function loadCases(dir, { pattern, tag, quick }) {
     });
 }
 
-async function runCase(test, { directory, output, prepareHome, model, path, signal }) {
+async function runCase(test, { directory, output, prepareHome, model, path, signal, legacyState }) {
   const startedAt = new Date();
   const work = join(directory, 'work');
   const home = join(directory, 'home');
@@ -181,9 +181,9 @@ async function runCase(test, { directory, output, prepareHome, model, path, sign
   mkdirSync(join(home, '.oner'), { recursive: true, mode: 0o700 });
   mkdirSync(output, { recursive: true });
   addEvalHost(codeHome, test.prompt.tags?.find((tag) => tag.startsWith('host-'))?.slice('host-'.length), work);
-  execFileSync('bash', [test.fixture], { cwd: work, env: { HOME: home, PATH: path }, stdio: ['ignore', 'ignore', 'inherit'] });
-  const state = join(home, '.oner', 'workspace', 'projects', digest(realpathSync(work)));
-  const files = () => [...walk(work), ...walk(state).map(({ rel, ...file }) => ({ ...file, rel: join('.eval-state', rel) }))];
+  execFileSync('bash', [test.fixture], { cwd: work, env: { HOME: home, PATH: path, ONER_EVAL_LEGACY_STATE: legacyState ? '1' : '0' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  const state = legacyState ? join(work, '.oner') : join(home, '.oner', 'workspace', 'projects', digest(realpathSync(work)));
+  const files = () => [...walk(work).filter(({ rel }) => !legacyState || !rel.startsWith('.oner/')), ...walk(state).map(({ rel, ...file }) => ({ ...file, rel: join('.eval-state', rel) }))];
   const originalFiles = new Set(files().map(({ rel }) => rel));
   const git = (...args) => execFileSync('git', args, { cwd: work, env: { HOME: home, PATH: path } });
   const base = git('rev-parse', 'HEAD').toString().trim();
@@ -202,7 +202,7 @@ async function runCase(test, { directory, output, prepareHome, model, path, sign
     copyFileSync(abs, destination);
   }
   const graders = run.error ? [] : await judgeGraders(
-    gradeCodex(test.graders, { ...transcript, work, state, created: created.map(({ rel }) => rel) }),
+    gradeCodex(test.graders, { ...transcript, work, state, access: join(home, '.oner', 'workspace', 'access'), created: created.map(({ rel }) => rel) }),
     { directory: judgeHome, env: cliHome(judgeHome, join(judgeHome, '.codex'), path), output, signal },
   );
   const error = run.error ?? graders.find((grader) => grader.error)?.error ?? null;
@@ -220,7 +220,7 @@ async function runCase(test, { directory, output, prepareHome, model, path, sign
   };
 }
 
-export async function runCodexEval({ casesDir, prepareHome, tmp, output, path, runs, pattern, tag, quick, concurrency,
+export async function runCodexEval({ casesDir, prepareHome, tmp, output, path, runs, pattern, tag, quick, concurrency, legacyState,
   model = PROVIDERS.codex.defaults.model }) {
   const tests = loadCases(casesDir, { pattern, tag, quick });
   if (!tests.length) throw new BuildError('no eval cases match the selection');
@@ -243,7 +243,7 @@ export async function runCodexEval({ casesDir, prepareHome, tmp, output, path, r
         const number = attempt + 1;
         const artifact = join(test.name, String(number));
         const run = await runCase(test, { directory: join(directory, artifact),
-          output: join(output, artifact), prepareHome, model, path, signal });
+          output: join(output, artifact), prepareHome, model, path, signal, legacyState });
         attempts[attempt] = run;
         console.log(`eval: ${test.name} (${number}/${runs}) ${run.error ?? (run.score ?? 'n/a')}`);
       }

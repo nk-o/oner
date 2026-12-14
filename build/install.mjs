@@ -304,9 +304,12 @@ function renderOutputs(ctx, spec, dir, config, writes) {
       throw new BuildError(`local/skills/${skill} has the same name as skills/${skill}. Rename the local one.`);
     }
   }
+  // These modules are also entry points for installed skills that use private state.
+  const runtime = new Set(['oneshot/project-state.mjs', 'oneshot/oner-home.mjs', 'oneshot/state-lock.mjs']);
+  if (!disabled.has('dev-tidy')) runtime.add('worktree/wt.sh');
   const own = !skillsOwner(spec, config);
   for (const f of own ? [...core, ...local] : []) {
-    if (disabled.has(f.rel.split(sep)[0]) && core.includes(f)) continue;
+    if (disabled.has(f.rel.split(sep)[0]) && core.includes(f) && !runtime.has(f.rel)) continue;
     let data = render(f.abs, f.rel);
     if (f.rel.endsWith('.md')) {
       const markdown = data.toString('utf8');
