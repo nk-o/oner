@@ -346,6 +346,65 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
   assert.equal((await change({ version: second.body.version, personal: true })).body.repository, null);
 });
 
+test('published projects route rules and a single save resolves overlapping workspaces', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async (t) => {
+  const origin = 'example.test/demo/shop';
+  const checkout = join(home, 'shop');
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { env });
+  mkdirSync(checkout);
+  git(checkout, 'init', '-q');
+  git(checkout, 'remote', 'add', 'origin', 'https://' + origin);
+  const workspace = (...args) => execFileSync(process.execPath, [join(repo, 'skills/oneshot/workspace.mjs'), ...args],
+    { cwd: checkout, env, encoding: 'utf8' });
+  function publish(name) {
+    const dir = join(env.ONER_WORKSPACE, 'teams', name);
+    const clone = join(dir, 'repo');
+    mkdirSync(join(clone, 'projects'), { recursive: true });
+    t.after(() => rmSync(dir, { recursive: true }));
+    const remote = join(home, name + '.git');
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ mode: 'team', remote, branch: 'main' }));
+    const id = 'p-bbbbbbbbbb';
+    writeFileSync(join(clone, 'projects', id + '.json'), JSON.stringify({
+      id, name: 'Shop', purpose: 'Demo', repos: { [origin]: { role: 'app' } }, rules: { demo: { text: 'Follow ' + name } },
+    }));
+    git(clone, 'init', '-q', '-b', 'main');
+    git(clone, 'add', '.');
+    git(clone, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', 'commit', '-qm', 'Publish shop');
+    git(clone, 'init', '--bare', '-q', '-b', 'main', remote);
+    git(clone, 'remote', 'add', 'origin', remote);
+    git(clone, 'push', '-q', 'origin', 'main');
+  }
+  publish('east');
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 720 } });
+  page.setDefaultTimeout(5000);
+  await page.route('https://**', route => route.abort());
+  await page.goto(url('/?view=settings&section=team&name=east'));
+  const status = page.locator('#permission-list .mode');
+  assert.equal(await status.textContent(), 'Rules only');
+  assert.match(workspace('context'), /Follow east/);
+  publish('west');
+  await page.reload();
+  assert.equal(await status.textContent(), 'Choose workspace · east, west');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
+  for (const [mode, label] of [['rules', 'Rules only'], ['team', 'Team'], ['personal', 'Personal']]) {
+    await page.check('#permission-list input');
+    await page.selectOption('#permission-mode', mode);
+    await page.click('#apply-access');
+    await page.waitForSelector('#selection-count:has-text("0 of 1 selected")');
+    assert.equal(await status.textContent(), label);
+    assert.match(workspace('access'), mode === 'personal' ? /personal/ : new RegExp(mode + ' east'));
+    if (mode === 'rules') {
+      const context = workspace('context');
+      assert.match(context, /Follow east/);
+      assert.doesNotMatch(context, /Follow west/);
+    }
+  }
+});
+
 test('settings preserve drafts through keyboard navigation, history, validation and mobile saves', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async (t) => {
