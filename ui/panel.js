@@ -430,6 +430,8 @@ async function readWorkspace(query = '') {
   return response.json();
 }
 
+const projectLink = (key, title) => el('a', { href: '/products?' + new URLSearchParams({ project: key }) }, title);
+
 function projectRow(project, name, version) {
   const info = el('div', { class: 'project-info' });
   const row = el('details', {},
@@ -441,7 +443,7 @@ function projectRow(project, name, version) {
     info.replaceChildren(el('p', { class: 'loading' }, 'Reading project…'));
     try {
       const { purpose, repos, rules, tasks } = await readWorkspace('?' + new URLSearchParams({ name, version, project: project.id }));
-      info.replaceChildren();
+      info.replaceChildren(projectLink(project.key, 'Open project'));
       if (project.conflicts) info.append(workspaceNotice('Conflicting edits need a decision before work can continue.'));
       if (purpose) info.append(el('p', {}, purpose));
       const list = (title, items, empty) => {
@@ -479,9 +481,9 @@ function teamSection(team, name, version) {
 
 function localRuns(runs, incomplete) {
   if (!runs.length && incomplete) return null;
-  return el('div', { class: 'card' }, runs.length ? runs.map(({ branch, repo, status, updated }) =>
+  return el('div', { class: 'card' }, runs.length ? runs.map(({ branch, repo, status, updated, project }) =>
     el('div', { class: 'item' },
-      el('div', { class: 'title' }, branch),
+      el('div', { class: 'title' }, project ? projectLink(project, branch) : branch),
       el('div', { class: 'sub' }, [status, repo, updated ? 'Saved ' + new Date(updated).toLocaleString() : null].filter(Boolean).join(' · ')))) :
     workspaceEmpty('No open runs on this computer.'));
 }

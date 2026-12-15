@@ -74,8 +74,11 @@ test('the offline summary counts pending edits for one team and opens one projec
     put('team/repo/attempts/' + id + '.json', letter === 'a' ? { attempt: { state: 'paused' } } : { closed: { at: '2026-01-01' }, archived: letter === 'c' });
   }
   confirmTeamCopy();
+  put('tasks/local/task.json', { state: 'open', repo, status: 'running', branch: 'fix/guide' });
   const result = workspace();
   assert.equal(result.team.pending, 1);
+  assert.equal(result.runs[0].project, result.team.projects.find(p => p.id === project).key);
+  assert.ok(result.runs[0].project.endsWith(':' + project));
   assert.equal(result.team.repository, 'example.test/studio/shared');
   assert.doesNotMatch(JSON.stringify(result), /password|hidden|Read guides|Check the index|Index guides|Unrelated purpose|Raw output/);
   const details = workspace(project);
@@ -88,6 +91,7 @@ test('the offline summary counts pending edits for one team and opens one projec
   assert.equal(workspace('../config'), null);
   assert.deepEqual(JSON.parse(readFileSync(path)), edit);
   put(access, { mode: 'personal' });
+  assert.equal(workspace().runs[0].project, undefined);
   assert.equal(workspace().team.pending, 0);
   assert.equal(workspace(project), null);
 });

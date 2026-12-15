@@ -83,18 +83,33 @@ function projectDetails(state, project, root, branch) {
   };
 }
 
-function teamView(root, id, name, version) {
+export function projectKeys(name, url) {
+  const remote = normalizeRemote(url.split(/[?#]/)[0]);
+  const scope = createHash('sha256').update(JSON.stringify([name, remote])).digest('hex');
+  return id => `team:${scope}:${id}`;
+}
+
+function teamView(root, id, name, version, runs = []) {
   const team = createTeam(root, null, name);
   const config = team.config();
   if (config?.mode !== 'team') return null;
   if (version && version !== revision(name, config)) throw new Error('Workspace changed during read.');
-  const result = projectView(team, teamDir(root, name), id, config);
+  const state = team.view();
+  const result = projectView(team, teamDir(root, name), id, config, state);
   if (JSON.stringify(team.config()) !== JSON.stringify(config)) throw new Error('Workspace changed during read.');
+  if (id === null) {
+    const key = projectKeys(name, config.remote);
+    for (const project of result.projects) project.key = key(project.id);
+    for (const run of runs) {
+      if (!team.allowed(run.repo)) continue;
+      const project = team.projectFor(state, run.repo);
+      if (project) run.project = key(project.id);
+    }
+  }
   return result;
 }
 
-function projectView(team, root, id, config) {
-  const state = team.view();
+function projectView(team, root, id, config, state) {
   const projects = team.projects(state);
   if (id !== null) {
     const project = projects.find((p) => p.id === id);
@@ -116,7 +131,7 @@ export function workspace(project = null, name = 'default', version) {
   const result = { path: root.startsWith(homedir() + '/') ? '~' + root.slice(homedir().length) : root, ...localRuns(root) };
   try {
     result.connections = connections(root);
-    result.team = name === '' ? null : teamView(root, null, name);
+    result.team = name === '' ? null : teamView(root, null, name, undefined, result.runs);
     if (result.team) result.version = result.connections.find(item => item.name === name)?.version;
   } catch {
     result.team = { error: true };

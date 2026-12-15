@@ -24,7 +24,7 @@ function el(tag, attrs, ...children) {
 const link = (href, ...children) => el('a', { href }, ...children);
 const muted = text => el('small', {}, text);
 const row = (href, ...children) => el('a', { href, class: 'row' }, ...children);
-const initials = name => el('span', { class: 'initial' }, name.slice(0, 1).toUpperCase());
+const initials = name => el('span', { class: 'initial', 'aria-hidden': 'true' }, name.slice(0, 1).toUpperCase());
 
 const projectName = id => projects.find(p => p.id === id)?.name || 'Unavailable project';
 const projectMark = id => id === pilotProject ? el('img', { class: 'logo', src: '/portfolio.webp', alt: '' }) :
@@ -589,6 +589,7 @@ function detail(item) {
 function render() {
   main.replaceChildren();
   const view = params.get('view');
+  let pageTitle;
   if (params.has('item')) {
     const item = items.find(i => i.uuid === params.get('item'));
     if (item) detail(item);
@@ -598,10 +599,14 @@ function render() {
   } else if (params.has('project')) {
     const id = params.get('project');
     const project = projects.find(p => p.id === (id === 'visual-portfolio' ? pilotProject : id));
-    if (project) projectPage(project);
+    if (project) {
+      pageTitle = project.name;
+      projectPage(project);
+    }
   } else if (params.has('person')) {
     const name = params.get('person');
     if (people.includes(name)) {
+      pageTitle = name;
       const records = items.filter(i => participants(i).includes(name));
       main.append(el('h1', {}, initials(name), name), records.length ? list(records, true) : muted('No work or discussions yet.'));
     }
@@ -622,7 +627,7 @@ function render() {
   } else home();
   if (!main.childElementCount) main.append(el('h1', {}, 'Item unavailable'), link('/products', 'Back home'));
   if (!$('footer form')) composer();
-  document.title = ($('textarea[name=title]')?.value || $('h1')?.textContent || 'Home') + ' · Oner';
+  document.title = (pageTitle || $('textarea[name=title]')?.value || $('h1')?.textContent || 'Home') + ' · Oner';
 }
 function search() {
   const term = query.value.toLowerCase().trim();
@@ -722,4 +727,4 @@ async function load() {
   render();
   $('#search').disabled = false;
 }
-load().catch(() => main.replaceChildren('Could not load products. ', link(location.href, 'Retry')));
+load().catch(() => main.replaceChildren('Could not load projects. ', link(location.href, 'Retry')));

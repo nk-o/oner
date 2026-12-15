@@ -992,9 +992,10 @@ test('Projects links the same workspace project from search, settings, plans and
   const name = 'Visual Portfolio';
   put('team', 'config.json', { mode: 'team', remote: 'https://example.test/team/work.git', branch: 'main' });
   put('team/repo/projects', id + '.json', { id, name, repos: { 'example.test/studio/gallery': { role: 'app' } } });
-  put('products', 'visual-portfolio.json', { version: 1, project: { id: 'visual-portfolio', name }, items: [sourceItem] });
+  const document = { ...sourceItem, plan: 'Spring release' };
+  put('products', 'visual-portfolio.json', { version: 1, project: { id: 'visual-portfolio', name }, items: [document] });
   const task = { ...sourceItem, kind: 'task', bucket: 'work', plan: null, uuid: 'independent', id: 'TEST-1', title: 'Review captions' };
-  put('products', 'catalog.json', { version: 1, projects: [{ id, name: 'Spring release', items: [{ ...sourceItem, plan: 'Spring release' }, task] }] });
+  put('products', 'catalog.json', { version: 1, projects: [{ id, name: 'Spring release', items: [document, task] }] });
   const panel = await openProfile({ XDG_DATA_HOME: profile });
   t.after(() => process.kill(panel.pid));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
@@ -1016,7 +1017,7 @@ test('Projects links the same workspace project from search, settings, plans and
   await search.fill(name);
   assert.deepEqual(await page.locator('#results a').evaluateAll(rows => rows.map(a => a.getAttribute('href'))), [href]);
   await search.press('Enter');
-  await page.locator('main a:text("Review captions")').waitFor();
+  await page.locator('main a.row', { hasText: 'Review captions' }).waitFor();
   assert.equal(page.url(), panel.address + href);
   assert.equal(await page.title(), name + ' · Oner');
   await page.goto(panel.address + '/products?project=visual-portfolio&bucket=plans');
@@ -1026,6 +1027,9 @@ test('Projects links the same workspace project from search, settings, plans and
   await page.locator('article').waitFor();
   assert.equal(page.url(), panel.address + '/products?item=sample-uuid');
   assert.equal(await page.locator('.crumbs a').getAttribute('href'), href + '&bucket=library');
+  await page.goto(panel.address + '/products?project=personal');
+  await page.locator('main h1').waitFor();
+  assert.equal(await page.title(), 'Personal · Oner');
   await page.goto(panel.address + '/?view=workspace');
   assert.equal(await page.locator('#view-workspace a[href="/products?view=projects"]').textContent(), 'Projects');
   await page.locator('#workspace summary').first().click();
