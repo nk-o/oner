@@ -312,6 +312,10 @@
   .model input { width: 190px; font-family: var(--mono); font-size: 12.5px; letter-spacing: 0; }
   .model select { min-width: 96px; }
   #split .assignment { grid-template-columns: minmax(0, 2fr) minmax(0, 1.15fr) minmax(0, 1.4fr) minmax(122px, .9fr); gap: 8px 12px; align-items: start; }
+  #providers details { grid-column: 1 / -1; }
+  #providers summary { cursor: pointer; width: fit-content; }
+  .tier { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 128px auto; align-items: end; gap: 8px; margin-top: 12px; }
+  .tier input::placeholder { color: var(--prose); }
   .assignment label { display: grid; gap: 4px; }
   .assignment input, .assignment select { width: 100%; color: var(--ink); }
   .assignment-note { grid-column: 1 / 4; overflow-wrap: anywhere; }
@@ -376,6 +380,9 @@
     #view-settings .row .aside, #view-settings .row .model { grid-column: 2; justify-content: flex-start; text-align: left; }
     .model input { flex: 1; width: auto; }
     #split .assignment { grid-template-columns: minmax(0, 1fr) minmax(122px, 40%); }
+    .tier { grid-template-columns: minmax(0, 1fr) 110px; }
+    .tier .title { grid-column: 1 / -1; }
+    .tier button { grid-column: 2; justify-self: end; }
     .assignment-note { grid-column: 1; }
     #split .row:last-child { display: flex; justify-content: space-between; }
     #split .row:last-child > span { display: none; }
@@ -529,13 +536,13 @@
 
     <section data-category="delegation" aria-labelledby="h-providers">
       <h2 id="h-providers">Delegation</h2>
-      <p class="help">Choose which agents can take delegated work. This does not install agents or enable external review.</p>
+      <p class="help">For unassigned work, Oner prefers the current agent when available. It can favor another enabled agent when the app reports a low limit. To save Opus for planning, enter “sonnet” for Claude implementation.</p>
       <div class="card" id="providers"></div>
     </section>
 
     <section data-category="delegation" aria-labelledby="h-split">
       <h2 id="h-split">Who builds what</h2>
-      <p class="help">Choose who handles new tasks and stages. Model and effort follow the defaults below unless you override them. Changing agents resets both.</p>
+      <p class="help">Choose who handles new tasks and stages. These preferences take priority over automatic selection. Blank fields use the task defaults above. Changing agents resets both.</p>
       <div class="card" id="split"></div>
     </section>
 
@@ -660,6 +667,7 @@ function draftFrom(s) {
     reviewers: Object.fromEntries(s.reviewers.map((r) => [r.name, { enabled: r.enabled, model: r.model, ...(r.effort ? { effort: r.effort } : {}) }])),
     reviewBots: Object.fromEntries(s.reviewBots.map((b) => [b.name, b.mode])),
     executors: Object.fromEntries((s.executors ?? []).map((x) => [x.name, x.enabled])),
+    tiers: Object.fromEntries((s.executors ?? []).map((x) => [x.name, structuredClone(x.overrides)])),
     parallel: s.parallel,
     oneshotRelease: s.oneshotRelease,
     assignments: s.assignments.map((a) => ({ ...a })),
@@ -687,6 +695,13 @@ function changes() {
   }
   for (const [name, on] of Object.entries(draft.executors)) {
     if (on !== base.executors[name]) (out.executors ??= {})[name] = on;
+    for (const [tier, choice] of Object.entries(draft.tiers[name])) {
+      for (const key of ["model", "effort"]) {
+        if (choice[key] === base.tiers[name][tier][key]) continue;
+        const provider = (out.tiers ??= {})[name] ??= {};
+        (provider[tier] ??= {})[key] = choice[key] ?? null;
+      }
+    }
   }
   for (const [stage, level] of Object.entries(draft.effort)) {
     if (level !== base.effort[stage]) (out.effort ??= {})[stage] = level;
@@ -764,12 +779,54 @@ function renderReviewers() {
   }));
 }
 
+const tierLabels = { lead: "Planning and design", build: "Implementation", light: "Read-only" };
+const field = (name, control) => el("label", { class: "sub" }, name, control);
+
+function tierSettings(provider) {
+  const { name, label, defaults, efforts } = provider;
+  const rows = Object.entries(draft.tiers[name]).map(([tier, choice]) => {
+    const id = `tier-${name}-${tier}`;
+    const task = `${label} ${tierLabels[tier]}`;
+    const reset = el("button", { type: "button", class: "plain", id: id + "-reset",
+      "aria-label": `Reset ${task}`, disabled: !choice.model && !choice.effort, onclick: () => {
+        model.value = effort.value = "";
+        delete choice.model;
+        delete choice.effort;
+        changed();
+        model.focus();
+      } }, "Reset");
+    function changed() {
+      reset.disabled = !choice.model && !choice.effort;
+      renderSplit();
+      refreshBar();
+    }
+    const model = el("input", { id, type: "text", value: choice.model ?? "", "aria-label": `Model for ${task}`,
+      placeholder: defaults[tier]?.model ?? "Model ID", autocomplete: "off", spellcheck: "false",
+      pattern: String.raw`\s*[A-Za-z0-9._:\-]*\s*`, title: "Use letters, numbers, dots, underscores, colons or hyphens.",
+      oninput: (e) => {
+        const value = e.target.value.trim();
+        if (value) choice.model = value;
+        else delete choice.model;
+        changed();
+      } });
+    const effort = el("select", { id: id + "-effort", "aria-label": `Effort for ${task}`, disabled: !efforts.length,
+      onchange: (e) => {
+        if (e.target.value) choice.effort = e.target.value;
+        else delete choice.effort;
+        changed();
+      } }, el("option", { value: "" }, defaults[tier]?.effort ? `Auto (${defaults[tier].effort})` : "Unavailable"),
+      efforts.map((x) => el("option", { value: x, selected: x === choice.effort }, x)));
+    return el("div", { class: "assignment tier" }, el("span", { class: "title" }, tierLabels[tier]),
+      field("Model", model), field("Effort", effort), reset);
+  });
+  return el("details", { id: `tiers-${name}` }, el("summary", { class: "sub" }, "Task defaults"), rows);
+}
+
 function renderSplit() {
   const executors = state.executors.map((x) => ({ ...x, enabled: draft.executors[x.name] }));
   const enabled = executors.filter((x) => x.enabled);
   const rows = draft.assignments.map((a, i) => {
     const provider = executors.find((x) => x.name === a.executor);
-    const field = (name, control) => el("label", { class: "sub" }, name, control);
     const work = el("input", { type: "text", id: `work-${i}`, value: a.work, placeholder: "e.g. Code and API",
       required: true, pattern: String.raw`(?=.*\S)[^\|]+`, title: "Enter a kind of work without a vertical bar.",
       "aria-label": `Kind of work ${i + 1}`, autocomplete: "off",
@@ -782,8 +839,8 @@ function renderSplit() {
         $(`agent-${i}`).focus();
       } }, executors.map((x) => el("option", { value: x.name, selected: x.name === a.executor,
         disabled: !x.enabled }, x.enabled ? x.label : `${x.label} (off)`)));
-    const tiers = Object.entries(provider.tiers);
-    const labels = { lead: "Planning and design", build: "Implementation", light: "Read-only" };
+    const tiers = Object.entries(draft.tiers[a.executor])
+      .map(([tier, choice]) => [tier, { ...provider.defaults[tier], ...choice }]).filter(([, t]) => t.model);
     const models = new Set(tiers.map(([, t]) => t.model));
     const reset = el("button", { type: "button", class: "plain", "aria-label": `Reset model and effort for kind of work ${i + 1}`,
       disabled: !a.model && !a.effort, onclick: () => {
@@ -821,7 +878,7 @@ function renderSplit() {
         !provider.enabled ? "Off for delegated work. Choose an enabled agent to run this task." :
           !provider.cliFound ? "CLI not found. Check availability in your app." : null,
         tiers.length ? el("details", {}, el("summary", {}, "Task defaults"),
-          tiers.map(([tier, t]) => el("div", {}, `${labels[tier]} · ${t.model}${t.effort ? ` · ${t.effort}` : ""}`))) :
+          tiers.map(([tier, t]) => el("div", {}, `${tierLabels[tier]} · ${t.model}${t.effort ? ` · ${t.effort}` : ""}`))) :
           provider.enabled ? " Enter a model ID. This agent has no default model." : null),
       el("div", { class: "assignment-actions" }, reset, remove));
   });
@@ -947,7 +1004,7 @@ function render() {
       draft.executors[x.name] = e.target.checked;
       renderSplit();
       refreshBar();
-    }), el("span", { class: "title" }, x.label), el("span", { class: "aside" }, x.cliFound ? "CLI found" : "CLI not found"))));
+    }), el("span", { class: "title" }, x.label), el("span", { class: "aside" }, x.cliFound ? "CLI found" : "CLI not found"), tierSettings(x))));
   renderAgents();
   renderEffort();
   renderSplit();
@@ -1004,6 +1061,8 @@ $("save").addEventListener("click", async () => {
       $("category").value = category;
       $("category").dispatchEvent(new Event("change"));
     }
+    const details = invalid.closest?.("details");
+    if (details) details.open = true;
     invalid.reportValidity();
     return;
   }

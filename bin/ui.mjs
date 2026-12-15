@@ -14,7 +14,7 @@ import { Worker } from 'node:worker_threads';
 import { assertCheckoutLocation, BuildError, configSchema, loadConfig, readConfig, saveConfig, validateConfig } from '../build/config.mjs';
 import { build } from '../build/install.mjs';
 import { status } from '../build/status.mjs';
-import { EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
+import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
 import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
@@ -82,12 +82,25 @@ function merge(raw, body, file) {
     if (r && typeof r === 'object') next.externalReview[name] = { ...raw.externalReview?.[name], ...r };
   }
   if (body.reviewBots && typeof body.reviewBots === 'object') next.reviewBots = { ...raw.reviewBots, ...body.reviewBots };
-  if (body.executors || Array.isArray(body.assign)) {
+  if (body.executors || body.tiers || Array.isArray(body.assign)) {
     next.executors = { ...raw.executors };
     if (Array.isArray(body.assign)) next.executors.assign = body.assign;
     for (const name of Object.keys(EXECUTORS)) {
       const enabled = body.executors?.[name];
-      if (typeof enabled === 'boolean') next.executors[name] = { ...raw.executors?.[name], enabled };
+      if (typeof enabled !== 'boolean' && !body.tiers?.[name]) continue;
+      const provider = next.executors[name] = { ...raw.executors?.[name] };
+      if (typeof enabled === 'boolean') provider.enabled = enabled;
+      for (const tier of EXECUTOR_TIERS) {
+        const patch = body.tiers?.[name]?.[tier];
+        if (!patch) continue;
+        const choice = { ...provider[tier] };
+        for (const key of ['model', 'effort']) {
+          if (patch[key] === null) delete choice[key];
+          else if (patch[key] !== undefined) choice[key] = patch[key];
+        }
+        if (Object.keys(choice).length) provider[tier] = choice;
+        else delete provider[tier];
+      }
     }
   }
   if (body.parallel !== undefined) next.orchestration = { ...raw.orchestration, parallel: body.parallel };

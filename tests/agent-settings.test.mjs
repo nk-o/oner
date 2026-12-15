@@ -394,6 +394,17 @@ test('work preferences override model and effort independently without changing 
   }
 });
 
+test('automatic delegation keeps single-provider tiers available without lead or work preferences', () => {
+  const repo = resolve('.');
+  for (const [host, off, model] of [['claude', 'codex', 'haiku'], ['codex', 'claude', 'gpt-6-luna']]) {
+    const config = validateConfig({ skills: { disabled: ['lead'] }, executors: { [off]: { enabled: false } } }, repo);
+    const files = renderTarget(repo, config, host, join(tmpdir(), 'automatic', host));
+    const table = files.get('skills/lead/executors.md').data.toString();
+    assert.ok(table.includes(`| ${host} | light | ${model} | high |`));
+    assert.ok(!table.includes(`| ${off} |`));
+  }
+});
+
 test('regular workers still get work preferences when the lead skill is disabled', () => {
   const repo = resolve('.');
   const config = validateConfig({

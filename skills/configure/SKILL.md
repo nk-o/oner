@@ -78,7 +78,9 @@ delegated work: every subagent and worker, and each `lead` stage. Each takes `en
 `{ "model": "...", "effort": "..." }`. Claude and Codex are on by default, the others
 off, and Cursor has no default models. Turn on only the providers the user pays for. The build
 writes the enabled ones into `{{skills_dir}}/lead/executors.md`. `light` stays read-only
-whatever model it names.
+whatever model it names. In Settings, open **Delegation** and expand an agent’s **Task defaults**.
+To reserve Opus for planning, set Claude’s implementation model to `sonnet`. Reset restores
+the built-in model and effort for that tier. Work preferences still take priority.
 
 `executors.assign` sets preferences for new delegates and series stages. In Settings, use
 **Who builds what**. In the file, an entry looks like

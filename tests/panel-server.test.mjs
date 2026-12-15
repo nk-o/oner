@@ -177,6 +177,30 @@ test('saving work recommendations writes config and executors.md, and a refused 
   assert.doesNotMatch(readFileSync(table, 'utf8'), /Recommendations/);
 });
 
+test('tier edits preserve pins and disabled providers, reject invalid effort and restore defaults', async () => {
+  const assign = [{ work: 'All code', executor: 'codex', model: 'pinned' }];
+  const saved = await post('/api/config', { assign, executors: { codex: false }, tiers: {
+    claude: { build: { model: 'sonnet' } }, codex: { light: { effort: 'low' } },
+  } });
+  assert.equal(saved.status, 200);
+  const claude = saved.body.state.executors.find((e) => e.name === 'claude');
+  assert.deepEqual(claude.tiers.build, { model: 'sonnet', effort: 'medium' });
+  assert.deepEqual(claude.overrides.build, { model: 'sonnet' });
+  const table = () => readFileSync(join(home, '.claude', 'skills', 'lead', 'executors.md'), 'utf8');
+  assert.match(table(), /claude \| build \| sonnet \| medium/);
+  assert.match(table(), /All code \| codex \(off\) \| pinned/);
+  const invalid = await post('/api/config', { tiers: { codex: { light: { effort: 'max' } } } });
+  assert.equal(invalid.status, 400);
+  const reset = await post('/api/config', { tiers: { claude: { build: { model: null } } } });
+  assert.equal(reset.status, 200);
+  assert.match(table(), /claude \| build \| opus \| medium/);
+  const { executors } = JSON.parse(readFileSync(config, 'utf8'));
+  assert.deepEqual(executors.codex, { enabled: false, light: { effort: 'low' } });
+  assert.deepEqual(executors.assign, assign);
+  assert.equal(executors.claude.build, undefined);
+  await post('/api/config', { assign: [], executors: { codex: true }, tiers: { codex: { light: { effort: null } } } });
+});
+
 test('saving a personal repository downloads files and clearing it keeps the checkout', async () => {
   const remote = join(home, 'personal-remote');
   mkdirSync(remote);

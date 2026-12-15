@@ -19,6 +19,7 @@ For every `delegate_task`, including a same-provider worker, map the resolved ch
 `target.options`. Use the IDs and allowed combinations from `orchestrator_capabilities`
 once before the first launch and again after an error or a user-requested provider change.
 For example, Codex may list `reasoningEffort` and Claude `effort`. Omit unset options.
+The model list describes launch options only. Leave accounts to T3 Code.
 A saved preference counts as the user's choice. If unavailable, report it and wait.
 Never switch models, providers or launch tools to work around a refusal.
 

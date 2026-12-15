@@ -331,7 +331,7 @@ function renderOutputs(ctx, spec, dir, config, writes) {
     });
   }
 
-  if (own && (config.assignments.length || out.has(join(spec.skills, 'lead', 'SKILL.md')))) {
+  if (own) {
     out.set(join(spec.skills, 'lead', 'executors.md'), { data: Buffer.from(executorsTable(config.executors, config.assignments)), mode: 0o644 });
   }
 
@@ -442,7 +442,12 @@ export function executorsTable(executors, assignments = []) {
   const rows = enabled.flatMap((name) =>
     EXECUTOR_TIERS.filter((tier) => executors[name].tiers[tier])
       .map((tier) => `| ${name} | ${tier} | ${executors[name].tiers[tier].model} | ${executors[name].tiers[tier].effort ?? 'default'} |`));
-  const lines = ['# Executors', '', 'Tier defaults for enabled executors. The light tier is read-only.', ''];
+  const lines = ['# Executors', '',
+    'Keep recorded choices on resume. For new work, the current request wins, then a matching recommendation, then automatic selection. A different requested provider drops the recommendation’s model and effort.',
+    'Only use enabled providers and combinations the host can launch. The light tier is read-only.',
+    'Exclude exhausted choices only on a current host report for that provider or model. Missing or stale data is unknown. Model availability says nothing about quota. Leave account selection to the host.',
+    'For automatic selection, use the requested tier. Rank current low-capacity warnings last, then prefer this session’s provider, then table order.',
+    'If no row fits or a requested, recommended or recorded choice cannot run, report it and wait. Never substitute for a fixed choice. Respect host restrictions on switching.', ''];
   if (rows.length) lines.push('| Executor | Tier | Model | Effort |', '| --- | --- | --- | --- |', ...rows, '');
   else lines.push('No enabled executor has a model by tier.', '');
   for (const name of enabled.filter((name) => !executors[name].tiers.build)) {
@@ -450,8 +455,7 @@ export function executorsTable(executors, assignments = []) {
   }
   if (assignments.length) {
     lines.push('## Recommendations', '',
-      'For each new delegate and series stage, match the work first. Use the model and effort below, taking each “by tier” value from the selected executor above. “default” leaves effort unset.',
-      'An explicit request wins. Keep an existing assignment on resume. If the executor is off, the tier lacks a required model or the host cannot honor the choice, report it before launch. Never substitute another provider or model without permission.', '',
+      'Apply model and effort independently. “by tier” inherits from this executor’s tier. “default” leaves effort unset.', '',
       '| Work | Executor | Model | Effort |', '| --- | --- | --- | --- |',
       ...assignments.map(({ work, executor, model, effort }) => {
         const name = executors[executor].enabled ? executor : `${executor} (off)`;
