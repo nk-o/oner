@@ -37,3 +37,19 @@ repository's `DESIGN.md`. Tokens are on `:root` in `ui/index.html`.
 - Tokens from different agents are never added together. A token card counts processed tokens, the
   same sum for every agent: input, cache reads, cache writes, and output.
 - Days up to two months, weeks up to about a year, months beyond.
+
+## Products
+
+Products uses the local Geist face and the wider workspace layout in `ui/products.css`.
+Keep the reading column and the bottom input on the same axis. Home uses compact
+two-row project groups. Use the same colored shapes for a work kind in lists, search
+and details. Project logos and round person initials identify different things.
+
+Open records on their own pages. Put the editable title, description and discussion
+in the reading column. Keep status and ownership in a quiet right panel with aligned
+values. Fold provenance and relationships, and collapse the panel on small screens.
+Keep the formatting tools off the page until the reader selects text.
+
+Use the shared searchable picker for people and projects, and the short select for
+fixed choices. Keep focus visible, give a hovered row symmetric padding, and reserve
+scrollbar space before hover. Only the hovered scrollable pane shows a thumb.

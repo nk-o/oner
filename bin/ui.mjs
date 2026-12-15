@@ -39,7 +39,7 @@ const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path));
 const assets = new Map(['/index.html', '/panel.js', '/range.js', '/products.html', '/products.js', '/product-model.mjs',
-  '/products.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
+  '/product-controls.js', '/products.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
   .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
 

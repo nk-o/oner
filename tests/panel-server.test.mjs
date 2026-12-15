@@ -159,7 +159,12 @@ test('local product media supports video seeking and ignores non-media and symli
 test('product pages link to search results, protect drafts and copy a stable prompt', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  seed([{ ...sourceItem, kind: 'task', bucket: 'work', description: 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)' }]);
+  const description = 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)\r\n' +
+    '[Field guide](https://example.test/guide)\r\n~~~js\r\nconst x = 1;\r\n~~~';
+  seed([{ ...sourceItem, kind: 'task', bucket: 'work', description, status: 'In progress',
+    comments: [...sourceItem.comments, { author: 'Sam', body: 'Agent checklist', agentActivity: true }] },
+    { ...sourceItem, uuid: 'agent', id: 'TEST-43', title: 'Agent summary', agentActivity: true }]);
+  writeFileSync(join(productsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -169,9 +174,13 @@ test('product pages link to search results, protect drafts and copy a stable pro
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(url('/products'));
-  await page.waitForSelector('footer input');
+  await page.waitForSelector('footer textarea');
   await page.keyboard.press('Control+k');
   const search = page.locator('dialog input');
+  await search.fill('Agent');
+  assert.equal(await page.textContent('#results'), 'No matches');
+  await search.fill('Sam');
+  assert.equal(await page.textContent('#results'), 'No matches');
   await search.fill('redwoods');
   const result = page.locator('#results a');
   assert.equal(await result.getAttribute('href'), '/products?item=sample-uuid');
@@ -189,27 +198,116 @@ test('product pages link to search results, protect drafts and copy a stable pro
   const other = await context.newPage();
   await other.goto(page.url());
   await page.fill('textarea[name=text]', 'Keep this draft');
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.fill('[name=description]', 'See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
+  assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
+  assert.equal(await page.getByText('Agent checklist').count(), 0);
+  const body = page.getByRole('textbox', { name: 'Description' });
+  await body.focus();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('New ');
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await page.inputValue('[name=description]'), description);
+  assert.equal(await page.isVisible('button:text-is("Save changes")'), false);
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await page.click('button:text-is("Save changes")');
-  await page.waitForSelector('article .prose a[href="https://example.test/guide"]');
+  await page.waitForSelector('article [role=status]:text-is("Saved")');
+  const current = async () => (await getProducts()).items.find(i => i.uuid === sourceItem.uuid);
+  assert.equal((await current()).description, '**R**' + description.slice(1));
+  assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/guide');
+  await body.fill('See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
+  await page.click('button:text-is("Save changes")');
+  await page.waitForSelector('article [role=status]:text-is("Saved")');
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/Redwood_(tree)');
   assert.equal(await page.inputValue('textarea[name=text]'), 'Keep this draft');
   await page.fill('textarea[name=text]', '');
   for (const [tab, title] of [[page, 'First draft'], [other, 'Other draft']]) {
-    await tab.getByRole('button', { name: 'Edit', exact: true }).click();
-    await tab.fill('input[name=title]', title);
+    await tab.fill('textarea[name=title]', title);
   }
-  await Promise.all([other.waitForEvent('load'), other.click('button:text-is("Save changes")')]);
-  await other.waitForSelector('h1:text-is("Other draft")');
+  await other.click('button:text-is("Save changes")');
+  await other.waitForSelector('article [role=status]:text-is("Saved")');
+  await other.reload();
+  await other.waitForSelector('article .prose a');
+  assert.equal(await other.inputValue('textarea[name=title]'), 'Other draft');
   assert.equal(await other.textContent('article .prose a'), 'https://example.test/guide');
   await page.click('button:text-is("Save changes")');
   await page.waitForSelector('form [role=alert]:visible');
-  assert.equal(await page.inputValue('input[name=title]'), 'First draft');
+  assert.equal(await page.inputValue('textarea[name=title]'), 'First draft');
+  assert.equal(await page.isVisible('a:text-is("Compare in a new tab")'), true);
+  assert.equal((await current()).title, 'Other draft');
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.click('summary');
-  assert.equal(await page.isVisible('[name=assignee]'), true);
+  await page.click('.metadata > summary');
+  const assignee = page.getByRole('button', { name: 'Assignee', exact: true });
+  await assignee.click();
+  const options = page.getByRole('textbox', { name: 'Search Assignee' });
+  await options.fill('Alex');
+  await options.press('Enter');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.waitForSelector('.metadata [role=status]:text-is("Saved")');
+  assert.equal((await current()).assignee, 'Alex');
+  await other.getByRole('button', { name: 'Pause', exact: true }).click();
+  await other.waitForSelector('button:text-is("Continue")');
+  assert.equal((await current()).status, 'Paused');
+  await other.click('button:text-is("Continue")');
+  await other.waitForSelector('button:text-is("Pause")');
+  assert.equal((await current()).status, 'In progress');
+  await other.getByRole('link', { name: 'Show agent comments' }).click();
+  await other.getByText('Agent checklist').waitFor();
+  await other.keyboard.press('Control+k');
+  await other.locator('dialog input').fill('Agent summary');
+  assert.equal(await other.locator('#results a').getAttribute('href'), '/products?item=agent&agents=1');
   assert.deepEqual(external, []);
+});
+
+test('project capture keeps its scope, retries once and searches only visible answers', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const long = 'ExtremelyLongProjectName'.repeat(30);
+  seed([{ ...sourceItem, uuid: 'large-document', title: long, description: 'Maple season\n\n' + 'Long paragraph\n\n'.repeat(150),
+    comments: Array.from({ length: 60 }, (_, i) => ({ author: 'Robin', body: 'Field note ' + i })) }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/products?project=visual-portfolio&bucket=library'));
+  const input = page.locator('footer textarea');
+  const mode = page.getByRole('combobox', { name: 'Action' });
+  assert.equal(await mode.textContent(), 'Document');
+  await mode.click();
+  await page.getByRole('option', { name: 'Ask', exact: true }).click();
+  await input.fill('Maple');
+  await input.press('Enter');
+  await page.locator('#answer a').waitFor();
+  assert.equal(await page.locator('#answer a').textContent(), long);
+  await mode.click();
+  await page.getByRole('option', { name: 'Bug', exact: true }).click();
+  await input.fill('Wrong caption\nOn a small screen');
+  await page.route('**/api/products', async route => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await input.press('Enter');
+  await page.locator('footer [role=alert]:visible').waitFor();
+  assert.equal(await input.inputValue(), 'Wrong caption\nOn a small screen');
+  await input.press('Enter');
+  await page.waitForSelector('article .prose');
+  const created = (await getProducts()).items.filter(i => i.title === 'Wrong caption');
+  assert.deepEqual(created.map(i => [i.project, i.kind, i.description]), [['visual-portfolio', 'bug', 'On a small screen']]);
+  await page.goto(url('/products?item=large-document'));
+  const article = page.locator('article');
+  await article.waitFor();
+  assert.equal(await article.evaluate(e => e.scrollWidth === e.clientWidth && e.scrollHeight > e.clientHeight), true);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.mouse.move(0, 0);
+  const width = await article.evaluate(e => e.clientWidth);
+  await article.hover();
+  assert.equal(await article.evaluate(e => e.clientWidth), width);
+  await page.locator('footer textarea').fill('Review the notes');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByText('Review the notes', { exact: true }).waitFor();
+  const comments = (await getProducts()).items.find(i => i.uuid === 'large-document').comments;
+  assert.equal(comments.at(-1).body, 'Review the notes');
 });
 
 test('a forged Host is refused, and a write needs the token', async () => {

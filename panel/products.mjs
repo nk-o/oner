@@ -4,11 +4,10 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { commit } from '../skills/oneshot/state-lock.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/product-model.mjs';
+import { pilot, present, productCatalog } from './product-catalog.mjs';
 import { workspaceRoot } from './workspace.mjs';
 
 const folder = () => join(workspaceRoot(), 'products');
-const pilot = 'visual-portfolio';
-const present = value => typeof value === 'string' && value.trim().length > 0;
 const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const conflict = { status: 409, error: 'Changed in another tab. Copy your draft and reload to compare.' };
 
@@ -23,7 +22,7 @@ function read(path) {
 
 function imported(root) {
   const raw = read(join(root, pilot + '.json'));
-  if (raw === null) return [];
+  if (raw === null) return { items: [] };
   const data = JSON.parse(raw);
   if (data.version !== 1 || data.project?.id !== pilot || !Array.isArray(data.items)) throw new Error();
   const items = new Map();
@@ -37,10 +36,20 @@ function imported(root) {
     const comments = item.comments.map(c => ({ ...c, author: present(c.author) ? c.author : 'Unknown' }));
     items.set(item.uuid, { ...item, project: pilot, comments });
   }
-  return [...items.values()];
+  return { project: data.project, items: [...items.values()] };
+}
+
+function readRoster(root) {
+  const raw = read(join(root, 'roster.json'));
+  if (raw === null) return null;
+  const roster = JSON.parse(raw);
+  if (roster?.version !== 1 || !present(roster.me) || !Array.isArray(roster.people) || !roster.people.every(present)) throw new Error();
+  const me = roster.me.trim();
+  return { me, people: [...new Set([...roster.people.map(name => name.trim()), me])] };
 }
 
 const fields = {
+  project: present,
   title: present,
   description: value => typeof value === 'string',
   kind: value => kinds.includes(value),
@@ -51,66 +60,92 @@ const fields = {
   plan: value => value === null || present(value),
 };
 
-function apply(body, items, local, projects) {
-  const { action, uuid, project, title, kind } = body;
+function apply(body, items, local, available, resolveProject, roster) {
+  const { action, uuid, project, title, kind, description = '' } = body;
   const item = items.find(row => row.uuid === uuid);
   const updatedAt = new Date().toISOString();
-  if (action === 'create' && requestId(uuid) && present(title) && kinds.includes(kind) && projects.some(p => p.id === project)) {
-    if (item) return item.project === project && item.title === title && item.kind === kind ? { uuid } : conflict;
+  if (action === 'create' && requestId(uuid) && present(title) && typeof description === 'string' && kinds.includes(kind) && available.has(project)) {
+    if (item) {
+      const original = local.items.find(row => row.uuid === uuid);
+      return original && resolveProject(original.project) === project && original.title === title && original.kind === kind && original.description === description ? { uuid } : conflict;
+    }
     local.items.push({
-      uuid, project, id: 'ON-' + (local.items.length + 1), title, kind, description: '',
-      bucket: isDocument(kind) ? 'library' : 'work', status: 'To do', creator: 'Me',
+      uuid, project, id: 'ON-' + (local.items.length + 1), title, kind, description,
+      bucket: isDocument(kind) ? 'library' : 'work', status: 'To do', creator: roster?.me ?? 'Me',
       assignee: null, executor: null, plan: null, comments: [], createdAt: updatedAt, updatedAt,
     });
     return { uuid };
   }
   if (!item) return { status: 404, error: 'Item unavailable. Reload the page.' };
   let edit = local.edits.find(row => row.uuid === uuid);
-  if (!edit) {
-    edit = { uuid, comments: [] };
-    local.edits.push(edit);
-  }
+  const patch = {};
   if (action === 'comment' && requestId(body.id) && present(body.text)) {
-    const saved = edit.comments.find(c => c.id === body.id);
+    const comments = edit?.comments ?? [];
+    const saved = comments.find(c => c.id === body.id);
     if (saved) return saved.body === body.text ? { uuid } : conflict;
-    edit.comments.push({ id: body.id, author: 'Me', body: body.text, createdAt: updatedAt });
+    patch.comments = [...comments, { id: body.id, author: roster?.me ?? 'Me', body: body.text, createdAt: updatedAt }];
   } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
     for (const [key, value] of Object.entries(body.changes)) {
-      if (!Object.hasOwn(fields, key) || !fields[key](value)) return { status: 400, error: 'Invalid field.' };
+      if (!Object.hasOwn(fields, key) || !fields[key](value) || (key === 'project' && !available.has(value))) {
+        return { status: 400, error: 'Invalid field.' };
+      }
       if (value === item[key]) continue;
-      if ((item[key] ?? null) !== body.before[key]) return conflict;
-      edit[key] = value;
+      if (key === 'assignee' && value !== null && roster && !roster.people.includes(value)) {
+        return { status: 400, error: 'Choose an assignee from People.' };
+      }
+      const before = key === 'project' ? resolveProject(body.before[key]) : body.before[key];
+      if ((item[key] ?? null) !== before) return conflict;
+      patch[key] = value;
     }
   } else {
     return { status: 400, error: 'Check the title or comment and try again.' };
   }
-  edit.updatedAt = updatedAt;
+  if (!Object.keys(patch).length) return { uuid };
+  if (!edit) {
+    edit = { uuid, comments: [] };
+    local.edits.push(edit);
+  }
+  Object.assign(edit, patch, { updatedAt });
   return { uuid };
 }
 
 export function products(body) {
-  const root = folder();
+  const workspace = workspaceRoot();
+  const root = join(workspace, 'products');
   const file = join(root, 'local.json');
   const raw = read(file);
   const local = raw === null ? { version: 1, items: [], edits: [] } : JSON.parse(raw);
   if (local.version !== 1) throw new Error();
-  const projects = [{ id: 'personal', name: 'Personal' }, { id: pilot, name: 'Visual Portfolio' }];
   const edits = new Map(local.edits.map(edit => [edit.uuid, edit]));
-  let source = [], warning;
+  const warnings = [];
+  let source = { items: [] }, roster;
   try {
     source = imported(root);
   } catch {
-    warning = 'Could not load the Visual Portfolio file. Check the import and reload.';
+    warnings.push('Could not load the Visual Portfolio file. Check the import and reload.');
   }
-  const items = [...source, ...local.items].map(item => {
+  try {
+    roster = readRoster(root);
+  } catch {
+    warnings.push('Could not load the People roster. Check the file and reload.');
+  }
+  const { projects, pilotProject, incomplete } = productCatalog(workspace, source.project, !body);
+  if (incomplete) warnings.push('Could not load every team workspace. Check the connections and reload.');
+  const available = new Set(projects.map(p => p.id));
+  const resolveProject = id => id === pilot ? pilotProject : id;
+  const merge = item => {
     const edit = edits.get(item.uuid);
-    if (!edit) return item;
+    const originalProject = resolveProject(item.project);
+    const project = resolveProject(edit?.project);
+    const filedUnder = available.has(project) ? project : available.has(originalProject) ? originalProject : 'personal';
+    if (!edit) return { ...item, project: filedUnder };
     const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
-    return { ...item, ...edit, updatedAt, statusType: edit.status ? null : item.statusType,
+    return { ...item, ...edit, project: filedUnder, updatedAt, statusType: edit.status ? null : item.statusType,
       comments: [...item.comments, ...edit.comments] };
-  });
-  if (!body) return { projects, items, warning };
-  const result = apply(body, items, local, projects);
+  };
+  const items = [...source.items, ...local.items].map(merge);
+  if (!body) return { projects, pilotProject, people: roster?.people ?? [], me: roster?.me ?? 'Me', items, warning: warnings.join(' ') || undefined };
+  const result = apply(body, items, local, available, resolveProject, roster);
   if (result.error) return result;
   return commit([{ file, raw, next: JSON.stringify(local) }], [file + '.lock']) ? result : conflict;
 }
