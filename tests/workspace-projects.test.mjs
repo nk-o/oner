@@ -1083,10 +1083,13 @@ exec "${real}" "$@"
   b.ws(checkout, 'access', 'team');
   w.offline(() => b.ws(checkout, 'project', 'set', project, '--purpose', 'Queued draft'));
   publish('second');
+  a.git(w.team, 'branch', 'preview', 'main');
+  a.git(w.team, 'symbolic-ref', 'HEAD', 'refs/heads/preview');
   const commits = w.commits();
   assert.match(b.ws(checkout, 'sync', '--full'), /Downloaded/);
   assert.equal(readFileSync(file, 'utf8'), 'second');
   assert.equal(w.commits(), commits);
+  assert.equal(JSON.parse(readFileSync(join(b.store, 'team/config.json'), 'utf8')).branch, 'main');
   assert.match(b.ws(checkout, 'sync'), /^Shared/);
   assert.match(w.history(), /Queued draft/);
   assert.equal(readFileSync(file, 'utf8'), 'second');

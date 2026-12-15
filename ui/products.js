@@ -507,13 +507,26 @@ function properties(item, update) {
   if (item.url) extra.Source = external(item.url, 'Linear · ' + item.id);
   const fieldsWithData = Object.entries(extra).filter(([, value]) => value);
   if (fieldsWithData.length) metadata.append(fold('Source and details', ...fieldsWithData.map(([key, value]) => field(key, value))));
-  const ids = new Set([item.parentId, ...(item.related || []), ...originals.filter(i => i.parentId === item.id).map(i => i.id)].filter(Boolean));
+  const resolveLink = (id, project) => {
+    const matches = originals.filter(i => i.id === id);
+    if (matches.length === 1) return matches[0];
+    const local = matches.filter(i => i.project === project);
+    return local.length === 1 ? local[0] : null;
+  };
+  const links = new Map();
+  for (const id of [item.parentId, ...(item.related || [])].filter(Boolean)) {
+    const other = resolveLink(id, item.project);
+    links.set(other?.uuid || id, { id, other });
+  }
+  for (const child of originals) {
+    if (child.parentId === item.id && resolveLink(child.parentId, child.project)?.uuid === item.uuid) {
+      links.set(child.uuid, { id: child.id, other: child });
+    }
+  }
   const connections = projects.filter(project => item.relatedProjects?.includes(project.id));
-  if (ids.size || connections.length) {
-    const related = fold('Related · ' + (ids.size + connections.length), ...connections.map(projectRow));
-    for (const id of ids) {
-      const matches = originals.filter(i => i.id === id);
-      const other = matches.length === 1 ? matches[0] : matches.find(i => i.project === item.project);
+  if (links.size || connections.length) {
+    const related = fold('Related · ' + (links.size + connections.length), ...connections.map(projectRow));
+    for (const { id, other } of links.values()) {
       related.append(el('p', {}, other ? link(recordPath(other), other.agentActivity && !agents ? id + ' · Agent record' : id + ' · ' + other.title) : id));
     }
     metadata.append(related);

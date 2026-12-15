@@ -982,7 +982,8 @@ export function createTeam(store, repo, name) {
     }
     const head = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(heads)?.[1];
     const branches = [...heads.matchAll(/\srefs\/heads\/(\S+)$/gm)].map((match) => match[1]);
-    const branch = head ?? (branches.includes('main') ? 'main' : branches[0]) ?? 'main';
+    const branch = full && initial?.remote === url ? initial.branch :
+      head ?? (branches.includes('main') ? 'main' : branches[0]) ?? 'main';
     let count;
     const temp = `${clone}.${randomUUID().slice(0, 8)}`;
     try {

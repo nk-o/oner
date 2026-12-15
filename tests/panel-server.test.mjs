@@ -340,7 +340,7 @@ test('project capture keeps its scope, retries once and searches only visible an
 test('touch links, clipboard lines, imported embeds and retired assignees stay editable', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const description = '3 * 4 * 5 and src/**/*.ts\n- a\n- b\n~~~linear-image\n{"linear-image":"test"}\n~~~\nText\n[Guide](' + url('/products?item=touch-target') + ')';
+  const description = '3 * 4 * 5 and src/**/*.ts\n- a\n- b\n~~~js\nconst x = 1;\n~~~~\n~~~linear-image\n{"linear-image":"test"}\n~~~\nText\n[Guide](' + url('/products?item=touch-target') + ')';
   const uuid = 'editor-example';
   seed([{ ...sourceItem, uuid, assignee: 'Former member', description }]);
   writeFileSync(join(productsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));

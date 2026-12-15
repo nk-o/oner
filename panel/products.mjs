@@ -181,9 +181,10 @@ export function products(body, activity) {
   const available = new Set(projects.map(p => p.id));
   const resolveProject = id => id === pilot ? pilotProject : projectAliases.get(id) ?? id;
   const sameSource = (stored, current) => {
-    if (!stored || resolveProject(stored) === resolveProject(current)) return true;
-    if (!current) return false;
-    return stored.startsWith('team:') && current.startsWith('team:') && stored.split(':')[1] === current.split(':')[1];
+    const from = resolveProject(stored);
+    const to = resolveProject(current);
+    if (!from || from === to) return true;
+    return from.startsWith('team:') && to?.startsWith('team:') && from.split(':')[1] === to.split(':')[1];
   };
   const merge = item => {
     const stored = edits.get(item.uuid);
@@ -210,8 +211,7 @@ export function products(body, activity) {
   if (result.error) return result;
   if (importedProject) {
     const edit = local.edits.find(row => row.uuid === body.uuid);
-    if (edit) edit.sourceProject = importedProject === pilotProject && source.items.some(i => i.uuid === body.uuid)
-      ? pilot : importedProject;
+    if (edit) edit.sourceProject = source.items.some(i => i.uuid === body.uuid) ? pilot : importedProject;
   }
   return commit([{ file, raw, next: JSON.stringify(local) }], [file + '.lock']) ? result : conflict;
 }

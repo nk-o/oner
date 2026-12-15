@@ -16,6 +16,11 @@ const Media = Node.create({
   renderHTML: () => ['span', { class: 'embedded', contenteditable: 'false' }, 'Embedded media'],
 });
 
+function closesFence(text, marker) {
+  const end = text.trim();
+  return end.startsWith(marker) && !end.replaceAll(marker[0], '');
+}
+
 function lines(source) {
   const parts = source.split(/(\r\n?|\n)/);
   const content = [];
@@ -27,7 +32,7 @@ function lines(source) {
     let value = !fence && /^\s*\{.*"linear-(image|embed)".*\}\s*$/.test(text) ? text : null;
     if (start) {
       for (let j = i + 2; j < parts.length; j += 2) {
-        if (parts[j].trim() !== start[1]) continue;
+        if (!closesFence(parts[j], start[1])) continue;
         value = parts.slice(i, j + 1).join('');
         i = j;
         break;
@@ -35,7 +40,7 @@ function lines(source) {
     }
     if (!value) {
       if (!fence) fence = /^\s*(`{3,}|~{3,})/.exec(text)?.[1];
-      else if (text.trim() === fence) fence = null;
+      else if (closesFence(text, fence)) fence = null;
     }
     const nodes = value ? [{ type: 'media', attrs: { source: value } }] : text ? [{ type: 'text', text }] : [];
     content.push({ type: 'paragraph', attrs: { newline }, content: nodes });
@@ -91,7 +96,7 @@ function decorations(doc) {
     const syntax = (start, end) => inline(start, end, { class: 'syntax' });
     if (fence) {
       block('code-line');
-      if (text.trim().startsWith(fence)) fence = null;
+      if (closesFence(text, fence)) fence = null;
       return;
     }
     const start = /^\s*(`{3,}|~{3,})(.*)/.exec(text);

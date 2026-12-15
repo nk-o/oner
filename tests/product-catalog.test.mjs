@@ -349,6 +349,14 @@ test('confirmed shared imports supersede staging once and expose media only for 
   assert.deepEqual(products(comment), { uuid: guide.uuid });
   assert.equal(readFileSync(file, 'utf8'), original);
   assert.equal(readFileSync(join(root, 'products/local.json'), 'utf8').includes('Keep local'), true);
+  const updated = JSON.parse(original);
+  updated.projects[1].items.push(updated.projects[0].items.pop());
+  put('team/repo/products/catalog.json', updated);
+  git('add', '.');
+  git('commit', '-qm', 'Move the guide');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(products().items.find(i => i.uuid === primary.uuid).title, 'Local note');
+  assert.deepEqual(products({ ...comment, uuid: primary.uuid }), { uuid: primary.uuid });
   git('switch', '-qc', 'unrelated');
   assert.match(products().warning, /shared catalog/i);
   assert.equal(await fetchMedia(allowed), false);
