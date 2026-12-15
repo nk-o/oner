@@ -159,22 +159,43 @@ test('migration leaves tracked and unignored directories in place', (t) => {
   assert.equal(readFileSync(join(repo, '.oner', 'unknown.txt'), 'utf8'), 'A project file\n');
 });
 
-test('migration refuses to move a file staged in an alternate Git index', (t) => {
-  const f = fixture(t);
-  const repo = f.repo('project');
-  const requests = join(repo, '.oner', 'requests.md');
-  put(join(repo, '.git', 'info', 'exclude'), '.oner/\n');
-  put(requests, 'Review draft invoices\n');
-  const token = confirm(f.ok(repo, migrate));
-
+const stageRequests = (f, repo) => f.git(repo, 'add', '-f', '--', '.oner/requests.md');
+const useAlternateIndex = (f, repo) => {
   f.env.GIT_INDEX_FILE = join(f.base, 'alternate-index');
   f.git(repo, 'read-tree', 'HEAD');
-  f.git(repo, 'add', '-f', '--', '.oner/requests.md');
-  const result = f.cli(repo, migrate, '--confirm', token);
-  assert.equal(result.status, 1, result.stdout);
-  assert.match(result.stderr, /Git now tracks files/);
-  assert.equal(readFileSync(requests, 'utf8'), 'Review draft invoices\n');
-});
+};
+
+for (const [scenario, prepare] of [
+  ['when the file is staged only in the alternate Git index', (f, repo) => {
+    useAlternateIndex(f, repo);
+    stageRequests(f, repo);
+  }],
+  ['when the file is staged only in the default index', (f, repo) => {
+    stageRequests(f, repo);
+    useAlternateIndex(f, repo);
+  }],
+  ['when the Git environment points to another checkout', (f, repo) => {
+    stageRequests(f, repo);
+    const other = f.repo('other');
+    f.env.GIT_DIR = join(other, '.git');
+    f.env.GIT_WORK_TREE = other;
+  }],
+]) {
+  test(`migration keeps a staged file ${scenario}`, (t) => {
+    const f = fixture(t);
+    const repo = f.repo('project');
+    const requests = join(repo, '.oner', 'requests.md');
+    put(join(repo, '.git', 'info', 'exclude'), '.oner/\n');
+    put(requests, 'Review draft invoices\n');
+    const token = confirm(f.ok(repo, migrate));
+
+    prepare(f, repo);
+    const result = f.cli(repo, migrate, '--confirm', token);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /Git now tracks files/);
+    assert.equal(readFileSync(requests, 'utf8'), 'Review draft invoices\n');
+  });
+}
 
 test('parallel worktrees allocate distinct runs and both installed hook variants read central state', async (t) => {
   const f = fixture(t);
