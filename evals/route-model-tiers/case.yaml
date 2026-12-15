@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: route-model-tiers
+description: >-
+  AGENTS.md Delegating and the installed executors.md select enabled peers by task
+  and current host limits while preserving explicit and resumed choices.
+context:
+  scaffold_script: fixture.sh

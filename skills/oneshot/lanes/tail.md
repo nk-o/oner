@@ -102,8 +102,7 @@ released.
   3. The QA pass, when the diff touches anything a screen in this repository renders (markup,
      styles, copy, a component, or the data such a screen shows). A skip names the files that
      show no screen changed; "checked by the author" is not a skip. The reader is
-     `oneshot-qa`, on the `light` tier of this session's executor in
-     `{{skills_dir}}/lead/executors.md`, else on the host's smallest model, or without
+     `oneshot-qa`, per **Delegating** in `AGENTS.md` with `light` for read-only checks, or without
      subagents a separate pass that follows the `oneshot-qa` definition in `{{agents_dir}}/`
      with only the brief's inputs. Its brief holds the test plan (the cases the lane picked
      before the edit and the acceptance criteria), the screen's element list where plan.md has

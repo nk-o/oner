@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { BuildError, loadConfig, TargetError } from './config.mjs';
 import { hashInputs, renderFile, renderJson, tokenValues, walk } from './render.mjs';
-import { EXECUTOR_TIERS, EXECUTORS, OPTIONS, PROVIDERS, TARGETS } from './targets.mjs';
+import { EFFORT_STAGES, EXECUTOR_TIERS, EXECUTORS, OPTIONS, PROVIDERS, TARGETS } from './targets.mjs';
 import { adaptSkill, checkSkillFrontmatter, checkSkillPaths, hostSkillPaths } from './skills.mjs';
 import { mergeReviewPolicy, reviewPolicy } from './review-policy.mjs';
 import { mergeTables, mergeTopKeys } from './codex-config.mjs';
@@ -331,9 +331,10 @@ function renderOutputs(ctx, spec, dir, config, writes) {
     });
   }
 
-  if (own && (config.assignments.length || out.has(join(spec.skills, 'lead', 'SKILL.md')))) {
-    out.set(join(spec.skills, 'lead', 'executors.md'), { data: Buffer.from(executorsTable(config.executors, config.assignments)), mode: 0o644 });
-  }
+  out.set(join('oner', 'session', 'executors.md'), {
+    data: Buffer.from(executorsTable(config.executors, config.assignments, config.effort)),
+    mode: 0o644,
+  });
 
   if (out.has(join(spec.skills, 'pr-wait', 'SKILL.md'))) {
     out.set(join(spec.skills, 'pr-wait', 'bots.json'), {
@@ -437,12 +438,24 @@ function providersEnv(config, vendor) {
   return lines.join('\n') + '\n';
 }
 
-export function executorsTable(executors, assignments = []) {
+export function executorsTable(executors, assignments = [], effort) {
   const enabled = Object.keys(EXECUTORS).filter((name) => executors[name].enabled);
   const rows = enabled.flatMap((name) =>
     EXECUTOR_TIERS.filter((tier) => executors[name].tiers[tier])
       .map((tier) => `| ${name} | ${tier} | ${executors[name].tiers[tier].model} | ${executors[name].tiers[tier].effort ?? 'default'} |`));
-  const lines = ['# Executors', '', 'Tier defaults for enabled executors. The light tier is read-only.', ''];
+  const lines = ['# Executors', '',
+    'Keep recorded choices on resume. For new work, the current request wins, then a matching recommendation, then automatic selection. A different requested provider drops the recommendation’s model and effort.',
+    'Only use enabled providers and combinations the host can launch. The light tier is read-only.',
+    'Exclude exhausted choices only on a current host report for that provider or model. Missing or stale data is unknown. Model availability says nothing about quota. Leave account selection to the host.',
+    'For automatic selection, use the requested tier. Rank current low-capacity warnings last, then prefer this session’s provider, then table order.',
+    'A fixed model needs no tier row. Wait if automatic selection finds no row or a fixed choice cannot run. Never substitute for a fixed choice. Respect host restrictions on switching.', ''];
+  if (effort) {
+    const stages = Object.entries(EFFORT_STAGES).map(([stage, spec]) => `${spec.agent}: ${effort[stage]}`);
+    const explicit = enabled.flatMap((name) => EXECUTOR_TIERS
+      .filter((tier) => executors[name].overrides[tier].effort)
+      .map((tier) => `${name} ${tier}`));
+    lines.push(`For automatic Claude and Codex subagents, keep stage effort (${stages.join(', ')}) unless the tier has explicit effort. Explicit tier effort: ${explicit.join(', ') || 'none'}.`, '');
+  }
   if (rows.length) lines.push('| Executor | Tier | Model | Effort |', '| --- | --- | --- | --- |', ...rows, '');
   else lines.push('No enabled executor has a model by tier.', '');
   for (const name of enabled.filter((name) => !executors[name].tiers.build)) {
@@ -450,8 +463,7 @@ export function executorsTable(executors, assignments = []) {
   }
   if (assignments.length) {
     lines.push('## Recommendations', '',
-      'For each new delegate and series stage, match the work first. Use the model and effort below, taking each “by tier” value from the selected executor above. “default” leaves effort unset.',
-      'An explicit request wins. Keep an existing assignment on resume. If the executor is off, the tier lacks a required model or the host cannot honor the choice, report it before launch. Never substitute another provider or model without permission.', '',
+      'Apply model and effort independently. “by tier” inherits from this executor’s tier. “default” leaves effort unset.', '',
       '| Work | Executor | Model | Effort |', '| --- | --- | --- | --- |',
       ...assignments.map(({ work, executor, model, effort }) => {
         const name = executors[executor].enabled ? executor : `${executor} (off)`;

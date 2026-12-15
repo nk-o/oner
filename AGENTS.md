@@ -233,17 +233,13 @@ screen holds or does goes to the product's specs.
   config runs alone. Read-only agents, such as a review or a search, fan out freely.
 - Start a delegate with the host's own mechanism and a self-contained brief. The [session
   reference]({{target_dir}}/oner/session/index.md) has the tool calls and how to wait.
-- Every delegate, a dispatcher worker included, runs on the executor that
-  `{{skills_dir}}/lead/executors.md` gives its work. Its **Recommendations** rows are my
-  standing choice of provider, model and effort for each kind of work. A brief that leaves a
-  design, interface, or wording decision open takes that row. One that settles every decision and names the files, the
-  expected result, and the check that proves it is routine, even when it touches a screen, so
-  settle those decisions here and send the rest as routine. Work no row fits stays on this
-  session's provider and model, and my words in the session win over a row. Take the executor's
-  `lead` tier for a screen, a design, copy, or a plan, `light` for a search, summary, or log that
-  writes nothing, and `build` for the rest. Apply the matching row over that tier, one field
-  at a time. Pass the result through the client's launch settings. A different provider in my
-  request drops the row's model and effort. A `lead` stage follows step 2 of the `lead` skill.
+- For every delegate, dispatcher workers included, use [executors.md]({{target_dir}}/oner/session/executors.md)
+  to choose the provider, model and effort. This choice overrides model defaults in individual
+  skills and agent definitions. Pass all three through the client's launch settings.
+  Use `lead` for planning, orchestration and open design, interface or copy decisions. Use
+  `light` only for bounded read-only work such as search, summaries and log inspection.
+  Use `build` for the rest, including a routine edit whose files, result and check are settled,
+  even on a screen. A `lead` stage follows step 2 of the `lead` skill.
 
 ## Worktrees
 

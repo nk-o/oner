@@ -79,26 +79,11 @@ model and effort, and the release facts per step 3 of `series.md`. A dry run wri
   repository. A stage blocked by work outside its program, in another repository or outside
   the plan, stays in the map like the others and is marked as waiting for that work.
 
-Then pick each stage's executor. [executors.md](executors.md) lists the executors the user
-enabled, by tier, as the build wrote them from config. Its default models come from a
-measurement on three solved tasks, one run each, so a tier is a starting point, not a ranking.
-
-- **`build`** runs a stage run. Take the session's own provider when it has a `build` row,
-  else the first `build` row the host can start, else the session's own model with a line
-  under **Assumptions**. A stage whose main output is a screen a user sees runs on its
-  executor's `lead` row, else on the `lead` row of an enabled executor the host can start,
-  else on the session's own model.
-- **`lead`** is the coordinator: this session, or the series runner per **From the
-  dispatcher**.
-- **`light`** only reads, such as a search, a summary, or a log. It never runs a stage, because
-  both light models missed a required behavior when they wrote code.
-
-For a matching **Recommendations** row, use its executor and apply its model and effort
-independently over the stage's tier per **Delegating** in `AGENTS.md`. Inherit only from that
-executor's tier. Work explicitly kept with this session takes this provider's `lead` row,
-else its `build` row, else this session's model. Check the client can start the result before
-approval. If a preference cannot run, name the unsupported choice and propose an available
-one at the stop. A switch needs the user's agreement.
+Choose each new stage per [executors.md]({{target_dir}}/oner/session/executors.md) and **Delegating** in `AGENTS.md`.
+Use `lead` for coordination and stages whose main output is a screen, `build` for other
+stages. A stage can write code, so it never takes `light`. Verify the host can launch each
+choice before approval. Keep work explicitly assigned to this session on its provider.
+Bring unsupported choices and available alternatives to the stop.
 
 ## 3. The stop
 
@@ -172,18 +157,11 @@ Work step 5 of `series.md` as the coordinator, with these rules on top of its ac
   link, in the user's language, and move the issue to done.
 
 **When an executor fails.** Write one line in the series log naming the failure at once, so
-a coordinator that takes over knows it. A delegate stopped by a usage or rate limit starts
-again on a fresh delegate on the same provider. That retry is not a switch, keeps the stage's
-executor, and asks nothing. A delegate that cannot start, or fails twice on the
-same error, a limit hit twice included, needs another provider, and that switch follows the
-host.
-For a selected preference or a host that requires consent to switch, run `series.mjs wait
-decision "<the executor and its failure>; recommended: <the next executor by tier>" --stage
-<id>` and ask. Elsewhere start the stage again on a fresh delegate by the tiers alone, the
-session's own provider first, skipping every executor that already failed on this stage, and
-once every enabled executor the host can start has failed on it, run that `wait decision` and
-ask. Once the new delegate starts, update the approved executor, model and effort together.
-The next stage tries its recommended executor again.
+a coordinator that takes over knows it. Retry a transient rate limit on the recorded choice.
+If the host confirms exhaustion, the delegate cannot start, or the same error recurs,
+run `series.mjs wait decision "<the executor and its failure>; recommended: <the next
+executor by tier>" --stage <id>` and ask before switching. Keep the recorded choice until
+an approved replacement starts, then update provider, model and effort together.
 
 ## From the dispatcher
 
@@ -192,8 +170,7 @@ is a conversation with the user. There step 4 is done when `series.mjs report --
 <folder>` reads the program without a refusal, listing every stage as incomplete, and no
 release command calls a file outside the program folder, which only `next` checks. The
 dispatcher reserves or cancels the program. The runner owns `next`, `wait`, and `resume`.
-Step 5 goes to a background series runner. Resolve the orchestration preference over
-the `lead` tier per **Delegating**, else use this session's provider at its `lead` row.
+Step 5 goes to a background series runner. Choose its `lead` row per **Delegating**.
 Keep the resolved provider, model and effort in the series log for restarts. Every
 start of a runner, a restart included, takes the program's slot first: `series.mjs reserve
 --program <folder>` prints the attempt (exit 75 names the runner that already holds it, so ask
