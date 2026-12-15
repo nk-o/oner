@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -83,6 +83,135 @@ test('any number of --open runs leave one server and open the browser each time'
   assert.ok(token);
 });
 
+const productsPath = '/api/products';
+const getProducts = () => fetch(url(productsPath)).then(res => res.json());
+const sourceItem = {
+  id: 'TEST-42', uuid: 'sample-uuid', title: 'Field guide', kind: 'document', bucket: 'library',
+  description: 'Read about redwood trees', status: 'Backlog', assignee: 'Robin', labels: [],
+  comments: [{ author: 'Sam', body: 'Original note' }], attachments: [], url: 'https://example.test/guide',
+};
+const productsDir = () => join(env.ONER_WORKSPACE, 'products');
+function seed(items) {
+  mkdirSync(productsDir(), { recursive: true });
+  const file = join(productsDir(), 'visual-portfolio.json');
+  writeFileSync(file, JSON.stringify({ version: 1, project: { id: 'visual-portfolio' }, items }));
+  return file;
+}
+
+test('personal records survive retries and independent edits from two tabs', async () => {
+  assert.deepEqual((await getProducts()).items, []);
+  const uuid = crypto.randomUUID();
+  const create = { action: 'create', project: 'personal', kind: 'task', title: 'Plant a tree', uuid };
+  const submit = body => post(productsPath, { uuid, ...body });
+  for (const result of await Promise.all([submit(create), submit(create)])) assert.equal(result.status, 200);
+  const title = { action: 'edit', before: { title: create.title }, changes: { title: 'Plant an oak' } };
+  const assign = { action: 'edit', before: { assignee: null }, changes: { assignee: 'Alex' } };
+  for (const result of await Promise.all([submit(title), submit(assign)])) assert.equal(result.status, 200);
+  assert.equal((await submit({ ...title, changes: { title: 'Stale' } })).status, 409);
+  assert.equal((await submit({ ...title, changes: { uuid: 'bad' } })).status, 400);
+  const { items } = await getProducts();
+  assert.deepEqual(items.map(i => [i.id, i.title, i.assignee]), [['ON-1', 'Plant an oak', 'Alex']]);
+});
+
+test('reimport keeps local filing and both discussions without modifying the source', async () => {
+  const file = seed([sourceItem]);
+  const original = readFileSync(file, 'utf8');
+  const submit = body => post(productsPath, { uuid: sourceItem.uuid, ...body });
+  const edit = { action: 'edit', before: { bucket: 'library', kind: 'document' }, changes: { bucket: 'review', kind: 'idea' } };
+  const comment = { action: 'comment', text: 'Local note', id: crypto.randomUUID() };
+  for (const action of [edit, comment, comment]) assert.equal((await submit(action)).status, 200);
+  assert.equal(readFileSync(file, 'utf8'), original);
+  const updatedAt = '2099-01-02T00:00:00Z';
+  seed([sourceItem, { ...sourceItem, title: 'New guide', updatedAt }]);
+  const items = (await getProducts()).items.filter(i => i.uuid === sourceItem.uuid);
+  assert.equal(items[0].updatedAt, updatedAt);
+  assert.deepEqual(items.map(i => [i.title, i.bucket, i.kind, i.comments.map(c => c.body)]),
+    [['New guide', 'review', 'idea', ['Original note', 'Local note']]]);
+  writeFileSync(file, '{');
+  const data = await getProducts();
+  assert.ok(data.warning);
+  assert.equal(data.items[0].title, 'Plant an oak');
+  for (const invalid of [{ comments: [null] }, { status: null }, { attachments: [null] }]) {
+    seed([{ ...sourceItem, ...invalid }]);
+    const recovered = await getProducts();
+    assert.ok(recovered.warning);
+    assert.equal(recovered.items[0].title, 'Plant an oak');
+  }
+});
+
+test('local product media supports video seeking and ignores non-media and symlinks', async () => {
+  const dir = join(productsDir(), 'visual-portfolio-media');
+  mkdirSync(dir, { recursive: true });
+  const name = 'a'.repeat(64);
+  seed([{ ...sourceItem, attachments: [{ title: 'Preview', localFile: name + '.mp4' }] }]);
+  assert.equal((await getProducts()).items.find(i => i.uuid === sourceItem.uuid).attachments[0].title, 'Preview');
+  writeFileSync(join(dir, name + '.mp4'), 'abcdefgh');
+  symlinkSync(name + '.mp4', join(dir, name + '.jpg'));
+  const load = ext => fetch(url('/product-media/' + name + ext), { headers: { Range: 'bytes=2-4' } });
+  const res = await load('.mp4');
+  assert.equal(res.status, 206);
+  assert.equal(res.headers.get('content-type'), 'video/mp4');
+  assert.equal(res.headers.get('content-range'), 'bytes 2-4/8');
+  assert.equal(await res.text(), 'cde');
+  for (const ext of ['.jpg', '.html', '.mp4.bak']) assert.equal((await load(ext)).status, 404);
+});
+
+test('product pages link to search results, protect drafts and copy a stable prompt', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  seed([{ ...sourceItem, kind: 'task', bucket: 'work', description: 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)' }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const external = [];
+  await context.route('https://**', route => { external.push(route.request().url()); return route.abort(); });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/products'));
+  await page.waitForSelector('footer input');
+  await page.keyboard.press('Control+k');
+  const search = page.locator('dialog input');
+  await search.fill('redwoods');
+  const result = page.locator('#results a');
+  assert.equal(await result.getAttribute('href'), '/products?item=sample-uuid');
+  await search.press('Escape');
+  await page.keyboard.press('Control+k');
+  await search.fill('Robin');
+  await search.press('ArrowDown');
+  await search.press('Enter');
+  await page.waitForSelector('article');
+  assert.equal(page.url(), url('/products?item=sample-uuid'));
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.click('.copy button');
+  assert.equal(await page.inputValue('.copy textarea'),
+    'Study TEST-42 and start implementation.\n' + page.url() + '\nhttps://example.test/guide');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await page.fill('textarea[name=text]', 'Keep this draft');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.fill('[name=description]', 'See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
+  await page.click('button:text-is("Save changes")');
+  await page.waitForSelector('article .prose a[href="https://example.test/guide"]');
+  assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/Redwood_(tree)');
+  assert.equal(await page.inputValue('textarea[name=text]'), 'Keep this draft');
+  await page.fill('textarea[name=text]', '');
+  for (const [tab, title] of [[page, 'First draft'], [other, 'Other draft']]) {
+    await tab.getByRole('button', { name: 'Edit', exact: true }).click();
+    await tab.fill('input[name=title]', title);
+  }
+  await Promise.all([other.waitForEvent('load'), other.click('button:text-is("Save changes")')]);
+  await other.waitForSelector('h1:text-is("Other draft")');
+  assert.equal(await other.textContent('article .prose a'), 'https://example.test/guide');
+  await page.click('button:text-is("Save changes")');
+  await page.waitForSelector('form [role=alert]:visible');
+  assert.equal(await page.inputValue('input[name=title]'), 'First draft');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.click('summary');
+  assert.equal(await page.isVisible('[name=assignee]'), true);
+  assert.deepEqual(external, []);
+});
+
 test('a forged Host is refused, and a write needs the token', async () => {
   const forged = await new Promise((done) => {
     const child = spawn('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '-H', 'Host: evil.example', url('/api/today')], { stdio: ['ignore', 'pipe', 'ignore'] });
@@ -91,7 +220,7 @@ test('a forged Host is refused, and a write needs the token', async () => {
     child.on('exit', () => done(out));
   });
   assert.equal(forged, '403');
-  for (const path of ['/api/local/save', '/api/connection', '/api/permissions', '/api/config', '/api/today']) {
+  for (const path of ['/api/products', '/api/local/save', '/api/connection', '/api/permissions', '/api/config', '/api/today']) {
     assert.equal((await fetch(url(path), { method: 'POST', body: '{}' })).status, 403, path);
   }
   assert.equal((await fetch(url('/api/today'), { method: 'DELETE', headers: { 'X-Token': token } })).status, 405);

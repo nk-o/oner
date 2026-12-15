@@ -17,6 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
+import { media, products } from '../panel/products.mjs';
 import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
@@ -36,15 +37,16 @@ const panelId = createHash('sha256').update(JSON.stringify([
 ])).digest('hex');
 const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
-const asset = path => readFileSync(join(repo, 'ui', path), 'utf8');
-const assets = new Map(['/index.html', '/panel.js', '/range.js'].map(path => [path, asset(path)]));
-const page = assets.get('/index.html')
+const asset = path => readFileSync(join(repo, 'ui', path));
+const assets = new Map(['/index.html', '/panel.js', '/range.js', '/products.html', '/products.js', '/product-model.mjs',
+  '/products.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
+const page = assets.get('/index.html').toString()
   .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
 
 function outdated() {
   try {
     const current = revision();
-    return (current !== null && current !== startedAt) || [...assets].some(([path, text]) => asset(path) !== text);
+    return (current !== null && current !== startedAt) || [...assets].some(([path, data]) => !asset(path).equals(data));
   } catch {
     return true;
   }
@@ -144,6 +146,16 @@ function handler(port, panel) {
         if (req.headers['x-token'] !== token) return send(res, 403, { error: 'Reload the page and try again.' });
         if (req.method !== 'POST') return send(res, 405, { error: 'Not allowed.' });
       }
+      if (path === '/api/products') {
+        try {
+          const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
+          if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
+          const result = products(body);
+          return send(res, result.status ?? 200, result);
+        } catch {
+          return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
+        }
+      }
       if (path === '/api/connection' || path === '/api/permissions') {
         try {
           if (req.method === 'GET' && path === '/api/connection') return send(res, 200, connection(url.searchParams.get('name') ?? 'default'));
@@ -162,7 +174,19 @@ function handler(port, panel) {
       }
       if (req.method === 'GET') {
         if (path === '/') return send(res, 200, page, 'text/html; charset=utf-8');
-        if (path !== '/index.html' && assets.has(path)) return send(res, 200, assets.get(path), 'text/javascript; charset=utf-8');
+        if (path === '/products') {
+          res.setHeader('Referrer-Policy', 'no-referrer');
+          res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+          return send(res, 200, assets.get('/products.html').toString().replace('__TOKEN__', token), 'text/html; charset=utf-8');
+        }
+        if (path.startsWith('/product-media/')) {
+          if (await media(path.slice('/product-media/'.length), req.headers.range, res).catch(() => res.headersSent)) return;
+          return send(res, 404, { error: 'Media unavailable.' });
+        }
+        if (!path.endsWith('.html') && assets.has(path)) {
+          const type = { '/products.css': 'text/css', '/geist.woff2': 'font/woff2', '/portfolio.webp': 'image/webp' }[path];
+          return send(res, 200, assets.get(path), type ?? 'text/javascript; charset=utf-8');
+        }
         if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
         if (path === '/api/state') return send(res, 200, status(repo));
         if (path === '/api/today') return send(res, 200, panel.today({ check: url.searchParams.get('check') }));

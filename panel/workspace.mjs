@@ -13,7 +13,7 @@ export function workspaceOverride() {
 }
 
 // The CLI migrates the default store. A panel read must leave both locations alone.
-function workspaceRoot() {
+export function workspaceRoot() {
   const override = workspaceOverride();
   if (override) return override;
   const legacy = join(homedir(), '.local', 'share', 'oner', 'workspace');
