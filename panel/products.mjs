@@ -203,7 +203,7 @@ function share(workspace, root, body, roster) {
   const dir = teamDir(workspace, 'default');
   if (!confirmed(dir, config.branch, true)) return unavailable;
   const scoped = projectKeys('default', config.remote);
-  const projects = connection.projects(connection.publishedProjects());
+  const projects = connection.projects(connection.view());
   const source = projects.find(p => scoped(p.id) === body.project);
   const repo = source && Object.keys(source.repos).find(connection.allowed);
   if (!repo) return changed;
@@ -304,16 +304,26 @@ export function products(body, activity, sharedUuid) {
     let rows = [];
     try {
       rows = catalogItems(shared, defaultProjects, warnings);
-      const work = sharedWork(shared, defaultProjects, rows);
-      if (team) {
-        writer = identity(root, team, roster, createTeam(workspace, null, 'default'));
-        if (writer) people.add(writer);
-        for (const name of work.people) people.add(name);
-      }
-      rows = work.items;
     } catch {
       readOnly = true;
-      warnings.push('Could not read team changes. Showing the original import. Refresh to try again.');
+      warnings.push('Could not read the shared catalog. Refresh to try again.');
+    }
+    try {
+      const work = sharedWork(shared, defaultProjects, rows);
+      rows = work.items;
+      if (team) for (const name of work.people) people.add(name);
+    } catch {
+      readOnly = true;
+      warnings.push('Could not read team changes. Refresh to try again.');
+    }
+    if (team) {
+      try {
+        writer = identity(root, team, roster, createTeam(workspace, null, 'default'));
+        if (writer) people.add(writer);
+      } catch {
+        readOnly = true;
+        warnings.push('Could not read your team display name. Check your local profile.');
+      }
     }
     for (const item of rows) sharedItems.add(item);
     add(rows);

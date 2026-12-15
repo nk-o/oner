@@ -181,7 +181,8 @@ function composer(project, bucket, item, onComment) {
     input.placeholder = mode === 'ask' ? 'Search local notes and answers…' : mode === 'comment' ?
       'Write a comment…' : 'Add ' + (mode === 'idea' ? 'an ' : 'a ') + mode + '…';
     send.setAttribute('aria-label', mode === 'ask' ? 'Ask' : mode === 'comment' ? 'Comment' : 'Create');
-    send.disabled = unavailable() || !input.value.trim();
+    input.readOnly = unavailable();
+    send.disabled = input.readOnly || !input.value.trim();
   }
   const kind = picker('kind', 'Action', modes, mode, { onChange(value) { panel.replaceChildren(); mode = value; refresh(); } });
   const target = item ? muted(item.id) : projectPicker(scope, value => { panel.replaceChildren(); scope = value; refresh(); });
@@ -515,11 +516,13 @@ function properties(item, update) {
   edit.addEventListener('input', () => { pause.disabled = edit.hasAttribute('data-dirty'); });
   const controls = el('div', { class: 'quick' }, pause, copyButton(item));
   refresh();
+  metadata.append(heading, controls);
   if (item.readOnly) {
-    edit.inert = true;
     pause.hidden = true;
-  }
-  metadata.append(heading, controls, edit);
+    metadata.append(el('div', { class: 'sheet' }, field('Status', item.status), field('Assignee', item.assignee || 'Unassigned'),
+      field('Executor', item.executor || 'None'), field('Project', projectName(item.project)), field('Filed in', buckets[item.bucket]),
+      field('Kind', cap(item.kind)), field('Plan', item.plan || 'None')));
+  } else metadata.append(edit);
   const extra = {
     Topic: item.groupTitle, Area: item.area, Milestone: item.milestone, Labels: item.labels?.join(', '),
     Creator: item.creator, Updated: when(item.updatedAt), 'Import note': item.reason,
@@ -587,7 +590,8 @@ function detail(item) {
   article.append(heading, discussion);
   main.append(properties(item, update), article);
   if (item.readOnly) {
-    edit.replaceWith(el('h1', {}, item.title), textBlock(item.description));
+    edit.replaceWith(el('h1', {}, item.title), body);
+    markdown(body, item.description, () => {}).setEditable(false, false);
     $('footer').append(muted('Read only'));
     if (location.hash === '#discussion') discussion.scrollIntoView();
     return;
@@ -728,7 +732,7 @@ function refreshControl() {
     try {
       await save({ action: 'refresh', team: teamVersion, project: projects.find(p => p.shared).id });
       if (!$('form[data-dirty]')) return location.reload();
-      warning.textContent = 'Team updates downloaded. Reload after saving your draft.';
+      warning.textContent = 'Team updates downloaded. Save or copy your draft before reloading.';
     } catch (error) {
       warning.textContent = error.message;
     } finally {

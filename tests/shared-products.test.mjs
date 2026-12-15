@@ -12,7 +12,7 @@ import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
 const origin = 'example.test/studio/books';
 const other = 'example.test/studio/notes';
 const guide = { id: 'TEST-1', uuid: randomUUID(), title: 'Field guide', kind: 'task', bucket: 'work',
-  description: '', status: 'To do', comments: [], attachments: [] };
+  description: '[Planet](https://example.test/Mercury_(planet))', status: 'To do', comments: [], attachments: [] };
 
 function setup(t) {
   const saved = process.env.ONER_WORKSPACE;
@@ -210,6 +210,19 @@ test('two panels keep conflicting and offline drafts, share work and retry the s
     const changes = git('--git-dir', remote, 'show', 'HEAD:products/changes.json');
     assert.doesNotMatch(changes, /Unsent title/);
     assert.equal(changes.split('Read this later').length, 2);
+    const books = robin.request().projects.find(p => p.name === 'Books').id;
+    git('pull', '-q', '--ff-only', remote, 'main');
+    writeFileSync(join(remote, '../products/changes.json'), '{');
+    git('commit', '-qam', 'Damaged shared changes');
+    git('push', '-q', remote, 'main');
+    await a.getByLabel('Refresh team projects').click();
+    await a.locator('#warning').waitFor();
+    await a.goto(new URL(a.url()).origin + '/products?item=' + guide.uuid);
+    await a.locator('article').waitFor();
+    assert.equal(await a.locator('article a[href*=Mercury]').getAttribute('href'), 'https://example.test/Mercury_(planet)');
+    assert.match(await a.locator('.metadata').ariaSnapshot(), /To do/);
+    await a.goto(new URL(a.url()).origin + '/products?project=' + books);
+    assert.equal(await comment(a).isEditable(), false);
   } finally {
     for (const server of servers) server.kill();
     await browser.close();
@@ -269,4 +282,24 @@ test('a damaged sibling import and unreadable shared edits leave healthy records
   assert.equal(data.items[0].readOnly, true);
   assert.ok(data.team);
   assert.ok(a(comment).error);
+});
+
+test('pending projects can refresh and a damaged local identity never hides shared work', t => {
+  const { a, alex, robin, remote, put } = setup(t);
+  const uuid = randomUUID();
+  assert.deepEqual(a({ action: 'create', uuid, title: 'Published', kind: 'task' }), { uuid });
+  const team = createTeam(robin.home, origin, 'default');
+  renameSync(remote, remote + '.offline');
+  team.queue({ op: 'create', project: team.canonical({ id: 'p-dddddddddd', name: 'Atlas', repos: { [origin]: { role: 'app' } } }) });
+  renameSync(remote + '.offline', remote);
+  const first = robin.request().projects.find(p => p.shared);
+  assert.equal(first.name, 'Atlas');
+  assert.equal(a({ action: 'refresh', project: first.id }).error, undefined);
+  assert.equal(team.pending().length, 1);
+  const version = alex.request().team;
+  writeFileSync(join(alex.home, 'products', 'writer-' + version + '.json'), '{');
+  assert.equal(alex.request({ action: 'refresh', project: alex.request().projects.find(p => p.shared).id, team: version }).error, undefined);
+  const data = alex.request();
+  assert.equal(data.items.find(i => i.uuid === uuid)?.title, 'Published');
+  assert.match(data.warning, /name/i);
 });
