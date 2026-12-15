@@ -17,14 +17,19 @@ export function entry(path) {
 }
 export const contains = (dir, path) => path === dir || path.startsWith(dir + sep);
 
-export function git(root, ...args) {
-  return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+export function git(root, args, { alternateIndex = false, inheritRepository = false } = {}) {
+  const env = { ...process.env };
+  if (!inheritRepository) {
+    for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];
+  }
+  if (!alternateIndex) delete env.GIT_INDEX_FILE;
+  return execFileSync('git', ['-C', root, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 function project(cwd, { probe = false } = {}) {
   let checkouts = [];
   try {
-    checkouts = git(cwd, 'worktree', 'list', '--porcelain', '-z').split('\0')
+    checkouts = git(cwd, ['worktree', 'list', '--porcelain', '-z']).split('\0')
       .filter((line) => line.startsWith('worktree ')).map((line) => realLocation(line.slice('worktree '.length)));
   } catch (error) {
     if (!/not a git repository/i.test(error.stderr ?? '')) {

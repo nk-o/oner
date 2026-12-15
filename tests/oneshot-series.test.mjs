@@ -75,22 +75,26 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
 
   const state = stateFor(repo, env);
   const program = join(state, '001-billing');
-  mkdirSync(program, { recursive: true });
+  const releaseDir = join(program, 'release');
+  const createRelease = (dir) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'deployed'), g('rev-parse', 'HEAD') + '\n');
+    return {
+      checks: ['test'],
+      deployed: `cat '${join(dir, 'deployed')}'`,
+      migrations: `test -f '${join(dir, 'migrated')}'`,
+      accept: [`test -f '${join(dir, 'healthy')}'`],
+      timeoutMinutes,
+    };
+  };
   const record = () => JSON.parse(readFileSync(join(program, 'program.json'), 'utf8'));
   const writeRecord = (p) => writeFileSync(join(program, 'program.json'), JSON.stringify(p, null, 2));
   writeRecord({
     status: 'running',
     ...(authorization ? { authorization } : {}),
-    release: {
-      checks: ['test'],
-      deployed: `cat '${join(root, 'deployed')}'`,
-      migrations: `test -f '${join(root, 'migrated')}'`,
-      accept: [`test -f '${join(root, 'healthy')}'`],
-      timeoutMinutes,
-    },
+    release: createRelease(releaseDir),
     stages: [{ id: 'schema', migrations: true, accept: ['true'] }, { id: 'api', after: ['schema'], accept: ['true'] }],
   });
-  writeFileSync(join(root, 'deployed'), g('rev-parse', 'HEAD') + '\n');
 
   const series = (args, cwd = repo, entry = seriesScript) => {
     const r = spawnSync(process.execPath, [entry, ...args], { cwd, env, encoding: 'utf8' });
@@ -158,10 +162,10 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
     return sha;
   };
   const production = ({ deployed, migrated, healthy }) => {
-    if (deployed) writeFileSync(join(root, 'deployed'), deployed + '\n');
+    if (deployed) writeFileSync(join(releaseDir, 'deployed'), deployed + '\n');
     for (const [name, on] of [['migrated', migrated], ['healthy', healthy]]) {
-      if (on === true) writeFileSync(join(root, name), '');
-      if (on === false) rmSync(join(root, name), { force: true });
+      if (on === true) writeFileSync(join(releaseDir, name), '');
+      if (on === false) rmSync(join(releaseDir, name), { force: true });
     }
   };
   // Walks one stage from nothing to a verified production release.
@@ -175,7 +179,7 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
     assert.equal(stage(id).state, 'done');
     return { ...b, merge: sha };
   };
-  return { root, repo, registry, program, env, g, gh, series, record, writeRecord, stage, build, openPr, merge, production, ship, ghLog };
+  return { root, repo, registry, program, createRelease, releaseDir, env, g, gh, series, record, writeRecord, stage, build, openPr, merge, production, ship, ghLog };
 }
 
 const kinds = (r, id) => r.actions.filter((a) => a.stage === id).map((a) => a.kind);
@@ -705,7 +709,7 @@ test('a stage without a production check of its own is not merged until it gets 
   assert.match(r.actions[0].detail, /amend --stage schema --accept/);
 
   assert.equal(f.series(['amend', '--stage', 'schema', '--waive-accept', ' ']).status, 2);
-  assert.equal(f.series(['amend', '--stage', 'schema', '--accept', `test -f '${join(f.root, 'healthy')}'`]).status, 0);
+  assert.equal(f.series(['amend', '--stage', 'schema', '--accept', `test -f '${join(f.releaseDir, 'healthy')}'`]).status, 0);
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['merge']);
   assert.equal(f.record().amendments.length, 1);
 });
@@ -1368,9 +1372,9 @@ test('a series runner reserves one attempt per program without using a worker sl
 
 test('the hook names every open series in the repository, not only the first', () => {
   const f = fixture();
-  const other = join(stateFor(f.repo), '002-search');
-  mkdirSync(other);
-  writeFileSync(join(other, 'program.json'), readFileSync(join(f.program, 'program.json')));
+  const other = join(dirname(f.program), '002-search');
+  const release = f.createRelease(join(other, 'release'));
+  writeFileSync(join(other, 'program.json'), JSON.stringify({ ...f.record(), release }));
   const bystander = join(f.root, 'bystander.jsonl');
   writeFileSync(bystander, '<command-name>/oneshot</command-name>\n');
   const start = runHook(f.repo, 'SessionStart', bystander);
@@ -1378,9 +1382,10 @@ test('the hook names every open series in the repository, not only the first', (
   assert.match(start, /002-search holds the approved spec/);
 
   // The session coordinating the second series is kept going on it.
-  const out = f.series(['next', '--program', other]).stdout;
+  const out = f.series(['next', '--program', other]);
+  assert.equal(out.status, 0, out.stderr);
   const transcript = join(f.root, 'coordinator.jsonl');
-  writeFileSync(transcript, `<command-name>/oneshot</command-name>\n${JSON.stringify({ output: out })}\n`);
+  writeFileSync(transcript, `<command-name>/oneshot</command-name>\n${JSON.stringify({ output: out.stdout })}\n`);
   const stop = runHook(f.repo, 'Stop', transcript);
   assert.match(stop, /oneshot series in [^ ]*002-search is open/);
   assert.doesNotMatch(stop, /001-billing/);
@@ -1394,7 +1399,6 @@ test('a series resumes through its old program path after migrating its release 
   const old = join(f.repo, '.specs', '001-billing');
   mkdirSync(dirname(old));
   renameSync(f.program, old);
-  mkdirSync(join(old, 'release'));
   writeFileSync(join(old, 'release', 'accept.sh'), `#!/bin/sh\ntest -d '${old}'\n`, { mode: 0o755 });
   const p = JSON.parse(readFileSync(join(old, 'program.json'), 'utf8'));
   p.release.accept = [join(old, 'release', 'accept.sh')];

@@ -1,24 +1,28 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { validateConfig } from '../build/config.mjs';
 import { renderTarget } from '../build/install.mjs';
 
-const root = mkdtempSync(join(realpathSync(tmpdir()), 'arena-'));
-after(() => rmSync(root, { recursive: true, force: true }));
+const fixture = mkdtempSync(join(realpathSync(tmpdir()), 'arena-'));
+const root = join(fixture, 'source');
+after(() => rmSync(fixture, { recursive: true, force: true }));
 
 const skills = join(root, 'skills');
 const script = join(skills, 'prototype', 'arena-judge.sh');
 mkdirSync(join(skills, 'prototype'), { recursive: true });
 mkdirSync(join(skills, 'external-review'), { recursive: true });
+cpSync(resolve('skills/oneshot'), join(skills, 'oneshot'), { recursive: true });
 copyFileSync(resolve('skills/prototype/arena-judge.sh'), script);
 chmodSync(script, 0o755);
 
 const bin = join(root, 'bin');
 mkdirSync(bin);
+symlinkSync(process.execPath, join(bin, 'node'));
+const env = { HOME: join(fixture, 'home'), PATH: `${bin}:${process.env.PATH}` };
 const argv = join(root, 'codex-argv');
 const fakeCodex = (body) => {
   writeFileSync(join(bin, 'codex'), `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${argv}"\n${body}\n`);
@@ -36,7 +40,7 @@ function judge(enabled) {
     writeFileSync(join(skills, 'external-review', 'providers.env'), `ENABLED="${enabled}"\nCODEX_MODEL="m"\nCODEX_EFFORT="high"\nCODEX_TIMEOUT="30"\n`);
   }
   rmSync(argv, { force: true });
-  return spawnSync(script, [rubric, verdict, ...shots], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  return spawnSync(script, [rubric, verdict, ...shots], { encoding: 'utf8', env });
 }
 
 test('a session whose external review leaves Codex out skips the second judge without calling it', () => {
@@ -102,23 +106,32 @@ test('a judge past its deadline is stopped with what it started', () => {
   fakeCodex(`trap "" TERM; sleep 60 & echo $! > "${child}"; wait`);
   writeFileSync(join(skills, 'external-review', 'providers.env'), 'ENABLED="codex"\nCODEX_MODEL="m"\nCODEX_EFFORT="high"\nCODEX_TIMEOUT="1"\n');
   const started = Date.now();
-  const r = spawnSync(script, [rubric, verdict, ...shots], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  const r = judge();
   assert.equal(r.status, 1);
   assert.ok(Date.now() - started < 15000, `stopped after ${Date.now() - started} ms`);
   const pid = Number(readFileSync(child, 'utf8'));
   assert.throws(() => process.kill(pid, 0), /ESRCH/, `child ${pid} still runs`);
 });
 
-test('a signal to the script stops the judge and what it started', async () => {
+test('a signal to the script stops the judge and what it started', async (t) => {
   const child = join(root, 'signal-child-pid');
   rmSync(child, { force: true });
   fakeCodex(`trap "" TERM; sleep 60 & echo $! > "${child}"; wait`);
   writeFileSync(join(skills, 'external-review', 'providers.env'), 'ENABLED="codex"\nCODEX_MODEL="m"\nCODEX_EFFORT="high"\nCODEX_TIMEOUT="60"\n');
-  const run = spawn(script, [rubric, verdict, ...shots], { detached: true, stdio: 'ignore', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
-  const exited = new Promise((done) => run.on('exit', done));
-  while (!existsSync(child)) await new Promise((r) => setTimeout(r, 50));
+  const run = spawn(script, [rubric, verdict, ...shots], { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env });
+  let stderr = '';
+  run.stderr.on('data', (data) => { stderr += data; });
+  const exited = new Promise((done) => run.once('close', done));
+  t.after(async () => {
+    if (run.pid && run.exitCode === null && run.signalCode === null) process.kill(-run.pid, 'SIGTERM');
+    await exited;
+  });
+  for (let i = 0; !existsSync(child); i++) {
+    assert.ok(i < 100 && run.pid && run.exitCode === null && run.signalCode === null, `the judge never started\n${stderr}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   process.kill(-run.pid, 'SIGTERM');
-  await exited;
+  assert.equal(await exited, 130, stderr);
   await new Promise((r) => setTimeout(r, 500));
   const pid = Number(readFileSync(child, 'utf8'));
   assert.throws(() => process.kill(pid, 0), /ESRCH/, `child ${pid} still runs`);

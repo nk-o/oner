@@ -15,6 +15,7 @@ const repo = join(root, 'repo');
 const g = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
 mkdirSync(repo);
+mkdirSync(join(root, 'scratch'));
 g(repo, 'init', '-q', '-b', 'main');
 g(repo, '-c', 'user.email=f@example.test', '-c', 'user.name=F', 'commit', '-q', '--allow-empty', '-m', 'init');
 g(repo, 'remote', 'add', 'origin', remote);
@@ -39,34 +40,34 @@ const rows = [
   ["git -c 'alias.reset=push --force origin main' reset", 'pass'],
   // A protected path in any directory or value the shell can have, a loop item included, is refused.
   ['cd /definitely-missing-dir; rm -rf *', 'deny'],
-  ['false && cd /tmp; rm -rf *', 'deny'],
+  ['false && cd ../scratch; rm -rf *', 'deny'],
   ['cd /dev/null || rm -rf *', 'deny'],
-  ['cd /tmp && rm -rf *; rm -rf *', 'deny'],
-  ['cd /tmp; cd -; rm -rf *', 'deny'],
-  ['pushd /tmp; popd; rm -rf *', 'deny'],
-  ['if false; then cd /tmp; fi; rm -rf *', 'deny'],
-  ['for d in /tmp; do cd "$d"; done; rm -rf *', 'deny'],
+  ['cd ../scratch && rm -rf *; rm -rf *', 'deny'],
+  ['cd ../scratch; cd -; rm -rf *', 'deny'],
+  ['pushd ../scratch; popd; rm -rf *', 'deny'],
+  ['if false; then cd ../scratch; fi; rm -rf *', 'deny'],
+  ['for d in ../scratch; do cd "$d"; done; rm -rf *', 'deny'],
   ['rm -rf "$HOME/$UNSET_IN_THIS_TEST"', 'pass'],
   ['TARGET="$PWD"; false && TARGET=dist; rm -rf "$TARGET"', 'deny'],
   ['TARGET="$PWD"; (TARGET=dist); rm -rf "$TARGET"', 'deny'],
   ['OUT=dist; export OUT="$PWD"; rm -rf "$OUT"', 'deny'],
   ['cd /dev/null && (true); rm -rf *', 'deny'],
   ['DIR="$PWD" git status; rm -rf "$DIR"', 'pass'],
-  ['cd /tmp && (true); rm -rf *', 'deny'],
+  ['cd ../scratch && (true); rm -rf *', 'deny'],
   ['if false; then UNSET_IN_THIS_TEST=dist; fi; rm -rf "${UNSET_IN_THIS_TEST:-$HOME}"', 'deny'],
-  ['false && cd /tmp && (true); rm -rf *', 'deny'],
+  ['false && cd ../scratch && (true); rm -rf *', 'deny'],
   ['TARGET="$HOME"; (for TARGET in dist; do :; done); rm -rf "$TARGET"', 'deny'],
   ['TARGET="$HOME"; false && { :; TARGET=dist; }; rm -rf "$TARGET"', 'deny'],
   ['if false; then OUT=/; fi; rm -rf "$OUT"', 'deny'],
   ['local HOME=/tmp/safe; rm -rf "$HOME"', 'deny'],
   ['readonly HOME; HOME=/tmp/safe; rm -rf "$HOME"', 'deny'],
   ['d="$HOME"; export d=dist e="$d"; rm -rf "$e"', 'deny'],
-  ['false && { cd /tmp; }; rm -rf *', 'deny'],
+  ['false && { cd ../scratch; }; rm -rf *', 'deny'],
   ['for d in / tmp; do rm -rf "$d"; done', 'deny'],
   ['rm -rf "$UNSET_IN_THIS_TEST/"', 'pass'],
   ['export OUT=dist; rm -rf "$OUT"/*', 'pass'],
   ['f() { rm -rf "$1"/*; }; f dist', 'pass'],
-  ['cd /tmp || exit 1; rm -rf *', 'pass'],
+  ['cd ../scratch || exit 1; rm -rf *', 'pass'],
   ['git -c push.default=matching push --force origin', 'deny'],
   [`bash -c '${'eval '.repeat(12)}true'; git push --force origin main`, 'deny'],
   ['rm -rf "$UNSET_IN_THIS_TEST"', 'pass'],
@@ -76,7 +77,7 @@ const rows = [
   ['git push origin +HEAD:main', 'deny'],
   ['git push origin :main', 'deny'],
   ['git push --mirror origin', 'deny'],
-  ['cd /tmp && rm -rf /', 'deny'],
+  ['cd ../scratch && rm -rf /', 'deny'],
   ['rm -rf ~', 'deny'],
   ['rm -rf "$HOME/"', 'deny'],
   ['rm -fr ~/*', 'deny'],
@@ -108,7 +109,7 @@ const rows = [
   // The directory a cd moved to, and paths only a variable names.
   [`cd .. && rm -rf ${repo.split('/').pop()}`, 'deny'],
   [`rm -rf ${root}`, 'deny'],
-  ['cd /tmp && rm -rf *', 'pass'],
+  ['cd ../scratch && rm -rf *', 'pass'],
   [`cd / && cd ${repo} && rm -rf *`, 'deny'],
   [`rm -rf ${dirname(homedir())}/${process.env.USER === basename(homedir()) ? '$USER' : basename(homedir())}`, 'deny'],
   ['rm -rf "${HOME:-/}"', 'deny'],
@@ -127,12 +128,12 @@ const rows = [
   ["cat <<'EOF'\n$(rm -rf ~)\nEOF", 'pass'],
   ['cat <<\\EOF\nEOF\ngit push --force origin main', 'deny'],
   ["git commit -F - <<'EOF'\ntext\nEOF \ngit push --force origin main\nEOF", 'pass'],
-  ['(cd /tmp); rm -rf *', 'deny'],
-  ['(cd /tmp && rm -rf *)', 'pass'],
-  ['cd /tmp | cat; rm -rf *', 'deny'],
+  ['(cd ../scratch); rm -rf *', 'deny'],
+  ['(cd ../scratch && rm -rf *)', 'pass'],
+  ['cd ../scratch | cat; rm -rf *', 'deny'],
   ['cd -- .; rm -rf *', 'deny'],
   [`cd -P .. && rm -rf ${repo.split('/').pop()}`, 'deny'],
-  ['cd /tmp && echo "$(rm -rf *)"', 'pass'],
+  ['cd ../scratch && echo "$(rm -rf *)"', 'pass'],
   // Spellings the shell and git accept.
   ['git push --force-with-l origin main', 'deny'],
   ['rm -rf ~ --', 'deny'],
@@ -165,8 +166,8 @@ const rows = [
   ['export OUT=dist; rm -rf "$OUT"', 'pass'],
   [`env -C .. rm -rf ${repo.split('/').pop()}`, 'deny'],
   // Fifth review round: where env -C expands words, which assignments replace a value.
-  ['env -C /tmp rm -rf "$PWD"', 'deny'],
-  ['env -C /tmp rm -rf "$(pwd)"', 'deny'],
+  ['env -C ../scratch rm -rf "$PWD"', 'deny'],
+  ['env -C ../scratch rm -rf "$(pwd)"', 'deny'],
   ['dir="$PWD"; dir="$dir/dist"; rm -rf "$dir"', 'pass'],
   ['HOME=/tmp/guard-empty-home; rm -rf "$HOME"', 'pass'],
   ["cat <<'EOF' | bash -c 'cat >/dev/null'\nrm -rf ~\nEOF", 'pass'],
@@ -188,7 +189,7 @@ const rows = [
   ["cat <<'EOF' | bash /dev/stdin\nrm -rf ~\nEOF", 'deny'],
   ["cat <<'EOF' | bash -- ./run.sh\nrm -rf ~\nEOF", 'pass'],
   ["cat <<'EOF' | bash -sc 'cat >/dev/null'\nrm -rf ~\nEOF", 'pass'],
-  ['{ cd /tmp; rm -rf *; }', 'pass'],
+  ['{ cd ../scratch; rm -rf *; }', 'pass'],
 ];
 
 test('a logical path to the repository counts the same as git\'s physical one', (t) => {

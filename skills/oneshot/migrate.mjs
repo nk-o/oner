@@ -55,8 +55,8 @@ function fingerprint(path) {
 
 function repoInfo(dir) {
   try {
-    const top = git(dir, 'rev-parse', '--show-toplevel').trimEnd();
-    return top === dir ? { primary: projectRoot(dir), worktrees: git(dir, 'worktree', 'list', '--porcelain', '-z')
+    const top = git(dir, ['rev-parse', '--show-toplevel']).trimEnd();
+    return top === dir ? { primary: projectRoot(dir), worktrees: git(dir, ['worktree', 'list', '--porcelain', '-z'])
       .split('\0').filter((value) => value.startsWith('worktree ')).map((value) => value.slice(9)) } : null;
   } catch (error) {
     if (!/not a git repository/i.test(error.stderr ?? '')) throw error;
@@ -85,28 +85,30 @@ function discover(roots, recursive) {
   return found;
 }
 
-function headPath(root, path) {
+function gitTracks(root, path) {
+  const list = ['ls-files', '-z', '--', path];
+  if (git(root, list) || (process.env.GIT_INDEX_FILE && git(root, list, { alternateIndex: true }))) return true;
   try {
-    return git(root, 'ls-tree', '-z', 'HEAD', '--', path);
+    return Boolean(git(root, ['ls-tree', '-z', 'HEAD', '--', path]));
   } catch (error) {
     if (!/Not a valid object name HEAD/.test(error.stderr ?? '')) throw error;
-    return '';
+    return false;
   }
 }
 
 function ignored(root, name, directory = false, fallback = null) {
-  if (git(root, 'ls-files', '-z', '--', name) || headPath(root, name)) {
+  if (gitTracks(root, name)) {
     console.error(`Left ${join(root, name)} in place: Git tracks files there.`);
     return false;
   }
   try {
-    git(root, 'check-ignore', '-q', '--', directory ? name + '/' : name);
+    git(root, ['check-ignore', '-q', '--', directory ? name + '/' : name]);
     return true;
   } catch (error) {
     if (error.status !== 1) throw error;
     if (fallback) {
       try {
-        git(root, 'check-ignore', '-q', '--', fallback + '/');
+        git(root, ['check-ignore', '-q', '--', fallback + '/']);
         return true;
       } catch (fallbackError) {
         if (fallbackError.status !== 1) throw fallbackError;
@@ -121,6 +123,15 @@ function legacySpecs(source) {
   return entry(migrationRecord(source)) || readdirSync(source).some((name) =>
     name === 'requests.md' || name === 'board.md' || name.endsWith('.inbox.md') ||
     ['oneshot.md', 'program.json', 'plan.md'].some((file) => entry(join(source, name, file))?.isFile()));
+}
+
+function insideCheckout(root, options) {
+  try {
+    return Boolean(git(root, ['rev-parse', '--show-toplevel'], options).trimEnd());
+  } catch (error) {
+    if (!/not a git repository/i.test(error.stderr ?? '')) throw error;
+    return false;
+  }
 }
 
 function sources(found) {
@@ -138,12 +149,8 @@ function sources(found) {
   for (const [root, repo] of found) {
     if (!repo && !entry(join(root, NEW)) && !entry(join(root, OLD))) continue;
     if (!repo) {
-      // A grouping folder may be outside Git. A subfolder of a checkout is not a grouping folder.
-      try {
-        if (git(root, 'rev-parse', '--show-toplevel').trimEnd()) continue;
-      } catch (error) {
-        if (!/not a git repository/i.test(error.stderr ?? '')) throw error;
-      }
+      // A checkout with external Git metadata can have no .git entry.
+      if (insideCheckout(root) || (process.env.GIT_DIR && insideCheckout(root, { inheritRepository: true }))) continue;
     }
     const primary = repo?.primary ?? root;
     for (const kind of [NEW, OLD]) {
@@ -159,9 +166,9 @@ function sources(found) {
       add({ source, root: primary, kind, tracked: repo ? root : null });
     }
     if (!repo) continue;
-    const common = git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir').trimEnd();
+    const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trimEnd();
     add({ source: join(common, 'oner'), root: primary, kind: 'guard' });
-    const checkout = git(root, 'rev-parse', '--absolute-git-dir').trimEnd();
+    const checkout = git(root, ['rev-parse', '--absolute-git-dir']).trimEnd();
     add({ source: join(checkout, 'launch.released.json'), root: primary, kind: 'sidecar', target: `ports/${digest(root)}.json` });
     if (entry(join(root, 'bin', 'build.mjs')) && entry(join(root, 'skills', 'oneshot', 'workspace.mjs'))) {
       for (const name of readdirSync(root)) {
@@ -483,7 +490,7 @@ function retire(token) {
     if (fingerprint(archived) !== hash) throw new Error(`Recovery copy differs: ${archived}`);
     if (!entry(source) && fingerprint(retired) === hash) continue;
     if (fingerprint(source) !== hash || instanceOf(source) !== instance || entry(retired)) throw new Error(`State changed since verification: ${source}. Run migrate.mjs again.`);
-    if (tracked && (git(tracked, 'ls-files', '-z', '--', basename(source)) || headPath(tracked, basename(source)))) {
+    if (tracked && gitTracks(tracked, basename(source))) {
       throw new Error(`Git now tracks files in ${source}.`);
     }
     mkdirSync(dirname(retired), { recursive: true, mode: 0o700 });

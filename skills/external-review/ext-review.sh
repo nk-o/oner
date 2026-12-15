@@ -3,7 +3,7 @@
 # Each provider gets the contract and the scope, then reads the code its own way.
 set -euo pipefail
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # The build writes providers.env from config.json with the enabled voices and their models.
 ENABLED="cursor codex claude"
 if [ -f "$here/providers.env" ]; then . "$here/providers.env"; fi
@@ -170,7 +170,7 @@ if ! git rev-parse --verify --quiet --end-of-options "${base}^{commit}" >/dev/nu
   exit 2
 fi
 
-tmp="$(node "$(dirname "$0")/../oneshot/project-state.mjs" --scratch)" || exit 1
+tmp="$(node "$here/../oneshot/project-state.mjs" --scratch)" || exit 1
 outdir="$(mktemp -d "${tmp%/}/ext-review.XXXXXX")"
 snapshot="$outdir/repository"
 # A Grok or Antigravity voice stopped at its deadline or from outside never ran its own cleanup.
