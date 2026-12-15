@@ -159,6 +159,23 @@ test('migration leaves tracked and unignored directories in place', (t) => {
   assert.equal(readFileSync(join(repo, '.oner', 'unknown.txt'), 'utf8'), 'A project file\n');
 });
 
+test('migration refuses to move a file staged in an alternate Git index', (t) => {
+  const f = fixture(t);
+  const repo = f.repo('project');
+  const requests = join(repo, '.oner', 'requests.md');
+  put(join(repo, '.git', 'info', 'exclude'), '.oner/\n');
+  put(requests, 'Review draft invoices\n');
+  const token = confirm(f.ok(repo, migrate));
+
+  f.env.GIT_INDEX_FILE = join(f.base, 'alternate-index');
+  f.git(repo, 'read-tree', 'HEAD');
+  f.git(repo, 'add', '-f', '--', '.oner/requests.md');
+  const result = f.cli(repo, migrate, '--confirm', token);
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /Git now tracks files/);
+  assert.equal(readFileSync(requests, 'utf8'), 'Review draft invoices\n');
+});
+
 test('parallel worktrees allocate distinct runs and both installed hook variants read central state', async (t) => {
   const f = fixture(t);
   const project = f.repo('project');
