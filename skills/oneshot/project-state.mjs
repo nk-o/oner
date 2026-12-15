@@ -18,15 +18,17 @@ export function entry(path) {
 export const contains = (dir, path) => path === dir || path.startsWith(dir + sep);
 
 export function git(root, ...args) {
-  const env = { ...process.env };
-  for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[key];
-  return execFileSync('git', ['-C', root, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 function project(cwd, { probe = false } = {}) {
   let checkouts = [];
   try {
-    checkouts = git(cwd, 'worktree', 'list', '--porcelain', '-z').split('\0')
+    const env = { ...process.env };
+    for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];
+    const worktrees = execFileSync('git', ['-C', cwd, 'worktree', 'list', '--porcelain', '-z'],
+      { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    checkouts = worktrees.split('\0')
       .filter((line) => line.startsWith('worktree ')).map((line) => realLocation(line.slice('worktree '.length)));
   } catch (error) {
     if (!/not a git repository/i.test(error.stderr ?? '')) {

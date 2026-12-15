@@ -25,6 +25,7 @@ function fixture(t) {
   const env = { HOME: dir, PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir, CALL_LOG: log };
   mkdirSync(repo);
   mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, 'node'));
   copyReviewSkills(skills);
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env, stdio: 'pipe' });
   git('init', '-q', '-b', 'main');
@@ -377,7 +378,6 @@ test('a missing or blank question fails before any provider runs', (t) => {
 test('a generic agent alias is accepted as Cursor only when it identifies itself as Cursor', (t) => {
   const f = fixture(t);
   const bin = join(f.dir, 'bin');
-  symlinkSync(process.execPath, join(bin, 'node'));
   const linked = join(f.dir, 'linked-skills');
   symlinkSync(f.scripts, linked);
   const env = { PATH: `${bin}:/usr/bin:/bin` };
