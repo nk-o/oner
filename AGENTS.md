@@ -233,7 +233,7 @@ screen holds or does goes to the product's specs.
   config runs alone. Read-only agents, such as a review or a search, fan out freely.
 - Start a delegate with the host's own mechanism and a self-contained brief. The [session
   reference]({{target_dir}}/oner/session/index.md) has the tool calls and how to wait.
-- For every delegate, dispatcher workers included, use [executors.md]({{skills_dir}}/lead/executors.md)
+- For every delegate, dispatcher workers included, use [executors.md]({{target_dir}}/oner/session/executors.md)
   to choose the provider, model and effort. This choice overrides model defaults in individual
   skills and agent definitions. Pass all three through the client's launch settings.
   Use `lead` for planning, orchestration and open design, interface or copy decisions. Use

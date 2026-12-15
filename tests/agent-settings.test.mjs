@@ -399,10 +399,21 @@ test('automatic delegation keeps single-provider tiers available without lead or
   for (const [host, off, model] of [['claude', 'codex', 'haiku'], ['codex', 'claude', 'gpt-6-luna']]) {
     const config = validateConfig({ skills: { disabled: ['lead'] }, executors: { [off]: { enabled: false } } }, repo);
     const files = renderTarget(repo, config, host, join(tmpdir(), 'automatic', host));
-    const table = files.get('skills/lead/executors.md').data.toString();
+    assert.equal(files.has('skills/lead/executors.md'), false);
+    const table = files.get('oner/session/executors.md').data.toString();
     assert.ok(table.includes(`| ${host} | light | ${model} | high |`));
     assert.ok(!table.includes(`| ${off} |`));
   }
+});
+
+test('automatic selection preserves named agent effort except for explicit tier choices', () => {
+  const repo = resolve('.');
+  const config = validateConfig({ effort: { build: 'max' }, executors: { claude: { lead: { effort: 'low' } } } }, repo);
+  const files = renderTarget(repo, config, 'claude', join(tmpdir(), 'stage-effort'));
+  const table = files.get('oner/session/executors.md').data.toString();
+  assert.match(table, /oneshot-worker: max/);
+  assert.match(table, /Explicit tier effort: claude lead\./);
+  assert.match(table, /claude \| lead \| opus \| low/);
 });
 
 test('regular workers still get work preferences when the lead skill is disabled', () => {
@@ -414,7 +425,7 @@ test('regular workers still get work preferences when the lead skill is disabled
   for (const host of ['claude', 'codex']) {
     const files = renderTarget(repo, config, host, join(tmpdir(), 'work-preferences', host));
     assert.equal(files.has('skills/lead/SKILL.md'), false);
-    assert.match(files.get('skills/lead/executors.md').data.toString(), /\| Write tests \| codex \| test-model \| low \|/);
+    assert.match(files.get('oner/session/executors.md').data.toString(), /\| Write tests \| codex \| test-model \| low \|/);
   }
 });
 

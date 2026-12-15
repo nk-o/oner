@@ -286,7 +286,7 @@
       }
     },
     "executors": {
-      "description": "Which providers lead hands stages to, and the model and effort of each tier. Only enabled ones reach skills/lead/executors.md. The defaults come from one measurement on three solved tasks.",
+      "description": "Which providers lead hands stages to, and the model and effort of each tier. Only enabled ones reach oner/session/executors.md. The defaults come from one measurement on three solved tasks.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

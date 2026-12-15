@@ -179,7 +179,7 @@ under your account. A secret only you can give holds its own stage, and the othe
 `executors.<provider>` in `config.json` (`claude`, `codex`, `grok`, `cursor`, `antigravity`) sets
 which providers build the stages, each with `enabled` and a model per tier: `lead` coordinates,
 `build` writes a stage's code, and `light` only reads. The build writes the enabled ones into
-the skill's `executors.md`. The three-task benchmark informed the defaults below. It did not cover
+the session’s `executors.md`. The three-task benchmark informed the defaults below. It did not cover
 Antigravity or the new Codex lead model.
 
 | Provider | lead | build | light | On by default |

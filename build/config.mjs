@@ -260,14 +260,16 @@ export function validateConfig(raw, repoDir) {
     onlyKeys(e, ['enabled', ...EXECUTOR_TIERS], path, at);
     boolAt(e.enabled, `${path}.enabled`, at);
     const tiers = {};
+    const overrides = {};
     for (const tier of EXECUTOR_TIERS) {
       const t = objectAt(e[tier], `${path}.${tier}`, at);
       onlyKeys(t, spec.efforts ? ['model', 'effort'] : ['model'], `${path}.${tier}`, at);
       checkModel(t, spec, `${path}.${tier}`);
+      overrides[tier] = t;
       const merged = { ...spec.tiers[tier], ...t };
       if (merged.model) tiers[tier] = merged;
     }
-    executors[name] = { enabled: e.enabled ?? spec.defaultEnabled, tiers };
+    executors[name] = { enabled: e.enabled ?? spec.defaultEnabled, tiers, overrides };
   }
   const assignIn = executorsIn.assign ?? [];
   if (!Array.isArray(assignIn)) throw at('executors.assign', 'must be a list of { "work": "...", "executor": "..." }');

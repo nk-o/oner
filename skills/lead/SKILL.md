@@ -79,7 +79,7 @@ model and effort, and the release facts per step 3 of `series.md`. A dry run wri
   repository. A stage blocked by work outside its program, in another repository or outside
   the plan, stays in the map like the others and is marked as waiting for that work.
 
-Choose each new stage per [executors.md](executors.md) and **Delegating** in `AGENTS.md`.
+Choose each new stage per [executors.md]({{target_dir}}/oner/session/executors.md) and **Delegating** in `AGENTS.md`.
 Use `lead` for coordination and stages whose main output is a screen, `build` for other
 stages. A stage can write code, so it never takes `light`. Verify the host can launch each
 choice before approval. Keep work explicitly assigned to this session on its provider.
@@ -162,7 +162,7 @@ If the host confirms exhaustion, the delegate cannot start, or the same error re
 follow the host’s switching rules.
 For a selected preference or a host that requires consent to switch, run `series.mjs wait
 decision "<the executor and its failure>; recommended: <the next executor by tier>" --stage
-<id>` and ask. Elsewhere use automatic selection from [executors.md](executors.md), skipping
+<id>` and ask. Elsewhere use automatic selection from [executors.md]({{target_dir}}/oner/session/executors.md), skipping
 executors that failed on this stage. With none left, run that `wait decision` and ask. Once the new delegate starts, update the approved executor, model and effort together.
 The next stage tries its recommended executor again.
 

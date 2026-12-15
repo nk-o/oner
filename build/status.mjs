@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { findCursorCli } from '../skills/external-review/cursor-cli.mjs';
 import { agentDirExists, listSkills, readConfig, validateConfig } from './config.mjs';
-import { BOT_MODES, EFFORT_STAGES, EXECUTOR_TIERS, EXECUTORS, PROVIDERS, REVIEW_BOTS, TARGETS } from './targets.mjs';
+import { BOT_MODES, EFFORT_STAGES, EXECUTORS, PROVIDERS, REVIEW_BOTS, TARGETS } from './targets.mjs';
 
 const MANIFEST = '.agent-config-manifest.json';
 
@@ -55,7 +55,6 @@ export function status(repo) {
     cliFound: onPath(spec.cli),
     efforts: spec.efforts ?? [],
     defaults: spec.tiers,
-    overrides: Object.fromEntries(EXECUTOR_TIERS.map((tier) => [tier, raw.executors?.[name]?.[tier] ?? {}])),
     ...config.executors[name],
   }));
 
