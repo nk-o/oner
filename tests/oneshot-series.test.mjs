@@ -75,7 +75,8 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
 
   const state = stateFor(repo, env);
   const program = join(state, '001-billing');
-  mkdirSync(program, { recursive: true });
+  const releaseDir = join(program, 'release');
+  mkdirSync(releaseDir, { recursive: true });
   const record = () => JSON.parse(readFileSync(join(program, 'program.json'), 'utf8'));
   const writeRecord = (p) => writeFileSync(join(program, 'program.json'), JSON.stringify(p, null, 2));
   writeRecord({
@@ -83,14 +84,14 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
     ...(authorization ? { authorization } : {}),
     release: {
       checks: ['test'],
-      deployed: `cat '${join(root, 'deployed')}'`,
-      migrations: `test -f '${join(root, 'migrated')}'`,
-      accept: [`test -f '${join(root, 'healthy')}'`],
+      deployed: `cat '${join(releaseDir, 'deployed')}'`,
+      migrations: `test -f '${join(releaseDir, 'migrated')}'`,
+      accept: [`test -f '${join(releaseDir, 'healthy')}'`],
       timeoutMinutes,
     },
     stages: [{ id: 'schema', migrations: true, accept: ['true'] }, { id: 'api', after: ['schema'], accept: ['true'] }],
   });
-  writeFileSync(join(root, 'deployed'), g('rev-parse', 'HEAD') + '\n');
+  writeFileSync(join(releaseDir, 'deployed'), g('rev-parse', 'HEAD') + '\n');
 
   const series = (args, cwd = repo, entry = seriesScript) => {
     const r = spawnSync(process.execPath, [entry, ...args], { cwd, env, encoding: 'utf8' });
@@ -158,10 +159,10 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
     return sha;
   };
   const production = ({ deployed, migrated, healthy }) => {
-    if (deployed) writeFileSync(join(root, 'deployed'), deployed + '\n');
+    if (deployed) writeFileSync(join(releaseDir, 'deployed'), deployed + '\n');
     for (const [name, on] of [['migrated', migrated], ['healthy', healthy]]) {
-      if (on === true) writeFileSync(join(root, name), '');
-      if (on === false) rmSync(join(root, name), { force: true });
+      if (on === true) writeFileSync(join(releaseDir, name), '');
+      if (on === false) rmSync(join(releaseDir, name), { force: true });
     }
   };
   // Walks one stage from nothing to a verified production release.
@@ -175,7 +176,7 @@ function fixture({ timeoutMinutes = 60, authorization = 'Yes, release every stag
     assert.equal(stage(id).state, 'done');
     return { ...b, merge: sha };
   };
-  return { root, repo, registry, program, env, g, gh, series, record, writeRecord, stage, build, openPr, merge, production, ship, ghLog };
+  return { root, repo, registry, program, releaseDir, env, g, gh, series, record, writeRecord, stage, build, openPr, merge, production, ship, ghLog };
 }
 
 const kinds = (r, id) => r.actions.filter((a) => a.stage === id).map((a) => a.kind);
@@ -705,7 +706,7 @@ test('a stage without a production check of its own is not merged until it gets 
   assert.match(r.actions[0].detail, /amend --stage schema --accept/);
 
   assert.equal(f.series(['amend', '--stage', 'schema', '--waive-accept', ' ']).status, 2);
-  assert.equal(f.series(['amend', '--stage', 'schema', '--accept', `test -f '${join(f.root, 'healthy')}'`]).status, 0);
+  assert.equal(f.series(['amend', '--stage', 'schema', '--accept', `test -f '${join(f.releaseDir, 'healthy')}'`]).status, 0);
   assert.deepEqual(kinds(f.series(['next']), 'schema'), ['merge']);
   assert.equal(f.record().amendments.length, 1);
 });
@@ -1394,7 +1395,6 @@ test('a series resumes through its old program path after migrating its release 
   const old = join(f.repo, '.specs', '001-billing');
   mkdirSync(dirname(old));
   renameSync(f.program, old);
-  mkdirSync(join(old, 'release'));
   writeFileSync(join(old, 'release', 'accept.sh'), `#!/bin/sh\ntest -d '${old}'\n`, { mode: 0o755 });
   const p = JSON.parse(readFileSync(join(old, 'program.json'), 'utf8'));
   p.release.accept = [join(old, 'release', 'accept.sh')];

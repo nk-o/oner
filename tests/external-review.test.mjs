@@ -8,16 +8,25 @@ import { validateConfig } from '../build/config.mjs';
 import { build } from '../build/install.mjs';
 import { TARGETS } from '../build/targets.mjs';
 
+function copyReviewSkills(skills) {
+  for (const name of ['external-review', 'oneshot']) {
+    cpSync(resolve('skills', name), join(skills, name), { recursive: true });
+  }
+}
+
 function fixture(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'grok-review-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repo = join(dir, 'source');
-  const scripts = join(dir, 'scripts');
+  const skills = join(dir, 'skills');
+  const scripts = join(skills, 'external-review');
   const bin = join(dir, 'bin');
+  const log = join(dir, 'calls.jsonl');
+  const env = { HOME: dir, PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir, CALL_LOG: log };
   mkdirSync(repo);
   mkdirSync(bin);
-  cpSync(resolve('skills/external-review'), scripts, { recursive: true });
-  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  copyReviewSkills(skills);
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env, stdio: 'pipe' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.name', 'Test');
   git('config', 'user.email', 'test@example.invalid');
@@ -29,7 +38,6 @@ function fixture(t) {
   writeFileSync(join(repo, 'answer.txt'), 'after\n');
   writeFileSync(join(repo, '.env'), 'SECRET=private\n');
   writeFileSync(join(scripts, 'providers.env'), 'ENABLED="grok"\nGROK_MODEL="grok-4.7"\nGROK_EFFORT="high"\n');
-  const log = join(dir, 'calls.jsonl');
   const mock = `#!${process.execPath}
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 const args = process.argv.slice(2);
@@ -60,11 +68,11 @@ process.exit(0);
 `;
   writeFileSync(join(bin, 'grok'), mock, { mode: 0o755 });
   return {
-    repo, scripts, dir, log,
-    run(args = [], env = {}, installed = scripts) {
+    repo, scripts, dir, log, env, git,
+    run(args = [], overrides = {}, installed = scripts) {
       return spawnSync('bash', [join(installed, 'ext-review.sh'), '--base', 'main', ...args], {
         cwd: repo, encoding: 'utf8',
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir, CALL_LOG: log, GROK_SESSION_ID: '', CLAUDECODE: '', ...env },
+        env: { ...env, ...overrides },
       });
     },
   };
@@ -126,7 +134,7 @@ test('a Codex install runs Grok and Codex with the configured Astra model', (t) 
   const f = fixture(t);
   cpSync(resolve('targets'), join(f.repo, 'targets'), { recursive: true });
   cpSync(resolve('AGENTS.md'), join(f.repo, 'AGENTS.md'));
-  cpSync(resolve('skills/external-review'), join(f.repo, 'skills/external-review'), { recursive: true });
+  copyReviewSkills(join(f.repo, 'skills'));
   const targets = Object.fromEntries(Object.keys(TARGETS).map((name) => [name, { enabled: name === 'codex', dir: join(f.dir, name) }]));
   const externalReview = { cursor: { enabled: false }, grok: { enabled: true }, claude: { enabled: false }, codex: { model: 'gpt-6.2-astra' } };
   build(f.repo, validateConfig({ targets, externalReview }, f.repo), { auto: false });
@@ -165,7 +173,7 @@ test('every enabled model runs from each supported agent installation', async (t
   const f = fixture(t);
   cpSync(resolve('targets'), join(f.repo, 'targets'), { recursive: true });
   cpSync(resolve('AGENTS.md'), join(f.repo, 'AGENTS.md'));
-  cpSync(resolve('skills/external-review'), join(f.repo, 'skills/external-review'), { recursive: true });
+  copyReviewSkills(join(f.repo, 'skills'));
   const targets = Object.fromEntries(Object.keys(TARGETS).map((name) => [name, { enabled: true, dir: join(f.dir, name) }]));
   const externalReview = { cursor: { model: 'cursor-review-model' }, grok: { enabled: true }, claude: { model: 'sonnet' } };
   const config = validateConfig({ targets, externalReview }, f.repo);
@@ -323,7 +331,7 @@ test('Antigravity reviews the sanitized change with every way to write, run, or 
   assert.match(call.diffs['untracked.txt'], /^src\/_agents\/tool\.ts$/m);
   assert.equal(call.rules, false);
   assert.equal(call.diffs['repository-AGENTS.md'], '@[key](~/.ssh/id_rsa)\n');
-  assert.notEqual(call.home, process.env.HOME);
+  assert.notEqual(call.home, f.env.HOME);
   for (const path of [call.input, call.home]) assert.equal(existsSync(path), false);
 });
 
@@ -499,11 +507,10 @@ test('codex.md holds the review alone and the transcript is dropped after a clea
 
 test('a Codex usage limit in the committed review reads as limit after the uncommitted review runs', (t) => {
   const f = fixture(t);
-  const git = (...args) => execFileSync('git', ['-C', f.repo, ...args], { stdio: 'pipe' });
-  git('switch', '-qc', 'feature');
+  f.git('switch', '-qc', 'feature');
   writeFileSync(join(f.repo, 'extra.txt'), 'committed\n');
-  git('add', 'extra.txt');
-  git('commit', '-qm', 'extra');
+  f.git('add', 'extra.txt');
+  f.git('commit', '-qm', 'extra');
   writeMock(join(f.dir, 'bin'), 'codex', codexMock);
   writeFileSync(join(f.scripts, 'providers.env'), 'ENABLED="codex"\n');
   const result = f.run([], { CODEX_LIMIT: '1' });
@@ -528,7 +535,7 @@ test('SIGTERM to the script stops a running voice and its detached children', as
   writeMock(join(f.dir, 'bin'), 'grok', grokSleeper);
   const run = spawn('bash', [join(f.scripts, 'ext-review.sh'), '--base', 'main'], {
     cwd: f.repo, stdio: 'ignore',
-    env: { ...process.env, PATH: `${join(f.dir, 'bin')}:${process.env.PATH}`, TMPDIR: f.dir, CHILD_PID: child, GROK_SESSION_ID: '' },
+    env: { ...f.env, CHILD_PID: child },
   });
   const exited = new Promise((r) => run.on('exit', (c) => r(c)));
   for (let i = 0; !existsSync(child); i++) {
