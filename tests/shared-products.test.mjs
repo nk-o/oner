@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { products } from '../panel/products.mjs';
+import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
+
+const origin = 'example.test/studio/books';
+const other = 'example.test/studio/notes';
+const guide = { id: 'TEST-1', uuid: randomUUID(), title: 'Field guide', kind: 'task', bucket: 'work',
+  description: '', status: 'To do', comments: [], attachments: [] };
+
+function setup(t) {
+  const saved = process.env.ONER_WORKSPACE;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'shared-projects-')));
+  t.after(() => {
+    if (saved === undefined) delete process.env.ONER_WORKSPACE;
+    else process.env.ONER_WORKSPACE = saved;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const remote = join(root, 'team.git');
+  const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', ...args], { encoding: 'utf8' });
+  git('init', '-qb', 'main');
+  mkdirSync(join(root, 'projects'));
+  mkdirSync(join(root, 'products'));
+  const put = (path, data) => writeFileSync(join(root, path), JSON.stringify(data));
+  put('oner.json', { format: 1 });
+  for (const [id, name, key] of [['p-aaaaaaaaaa', 'Books', origin], ['p-bbbbbbbbbb', 'Notes', other], ['p-cccccccccc', 'Rules', 'example.test/rules']]) {
+    put('projects/' + id + '.json', { id, name, repos: { [key]: { role: 'app' } } });
+  }
+  put('products/catalog.json', { version: 1, projects: [{ id: 'p-aaaaaaaaaa', items: [guide] }] });
+  git('add', '.');
+  git('commit', '-qm', 'Import');
+  git('clone', '-q', '--bare', '.', remote);
+  const clients = ['Robin', 'Alex'].map(name => {
+    const home = join(root, name);
+    createTeam(home, null, 'default').connect(remote);
+    changeAccess(home, [origin, other], 'team', 'default');
+    mkdirSync(join(home, 'products'));
+    const request = body => {
+      process.env.ONER_WORKSPACE = home;
+      return products(body);
+    };
+    return { request, home };
+  });
+  put('Robin/products/roster.json', { version: 1, me: 'Robin', people: ['Robin', 'Alex', 'Private contact'] });
+  const [robin, alex] = clients;
+  const data = robin.request();
+  const project = name => data.projects.find(p => p.name === name).id;
+  const a = body => robin.request({ team: data.team, writer: 'Robin', project: project('Books'), ...body });
+  const version = alex.request().team;
+  const b = body => alex.request({ team: version, writer: 'Alex', project: project('Books'), ...body });
+  return { a, b, robin, alex, project, remote, git, put };
+}
+
+test('two clients share imported edits, new work, comments and moves without publishing private copies', t => {
+  const { a, b, robin, alex, project, remote, git, put } = setup(t);
+  assert.ok(robin.request().team);
+  const local = { action: 'create', project: 'personal', uuid: randomUUID(), title: 'Private journal', kind: 'document' };
+  assert.deepEqual(robin.request(local), { uuid: local.uuid });
+  put('Alex/products/local.json', { version: 1, items: [], edits: [{ uuid: guide.uuid, title: 'Private draft', comments: [] }] });
+  const create = { action: 'create', uuid: randomUUID(), title: 'Redwoods', description: 'Tall trees', kind: 'document' };
+  assert.deepEqual(a(create), { uuid: create.uuid });
+  assert.deepEqual(a(create), { uuid: create.uuid });
+  assert.equal(b({ action: 'comment', uuid: guide.uuid, id: randomUUID(), text: 'Not identified' }).status, 409);
+  assert.equal(b({ action: 'identify', name: 'Alex' }).writer, 'Alex');
+  assert.equal(b({ action: 'refresh' }).error, undefined);
+  const doc = alex.request().items.find(i => i.uuid === create.uuid);
+  assert.equal(doc.creator, 'Robin');
+  assert.equal(doc.description, 'Tall trees');
+  assert.equal(doc.bucket, 'library');
+  const task = { action: 'create', uuid: randomUUID(), title: 'Take notes', kind: 'task' };
+  assert.deepEqual(b(task), { uuid: task.uuid });
+  const comment = { action: 'comment', uuid: guide.uuid, id: randomUUID(), text: 'Check the index' };
+  assert.deepEqual(b(comment), { uuid: guide.uuid });
+  assert.deepEqual(b(comment), { uuid: guide.uuid });
+  const edit = { action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'New guide' } };
+  assert.deepEqual(a(edit), { uuid: guide.uuid });
+  assert.equal(b({ ...edit, changes: { title: 'Stale' } }).status, 409);
+  assert.deepEqual(b({ action: 'edit', uuid: guide.uuid, before: { status: 'To do', assignee: null },
+    changes: { status: 'In progress', assignee: 'Robin' } }), { uuid: guide.uuid });
+  assert.deepEqual(a({ action: 'edit', uuid: create.uuid, before: { project: project('Books') },
+    changes: { project: project('Notes') } }), { uuid: create.uuid });
+  assert.equal(b({ action: 'refresh' }).error, undefined);
+  const previous = git('--git-dir', remote, 'rev-parse', 'HEAD');
+  assert.deepEqual(a({ action: 'edit', uuid: create.uuid, before: { project: project('Books') },
+    changes: { project: project('Notes') } }), { uuid: create.uuid });
+  assert.deepEqual(a(edit), { uuid: guide.uuid });
+  assert.equal(git('--git-dir', remote, 'rev-parse', 'HEAD'), previous);
+  const data = alex.request();
+  assert.equal(data.items.find(i => i.uuid === create.uuid).project, project('Notes'));
+  assert.equal(data.items.find(i => i.uuid === guide.uuid).title, 'Private draft');
+  assert.equal(data.items.find(i => i.uuid === guide.uuid).shared, false);
+  assert.equal(products(undefined, null, guide.uuid).items.find(i => i.uuid === guide.uuid).title, 'New guide');
+  const item = robin.request().items.find(i => i.uuid === guide.uuid);
+  assert.equal(item.title, 'New guide');
+  assert.equal(item.assignee, 'Robin');
+  assert.equal(item.status, 'In progress');
+  assert.deepEqual(item.comments.map(c => [c.author, c.body]), [['Alex', comment.text]]);
+  assert.ok(robin.request().items.some(i => i.creator === 'Alex' && i.title === task.title));
+  const shared = git('--git-dir', remote, 'show', 'HEAD:products/changes.json');
+  assert.doesNotMatch(shared, /Private|Not identified|Stale/);
+  assert.equal(git('--git-dir', remote, 'show', 'HEAD:products/catalog.json'), readFileSync(join(remote, '../products/catalog.json'), 'utf8'));
+});
+
+test('failed deliveries keep their scope across offline retries, permission changes and reconnects', t => {
+  const { a, robin, project, remote, git } = setup(t);
+  const create = { action: 'create', uuid: randomUUID(), title: 'Retry once', kind: 'task' };
+  const head = () => git('--git-dir', remote, 'rev-parse', 'HEAD');
+  const initial = head();
+  assert.ok(a({ ...create, project: project('Rules') }).error);
+  assert.ok(a({ ...create, project: 'personal' }).error);
+  assert.ok(a({ ...create, description: 'ghp_' + 'X'.repeat(32) }).error);
+  assert.ok(a({ ...create, writer: 'Alex' }).error);
+  assert.ok(a({ ...create, description: 'https://reader:password@example.test/doc' }).error);
+  assert.ok(a({ ...create, title: 'api_key=example-test-value' }).error);
+  assert.equal(head(), initial);
+  renameSync(remote, remote + '.offline');
+  assert.equal(a(create).status, 503);
+  assert.ok(!robin.request().items.some(i => i.uuid === create.uuid));
+  renameSync(remote + '.offline', remote);
+  assert.deepEqual(a(create), { uuid: create.uuid });
+  const published = head();
+  const clone = join(robin.home, 'team/repo');
+  const diverted = remote + '.different';
+  git('clone', '-q', '--bare', remote, diverted);
+  git('-C', clone, 'remote', 'set-url', '--push', 'origin', diverted);
+  assert.ok(a({ ...create, uuid: randomUUID() }).error);
+  assert.equal(git('--git-dir', diverted, 'rev-parse', 'HEAD'), published);
+  assert.equal(git('-C', clone, 'rev-parse', 'HEAD'), published);
+  git('-C', clone, 'remote', 'set-url', '--push', 'origin', remote);
+  changeAccess(robin.home, [origin], 'rules', 'default');
+  assert.ok(a({ ...create, uuid: randomUUID() }).error);
+  const team = createTeam(robin.home, null, 'default');
+  team.connect('--personal');
+  createTeam(robin.home, null, 'default').connect(remote);
+  changeAccess(robin.home, [origin], 'team', 'default');
+  assert.ok(a({ ...create, uuid: randomUUID() }).error);
+  assert.equal(head(), published);
+});
+
+test('two panels keep conflicting and offline drafts, share work and retry the same comment once', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { robin, alex, remote, git } = setup(t);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  const servers = [];
+  async function open({ home }, width) {
+    const port = 5100 + process.pid % 200 + servers.length;
+    const server = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], {
+      env: { ...process.env, HOME: home, ONER_WORKSPACE: home, ONER_CONFIG: '' },
+    });
+    servers.push(server);
+    const url = await new Promise((resolve, reject) => {
+      server.once('exit', code => reject(new Error('Panel exited with ' + code)));
+      server.stdout.once('data', data => resolve(/Panel: (\S+)/.exec(data)[1]));
+    });
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    page.setDefaultTimeout(5000);
+    await page.goto(url + 'products?item=' + guide.uuid);
+    await page.locator('article').waitFor();
+    assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+    return page;
+  }
+  try {
+    const a = await open(robin, 1280);
+    const b = await open(alex, 390);
+    const title = page => page.getByLabel('Title', { exact: true });
+    const comment = page => page.locator('footer textarea');
+    await title(a).fill('Revised guide');
+    await title(b).fill('Unsent title');
+    await title(a).press('Control+Enter');
+    await a.locator('article').getByText('Shared with team').waitFor();
+    b.once('dialog', dialog => dialog.accept('Alex'));
+    await title(b).press('Control+Enter');
+    await b.getByText('Compare in a new tab').waitFor();
+    assert.equal(await title(b).inputValue(), 'Unsent title');
+    await title(b).fill(guide.title);
+    await b.getByLabel('Refresh team projects').click();
+    await b.waitForFunction(() => document.querySelector('[name=title]')?.value === 'Revised guide');
+    renameSync(remote, remote + '.offline');
+    await comment(b).fill('Read this later');
+    await comment(b).press('Control+Enter');
+    await b.locator('footer [role=alert]').waitFor();
+    assert.equal(await comment(b).inputValue(), 'Read this later');
+    renameSync(remote + '.offline', remote);
+    await comment(a).fill('Reviewed');
+    await Promise.all([comment(b).press('Control+Enter'), comment(a).press('Control+Enter')]);
+    await b.locator('.comment').getByText('Read this later').waitFor();
+    await a.locator('.comment').getByText('Reviewed').waitFor();
+    await a.getByLabel('Refresh team projects').click();
+    await a.locator('.comment').getByText('Read this later').waitFor();
+    assert.equal(await a.locator('.comment').count(), 2);
+    assert.equal(await a.locator('.comment').filter({ hasText: 'Read this later' }).locator('.line')
+      .evaluate(line => line.childNodes[1].textContent), 'Alex');
+    await a.getByRole('combobox', { name: 'Action' }).click();
+    await a.getByRole('option', { name: 'Document', exact: true }).click();
+    await comment(a).fill('New reference\nNotes');
+    await comment(a).press('Enter');
+    await a.waitForFunction(() => document.querySelector('[name=title]')?.value === 'New reference');
+    await b.getByLabel('Refresh team projects').click();
+    await b.locator('.comment').getByText('Reviewed').waitFor();
+    await b.goto(new URL(b.url()).origin + new URL(a.url()).pathname + new URL(a.url()).search, { waitUntil: 'load' });
+    assert.equal(await title(b).inputValue(), 'New reference');
+    const changes = git('--git-dir', remote, 'show', 'HEAD:products/changes.json');
+    assert.doesNotMatch(changes, /Unsent title/);
+    assert.equal(changes.split('Read this later').length, 2);
+  } finally {
+    for (const server of servers) server.kill();
+    await browser.close();
+  }
+});

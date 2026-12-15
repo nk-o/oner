@@ -9,10 +9,10 @@ const query = $('dialog input');
 const results = $('#results');
 const agents = params.get('agents') === '1';
 const path = values => '/products?' + new URLSearchParams(agents ? { ...values, agents: '1' } : values);
-const recordPath = item => path({ item: item.uuid });
+const recordPath = item => path({ item: item.uuid, ...(item.localCopy && { shared: '1' }) });
 const cap = value => value[0].toUpperCase() + value.slice(1);
 const when = date => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-let projects, items, people, me, originals, pilotProject;
+let projects, items, people, me, originals, pilotProject, teamVersion, writer;
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -107,7 +107,16 @@ function form(submit, ...children) {
   return node;
 }
 
-async function save(body) {
+async function save(body, target) {
+  if (target?.shared) {
+    const project = target.project ?? target.id;
+    if (!writer) {
+      const name = window.prompt('What name should your teammates see on your edits and comments?')?.trim();
+      if (!name) throw new Error('Enter your name to share with the team.');
+      writer = (await save({ action: 'identify', team: teamVersion, project, name })).writer;
+    }
+    body = { ...body, team: teamVersion, project, writer };
+  }
   const response = await fetch('/api/products', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': $('meta[name=token]').content },
     body: JSON.stringify(body),
@@ -120,10 +129,10 @@ async function save(body) {
 const choices = values => Object.fromEntries(values.map(value => [value, cap(value)]));
 const submit = label => el('button', { type: 'submit', class: 'primary' }, label);
 
-const projectOptions = () => Object.fromEntries(projects.map(p => [p.id, p.name +
+const projectOptions = (sharedOnly = false) => Object.fromEntries(projects.filter(p => !sharedOnly || p.shared).map(p => [p.id, p.name +
   (projects.some(other => other !== p && other.name === p.name) ? ' · ' + (p.workspace || 'Local') : '')]));
 const personOptions = () => Object.fromEntries(people.map(name => [name, name]));
-const projectPicker = (project, onChange) => picker('project', 'Project', projectOptions(), project,
+const projectPicker = (project, onChange, sharedOnly) => picker('project', 'Project', projectOptions(sharedOnly), project,
   { searchable: true, icon: 'project', pilotProject, onChange });
 
 function answer(text, project, item) {
@@ -161,27 +170,31 @@ function composer(project, bucket, item, onComment) {
   const modes = { ...(item && { comment: 'Comment' }), ...choices(kinds), ask: 'Ask' };
   let mode = item ? 'comment' : bucket === 'library' ? 'document' : 'task';
   let scope = project || 'personal';
+  const destination = () => item || projects.find(p => p.id === scope);
+  const audience = muted('');
   function refresh() {
+    audience.hidden = !teamVersion || mode === 'ask';
+    audience.textContent = destination()?.shared ? (writer ? 'Share with team as ' + writer : 'Share with team') : 'Only on this device';
     input.placeholder = mode === 'ask' ? 'Search local notes and answers…' : mode === 'comment' ?
       'Write a comment…' : 'Add ' + (mode === 'idea' ? 'an ' : 'a ') + mode + '…';
     send.setAttribute('aria-label', mode === 'ask' ? 'Ask' : mode === 'comment' ? 'Comment' : 'Create');
     send.disabled = !input.value.trim();
   }
   const kind = picker('kind', 'Action', modes, mode, { onChange(value) { panel.replaceChildren(); mode = value; refresh(); } });
-  const target = item ? muted(item.id) : projectPicker(scope, value => { panel.replaceChildren(); scope = value; });
+  const target = item ? muted(item.id) : projectPicker(scope, value => { panel.replaceChildren(); scope = value; refresh(); });
   const entry = form(async ({ text }) => {
     text = text.trim();
     if (!text) throw new Error('Enter some text.');
     if (mode === 'ask') {
       answer(text, item?.project || scope, item);
     } else if (mode === 'comment') {
-      await save({ action: 'comment', uuid: item.uuid, text, id: uuid });
-      const comment = { author: me, createdAt: new Date(), body: text };
+      await save({ action: 'comment', uuid: item.uuid, text, id: uuid }, item);
+      const comment = { author: item.shared ? writer : me, createdAt: new Date(), body: text };
       item.comments.push(comment);
       onComment(comment);
     } else {
       const [title, ...lines] = text.split('\n');
-      await save({ action: 'create', uuid, project: item?.project || scope, kind: mode, title, description: lines.join('\n') });
+      await save({ action: 'create', uuid, project: item?.project || scope, kind: mode, title, description: lines.join('\n') }, destination());
       const href = recordPath({ uuid });
       if (!$('main [data-dirty]')) return href;
       panel.replaceChildren('Created ', link(href, text));
@@ -204,7 +217,7 @@ function composer(project, bucket, item, onComment) {
     }
   };
   refresh();
-  $('footer').append(panel, entry);
+  $('footer').append(panel, audience, entry);
 }
 
 function list(records, context = false) {
@@ -330,7 +343,7 @@ function projectPage(project) {
   const info = fold('Project details', muted(project.workspace || 'Local'), el('p', {}, project.description));
   for (const { title, role, url } of project.links || []) info.append(el('p', {}, external(url, title), role ? muted(' · ' + role) : null));
   if (related.length) info.append(el('h2', {}, 'Connected projects'), ...related.map(projectRow));
-  info.append(el('p', {}, muted('Edits and new records stay on this device.')));
+  info.append(el('p', {}, muted(project.shared ? 'New records are shared with the team.' : 'Edits and new records stay on this device.')));
   main.append(info);
   composer(project.id, bucket);
 }
@@ -418,7 +431,7 @@ function editor(item, fields, label, onSave) {
     }
     if (changes.title === null) throw new Error('Enter a title.');
     try {
-      if (Object.keys(changes).length) await save({ action: 'edit', uuid: item.uuid, changes, before });
+      if (Object.keys(changes).length) await save({ action: 'edit', uuid: item.uuid, changes, before }, item);
     } catch (error) {
       const copy = button('Copy draft', async () => {
         const text = Object.values(data).join('\n\n');
@@ -441,7 +454,7 @@ function editor(item, fields, label, onSave) {
     for (const [key, value] of Object.entries(data)) initial.set(key, value);
     confirm.hidden = true;
     confirm.textContent = label;
-    result.textContent = 'Saved on this device';
+    result.textContent = item.shared ? 'Shared with team' : 'Saved on this device';
     onSave(changes);
   }, ...fields, el('div', { class: 'actions' }, confirm, result), recovery);
   node.addEventListener('input', () => {
@@ -474,7 +487,7 @@ function properties(item, update) {
     field('Assignee', picker('assignee', 'Assignee', { '': 'Unassigned', ...personOptions() },
       item.assignee || '', { searchable: true, icon: 'person' })),
     field('Executor', optional('executor', 'Executor', choices(executors), 'None', { custom: true })),
-    field('Project', projectPicker(item.project)),
+    field('Project', projectPicker(item.project, undefined, item.shared)),
     field('Filed in', picker('bucket', 'Filed in', buckets, item.bucket)),
     field('Kind', picker('kind', 'Kind', choices(kinds), item.kind)),
     field('Plan', optional('plan', 'Plan', choices(plans), 'None', { custom: true })),
@@ -485,7 +498,7 @@ function properties(item, update) {
     edit.requestSubmit();
   });
   const refresh = () => {
-    heading.replaceChildren(badge(item, 54), el('strong', {}, cap(item.kind), ' · ', item.id), muted('Edits stay on this device'));
+    heading.replaceChildren(badge(item, 54), el('strong', {}, cap(item.kind), ' · ', item.id), muted(item.shared ? 'Shared with team' : 'Edits stay on this device'));
     pause.hidden = !['In progress', 'Paused'].includes(item.status);
     pause.textContent = item.status === 'Paused' ? 'Continue' : 'Pause';
   };
@@ -543,7 +556,9 @@ function detail(item) {
   const edit = editor(item, [el('h1', {}, title), body, description], 'Save changes', () => {
     document.title = item.title + ' · Oner';
   });
-  const article = el('article', {}, crumbs, edit);
+  const copy = item.teamCopy ? link(path({ item: item.uuid, shared: '1' }), 'Open team version') :
+    item.localCopy ? link(path({ item: item.uuid }), 'Open local version') : null;
+  const article = el('article', {}, crumbs, copy && el('div', { class: 'recovery' }, copy), edit);
   const update = () => {
     const project = link(path({ project: item.project, bucket: item.bucket }), projectMark(item.project), projectName(item.project));
     crumbs.replaceChildren(project, muted('›'), item.id, item.agentActivity ? ' · Agent record' : '');
@@ -690,12 +705,37 @@ window.addEventListener('pageshow', event => {
   if (event.persisted && !$('form[data-dirty]')) location.reload();
 });
 
+function refreshControl() {
+  const button = $('#refresh');
+  button.hidden = false;
+  button.onclick = async () => {
+    button.disabled = true;
+    const warning = $('#warning');
+    try {
+      await save({ action: 'refresh', team: teamVersion, project: projects.find(p => p.shared).id });
+      if (!$('form[data-dirty]')) return location.reload();
+      warning.textContent = 'Team updates downloaded. Reload after saving your draft.';
+    } catch (error) {
+      warning.textContent = error.message;
+    } finally {
+      button.disabled = false;
+      warning.hidden = false;
+    }
+  };
+}
+
 async function load() {
   const activity = agents && params.get('bucket') === 'activity' && params.get('project');
-  const response = await fetch('/api/products' + (activity ? '?' + new URLSearchParams({ activity }) : ''));
+  const url = new URL('/api/products', location.origin);
+  if (activity) url.searchParams.set('activity', activity);
+  if (params.get('shared') === '1' && params.has('item')) url.searchParams.set('shared', params.get('item'));
+  const response = await fetch(url);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   projects = data.projects;
+  teamVersion = data.team;
+  writer = data.writer;
+  if (teamVersion) refreshControl();
   pilotProject = data.pilotProject;
   const from = params.get('project');
   if (Object.hasOwn(data.projectAliases, from)) params.set('project', data.projectAliases[from]);

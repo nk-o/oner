@@ -41,14 +41,15 @@ function teamProjects(root, name) {
   const entries = team.projects(state).filter(project => present(project.name));
   const scoped = projectKeys(name, config.remote);
   const ids = new Map(entries.flatMap(({ id, aliases = [] }) => [id, ...aliases].map(key => [key, scoped(id)])));
+  const shared = name === 'default' ? sharedFolder(dir, config.branch) : null;
   const projects = entries.map(({ id, name: title, purpose, repos, uses }) => {
     const links = Object.entries(repos).flatMap(([key, { role }]) => repositoryLink(key, role));
     const related = uses.flatMap(key => ids.has(key) && key !== id ? [ids.get(key)] : []);
-    return { id: ids.get(id), name: title, workspace: name,
+    const writable = shared && Object.keys(repos).some(team.allowed);
+    return { id: ids.get(id), name: title, workspace: name, ...(writable && { shared: true }),
       ...(present(purpose) && { description: purpose }), ...(links.length && { links }),
       ...(related.length && { related }) };
   });
-  const shared = name === 'default' ? sharedFolder(dir, config.branch) : null;
   if (lstatSync(switching, { throwIfNoEntry: false }) || JSON.stringify(team.config()) !== JSON.stringify(config)) {
     throw new Error('Workspace changed during read.');
   }
@@ -102,5 +103,5 @@ export function productCatalog(root, imported, activity) {
       incomplete = true;
     }
   }
-  return { projects, defaultProjects, projectAliases, pilotProject, incomplete, shared };
+  return { projects, defaultProjects, projectAliases, pilotProject, incomplete, shared, version: versions.get('default') };
 }
