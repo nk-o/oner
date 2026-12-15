@@ -18,7 +18,10 @@ header { position: sticky; top: 0; z-index: 1; background: #fcfcfc; height: 68px
 header nav { gap: 2px; }
 kbd { font: 13px Geist, system-ui; color: var(--quiet); }
 main, footer form { width: min(600px, 100% - 48px); margin: auto; overflow-wrap: anywhere; }
-main { padding: clamp(24px, 6vh, 76px) 0 180px; }
+main { padding: clamp(24px, 6vh, 76px) 0 48px; }
+body:has(footer form) { height: 100dvh; display: flex; flex-direction: column; }
+body:has(footer form) header { flex: none; }
+body:has(footer form) main { flex: 1; width: 100%; padding-inline: max(18px, 50% - 300px); overflow: auto; }
 h1 { font-size: 28px; line-height: 1.24; font-weight: 620; letter-spacing: -.043em; margin-bottom: 22px; gap: 12px; }
 h2, small, .more, .crumbs { font-weight: 440; font-size: 14px; color: var(--quiet); }
 h2 { margin: 26px 0 7px; justify-content: space-between; }
@@ -44,7 +47,7 @@ h1 :is(.logo,.initial) { width: 32px; height: 32px; font-size: 18px; }
 .primary { display: inline-flex; background: #202022; color: white; padding: 8px 17px; border-radius: 24px; justify-content: center; }
 .primary:hover { background: #39393e; }
 :disabled { opacity: .6; }
-footer:not(:empty) { position: fixed; inset: auto 0 0; padding: 16px 0 24px; background: linear-gradient(transparent, #fcfcfc 38%); }
+footer:not(:empty) { padding: 16px 0 24px; }
 footer form { padding: 12px 14px; border-radius: 24px; background: white; box-shadow: 0 0 0 1px #0001, 0 3px 8px #00000008, 0 8px 24px #00000008; }
 footer input { width: 100%; padding: 4px 6px; font-size: 16px; }
 footer .line { margin-top: 10px; }

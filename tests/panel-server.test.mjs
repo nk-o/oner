@@ -121,14 +121,22 @@ test('reimport keeps local filing and both discussions without modifying the sou
   const comment = { action: 'comment', text: 'Local note', id: crypto.randomUUID() };
   for (const action of [edit, comment, comment]) assert.equal((await submit(action)).status, 200);
   assert.equal(readFileSync(file, 'utf8'), original);
-  seed([sourceItem, { ...sourceItem, title: 'New guide' }]);
+  const updatedAt = '2099-01-02T00:00:00Z';
+  seed([sourceItem, { ...sourceItem, title: 'New guide', updatedAt }]);
   const items = (await getProducts()).items.filter(i => i.uuid === sourceItem.uuid);
+  assert.equal(items[0].updatedAt, updatedAt);
   assert.deepEqual(items.map(i => [i.title, i.bucket, i.kind, i.comments.map(c => c.body)]),
     [['New guide', 'review', 'idea', ['Original note', 'Local note']]]);
   writeFileSync(file, '{');
   const data = await getProducts();
   assert.ok(data.warning);
   assert.equal(data.items[0].title, 'Plant an oak');
+  for (const invalid of [{ comments: [null] }, { status: null }, { attachments: [null] }]) {
+    seed([{ ...sourceItem, ...invalid }]);
+    const recovered = await getProducts();
+    assert.ok(recovered.warning);
+    assert.equal(recovered.items[0].title, 'Plant an oak');
+  }
 });
 
 test('local product media supports video seeking and ignores non-media and symlinks', async () => {
@@ -149,7 +157,7 @@ test('local product media supports video seeking and ignores non-media and symli
 test('product pages link to search results, protect drafts and copy a stable prompt', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  seed([{ ...sourceItem, kind: 'task', bucket: 'work', description: 'Read about redwoods\n\n![Example](https://example.test/a.jpg)' }]);
+  seed([{ ...sourceItem, kind: 'task', bucket: 'work', description: 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)' }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -178,15 +186,23 @@ test('product pages link to search results, protect drafts and copy a stable pro
     'Study TEST-42 and start implementation.\n' + page.url() + '\nhttps://example.test/guide');
   const other = await context.newPage();
   await other.goto(page.url());
+  await page.fill('textarea[name=text]', 'Keep this draft');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.fill('[name=description]', 'See https://example.test/guide.');
+  await page.click('button:text-is("Save changes")');
+  await page.waitForSelector('article .prose a[href="https://example.test/guide"]');
+  assert.equal(await page.inputValue('textarea[name=text]'), 'Keep this draft');
+  await page.fill('textarea[name=text]', '');
   for (const [tab, title] of [[page, 'First draft'], [other, 'Other draft']]) {
     await tab.getByRole('button', { name: 'Edit', exact: true }).click();
     await tab.fill('input[name=title]', title);
   }
+  await Promise.all([other.waitForEvent('load'), other.click('button:text-is("Save changes")')]);
+  await other.waitForSelector('h1:text-is("Other draft")');
+  assert.equal(await other.textContent('article .prose a'), 'https://example.test/guide');
   await page.click('button:text-is("Save changes")');
-  await page.waitForSelector('h1:text-is("First draft")');
-  await other.click('button:text-is("Save changes")');
-  await other.waitForSelector('form [role=alert]:visible');
-  assert.equal(await other.inputValue('input[name=title]'), 'Other draft');
+  await page.waitForSelector('form [role=alert]:visible');
+  assert.equal(await page.inputValue('input[name=title]'), 'First draft');
   await page.setViewportSize({ width: 390, height: 800 });
   await page.click('summary');
   assert.equal(await page.isVisible('[name=assignee]'), true);

@@ -30,7 +30,7 @@ const personRow = name => row(path({ person: name }), initials(name), name);
 const projectRow = p => row(path({ project: p.id }), projectMark(p.id), p.name);
 
 function itemRow(item, context = false) {
-  const mark = isDocument(item.kind) ? 'paper' : item.status === 'Done' ? 'done' : 'circle';
+  const mark = isDocument(item.kind) ? 'paper' : item.status === 'Done' || item.statusType === 'completed' ? 'done' : 'circle';
   const label = el('span', { class: 'name' }, el('span', {}, item.title), context ? muted(projectName(item.project)) : null);
   return row(recordPath(item), el('span', { class: mark, 'aria-hidden': 'true' }), label, muted(item.id));
 }
@@ -45,7 +45,11 @@ function select(name, label, values, current) {
 function form(submit, ...children) {
   const error = el('p', { role: 'alert' });
   const node = el('form', {}, ...children, error);
-  node.addEventListener('input', () => { node.dataset.dirty = ''; });
+  const initial = new FormData(node);
+  node.addEventListener('input', () => {
+    const dirty = [...new FormData(node)].some(([key, value]) => value !== initial.get(key));
+    node.toggleAttribute('data-dirty', dirty);
+  });
   const button = node.querySelector('[type=submit]');
   node.onsubmit = async event => {
     event.preventDefault();
@@ -56,13 +60,10 @@ function form(submit, ...children) {
     const controls = node.querySelectorAll('input,textarea,select,button');
     for (const control of controls) control.disabled = true;
     try {
-      const destination = await submit(data);
+      const destination = await submit(data, initial);
       delete node.dataset.dirty;
-      if ($('form[data-dirty]')) {
-        node.replaceChildren('Saved. Reload after saving your other draft.');
-      } else if (destination) {
-        location.assign(destination);
-      } else location.reload();
+      if (destination) location.assign(destination);
+      else if (!$('form[data-dirty]')) location.reload();
     } catch (e) {
       error.textContent = e.message;
     } finally {
@@ -89,8 +90,14 @@ function composer(project, bucket) {
   const uuid = crypto.randomUUID();
   const scope = select('project', 'Project', Object.fromEntries(projects.map(p => [p.id, p.name])), project || 'personal');
   const kind = select('kind', 'Kind', choices(kinds), bucket === 'library' ? 'document' : 'task');
-  const input = el('input', { name: 'title', 'aria-label': 'Title', placeholder: 'Add a task or note…', required: '', autocomplete: 'off' });
+  const input = el('input', { name: 'title', 'aria-label': 'Title', required: '', autocomplete: 'off' });
   const send = submit('↑');
+  const destination = () => {
+    const article = kind.value === 'idea' ? 'an' : 'a';
+    input.placeholder = 'Add ' + article + ' ' + kind.value + ' to ' + (isDocument(kind.value) ? 'Library' : 'Work') + '…';
+  };
+  kind.onchange = destination;
+  destination();
   send.setAttribute('aria-label', 'Create');
   const entry = form(async data => {
     await save({ action: 'create', uuid, ...data, title: data.title.trim() });
@@ -109,6 +116,7 @@ function home() {
   main.append(el('h1', {}, 'Home'));
   for (const p of projects) {
     const work = items.filter(item => item.project === p.id && item.bucket === 'work' &&
+      !['completed', 'duplicate', 'canceled'].includes(item.statusType) &&
       !['Done', 'Canceled', 'Duplicate'].includes(item.status));
     const heading = link(path({ project: p.id }), projectMark(p.id), p.name);
     const group = el('section', {}, el('h2', {}, heading));
@@ -168,7 +176,7 @@ function textBlock(text) {
     const part = el(heading ? 'h3' : 'p', {});
     const content = line.slice(heading?.[0].length || 0);
     let at = 0;
-    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s<>]+|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
+    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s<>]*[^\s<>.,!?:;)\]]|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
       part.append(content.slice(at, m.index));
       part.append(m[3] ? el('strong', {}, m[3]) : m[4] ? el('code', {}, m[4]) : external(m[2] || m[0], m[1]));
       at = m.index + m[0].length;
@@ -195,8 +203,9 @@ function attachment({ localFile, url, title }) {
 function copyButton(item) {
   const button = el('button', { type: 'button', class: 'primary' }, 'Copy prompt');
   const message = el('span', { role: 'status' });
-  const text = ['Study ' + item.id + ' and start implementation.', new URL(recordPath(item), location.origin).href, item.url].filter(Boolean).join('\n');
   button.onclick = async () => {
+    const instruction = 'Study ' + item.id + (isDocument(item.kind) ? ' and summarize it.' : ' and start implementation.');
+    const text = [instruction, new URL(recordPath(item), location.origin).href, item.url].filter(Boolean).join('\n');
     try {
       await navigator.clipboard.writeText(text);
       message.textContent = 'Copied';
@@ -209,21 +218,26 @@ function copyButton(item) {
   return el('div', { class: 'copy' }, button, message);
 }
 
-function editor(item, fields, label) {
+function editor(item, fields, label, onSave) {
   const button = submit(label);
   button.hidden = true;
-  const node = form(async data => {
+  const node = form(async (data, initial) => {
     const changes = {}, before = {};
     for (const [key, input] of Object.entries(data)) {
-      let value = key === 'description' ? input : input.trim() || null;
+      if (input === initial.get(key)) continue;
+      const value = key === 'description' ? input : input.trim() || null;
       if (value !== (item[key] ?? null)) {
         changes[key] = value;
         before[key] = item[key] ?? null;
       }
     }
     if (Object.keys(changes).length) await save({ action: 'edit', uuid: item.uuid, changes, before });
+    Object.assign(item, changes);
+    for (const [key, value] of Object.entries(data)) initial.set(key, value);
+    button.hidden = true;
+    onSave?.();
   }, ...fields, button);
-  node.oninput = () => { button.hidden = false; };
+  node.oninput = () => { button.hidden = !node.hasAttribute('data-dirty'); };
   return node;
 }
 
@@ -261,18 +275,21 @@ function detail(item) {
   main.className = 'detail';
   const project = link(path({ project: item.project, bucket: item.bucket }), projectMark(item.project), projectName(item.project));
   const crumbs = el('div', { class: 'crumbs' }, project, '/', item.id);
-  const title = el('h1', {}, item.title);
-  const body = textBlock(item.description);
   const change = el('button', { type: 'button' }, 'Edit');
-  const content = el('section', {}, title, body);
+  const content = el('section', {});
+  function showContent() {
+    content.replaceChildren(el('h1', {}, item.title), textBlock(item.description));
+    change.hidden = false;
+    document.title = item.title + ' · Oner';
+  }
+  showContent();
   change.onclick = () => {
     const input = el('input', { name: 'title', 'aria-label': 'Title', value: item.title, required: '' });
     const text = el('textarea', { name: 'description', 'aria-label': 'Description', placeholder: 'Add a description…' }, item.description);
     const cancel = el('button', { type: 'button' }, 'Cancel');
-    const edit = editor(item, [input, text, cancel], 'Save changes');
+    const edit = editor(item, [input, text, cancel], 'Save changes', showContent);
     cancel.onclick = () => {
-      content.replaceChildren(title, body);
-      change.hidden = false;
+      showContent();
       change.focus();
     };
     change.hidden = true;
@@ -281,18 +298,25 @@ function detail(item) {
   };
   crumbs.append(change);
   const article = el('article', {}, crumbs, content);
-  if (!isDocument(item.kind)) article.append(copyButton(item));
+  article.append(copyButton(item));
   if (item.attachments?.length) article.append(el('h2', {}, 'Materials'), ...item.attachments.map(attachment));
   article.append(el('h2', {}, 'Discussion'));
-  for (const comment of item.comments) {
-    article.append(el('section', { class: 'comment' },
+  const discussion = el('div', {});
+  article.append(discussion);
+  function addComment(comment) {
+    discussion.append(el('section', { class: 'comment' },
       el('div', { class: 'line' }, initials(comment.author), comment.author, muted(when(comment.createdAt))),
       textBlock(comment.body)));
   }
-  const id = crypto.randomUUID();
+  item.comments.forEach(addComment);
+  let id = crypto.randomUUID();
+  const input = el('textarea', { name: 'text', 'aria-label': 'Comment', placeholder: 'Write a comment…', required: '' });
   article.append(form(async ({ text }) => {
     await save({ action: 'comment', uuid: item.uuid, text: text.trim(), id });
-  }, el('textarea', { name: 'text', 'aria-label': 'Comment', placeholder: 'Write a comment…', required: '' }), submit('Comment')));
+    addComment({ author: 'Me', createdAt: new Date(), body: text.trim() });
+    id = crypto.randomUUID();
+    input.value = '';
+  }, input, submit('Comment')));
   main.append(article, properties(item));
 }
 
@@ -384,7 +408,7 @@ async function load() {
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   projects = data.projects;
-  items = data.items.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  items = data.items.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
   people = [...new Set(items.flatMap(participants))].sort();
   if (data.warning) {
     $('#warning').textContent = data.warning;

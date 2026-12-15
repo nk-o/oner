@@ -28,10 +28,14 @@ function imported(root) {
   if (data.version !== 1 || data.project?.id !== pilot || !Array.isArray(data.items)) throw new Error();
   const items = new Map();
   for (const item of data.items) {
-    if (!present(item.uuid) || !present(item.id) || !present(item.title) || !kinds.includes(item.kind) ||
-        !Object.hasOwn(buckets, item.bucket) || typeof item.description !== 'string' ||
-        !Array.isArray(item.comments) || !Array.isArray(item.attachments)) throw new Error();
-    items.set(item.uuid, { ...item, project: pilot });
+    if (!present(item.uuid) || !present(item.id) || !present(item.title) || !present(item.status) ||
+        !kinds.includes(item.kind) || !Object.hasOwn(buckets, item.bucket) || typeof item.description !== 'string' ||
+        ![item.creator, item.assignee, item.plan].every(v => v == null || typeof v === 'string') ||
+        ![item.labels, item.related].every(v => v == null || Array.isArray(v) && v.every(present)) ||
+        !Array.isArray(item.comments) || !item.comments.every(c => typeof c?.body === 'string') ||
+        !Array.isArray(item.attachments) || !item.attachments.every(a => present(a?.url))) throw new Error();
+    const comments = item.comments.map(c => ({ ...c, author: present(c.author) ? c.author : 'Unknown' }));
+    items.set(item.uuid, { ...item, project: pilot, comments });
   }
   return [...items.values()];
 }
@@ -100,7 +104,10 @@ export function products(body) {
   }
   const items = [...source, ...local.items].map(item => {
     const edit = edits.get(item.uuid);
-    return edit ? { ...item, ...edit, comments: [...item.comments, ...edit.comments] } : item;
+    if (!edit) return item;
+    const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
+    return { ...item, ...edit, updatedAt, statusType: edit.status ? null : item.statusType,
+      comments: [...item.comments, ...edit.comments] };
   });
   if (!body) return { projects, items, warning };
   const result = apply(body, items, local, projects);
