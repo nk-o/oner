@@ -351,18 +351,32 @@ export function createTeam(store, repo, name) {
 
   // ---- privacy ----
 
+  const email = /(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/;
   const forbidden = [
     [/(^|[\s"'(=:])(\/Users\/|\/home\/|\/private\/|\/var\/folders\/|\/tmp\/|~\/|[A-Za-z]:\\)/, 'a local path'],
-    [/[\w.+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/, 'an email address'],
+    [email, 'an email address'],
     [/(ghp_|gho_|github_pat_|glpat-|xox[abpr]-|AKIA[0-9A-Z]{12}|sk-[A-Za-z0-9_-]{16}|-----BEGIN)/, 'a secret'],
   ];
 
-  function checkText(label, text) {
+  function checkText(label, text, limit = MAX_TEXT, previous) {
     if (typeof text !== 'string') return;
-    if (text.length > MAX_TEXT) throw new TeamRefusal(`${label} is longer than ${MAX_TEXT} characters; keep the shared record short and link the rest.`);
+    if (text.length > limit) throw new TeamRefusal(`${label} is longer than ${limit} characters; keep the shared record short and link the rest.`);
     if (homedir().length > 1 && new RegExp(`${homedir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`).test(text)) throw new TeamRefusal(`${label} holds a local path, which stays on this computer.`);
     for (const [pattern, what] of forbidden) {
-      if (pattern.test(text)) throw new TeamRefusal(`${label} holds ${what}, which the team repository must not carry.`);
+      if (!pattern.test(text)) continue;
+      if (pattern === email && previous) {
+        const addresses = new RegExp(email, 'g');
+        const contacts = new Set(previous.match(addresses));
+        if (text.match(addresses).every(address => contacts.has(address))) continue;
+      }
+      throw new TeamRefusal(`${label} holds ${what}, which the team repository must not carry.`);
+    }
+  }
+
+  function checkProductText(label, text, limit = 2 * 1024 * 1024, previous) {
+    checkText(label, text, limit, previous);
+    if (typeof text === 'string' && /(?:\b(?:password|passwd|secret|api[_-]?key|(?:access[_-]?)?token)\b["']?\s*[:=]\s*["']?[^\s"']+|\bbearer\s+[\w.-]+|:\/\/[^\s/]+@)/i.test(text)) {
+      throw new TeamRefusal(`${label} may contain credentials. Remove them before sharing.`);
     }
   }
 
@@ -755,7 +769,7 @@ export function createTeam(store, repo, name) {
   // Bring the local copy to the team's latest version, replay local edits on it, and push.
   // Returns { online, pushed, outcomes, error, busy }.
   // `extra` operations are pushed in this sync or not at all: they never wait in the queue.
-  function sync({ timeout = GIT_TIMEOUT, push = true, extra = [] } = {}) {
+  function sync({ timeout = GIT_TIMEOUT, push = true, extra = [], updateProducts } = {}) {
     if (!canRead()) return { online: false, personal: true };
     if (!lock(lockDir)) return { online: false, busy: true };
     let unconfirmed = false;
@@ -765,6 +779,12 @@ export function createTeam(store, repo, name) {
         throw new TeamRefusal('The workspace fetch address changed. Reconnect before syncing.');
       }
       const branch = remoteBranch();
+      if (updateProducts) {
+        if (!teamMode() || !same(config(), initial)) throw new TeamRefusal('Workspace approval changed.');
+        if (!isLocal(destination) && readableByAnyone(destination).public !== false) {
+          throw new TeamRefusal('Cannot confirm a private workspace. Check the connection and retry.');
+        }
+      }
       for (let attempt = 0; attempt < 5; attempt += 1) {
         try {
           git(clone, ['fetch', '--quiet', '--prune', 'origin'], { timeout });
@@ -780,17 +800,30 @@ export function createTeam(store, repo, name) {
           return { online: true, pushed: false, outcomes: {} };
         }
         const state = load(clone);
-        const queued = pending();
+        const queued = updateProducts ? [] : pending();
         const ops = [...queued, ...extra];
-        const outcomes = replay(state, ops, delivered());
-        repair(state);
-        unconfirmed = true;
-        writeState(state);
-        git(clone, ['add', '-A']);
+        let outcomes = {}, result, message;
+        if (updateProducts) {
+          // A panel save must never flush the agent queue or rewrite the imported catalog.
+          const update = updateProducts(projects(state));
+          result = update.result;
+          if (!update.next) return { online: true, result };
+          unconfirmed = true;
+          writeJson(join(clone, 'products', 'changes.json'), update.next);
+          git(clone, ['add', '--', 'products/changes.json']);
+          message = 'Update shared project work';
+        } else {
+          outcomes = replay(state, ops, delivered());
+          repair(state);
+          unconfirmed = true;
+          writeState(state);
+          git(clone, ['add', '-A']);
+          const applied = ops.filter((op) => !/^(delivered|unchanged|refused)/.test(outcomes[op.id])).map((op) => op.id);
+          message = `Update team workspace${applied.length ? `\n\nOps: ${applied.join(' ')}` : ''}`;
+        }
         const changed = git(clone, ['status', '--porcelain']);
         if (changed) {
-          const applied = ops.filter((op) => !/^(delivered|unchanged|refused)/.test(outcomes[op.id])).map((op) => op.id);
-          git(clone, ['commit', '--quiet', '-m', `Update team workspace${applied.length ? `\n\nOps: ${applied.join(' ')}` : ''}`], { env: AUTHOR });
+          git(clone, ['commit', '--quiet', '-m', message], { env: AUTHOR });
           // Git config can send pushes elsewhere than reads; the privacy check covered the reads.
           if (!teamMode() || !ops.every(permitted)) throw new TeamRefusal('Workspace approval changed. Changes stayed local.');
           const target = git(clone, ['remote', 'get-url', '--push', '--all', 'origin']);
@@ -805,6 +838,7 @@ export function createTeam(store, repo, name) {
           }
         }
         unconfirmed = false;
+        if (updateProducts) return { online: true, result };
         acknowledgeEdits(state, queued.filter(op => outcomes[op.id] === 'applied'), true);
         for (const op of queued) {
           if (outcomes[op.id].startsWith('refused')) writeJson(join(dir, 'refused', `${op.id}.json`), { ...op, reason: outcomes[op.id] });
@@ -1587,7 +1621,7 @@ export function createTeam(store, repo, name) {
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
     start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
-    checkRepo, canonical, allowed, describeRule, projectFor, roleIn, repoKeyIn,
+    checkProductText, checkRepo, canonical, allowed, describeRule, projectFor, roleIn, repoKeyIn,
   };
 }
 

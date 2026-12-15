@@ -135,6 +135,15 @@ async function readBody(req, limit) {
 
 const rebuild = () => build(repo, loadConfig(repo), { auto: false });
 
+function workspaceRequest(path, body) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('../panel/connection.mjs', import.meta.url), { workerData: { path, body } });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+    worker.once('exit', reject);
+  });
+}
+
 function handler(port, panel) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   return async (req, res) => {
@@ -150,7 +159,8 @@ function handler(port, panel) {
         try {
           const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
           if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
-          const result = products(body, url.searchParams.get('activity'));
+          const result = body && Object.hasOwn(body, 'team') ? await workspaceRequest(path, body)
+            : products(body, url.searchParams.get('activity'), url.searchParams.get('shared'));
           return send(res, result.status ?? 200, result);
         } catch {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
@@ -160,13 +170,7 @@ function handler(port, panel) {
         try {
           if (req.method === 'GET' && path === '/api/connection') return send(res, 200, connection(url.searchParams.get('name') ?? 'default'));
           const body = req.method === 'GET' ? {} : await readBody(req, path === '/api/permissions' ? 128 * 1024 : 4096);
-          const workerData = { path, body };
-          const result = await new Promise((resolve, reject) => {
-            const worker = new Worker(new URL('../panel/connection.mjs', import.meta.url), { workerData });
-            worker.once('message', resolve);
-            worker.once('error', reject);
-            worker.once('exit', reject);
-          });
+          const result = await workspaceRequest(path, body);
           return send(res, result.error ? 400 : 200, result);
         } catch {
           return send(res, 400, { error: 'Could not read the workspace. Check the local files and reload.' });
