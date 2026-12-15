@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { projectKeys } from '../panel/workspace.mjs';
+import { projectKeys, revision, writerKey } from '../panel/workspace.mjs';
 
 const converter = fileURLToPath(new URL('../bin/migrate-projects.mjs', import.meta.url));
 const uuid = 'ae115844-cba2-45fc-8c00-8fa9ce1a0486';
@@ -97,6 +97,9 @@ test('dry run is read-only and apply moves both stores with one verified commit 
   put('products/local.json', json(localChanges));
   put('products/roster.json', json({ version: 1, people: ['Synthetic'], me: 'Synthetic' }));
   put('products/writer-test.json', '{"name":"Synthetic"}\n');
+  const config = JSON.parse(read('team/config.json'));
+  const savedWriter = 'writer-' + revision('default', config) + '.json';
+  put('products/' + savedWriter, '{"name":"Saved writer"}\n');
   put(`products/visual-portfolio-media/${media}`, Buffer.from('different local bytes'));
   const stagedCatalog = { version: 1, projects: [{ id: projectId, items: [
     { uuid, id: 'TEST-1', title: 'Staged copy' }, { uuid: 'local-only', id: 'TEST-2', title: 'Local only' },
@@ -131,6 +134,8 @@ test('dry run is read-only and apply moves both stores with one verified commit 
   assert.deepEqual(JSON.parse(read('projects/work/imports.json')), { catalog: main.scope, pilotProject: `team:${main.scope}:${projectId}` });
   assert.equal(read('projects/work/catalog.json'), json(stagedCatalog));
   assert.equal(read('projects/work/writer-test.json'), '{"name":"Synthetic"}\n');
+  assert.equal(read('projects/work/writer-' + writerKey('default', config) + '.json'), '{"name":"Saved writer"}\n');
+  assert.equal(existsSync(join(root, 'projects/work', savedWriter)), false);
   assert.equal(read('projects/work/visual-portfolio.json'), json(pilot)
     .replace('/products?item=', '/projects?item=').replace('/product-media/', '/project-media/personal/'));
   assert.deepEqual(JSON.parse(read('projects/work/local.json')).edits, [
@@ -149,11 +154,12 @@ test('rewrites only internal links and preserves JSON whitespace, escape spellin
   const { checkpoint, put, read, ok } = fixture(t);
   const source = '{ "version":1,"items":[],"edits":[],"extra":"before\\u0020café ' +
     '[open](\\/products?item=abc&agents=1#discussion), https://external.test/products?item=abc, ' +
+    'Fix the /products page and http://localhost:3000/products?sort=price, [home](/products), ' +
     `/other/products?item=abc, /products.json, /product-media/${media}.zip and ` + '\\u0061fter" }\r\n';
   put('products/local.json', source);
   ok('--checkpoint', checkpoint);
   ok('--apply', checkpoint);
-  assert.equal(read('projects/work/local.json'), source.replace('\\/products?', '/projects?'));
+  assert.equal(read('projects/work/local.json'), source.replace('\\/products?', '/projects?').replace('[home](/products)', '[home](/projects)'));
 });
 
 test('a personal staging attachment uses team media only with a tracked file and an accessible catalog reference', t => {
@@ -316,4 +322,52 @@ test('a completed cutover can be reverted while retaining the private checkpoint
   renameSync(join(checkpoint, 'local-retired'), join(root, 'products'));
   assert.equal(read('products/local.json'), local);
   assert.equal(readFileSync(join(checkpoint, 'local-before/local.json'), 'utf8'), local);
+});
+test('keeps an archived team draft separate from a personal record with the same UUID', t => {
+  const { checkpoint, put, read, ok } = fixture(t);
+  const scope = 'd'.repeat(64);
+  put('products/visual-portfolio.json', json({ version: 1, project: { id: 'visual-portfolio' }, items: [record(uuid, { title: 'Personal guide' })] }));
+  const edit = { uuid, sourceProject: `team:${scope}:${projectId}`, title: 'Archived team draft', comments: [] };
+  put('products/local.json', json({ version: 1, items: [], edits: [edit] }));
+  ok('--checkpoint', checkpoint);
+  ok('--apply', checkpoint);
+  assert.deepEqual(JSON.parse(read('projects/work/local.json')).edits, [{ ...edit, scope }]);
+});
+
+test('moves an explicit team-copy link and the pilot project link to their scoped destinations', t => {
+  const { checkpoint, put, read, ok, team } = fixture(t);
+  const { scope } = team('default');
+  const description = `[team copy](/products?item=${uuid}&shared=1) [pilot](/products?project=visual-portfolio&bucket=plans)`;
+  put('products/visual-portfolio.json', json({ version: 1, project: { id: 'visual-portfolio' }, items: [record(uuid, { description })] }));
+  ok('--checkpoint', checkpoint);
+  ok('--apply', checkpoint);
+  const migrated = JSON.parse(read('projects/work/visual-portfolio.json')).items[0].description;
+  assert.equal(migrated, `[team copy](/projects?item=${uuid}&scope=${scope}&shared=1) [pilot](/projects?project=team%3A${scope}%3A${projectId}&bucket=plans)`);
+});
+
+test('the first published sync lock can be recovered after immediate interruption', t => {
+  const { root, checkpoint, put, team, ok } = fixture(t);
+  const { dir, repo } = team('default');
+  put('interrupt.mjs', `
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+for (const name of ['mkdirSync', 'symlinkSync']) {
+  const original = fs[name];
+  fs[name] = function (...args) {
+    const result = original(...args);
+    const path = name === 'mkdirSync' ? args[0] : args[1];
+    if (typeof path === 'string' && path.endsWith('/sync.lock')) process.kill(process.pid, 'SIGKILL');
+    return result;
+  };
+}
+syncBuiltinESMExports();
+`);
+  ok('--checkpoint', checkpoint);
+  const interrupted = spawnSync(process.execPath, ['--import', join(root, 'interrupt.mjs'), converter, '--workspace', root, '--apply', checkpoint], { encoding: 'utf8' });
+  assert.equal(interrupted.signal, 'SIGKILL', interrupted.stderr);
+  assert.equal(existsSync(join(dir, 'sync.lock')), true);
+  ok('--apply', checkpoint);
+  ok('--verify', checkpoint);
+  assert.equal(existsSync(join(dir, 'sync.lock')), false);
+  assert.equal(existsSync(join(repo, 'projects/work/catalog.json')), true);
 });

@@ -292,11 +292,11 @@ function home() {
   composer();
 }
 
-function team(scope, project) {
+function team(scope, project, showWorkspace = !project && Object.keys(workspaces).length) {
   const records = items.filter(item => peopleScope(item) === (scope ?? null) && (!project || item.project === project.id));
   const names = roster(scope);
   const section = el('section', {});
-  if (!project && Object.keys(workspaces).length) section.append(el('h2', {}, workspaceFor(scope)?.name || 'Local'));
+  if (showWorkspace) section.append(el('h2', {}, workspaceFor(scope)?.name || 'Personal'));
   if (!names.length) section.append(muted(scope ? 'No people in this workspace.' : 'Add a local roster to assign personal work.'));
   const filters = el('div', { class: 'filters' });
   const output = el('div', {});
@@ -350,11 +350,13 @@ function projectPage(project) {
     connections.append(node);
   }
   main.append(el('div', { class: 'project-head' }, heading, connections), tabs);
-  if (bucket === 'people') team(project.scope, project);
-  else if (bucket === 'activity') {
+  if (bucket === 'people') {
+    const personal = project.scope && records.some(item => peopleScope(item) === null);
+    team(project.scope, project, personal);
+    if (personal) team(null, project, true);
+  } else if (bucket === 'activity') {
     main.append(el('h2', {}, 'Recently updated', link(page('history'), 'History ›')));
-    const activity = records.filter(i => (i.scope ?? null) === (project.scope ?? null))
-      .flatMap(item => [{ item, date: item.updatedAt || item.createdAt }, ...item.comments.map(comment =>
+    const activity = records.flatMap(item => [{ item, date: item.updatedAt || item.createdAt }, ...item.comments.map(comment =>
       ({ item, date: comment.createdAt, comment }))]).sort((a,b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
     if (!activity.length) main.append(muted('Changes to local records will appear here.'));
     for (const { item, date, comment } of activity) {
@@ -411,11 +413,11 @@ function textBlock(text, item) {
     const part = el(heading ? 'h3' : 'p', {});
     const content = line.slice(heading?.[0].length || 0);
     let at = 0;
-    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\(((?:https?:\/\/|\/projects\?|\/project-media\/)[^)\s]+)\)|(?:https?:\/\/|\/projects\?|\/project-media\/)[^\s<>]+|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
+    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\(((?:https?:\/\/|\/project-media\/)[^)\s]+|\/projects(?:[?#][^)\s]+)?)\)|(?:https?:\/\/|\/project-media\/)[^\s<>]+|\/projects(?:[?#][^\s<>]+)?(?![\w/.-])|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
       part.append(content.slice(at, m.index));
       if (m[2]) {
         const href = contentLink(m[2], item);
-        const image = m[0].startsWith('!') && href?.startsWith('/project-media/') && /\.(png|jpg|webp|gif)$/.test(href);
+        const image = m[0].startsWith('!') && href?.startsWith('/project-media/') && /\.(png|jpg|webp|gif)(?:[?#]|$)/.test(href);
         part.append(image ? el('img', { src: href, alt: m[1], loading: 'lazy' }) : external(m[2], m[1], item) || m[0]);
       } else if (m[3]) part.append(el('strong', {}, m[3]));
       else if (m[4]) part.append(el('code', {}, m[4]));
@@ -589,7 +591,7 @@ function properties(item, update) {
       links.set(recordPath(child), { id: child.id, other: child });
     }
   }
-  const connections = projects.filter(project => (project.scope ?? null) === (item.scope ?? null) && item.relatedProjects?.includes(project.id));
+  const connections = projects.filter(project => item.relatedProjects?.includes(project.id));
   if (links.size || connections.length) {
     const related = fold('Related · ' + (links.size + connections.length), ...connections.map(projectRow));
     for (const { id, other } of links.values()) {
@@ -797,8 +799,12 @@ function refreshControl() {
     try {
       await save({ action: 'refresh', team: workspace.version, project: target.id });
       if (!$('form[data-dirty]')) return location.reload();
+      warning.dataset.state = 'status';
+      warning.setAttribute('role', 'status');
       warning.textContent = workspace.name + ' updated. Save or copy your draft before reloading.';
     } catch (error) {
+      delete warning.dataset.state;
+      warning.setAttribute('role', 'alert');
       warning.textContent = error.message;
     } finally {
       button.disabled = false;

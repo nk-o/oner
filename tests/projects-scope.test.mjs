@@ -30,18 +30,18 @@ function fixture(t) {
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', ...args], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
-  const connect = (name, seeded = true) => {
+  const connect = (name, seeded = true, storage = 'projects/work') => {
     const source = join(root, name);
     const remote = join(root, name + '.git');
     const origin = 'example.test/studio/' + name;
     put(join(source, 'oner.json'), { format: 1 });
     put(join(source, 'projects', projectId + '.json'), { id: projectId, name, repos: { [origin]: { role: 'app' } } });
     if (seeded) {
-      put(join(source, 'projects/work/catalog.json'), { version: 1, projects: [{ id: projectId, items: [{
+      put(join(source, storage, 'catalog.json'), { version: 1, projects: [{ id: projectId, items: [{
         id: 'TEST-1', uuid, title: name + ' guide', kind: 'task', bucket: 'work', status: 'To do',
         description: '', comments: [], attachments: [{ localFile: attachment }],
       }] }] });
-      put(join(source, 'projects/work/media', attachment), name);
+      put(join(source, storage, 'media', attachment), name);
     }
     git(source, 'init', '-qb', 'main');
     git(source, 'add', '.');
@@ -123,4 +123,58 @@ test('a project without a catalog accepts first work and only confirms the inten
   assert.deepEqual(projects(create), { uuid: create.uuid });
   assert.deepEqual(projects(create), { uuid: create.uuid });
   assert.deepEqual(projects().items.map(i => [i.scope, i.title]), [[scope.scope, 'First task']]);
+});
+test('a same-destination reconnect keeps the team writer and rejects a stale request', t => {
+  const { connect, home } = fixture(t);
+  const { remote } = connect('atlas');
+  const before = scopeFor(projects(), 'atlas');
+  assert.equal(projects({ ...before, action: 'identify', name: 'Ada' }).writer, 'Ada');
+  createTeam(home, null, 'atlas').connect(remote);
+  const current = projects();
+  const after = scopeFor(current, 'atlas');
+  assert.notEqual(after.team, before.team);
+  assert.equal(current.workspaces[after.scope].writer, 'Ada');
+  const create = { action: 'create', uuid: randomUUID(), kind: 'task', title: 'After connecting', writer: 'Ada' };
+  assert.equal(projects({ ...before, ...create }).status, 409);
+  assert.deepEqual(projects({ ...after, ...create }), { uuid: create.uuid });
+});
+
+test('a Rules-only connection refreshes Git without enabling shared saves', t => {
+  const { connect, home } = fixture(t);
+  const { origin, head } = connect('atlas');
+  const scope = scopeFor(projects(), 'atlas');
+  const before = head();
+  changeAccess(home, [origin], 'rules', 'atlas');
+  assert.deepEqual(projects({ ...scope, action: 'refresh' }), {});
+  assert.equal(projects({ ...scope, action: 'create', uuid: randomUUID(), kind: 'task', title: 'Refused' }).status, 409);
+  assert.equal(head(), before);
+});
+
+test('unmigrated personal work cannot be stranded by a new Projects write', t => {
+  const { home, put } = fixture(t);
+  put(join(home, 'products/local.json'), { version: 1, items: [], edits: [] });
+  const result = projects({ action: 'create', project: 'personal', uuid: randomUUID(), kind: 'task', title: 'Waiting for migration' });
+  assert.equal(result.status, 409);
+  assert.match(result.error, /migrat/i);
+  assert.match(projects().warning, /migrat/i);
+});
+
+
+test('unmigrated team work cannot be stranded by a new shared save', t => {
+  const { connect } = fixture(t);
+  const old = connect('atlas', true, 'products');
+  const healthy = connect('forge', false);
+  const data = projects();
+  const atlas = scopeFor(data, 'atlas');
+  const forge = scopeFor(data, 'forge');
+  assert.match(data.warning, /atlas needs migration/);
+  const before = old.head();
+  assert.equal(projects({ ...atlas, action: 'identify', name: 'Ada' }).status, 409);
+  assert.equal(projects({ ...atlas, action: 'create', title: 'Blocked task', kind: 'task', writer: 'Ada', uuid: randomUUID() }).status, 409);
+  assert.equal(old.head(), before);
+  const healthyBefore = healthy.head();
+  assert.equal(projects({ ...forge, action: 'identify', name: 'Ben' }).writer, 'Ben');
+  const uuid = randomUUID();
+  assert.deepEqual(projects({ ...forge, action: 'create', title: 'Healthy team', kind: 'task', writer: 'Ben', uuid }), { uuid });
+  assert.notEqual(healthy.head(), healthyBefore);
 });

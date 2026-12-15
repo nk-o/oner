@@ -32,6 +32,9 @@ directories already exist, Oner stops and keeps both. Run the upgrade while agen
 directory, followed by `$XDG_DATA_HOME/oner/workspace` when XDG_DATA_HOME is set. Linked source
 worktrees use their own `config.json` unless `ONER_CONFIG` is set.
 
+When upgrading a workspace that already contains saved work, follow the
+[Projects migration guide](docs/projects-migration.md) before reopening the panel.
+
 ### Move older working files
 
 Pause sessions that can write Oner state before upgrading. From the updated Oner checkout,

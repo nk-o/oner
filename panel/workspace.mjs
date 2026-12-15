@@ -167,6 +167,10 @@ export function revision(name, config) {
   return createHash('sha256').update(JSON.stringify([name, config])).digest('hex');
 }
 
+export function writerKey(name, { remote, branch, connectionId }) {
+  return revision(name, [remote, branch, connectionId]);
+}
+
 function connections(root) {
   return workspaceNames(root).map(name => {
     try {

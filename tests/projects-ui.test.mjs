@@ -58,3 +58,14 @@ test('team Markdown uses this connection without changing stored links', () => {
   assert.equal(contentLink(media, first), '/project-media/team/' + alpha + '/' + 'c'.repeat(64) + '.png');
   assert.equal(contentLink(media, item), undefined);
 });
+
+test('migrated home, video timestamps and team-relative projects stay navigable', () => {
+  const file = 'c'.repeat(64) + '.mp4';
+  assert.equal(contentLink('/projects', item), '/projects');
+  assert.equal(contentLink('/projects?project=p-aaaaaaaaaa&bucket=plans', first),
+    '/projects?project=team%3A' + alpha + '%3Ap-aaaaaaaaaa&bucket=plans');
+  assert.equal(contentLink('/project-media/team/' + file + '?preview=1#t=10', first),
+    '/project-media/team/' + alpha + '/' + file + '?preview=1#t=10');
+  assert.equal(contentLink('/project-media/personal/' + file + '#t=5', first), '/project-media/personal/' + file + '#t=5');
+  assert.equal(contentLink('/projects?item=%', first), '/projects?item=%25&scope=' + alpha);
+});

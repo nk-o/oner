@@ -2,10 +2,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync,
-  readdirSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+  readdirSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { projectKeys } from '../panel/workspace.mjs';
+import { projectKeys, revision, writerKey } from '../panel/workspace.mjs';
 import { teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
 import { normalizeRemote } from '../skills/oneshot/workspace.mjs';
 
@@ -136,7 +136,8 @@ function inspectTeams(root, held = new Set()) {
     const tracking = `refs/remotes/origin/${config.branch}`;
     git(repo, ['check-ref-format', ref]);
     const team = { name, dir, repo, config: sha(raw), remote: config.remote, ref, tracking,
-      scope: projectKeys(name, config.remote)('').split(':')[1], algorithm: git(repo, ['rev-parse', '--show-object-format']) };
+      scope: projectKeys(name, config.remote)('').split(':')[1],
+      previousWriter: `writer-${revision(name, config)}.json`, writer: `writer-${writerKey(name, config)}.json`, algorithm: git(repo, ['rev-parse', '--show-object-format']) };
     checkClone(team);
     return [team];
   });
@@ -234,40 +235,55 @@ function pilotProject(pilot, teams) {
   if (matches.length === 1 && match.team.name === 'default') return `team:${match.team.scope}:${match.project.id}`;
 }
 
-function draftTeam(edit, teams, defaultTeam) {
-  if (edit.sourceProject === 'visual-portfolio' || edit.sourceProject === 'personal') return undefined;
-  const team = typeof edit.sourceProject === 'string'
-    ? teams.find(team => edit.sourceProject.startsWith(`team:${team.scope}:`))
-    : defaultTeam;
-  return team?.sharedIds.has(edit.uuid) ? team : undefined;
+function draftTeam(edit, work, teams, defaultTeam) {
+  const scope = /^team:([a-f0-9]{64}):p-[a-f0-9]{10}$/.exec(edit.sourceProject)?.[1];
+  const owner = scope ? teams.find(team => team.scope === scope) : edit.sourceProject === undefined ? defaultTeam : null;
+  if (owner?.sharedIds.has(edit.uuid)) return owner;
+  if (!scope) return;
+  const staged = owner && owner === defaultTeam && work.catalog?.projects.some(project =>
+    owner.projectIds.has(project.id) && project.items.some(item => item.uuid === edit.uuid));
+  if (!staged) return { scope, sharedIds: new Set([edit.uuid]) };
 }
 
-function rewriteLinks(text, itemScope, mediaPath) {
+function rewriteLinks(text, itemScope, projectId, knownItem, mediaPath) {
   const links = /(?<=^|[\s"'(<={\[])\b(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)(?=\/)|(?<=^|[\s"'(<={\[])\/(?=(?:products|product-media)(?![\w-]))/gi;
   const spans = [];
   for (const match of text.matchAll(links)) {
     const at = match.index;
-    const pathAt = match[0] === '/' ? at : at + match[0].length;
+    const relative = match[0] === '/';
+    const pathAt = relative ? at : at + match[0].length;
     const rest = text.slice(pathAt);
-    const product = /^\/products(?=$|[?#\s"'<>\])}]|[,;:.!](?![\w./-]))/.exec(rest);
     const media = /^\/product-media\/([a-f0-9]{64}\.(?:png|jpg|webp|gif|mp4|webm|mov))(?=$|[?#\s"'<>\])}]|[,;:.!](?![\w./-]))/.exec(rest);
     if (media) spans.push([at, pathAt + media[0].length, mediaPath(media[1])]);
+    const product = /^\/products(?=$|[?#\s"'<>\])}]|[,;:.!](?![\w./-]))/.exec(rest);
     if (!product) continue;
-    spans.push([at, pathAt + product[0].length, '/projects']);
-    const query = /^\?([^#\s"'<>\])},;]+)/.exec(rest.slice(product[0].length));
-    if (!query) continue;
-    const params = new URLSearchParams(query[1]);
+    const pathEnd = pathAt + product[0].length;
+    const query = /^\?([^#\s"'<>\])},;]+)/.exec(rest.slice(product[0].length))?.[1] ?? '';
+    const params = new URLSearchParams(query);
     const item = params.get('item');
-    const scope = item && !params.has('scope') && itemScope(item);
-    if (scope) {
-      const itemArg = /(?:^|&)item=[^&]+/.exec(query[1]);
-      if (itemArg) {
-        const end = pathAt + product[0].length + 1 + itemArg.index + itemArg[0].length;
-        spans.push([end, end, `&scope=${scope}`]);
-      }
+    const project = params.get('project');
+    const port = relative ? 0 : Number(match[0].split(':').at(-1));
+    const panelPort = port >= 4719 && port <= 4739;
+    const markdown = text.slice(at - 2, at) === '](';
+    const projectTarget = projectId(project);
+    const knownView = ['projects', 'people'].includes(params.get('view'));
+    const recordLink = item && (relative || knownItem(item));
+    const projectLink = projectTarget && (relative || project.startsWith('team:'));
+    if (!(panelPort || recordLink || projectLink || relative && (markdown || project || params.has('person') || knownView))) continue;
+    spans.push([at, pathEnd, '/projects']);
+    const scope = item && !params.has('scope') && itemScope(item, params.get('shared') === '1');
+    const itemArg = scope && /(?:^|&)item=[^&]+/.exec(query);
+    if (itemArg) {
+      const end = pathEnd + 1 + itemArg.index + itemArg[0].length;
+      spans.push([end, end, `&scope=${scope}`]);
+    }
+    const projectArg = projectTarget && /(?:^|&)project=([^&]+)/.exec(query);
+    if (projectArg) {
+      const end = pathEnd + 1 + projectArg.index + projectArg[0].length;
+      spans.push([end - projectArg[1].length, end, encodeURIComponent(projectTarget)]);
     }
   }
-  return spans;
+  return spans.sort(([a], [b]) => a - b);
 }
 
 function patch(text, spans, escape = value => value) {
@@ -316,6 +332,7 @@ function jsonLinks(text, data, rewrite, contexts, fields) {
 
 function changes(folder, entries, work, teams, team) {
   const defaultTeam = teams.find(entry => entry.name === 'default');
+  const pilot = !team && pilotProject(work.pilot, teams);
   const localMedia = new Set((entries ?? []).filter(entry => /^(?:media|visual-portfolio-media)\//.test(entry.name))
     .map(entry => entry.name.split('/')[1]));
   const oldTeamMediaScope = file => !localMedia.has(file) && defaultTeam?.fallbackMedia.has(file) ? defaultTeam.scope : undefined;
@@ -334,13 +351,20 @@ function changes(folder, entries, work, teams, team) {
     if (!data) continue;
     const text = read(join(folder, name)).toString('utf8');
     const rewrite = (value, draft) => rewriteLinks(value,
-      id => team ? undefined : (draft?.sharedIds.has(id) ? draft.scope : !work.ids.has(id) && defaultTeam?.sharedIds.has(id) ? defaultTeam.scope : undefined),
+      (id, shared) => {
+        if (team) return;
+        if (draft?.sharedIds.has(id)) return draft.scope;
+        if ((shared || !work.ids.has(id)) && defaultTeam?.sharedIds.has(id)) return defaultTeam.scope;
+      },
+      id => team ? (id?.startsWith(`team:${team.scope}:`) ? id.split(':').at(-1) : undefined) :
+        id === 'visual-portfolio' ? pilot : undefined,
+      id => work.ids.has(id) || !team && defaultTeam?.sharedIds.has(id),
       mediaPath);
     const contexts = new Map();
     const fields = new Map();
     if (!team) {
       for (const edit of edits ?? []) {
-        const owner = draftTeam(edit, teams, defaultTeam);
+        const owner = draftTeam(edit, work, teams, defaultTeam);
         if (Object.hasOwn(edit, 'scope') && edit.scope !== owner?.scope) fail('An existing local edit scope disagrees with the original workspace.');
         if (!owner) continue;
         contexts.set(edit, owner);
@@ -361,7 +385,13 @@ function changes(folder, entries, work, teams, team) {
   }
   if (!team) {
     const catalog = work.catalog && defaultTeam?.scope;
-    const pilot = pilotProject(work.pilot, teams);
+    for (const { previousWriter, writer } of teams) {
+      const raw = read(join(folder, previousWriter));
+      if (raw === null) continue;
+      if (stat(join(folder, writer))) fail('The migrated writer file already exists in the source.');
+      output.set(previousWriter, null);
+      output.set(writer, raw);
+    }
     if (catalog || pilot) {
       if (entries.some(entry => entry.name === 'imports.json')) fail('The legacy local store already contains imports.json.');
       output.set('imports.json', Buffer.from(JSON.stringify({ ...(catalog && { catalog }), ...(pilot && { pilotProject: pilot }) }, null, 2) + '\n'));
@@ -373,6 +403,10 @@ function changes(folder, entries, work, teams, team) {
 function afterInventory(before, updates, algorithm) {
   const files = new Map((before ?? []).map(entry => [entry.name, entry]));
   for (const [name, raw] of updates) {
+    if (raw === null) {
+      files.delete(name);
+      continue;
+    }
     const blob = algorithm && createHash(algorithm).update(`blob ${raw.length}\0`).update(raw).digest('hex');
     files.set(name, { name, mode: files.get(name)?.mode ?? 0o600, digest: sha(raw), ...(blob && { blob }) });
   }
@@ -407,7 +441,7 @@ function plan(root, teams) {
     const sharedIds = new Set(shared.filter(([id, project]) => projectIds.has(moves.get(id) ?? project)).map(([id]) => id));
     const fallbackMedia = new Set(catalog.flatMap(([item]) => item.attachments.map(attachment => attachment.localFile))
       .filter(file => typeof file === 'string' && mediaName.test(file) && files.has(`media/${file}`)));
-    return { ...team, base, folder, before: sorted(before), work, projects, sharedIds, fallbackMedia };
+    return { ...team, base, folder, before: sorted(before), work, projects, projectIds, sharedIds, fallbackMedia };
   });
   const teamsByBranch = new Map();
   for (const team of stores) {
@@ -610,35 +644,60 @@ fi
 }
 
 function lockTeams(teams, id, action) {
-  const held = new Set();
+  const held = new Map();
+  const prefix = `.projects-migration-${id}-`;
+  const owner = name => {
+    if (!name.startsWith(prefix)) return null;
+    const match = /^(\d+)-[a-zA-Z0-9]+$/.exec(name.slice(prefix.length));
+    return match && Number(match[1]);
+  };
+  const alive = pid => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return error.code !== 'ESRCH';
+    }
+  };
   try {
-    for (const team of teams) {
-      const path = join(team.dir, 'sync.lock');
-      if (directory(path)) {
-        const owner = read(join(path, 'migration'))?.toString('utf8');
-        const pid = Number(read(join(path, 'pid'))?.toString('utf8'));
-        if (owner !== id || !Number.isSafeInteger(pid) || pid <= 0) fail('A team sync is already running. Inspect its lock before resuming.');
-        let alive = true;
-        try { process.kill(pid, 0); } catch (error) { alive = error.code !== 'ESRCH'; }
-        if (alive) fail('Another migration is already running.');
+    for (const { dir } of teams) {
+      const path = join(dir, 'sync.lock');
+      const existing = stat(path);
+      if (existing) {
+        const name = existing.isSymbolicLink() ? readlinkSync(path) : '';
+        const pid = owner(name);
+        if (!Number.isSafeInteger(pid) || pid <= 0) fail('A team sync is already running. Inspect its lock before resuming.');
+        if (alive(pid)) fail('Another migration is already running.');
         const expired = `${path}.${randomUUID()}`;
         renameSync(path, expired);
-        if (read(join(expired, 'migration'))?.toString('utf8') !== owner || Number(read(join(expired, 'pid'))?.toString('utf8')) !== pid) {
+        if (!stat(expired)?.isSymbolicLink() || readlinkSync(expired) !== name) {
           if (!stat(path)) renameSync(expired, path);
           fail('The workspace sync lock changed during recovery.');
         }
-        rmSync(expired, { recursive: true });
+        rmSync(expired);
+        rmSync(join(dir, name), { recursive: true, force: true });
       }
-      mkdirSync(path, { mode: 0o700 });
-      held.add(team.dir);
-      writeFileSync(join(path, 'pid'), String(process.pid), { flag: 'wx', mode: 0o600 });
-      writeFileSync(join(path, 'migration'), id, { flag: 'wx', mode: 0o600 });
+      for (const name of readdirSync(dir)) {
+        const pid = owner(name);
+        if (pid && !alive(pid)) rmSync(join(dir, name), { recursive: true, force: true });
+      }
+      // Publish the holder only after the sync protocol can read its owner.
+      const holder = mkdtempSync(join(dir, prefix + process.pid + '-'));
+      try {
+        writeFileSync(join(holder, 'pid'), String(process.pid), { flag: 'wx', mode: 0o600 });
+        symlinkSync(basename(holder), path, 'dir');
+        held.set(dir, holder);
+      } catch (error) {
+        rmSync(holder, { recursive: true, force: true });
+        throw error;
+      }
     }
     return action(held);
   } finally {
-    for (const dir of held) {
+    for (const [dir, holder] of held) {
       const path = join(dir, 'sync.lock');
-      if (read(join(path, 'pid'))?.toString('utf8') === String(process.pid)) rmSync(path, { recursive: true });
+      if (stat(path)?.isSymbolicLink() && readlinkSync(path) === basename(holder)) rmSync(path);
+      rmSync(holder, { recursive: true, force: true });
     }
   }
 }

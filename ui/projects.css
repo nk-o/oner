@@ -148,6 +148,8 @@ dialog { width: min(600px,100% - 24px); margin: min(12dvh,104px) auto 0; padding
 dialog::backdrop { background: #15151b44; }
 dialog input { font-size: 17px; width: 100%; padding: 12px; outline: none !important; }
 #refresh-workspaces { width: min(320px,100% - 24px); max-height: 70dvh; overflow-y: auto; }
+#refresh-workspaces h2 { font-size: 15px; margin: 4px 10px 6px; }
+#warning[data-state="status"] { color: var(--quiet); }
 #refresh-workspaces form { display: flex; justify-content: flex-end; }
 #results { overflow: auto; max-height: 58dvh; }
 #results h2 { margin: 16px 10px 5px; }

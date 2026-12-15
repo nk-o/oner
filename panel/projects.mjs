@@ -6,13 +6,14 @@ import { commit } from '../skills/oneshot/state-lock.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
-import { catalogItems, imported, pilot, present, read, readChanges, readRoster, records, saveLocal, trackedFile, workFolder } from './project-storage.mjs';
+import { catalogItems, hasLegacyWork, imported, pilot, present, read, readChanges, readRoster, records, saveLocal, trackedFile, workFolder } from './project-storage.mjs';
 import { revision, workspaceRoot } from './workspace.mjs';
 
 const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const conflict = { status: 409, error: 'Changed in another tab. Copy your draft and reload to compare.' };
 const unavailable = { status: 503, error: 'Could not confirm the team update. Check your connection and retry.' };
 const changed = { status: 409, error: 'Workspace or access changed. Check the project and reload before sharing.' };
+const migrationRequired = { status: 409, error: 'Saved work needs migration before you can save in Projects.' };
 const missing = { status: 404, error: 'Item unavailable. Reload the page.' };
 const recordKey = ({ uuid, scope }) => `${scope ?? ''}:${uuid}`;
 
@@ -98,9 +99,11 @@ function sharedWork(folder, ids, imported) {
   const edits = new Map(changes.edits.map(edit => [edit.uuid, edit]));
   if (edits.size !== changes.edits.length) throw new Error();
   const created = changes.items.filter(item => ids.has(item.project)).map(item => ({ ...item, project: ids.get(item.project) }));
-  const source = [...imported, ...created];
-  if (new Set(source.map(item => item.uuid)).size !== source.length) throw new Error('Duplicate team record.');
-  const items = source.flatMap(item => {
+  const source = new Map();
+  for (const item of [...imported, ...created]) {
+    if (!source.has(item.uuid)) source.set(item.uuid, item);
+  }
+  const items = [...source.values()].flatMap(item => {
     const edit = edits.get(item.uuid);
     if (!edit) return [item];
     const project = edit.project ? ids.get(edit.project) : item.project;
@@ -108,7 +111,8 @@ function sharedWork(folder, ids, imported) {
     return [{ ...item, ...edit, project, statusType: edit.status ? null : item.statusType,
       comments: [...item.comments, ...edit.comments] }];
   });
-  const people = new Set(created.map(i => i.creator));
+  const people = new Set(items.flatMap(item => [item.creator, item.assignee, ...item.comments.map(comment => comment.author)])
+    .filter(name => present(name) && name !== 'Unknown'));
   for (const item of items) {
     const edit = edits.get(item.uuid);
     if (!edit) continue;
@@ -119,14 +123,14 @@ function sharedWork(folder, ids, imported) {
   return { changes, items, people };
 }
 
-const writerFile = (root, version) => join(root, 'writer-' + version + '.json');
+const writerFile = (root, key) => join(root, 'writer-' + key + '.json');
 
 function validWriter(name) {
   return present(name) && name.trim() === name && !/[\r\n]/.test(name) && name !== 'Me';
 }
 
-function identity(root, version, team) {
-  const raw = read(writerFile(root, version));
+function identity(root, key, team) {
+  const raw = read(writerFile(root, key));
   if (raw === null) return undefined;
   const { name } = JSON.parse(raw);
   if (!validWriter(name)) throw new Error('Invalid team display name.');
@@ -137,27 +141,36 @@ function identity(root, version, team) {
 function share(workspace, root, body, connections) {
   const connection = connections.get(projectScope(body.project));
   if (!connection || connection.version !== body.team || !connection.current()) return changed;
-  const { name, scoped, team: reader, folder } = connection;
+  const { name, scoped, team: reader, folder, writerKey } = connection;
   const entries = reader.projects(reader.view());
   const source = entries.find(p => scoped(p.id) === body.project);
-  const repo = source && Object.keys(source.repos).find(reader.allowed);
+  if (!source) return changed;
+  const repositories = Object.keys(source.repos);
+  if (body.action === 'refresh') {
+    const team = repositories.map(repo => createTeam(workspace, repo, name))
+      .find(team => revision(name, team.config()) === body.team && team.canRead());
+    if (!team) return changed;
+    return team.sync({ push: false }).online && connection.current() ? {} : unavailable;
+  }
+  const repo = repositories.find(reader.allowed);
   if (!repo) return changed;
   const team = createTeam(workspace, repo, name);
   if (revision(name, team.config()) !== body.team || !team.teamMode()) return changed;
-  if (body.action === 'refresh') return team.sync({ push: false }).online ? {} : unavailable;
+  if (hasLegacyWork(connection.repo)) return migrationRequired;
   if (!connection.checkedHead()) return unavailable;
-  const me = identity(root, body.team, team);
+  const me = identity(root, writerKey, team);
   if (body.action === 'identify') {
     const name = body.name;
     if (!validWriter(name)) return { status: 400, error: 'Enter your name for the team.' };
     team.checkProjectText('Your name', name, 80);
     if (me) return me === name ? { writer: me } : changed;
-    const file = writerFile(root, body.team);
+    const file = writerFile(root, writerKey);
     return commit([{ file, raw: null, next: JSON.stringify({ name }) }], [file + '.lock']) ? { writer: name } : changed;
   }
   if (!me || body.writer !== me) return changed;
   const updateWork = entries => {
-    workFolder(join(connection.dir, 'repo'));
+    if (hasLegacyWork(connection.repo)) return { result: migrationRequired };
+    workFolder(connection.repo);
     const repos = new Map(entries.flatMap(p => {
       const key = Object.keys(p.repos).find(team.allowed);
       return key ? [[p.id, key]] : [];
@@ -198,8 +211,10 @@ function scopedWork(connection, { ids, projects }, root, warnings) {
   const people = new Set();
   let items = [];
   const head = connection.checkedHead();
-  let readOnly = !head;
-  if (readOnly && projects.length) warnings.push(`The shared catalog in ${name} is unavailable. Try again after workspace sync finishes.`);
+  const migrating = hasLegacyWork(connection.repo);
+  let readOnly = !head || migrating;
+  if (migrating) warnings.push(`Saved work in ${name} needs migration before sharing.`);
+  else if (readOnly && projects.length) warnings.push(`The shared catalog in ${name} is unavailable. Try again after workspace sync finishes.`);
   if (!readOnly) {
     try {
       items = catalogItems(folder, ids, warnings, true);
@@ -220,7 +235,7 @@ function scopedWork(connection, { ids, projects }, root, warnings) {
   }
   let writer;
   try {
-    writer = identity(root, version, connection.team);
+    writer = identity(root, connection.writerKey, connection.team);
     if (writer) people.add(writer);
   } catch {
     readOnly = true;
@@ -271,7 +286,9 @@ export function projects(body, activity, sharedUuid, scope) {
   if (sharedUuid && !validScope.test(scope ?? '')) return { status: 400, error: 'Choose a workspace for the team record.' };
   const workspace = workspaceRoot();
   const root = workFolder(workspace);
-  const warnings = [];
+  const migrating = hasLegacyWork(workspace);
+  if (migrating && body && body.action !== 'refresh') return migrationRequired;
+  const warnings = migrating ? [migrationRequired.error] : [];
   const connections = teamConnections(workspace, warnings);
   if (body && Object.hasOwn(body, 'team')) {
     try {

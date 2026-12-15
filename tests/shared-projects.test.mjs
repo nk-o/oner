@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { projects as readProjects } from '../panel/projects.mjs';
 import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
+import { writerKey } from '../panel/workspace.mjs';
 
 const origin = 'example.test/studio/books';
 const other = 'example.test/studio/notes';
@@ -53,7 +54,8 @@ function setup(t) {
   const project = name => data.projects.find(p => p.name === name).id;
   const scope = data.projects.find(p => p.name === 'Books').scope;
   const team = data.workspaces[scope].version;
-  put(`Robin/projects/work/writer-${team}.json`, { name: 'Robin' });
+  const config = createTeam(robin.home, null, 'default').config();
+  put(`Robin/projects/work/writer-${writerKey('default', config)}.json`, { name: 'Robin' });
   const a = body => robin.request({ team, writer: 'Robin', project: project('Books'), ...body });
   const version = alex.request().workspaces[scope].version;
   const b = body => alex.request({ team: version, writer: 'Alex', project: project('Books'), ...body });
@@ -301,9 +303,30 @@ test('pending projects can refresh and a damaged local identity never hides shar
   assert.equal(a({ action: 'refresh', project: first.id }).error, undefined);
   assert.equal(team.pending().length, 1);
   const version = alex.request().workspaces[scope].version;
-  writeFileSync(join(alex.home, 'projects/work', 'writer-' + version + '.json'), '{');
+  const config = createTeam(alex.home, null, 'default').config();
+  writeFileSync(join(alex.home, 'projects/work', 'writer-' + writerKey('default', config) + '.json'), '{');
   assert.equal(alex.request({ action: 'refresh', project: alex.request().projects.find(p => p.shared).id, team: version }).error, undefined);
   const data = alex.request();
   assert.equal(data.items.find(i => i.uuid === uuid)?.title, 'Published');
   assert.match(data.warning, /name/i);
+});
+
+test('shared catalog names can be assigned and a repeated import does not disable writes', t => {
+  const { a, robin, scope, project, git, put, remote } = setup(t);
+  put('projects/work/catalog.json', { version: 1, projects: [
+    { id: 'p-aaaaaaaaaa', items: [{ ...guide, assignee: 'Sam' }] },
+    { id: 'p-bbbbbbbbbb', items: [{ ...guide, title: 'Repeated import' }] },
+  ] });
+  git('add', 'projects/work/catalog.json');
+  git('commit', '-qm', 'Catalog fixture');
+  git('push', '-q', remote, 'main');
+  assert.deepEqual(a({ action: 'refresh' }), {});
+  const data = robin.request();
+  assert.ok(data.workspaces[scope].people.includes('Sam'));
+  assert.ok(!data.people.includes('Sam'));
+  assert.deepEqual(data.items.filter(item => item.uuid === guide.uuid).map(item => [item.project, item.title]),
+    [[project('Books'), guide.title]]);
+  const uuid = randomUUID();
+  assert.deepEqual(a({ action: 'create', uuid, title: 'Follow-up', kind: 'task' }), { uuid });
+  assert.deepEqual(a({ action: 'edit', uuid, before: { assignee: null }, changes: { assignee: 'Sam' } }), { uuid });
 });

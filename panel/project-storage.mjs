@@ -6,6 +6,7 @@ import { buckets, isMedia, kinds } from '../ui/project-model.mjs';
 
 export const pilot = 'visual-portfolio';
 export const present = value => typeof value === 'string' && value.trim().length > 0;
+export const hasLegacyWork = root => Boolean(lstatSync(join(root, 'products'), { throwIfNoEntry: false }));
 export const emptyChanges = () => ({ version: 1, items: [], edits: [] });
 
 export function workFolder(root) {

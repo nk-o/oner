@@ -110,7 +110,7 @@ function decorations(doc, resolveLink) {
       block('heading');
       syntax(0, heading[0].length);
     }
-    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\(((?:https?:\/\/|\/projects\?|\/project-media\/)(?:[^\s()]|\([^)]*\))+)\)|(?:https?:\/\/|\/projects\?|\/project-media\/)[^\s<>]+|(?<![*/])(\*{1,3})(?!\s)([^*]+)(?<!\s)\4(?![*/])/gi)) {
+    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\(((?:https?:\/\/|\/project-media\/)(?:[^\s()]|\([^)]*\))+|\/projects(?:[?#][^\s()]+)?)\)|(?:https?:\/\/|\/project-media\/)[^\s<>]+|\/projects(?:[?#][^\s<>]+)?(?![\w/.-])|(?<![*/])(\*{1,3})(?!\s)([^*]+)(?<!\s)\4(?![*/])/gi)) {
       const [raw, code, label, href, emphasis] = match;
       const at = match.index;
       const end = at + raw.length;
@@ -123,7 +123,7 @@ function decorations(doc, resolveLink) {
         const url = href || bareLink(raw);
         const destination = resolveLink(url);
         if (!destination) continue;
-        if (raw.startsWith('!') && destination.startsWith('/project-media/') && /\.(png|jpg|webp|gif)$/.test(destination)) {
+        if (raw.startsWith('!') && destination.startsWith('/project-media/') && /\.(png|jpg|webp|gif)(?:[?#]|$)/.test(destination)) {
           syntax(at, end);
           spans.push(Decoration.widget(pos + end + 1, () => {
             const image = document.createElement('img');

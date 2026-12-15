@@ -40,15 +40,21 @@ export function mediaPath(item, file, mediaScope) {
 
 export function contentLink(href, item) {
   if (typeof href !== 'string') return;
-  if (href.startsWith('/projects?')) {
-    const url = new URL(href, 'http://localhost');
-    if (item.scope && url.searchParams.has('item') && !url.searchParams.has('scope')) url.searchParams.set('scope', item.scope);
+  if (/^https?:\/\//i.test(href)) return href;
+  if (!href.startsWith('/') || href.startsWith('//') || !URL.canParse(href, 'http://localhost')) return;
+  const url = new URL(href, 'http://localhost');
+  if (url.pathname === '/projects') {
+    const params = url.searchParams;
+    if (item.scope) {
+      if (params.has('item') && !params.has('scope')) params.set('scope', item.scope);
+      const project = params.get('project');
+      if (/^p-[a-f0-9]{10}$/.test(project ?? '')) params.set('project', 'team:' + item.scope + ':' + project);
+    }
     return url.pathname + url.search + url.hash;
   }
-  const media = /^\/project-media\/(team|personal)\/([^/]+)$/.exec(href);
-  if (media) return media[1] === 'team' && item.scope ?
-    mediaPath({ scope: item.scope }, media[2]) : media[1] === 'personal' ? mediaPath({}, media[2]) : undefined;
-  if (/^https?:\/\//i.test(href)) return href;
-  const scoped = /^\/project-media\/team\/([a-f0-9]{64})\/([^/]+)$/.exec(href);
-  if (scoped) return mediaPath({ scope: scoped[1] }, scoped[2]);
+  const personal = /^\/project-media\/personal\/([^/]+)$/.exec(url.pathname);
+  const team = /^\/project-media\/team\/(?:([a-f0-9]{64})\/)?([^/]+)$/.exec(url.pathname);
+  const path = personal ? mediaPath({}, personal[1]) :
+    team && (team[1] || item.scope) ? mediaPath({ scope: team[1] || item.scope }, team[2]) : undefined;
+  if (path) return path + url.search + url.hash;
 }

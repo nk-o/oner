@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTeam, teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
-import { confirmedHead, projectKeys, revision, workspace } from './workspace.mjs';
+import { confirmedHead, projectKeys, revision, workspace, writerKey } from './workspace.mjs';
 import { present, workFolder } from './project-storage.mjs';
 
 const scopedProject = /^team:([a-f0-9]{64}):p-[a-f0-9]{10}$/;
@@ -30,7 +30,7 @@ function teamConnection(root, name) {
   if (![dir, repo].every(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory())) {
     throw new Error('Workspace copy is unavailable.');
   }
-  return { name, scope, version, scoped, team, dir, current, checkedHead, folder: workFolder(repo) };
+  return { name, scope, version, writerKey: writerKey(name, config), scoped, team, repo, current, checkedHead, folder: workFolder(repo) };
 }
 
 export function teamConnections(root, warnings = []) {
