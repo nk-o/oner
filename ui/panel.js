@@ -443,7 +443,8 @@ function projectRow(project, name, version) {
     info.replaceChildren(el('p', { class: 'loading' }, 'Reading project…'));
     try {
       const { purpose, repos, rules, tasks } = await readWorkspace('?' + new URLSearchParams({ name, version, project: project.id }));
-      info.replaceChildren(projectLink(project.key, 'Open project'));
+      info.replaceChildren();
+      if (project.key) info.append(projectLink(project.key, 'Open project'));
       if (project.conflicts) info.append(workspaceNotice('Conflicting edits need a decision before work can continue.'));
       if (purpose) info.append(el('p', {}, purpose));
       const list = (title, items, empty) => {
