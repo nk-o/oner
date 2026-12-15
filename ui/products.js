@@ -182,11 +182,19 @@ function textBlock(text) {
       else if (m[3]) part.append(el('strong', {}, m[3]));
       else if (m[4]) part.append(el('code', {}, m[4]));
       else {
-        let url = m[0].replace(/[.,!?:;]+$/, '');
-        for (const [open, close] of ['()', '[]']) {
-          if (url.endsWith(close) && url.split(close).length > url.split(open).length) url = url.slice(0, -1);
+        const raw = m[0];
+        const extra = {
+          ')': raw.split(')').length - raw.split('(').length,
+          ']': raw.split(']').length - raw.split('[').length,
+        };
+        let end = raw.length;
+        while (end) {
+          const last = raw[end - 1];
+          if (extra[last] > 0) extra[last]--;
+          else if (!'.,!?:;'.includes(last)) break;
+          end--;
         }
-        part.append(external(url), m[0].slice(url.length));
+        part.append(external(raw.slice(0, end)), raw.slice(end));
       }
       at = m.index + m[0].length;
     }

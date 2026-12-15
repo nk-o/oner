@@ -190,7 +190,7 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await other.goto(page.url());
   await page.fill('textarea[name=text]', 'Keep this draft');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.fill('[name=description]', 'See https://example.test/guide. (https://example.test/Redwood_(tree))');
+  await page.fill('[name=description]', 'See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
   await page.click('button:text-is("Save changes")');
   await page.waitForSelector('article .prose a[href="https://example.test/guide"]');
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/Redwood_(tree)');
