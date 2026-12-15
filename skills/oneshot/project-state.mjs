@@ -17,9 +17,11 @@ export function entry(path) {
 }
 export const contains = (dir, path) => path === dir || path.startsWith(dir + sep);
 
-export function git(root, args, { alternateIndex = false } = {}) {
+export function git(root, args, { alternateIndex = false, inheritRepository = false } = {}) {
   const env = { ...process.env };
-  for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];
+  if (!inheritRepository) {
+    for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];
+  }
   if (!alternateIndex) delete env.GIT_INDEX_FILE;
   return execFileSync('git', ['-C', root, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }

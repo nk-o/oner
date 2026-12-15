@@ -125,6 +125,15 @@ function legacySpecs(source) {
     ['oneshot.md', 'program.json', 'plan.md'].some((file) => entry(join(source, name, file))?.isFile()));
 }
 
+function insideCheckout(root, options) {
+  try {
+    return Boolean(git(root, ['rev-parse', '--show-toplevel'], options).trimEnd());
+  } catch (error) {
+    if (!/not a git repository/i.test(error.stderr ?? '')) throw error;
+    return false;
+  }
+}
+
 function sources(found) {
   const items = new Map();
   function add(item) {
@@ -140,12 +149,8 @@ function sources(found) {
   for (const [root, repo] of found) {
     if (!repo && !entry(join(root, NEW)) && !entry(join(root, OLD))) continue;
     if (!repo) {
-      // A grouping folder may be outside Git. A subfolder of a checkout is not a grouping folder.
-      try {
-        if (git(root, ['rev-parse', '--show-toplevel']).trimEnd()) continue;
-      } catch (error) {
-        if (!/not a git repository/i.test(error.stderr ?? '')) throw error;
-      }
+      // A checkout with external Git metadata can have no .git entry.
+      if (insideCheckout(root) || (process.env.GIT_DIR && insideCheckout(root, { inheritRepository: true }))) continue;
     }
     const primary = repo?.primary ?? root;
     for (const kind of [NEW, OLD]) {
