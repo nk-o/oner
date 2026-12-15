@@ -38,9 +38,9 @@ repository's `DESIGN.md`. Tokens are on `:root` in `ui/index.html`.
   same sum for every agent: input, cache reads, cache writes, and output.
 - Days up to two months, weeks up to about a year, months beyond.
 
-## Products
+## Projects
 
-Products uses the local Geist face and the wider workspace layout in `ui/products.css`.
+Projects uses the local Geist face and the wider workspace layout in `ui/products.css`.
 Keep the reading column and the bottom input on the same axis. Home uses compact
 two-row project groups. Use the same colored shapes for a work kind in lists, search
 and details. Project logos and round person initials identify different things.

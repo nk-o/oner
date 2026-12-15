@@ -24,7 +24,7 @@ export function workspaceRoot() {
   return current;
 }
 
-function localRuns(root) {
+function localRuns(root, byLog) {
   const dir = join(root, 'tasks');
   const runs = [];
   let incomplete = false;
@@ -37,8 +37,13 @@ function localRuns(root) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     try {
-      const { state, repo, branch, status, updated } = JSON.parse(readFileSync(join(dir, entry.name, 'task.json'), 'utf8'));
-      if (state === 'open') runs.push({ repo: repository(repo), branch, status: status.split(':')[0], updated });
+      const { state, repo, branch, status, updated, attempts } = JSON.parse(readFileSync(join(dir, entry.name, 'task.json'), 'utf8'));
+      if (state !== 'open') continue;
+      const run = { repo: repository(repo), branch, status: status.split(':')[0], updated };
+      runs.push(run);
+      for (const attempt of attempts ?? []) {
+        if (attempt.log) byLog.set(attempt.log, run);
+      }
     } catch (error) {
       if (error.code !== 'ENOENT') incomplete = true;
     }
@@ -83,18 +88,47 @@ function projectDetails(state, project, root, branch) {
   };
 }
 
-function teamView(root, id, name, version) {
+export function projectKeys(name, url) {
+  const remote = normalizeRemote(url.split(/[?#]/)[0]);
+  const scope = createHash('sha256').update(JSON.stringify([name, remote])).digest('hex');
+  return id => `team:${scope}:${id}`;
+}
+
+function teamView(root, id, name, version, byLog) {
   const team = createTeam(root, null, name);
   const config = team.config();
   if (config?.mode !== 'team') return null;
   if (version && version !== revision(name, config)) throw new Error('Workspace changed during read.');
-  const result = projectView(team, teamDir(root, name), id, config);
+  const state = team.view();
+  const result = projectView(team, teamDir(root, name), id, config, state);
   if (JSON.stringify(team.config()) !== JSON.stringify(config)) throw new Error('Workspace changed during read.');
+  if (id === null) {
+    const key = projectKeys(name, config.remote);
+    for (const project of result.projects) {
+      if (project.name.trim()) project.key = key(project.id);
+    }
+    if (byLog.size) {
+      for (const task of state.values()) {
+        if (!taskId.test(task.id) || task.lifecycle?.attempt?.state !== 'running') continue;
+        const project = state.get(task.project);
+        if (!project?.name?.trim() || !Object.hasOwn(project.repos, team.repoKeyIn(project, task.repo))) continue;
+        try {
+          const launch = team.launched(task.id);
+          const run = byLog.get(launch?.run);
+          if (run && launch.state === 'running' && launch.attempt === task.lifecycle.attempt.id && team.allowed(task.repo)) {
+            run.project = key(task.project);
+          }
+        } catch {
+          // A broken local launch or permission file must not hide the rest of the workspace.
+          continue;
+        }
+      }
+    }
+  }
   return result;
 }
 
-function projectView(team, root, id, config) {
-  const state = team.view();
+function projectView(team, root, id, config, state) {
   const projects = team.projects(state);
   if (id !== null) {
     const project = projects.find((p) => p.id === id);
@@ -113,10 +147,11 @@ export function workspace(project = null, name = 'default', version) {
   const root = workspaceRoot();
   if (lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) realpathSync(root);
   if (project !== null) return teamView(root, project, name, version);
-  const result = { path: root.startsWith(homedir() + '/') ? '~' + root.slice(homedir().length) : root, ...localRuns(root) };
+  const byLog = new Map();
+  const result = { path: root.startsWith(homedir() + '/') ? '~' + root.slice(homedir().length) : root, ...localRuns(root, byLog) };
   try {
     result.connections = connections(root);
-    result.team = name === '' ? null : teamView(root, null, name);
+    result.team = name === '' ? null : teamView(root, null, name, undefined, byLog);
     if (result.team) result.version = result.connections.find(item => item.name === name)?.version;
   } catch {
     result.team = { error: true };

@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTeam, teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
 import { normalizeRemote } from '../skills/oneshot/workspace.mjs';
-import { confirmed, revision, workspace } from './workspace.mjs';
+import { confirmed, projectKeys, revision, workspace } from './workspace.mjs';
 
 export const pilot = 'visual-portfolio';
 export const present = value => typeof value === 'string' && value.trim().length > 0;
@@ -40,9 +39,7 @@ function teamProjects(root, name) {
   if (config?.mode !== 'team') return null;
   const state = team.view();
   const entries = team.projects(state).filter(project => present(project.name));
-  const remote = normalizeRemote(config.remote.split(/[?#]/)[0]);
-  const scope = createHash('sha256').update(JSON.stringify([name, remote])).digest('hex');
-  const scoped = id => `team:${scope}:${id}`;
+  const scoped = projectKeys(name, config.remote);
   const ids = new Map(entries.flatMap(({ id, aliases = [] }) => [id, ...aliases].map(key => [key, scoped(id)])));
   const projects = entries.map(({ id, name: title, purpose, repos, uses }) => {
     const links = Object.entries(repos).flatMap(([key, { role }]) => repositoryLink(key, role));

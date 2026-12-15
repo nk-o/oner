@@ -82,12 +82,12 @@ CLI `gh`.
 
 ## Day to day
 
-- **Panel.** Run `oner` to see what waits on you across agents and pull requests, and to
-  change settings.
-- **Products.** In Workspace, open Products to keep personal tasks and documents on this
-  computer. Search with Cmd or Ctrl + K. Copy prompt gives you a message to paste into a
-  session. The pilot reads a Visual Portfolio snapshot if present. Edits and comments stay
-  in a separate local file and never sync back to Linear or the team workspace.
+- **Projects.** Run `oner` to open your work. Use Cmd or Ctrl + K to find a project, task,
+  document or teammate. Copy prompt gives you a message to paste into an agent session.
+  A connected workspace can supply project records and attachments. New records, edits and
+  comments stay on this computer.
+- **Settings and tools.** Open the panel from the top bar to see agent activity and pull
+  requests, manage workspace access, or change skills and settings.
 - **Updates.** The agent offers a new version once a day. Nothing changes until you agree.
 - **Your own rules and skills.** Put them in `local/`. They are added to the shared ones and
   stay out of git.

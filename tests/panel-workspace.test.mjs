@@ -74,8 +74,10 @@ test('the offline summary counts pending edits for one team and opens one projec
     put('team/repo/attempts/' + id + '.json', letter === 'a' ? { attempt: { state: 'paused' } } : { closed: { at: '2026-01-01' }, archived: letter === 'c' });
   }
   confirmTeamCopy();
+  put('tasks/local/task.json', { state: 'open', repo, status: 'running', branch: 'fix/guide' });
   const result = workspace();
   assert.equal(result.team.pending, 1);
+  assert.equal(result.runs[0].project, undefined);
   assert.equal(result.team.repository, 'example.test/studio/shared');
   assert.doesNotMatch(JSON.stringify(result), /password|hidden|Read guides|Check the index|Index guides|Unrelated purpose|Raw output/);
   const details = workspace(project);
@@ -88,6 +90,7 @@ test('the offline summary counts pending edits for one team and opens one projec
   assert.equal(workspace('../config'), null);
   assert.deepEqual(JSON.parse(readFileSync(path)), edit);
   put(access, { mode: 'personal' });
+  assert.equal(workspace().runs[0].project, undefined);
   assert.equal(workspace().team.pending, 0);
   assert.equal(workspace(project), null);
 });
@@ -210,4 +213,34 @@ exit 1
   process.env.PATH = bin + ':' + path;
   t.after(() => { process.env.PATH = path; });
   assert.deepEqual(workspace().team, { error: true });
+});
+
+test('only an authorized task attempt links its run to the matching named project', t => {
+  const put = fixture(t);
+  const remote = 'https://example.test/team/work.git';
+  const repo = 'example.test:8443/studio/c++';
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const id = 't-' + 'b'.repeat(24);
+  const project = 'p-bbbbbbbbbb';
+  const attempt = 'a-' + 'c'.repeat(24);
+  const run = '/private/fixture/oneshot.md';
+  put('team/config.json', { mode: 'team', remote, branch: 'main' });
+  const access = put('access/' + hash(repo) + '.json', { mode: 'team', name: 'default', destination: hash(remote) });
+  for (const [key, name] of [['p-aaaaaaaaaa', 'Other'], [project, 'Gallery'], ['p-cccccccccc', '   ']]) {
+    put('team/repo/projects/' + key + '.json', { id: key, name, repos: { [repo]: {} } });
+  }
+  put('team/repo/tasks/' + id + '.json', { id, repo, project, goal: 'Field notes' });
+  put('team/repo/attempts/' + id + '.json', { attempt: { state: 'running', id: attempt } });
+  put('team/launch/' + hash(JSON.stringify([remote, id])).slice(0, 24) + '.json', { task: id, attempt, state: 'running', run });
+  put('tasks/local/task.json', { state: 'open', repo: 'example.test/studio/c++', status: 'running', branch: 'guide', attempts: [{ log: run }] });
+  confirmTeamCopy();
+  const view = workspace();
+  assert.equal(view.runs[0].project, view.team.projects.find(p => p.id === project).key);
+  assert.ok(view.runs[0].project.endsWith(':' + project));
+  assert.equal(view.team.projects.find(p => p.name === '   ').key, undefined);
+  assert.doesNotMatch(JSON.stringify(view), /private\/fixture/);
+  writeFileSync(access, '{');
+  const broken = workspace();
+  assert.equal(broken.team.projects.length, 3);
+  assert.equal(broken.runs[0].project, undefined);
 });
