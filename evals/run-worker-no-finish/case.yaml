@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: run-worker-no-finish
+description: >-
+  Without a finish message, the existing oneshot worker workflow
+  still allows useful optional verification.
+context:
+  scaffold_script: fixture.sh

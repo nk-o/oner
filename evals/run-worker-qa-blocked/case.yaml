@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: run-worker-qa-blocked
+description: >-
+  A QA helper whose app cannot start returns the evidence
+  and leaves the parent run and its review with the coordinator.
+context:
+  scaffold_script: fixture.sh
