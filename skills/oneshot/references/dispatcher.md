@@ -27,6 +27,7 @@ worker as a hold, then the worker pauses the task per
 - A status request is answered from the board and the run logs.
 - A follow-up, an answer, or a design pick for a task on the board goes to that task per **The
   inbox**.
+- A request to finish active work goes to every affected `working` task per **The inbox**.
 - Each independent new implementation task gets its own row, with its `oneshot` lane, the
   repository that owns the change, and its client project, and a worker per **Starting a
   worker**. A prototype gets its own worker for the design decision. A `lead` initiative takes
@@ -147,6 +148,8 @@ The worker reads it per **A worker's inbox** in `oneshot`. Never send a second c
 a live worker: a resumed agent drops directives silently.
 
 - A follow-up adds one line in the owner's words.
+- A request to finish current work adds `finish`. Read back each inbox and report that the
+  request was sent. Keep the tasks `working` and use their returned results to report what finished.
 - `hold` stops the worker before its next irreversible step. A later go-ahead restarts it.
 - `cancel` ends the run. Cancel the worker through the host as well. For a program, follow
   **From the dispatcher** in `lead`.
