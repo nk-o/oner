@@ -79,7 +79,13 @@ test('any number of --open runs leave one server and open the browser each time'
   assert.equal(opened(), 3);
   assert.equal(await fetch(`http://127.0.0.1:${PORT + 1}/api/panel`).then(() => true, () => false), false);
   const page = await (await fetch(url('/'))).text();
-  token = /const TOKEN = "([0-9a-f]+)"/.exec(page)?.[1];
+  assert.match(page, /src="\/products.js"/);
+  token = /<meta name="token" content="([0-9a-f]+)"/.exec(page)?.[1];
+  for (const query of ['view=settings', 'view=skills', 'view=machine', 'view=today', 'view=workspace', 'range=7d']) {
+    const tools = await (await fetch(url('/?' + query))).text();
+    assert.match(tools, /src="\/panel.js"/);
+    assert.equal(/const TOKEN = "([0-9a-f]+)"/.exec(tools)?.[1], token);
+  }
   assert.ok(token);
 });
 
@@ -173,6 +179,20 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await context.route('https://**', route => { external.push(route.request().url()); return route.abort(); });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
+  await page.goto(url('/'));
+  await page.waitForSelector('footer textarea');
+  await page.getByRole('link', { name: 'Settings and tools' }).click();
+  await page.waitForSelector('#language');
+  for (const view of ['skills', 'machine', 'today']) {
+    await page.locator('[data-tab][data-view-link=' + view + ']').click();
+    await page.locator('#view-' + view).waitFor();
+  }
+  await page.reload();
+  await page.locator('#view-today').waitFor();
+  await page.getByRole('link', { name: 'Oner home' }).click();
+  await page.waitForSelector('footer textarea');
+  assert.equal(page.url(), url('/'));
+  external.length = 0;
   await page.goto(url('/products'));
   await page.waitForSelector('footer textarea');
   await page.keyboard.press('Control+k');
@@ -211,13 +231,13 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await page.keyboard.press('Shift+ArrowRight');
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await page.click('button:text-is("Save changes")');
-  await page.waitForSelector('article [role=status]:text-is("Saved")');
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   const current = async () => (await getProducts()).items.find(i => i.uuid === sourceItem.uuid);
   assert.equal((await current()).description, '**R**' + description.slice(1));
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/guide');
   await body.fill('See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
   await page.click('button:text-is("Save changes")');
-  await page.waitForSelector('article [role=status]:text-is("Saved")');
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/Redwood_(tree)');
   assert.equal(await page.inputValue('textarea[name=text]'), 'Keep this draft');
   await page.fill('textarea[name=text]', '');
@@ -225,7 +245,7 @@ test('product pages link to search results, protect drafts and copy a stable pro
     await tab.fill('textarea[name=title]', title);
   }
   await other.click('button:text-is("Save changes")');
-  await other.waitForSelector('article [role=status]:text-is("Saved")');
+  await other.waitForSelector('article [role=status]:text-is("Saved on this device")');
   await other.reload();
   await other.waitForSelector('article .prose a');
   assert.equal(await other.inputValue('textarea[name=title]'), 'Other draft');
@@ -243,7 +263,7 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await options.fill('Alex');
   await options.press('Enter');
   await page.getByRole('button', { name: 'Save details' }).click();
-  await page.waitForSelector('.metadata [role=status]:text-is("Saved")');
+  await page.waitForSelector('.metadata [role=status]:text-is("Saved on this device")');
   assert.equal((await current()).assignee, 'Alex');
   await other.getByRole('button', { name: 'Pause', exact: true }).click();
   await other.waitForSelector('button:text-is("Continue")');
@@ -309,6 +329,56 @@ test('project capture keeps its scope, retries once and searches only visible an
   const comments = (await getProducts()).items.find(i => i.uuid === 'large-document').comments;
   assert.equal(comments.at(-1).body, 'Review the notes');
 });
+
+test('touch links, clipboard lines, imported embeds and retired assignees stay editable', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const description = '3 * 4 * 5 and src/**/*.ts\n- a\n- b\n~~~linear-image\n{"linear-image":"test"}\n~~~\nText\n[Guide](' + url('/products?item=touch-target') + ')';
+  const uuid = 'editor-example';
+  seed([{ ...sourceItem, uuid, assignee: 'Former member', description }]);
+  writeFileSync(join(productsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/products?item=' + uuid));
+  const body = page.getByRole('textbox', { name: 'Description' });
+  assert.equal((await body.innerText()).split('\n')[0], '3 * 4 * 5 and src/**/*.ts');
+  assert.doesNotMatch(await body.innerText(), /linear-image/);
+  const popup = page.waitForEvent('popup');
+  await body.locator('a').tap();
+  const linked = await popup;
+  assert.equal(linked.url(), url('/products?item=touch-target'));
+  await linked.close();
+  await body.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  const copied = await body.evaluate(node => {
+    const clipboardData = new DataTransfer();
+    node.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData('text/plain');
+  });
+  assert.equal(copied, description);
+  await body.getByText('Text', { exact: true }).evaluate(node => {
+    window.getSelection().collapse(node.firstChild, 0);
+  });
+  await page.keyboard.press('Backspace');
+  assert.match(await body.innerText(), /Text/);
+  await page.keyboard.press('ControlOrMeta+z');
+  await body.evaluate(node => window.getSelection().collapse(node.firstChild.firstChild, 0));
+  await page.keyboard.type('New ');
+  await page.getByRole('button', { name: 'Save changes' }).tap();
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
+  const current = async () => (await getProducts()).items.find(i => i.uuid === uuid);
+  assert.equal((await current()).description, 'New ' + description);
+  await page.locator('.metadata > summary').tap();
+  await page.getByRole('button', { name: 'Assignee' }).tap();
+  await page.getByRole('button', { name: 'Unassigned' }).tap();
+  await page.getByRole('button', { name: 'Save details' }).tap();
+  await page.waitForSelector('.metadata [role=status]:text-is("Saved on this device")');
+  assert.equal((await current()).assignee, null);
+});
+
 
 test('a forged Host is refused, and a write needs the token', async () => {
   const forged = await new Promise((done) => {
@@ -804,7 +874,7 @@ test('a server left from before an update of this checkout is replaced', async (
     await draft.evaluate(() => window.dispatchEvent(new Event('focus')));
     await draft.waitForSelector('#panel-update');
     assert.equal(await draft.inputValue('#language'), 'Italian');
-    await draft.route(url('/'), async route => {
+    await draft.route(url('/?view=settings'), async route => {
       const response = await route.fetch();
       const body = (await response.text()).replace(/const panelId = "[^"]+"/, 'const panelId = "other"');
       await route.fulfill({ response, body });

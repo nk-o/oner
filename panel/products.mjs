@@ -25,18 +25,44 @@ function imported(root) {
   if (raw === null) return { items: [] };
   const data = JSON.parse(raw);
   if (data.version !== 1 || data.project?.id !== pilot || !Array.isArray(data.items)) throw new Error();
+  return { project: data.project, items: records(data.items, pilot) };
+}
+
+function records(rows, project) {
   const items = new Map();
-  for (const item of data.items) {
+  for (const item of rows) {
     if (!present(item.uuid) || !present(item.id) || !present(item.title) || !present(item.status) ||
         !kinds.includes(item.kind) || !Object.hasOwn(buckets, item.bucket) || typeof item.description !== 'string' ||
         ![item.creator, item.assignee, item.plan].every(v => v == null || typeof v === 'string') ||
-        ![item.labels, item.related].every(v => v == null || Array.isArray(v) && v.every(present)) ||
+        ![item.labels, item.related, item.relatedProjects].every(v => v == null || Array.isArray(v) && v.every(present)) ||
         !Array.isArray(item.comments) || !item.comments.every(c => typeof c?.body === 'string') ||
         !Array.isArray(item.attachments) || !item.attachments.every(a => present(a?.url) || isMedia(a?.localFile))) throw new Error();
     const comments = item.comments.map(c => ({ ...c, author: present(c.author) ? c.author : 'Unknown' }));
-    items.set(item.uuid, { ...item, project: pilot, comments });
+    items.set(item.uuid, { ...item, project, comments });
   }
-  return { project: data.project, items: [...items.values()] };
+  return [...items.values()];
+}
+
+function catalogItems(root, defaultProjects, warnings) {
+  const items = [];
+  if (!root || !defaultProjects.size) return items;
+  const raw = read(join(root, 'catalog.json'));
+  if (raw === null) return items;
+  const catalog = JSON.parse(raw);
+  if (catalog.version !== 1 || !Array.isArray(catalog.projects)) throw new Error();
+  for (const entry of catalog.projects) {
+    const project = defaultProjects.get(entry?.id);
+    if (!project) continue;
+    try {
+      if (!Array.isArray(entry.items)) throw new Error();
+      for (const item of records(entry.items, project)) {
+        items.push(item);
+      }
+    } catch {
+      warnings.push('Could not read one project in the local catalog.');
+    }
+  }
+  return items;
 }
 
 function readRoster(root) {
@@ -109,7 +135,7 @@ function apply(body, items, local, available, resolveProject, roster) {
   return { uuid };
 }
 
-export function products(body) {
+export function products(body, activity) {
   const workspace = workspaceRoot();
   const root = join(workspace, 'products');
   const file = join(root, 'local.json');
@@ -129,24 +155,60 @@ export function products(body) {
   } catch {
     warnings.push('Could not load the People roster. Check the file and reload.');
   }
-  const { projects, pilotProject, incomplete } = productCatalog(workspace, source.project, !body);
+  const { projects, defaultProjects, projectAliases, pilotProject, incomplete, shared } =
+    productCatalog(workspace, source.project, !body && activity);
   if (incomplete) warnings.push('Could not load every team workspace. Check the connections and reload.');
+  const importedItems = new Map();
+  const ids = new Set();
+  const add = rows => {
+    for (const item of rows) {
+      if (importedItems.has(item.uuid) || ids.has(item.id)) continue;
+      ids.add(item.id);
+      if (item.relatedProjects) item.relatedProjects = item.relatedProjects.map(key => defaultProjects.get(key)).filter(Boolean);
+      importedItems.set(item.uuid, item);
+    }
+  };
+  try {
+    add(catalogItems(shared, defaultProjects, warnings));
+  } catch {
+    warnings.push('Could not load the shared catalog. Check the import and reload.');
+  }
+  add(source.items);
+  try {
+    add(catalogItems(root, defaultProjects, warnings));
+  } catch {
+    warnings.push('Could not load the local catalog. Check the import and reload.');
+  }
   const available = new Set(projects.map(p => p.id));
-  const resolveProject = id => id === pilot ? pilotProject : id;
+  const resolveProject = id => id === pilot ? pilotProject : projectAliases.get(id) ?? id;
   const merge = item => {
-    const edit = edits.get(item.uuid);
+    const stored = edits.get(item.uuid);
+    const edit = !stored?.sourceProject || resolveProject(stored.sourceProject) === resolveProject(item.project) ? stored : null;
     const originalProject = resolveProject(item.project);
     const project = resolveProject(edit?.project);
     const filedUnder = available.has(project) ? project : available.has(originalProject) ? originalProject : 'personal';
     if (!edit) return { ...item, project: filedUnder };
     const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
-    return { ...item, ...edit, project: filedUnder, updatedAt, statusType: edit.status ? null : item.statusType,
+    const { sourceProject, ...changes } = edit;
+    return { ...item, ...changes, project: filedUnder, updatedAt, statusType: edit.status ? null : item.statusType,
       comments: [...item.comments, ...edit.comments] };
   };
-  const items = [...source.items, ...local.items].map(merge);
-  if (!body) return { projects, pilotProject, people: roster?.people ?? [], me: roster?.me ?? 'Me', items, warning: warnings.join(' ') || undefined };
+  const items = [...importedItems.values(), ...local.items].map(merge);
+  if (!body) return { projects, pilotProject, projectAliases: Object.fromEntries(projectAliases), people: roster?.people ?? [], me: roster?.me ?? 'Me', items, warning: warnings.join(' ') || undefined };
+  const importedProject = importedItems.get(body.uuid)?.project;
+  const previous = edits.get(body.uuid);
+  if (previous?.sourceProject && resolveProject(previous.sourceProject) !== resolveProject(importedProject) && items.some(i => i.uuid === body.uuid)) return conflict;
+  if (body.action === 'create') body = { ...body, project: resolveProject(body.project) };
+  if (body.action === 'edit' && body.changes?.project) {
+    body = { ...body, changes: { ...body.changes, project: resolveProject(body.changes.project) } };
+  }
   const result = apply(body, items, local, available, resolveProject, roster);
   if (result.error) return result;
+  if (importedProject) {
+    const edit = local.edits.find(row => row.uuid === body.uuid);
+    if (edit) edit.sourceProject = importedProject === pilotProject && source.items.some(i => i.uuid === body.uuid)
+      ? pilot : importedProject;
+  }
   return commit([{ file, raw, next: JSON.stringify(local) }], [file + '.lock']) ? result : conflict;
 }
 
@@ -157,8 +219,16 @@ export async function media(name, range, res) {
   if (!isMedia(name)) return false;
   const ext = name.split('.')[1];
   const root = folder();
-  const dir = join(root, pilot + '-media');
-  if (!lstatSync(root).isDirectory() || !lstatSync(dir).isDirectory()) return false;
+  let dir = join(root, pilot + '-media');
+  const directory = path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
+  if (!directory(root) || !directory(dir) || !lstatSync(join(dir, name), { throwIfNoEntry: false })?.isFile()) {
+    const { defaultProjects, shared } = productCatalog(workspaceRoot());
+    if (!shared) return false;
+    dir = join(shared, 'media');
+    if (!directory(dir)) return false;
+    const records = catalogItems(shared, defaultProjects, []);
+    if (!records.some(item => item.attachments.some(a => a.localFile === name))) return false;
+  }
   const file = await open(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();

@@ -94,7 +94,8 @@ textarea[name=title] { display: block; width: 100%; padding: 0; resize: none; ov
 .body:has(.prose:focus-visible), .detail h1:focus-within { box-shadow: -2px 0 #ccc; padding-left: 9px; margin-left: -9px; }
 .prose p:empty { height: .85em; }
 .prose p:only-child:has(>br:only-child)::before { content: 'Add a description…'; color: var(--quiet); pointer-events: none; float: left; height: 0; }
-.prose:not(:focus) .syntax, .embedded { display: none; }
+article form:not([data-dirty]) .prose:not(:focus) .syntax { display: none; }
+.embedded { display: inline-block; border-radius: 6px; background: var(--soft); padding: 2px 8px; color: var(--quiet); font-size: 13px; }
 .syntax { color: var(--quiet); }
 h3, .heading { font-size: 18px; font-weight: 580; }
 .prose a, figure a { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

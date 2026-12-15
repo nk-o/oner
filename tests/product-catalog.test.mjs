@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { products } from '../panel/products.mjs';
+import { Writable } from 'node:stream';
+import { products, media } from '../panel/products.mjs';
 
 const pilot = 'visual-portfolio';
 const first = 'p-aaaaaaaaaa';
@@ -70,12 +71,14 @@ test('catalog scopes projects and relations to connected workspaces and exposes 
   put(`team/repo/tasks/${id}.json`, { id, project: first, repo: origin, goal: 'Index guides', checks: { one: { text: 'Raw output' } } });
   const wrongRepo = 't-' + 'b'.repeat(24);
   put(`team/repo/tasks/${wrongRepo}.json`, { id: wrongRepo, project: first, repo: 'example.test/studio/wrong', goal: 'Unavailable task' });
-  assert.equal(products().projects.find(p => p.name === 'Field guides').tasks, undefined);
+  const requested = products().projects.find(p => p.name === 'Field guides').id;
+  assert.equal(products(undefined, requested).projects.find(p => p.name === 'Field guides').tasks, undefined);
   git('init', '-q', '-b', 'main');
   git('add', '.');
   git('commit', '-qm', 'Confirmed');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  const result = products();
+  assert.equal(products().projects.find(p => p.name === 'Field guides').tasks, undefined);
+  const result = products(undefined, requested);
   const guides = result.projects.find(p => p.name === 'Field guides');
   const companion = result.projects.find(p => p.name === 'Companion');
   const other = result.projects.find(p => p.name === 'Second workspace');
@@ -205,4 +208,148 @@ test('two tabs can retry or arrive out of order without undoing a newer title', 
       assert.equal(products().items[0].title, expected);
     }
   }
+});
+
+test('catalog imports only accessible default projects and preserves filing, links and edits on reimport', t => {
+  const { put, root } = fixture(t);
+  configure(put);
+  configure(put, 'teams/other');
+  project(put, 'team', first, { name: 'Visual Portfolio' });
+  project(put, 'team', second, { name: 'Field guides' });
+  project(put, 'teams/other', first, { name: 'Different workspace' });
+  project(put, 'teams/other', hidden, { name: 'Other project' });
+  const primary = importedItem();
+  const extra = { ...importedItem(), id: 'TEST-2', title: 'Supplement' };
+  const guide = { ...importedItem(), id: 'TEST-3', title: 'Other guide', related: [primary.id], agentActivity: false };
+  seed(put, primary);
+  const catalog = { version: 1, projects: [
+    { id: first, name: 'Visual Portfolio', items: [{ ...primary, title: 'Duplicate' }, extra] },
+    { id: second, name: 'Field guides', items: [guide] },
+    { id: hidden, name: 'Other project', items: [{ ...importedItem(), title: 'Inaccessible note' }] },
+  ] };
+  const file = put('products/catalog.json', catalog);
+  const original = readFileSync(file, 'utf8');
+  const data = products();
+  const id = name => data.projects.find(p => p.name === name).id;
+  assert.deepEqual(data.items.map(i => [i.title, i.project]), [
+    ['Field guide', id('Visual Portfolio')], ['Supplement', id('Visual Portfolio')], ['Other guide', id('Field guides')],
+  ]);
+  assert.deepEqual(data.items.at(-1).related, [primary.id]);
+  const edit = { action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'My draft' } };
+  assert.deepEqual(products(edit), { uuid: guide.uuid });
+  assert.equal(readFileSync(file, 'utf8'), original);
+  const local = JSON.parse(readFileSync(join(root, 'products/local.json'), 'utf8'));
+  assert.equal(local.edits[0].sourceProject, id('Field guides'));
+  guide.title = 'Reimported';
+  put('products/catalog.json', catalog);
+  assert.equal(products().items.find(i => i.uuid === guide.uuid).title, 'My draft');
+  configure(put, 'team', { mode: 'personal' });
+  assert.deepEqual(products().items.map(i => i.id), [primary.id]);
+  assert.equal(products(edit).status, 404);
+  configure(put);
+  assert.equal(products().items.find(i => i.uuid === guide.uuid).title, 'My draft');
+  writeFileSync(file, '{');
+  const result = products();
+  assert.match(result.warning, /catalog/i);
+  assert.deepEqual(result.items.map(i => i.id), [primary.id]);
+});
+
+test('reconnecting and merging duplicate projects retain local work and catalog aliases', t => {
+  const { put } = fixture(t);
+  configure(put, 'team', { connectionId: 'original' });
+  project(put, 'team', second, { name: 'Field guides' });
+  const guide = importedItem();
+  put('products/catalog.json', { version: 1, projects: [{ id: second, name: 'Field guides', items: [guide] }] });
+  const oldId = products().projects.find(p => p.name === 'Field guides').id;
+  const create = { action: 'create', uuid: randomUUID(), title: 'Field notes', kind: 'task', project: oldId };
+  assert.deepEqual(products(create), { uuid: create.uuid });
+  assert.deepEqual(products({ action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'Revised' } }), { uuid: guide.uuid });
+  configure(put, 'team', { connectionId: 'reconnected' });
+  assert.equal(products().items.find(i => i.uuid === create.uuid).project, oldId);
+  project(put, 'team', first, { name: 'Field guides' });
+  const merged = products();
+  const projectId = merged.projects.find(p => p.name === 'Field guides').id;
+  assert.notEqual(projectId, oldId);
+  assert.deepEqual(merged.items.map(i => [i.project, i.title]), [[projectId, 'Revised'], [projectId, 'Field notes']]);
+  assert.deepEqual(products(create), { uuid: create.uuid });
+});
+
+test('a different repository origin cannot bind the pilot by name', t => {
+  const { put } = fixture(t);
+  configure(put);
+  project(put, 'team', first, { name: 'Visual Portfolio', repos: { [origin]: {} } });
+  seed(put, importedItem(), { origin: 'https://example.test/other/guide.git' });
+  assert.equal(products().items[0].project, pilot);
+});
+
+test('both roster members can use the same staged project without changing earlier authors', t => {
+  const { put } = fixture(t);
+  configure(put);
+  project(put, 'team', first, { name: 'Field guides' });
+  const guide = importedItem();
+  const file = put('products/catalog.json', { version: 1, projects: [{ id: first, name: 'Field guides', items: [guide] }] });
+  const original = readFileSync(file, 'utf8');
+  const people = ['Robin', 'Sam'];
+  for (const me of people) {
+    put('products/roster.json', { version: 1, me, people });
+    const data = products();
+    assert.equal(data.me, me);
+    const item = data.items.find(i => i.uuid === guide.uuid);
+    const create = { action: 'create', project: item.project, uuid: randomUUID(), kind: 'idea', title: 'Notes by ' + me };
+    assert.deepEqual(products(create), { uuid: create.uuid });
+    const comment = { action: 'comment', id: randomUUID(), uuid: guide.uuid, text: 'Reply from ' + me };
+    assert.deepEqual(products(comment), { uuid: guide.uuid });
+  }
+  const { items } = products();
+  assert.deepEqual(items.map(i => i.creator), ['Imported creator', 'Robin', 'Sam']);
+  assert.deepEqual(items[0].comments.map(c => c.author), ['Imported author', 'Robin', 'Sam']);
+  assert.equal(readFileSync(file, 'utf8'), original);
+});
+
+test('confirmed shared imports supersede staging once and expose media only for accessible project records', async t => {
+  const { put, git, root } = fixture(t);
+  configure(put);
+  project(put, 'team', first, { name: 'Visual Portfolio' });
+  project(put, 'team', second, { name: 'Field guides' });
+  const primary = importedItem();
+  seed(put, primary);
+  const local = { action: 'edit', uuid: primary.uuid, before: { title: primary.title }, changes: { title: 'Local note' } };
+  assert.deepEqual(products(local), { uuid: primary.uuid });
+  const guide = { ...importedItem(), id: 'TEST-2', title: 'Staged guide' };
+  put('products/catalog.json', { version: 1, projects: [{ id: second, items: [guide] }] });
+  const allowed = 'a'.repeat(64) + '.png';
+  const unavailable = 'b'.repeat(64) + '.png';
+  for (const filename of [allowed, unavailable]) put('team/repo/products/media/' + filename, 'fixture');
+  const fetchMedia = async name => {
+    const response = new Writable({ write(chunk, encoding, callback) { callback(); } });
+    response.writeHead = status => { assert.equal(status, 200); };
+    return media(name, undefined, response);
+  };
+  const file = put('team/repo/products/catalog.json', { version: 1, projects: [
+    { id: first, items: [{ ...primary, description: 'Shared revision', relatedProjects: [second, hidden], related: [guide.id] }] },
+    { id: second, items: [{ ...guide, title: 'Shared guide', attachments: [{ localFile: allowed }] }] },
+    { id: hidden, items: [{ ...importedItem(), title: 'Hidden record', attachments: [{ localFile: unavailable }] }] },
+  ] });
+  const original = readFileSync(file, 'utf8');
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('commit', '-qm', 'Catalog');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const data = products();
+  assert.deepEqual(data.items.map(i => [i.title, i.description]), [['Local note', 'Shared revision'], ['Shared guide', '']]);
+  assert.deepEqual(data.items[0].relatedProjects, [data.projects.find(p => p.name === 'Field guides').id]);
+  assert.deepEqual(data.items[0].related, ['TEST-2']);
+  assert.equal(await fetchMedia(allowed), true);
+  assert.equal(await fetchMedia(unavailable), false);
+  const comment = { action: 'comment', id: randomUUID(), uuid: guide.uuid, text: 'Keep local' };
+  assert.deepEqual(products(comment), { uuid: guide.uuid });
+  assert.equal(readFileSync(file, 'utf8'), original);
+  assert.equal(readFileSync(join(root, 'products/local.json'), 'utf8').includes('Keep local'), true);
+  git('switch', '-qc', 'unrelated');
+  assert.equal(await fetchMedia(allowed), false);
+  assert.equal(products().items.find(i => i.uuid === guide.uuid).title, 'Staged guide');
+  git('switch', '-q', 'main');
+  configure(put, 'team', { mode: 'personal' });
+  assert.deepEqual(products().items.map(i => i.title), ['Local note']);
+  assert.equal(await fetchMedia(allowed), false);
 });

@@ -1,4 +1,4 @@
-import { Editor } from '@tiptap/core';
+import { Editor, Node } from '@tiptap/core';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
 import Text from '@tiptap/extension-text';
@@ -10,19 +10,40 @@ const Line = Paragraph.extend({
   addAttributes: () => ({ newline: { default: '\n', rendered: false } }),
 });
 
+const Media = Node.create({
+  name: 'media', inline: true, group: 'inline', atom: true,
+  addAttributes: () => ({ source: { default: '', rendered: false } }),
+  renderHTML: () => ['span', { class: 'embedded', contenteditable: 'false' }, 'Embedded media'],
+});
+
 function lines(source) {
   const parts = source.split(/(\r\n?|\n)/);
   const content = [];
   for (let i = 0; i < parts.length; i += 2) {
-    content.push({ type: 'paragraph', attrs: { newline: parts[i - 1] || '\n' },
-      content: parts[i] ? [{ type: 'text', text: parts[i] }] : [] });
+    const newline = parts[i - 1] || '\n';
+    const text = parts[i];
+    const start = /^\s*(`{3,}|~{3,})linear-(?:image|embed)\s*$/i.exec(text);
+    let value = /^\s*\{.*"linear-(image|embed)".*\}\s*$/.test(text) ? text : null;
+    if (start) {
+      for (let j = i + 2; j < parts.length; j += 2) {
+        if (parts[j].trim() !== start[1]) continue;
+        value = parts.slice(i, j + 1).join('');
+        i = j;
+        break;
+      }
+    }
+    const nodes = value ? [{ type: 'media', attrs: { source: value } }] : text ? [{ type: 'text', text }] : [];
+    content.push({ type: 'paragraph', attrs: { newline }, content: nodes });
   }
   return content;
 }
 
 function sourceOf(doc) {
   let text = '';
-  doc.forEach((node, pos) => { text += (pos ? node.attrs.newline : '') + node.textContent; });
+  doc.forEach((node, pos) => {
+    if (pos) text += node.attrs.newline;
+    text += node.textBetween(0, node.content.size, '', leaf => leaf.attrs.source);
+  });
   return text;
 }
 
@@ -46,30 +67,29 @@ function decorations(doc) {
   const spans = [];
   let fence;
   doc.forEach((node, pos) => {
-    const text = node.textContent;
+    const text = node.textBetween(0, node.content.size, '', '\uFFFC');
     const block = name => spans.push(Decoration.node(pos, pos + node.nodeSize, { class: name }));
     const inline = (start, end, attrs) => {
       if (start < end) spans.push(Decoration.inline(pos + start + 1, pos + end + 1, attrs));
     };
     const syntax = (start, end) => inline(start, end, { class: 'syntax' });
     if (fence) {
-      block(fence.media ? 'embedded' : 'code-line');
-      if (text.trim().startsWith(fence.marker)) fence = null;
+      block('code-line');
+      if (text.trim().startsWith(fence)) fence = null;
       return;
     }
     const start = /^\s*(`{3,}|~{3,})(.*)/.exec(text);
     if (start) {
-      fence = { marker: start[1], media: /^linear-(image|embed)/i.test(start[2]) };
-      block(fence.media ? 'embedded' : 'code-line');
+      fence = start[1];
+      block('code-line');
       return;
     }
-    if (/^\s*\{.*"linear-(image|embed)".*\}\s*$/.test(text)) return block('embedded');
     const heading = /^#{1,6}\s+/.exec(text);
     if (heading) {
       block('heading');
       syntax(0, heading[0].length);
     }
-    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\((https?:\/\/(?:[^\s()]|\([^)]*\))+)\)|https?:\/\/[^\s<>]+|\*\*([^*]+)\*\*|\*([^*]+)\*/gi)) {
+    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\((https?:\/\/(?:[^\s()]|\([^)]*\))+)\)|https?:\/\/[^\s<>]+|(?<![\w*/])\*\*(?!\s)([^*]+)(?<!\s)\*\*(?![\w*/])|(?<![\w*/])\*(?!\s)([^*]+)(?<!\s)\*(?![\w*/])/gi)) {
       const [raw, code, label, href, bold, italic] = match;
       const at = match.index;
       const end = at + raw.length;
@@ -79,7 +99,7 @@ function decorations(doc) {
         inline(at + size, end - size, { nodeName: code ? 'code' : bold ? 'strong' : 'em' });
         syntax(end - size, end);
       } else {
-        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', title: '⌘ / Ctrl click to open' };
+        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', title: 'Open link' };
         if (href && label) {
           const left = at + raw.indexOf('[') + 1;
           syntax(at, left);
@@ -99,7 +119,7 @@ export function markdown(host, source, onChange) {
   let cache, last;
   const editor = new Editor({
     element: host, injectCSS: false,
-    extensions: [Document, Line, Text, UndoRedo],
+    extensions: [Document, Line, Text, Media, UndoRedo],
     content: { type: 'doc', content: lines(source) },
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Description', 'aria-multiline': 'true', class: 'prose' },
@@ -107,11 +127,15 @@ export function markdown(host, source, onChange) {
         if (last !== doc) { last = doc; cache = decorations(doc); }
         return cache;
       },
-      handleClick(view, pos, event) {
-        const link = event.target.closest('a');
-        if (!link || !(event.metaKey || event.ctrlKey)) return false;
-        window.open(link.href, '_blank', 'noopener,noreferrer');
-        return true;
+      clipboardTextSerializer: slice => sourceOf(slice.content),
+      handleDOMEvents: {
+        click(view, event) {
+          const link = event.target.closest('a');
+          if (!link || !view.state.selection.empty) return false;
+          event.preventDefault();
+          window.open(link.href, '_blank', 'noopener,noreferrer');
+          return true;
+        },
       },
       handlePaste(view, event) {
         const text = event.clipboardData.getData('text/plain');
@@ -131,13 +155,23 @@ export function markdown(host, source, onChange) {
   toolbar.setAttribute('aria-label', 'Format selection');
   document.body.append(toolbar);
   function format(marker) {
-    const { from, to, $from, $to } = editor.state.selection;
-    if (from === to || !$from.sameParent($to)) return false;
-    const text = $from.parent.textContent;
-    const wrap = !text.slice(0, $from.parentOffset).endsWith(marker) || !text.slice($to.parentOffset).startsWith(marker);
-    const size = wrap ? 0 : marker.length;
-    const selected = text.slice($from.parentOffset, $to.parentOffset);
-    editor.view.dispatch(editor.state.tr.insertText(wrap ? marker + selected + marker : selected, from - size, to + size));
+    const { doc, selection: { from, to }, tr } = editor.state;
+    const ranges = [];
+    doc.nodesBetween(from, to, (node, pos) => {
+      if (!node.isText) return;
+      const left = Math.max(from, pos);
+      const right = Math.min(to, pos + node.nodeSize);
+      if (left >= right) return;
+      const text = node.text.slice(left - pos, right - pos);
+      const wrapped = node.text.slice(0, left - pos).endsWith(marker) && node.text.slice(right - pos).startsWith(marker);
+      ranges.push({ left, right, text, wrapped });
+    });
+    if (!ranges.length) return false;
+    for (const { left, right, text, wrapped } of ranges.reverse()) {
+      if (wrapped) tr.insertText(text, left - marker.length, right + marker.length);
+      else tr.insertText(marker + text + marker, left, right);
+    }
+    editor.view.dispatch(tr);
     editor.view.focus();
     return true;
   }
@@ -151,8 +185,8 @@ export function markdown(host, source, onChange) {
     toolbar.append(button);
   }
   function position() {
-    const { empty, $from, $to, from } = editor.state.selection;
-    toolbar.hidden = empty || !$from.sameParent($to) || !(editor.isFocused || toolbar.contains(document.activeElement));
+    const { empty, from } = editor.state.selection;
+    toolbar.hidden = empty || !(editor.isFocused || toolbar.contains(document.activeElement));
     if (toolbar.hidden) return;
     const rect = editor.view.coordsAtPos(from);
     const panel = host.closest('article').getBoundingClientRect();

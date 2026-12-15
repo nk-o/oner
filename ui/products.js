@@ -247,6 +247,7 @@ function home() {
 }
 
 function team(records, project) {
+  if (!people.length) main.append(muted('No team roster yet. Add a local roster to assign work.'));
   const filters = el('div', { class: 'filters' });
   const output = el('div', {});
   const selected = {};
@@ -329,7 +330,7 @@ function projectPage(project) {
   const info = fold('Project details', muted(project.workspace || 'Local'), el('p', {}, project.description));
   for (const { title, role, url } of project.links || []) info.append(el('p', {}, external(url, title), role ? muted(' · ' + role) : null));
   if (related.length) info.append(el('h2', {}, 'Connected projects'), ...related.map(projectRow));
-  info.append(el('p', {}, muted('Tasks, documents and comments are saved on this device.')));
+  info.append(el('p', {}, muted('Edits and new records stay on this device.')));
   main.append(info);
   composer(project.id, bucket);
 }
@@ -440,7 +441,7 @@ function editor(item, fields, label, onSave) {
     for (const [key, value] of Object.entries(data)) initial.set(key, value);
     confirm.hidden = true;
     confirm.textContent = label;
-    result.textContent = 'Saved';
+    result.textContent = 'Saved on this device';
     onSave(changes);
   }, ...fields, el('div', { class: 'actions' }, confirm, result), recovery);
   node.addEventListener('input', () => {
@@ -471,7 +472,7 @@ function properties(item, update) {
   const fields = [
     field('Status', status),
     field('Assignee', picker('assignee', 'Assignee', { '': 'Unassigned', ...personOptions() },
-      people.includes(item.assignee) ? item.assignee : '', { searchable: true, icon: 'person' })),
+      item.assignee || '', { searchable: true, icon: 'person' })),
     field('Executor', optional('executor', 'Executor', choices(executors), 'None', { custom: true })),
     field('Project', projectPicker(item.project)),
     field('Filed in', picker('bucket', 'Filed in', buckets, item.bucket)),
@@ -484,7 +485,7 @@ function properties(item, update) {
     edit.requestSubmit();
   });
   const refresh = () => {
-    heading.replaceChildren(badge(item, 54), el('strong', {}, cap(item.kind), ' · ', item.id));
+    heading.replaceChildren(badge(item, 54), el('strong', {}, cap(item.kind), ' · ', item.id), muted('Edits stay on this device'));
     pause.hidden = !['In progress', 'Paused'].includes(item.status);
     pause.textContent = item.status === 'Paused' ? 'Continue' : 'Pause';
   };
@@ -507,8 +508,9 @@ function properties(item, update) {
   const fieldsWithData = Object.entries(extra).filter(([, value]) => value);
   if (fieldsWithData.length) metadata.append(fold('Source and details', ...fieldsWithData.map(([key, value]) => field(key, value))));
   const ids = new Set([item.parentId, ...(item.related || []), ...originals.filter(i => i.parentId === item.id).map(i => i.id)].filter(Boolean));
-  if (ids.size) {
-    const related = fold('Related · ' + ids.size);
+  const connections = projects.filter(project => item.relatedProjects?.includes(project.id));
+  if (ids.size || connections.length) {
+    const related = fold('Related · ' + (ids.size + connections.length), ...connections.map(projectRow));
     for (const id of ids) {
       const other = originals.find(i => i.id === id);
       related.append(el('p', {}, other ? link(recordPath(other), other.agentActivity && !agents ? id + ' · Agent record' : id + ' · ' + other.title) : id));
@@ -670,11 +672,14 @@ window.addEventListener('pageshow', event => {
 });
 
 async function load() {
-  const response = await fetch('/api/products');
+  const activity = agents && params.get('bucket') === 'activity' && params.get('project');
+  const response = await fetch('/api/products' + (activity ? '?' + new URLSearchParams({ activity }) : ''));
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   projects = data.projects;
   pilotProject = data.pilotProject;
+  const from = params.get('project');
+  if (Object.hasOwn(data.projectAliases, from)) params.set('project', data.projectAliases[from]);
   people = data.people;
   me = data.me;
   originals = data.items;

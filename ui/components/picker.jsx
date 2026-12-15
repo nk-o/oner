@@ -30,7 +30,7 @@ function Picker({ label, options, value, searchable, custom, change, icon, pilot
     setOpen(false);
     change(next);
   };
-  const display = key => <>
+  const display = key => icon === 'person' && !Object.hasOwn(options, key) ? <span>Outside team</span> : <>
     {icon === 'person' && key && <span className="initial">{key[0].toUpperCase()}</span>}
     {icon === 'project' && (key === pilotProject ? <img className="logo" src="/portfolio.webp" alt=""/> :
       <span className="initial">{options[key][0].toUpperCase()}</span>)}

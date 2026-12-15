@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTeam, teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
-import { taskId } from '../skills/oneshot/team-tasks.mjs';
 import { normalizeRemote } from '../skills/oneshot/workspace.mjs';
-import { workspace } from './workspace.mjs';
+import { confirmed, revision, workspace } from './workspace.mjs';
 
 export const pilot = 'visual-portfolio';
 export const present = value => typeof value === 'string' && value.trim().length > 0;
@@ -16,34 +15,44 @@ function repositoryLink(title, role) {
   return URL.canParse(url) ? [{ title, url, ...(present(role) && { role }) }] : [];
 }
 
-function teamProjects(root, name, summaries) {
-  const switching = join(teamDir(root, name), 'switch.json');
+function sharedFolder(dir, branch) {
+  const repo = join(dir, 'repo');
+  const folder = join(repo, 'products');
+  if (![dir, repo, folder].every(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory())) return null;
+  if (!lstatSync(join(folder, 'catalog.json'), { throwIfNoEntry: false })?.isFile()) return null;
+  return confirmed(dir, branch, true) ? folder : null;
+}
+
+function teamProjects(root, name) {
+  const dir = teamDir(root, name);
+  const switching = join(dir, 'switch.json');
   if (lstatSync(switching, { throwIfNoEntry: false })) throw new Error('Workspace is switching.');
   const team = createTeam(root, null, name);
   const config = team.config();
-  if (config?.mode !== 'team') return [];
+  if (config?.mode !== 'team') return null;
   const state = team.view();
   const entries = team.projects(state).filter(project => present(project.name));
-  const scope = createHash('sha256').update(JSON.stringify([name, config.remote, config.connectionId])).digest('hex');
-  const ids = new Map(entries.map(({ id }) => [id, `team:${scope}:${id}`]));
-  const taskProjects = new Set(summaries ? [...state.values()].filter(row => taskId.test(row.id)).map(row => row.project) : []);
+  const remote = normalizeRemote(config.remote.split(/[?#]/)[0]);
+  const scope = createHash('sha256').update(JSON.stringify([name, remote])).digest('hex');
+  const scoped = id => `team:${scope}:${id}`;
+  const ids = new Map(entries.flatMap(({ id, aliases = [] }) => [id, ...aliases].map(key => [key, scoped(id)])));
   const projects = entries.map(({ id, name: title, purpose, repos, uses }) => {
     const links = Object.entries(repos).flatMap(([key, { role }]) => repositoryLink(key, role));
     const related = uses.flatMap(key => ids.has(key) && key !== id ? [ids.get(key)] : []);
-    // The workspace panel only returns open task summaries from the confirmed local copy.
-    const tasks = taskProjects.has(id) ? workspace(id, name)?.tasks?.flatMap(({ goal, status }) =>
-      present(goal) ? [{ title: goal, status }] : []) : undefined;
     return { id: ids.get(id), name: title, workspace: name,
       ...(present(purpose) && { description: purpose }), ...(links.length && { links }),
-      ...(related.length && { related }), ...(tasks?.length && { tasks }) };
+      ...(related.length && { related }) };
   });
+  const shared = name === 'default' ? sharedFolder(dir, config.branch) : null;
   if (lstatSync(switching, { throwIfNoEntry: false }) || JSON.stringify(team.config()) !== JSON.stringify(config)) {
     throw new Error('Workspace changed during read.');
   }
-  return projects.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  projects.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const aliases = [...ids].filter(([key, id]) => id !== scoped(key)).map(([key, id]) => [scoped(key), id]);
+  return { projects, ids, aliases, shared, version: revision(name, config) };
 }
 
-export function productCatalog(root, imported, summaries) {
+export function productCatalog(root, imported, activity) {
   let incomplete = false;
   let names;
   try {
@@ -52,9 +61,20 @@ export function productCatalog(root, imported, summaries) {
     names = [];
     incomplete = true;
   }
+  let defaultProjects = new Map(), shared;
+  const projectAliases = new Map();
+  const versions = new Map();
   const team = names.flatMap(name => {
     try {
-      return teamProjects(root, name, summaries);
+      const catalog = teamProjects(root, name);
+      if (!catalog) return [];
+      versions.set(name, catalog.version);
+      if (name === 'default') {
+        defaultProjects = catalog.ids;
+        shared = catalog.shared;
+      }
+      for (const [key, id] of catalog.aliases) projectAliases.set(key, id);
+      return catalog.projects;
     } catch {
       incomplete = true;
       return [];
@@ -63,8 +83,19 @@ export function productCatalog(root, imported, summaries) {
   const origin = present(imported?.origin) ? normalizeRemote(imported.origin).toLowerCase() : null;
   const byOrigin = origin ? team.filter(p => p.links?.some(link => link.title.toLowerCase() === origin)) : [];
   const name = present(imported?.name) ? imported.name.trim() : pilotName;
-  const matches = byOrigin.length ? byOrigin : team.filter(p => p.name.trim().toLowerCase() === name.toLowerCase());
-  const match = !incomplete && matches.length === 1 ? matches[0] : null;
+  const matches = origin ? byOrigin : team.filter(p => p.name.trim().toLowerCase() === name.toLowerCase());
+  const match = !incomplete && matches.length === 1 && matches[0].workspace === 'default' ? matches[0] : null;
   const projects = [{ id: 'personal', name: 'Personal' }, ...(!match ? [{ id: pilot, name: pilotName }] : []), ...team];
-  return { projects, pilotProject: match?.id ?? pilot, incomplete };
+  const pilotProject = match?.id ?? pilot;
+  const target = activity === pilot ? pilotProject : projectAliases.get(activity) ?? activity;
+  const selected = team.find(p => p.id === target);
+  if (selected) {
+    try {
+      const tasks = workspace(selected.id.split(':').at(-1), selected.workspace, versions.get(selected.workspace))?.tasks;
+      if (tasks) selected.tasks = tasks.flatMap(({ goal, status }) => present(goal) ? [{ title: goal, status }] : []);
+    } catch {
+      incomplete = true;
+    }
+  }
+  return { projects, defaultProjects, projectAliases, pilotProject, incomplete, shared };
 }

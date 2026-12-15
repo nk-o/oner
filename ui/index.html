@@ -402,7 +402,7 @@
 <body>
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="/?view=today" data-view-link="today">oner</a>
+    <a class="brand" href="/" aria-label="Oner home">oner</a>
     <nav class="tabs" aria-label="Panel">
       <a href="/?view=today" data-view-link="today" data-tab>Today</a>
       <a href="/?view=workspace" data-view-link="workspace" data-tab>Workspace</a>
@@ -630,7 +630,7 @@ async function panelPost(path, body) {
   const response = await post(token);
   // Only a refused token proves the server never started the write.
   if (response.status !== 403) return response;
-  const page = await (await fetch("/")).text();
+  const page = await (await fetch("/?view=settings")).text();
   if (/const panelId = "([0-9a-f]+)"/.exec(page)?.[1] !== panelId) return response;
   const fresh = /const TOKEN = "([0-9a-f]+)"/.exec(page)?.[1];
   if (!fresh || fresh === token) return response;

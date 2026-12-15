@@ -52,12 +52,13 @@ function repository(key) {
 }
 
 // A failed sync can leave an attempt in the index, working tree or a local commit.
-function confirmed(root, branch) {
+export function confirmed(root, branch, requireBranch = false) {
   if (statSync(join(root, 'sync.lock'), { throwIfNoEntry: false })) return false;
   const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
     cwd: join(root, 'repo'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
   }).trim();
   try {
+    if (requireBranch && git('branch', '--show-current') !== branch) return false;
     const [head, remote] = git('rev-parse', 'HEAD', 'refs/remotes/origin/' + branch).split('\n');
     return head === remote && !git('status', '--porcelain');
   } catch {
@@ -123,7 +124,7 @@ export function workspace(project = null, name = 'default', version) {
   return result;
 }
 
-function revision(name, config) {
+export function revision(name, config) {
   return createHash('sha256').update(JSON.stringify([name, config])).digest('hex');
 }
 
