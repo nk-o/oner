@@ -319,6 +319,7 @@ test('confirmed shared imports supersede staging once and expose media only for 
   put('products/catalog.json', { version: 1, projects: [{ id: second, items: [guide] }] });
   const allowed = 'a'.repeat(64) + '.png';
   const unavailable = 'b'.repeat(64) + '.png';
+  const ignored = 'c'.repeat(64) + '.png';
   for (const filename of [allowed, unavailable]) put('team/repo/products/media/' + filename, 'fixture');
   const fetchMedia = async name => {
     const response = new Writable({ write(chunk, encoding, callback) { callback(); } });
@@ -327,13 +328,15 @@ test('confirmed shared imports supersede staging once and expose media only for 
   };
   const file = put('team/repo/products/catalog.json', { version: 1, projects: [
     { id: first, items: [{ ...primary, description: 'Shared revision', relatedProjects: [second, hidden], related: [guide.id] }] },
-    { id: second, items: [{ ...guide, title: 'Shared guide', attachments: [{ localFile: allowed }] }] },
+    { id: second, items: [{ ...guide, title: 'Shared guide', attachments: [{ localFile: allowed }, { localFile: ignored }] }] },
     { id: hidden, items: [{ ...importedItem(), title: 'Hidden record', attachments: [{ localFile: unavailable }] }] },
   ] });
   const original = readFileSync(file, 'utf8');
   git('init', '-q', '-b', 'main');
   git('add', '.');
   git('commit', '-qm', 'Catalog');
+  writeFileSync(join(root, 'team/repo/.git/info/exclude'), ignored + '\n');
+  put('team/repo/products/media/' + ignored, 'fixture');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   const data = products();
   assert.deepEqual(data.items.map(i => [i.title, i.description]), [['Local note', 'Shared revision'], ['Shared guide', '']]);
@@ -341,15 +344,40 @@ test('confirmed shared imports supersede staging once and expose media only for 
   assert.deepEqual(data.items[0].related, ['TEST-2']);
   assert.equal(await fetchMedia(allowed), true);
   assert.equal(await fetchMedia(unavailable), false);
+  assert.equal(await fetchMedia(ignored), false);
   const comment = { action: 'comment', id: randomUUID(), uuid: guide.uuid, text: 'Keep local' };
   assert.deepEqual(products(comment), { uuid: guide.uuid });
   assert.equal(readFileSync(file, 'utf8'), original);
   assert.equal(readFileSync(join(root, 'products/local.json'), 'utf8').includes('Keep local'), true);
   git('switch', '-qc', 'unrelated');
+  assert.match(products().warning, /shared catalog/i);
   assert.equal(await fetchMedia(allowed), false);
   assert.equal(products().items.find(i => i.uuid === guide.uuid).title, 'Staged guide');
   git('switch', '-q', 'main');
   configure(put, 'team', { mode: 'personal' });
   assert.deepEqual(products().items.map(i => i.title), ['Local note']);
   assert.equal(await fetchMedia(allowed), false);
+});
+
+test('a project move in the same workspace keeps edits and repeated display IDs keep separate records', t => {
+  const { put } = fixture(t);
+  configure(put);
+  project(put, 'team', first, { name: 'Field guides' });
+  project(put, 'team', second, { name: 'Examples' });
+  const guide = importedItem();
+  const another = { ...importedItem(), title: 'Separate example' };
+  const publish = (next, rest = []) => put('products/catalog.json', { version: 1, projects: [
+    { id: next, items: [guide] }, { id: first, items: rest },
+  ] });
+  publish(first);
+  const edit = { action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'My notes' } };
+  assert.deepEqual(products(edit), { uuid: guide.uuid });
+  publish(second, [another]);
+  assert.deepEqual(products().items.map(i => i.title), ['My notes', 'Separate example']);
+  const comment = { action: 'comment', id: randomUUID(), uuid: guide.uuid, text: 'Follow-up' };
+  assert.deepEqual(products(comment), { uuid: guide.uuid });
+  assert.equal(products().items[0].comments.at(-1).body, 'Follow-up');
+  configure(put, 'team', { remote: 'https://example.test/other/collection.git' });
+  assert.equal(products().items[0].title, 'Field guide');
+  assert.equal(products(comment).status, 409);
 });

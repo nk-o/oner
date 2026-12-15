@@ -173,7 +173,9 @@ function handler(port, panel) {
         }
       }
       if (req.method === 'GET') {
-        if (path === '/' && ['view', 'range', 'from', 'to'].some(key => url.searchParams.has(key))) {
+        // Settings tabs opened before the home change fetch / to recover their write token after a restart.
+        const refresh = req.headers['sec-fetch-dest'] === 'empty' && req.headers.referer?.includes('/?view=');
+        if (path === '/' && (refresh || ['view', 'range', 'from', 'to'].some(key => url.searchParams.has(key)))) {
           return send(res, 200, page, 'text/html; charset=utf-8');
         }
         if (path === '/' || path === '/products') {

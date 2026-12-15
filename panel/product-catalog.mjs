@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,12 +16,19 @@ function repositoryLink(title, role) {
   return URL.canParse(url) ? [{ title, url, ...(present(role) && { role }) }] : [];
 }
 
+export function trackedProductFile(folder, path) {
+  const entry = execFileSync('git', ['--no-optional-locks', 'ls-tree', 'HEAD', '--', path], {
+    cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  return /^100(?:644|755) blob /.test(entry);
+}
+
 function sharedFolder(dir, branch) {
   const repo = join(dir, 'repo');
   const folder = join(repo, 'products');
   if (![dir, repo, folder].every(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory())) return null;
   if (!lstatSync(join(folder, 'catalog.json'), { throwIfNoEntry: false })?.isFile()) return null;
-  return confirmed(dir, branch, true) ? folder : null;
+  return confirmed(dir, branch, true) && trackedProductFile(folder, 'catalog.json') ? folder : false;
 }
 
 function teamProjects(root, name) {

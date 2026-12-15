@@ -19,11 +19,12 @@ const Media = Node.create({
 function lines(source) {
   const parts = source.split(/(\r\n?|\n)/);
   const content = [];
+  let fence;
   for (let i = 0; i < parts.length; i += 2) {
     const newline = parts[i - 1] || '\n';
     const text = parts[i];
-    const start = /^\s*(`{3,}|~{3,})linear-(?:image|embed)\s*$/i.exec(text);
-    let value = /^\s*\{.*"linear-(image|embed)".*\}\s*$/.test(text) ? text : null;
+    const start = !fence && /^\s*(`{3,}|~{3,})linear-(?:image|embed)\s*$/i.exec(text);
+    let value = !fence && /^\s*\{.*"linear-(image|embed)".*\}\s*$/.test(text) ? text : null;
     if (start) {
       for (let j = i + 2; j < parts.length; j += 2) {
         if (parts[j].trim() !== start[1]) continue;
@@ -31,6 +32,10 @@ function lines(source) {
         i = j;
         break;
       }
+    }
+    if (!value) {
+      if (!fence) fence = /^\s*(`{3,}|~{3,})/.exec(text)?.[1];
+      else if (text.trim() === fence) fence = null;
     }
     const nodes = value ? [{ type: 'media', attrs: { source: value } }] : text ? [{ type: 'text', text }] : [];
     content.push({ type: 'paragraph', attrs: { newline }, content: nodes });
@@ -41,8 +46,19 @@ function lines(source) {
 function sourceOf(doc) {
   let text = '';
   doc.forEach((node, pos) => {
+    if (node.isInline) {
+      text += node.isText ? node.text : node.attrs.source;
+      return;
+    }
     if (pos) text += node.attrs.newline;
-    text += node.textBetween(0, node.content.size, '', leaf => leaf.attrs.source);
+    node.forEach((child, index) => {
+      if (child.isText) text += child.text;
+      else {
+        if (index) text += node.attrs.newline;
+        text += child.attrs.source;
+        if (index + child.nodeSize < node.content.size) text += node.attrs.newline;
+      }
+    });
   });
   return text;
 }
@@ -89,14 +105,14 @@ function decorations(doc) {
       block('heading');
       syntax(0, heading[0].length);
     }
-    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\((https?:\/\/(?:[^\s()]|\([^)]*\))+)\)|https?:\/\/[^\s<>]+|(?<![\w*/])\*\*(?!\s)([^*]+)(?<!\s)\*\*(?![\w*/])|(?<![\w*/])\*(?!\s)([^*]+)(?<!\s)\*(?![\w*/])/gi)) {
-      const [raw, code, label, href, bold, italic] = match;
+    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\((https?:\/\/(?:[^\s()]|\([^)]*\))+)\)|https?:\/\/[^\s<>]+|(?<![*/])(\*{1,3})(?!\s)([^*]+)(?<!\s)\4(?![*/])/gi)) {
+      const [raw, code, label, href, emphasis] = match;
       const at = match.index;
       const end = at + raw.length;
-      if (code || bold || italic) {
-        const size = bold ? 2 : 1;
+      if (code || emphasis) {
+        const size = emphasis?.length || 1;
         syntax(at, at + size);
-        inline(at + size, end - size, { nodeName: code ? 'code' : bold ? 'strong' : 'em' });
+        inline(at + size, end - size, { nodeName: code ? 'code' : size >= 2 ? 'strong' : 'em', ...(size === 3 && { class: 'italic' }) });
         syntax(end - size, end);
       } else {
         const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', title: 'Open link' };
@@ -159,11 +175,16 @@ export function markdown(host, source, onChange) {
     const ranges = [];
     doc.nodesBetween(from, to, (node, pos) => {
       if (!node.isText) return;
-      const left = Math.max(from, pos);
+      if (editor.view.nodeDOM(pos)?.parentElement?.closest('.code-line')) return;
+      const prefix = doc.resolve(pos).parentOffset ? '' : /^(?:#{1,6}|[-+*>]|\d+\.)\s+/.exec(node.text)?.[0] || '';
+      const left = Math.max(from, pos + prefix.length);
       const right = Math.min(to, pos + node.nodeSize);
       if (left >= right) return;
       const text = node.text.slice(left - pos, right - pos);
-      const wrapped = node.text.slice(0, left - pos).endsWith(marker) && node.text.slice(right - pos).startsWith(marker);
+      const before = node.text.slice(0, left - pos);
+      const after = node.text.slice(right - pos);
+      const stars = Math.min(before.match(/\**$/)[0].length, after.match(/^\**/)[0].length);
+      const wrapped = marker === '`' ? before.endsWith(marker) && after.startsWith(marker) : (stars & marker.length) !== 0;
       ranges.push({ left, right, text, wrapped });
     });
     if (!ranges.length) return false;

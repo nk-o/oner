@@ -183,6 +183,7 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await page.waitForSelector('footer textarea');
   await page.getByRole('link', { name: 'Settings and tools' }).click();
   await page.waitForSelector('#language');
+  assert.equal(await page.evaluate(async () => (await (await fetch('/')).text()).includes('const panelId = ')), true);
   for (const view of ['skills', 'machine', 'today']) {
     await page.locator('[data-tab][data-view-link=' + view + ']').click();
     await page.locator('#view-' + view).waitFor();
@@ -234,7 +235,13 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   const current = async () => (await getProducts()).items.find(i => i.uuid === sourceItem.uuid);
   assert.equal((await current()).description, '**R**' + description.slice(1));
+  assert.equal(await body.locator('strong').textContent(), 'R');
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/guide');
+  await body.focus();
+  await body.locator('strong').evaluate(node => window.getSelection().selectAllChildren(node));
+  await page.getByRole('button', { name: 'Italic', exact: true }).click();
+  assert.equal(await page.inputValue('[name=description]'), '***R***' + description.slice(1));
+  assert.equal(await body.locator('strong.italic').textContent(), 'R');
   await body.fill('See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
   await page.click('button:text-is("Save changes")');
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
@@ -351,6 +358,13 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   const linked = await popup;
   assert.equal(linked.url(), url('/products?item=touch-target'));
   await linked.close();
+  await body.locator('.embedded').tap();
+  const mediaText = await body.evaluate(node => {
+    const clipboardData = new DataTransfer();
+    node.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData('text/plain');
+  });
+  assert.equal(mediaText, '~~~linear-image\n{"linear-image":"test"}\n~~~');
   await body.focus();
   await page.keyboard.press('ControlOrMeta+a');
   const copied = await body.evaluate(node => {
@@ -364,6 +378,7 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   });
   await page.keyboard.press('Backspace');
   assert.match(await body.innerText(), /Text/);
+  assert.equal(await page.inputValue('[name=description]'), description);
   await page.keyboard.press('ControlOrMeta+z');
   await body.evaluate(node => window.getSelection().collapse(node.firstChild.firstChild, 0));
   await page.keyboard.type('New ');
@@ -371,6 +386,18 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   const current = async () => (await getProducts()).items.find(i => i.uuid === uuid);
   assert.equal((await current()).description, 'New ' + description);
+  const blocks = '# Plan\n- Detail\n~~~json\n{"linear-image":"example"}\n~~~';
+  await body.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await body.evaluate((node, source) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', source);
+    node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  }, blocks);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  assert.equal(await page.inputValue('[name=description]'), '# **Plan**\n- **Detail**\n~~~json\n{"linear-image":"example"}\n~~~');
+  assert.equal(await body.locator('.embedded').count(), 0);
   await page.locator('.metadata > summary').tap();
   await page.getByRole('button', { name: 'Assignee' }).tap();
   await page.getByRole('button', { name: 'Unassigned' }).tap();

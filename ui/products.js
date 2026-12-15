@@ -512,7 +512,8 @@ function properties(item, update) {
   if (ids.size || connections.length) {
     const related = fold('Related · ' + (ids.size + connections.length), ...connections.map(projectRow));
     for (const id of ids) {
-      const other = originals.find(i => i.id === id);
+      const matches = originals.filter(i => i.id === id);
+      const other = matches.length === 1 ? matches[0] : matches.find(i => i.project === item.project);
       related.append(el('p', {}, other ? link(recordPath(other), other.agentActivity && !agents ? id + ' · Agent record' : id + ' · ' + other.title) : id));
     }
     metadata.append(related);

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { commit } from '../skills/oneshot/state-lock.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/product-model.mjs';
-import { pilot, present, productCatalog } from './product-catalog.mjs';
+import { pilot, present, productCatalog, trackedProductFile } from './product-catalog.mjs';
 import { workspaceRoot } from './workspace.mjs';
 
 const folder = () => join(workspaceRoot(), 'products');
@@ -157,13 +157,12 @@ export function products(body, activity) {
   }
   const { projects, defaultProjects, projectAliases, pilotProject, incomplete, shared } =
     productCatalog(workspace, source.project, !body && activity);
+  if (shared === false) warnings.push('The shared catalog is unavailable. Try again after workspace sync finishes.');
   if (incomplete) warnings.push('Could not load every team workspace. Check the connections and reload.');
   const importedItems = new Map();
-  const ids = new Set();
   const add = rows => {
     for (const item of rows) {
-      if (importedItems.has(item.uuid) || ids.has(item.id)) continue;
-      ids.add(item.id);
+      if (importedItems.has(item.uuid)) continue;
       if (item.relatedProjects) item.relatedProjects = item.relatedProjects.map(key => defaultProjects.get(key)).filter(Boolean);
       importedItems.set(item.uuid, item);
     }
@@ -181,9 +180,14 @@ export function products(body, activity) {
   }
   const available = new Set(projects.map(p => p.id));
   const resolveProject = id => id === pilot ? pilotProject : projectAliases.get(id) ?? id;
+  const sameSource = (stored, current) => {
+    if (!stored || resolveProject(stored) === resolveProject(current)) return true;
+    if (!current) return false;
+    return stored.startsWith('team:') && current.startsWith('team:') && stored.split(':')[1] === current.split(':')[1];
+  };
   const merge = item => {
     const stored = edits.get(item.uuid);
-    const edit = !stored?.sourceProject || resolveProject(stored.sourceProject) === resolveProject(item.project) ? stored : null;
+    const edit = sameSource(stored?.sourceProject, item.project) ? stored : null;
     const originalProject = resolveProject(item.project);
     const project = resolveProject(edit?.project);
     const filedUnder = available.has(project) ? project : available.has(originalProject) ? originalProject : 'personal';
@@ -197,7 +201,7 @@ export function products(body, activity) {
   if (!body) return { projects, pilotProject, projectAliases: Object.fromEntries(projectAliases), people: roster?.people ?? [], me: roster?.me ?? 'Me', items, warning: warnings.join(' ') || undefined };
   const importedProject = importedItems.get(body.uuid)?.project;
   const previous = edits.get(body.uuid);
-  if (previous?.sourceProject && resolveProject(previous.sourceProject) !== resolveProject(importedProject) && items.some(i => i.uuid === body.uuid)) return conflict;
+  if (importedProject && !sameSource(previous?.sourceProject, importedProject)) return conflict;
   if (body.action === 'create') body = { ...body, project: resolveProject(body.project) };
   if (body.action === 'edit' && body.changes?.project) {
     body = { ...body, changes: { ...body.changes, project: resolveProject(body.changes.project) } };
@@ -225,7 +229,7 @@ export async function media(name, range, res) {
     const { defaultProjects, shared } = productCatalog(workspaceRoot());
     if (!shared) return false;
     dir = join(shared, 'media');
-    if (!directory(dir)) return false;
+    if (!directory(dir) || !trackedProductFile(shared, 'media/' + name)) return false;
     const records = catalogItems(shared, defaultProjects, []);
     if (!records.some(item => item.attachments.some(a => a.localFile === name))) return false;
   }

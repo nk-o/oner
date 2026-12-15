@@ -1049,3 +1049,45 @@ test('a malformed update keeps the last published mandatory rules in force', t =
   assert.match(b.session(clone).stdout, /Check styles/);
   assert.match(b.ws(clone, 'access'), /rules default/);
 });
+
+test('manual full transfer installs media without holding the active sync lock or publishing queued edits', t => {
+  const w = world(t);
+  const a = w.member('alice');
+  const repo = a.checkout('shop', 'git@example.test:acme/shop.git');
+  a.ws(repo, 'connect', w.team);
+  a.ws(repo, 'access', 'team');
+  const project = a.id(a.ws(repo, 'project', 'add', '--name', 'Shop', '--purpose', 'Examples'));
+  const bin = join(w.base, 'git-tools');
+  mkdirSync(bin);
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const b = w.member('bob', { PATH: `${bin}:${process.env.PATH}` });
+  const checkout = b.checkout('shop', 'git@example.test:acme/shop.git');
+  const source = join(a.store, 'team/repo');
+  const filename = 'products/media/' + 'a'.repeat(64) + '.png';
+  mkdirSync(join(source, 'products/media'), { recursive: true });
+  const publish = text => {
+    writeFileSync(join(source, filename), text);
+    a.git(source, 'add', filename);
+    a.git(source, 'commit', '-qm', 'Add sample media');
+    a.git(source, 'push', '-q', 'origin', 'main');
+  };
+  publish('first');
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+if [ "$1" = clone ] && [ -d "${b.store}/team/sync.lock" ]; then exit 13; fi
+exec "${real}" "$@"
+`);
+  chmodSync(join(bin, 'git'), 0o755);
+  assert.match(b.ws(checkout, 'connect', w.team, '--full'), /Connected/);
+  const file = join(b.store, 'team/repo', filename);
+  assert.equal(readFileSync(file, 'utf8'), 'first');
+  b.ws(checkout, 'access', 'team');
+  w.offline(() => b.ws(checkout, 'project', 'set', project, '--purpose', 'Queued draft'));
+  publish('second');
+  const commits = w.commits();
+  assert.match(b.ws(checkout, 'sync', '--full'), /Downloaded/);
+  assert.equal(readFileSync(file, 'utf8'), 'second');
+  assert.equal(w.commits(), commits);
+  assert.match(b.ws(checkout, 'sync'), /^Shared/);
+  assert.match(w.history(), /Queued draft/);
+  assert.equal(readFileSync(file, 'utf8'), 'second');
+});

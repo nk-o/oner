@@ -12,6 +12,11 @@ and one that already holds other files, and publishes nothing on connection.
 Use `connect <url> --workspace client` for another team. The unnamed connection is
 `default`. `connect --personal` disconnects the selected connection.
 
+For a large workspace with media, use `connect <url> --full` on first connection. From an
+already connected checkout, `sync --full` downloads a fresh copy from its approved destination.
+Run either as a manual transfer, never from a startup hook. The previous copy stays available
+during the download. Neither command publishes local edits.
+
 Run `access list` for connected workspaces and published projects, and `access` in the
 checkout for its effective mode. Discovery uses the local copy. To refresh missing projects,
 run `sync` from a known rules-only checkout or reconnect the same URL under the same name.
