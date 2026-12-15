@@ -39,7 +39,7 @@ const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path));
 const assets = new Map(['/index.html', '/panel.js', '/range.js', '/products.html', '/products.js', '/product-model.mjs',
-  '/products.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
+  '/product-controls.js', '/products.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
   .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
 
@@ -150,7 +150,7 @@ function handler(port, panel) {
         try {
           const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
           if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
-          const result = products(body);
+          const result = products(body, url.searchParams.get('activity'));
           return send(res, result.status ?? 200, result);
         } catch {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
@@ -173,8 +173,12 @@ function handler(port, panel) {
         }
       }
       if (req.method === 'GET') {
-        if (path === '/') return send(res, 200, page, 'text/html; charset=utf-8');
-        if (path === '/products') {
+        // Settings tabs opened before the home change fetch / to recover their write token after a restart.
+        const refresh = req.headers['sec-fetch-dest'] === 'empty' && req.headers.referer?.includes('/?view=');
+        if (path === '/' && (refresh || ['view', 'range', 'from', 'to'].some(key => url.searchParams.has(key)))) {
+          return send(res, 200, page, 'text/html; charset=utf-8');
+        }
+        if (path === '/' || path === '/products') {
           res.setHeader('Referrer-Policy', 'no-referrer');
           res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
           return send(res, 200, assets.get('/products.html').toString().replace('__TOKEN__', token), 'text/html; charset=utf-8');

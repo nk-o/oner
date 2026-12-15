@@ -11,10 +11,10 @@
 //   workspace.mjs show <id>
 //   workspace.mjs cleanup <id> [--confirm <preview-token>]
 //   workspace.mjs where
-//   workspace.mjs connect <private Git URL> [--workspace name] | connect --personal
+//   workspace.mjs connect <private Git URL> [--workspace name] [--full] | connect --personal
 //   workspace.mjs access [list|status|personal|rules|team] [--origin host/owner/repo ...] [--workspace name]
 //   workspace.mjs context [--hook]
-//   workspace.mjs sync
+//   workspace.mjs sync [--full]
 //   workspace.mjs project <list|show|add|repo|set|use> ...
 //   workspace.mjs rule <show|add|set|remove> <project> ...
 //   workspace.mjs rules --ack [--task <id> --revision <revision>]

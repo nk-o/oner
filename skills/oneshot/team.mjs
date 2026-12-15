@@ -903,14 +903,28 @@ export function createTeam(store, repo, name) {
     }
   }
 
-  function connect(target, beforeSwitch) {
+  function connect(target, beforeSwitch, full = false) {
+    // The full transfer builds a separate clone. Only its final swap holds the sync lock.
+    if (full) return replaceConnection(target, beforeSwitch, true);
+    return withSyncLock(() => replaceConnection(target, beforeSwitch, false));
+  }
+
+  function withSyncLock(action) {
     if (!lock(lockDir)) throw new TeamRefusal('A sync is running. Retry after it finishes.');
     try {
       recoverSwitch();
-      return replaceConnection(target, beforeSwitch);
+      return action();
     } finally {
       unlock(lockDir);
     }
+  }
+
+  function download() {
+    if (!canRead()) throw new TeamRefusal('This checkout has no team workspace to download.');
+    connect(destination, () => {
+      if (!canRead()) throw new TeamRefusal('Workspace approval changed. The previous copy is intact.');
+    }, true);
+    return 'Downloaded the team workspace. Local edits are still on this computer.';
   }
 
   function switchConnection(next, temp, beforeSwitch) {
@@ -948,7 +962,7 @@ export function createTeam(store, repo, name) {
     });
   }
 
-  function replaceConnection(target, beforeSwitch) {
+  function replaceConnection(target, beforeSwitch, full) {
     const now = new Date().toISOString();
     if (target === '--personal') {
       switchConnection({ mode: 'personal', chosen: now }, null, beforeSwitch);
@@ -968,13 +982,18 @@ export function createTeam(store, repo, name) {
     }
     const head = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(heads)?.[1];
     const branches = [...heads.matchAll(/\srefs\/heads\/(\S+)$/gm)].map((match) => match[1]);
-    const branch = head ?? (branches.includes('main') ? 'main' : branches[0]) ?? 'main';
+    const branch = full && initial?.remote === url ? initial.branch :
+      head ?? (branches.includes('main') ? 'main' : branches[0]) ?? 'main';
     let count;
     const temp = `${clone}.${randomUUID().slice(0, 8)}`;
     try {
-      git(null, ['clone', '--quiet', '--no-checkout', url, temp]);
+      // A manual transfer can take minutes even at normal throughput. Bound HTTP stalls instead.
+      const transfer = full ? { timeout: 0, env: { GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '30' } } : undefined;
+      git(null, ['clone', '--quiet', '--no-checkout', url, temp], transfer);
+      // Catch up on small team edits made while media was downloading.
+      if (full && branches.length) git(temp, ['fetch', '--quiet', '--prune', 'origin'], transfer);
       if (branches.length) {
-        git(temp, ['checkout', '--quiet', '-B', branch, `origin/${branch}`]);
+        git(temp, ['checkout', '--quiet', '-B', branch, `origin/${branch}`], transfer);
         if (readJson(join(temp, 'oner.json'), null)?.format !== FORMAT) {
           throw new TeamRefusal(`${target} already holds other files and no oner.json, so it is not a team workspace. Use an empty private repository.`);
         }
@@ -982,9 +1001,20 @@ export function createTeam(store, repo, name) {
       const state = load(temp);
       repair(state);
       count = projects(state).length;
-      const previous = config();
-      const connectionId = previous?.remote === url ? previous.connectionId : randomUUID();
-      switchConnection({ mode: 'team', remote: url, branch, chosen: now, connectionId }, temp, beforeSwitch);
+      const install = () => {
+        const previous = config();
+        if (full) {
+          if (!same(previous, initial)) throw new TeamRefusal('Workspace changed during download. The active copy is intact.');
+          const active = previous?.remote === url && hasRemoteBranch();
+          if (active && git(temp, ['merge-base', '--is-ancestor', active, 'HEAD'], { allowFail: true }) === null) {
+            throw new TeamRefusal('Workspace updated during download. Retry the full transfer.');
+          }
+        }
+        const connectionId = previous?.remote === url ? previous.connectionId : randomUUID();
+        switchConnection({ mode: 'team', remote: url, branch, chosen: now, connectionId }, temp, beforeSwitch);
+      };
+      if (full) withSyncLock(install);
+      else install();
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
@@ -1553,7 +1583,7 @@ export function createTeam(store, repo, name) {
   }
 
   return {
-    publishedProjects, choices: route?.choices, config, destination: destination && displayRemote(destination), teamMode, canRead, localEditCount: () => localEdits().length, connect, activeLaunch, hasLocalEdits: () => localEdits().length > 0, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
+    publishedProjects, choices: route?.choices, config, destination: destination && displayRemote(destination), teamMode, canRead, localEditCount: () => localEdits().length, connect, download, activeLaunch, hasLocalEdits: () => localEdits().length > 0, sync, view, pending, queue, record, context, groupContext, boundary, ackRules, offer, problems,
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
     start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
@@ -1567,7 +1597,8 @@ export function teamCommand(store, command, args, { repo, normalize, root }) {
   const rest = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal', '--all', '--no-code', '--no-attempt', '--checkout-paths'].includes(arg)) flags[arg.slice(2)] = true;
+    if (arg === '--full' && ['connect', 'sync'].includes(command)) flags.full = true;
+    else if (['--mandatory', '--advice', '--remove', '--ack', '--hook', '--personal', '--all', '--no-code', '--no-attempt', '--checkout-paths'].includes(arg)) flags[arg.slice(2)] = true;
     else if (arg.startsWith('--')) {
       if (args[index + 1] === undefined) throw new TeamRefusal(`${arg} needs a value.`);
       (flags[arg.slice(2)] ??= []).push(args[index + 1]);
@@ -1597,9 +1628,10 @@ export function teamCommand(store, command, args, { repo, normalize, root }) {
   }
   switch (command) {
     case 'connect':
-      if (rest.length !== (flags.personal ? 0 : 1)) throw new TeamRefusal('Usage: workspace.mjs connect <private Git URL> | connect --personal');
-      return `${team.connect(rest[0] ?? '--personal')}\n`;
+      if (rest.length !== (flags.personal ? 0 : 1) || (flags.personal && flags.full)) throw new TeamRefusal('Usage: workspace.mjs connect <private Git URL> [--full] | connect --personal');
+      return `${team.connect(rest[0] ?? '--personal', undefined, flags.full)}\n`;
     case 'sync': {
+      if (flags.full) return team.download() + '\n';
       const result = team.sync();
       if (result.personal) return 'This checkout works locally; there is nothing to sync.\n';
       if (result.busy) return 'Another sync on this computer is running; the edits wait for it.\n';

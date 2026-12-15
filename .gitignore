@@ -8,3 +8,4 @@ local/
 .build-state.json
 .update-check.json
 .panel-stats*
+/ui/components/node_modules/

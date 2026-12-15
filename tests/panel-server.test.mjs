@@ -79,7 +79,13 @@ test('any number of --open runs leave one server and open the browser each time'
   assert.equal(opened(), 3);
   assert.equal(await fetch(`http://127.0.0.1:${PORT + 1}/api/panel`).then(() => true, () => false), false);
   const page = await (await fetch(url('/'))).text();
-  token = /const TOKEN = "([0-9a-f]+)"/.exec(page)?.[1];
+  assert.match(page, /src="\/products.js"/);
+  token = /<meta name="token" content="([0-9a-f]+)"/.exec(page)?.[1];
+  for (const query of ['view=settings', 'view=skills', 'view=machine', 'view=today', 'view=workspace', 'range=7d']) {
+    const tools = await (await fetch(url('/?' + query))).text();
+    assert.match(tools, /src="\/panel.js"/);
+    assert.equal(/const TOKEN = "([0-9a-f]+)"/.exec(tools)?.[1], token);
+  }
   assert.ok(token);
 });
 
@@ -159,7 +165,12 @@ test('local product media supports video seeking and ignores non-media and symli
 test('product pages link to search results, protect drafts and copy a stable prompt', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  seed([{ ...sourceItem, kind: 'task', bucket: 'work', description: 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)' }]);
+  const description = 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)\r\n' +
+    '[Field guide](https://example.test/guide)\r\n~~~js\r\nconst x = 1;\r\n~~~';
+  seed([{ ...sourceItem, kind: 'task', bucket: 'work', description, status: 'In progress',
+    comments: [...sourceItem.comments, { author: 'Sam', body: 'Agent checklist', agentActivity: true }] },
+    { ...sourceItem, uuid: 'agent', id: 'TEST-43', title: 'Agent summary', agentActivity: true }]);
+  writeFileSync(join(productsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -168,10 +179,29 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await context.route('https://**', route => { external.push(route.request().url()); return route.abort(); });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
+  await page.goto(url('/'));
+  await page.waitForSelector('footer textarea');
+  await page.getByRole('link', { name: 'Settings and tools' }).click();
+  await page.waitForSelector('#language');
+  assert.equal(await page.evaluate(async () => (await (await fetch('/')).text()).includes('const panelId = ')), true);
+  for (const view of ['skills', 'machine', 'today']) {
+    await page.locator('[data-tab][data-view-link=' + view + ']').click();
+    await page.locator('#view-' + view).waitFor();
+  }
+  await page.reload();
+  await page.locator('#view-today').waitFor();
+  await page.getByRole('link', { name: 'Oner home' }).click();
+  await page.waitForSelector('footer textarea');
+  assert.equal(page.url(), url('/'));
+  external.length = 0;
   await page.goto(url('/products'));
-  await page.waitForSelector('footer input');
+  await page.waitForSelector('footer textarea');
   await page.keyboard.press('Control+k');
   const search = page.locator('dialog input');
+  await search.fill('Agent');
+  assert.equal(await page.textContent('#results'), 'No matches');
+  await search.fill('Sam');
+  assert.equal(await page.textContent('#results'), 'No matches');
   await search.fill('redwoods');
   const result = page.locator('#results a');
   assert.equal(await result.getAttribute('href'), '/products?item=sample-uuid');
@@ -189,28 +219,193 @@ test('product pages link to search results, protect drafts and copy a stable pro
   const other = await context.newPage();
   await other.goto(page.url());
   await page.fill('textarea[name=text]', 'Keep this draft');
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.fill('[name=description]', 'See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
+  assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
+  assert.equal(await page.getByText('Agent checklist').count(), 0);
+  const body = page.getByRole('textbox', { name: 'Description' });
+  await body.focus();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('New ');
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await page.inputValue('[name=description]'), description);
+  assert.equal(await page.isVisible('button:text-is("Save changes")'), false);
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await page.click('button:text-is("Save changes")');
-  await page.waitForSelector('article .prose a[href="https://example.test/guide"]');
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
+  const current = async () => (await getProducts()).items.find(i => i.uuid === sourceItem.uuid);
+  assert.equal((await current()).description, '**R**' + description.slice(1));
+  assert.equal(await body.locator('strong').textContent(), 'R');
+  assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/guide');
+  await body.focus();
+  await body.locator('strong').evaluate(node => window.getSelection().selectAllChildren(node));
+  await page.getByRole('button', { name: 'Italic', exact: true }).click();
+  assert.equal(await page.inputValue('[name=description]'), '***R***' + description.slice(1));
+  assert.equal(await body.locator('strong.italic').textContent(), 'R');
+  await body.fill('See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
+  await page.click('button:text-is("Save changes")');
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/Redwood_(tree)');
   assert.equal(await page.inputValue('textarea[name=text]'), 'Keep this draft');
   await page.fill('textarea[name=text]', '');
   for (const [tab, title] of [[page, 'First draft'], [other, 'Other draft']]) {
-    await tab.getByRole('button', { name: 'Edit', exact: true }).click();
-    await tab.fill('input[name=title]', title);
+    await tab.fill('textarea[name=title]', title);
   }
-  await Promise.all([other.waitForEvent('load'), other.click('button:text-is("Save changes")')]);
-  await other.waitForSelector('h1:text-is("Other draft")');
+  await other.click('button:text-is("Save changes")');
+  await other.waitForSelector('article [role=status]:text-is("Saved on this device")');
+  await other.reload();
+  await other.waitForSelector('article .prose a');
+  assert.equal(await other.inputValue('textarea[name=title]'), 'Other draft');
   assert.equal(await other.textContent('article .prose a'), 'https://example.test/guide');
   await page.click('button:text-is("Save changes")');
   await page.waitForSelector('form [role=alert]:visible');
-  assert.equal(await page.inputValue('input[name=title]'), 'First draft');
+  assert.equal(await page.inputValue('textarea[name=title]'), 'First draft');
+  assert.equal(await page.isVisible('a:text-is("Compare in a new tab")'), true);
+  assert.equal((await current()).title, 'Other draft');
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.click('summary');
-  assert.equal(await page.isVisible('[name=assignee]'), true);
+  await page.click('.metadata > summary');
+  const assignee = page.getByRole('button', { name: 'Assignee', exact: true });
+  await assignee.click();
+  const options = page.getByRole('textbox', { name: 'Search Assignee' });
+  await options.fill('Alex');
+  await options.press('Enter');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.waitForSelector('.metadata [role=status]:text-is("Saved on this device")');
+  assert.equal((await current()).assignee, 'Alex');
+  await other.getByRole('button', { name: 'Pause', exact: true }).click();
+  await other.waitForSelector('button:text-is("Continue")');
+  assert.equal((await current()).status, 'Paused');
+  await other.click('button:text-is("Continue")');
+  await other.waitForSelector('button:text-is("Pause")');
+  assert.equal((await current()).status, 'In progress');
+  await other.getByRole('link', { name: 'Show agent comments' }).click();
+  await other.getByText('Agent checklist').waitFor();
+  await other.keyboard.press('Control+k');
+  await other.locator('dialog input').fill('Agent summary');
+  assert.equal(await other.locator('#results a').getAttribute('href'), '/products?item=agent&agents=1');
   assert.deepEqual(external, []);
 });
+
+test('project capture keeps its scope, retries once and searches only visible answers', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const long = 'ExtremelyLongProjectName'.repeat(30);
+  seed([{ ...sourceItem, uuid: 'large-document', title: long, description: 'Maple season\n\n' + 'Long paragraph\n\n'.repeat(150),
+    comments: Array.from({ length: 60 }, (_, i) => ({ author: 'Robin', body: 'Field note ' + i })) }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/products?project=visual-portfolio&bucket=library'));
+  const input = page.locator('footer textarea');
+  const mode = page.getByRole('combobox', { name: 'Action' });
+  assert.equal(await mode.textContent(), 'Document');
+  await mode.click();
+  await page.getByRole('option', { name: 'Ask', exact: true }).click();
+  await input.fill('Maple');
+  await input.press('Enter');
+  await page.locator('#answer a').waitFor();
+  assert.equal(await page.locator('#answer a').textContent(), long);
+  await mode.click();
+  await page.getByRole('option', { name: 'Bug', exact: true }).click();
+  await input.fill('Wrong caption\nOn a small screen');
+  await page.route('**/api/products', async route => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await input.press('Enter');
+  await page.locator('footer [role=alert]:visible').waitFor();
+  assert.equal(await input.inputValue(), 'Wrong caption\nOn a small screen');
+  await input.press('Enter');
+  await page.waitForSelector('article .prose');
+  const created = (await getProducts()).items.filter(i => i.title === 'Wrong caption');
+  assert.deepEqual(created.map(i => [i.project, i.kind, i.description]), [['visual-portfolio', 'bug', 'On a small screen']]);
+  await page.goto(url('/products?item=large-document'));
+  const article = page.locator('article');
+  await article.waitFor();
+  assert.equal(await article.evaluate(e => e.scrollWidth === e.clientWidth && e.scrollHeight > e.clientHeight), true);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.mouse.move(0, 0);
+  const width = await article.evaluate(e => e.clientWidth);
+  await article.hover();
+  assert.equal(await article.evaluate(e => e.clientWidth), width);
+  await page.locator('footer textarea').fill('Review the notes');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByText('Review the notes', { exact: true }).waitFor();
+  const comments = (await getProducts()).items.find(i => i.uuid === 'large-document').comments;
+  assert.equal(comments.at(-1).body, 'Review the notes');
+});
+
+test('touch links, clipboard lines, imported embeds and retired assignees stay editable', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const description = '3 * 4 * 5 and src/**/*.ts\n- a\n- b\n~~~js\nconst x = 1;\n~~~~\n~~~linear-image\n{"linear-image":"test"}\n~~~\nText\n[Guide](' + url('/products?item=touch-target') + ')';
+  const uuid = 'editor-example';
+  seed([{ ...sourceItem, uuid, assignee: 'Former member', description }]);
+  writeFileSync(join(productsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/products?item=' + uuid));
+  const body = page.getByRole('textbox', { name: 'Description' });
+  assert.equal((await body.innerText()).split('\n')[0], '3 * 4 * 5 and src/**/*.ts');
+  assert.doesNotMatch(await body.innerText(), /linear-image/);
+  const popup = page.waitForEvent('popup');
+  await body.locator('a').tap();
+  const linked = await popup;
+  assert.equal(linked.url(), url('/products?item=touch-target'));
+  await linked.close();
+  await body.locator('.embedded').tap();
+  const mediaText = await body.evaluate(node => {
+    const clipboardData = new DataTransfer();
+    node.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData('text/plain');
+  });
+  assert.equal(mediaText, '~~~linear-image\n{"linear-image":"test"}\n~~~');
+  await body.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  const copied = await body.evaluate(node => {
+    const clipboardData = new DataTransfer();
+    node.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData('text/plain');
+  });
+  assert.equal(copied, description);
+  await body.getByText('Text', { exact: true }).evaluate(node => {
+    window.getSelection().collapse(node.firstChild, 0);
+  });
+  await page.keyboard.press('Backspace');
+  assert.match(await body.innerText(), /Text/);
+  assert.equal(await page.inputValue('[name=description]'), description);
+  await page.keyboard.press('ControlOrMeta+z');
+  await body.evaluate(node => window.getSelection().collapse(node.firstChild.firstChild, 0));
+  await page.keyboard.type('New ');
+  await page.getByRole('button', { name: 'Save changes' }).tap();
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
+  const current = async () => (await getProducts()).items.find(i => i.uuid === uuid);
+  assert.equal((await current()).description, 'New ' + description);
+  const blocks = '# Plan\n- Detail\n~~~json\n{"linear-image":"example"}\n~~~';
+  await body.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await body.evaluate((node, source) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', source);
+    node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  }, blocks);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  assert.equal(await page.inputValue('[name=description]'), '# **Plan**\n- **Detail**\n~~~json\n{"linear-image":"example"}\n~~~');
+  assert.equal(await body.locator('.embedded').count(), 0);
+  await page.locator('.metadata > summary').tap();
+  await page.getByRole('button', { name: 'Assignee' }).tap();
+  await page.getByRole('button', { name: 'Unassigned' }).tap();
+  await page.getByRole('button', { name: 'Save details' }).tap();
+  await page.waitForSelector('.metadata [role=status]:text-is("Saved on this device")');
+  assert.equal((await current()).assignee, null);
+});
+
 
 test('a forged Host is refused, and a write needs the token', async () => {
   const forged = await new Promise((done) => {
@@ -706,7 +901,7 @@ test('a server left from before an update of this checkout is replaced', async (
     await draft.evaluate(() => window.dispatchEvent(new Event('focus')));
     await draft.waitForSelector('#panel-update');
     assert.equal(await draft.inputValue('#language'), 'Italian');
-    await draft.route(url('/'), async route => {
+    await draft.route(url('/?view=settings'), async route => {
       const response = await route.fetch();
       const body = (await response.text()).replace(/const panelId = "[^"]+"/, 'const panelId = "other"');
       await route.fulfill({ response, body });

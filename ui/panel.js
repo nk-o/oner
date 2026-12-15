@@ -173,8 +173,8 @@ function syncUrl() {
   const params = new URLSearchParams(location.search);
   for (const key of ['range', 'from', 'to', 'view']) params.delete(key);
   for (const [k, v] of new URLSearchParams(rangeToQuery(range))) params.set(k, v);
-  const text = params.toString();
-  history.replaceState(null, '', text ? `/?${text}` : '/');
+  params.set('view', 'today');
+  history.replaceState(null, '', '/?' + params);
 }
 
 function setRange(next) {
