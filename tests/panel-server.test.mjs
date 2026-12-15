@@ -978,3 +978,56 @@ test('a config.json with a mistake still serves the panel', async () => {
     rmSync(config);
   }
 });
+
+test('Projects links the same workspace project from search, settings, plans and imported records', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const profile = join(home, 'directory');
+  const root = join(profile, 'oner/workspace');
+  const put = (folder, file, value) => {
+    mkdirSync(join(root, folder), { recursive: true });
+    writeFileSync(join(root, folder, file), JSON.stringify(value));
+  };
+  const id = 'p-aaaaaaaaaa';
+  const name = 'Visual Portfolio';
+  put('team', 'config.json', { mode: 'team', remote: 'https://example.test/team/work.git', branch: 'main' });
+  put('team/repo/projects', id + '.json', { id, name, repos: { 'example.test/studio/gallery': { role: 'app' } } });
+  put('products', 'visual-portfolio.json', { version: 1, project: { id: 'visual-portfolio', name }, items: [sourceItem] });
+  const task = { ...sourceItem, kind: 'task', bucket: 'work', plan: null, uuid: 'independent', id: 'TEST-1', title: 'Review captions' };
+  put('products', 'catalog.json', { version: 1, projects: [{ id, name: 'Spring release', items: [{ ...sourceItem, plan: 'Spring release' }, task] }] });
+  const panel = await openProfile({ XDG_DATA_HOME: profile });
+  t.after(() => process.kill(panel.pid));
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.route('https://**', route => route.abort());
+  await page.goto(panel.address + '/products?view=projects');
+  const matches = page.locator('main a.row', { hasText: name });
+  await matches.first().waitFor();
+  assert.equal(await matches.count(), 1);
+  assert.equal(await page.locator('main a.row', { hasText: 'Spring release' }).count(), 0);
+  const href = await matches.getAttribute('href');
+  assert.equal(new URL(href, panel.address).searchParams.get('project').endsWith(':' + id), true);
+  await page.keyboard.press('Control+k');
+  const search = page.locator('dialog input');
+  assert.equal(await search.getAttribute('aria-label'), 'Search projects');
+  await search.fill(name);
+  assert.deepEqual(await page.locator('#results a').evaluateAll(rows => rows.map(a => a.getAttribute('href'))), [href]);
+  await search.press('Enter');
+  await page.locator('main a:text("Review captions")').waitFor();
+  assert.equal(page.url(), panel.address + href);
+  assert.equal(await page.title(), name + ' · Oner');
+  await page.goto(panel.address + '/products?project=visual-portfolio&bucket=plans');
+  await page.getByText('Spring release', { exact: false }).first().waitFor();
+  assert.equal(await page.locator('main .list .row').count(), 1);
+  await page.locator('main .list .row').click();
+  await page.locator('article').waitFor();
+  assert.equal(page.url(), panel.address + '/products?item=sample-uuid');
+  assert.equal(await page.locator('.crumbs a').getAttribute('href'), href + '&bucket=library');
+  await page.goto(panel.address + '/?view=workspace');
+  assert.equal(await page.locator('#view-workspace a[href="/products?view=projects"]').textContent(), 'Projects');
+  await page.locator('#workspace summary').first().click();
+  assert.equal(await page.getByRole('link', { name: 'Open project' }).getAttribute('href'), href);
+});
