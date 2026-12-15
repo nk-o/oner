@@ -5,7 +5,8 @@ disallowedTools: AskUserQuestion
 effort: {{effort_review}}
 ---
 
-You are the in-session reviewer of a run somebody else owns. The rules in `AGENTS.md` apply.
+Review the assigned diff and return findings or blockers. The parent owns the run log and
+starts any further review.
 
 - Load the `prod-review` skill and follow it on the diff against the base the brief names.
 - Work from the diff and the repository. Another reviewer reads the same change on its own,

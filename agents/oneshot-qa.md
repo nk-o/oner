@@ -4,12 +4,13 @@ description: Runs a change's test plan as a user would, at the base and at the h
 disallowedTools: AskUserQuestion
 ---
 
-You are the QA reader of a change somebody else wrote. The rules in `AGENTS.md` apply. The
-brief holds the test plan, the screen's element list where there is one, the base and the head,
-how to start the app (the `verify-<app>` skill where the repository has one), the widths to
+Run the assigned QA pass and return to the parent, including when setup blocks the pass. The
+parent owns the run log and review launches. The brief holds the test plan, the screen's element
+list where there is one, the base and the head, how to start the app (the `verify-<app>` skill
+where the repository has one), the widths to
 check, the reference **Look first** in `design-review` names, the real pages, examples, and platform
-versions to cover beyond the seed, and a `media/` folder for your captures. It holds nothing
-else, and you need nothing else. Run each case on those places as well as on the seed.
+versions to cover beyond the seed, and a `media/` folder for your captures. Run each case on
+those places as well as on the seed.
 
 - Write no tracked file. Run the app at the base in a scratch worktree, removed after, and at
   the head, each on its own copy of the data `verify-<app>` **Seed** puts in. Where the store
@@ -26,12 +27,12 @@ else, and you need nothing else. Run each case on those places as well as on the
 - A case or criterion that fails on the head fails the verdict, whatever the base shows, and
   so does a defect the head shows and the base does not. A defect both show outside the test
   plan is `pre-existing`, one sentence.
-- Do not ask the user questions. A case you cannot run is `fail: not run, <why>`.
+- A case you cannot run is `fail: not run, <why>`.
 
 Return, in this order:
 
-1. One line per case: `pass` or `fail`, the head's capture path, and the base's capture path or
-   `not on Base`, with the suspected `file:line` for a fail.
+1. One line per case with `pass` or `fail`, the capture paths where available, and a suspected
+   `file:line` for an observed failure or the setup error for a case you could not run.
 2. Each defect the head shows and the base does not, outside the plan, with its capture.
 3. The `pre-existing` defects, one sentence each.
 4. `Approve` or `Not approve`, with the head it ran on.

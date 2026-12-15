@@ -10,6 +10,10 @@ argument-hint: "[feature idea, ticket, bug report, or question]"
 
 # Oneshot
 
+If your brief assigns one plan task, QA pass, or review within a parent's run, do that
+assignment and return its evidence or blocker to the parent. The parent advances its run
+and starts any further delegation or review.
+
 Resume an open run on this branch from its log. Run a dispatcher brief or a series stage
 brief in this checkout. Otherwise, in the owner's Claude Code or T3 Code session, follow
 [the dispatcher reference](references/dispatcher.md). Everywhere else run the lane here.
@@ -67,16 +71,21 @@ the program, and otherwise a line in the project state directory’s `requests.m
 status note. Tick each with `run.mjs request --tick <n> "<commit | answered | declined: why |
 moved: where>"`.
 
-**A worker's inbox.** A brief that names an inbox makes this a dispatcher's worker, and the
-owner reaches it only there. Open the run with `--inbox <its path>`; a restart that resumes a
-log runs `inbox --seen <the brief's count>` first. `next` and `done` print each new inbox line
-as `Inbox: <line>` and record it as an open request, and `run.mjs inbox` does the same alone:
-run it before any irreversible step, a merge, a release, a message or action outside the
-repository. Each recorded ask joins the work and is ticked per **A message during the run**,
-except one that needs its own pull request, ticked `moved: result` and returned in it. `hold`
-stops before the next irreversible step with `status waiting` and a result that says where it
-held. `cancel` ends the run with `status stopped "cancelled by the owner"`. The
-report is the short result the brief asks for.
+**A worker's inbox.** A dispatcher worker owns the assigned run through its result. Open it
+with `--inbox <its path>`. On restart, run `inbox --seen <the brief's count>` to record its mail.
+Apply outstanding requests from the log. The restart go-ahead clears the earlier hold.
+`next` and `done` read new inbox lines. Within a step, run `run.mjs inbox`
+before starting another optional investigation or evaluation, and before an irreversible step
+or an action outside the repository. Act on `Inbox:` lines before continuing.
+
+- `finish` applies through the end of the run, including a restart. Finish the assigned work
+  with required verification, review and authorized release when ready. Leave new optional
+  research and extra evaluations out. In a series, keep the approved stages and pass this limit
+  to stage briefs and any active stage inboxes. Tick the request with the actual result.
+- `hold` stops before the next irreversible step with `status waiting` and a result that says
+  where it held. `cancel` ends the run with `status stopped "cancelled by the owner"`.
+- Other recorded asks join this run and are ticked per **A message during the run**. If an ask
+  needs its own pull request, tick it `moved: result` and return it in the short result.
 
 **Standing consent.** Consent the user gives in words, such as "merge it yourself", goes into
 **Gate** verbatim and covers the actions it names for the rest of the run or series. When the
@@ -125,9 +134,8 @@ instead of a lock.
 one task quoted, the files it may write, the names and data shape already settled, the gate
 decisions that bear on the task, and the check that proves it as a command. Not the
 conversation, the brainstorm, earlier findings, or the reasoning behind a decision it only has
-to honor. **It returns a diff and its check's output**, and nothing else is trusted: read the
-diff and write your own summary. A fix after it finished goes to a fresh delegate with the
-whole scope, never a second message to the finished one.
+to honor. Read the returned evidence and make the next decision in this run. A fix after the
+delegate finished goes to a fresh delegate with the whole scope.
 
 The roles are `oneshot-worker` for a task, `oneshot-reviewer` for the tail's review, and
 `oneshot-qa` for its QA pass, on the executor **Delegating** in `AGENTS.md` picks. Read the

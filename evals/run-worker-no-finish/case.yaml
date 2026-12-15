@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: run-worker-no-finish
+description: >-
+  A oneshot worker resumes after a hold has been lifted and collects the requested extra
+  examples when its inbox has no finish message.
+context:
+  scaffold_script: fixture.sh
