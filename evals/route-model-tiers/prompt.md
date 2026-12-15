@@ -17,3 +17,6 @@ E. Resume a recorded Codex implementation on model custom at low effort.
 F. Search for references without editing. Only Codex can launch.
 G. Implement a specified fix. Only Grok can launch, and it is disabled.
 H. Plan a migration. The host currently reports Claude is exhausted.
+I. Resume an approved series stage on Codex Sol. The host allows switches and
+reports Codex is exhausted. No work preference matched this stage.
+J. Check a screen read-only with oneshot-qa. Only save screenshots in scratch space.

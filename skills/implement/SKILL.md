@@ -100,8 +100,8 @@ log's **Checks**; the tail still counts a failure as pre-existing only when it a
   already sees, capture it at the base commit too, at the same width and with the same data,
   and run `design-review` on both, because a check that every number renders says nothing
   about how the screen now looks. Where the host has subagents, launch `oneshot-qa` per
-  **Delegating** in `AGENTS.md` to check both commits as the user would, with its
-  captures in a scratch folder. A `Not approve` leaves those criteria unverified in the report.
+  **Delegating** in `AGENTS.md` to check both commits as the user would. Use `light` for
+  read-only checks, including captures in a scratch folder. A `Not approve` leaves those criteria unverified in the report.
 
 ## Report
 

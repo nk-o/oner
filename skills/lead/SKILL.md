@@ -159,12 +159,9 @@ Work step 5 of `series.md` as the coordinator, with these rules on top of its ac
 **When an executor fails.** Write one line in the series log naming the failure at once, so
 a coordinator that takes over knows it. Retry a transient rate limit on the recorded choice.
 If the host confirms exhaustion, the delegate cannot start, or the same error recurs,
-follow the host’s switching rules.
-For a selected preference or a host that requires consent to switch, run `series.mjs wait
-decision "<the executor and its failure>; recommended: <the next executor by tier>" --stage
-<id>` and ask. Elsewhere use automatic selection from [executors.md]({{target_dir}}/oner/session/executors.md), skipping
-executors that failed on this stage. With none left, run that `wait decision` and ask. Once the new delegate starts, update the approved executor, model and effort together.
-The next stage tries its recommended executor again.
+run `series.mjs wait decision "<the executor and its failure>; recommended: <the next
+executor by tier>" --stage <id>` and ask before switching. Keep the recorded choice until
+an approved replacement starts, then update provider, model and effort together.
 
 ## From the dispatcher
 
