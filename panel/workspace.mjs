@@ -57,7 +57,7 @@ function repository(key) {
 }
 
 // A failed sync can leave an attempt in the index, working tree or a local commit.
-export function confirmed(root, branch, requireBranch = false) {
+export function confirmedHead(root, branch, requireBranch = false) {
   if (statSync(join(root, 'sync.lock'), { throwIfNoEntry: false })) return false;
   const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
     cwd: join(root, 'repo'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
@@ -65,10 +65,14 @@ export function confirmed(root, branch, requireBranch = false) {
   try {
     if (requireBranch && git('branch', '--show-current') !== branch) return false;
     const [head, remote] = git('rev-parse', 'HEAD', 'refs/remotes/origin/' + branch).split('\n');
-    return head === remote && !git('status', '--porcelain');
+    return head === remote && !git('status', '--porcelain') ? head : null;
   } catch {
     return false;
   }
+}
+
+export function confirmed(root, branch, requireBranch = false) {
+  return Boolean(confirmedHead(root, branch, requireBranch));
 }
 
 function projectDetails(state, project, root, branch) {

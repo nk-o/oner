@@ -1,0 +1,106 @@
+import { execFileSync } from 'node:child_process';
+import { constants, lstatSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { commit } from '../skills/oneshot/state-lock.mjs';
+import { buckets, isMedia, kinds } from '../ui/project-model.mjs';
+
+export const pilot = 'visual-portfolio';
+export const present = value => typeof value === 'string' && value.trim().length > 0;
+export const emptyChanges = () => ({ version: 1, items: [], edits: [] });
+
+export function workFolder(root) {
+  const projects = join(root, 'projects');
+  const folder = join(projects, 'work');
+  for (const dir of [projects, folder]) {
+    const stat = lstatSync(dir, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) throw new Error('Expected a work directory.');
+  }
+  return folder;
+}
+
+export function trackedFile(folder, path) {
+  const entry = execFileSync('git', ['--no-optional-locks', 'ls-tree', 'HEAD', '--', path], {
+    cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  return /^100(?:644|755) blob /.test(entry);
+}
+
+export function readChanges(folder, tracked = false) {
+  const raw = read(join(folder, tracked ? 'changes.json' : 'local.json'));
+  if (raw === null) return { raw, changes: emptyChanges() };
+  if (tracked && !trackedFile(folder, 'changes.json')) throw new Error('Unconfirmed team changes.');
+  const changes = JSON.parse(raw);
+  if (changes.version !== 1 || !Array.isArray(changes.items) || !Array.isArray(changes.edits)) throw new Error('Invalid work changes.');
+  return { raw, changes };
+}
+
+export function saveLocal(folder, raw, changes) {
+  const file = join(folder, 'local.json');
+  return commit([{ file, raw, next: JSON.stringify(changes) }], [file + '.lock']);
+}
+
+export function read(path) {
+  try {
+    const stat = lstatSync(path);
+    if (!stat.isFile()) throw new Error('Expected a regular work file.');
+    return readFileSync(path, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK });
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+export function imported(root) {
+  const raw = read(join(root, pilot + '.json'));
+  if (raw === null) return { items: [] };
+  const data = JSON.parse(raw);
+  if (data.version !== 1 || data.project?.id !== pilot || !Array.isArray(data.items)) throw new Error();
+  return { project: data.project, items: records(data.items, pilot) };
+}
+
+export function records(rows, project) {
+  const items = new Map();
+  for (const item of rows) {
+    if (!present(item.uuid) || !present(item.id) || !present(item.title) || !present(item.status) ||
+        !kinds.includes(item.kind) || !Object.hasOwn(buckets, item.bucket) || typeof item.description !== 'string' ||
+        ![item.creator, item.assignee, item.plan].every(v => v == null || typeof v === 'string') ||
+        ![item.labels, item.related, item.relatedProjects].every(v => v == null || Array.isArray(v) && v.every(present)) ||
+        !Array.isArray(item.comments) || !item.comments.every(c => typeof c?.body === 'string') ||
+        !Array.isArray(item.attachments) || !item.attachments.every(a => present(a?.url) || isMedia(a?.localFile))) throw new Error();
+    const comments = item.comments.map(c => ({ ...c, author: present(c.author) ? c.author : 'Unknown' }));
+    items.set(item.uuid, { ...item, project, comments });
+  }
+  return [...items.values()];
+}
+
+export function catalogItems(root, ids, warnings, tracked = false) {
+  const items = [];
+  if (ids && !ids.size) return items;
+  const raw = read(join(root, 'catalog.json'));
+  if (raw === null) return items;
+  if (tracked && !trackedFile(root, 'catalog.json')) throw new Error();
+  const catalog = JSON.parse(raw);
+  if (catalog.version !== 1 || !Array.isArray(catalog.projects)) throw new Error();
+  for (const entry of catalog.projects) {
+    const project = ids ? ids.get(entry?.id) : 'personal';
+    if (!project) continue;
+    try {
+      if (!Array.isArray(entry.items)) throw new Error();
+      for (const item of records(entry.items, project)) {
+        items.push(item);
+      }
+    } catch {
+      warnings.push('Could not read one project in the catalog.');
+    }
+  }
+  return items;
+}
+
+export function readRoster(root) {
+  const raw = read(join(root, 'roster.json'));
+  if (raw === null) return null;
+  const roster = JSON.parse(raw);
+  if (roster?.version !== 1 || !present(roster.me) || !Array.isArray(roster.people) || !roster.people.every(present)) throw new Error();
+  const me = roster.me.trim();
+  return { me, people: [...new Set([...roster.people.map(name => name.trim()), me])] };
+}

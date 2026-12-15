@@ -1,0 +1,399 @@
+import { constants, lstatSync } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { commit } from '../skills/oneshot/state-lock.mjs';
+import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
+import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
+import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
+import { catalogItems, imported, pilot, present, read, readChanges, readRoster, records, saveLocal, trackedFile, workFolder } from './project-storage.mjs';
+import { revision, workspaceRoot } from './workspace.mjs';
+
+const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+const conflict = { status: 409, error: 'Changed in another tab. Copy your draft and reload to compare.' };
+const unavailable = { status: 503, error: 'Could not confirm the team update. Check your connection and retry.' };
+const changed = { status: 409, error: 'Workspace or access changed. Check the project and reload before sharing.' };
+const missing = { status: 404, error: 'Item unavailable. Reload the page.' };
+const recordKey = ({ uuid, scope }) => `${scope ?? ''}:${uuid}`;
+
+const fields = {
+  project: present,
+  title: present,
+  description: value => typeof value === 'string',
+  kind: value => kinds.includes(value),
+  bucket: value => typeof value === 'string' && Object.hasOwn(buckets, value),
+  status: value => statuses.includes(value),
+  assignee: value => value === null || present(value),
+  executor: value => value === null || present(value),
+  plan: value => value === null || present(value),
+};
+
+function apply(body, items, local, available, resolveProject, roster) {
+  const { action, uuid, project, title, kind, description = '' } = body;
+  const item = items.find(row => row.uuid === uuid);
+  const updatedAt = new Date().toISOString();
+  if (action === 'create' && requestId(uuid) && present(title) && typeof description === 'string' && kinds.includes(kind) && available.has(project)) {
+    if (item) {
+      const original = local.items.find(row => row.uuid === uuid);
+      const matches = original && (!roster?.shared || original.creator === roster.me) &&
+        resolveProject(original.project) === project && original.title === title && original.kind === kind && original.description === description;
+      return matches ? { uuid } : conflict;
+    }
+    local.items.push({
+      uuid, project, id: 'ON-' + (roster?.shared ? uuid.slice(0, 8).toUpperCase() : local.items.length + 1),
+      title, kind, description,
+      bucket: isDocument(kind) ? 'library' : 'work', status: 'To do', creator: roster?.me ?? 'Me',
+      assignee: null, executor: null, plan: null, comments: [], createdAt: updatedAt, updatedAt,
+    });
+    return { uuid };
+  }
+  if (!item) return missing;
+  let edit = local.edits.find(row => row.uuid === uuid);
+  const patch = {};
+  if (action === 'comment' && requestId(body.id) && present(body.text)) {
+    const comments = edit?.comments ?? [];
+    const saved = comments.find(c => c.id === body.id);
+    if (saved) return saved.body === body.text && (!roster?.shared || saved.author === roster.me) ? { uuid } : conflict;
+    patch.comments = [...comments, { id: body.id, author: roster?.me ?? 'Me', body: body.text, createdAt: updatedAt }];
+  } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
+    for (const [key, value] of Object.entries(body.changes)) {
+      if (!Object.hasOwn(fields, key) || !fields[key](value) || (key === 'project' && !available.has(value))) {
+        return { status: 400, error: 'Invalid field.' };
+      }
+      if (value === item[key]) continue;
+      if (key === 'assignee' && value !== null && roster && !roster.people.includes(value)) {
+        return { status: 400, error: 'Choose an assignee from People.' };
+      }
+      const before = key === 'project' ? resolveProject(body.before[key]) : body.before[key];
+      if ((item[key] ?? null) !== before) return conflict;
+      patch[key] = value;
+    }
+  } else {
+    return { status: 400, error: 'Check the title or comment and try again.' };
+  }
+  if (!Object.keys(patch).length) return { uuid };
+  if (!edit) {
+    edit = { uuid, comments: [] };
+    local.edits.push(edit);
+  }
+  Object.assign(edit, patch, { updatedAt });
+  if (roster?.shared) edit.updatedBy = roster.me;
+  return { uuid };
+}
+
+function sharedWork(folder, ids, imported) {
+  const { changes } = readChanges(folder, true);
+  for (const item of changes.items) {
+    if (!requestId(item.uuid) || !present(item.project) || !present(item.creator)) throw new Error();
+    records([{ attachments: [], ...item }], item.project);
+  }
+  for (const edit of changes.edits) {
+    if (!present(edit.uuid) || !Array.isArray(edit.comments) ||
+        edit.comments.some(c => !requestId(c.id) || !present(c.author) || !present(c.body))) throw new Error();
+    for (const [key, value] of Object.entries(edit)) {
+      if (['uuid', 'comments', 'updatedBy', 'updatedAt'].includes(key)) continue;
+      if (!Object.hasOwn(fields, key) || !fields[key](value)) throw new Error();
+    }
+  }
+  const edits = new Map(changes.edits.map(edit => [edit.uuid, edit]));
+  if (edits.size !== changes.edits.length) throw new Error();
+  const created = changes.items.filter(item => ids.has(item.project)).map(item => ({ ...item, project: ids.get(item.project) }));
+  const source = [...imported, ...created];
+  if (new Set(source.map(item => item.uuid)).size !== source.length) throw new Error('Duplicate team record.');
+  const items = source.flatMap(item => {
+    const edit = edits.get(item.uuid);
+    if (!edit) return [item];
+    const project = edit.project ? ids.get(edit.project) : item.project;
+    if (!project) return [];
+    return [{ ...item, ...edit, project, statusType: edit.status ? null : item.statusType,
+      comments: [...item.comments, ...edit.comments] }];
+  });
+  const people = new Set(created.map(i => i.creator));
+  for (const item of items) {
+    const edit = edits.get(item.uuid);
+    if (!edit) continue;
+    for (const name of [edit.updatedBy, edit.assignee, ...edit.comments.map(c => c.author)]) {
+      if (present(name)) people.add(name);
+    }
+  }
+  return { changes, items, people };
+}
+
+const writerFile = (root, version) => join(root, 'writer-' + version + '.json');
+
+function validWriter(name) {
+  return present(name) && name.trim() === name && !/[\r\n]/.test(name) && name !== 'Me';
+}
+
+function identity(root, version, team) {
+  const raw = read(writerFile(root, version));
+  if (raw === null) return undefined;
+  const { name } = JSON.parse(raw);
+  if (!validWriter(name)) throw new Error('Invalid team display name.');
+  team.checkProjectText('Your name', name, 80);
+  return name;
+}
+
+function share(workspace, root, body, connections) {
+  const connection = connections.get(projectScope(body.project));
+  if (!connection || connection.version !== body.team || !connection.current()) return changed;
+  const { name, scoped, team: reader, folder } = connection;
+  const entries = reader.projects(reader.view());
+  const source = entries.find(p => scoped(p.id) === body.project);
+  const repo = source && Object.keys(source.repos).find(reader.allowed);
+  if (!repo) return changed;
+  const team = createTeam(workspace, repo, name);
+  if (revision(name, team.config()) !== body.team || !team.teamMode()) return changed;
+  if (body.action === 'refresh') return team.sync({ push: false }).online ? {} : unavailable;
+  if (!connection.checkedHead()) return unavailable;
+  const me = identity(root, body.team, team);
+  if (body.action === 'identify') {
+    const name = body.name;
+    if (!validWriter(name)) return { status: 400, error: 'Enter your name for the team.' };
+    team.checkProjectText('Your name', name, 80);
+    if (me) return me === name ? { writer: me } : changed;
+    const file = writerFile(root, body.team);
+    return commit([{ file, raw: null, next: JSON.stringify({ name }) }], [file + '.lock']) ? { writer: name } : changed;
+  }
+  if (!me || body.writer !== me) return changed;
+  const updateWork = entries => {
+    workFolder(join(connection.dir, 'repo'));
+    const repos = new Map(entries.flatMap(p => {
+      const key = Object.keys(p.repos).find(team.allowed);
+      return key ? [[p.id, key]] : [];
+    }));
+    if (!repos.has(source.id)) return { result: changed };
+    const ids = new Map(entries.flatMap(p => [p.id, ...(p.aliases ?? [])].map(id => [id, p.id])));
+    const rows = catalogItems(folder, ids, [], true);
+    const { items, changes, people } = sharedWork(folder, ids, rows);
+    const item = items.find(row => row.uuid === body.uuid);
+    const input = { ...body, project: source.id };
+    const sources = [repos.get(source.id)];
+    if (body.action === 'edit' && Object.hasOwn(body.changes ?? {}, 'project')) {
+      const target = entries.find(p => scoped(p.id) === body.changes.project);
+      if (!target || !repos.has(target.id) || body.before?.project !== body.project) return { result: changed };
+      input.changes = { ...body.changes, project: target.id };
+      input.before = { ...body.before, project: source.id };
+      sources.push(repos.get(target.id));
+    }
+    if (body.action !== 'create' && item?.project !== source.id) {
+      const moved = item && input.changes?.project === item.project &&
+        Object.entries(input.changes).every(([key, value]) => item[key] === value);
+      return { result: moved ? { uuid: item.uuid } : changed };
+    }
+    for (const value of [input.title, input.description, input.text]) team.checkProjectText('This change', value);
+    for (const [key, value] of Object.entries(input.changes ?? {})) {
+      team.checkProjectText('This change', value, undefined, key === 'description' ? item?.description : undefined);
+    }
+    const author = { me, shared: true, people: [...people, me] };
+    const result = apply(input, items, changes, repos, id => ids.get(id), author);
+    if (result === conflict) return { result: { status: 409, error: 'The team version changed. Compare it with your draft before saving.' } };
+    return result.error ? { result } : { result, next: changes, sources };
+  };
+  return team.sync({ updateWork }).result ?? unavailable;
+}
+
+function scopedWork(connection, { ids, projects }, root, warnings) {
+  const { folder, name, scope, version } = connection;
+  const people = new Set();
+  let items = [];
+  const head = connection.checkedHead();
+  let readOnly = !head;
+  if (readOnly && projects.length) warnings.push(`The shared catalog in ${name} is unavailable. Try again after workspace sync finishes.`);
+  if (!readOnly) {
+    try {
+      items = catalogItems(folder, ids, warnings, true);
+    } catch {
+      readOnly = true;
+      warnings.push(`Could not read the shared catalog in ${name}. Refresh to try again.`);
+    }
+    if (!readOnly) {
+      try {
+        const work = sharedWork(folder, ids, items);
+        items = work.items;
+        for (const person of work.people) people.add(person);
+      } catch {
+        readOnly = true;
+        warnings.push(`Could not read team changes in ${name}. Refresh to try again.`);
+      }
+    }
+  }
+  let writer;
+  try {
+    writer = identity(root, version, connection.team);
+    if (writer) people.add(writer);
+  } catch {
+    readOnly = true;
+    warnings.push(`Could not read your team display name for ${name}. Check your local profile.`);
+  }
+  if (!connection.current() || (head && connection.checkedHead() !== head)) throw new Error('Workspace changed during read.');
+  return { items: items.map(item => ({ ...item, scope })), workspace: { name, version, writer, readOnly, people: [...people] } };
+}
+
+function readLocal(root, teams, warnings) {
+  let roster, imports, source = { items: [] };
+  try {
+    roster = readRoster(root);
+  } catch {
+    warnings.push('Could not load the People roster. Check the file and reload.');
+  }
+  try {
+    imports = JSON.parse(read(join(root, 'imports.json')));
+  } catch {
+    warnings.push('Could not read the imported project locations. Check the file and reload.');
+  }
+  try {
+    source = imported(root);
+  } catch {
+    warnings.push('Could not load the project import. Check the files and reload.');
+  }
+  const projects = [{ id: 'personal', name: 'Personal' }];
+  const items = new Map();
+  const bound = teams.get(projectScope(imports?.pilotProject));
+  const pilotProject = bound?.catalog.ids.get(imports.pilotProject.split(':').at(-1)) ?? pilot;
+  if (pilotProject === pilot) projects.push({ id: pilot, name: source.project?.name || 'Visual Portfolio' });
+  for (const item of source.items) items.set(item.uuid, { ...item, project: pilotProject });
+  try {
+    const { catalog } = teams.get(imports?.catalog) ?? {};
+    if (catalog || !imports?.catalog) {
+      for (const item of catalogItems(root, catalog?.ids, warnings)) {
+        if (!items.has(item.uuid)) items.set(item.uuid, { ...item,
+          relatedProjects: item.relatedProjects?.map(key => catalog?.ids.get(key)).filter(Boolean) });
+      }
+    }
+  } catch {
+    warnings.push('Could not load the local catalog. Check the import and reload.');
+  }
+  return { projects, items, roster, pilotProject };
+}
+
+export function projects(body, activity, sharedUuid, scope) {
+  if (sharedUuid && !validScope.test(scope ?? '')) return { status: 400, error: 'Choose a workspace for the team record.' };
+  const workspace = workspaceRoot();
+  const root = workFolder(workspace);
+  const warnings = [];
+  const connections = teamConnections(workspace, warnings);
+  if (body && Object.hasOwn(body, 'team')) {
+    try {
+      return share(workspace, root, body, connections);
+    } catch (error) {
+      return error instanceof TeamRefusal ? { status: 400, error: error.message } : unavailable;
+    }
+  }
+  const { raw, changes: local } = readChanges(root);
+  const edits = new Map(local.edits.map(edit => [recordKey(edit), edit]));
+  const teams = new Map();
+  for (const connection of connections.values()) {
+    try {
+      const catalog = teamProjects(connection, !body && activity);
+      teams.set(connection.scope, { catalog, ...scopedWork(connection, catalog, root, warnings) });
+    } catch {
+      warnings.push(`Could not load workspace ${connection.name}. Check the connection and reload.`);
+    }
+  }
+  const { projects, items: importedItems, roster, pilotProject } = readLocal(root, teams, warnings);
+  const workspaces = Object.fromEntries([...teams].map(([key, { workspace }]) => [key, workspace]));
+  const aliases = new Map([...teams.values()].flatMap(({ catalog }) => catalog.aliases));
+  for (const { catalog } of teams.values()) projects.push(...catalog.projects);
+  const available = new Set(projects.map(p => p.id));
+  const writable = new Set(projects.filter(p => p.shared).map(p => p.id));
+  const resolveProject = id => id === pilot ? pilotProject : aliases.get(id) ?? id;
+  const teamItems = [...teams.values()].flatMap(({ catalog, items }) => items.map(item => ({
+    ...item, relatedProjects: item.relatedProjects?.map(key => catalog.ids.get(key)).filter(Boolean),
+  })));
+  const personalItems = [...importedItems.values(), ...local.items].map(({ scope, ...item }) => item);
+  const originals = [...teamItems, ...personalItems];
+  const merge = item => {
+    const edit = edits.get(recordKey(item));
+    const canShare = item.scope && writable.has(item.project) && !workspaces[item.scope].readOnly;
+    const originalProject = resolveProject(item.project);
+    const destination = resolveProject(edit?.project);
+    const project = available.has(destination) ? destination : available.has(originalProject) ? originalProject : 'personal';
+    if (item.scope && sharedUuid === item.uuid && scope === item.scope) {
+      return { ...item, shared: canShare, readOnly: !canShare, localCopy: Boolean(edit) };
+    }
+    if (!edit) return { ...item, project, ...(item.scope && { shared: Boolean(canShare), readOnly: !canShare }) };
+    const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
+    const { sourceProject, scope: editScope, ...changes } = edit;
+    return { ...item, ...changes, project, ...(item.scope && { shared: false, teamCopy: true }), updatedAt,
+      statusType: edit.status ? null : item.statusType, comments: [...item.comments, ...edit.comments] };
+  };
+  const items = originals.map(merge);
+  if (!body) return {
+    projects, pilotProject, projectAliases: Object.fromEntries(aliases), people: roster?.people ?? [],
+    me: roster?.me ?? 'Me', workspaces, items, warning: warnings.join(' ') || undefined,
+  };
+  const editScope = body.scope;
+  if (editScope !== undefined && (typeof editScope !== 'string' || !validScope.test(editScope) || body.action === 'create')) return changed;
+  const scoped = items.filter(item => item.scope === editScope);
+  const localChanges = { ...local, edits: local.edits.filter(edit => edit.scope === editScope) };
+  if (body.action === 'create') body = { ...body, project: resolveProject(body.project) };
+  if (body.action === 'edit' && body.changes?.project) {
+    const project = resolveProject(body.changes.project);
+    if (editScope && projectScope(project) && projectScope(project) !== editScope) return changed;
+    body = { ...body, changes: { ...body.changes, project } };
+  }
+  const result = apply(body, scoped, localChanges, available, resolveProject, roster);
+  if (result.error) return result;
+  const edit = localChanges.edits.find(row => row.uuid === body.uuid);
+  if (edit && !edits.has(recordKey({ uuid: body.uuid, scope: editScope }))) {
+    if (editScope) edit.scope = editScope;
+    const source = originals.find(item => item.uuid === body.uuid && item.scope === editScope);
+    if (source && (source.scope || importedItems.has(source.uuid))) edit.sourceProject = source.project;
+    local.edits.push(edit);
+  }
+  return saveLocal(root, raw, local) ? result : conflict;
+}
+
+const types = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
+
+export async function media(path, range, res) {
+  const [kind, ...parts] = path.split('/');
+  const name = parts.at(-1);
+  if (!isMedia(name)) return false;
+  const workspace = workspaceRoot();
+  let dir, connection, head;
+  const isDirectory = path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
+  if (kind === 'personal' && parts.length === 1) {
+    const root = workFolder(workspace);
+    dir = [join(root, pilot + '-media'), join(root, 'media')].find(dir =>
+      isDirectory(dir) && lstatSync(join(dir, name), { throwIfNoEntry: false })?.isFile());
+    if (!dir) return false;
+  } else if (kind === 'team' && parts.length === 2 && validScope.test(parts[0])) {
+    connection = teamConnections(workspace).get(parts[0]);
+    head = connection?.checkedHead();
+    if (!head) return false;
+    const { folder } = connection;
+    const { ids } = teamProjects(connection);
+    dir = join(folder, 'media');
+    if (!isDirectory(dir) || !trackedFile(folder, 'media/' + name)) return false;
+    const rows = catalogItems(folder, ids, [], true);
+    if (!rows.some(item => item.attachments.some(a => a.localFile === name))) return false;
+  } else {
+    return false;
+  }
+  const ext = name.split('.')[1];
+  const file = await open(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || !stat.size || (connection && connection.checkedHead() !== head)) return false;
+    const { size } = stat;
+    const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+    const start = match ? Number(match[1]) : 0;
+    const end = match?.[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    if (start > end) {
+      res.writeHead(416, { 'Content-Range': 'bytes */' + size }).end();
+      return true;
+    }
+    res.writeHead(match ? 206 : 200, {
+      'Content-Type': types[ext], 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
+      ...(match && { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size }),
+    });
+    await pipeline(file.createReadStream({ start, end }), res);
+    return true;
+  } finally {
+    await file.close();
+  }
+}

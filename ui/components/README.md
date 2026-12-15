@@ -1,5 +1,5 @@
 Run `npm ci` and `npm run build` here after editing the controls. Commit the generated
-`../product-controls.js` and `NOTICES.txt`. The panel serves this bundle directly so
+`../project-controls.js` and `NOTICES.txt`. The panel serves this bundle directly so
 installing or opening Oner needs neither a package manager nor a network connection.
 
 The Popover and Select components adapt shadcn/ui's new-york-v4 registry components

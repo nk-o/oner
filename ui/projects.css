@@ -39,6 +39,7 @@ h1 :is(.logo,.initial) { width: 39px; height: 39px; font-size: 19px; }
 .row > .badge { flex: none; }
 .home .row { font-size: 17px; padding-block: 9px; }
 .home .row > small { font-size: 20px; font-weight: 310; }
+.home .row > .scope-label { font-size: 13px; font-weight: 430; }
 .name { min-width: 0; }
 .name > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .name small { display: block; margin-top: 2px; }
@@ -93,10 +94,11 @@ textarea[name=title] { display: block; width: 100%; padding: 0; resize: none; ov
 .body { margin-bottom: 16px; }
 .prose { font-size: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .body .prose { outline: none; min-height: 56px; }
+.body .prose:focus .inline-media, article form[data-dirty] .inline-media { display: none; }
 .body:has(.prose:focus-visible), .detail h1:focus-within { box-shadow: -2px 0 #ccc; padding-left: 9px; margin-left: -9px; }
 .prose p:empty { height: .85em; }
 .prose p:only-child:has(>br:only-child)::before { content: 'Add a description…'; color: var(--quiet); pointer-events: none; float: left; height: 0; }
-article form:not([data-dirty]) .prose:not(:focus) .syntax { display: none; }
+article > .body .syntax, article form:not([data-dirty]) .prose:not(:focus) .syntax { display: none; }
 .embedded { display: inline-block; border-radius: 6px; background: var(--soft); padding: 2px 8px; color: var(--quiet); font-size: 13px; }
 .syntax { color: var(--quiet); }
 h3, .heading { font-size: 18px; font-weight: 580; }
@@ -111,6 +113,7 @@ h3, .heading { font-size: 18px; font-weight: 580; }
 
 figure { margin: 0 0 16px; font-size: 14px; color: var(--quiet); }
 figure img, video { display: block; max-width: 100%; max-height: 70vh; border-radius: 12px; margin: 0 auto 8px; }
+.prose img { max-width: 100%; max-height: 70vh; border-radius: 12px; vertical-align: middle; }
 .copy textarea, .recovery textarea { width: 100%; min-height: 110px; background: var(--soft); }
 .detail h2 { margin: 38px 0 20px; padding-top: 22px; border-top: 1px solid var(--line); font-size: 17px; font-weight: 560; }
 .detail h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
@@ -144,6 +147,8 @@ figure img, video { display: block; max-width: 100%; max-height: 70vh; border-ra
 dialog { width: min(600px,100% - 24px); margin: min(12dvh,104px) auto 0; padding: 10px; border: 1px solid #0001; border-radius: 24px; background: white; box-shadow: 0 12px 44px #0002; color: inherit; overflow: hidden; }
 dialog::backdrop { background: #15151b44; }
 dialog input { font-size: 17px; width: 100%; padding: 12px; outline: none !important; }
+#refresh-workspaces { width: min(320px,100% - 24px); max-height: 70dvh; overflow-y: auto; }
+#refresh-workspaces form { display: flex; justify-content: flex-end; }
 #results { overflow: auto; max-height: 58dvh; }
 #results h2 { margin: 16px 10px 5px; }
 #results .row { margin: 0; font-size: 15px; overflow-wrap: anywhere; }

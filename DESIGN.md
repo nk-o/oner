@@ -40,7 +40,7 @@ repository's `DESIGN.md`. Tokens are on `:root` in `ui/index.html`.
 
 ## Projects
 
-Projects uses the local Geist face and the wider workspace layout in `ui/products.css`.
+Projects uses the local Geist face and the wider workspace layout in `ui/projects.css`.
 Keep the reading column and the bottom input on the same axis. Home uses compact
 two-row project groups. Use the same colored shapes for a work kind in lists, search
 and details. Project logos and round person initials identify different things.

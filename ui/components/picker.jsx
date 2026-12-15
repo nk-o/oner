@@ -31,9 +31,9 @@ function Picker({ label, options, value, searchable, custom, change, icon, pilot
     change(next);
   };
   const display = key => icon === 'person' && !Object.hasOwn(options, key) ? <span>Outside team</span> : <>
-    {icon === 'person' && key && <span className="initial">{key[0].toUpperCase()}</span>}
+    {icon === 'person' && key && <span className="initial" aria-hidden="true">{key[0].toUpperCase()}</span>}
     {icon === 'project' && (key === pilotProject ? <img className="logo" src="/portfolio.webp" alt=""/> :
-      <span className="initial">{options[key][0].toUpperCase()}</span>)}
+      <span className="initial" aria-hidden="true">{options[key][0].toUpperCase()}</span>)}
     <span>{Object.hasOwn(options, key) ? options[key] : key}</span>
   </>;
   const entries = Object.entries(options);
@@ -75,7 +75,7 @@ function Picker({ label, options, value, searchable, custom, change, icon, pilot
           value={query} onChange={event => setQuery(event.target.value)} />
         <div className="options">
           {matches.map(([key]) => <button key={key} type="button" className="option" aria-pressed={key === value}
-            onClick={() => choose(key)}>{display(key)}{key === value && <span>✓</span>}</button>)}
+            onClick={() => choose(key)}>{display(key)}{key === value && <span aria-hidden="true">✓</span>}</button>)}
           {!matches.length && <small>No matches</small>}
         </div>
       </div>

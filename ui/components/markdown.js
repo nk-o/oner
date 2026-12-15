@@ -84,7 +84,7 @@ export function bareLink(raw) {
 }
 
 // Keep the original Markdown as the editable document. Decorations never become stored HTML.
-function decorations(doc) {
+function decorations(doc, resolveLink) {
   const spans = [];
   let fence;
   doc.forEach((node, pos) => {
@@ -110,7 +110,7 @@ function decorations(doc) {
       block('heading');
       syntax(0, heading[0].length);
     }
-    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\((https?:\/\/(?:[^\s()]|\([^)]*\))+)\)|https?:\/\/[^\s<>]+|(?<![*/])(\*{1,3})(?!\s)([^*]+)(?<!\s)\4(?![*/])/gi)) {
+    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\(((?:https?:\/\/|\/projects\?|\/project-media\/)(?:[^\s()]|\([^)]*\))+)\)|(?:https?:\/\/|\/projects\?|\/project-media\/)[^\s<>]+|(?<![*/])(\*{1,3})(?!\s)([^*]+)(?<!\s)\4(?![*/])/gi)) {
       const [raw, code, label, href, emphasis] = match;
       const at = match.index;
       const end = at + raw.length;
@@ -120,15 +120,29 @@ function decorations(doc) {
         inline(at + size, end - size, { nodeName: code ? 'code' : size >= 2 ? 'strong' : 'em', ...(size === 3 && { class: 'italic' }) });
         syntax(end - size, end);
       } else {
-        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', title: 'Open link' };
+        const url = href || bareLink(raw);
+        const destination = resolveLink(url);
+        if (!destination) continue;
+        if (raw.startsWith('!') && destination.startsWith('/project-media/') && /\.(png|jpg|webp|gif)$/.test(destination)) {
+          syntax(at, end);
+          spans.push(Decoration.widget(pos + end + 1, () => {
+            const image = document.createElement('img');
+            image.className = 'inline-media';
+            image.src = destination;
+            image.alt = label;
+            image.loading = 'lazy';
+            return image;
+          }, { key: JSON.stringify([destination, label]) }));
+          continue;
+        }
+        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', title: 'Open link', href: destination };
         if (href && label) {
           const left = at + raw.indexOf('[') + 1;
           syntax(at, left);
-          inline(left, left + label.length, { ...link, href });
+          inline(left, left + label.length, link);
           syntax(left + label.length, end);
         } else {
-          const url = bareLink(raw);
-          inline(at, at + url.length, { ...link, href: href || url });
+          inline(at, href ? end : at + url.length, link);
         }
       }
     }
@@ -136,7 +150,7 @@ function decorations(doc) {
   return DecorationSet.create(doc, spans);
 }
 
-export function markdown(host, source, onChange) {
+export function markdown(host, source, onChange, resolveLink) {
   let cache, last;
   const editor = new Editor({
     element: host, injectCSS: false,
@@ -145,7 +159,7 @@ export function markdown(host, source, onChange) {
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Description', 'aria-multiline': 'true', class: 'prose' },
       decorations({ doc }) {
-        if (last !== doc) { last = doc; cache = decorations(doc); }
+        if (last !== doc) { last = doc; cache = decorations(doc, resolveLink); }
         return cache;
       },
       clipboardTextSerializer: slice => sourceOf(slice.content),

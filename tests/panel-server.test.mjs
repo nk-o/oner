@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -79,7 +80,10 @@ test('any number of --open runs leave one server and open the browser each time'
   assert.equal(opened(), 3);
   assert.equal(await fetch(`http://127.0.0.1:${PORT + 1}/api/panel`).then(() => true, () => false), false);
   const page = await (await fetch(url('/'))).text();
-  assert.match(page, /src="\/products.js"/);
+  for (const legacy of ['/products', '/api/products', '/product-media/old']) {
+    assert.equal((await fetch(url(legacy))).status, 404);
+  }
+  assert.match(page, /src="\/projects.js"/);
   token = /<meta name="token" content="([0-9a-f]+)"/.exec(page)?.[1];
   for (const query of ['view=settings', 'view=skills', 'view=machine', 'view=today', 'view=workspace', 'range=7d']) {
     const tools = await (await fetch(url('/?' + query))).text();
@@ -89,71 +93,71 @@ test('any number of --open runs leave one server and open the browser each time'
   assert.ok(token);
 });
 
-const productsPath = '/api/products';
-const getProducts = () => fetch(url(productsPath)).then(res => res.json());
+const projectsPath = '/api/projects';
+const getProjects = () => fetch(url(projectsPath)).then(res => res.json());
 const sourceItem = {
   id: 'TEST-42', uuid: 'sample-uuid', title: 'Field guide', kind: 'document', bucket: 'library',
   description: 'Read about redwood trees', status: 'Backlog', assignee: 'Robin', labels: [],
   comments: [{ author: 'Sam', body: 'Original note' }], attachments: [], url: 'https://example.test/guide',
 };
-const productsDir = () => join(env.ONER_WORKSPACE, 'products');
+const projectsDir = () => join(env.ONER_WORKSPACE, 'projects/work');
 function seed(items) {
-  mkdirSync(productsDir(), { recursive: true });
-  const file = join(productsDir(), 'visual-portfolio.json');
+  mkdirSync(projectsDir(), { recursive: true });
+  const file = join(projectsDir(), 'visual-portfolio.json');
   writeFileSync(file, JSON.stringify({ version: 1, project: { id: 'visual-portfolio' }, items }));
   return file;
 }
 
 test('personal records survive retries and independent edits from two tabs', async () => {
-  assert.deepEqual((await getProducts()).items, []);
+  assert.deepEqual((await getProjects()).items, []);
   const uuid = crypto.randomUUID();
   const create = { action: 'create', project: 'personal', kind: 'task', title: 'Plant a tree', uuid };
-  const submit = body => post(productsPath, { uuid, ...body });
+  const submit = body => post(projectsPath, { uuid, ...body });
   for (const result of await Promise.all([submit(create), submit(create)])) assert.equal(result.status, 200);
   const title = { action: 'edit', before: { title: create.title }, changes: { title: 'Plant an oak' } };
   const assign = { action: 'edit', before: { assignee: null }, changes: { assignee: 'Alex' } };
   for (const result of await Promise.all([submit(title), submit(assign)])) assert.equal(result.status, 200);
   assert.equal((await submit({ ...title, changes: { title: 'Stale' } })).status, 409);
   assert.equal((await submit({ ...title, changes: { uuid: 'bad' } })).status, 400);
-  const { items } = await getProducts();
+  const { items } = await getProjects();
   assert.deepEqual(items.map(i => [i.id, i.title, i.assignee]), [['ON-1', 'Plant an oak', 'Alex']]);
 });
 
 test('reimport keeps local filing and both discussions without modifying the source', async () => {
   const file = seed([sourceItem]);
   const original = readFileSync(file, 'utf8');
-  const submit = body => post(productsPath, { uuid: sourceItem.uuid, ...body });
+  const submit = body => post(projectsPath, { uuid: sourceItem.uuid, ...body });
   const edit = { action: 'edit', before: { bucket: 'library', kind: 'document' }, changes: { bucket: 'review', kind: 'idea' } };
   const comment = { action: 'comment', text: 'Local note', id: crypto.randomUUID() };
   for (const action of [edit, comment, comment]) assert.equal((await submit(action)).status, 200);
   assert.equal(readFileSync(file, 'utf8'), original);
   const updatedAt = '2099-01-02T00:00:00Z';
   seed([sourceItem, { ...sourceItem, title: 'New guide', updatedAt }]);
-  const items = (await getProducts()).items.filter(i => i.uuid === sourceItem.uuid);
+  const items = (await getProjects()).items.filter(i => i.uuid === sourceItem.uuid);
   assert.equal(items[0].updatedAt, updatedAt);
   assert.deepEqual(items.map(i => [i.title, i.bucket, i.kind, i.comments.map(c => c.body)]),
     [['New guide', 'review', 'idea', ['Original note', 'Local note']]]);
   writeFileSync(file, '{');
-  const data = await getProducts();
+  const data = await getProjects();
   assert.ok(data.warning);
   assert.equal(data.items[0].title, 'Plant an oak');
   for (const invalid of [{ comments: [null] }, { status: null }, { attachments: [null] }]) {
     seed([{ ...sourceItem, ...invalid }]);
-    const recovered = await getProducts();
+    const recovered = await getProjects();
     assert.ok(recovered.warning);
     assert.equal(recovered.items[0].title, 'Plant an oak');
   }
 });
 
-test('local product media supports video seeking and ignores non-media and symlinks', async () => {
-  const dir = join(productsDir(), 'visual-portfolio-media');
+test('local project media supports video seeking and ignores non-media and symlinks', async () => {
+  const dir = join(projectsDir(), 'visual-portfolio-media');
   mkdirSync(dir, { recursive: true });
   const name = 'a'.repeat(64);
   seed([{ ...sourceItem, attachments: [{ title: 'Preview', localFile: name + '.mp4' }] }]);
-  assert.equal((await getProducts()).items.find(i => i.uuid === sourceItem.uuid).attachments[0].title, 'Preview');
+  assert.equal((await getProjects()).items.find(i => i.uuid === sourceItem.uuid).attachments[0].title, 'Preview');
   writeFileSync(join(dir, name + '.mp4'), 'abcdefgh');
   symlinkSync(name + '.mp4', join(dir, name + '.jpg'));
-  const load = ext => fetch(url('/product-media/' + name + ext), { headers: { Range: 'bytes=2-4' } });
+  const load = ext => fetch(url('/project-media/personal/' + name + ext), { headers: { Range: 'bytes=2-4' } });
   const res = await load('.mp4');
   assert.equal(res.status, 206);
   assert.equal(res.headers.get('content-type'), 'video/mp4');
@@ -162,7 +166,7 @@ test('local product media supports video seeking and ignores non-media and symli
   for (const ext of ['.jpg', '.html', '.mp4.bak']) assert.equal((await load(ext)).status, 404);
 });
 
-test('product pages link to search results, protect drafts and copy a stable prompt', {
+test('project pages link to search results, protect drafts and copy a stable prompt', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   const description = 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)\r\n' +
@@ -170,7 +174,7 @@ test('product pages link to search results, protect drafts and copy a stable pro
   seed([{ ...sourceItem, kind: 'task', bucket: 'work', description, status: 'In progress',
     comments: [...sourceItem.comments, { author: 'Sam', body: 'Agent checklist', agentActivity: true }] },
     { ...sourceItem, uuid: 'agent', id: 'TEST-43', title: 'Agent summary', agentActivity: true }]);
-  writeFileSync(join(productsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
+  writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -194,7 +198,7 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await page.waitForSelector('footer textarea');
   assert.equal(page.url(), url('/'));
   external.length = 0;
-  await page.goto(url('/products'));
+  await page.goto(url('/projects'));
   await page.waitForSelector('footer textarea');
   await page.keyboard.press('Control+k');
   const search = page.locator('dialog input');
@@ -204,14 +208,15 @@ test('product pages link to search results, protect drafts and copy a stable pro
   assert.equal(await page.textContent('#results'), 'No matches');
   await search.fill('redwoods');
   const result = page.locator('#results a');
-  assert.equal(await result.getAttribute('href'), '/products?item=sample-uuid');
+  assert.equal(await result.getAttribute('href'), '/projects?item=sample-uuid');
   await search.press('Escape');
+  assert.equal(await page.locator('dialog[open]').count(), 0);
   await page.keyboard.press('Control+k');
   await search.fill('Robin');
   await search.press('ArrowDown');
   await search.press('Enter');
   await page.waitForSelector('article');
-  assert.equal(page.url(), url('/products?item=sample-uuid'));
+  assert.equal(page.url(), url('/projects?item=sample-uuid'));
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.click('.copy button');
   assert.equal(await page.inputValue('.copy textarea'),
@@ -233,7 +238,7 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await page.click('button:text-is("Save changes")');
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
-  const current = async () => (await getProducts()).items.find(i => i.uuid === sourceItem.uuid);
+  const current = async () => (await getProjects()).items.find(i => i.uuid === sourceItem.uuid);
   assert.equal((await current()).description, '**R**' + description.slice(1));
   assert.equal(await body.locator('strong').textContent(), 'R');
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/guide');
@@ -282,7 +287,7 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await other.getByText('Agent checklist').waitFor();
   await other.keyboard.press('Control+k');
   await other.locator('dialog input').fill('Agent summary');
-  assert.equal(await other.locator('#results a').getAttribute('href'), '/products?item=agent&agents=1');
+  assert.equal(await other.locator('#results a').getAttribute('href'), '/projects?item=agent&agents=1');
   assert.deepEqual(external, []);
 });
 
@@ -297,7 +302,7 @@ test('project capture keeps its scope, retries once and searches only visible an
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   page.setDefaultTimeout(5000);
-  await page.goto(url('/products?project=visual-portfolio&bucket=library'));
+  await page.goto(url('/projects?project=visual-portfolio&bucket=library'));
   const input = page.locator('footer textarea');
   const mode = page.getByRole('combobox', { name: 'Action' });
   assert.equal(await mode.textContent(), 'Document');
@@ -310,7 +315,7 @@ test('project capture keeps its scope, retries once and searches only visible an
   await mode.click();
   await page.getByRole('option', { name: 'Bug', exact: true }).click();
   await input.fill('Wrong caption\nOn a small screen');
-  await page.route('**/api/products', async route => {
+  await page.route('**/api/projects', async route => {
     await route.fetch();
     await route.abort();
   }, { times: 1 });
@@ -319,9 +324,9 @@ test('project capture keeps its scope, retries once and searches only visible an
   assert.equal(await input.inputValue(), 'Wrong caption\nOn a small screen');
   await input.press('Enter');
   await page.waitForSelector('article .prose');
-  const created = (await getProducts()).items.filter(i => i.title === 'Wrong caption');
+  const created = (await getProjects()).items.filter(i => i.title === 'Wrong caption');
   assert.deepEqual(created.map(i => [i.project, i.kind, i.description]), [['visual-portfolio', 'bug', 'On a small screen']]);
-  await page.goto(url('/products?item=large-document'));
+  await page.goto(url('/projects?item=large-document'));
   const article = page.locator('article');
   await article.waitFor();
   assert.equal(await article.evaluate(e => e.scrollWidth === e.clientWidth && e.scrollHeight > e.clientHeight), true);
@@ -333,30 +338,30 @@ test('project capture keeps its scope, retries once and searches only visible an
   await page.locator('footer textarea').fill('Review the notes');
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await page.getByText('Review the notes', { exact: true }).waitFor();
-  const comments = (await getProducts()).items.find(i => i.uuid === 'large-document').comments;
+  const comments = (await getProjects()).items.find(i => i.uuid === 'large-document').comments;
   assert.equal(comments.at(-1).body, 'Review the notes');
 });
 
 test('touch links, clipboard lines, imported embeds and retired assignees stay editable', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const description = '3 * 4 * 5 and src/**/*.ts\n- a\n- b\n~~~js\nconst x = 1;\n~~~~\n~~~linear-image\n{"linear-image":"test"}\n~~~\nText\n[Guide](' + url('/products?item=touch-target') + ')';
+  const description = '3 * 4 * 5 and src/**/*.ts\n- a\n- b\n~~~js\nconst x = 1;\n~~~~\n~~~linear-image\n{"linear-image":"test"}\n~~~\nText\n[Guide](' + url('/projects?item=touch-target') + ')';
   const uuid = 'editor-example';
   seed([{ ...sourceItem, uuid, assignee: 'Former member', description }]);
-  writeFileSync(join(productsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
+  writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
   page.setDefaultTimeout(5000);
-  await page.goto(url('/products?item=' + uuid));
+  await page.goto(url('/projects?item=' + uuid));
   const body = page.getByRole('textbox', { name: 'Description' });
   assert.equal((await body.innerText()).split('\n')[0], '3 * 4 * 5 and src/**/*.ts');
   assert.doesNotMatch(await body.innerText(), /linear-image/);
   const popup = page.waitForEvent('popup');
   await body.locator('a').tap();
   const linked = await popup;
-  assert.equal(linked.url(), url('/products?item=touch-target'));
+  assert.equal(linked.url(), url('/projects?item=touch-target'));
   await linked.close();
   await body.locator('.embedded').tap();
   const mediaText = await body.evaluate(node => {
@@ -384,7 +389,7 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   await page.keyboard.type('New ');
   await page.getByRole('button', { name: 'Save changes' }).tap();
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
-  const current = async () => (await getProducts()).items.find(i => i.uuid === uuid);
+  const current = async () => (await getProjects()).items.find(i => i.uuid === uuid);
   assert.equal((await current()).description, 'New ' + description);
   const blocks = '# Plan\n- Detail\n~~~json\n{"linear-image":"example"}\n~~~';
   await body.focus();
@@ -415,7 +420,7 @@ test('a forged Host is refused, and a write needs the token', async () => {
     child.on('exit', () => done(out));
   });
   assert.equal(forged, '403');
-  for (const path of ['/api/products', '/api/local/save', '/api/connection', '/api/permissions', '/api/config', '/api/today']) {
+  for (const path of ['/api/projects', '/api/local/save', '/api/connection', '/api/permissions', '/api/config', '/api/today']) {
     assert.equal((await fetch(url(path), { method: 'POST', body: '{}' })).status, 403, path);
   }
   assert.equal((await fetch(url('/api/today'), { method: 'DELETE', headers: { 'X-Token': token } })).status, 405);
@@ -992,10 +997,12 @@ test('Projects links the same workspace project from search, settings, plans and
   const name = 'Visual Portfolio';
   put('team', 'config.json', { mode: 'team', remote: 'https://example.test/team/work.git', branch: 'main' });
   put('team/repo/projects', id + '.json', { id, name, repos: { 'example.test/studio/gallery': { role: 'app' } } });
+  const scope = createHash('sha256').update(JSON.stringify(['default', 'example.test/team/work'])).digest('hex');
+  put('projects/work', 'imports.json', { catalog: scope, pilotProject: `team:${scope}:${id}` });
   const document = { ...sourceItem, plan: 'Spring release' };
-  put('products', 'visual-portfolio.json', { version: 1, project: { id: 'visual-portfolio', name }, items: [document] });
+  put('projects/work', 'visual-portfolio.json', { version: 1, project: { id: 'visual-portfolio', name }, items: [document] });
   const task = { ...sourceItem, kind: 'task', bucket: 'work', plan: null, uuid: 'independent', id: 'TEST-1', title: 'Review captions' };
-  put('products', 'catalog.json', { version: 1, projects: [{ id, name: 'Spring release', items: [document, task] }] });
+  put('projects/work', 'catalog.json', { version: 1, projects: [{ id, name: 'Spring release', items: [document, task] }] });
   const panel = await openProfile({ XDG_DATA_HOME: profile });
   t.after(() => process.kill(panel.pid));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
@@ -1004,7 +1011,7 @@ test('Projects links the same workspace project from search, settings, plans and
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.route('https://**', route => route.abort());
-  await page.goto(panel.address + '/products?view=projects');
+  await page.goto(panel.address + '/projects?view=projects');
   const matches = page.locator('main a.row', { hasText: name });
   await matches.first().waitFor();
   assert.equal(await matches.count(), 1);
@@ -1020,18 +1027,18 @@ test('Projects links the same workspace project from search, settings, plans and
   await page.locator('main a.row', { hasText: 'Review captions' }).waitFor();
   assert.equal(page.url(), panel.address + href);
   assert.equal(await page.title(), name + ' · Oner');
-  await page.goto(panel.address + '/products?project=visual-portfolio&bucket=plans');
+  await page.goto(panel.address + href + '&bucket=plans');
   await page.getByText('Spring release', { exact: false }).first().waitFor();
   assert.equal(await page.locator('main .list .row').count(), 1);
   await page.locator('main .list .row').click();
   await page.locator('article').waitFor();
-  assert.equal(page.url(), panel.address + '/products?item=sample-uuid');
+  assert.equal(page.url(), panel.address + '/projects?item=sample-uuid');
   assert.equal(await page.locator('.crumbs a').getAttribute('href'), href + '&bucket=library');
-  await page.goto(panel.address + '/products?project=personal');
+  await page.goto(panel.address + '/projects?project=personal');
   await page.locator('main h1').waitFor();
   assert.equal(await page.title(), 'Personal · Oner');
   await page.goto(panel.address + '/?view=workspace');
-  assert.equal(await page.locator('#view-workspace a[href="/products?view=projects"]').textContent(), 'Projects');
+  assert.equal(await page.locator('#view-workspace a[href="/projects?view=projects"]').textContent(), 'Projects');
   await page.locator('#workspace summary').first().click();
   assert.equal(await page.getByRole('link', { name: 'Open project' }).getAttribute('href'), href);
 });
