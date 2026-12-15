@@ -12,7 +12,7 @@ const path = values => '/products?' + new URLSearchParams(agents ? { ...values, 
 const recordPath = item => path({ item: item.uuid, ...(item.localCopy && { shared: '1' }) });
 const cap = value => value[0].toUpperCase() + value.slice(1);
 const when = date => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-let projects, items, people, me, originals, pilotProject, teamVersion, writer;
+let projects, items, people, me, originals, pilotProject, teamVersion, writer, readOnly;
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -122,6 +122,7 @@ async function save(body, target) {
     body: JSON.stringify(body),
   });
   const result = await response.json();
+  if (target?.shared && response.status === 403) throw new Error('Copy your draft before reloading. The panel restarted.');
   if (!response.ok) throw new Error(result.error);
   return result;
 }
@@ -172,13 +173,15 @@ function composer(project, bucket, item, onComment) {
   let scope = project || 'personal';
   const destination = () => item || projects.find(p => p.id === scope);
   const audience = muted('');
+  const unavailable = () => readOnly && destination()?.shared && mode !== 'ask';
   function refresh() {
     audience.hidden = !teamVersion || mode === 'ask';
-    audience.textContent = destination()?.shared ? (writer ? 'Share with team as ' + writer : 'Share with team') : 'Only on this device';
+    const share = writer ? 'Share with team as ' + writer : 'Share with team';
+    audience.textContent = unavailable() ? 'Refresh before sharing' : destination()?.shared ? share : 'Only on this device';
     input.placeholder = mode === 'ask' ? 'Search local notes and answers…' : mode === 'comment' ?
       'Write a comment…' : 'Add ' + (mode === 'idea' ? 'an ' : 'a ') + mode + '…';
     send.setAttribute('aria-label', mode === 'ask' ? 'Ask' : mode === 'comment' ? 'Comment' : 'Create');
-    send.disabled = !input.value.trim();
+    send.disabled = unavailable() || !input.value.trim();
   }
   const kind = picker('kind', 'Action', modes, mode, { onChange(value) { panel.replaceChildren(); mode = value; refresh(); } });
   const target = item ? muted(item.id) : projectPicker(scope, value => { panel.replaceChildren(); scope = value; refresh(); });
@@ -498,7 +501,8 @@ function properties(item, update) {
     edit.requestSubmit();
   });
   const refresh = () => {
-    heading.replaceChildren(badge(item, 54), el('strong', {}, cap(item.kind), ' · ', item.id), muted(item.shared ? 'Shared with team' : 'Edits stay on this device'));
+    const scope = item.readOnly ? 'Read only' : item.shared ? 'Shared with team' : 'Edits stay on this device';
+    heading.replaceChildren(badge(item, 54), el('strong', {}, cap(item.kind), ' · ', item.id), muted(scope));
     pause.hidden = !['In progress', 'Paused'].includes(item.status);
     pause.textContent = item.status === 'Paused' ? 'Continue' : 'Pause';
   };
@@ -511,6 +515,10 @@ function properties(item, update) {
   edit.addEventListener('input', () => { pause.disabled = edit.hasAttribute('data-dirty'); });
   const controls = el('div', { class: 'quick' }, pause, copyButton(item));
   refresh();
+  if (item.readOnly) {
+    edit.inert = true;
+    pause.hidden = true;
+  }
   metadata.append(heading, controls, edit);
   const extra = {
     Topic: item.groupTitle, Area: item.area, Milestone: item.milestone, Labels: item.labels?.join(', '),
@@ -574,10 +582,16 @@ function detail(item) {
   item.comments.forEach(addComment);
   const heading = el('h2', {}, 'Discussion');
   if (!agents && originals.find(i => i.uuid === item.uuid).comments.some(c => c.agentActivity)) {
-    heading.append(link(path({ item: item.uuid, agents: '1' }), 'Show agent comments'));
+    heading.append(link(recordPath(item) + '&agents=1', 'Show agent comments'));
   }
   article.append(heading, discussion);
   main.append(properties(item, update), article);
+  if (item.readOnly) {
+    edit.replaceWith(el('h1', {}, item.title), textBlock(item.description));
+    $('footer').append(muted('Read only'));
+    if (location.hash === '#discussion') discussion.scrollIntoView();
+    return;
+  }
   function resize() {
     title.style.height = 'auto';
     title.style.height = title.scrollHeight + 'px';
@@ -609,7 +623,7 @@ function render() {
     const item = items.find(i => i.uuid === params.get('item'));
     if (item) detail(item);
     else if (originals.some(i => i.uuid === params.get('item') && i.agentActivity)) {
-      main.append(el('h1', {}, 'Agent record'), link(path({ item: params.get('item'), agents: '1' }), 'Show this record'));
+      main.append(el('h1', {}, 'Agent record'), link($('#agents').href, 'Show this record'));
     }
   } else if (params.has('project')) {
     const id = params.get('project');
@@ -641,7 +655,7 @@ function render() {
     team(items);
   } else home();
   if (!main.childElementCount) main.append(el('h1', {}, 'Item unavailable'), link('/products', 'Back home'));
-  if (!$('footer form')) composer();
+  if (!$('footer').childElementCount) composer();
   document.title = (pageTitle || $('textarea[name=title]')?.value || $('h1')?.textContent || 'Home') + ' · Oner';
 }
 function search() {
@@ -734,6 +748,7 @@ async function load() {
   if (!response.ok) throw new Error(data.error);
   projects = data.projects;
   teamVersion = data.team;
+  readOnly = data.readOnly;
   writer = data.writer;
   if (teamVersion) refreshControl();
   pilotProject = data.pilotProject;

@@ -140,13 +140,25 @@ function apply(body, items, local, available, resolveProject, roster) {
   return { uuid };
 }
 
-function sharedWork(folder, ids, warnings) {
-  const imported = catalogItems(folder, ids, warnings);
+function sharedWork(folder, ids, imported) {
   const raw = read(join(folder, 'changes.json'));
   const changes = raw === null ? { version: 1, items: [], edits: [] } : JSON.parse(raw);
   if (changes.version !== 1 || !Array.isArray(changes.items) || !Array.isArray(changes.edits) ||
       (raw !== null && !trackedProductFile(folder, 'changes.json'))) throw new Error();
+  for (const item of changes.items) {
+    if (!requestId(item.uuid) || !present(item.project) || !present(item.creator)) throw new Error();
+    records([{ attachments: [], ...item }], item.project);
+  }
+  for (const edit of changes.edits) {
+    if (!present(edit.uuid) || !Array.isArray(edit.comments) ||
+        edit.comments.some(c => !requestId(c.id) || !present(c.author) || !present(c.body))) throw new Error();
+    for (const [key, value] of Object.entries(edit)) {
+      if (['uuid', 'comments', 'updatedBy', 'updatedAt'].includes(key)) continue;
+      if (!Object.hasOwn(fields, key) || !fields[key](value)) throw new Error();
+    }
+  }
   const edits = new Map(changes.edits.map(edit => [edit.uuid, edit]));
+  if (edits.size !== changes.edits.length) throw new Error();
   const created = changes.items.filter(item => ids.has(item.project)).map(item => ({ ...item, project: ids.get(item.project) }));
   const items = [...imported, ...created].flatMap(item => {
     const edit = edits.get(item.uuid);
@@ -168,8 +180,15 @@ function sharedWork(folder, ids, warnings) {
 }
 
 const writerFile = (root, version) => join(root, 'writer-' + version + '.json');
-function identity(root, version, roster) {
-  if (roster?.me && roster.me !== 'Me') return roster.me;
+function identity(root, version, roster, team) {
+  if (roster?.me && roster.me !== 'Me' && !/[\r\n]/.test(roster.me)) {
+    try {
+      team.checkProductText('Your name', roster.me, 80);
+      return roster.me;
+    } catch (error) {
+      if (!(error instanceof TeamRefusal)) throw error;
+    }
+  }
   const raw = read(writerFile(root, version));
   return raw && JSON.parse(raw).name;
 }
@@ -184,14 +203,14 @@ function share(workspace, root, body, roster) {
   const dir = teamDir(workspace, 'default');
   if (!confirmed(dir, config.branch, true)) return unavailable;
   const scoped = projectKeys('default', config.remote);
-  const projects = connection.projects(connection.view());
+  const projects = connection.projects(connection.publishedProjects());
   const source = projects.find(p => scoped(p.id) === body.project);
   const repo = source && Object.keys(source.repos).find(connection.allowed);
   if (!repo) return changed;
   const team = createTeam(workspace, repo, 'default');
   if (revision('default', team.config()) !== body.team || !team.teamMode()) return changed;
   if (body.action === 'refresh') return team.sync({ push: false }).online ? {} : unavailable;
-  const me = identity(root, body.team, roster);
+  const me = identity(root, body.team, roster, team);
   if (body.action === 'identify') {
     const name = body.name;
     if (!present(name) || name.trim() !== name || /[\r\n]/.test(name) || name === 'Me') {
@@ -209,10 +228,10 @@ function share(workspace, root, body, roster) {
     if (!lstatSync(folder).isDirectory() || !trackedProductFile(folder, 'catalog.json')) throw new Error();
     const available = new Set(entries.filter(p => Object.keys(p.repos).some(team.allowed)).map(p => p.id));
     const ids = new Map(entries.flatMap(p => [p.id, ...(p.aliases ?? [])].map(id => [id, p.id])));
-    const warnings = [];
-    const { items, changes, people } = sharedWork(folder, ids, warnings);
+    const imported = catalogItems(folder, ids, []);
+    const { items, changes, people } = sharedWork(folder, ids, imported);
     const item = items.find(row => row.uuid === body.uuid);
-    if (warnings.length || !available.has(source.id)) return { result: changed };
+    if (!available.has(source.id)) return { result: changed };
     const input = { ...body, project: source.id };
     if (body.action === 'edit' && Object.hasOwn(body.changes ?? {}, 'project')) {
       const target = entries.find(p => scoped(p.id) === body.changes.project);
@@ -225,8 +244,9 @@ function share(workspace, root, body, roster) {
         Object.entries(input.changes).every(([key, value]) => item[key] === value);
       return { result: moved ? { uuid: item.uuid } : changed };
     }
-    for (const value of [input.title, input.description, input.text, ...Object.values(input.changes ?? {})]) {
-      team.checkProductText('This change', value);
+    for (const value of [input.title, input.description, input.text]) team.checkProductText('This change', value);
+    for (const [key, value] of Object.entries(input.changes ?? {})) {
+      team.checkProductText('This change', value, undefined, key === 'description' ? item?.description : undefined);
     }
     const author = { me, shared: true, people: [...people, ...(roster?.people ?? []), me] };
     const result = apply(input, items, changes, available, id => ids.get(id), author);
@@ -277,26 +297,26 @@ export function products(body, activity, sharedUuid) {
   };
   const sharedItems = new Set();
   const writable = new Set(projects.filter(p => p.shared).map(p => p.id));
-  let team, writer;
+  const team = writable.size ? version : undefined;
+  let writer, readOnly = false;
   const people = new Set(roster?.people);
-  try {
-    if (shared) {
-      const work = sharedWork(shared, defaultProjects, warnings);
-      if (writable.size) {
-        team = version;
-        writer = identity(root, team, roster);
+  if (shared) {
+    let rows = [];
+    try {
+      rows = catalogItems(shared, defaultProjects, warnings);
+      const work = sharedWork(shared, defaultProjects, rows);
+      if (team) {
+        writer = identity(root, team, roster, createTeam(workspace, null, 'default'));
         if (writer) people.add(writer);
         for (const name of work.people) people.add(name);
       }
-      for (const item of work.items) {
-        if (writable.has(item.project)) sharedItems.add(item);
-      }
-      add(work.items);
+      rows = work.items;
+    } catch {
+      readOnly = true;
+      warnings.push('Could not read team changes. Showing the original import. Refresh to try again.');
     }
-  } catch {
-    team = undefined;
-    for (const project of projects) delete project.shared;
-    warnings.push('Could not load the shared catalog. Check the import and reload.');
+    for (const item of rows) sharedItems.add(item);
+    add(rows);
   }
   add(source.items);
   try {
@@ -315,22 +335,27 @@ export function products(body, activity, sharedUuid) {
   const merge = item => {
     const stored = edits.get(item.uuid);
     const edit = sameSource(stored?.sourceProject, item.project) ? stored : null;
-    const writable = sharedItems.has(item);
+    const fromTeam = sharedItems.has(item);
+    const canShare = fromTeam && writable.has(item.project);
     delete item.shared;
-    if (writable && edit && sharedUuid === item.uuid) return { ...item, shared: true, localCopy: true };
+    if (fromTeam && sharedUuid === item.uuid) {
+      return { ...item, shared: canShare, readOnly: readOnly || !canShare, localCopy: Boolean(edit) };
+    }
+    if (fromTeam && readOnly && !edit) return { ...item, readOnly: true };
     const originalProject = resolveProject(item.project);
     const project = resolveProject(edit?.project);
     const filedUnder = available.has(project) ? project : available.has(originalProject) ? originalProject : 'personal';
-    if (!edit) return { ...item, project: filedUnder, ...(writable && { shared: true }) };
+    if (!edit) return { ...item, project: filedUnder, ...(canShare && { shared: true }) };
     const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
     const { sourceProject, ...changes } = edit;
-    return { ...item, ...changes, project: filedUnder, ...(writable && { shared: false, teamCopy: true }), updatedAt, statusType: edit.status ? null : item.statusType,
+    return { ...item, ...changes, project: filedUnder, ...(fromTeam && { shared: false, teamCopy: true }), updatedAt, statusType: edit.status ? null : item.statusType,
       comments: [...item.comments, ...edit.comments] };
   };
-  const items = [...importedItems.values(), ...local.items].map(merge);
+  const items = [...importedItems.values(), ...local.items]
+    .filter(item => item.uuid !== sharedUuid || sharedItems.has(item)).map(merge);
   if (!body) return {
     projects, pilotProject, projectAliases: Object.fromEntries(projectAliases), people: [...people],
-    me: roster?.me ?? 'Me', team, writer, items, warning: warnings.join(' ') || undefined,
+    me: roster?.me ?? 'Me', team, writer, readOnly, items, warning: warnings.join(' ') || undefined,
   };
   const importedProject = importedItems.get(body.uuid)?.project;
   const previous = edits.get(body.uuid);
@@ -339,7 +364,7 @@ export function products(body, activity, sharedUuid) {
   if (body.action === 'edit' && body.changes?.project) {
     body = { ...body, changes: { ...body.changes, project: resolveProject(body.changes.project) } };
   }
-  const result = apply(body, items, local, available, resolveProject, roster);
+  const result = apply(body, items, local, available, resolveProject, roster && { ...roster, people: [...people] });
   if (result.error) return result;
   if (importedProject) {
     const edit = local.edits.find(row => row.uuid === body.uuid);

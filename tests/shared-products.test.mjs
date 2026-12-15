@@ -215,3 +215,58 @@ test('two panels keep conflicting and offline drafts, share work and retry the s
     await browser.close();
   }
 });
+
+test('team links never open a private overlay after a permission change or disconnect', t => {
+  const { robin, put } = setup(t);
+  put('Robin/products/local.json', { version: 1, items: [], edits: [{ uuid: guide.uuid, title: 'Private draft', comments: [] }] });
+  changeAccess(robin.home, [origin], 'rules', 'default');
+  assert.equal(robin.request().items[0].title, 'Private draft');
+  const shared = products(undefined, null, guide.uuid).items[0];
+  assert.equal(shared.title, guide.title);
+  assert.equal(shared.readOnly, true);
+  createTeam(robin.home, null, 'default').connect('--personal');
+  put('Robin/products/visual-portfolio.json', { version: 1, project: { id: 'visual-portfolio' }, items: [guide] });
+  assert.equal(products(undefined, null, guide.uuid).items.length, 0);
+});
+
+test('a private roster name can stay local and local assignments accept listed teammates', t => {
+  const { a, b, robin, put } = setup(t);
+  put('Alex/products/roster.json', { version: 1, me: 'private@example.test', people: [] });
+  assert.equal(b({ action: 'identify', name: 'Dana' }).writer, 'Dana');
+  assert.equal(b({ action: 'create', writer: 'Dana', uuid: guide.uuid, title: 'Duplicate', kind: 'task' }).status, 409);
+  const uuid = randomUUID();
+  assert.deepEqual(b({ action: 'create', writer: 'Dana', uuid, title: 'New task', kind: 'task' }), { uuid });
+  assert.equal(a({ action: 'refresh' }).error, undefined);
+  assert.ok(robin.request().people.includes('Dana'));
+  const personal = randomUUID();
+  robin.request({ action: 'create', project: 'personal', uuid: personal, title: 'Home', kind: 'task' });
+  assert.deepEqual(robin.request({ action: 'edit', uuid: personal, changes: { assignee: 'Dana' }, before: { assignee: null } }), { uuid: personal });
+});
+
+test('a damaged sibling import and unreadable shared edits leave healthy records available', t => {
+  const { a, robin, git, put, remote } = setup(t);
+  const publish = () => {
+    git('add', 'products');
+    git('commit', '-qm', 'Update catalog');
+    git('push', '-q', remote, 'main');
+  };
+  put('products/catalog.json', { version: 1, projects: [
+    { id: 'p-aaaaaaaaaa', items: [{ ...guide, description: 'Read guide with robin@example.test' }] },
+    { id: 'p-bbbbbbbbbb', items: [{ title: 'Missing fields' }] },
+  ] });
+  publish();
+  const comment = { action: 'comment', id: randomUUID(), uuid: guide.uuid, text: 'Ready' };
+  assert.deepEqual(a(comment), { uuid: guide.uuid });
+  const edit = { action: 'edit', uuid: guide.uuid, before: { description: 'Read guide with robin@example.test' } };
+  assert.equal(a({ ...edit, changes: { description: 'Read the guide with other@example.test' } }).status, 400);
+  assert.deepEqual(a({ ...edit, changes: { description: 'Read the guide with robin@example.test' } }), { uuid: guide.uuid });
+  git('pull', '-q', '--ff-only', remote, 'main');
+  put('products/changes.json', { version: 42 });
+  publish();
+  assert.equal(a({ action: 'refresh' }).error, undefined);
+  const data = robin.request();
+  assert.equal(data.items[0].title, guide.title);
+  assert.equal(data.items[0].readOnly, true);
+  assert.ok(data.team);
+  assert.ok(a(comment).error);
+});

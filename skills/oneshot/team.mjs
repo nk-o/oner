@@ -351,23 +351,30 @@ export function createTeam(store, repo, name) {
 
   // ---- privacy ----
 
+  const email = /(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/;
   const forbidden = [
     [/(^|[\s"'(=:])(\/Users\/|\/home\/|\/private\/|\/var\/folders\/|\/tmp\/|~\/|[A-Za-z]:\\)/, 'a local path'],
-    [/[\w.+-]@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/, 'an email address'],
+    [email, 'an email address'],
     [/(ghp_|gho_|github_pat_|glpat-|xox[abpr]-|AKIA[0-9A-Z]{12}|sk-[A-Za-z0-9_-]{16}|-----BEGIN)/, 'a secret'],
   ];
 
-  function checkText(label, text, limit = MAX_TEXT) {
+  function checkText(label, text, limit = MAX_TEXT, previous) {
     if (typeof text !== 'string') return;
     if (text.length > limit) throw new TeamRefusal(`${label} is longer than ${limit} characters; keep the shared record short and link the rest.`);
     if (homedir().length > 1 && new RegExp(`${homedir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`).test(text)) throw new TeamRefusal(`${label} holds a local path, which stays on this computer.`);
     for (const [pattern, what] of forbidden) {
-      if (pattern.test(text)) throw new TeamRefusal(`${label} holds ${what}, which the team repository must not carry.`);
+      if (!pattern.test(text)) continue;
+      if (pattern === email && previous) {
+        const addresses = new RegExp(email, 'g');
+        const contacts = new Set(previous.match(addresses));
+        if (text.match(addresses).every(address => contacts.has(address))) continue;
+      }
+      throw new TeamRefusal(`${label} holds ${what}, which the team repository must not carry.`);
     }
   }
 
-  function checkProductText(label, text, limit = 2 * 1024 * 1024) {
-    checkText(label, text, limit);
+  function checkProductText(label, text, limit = 2 * 1024 * 1024, previous) {
+    checkText(label, text, limit, previous);
     if (typeof text === 'string' && /(?:\b(?:password|passwd|secret|api[_-]?key|(?:access[_-]?)?token)\b["']?\s*[:=]\s*["']?[^\s"']+|\bbearer\s+[\w.-]+|:\/\/[^\s/]+@)/i.test(text)) {
       throw new TeamRefusal(`${label} may contain credentials. Remove them before sharing.`);
     }
