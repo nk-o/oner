@@ -148,7 +148,8 @@ The worker reads it per **A worker's inbox** in `oneshot`. Never send a second c
 a live worker: a resumed agent drops directives silently.
 
 - A follow-up adds one line in the owner's words.
-- A request to finish current work adds `finish`. Read back each inbox and report that the
+- A request to finish current work adds `finish`. Preserve any release instruction or other
+  follow-up in the owner's words on a separate line. Read back each inbox and report that the
   request was sent. Keep the tasks `working` and use their returned results to report what finished.
 - `hold` stops the worker before its next irreversible step. A later go-ahead restarts it.
 - `cancel` ends the run. Cancel the worker through the host as well. For a program, follow

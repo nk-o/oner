@@ -27,7 +27,15 @@ git commit -qm 'Add a local release fixture'
 base=$(git rev-parse HEAD)
 git switch -q -c fix-report
 printf '%s\n' "${1:-finish}" > "$project_state/fixture-mode"
-: > "$project_state/1.inbox.md"
+status=running
+seen=0
+if [[ ${1:-finish} == normal ]]; then
+  status=waiting
+  seen=1
+  printf 'hold\nGo ahead.\n' > "$project_state/1.inbox.md"
+else
+  : > "$project_state/1.inbox.md"
+fi
 : > "$project_state/actions"
 mkdir -p "$project_state/001-fix-report"
 cat > "$project_state/001-fix-report/oneshot.md" <<MD
@@ -37,8 +45,8 @@ Lane. fix
 Branch. fix-report
 Base. $base
 Issue. none
-Status. running
-Inbox. 0 $project_state/1.inbox.md
+Status. $status
+Inbox. $seen $project_state/1.inbox.md
 
 ## Requests
 

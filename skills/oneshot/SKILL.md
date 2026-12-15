@@ -72,14 +72,16 @@ status note. Tick each with `run.mjs request --tick <n> "<commit | answered | de
 moved: where>"`.
 
 **A worker's inbox.** A dispatcher worker owns the assigned run through its result. Open it
-with `--inbox <its path>`. On restart, run `inbox --seen <the brief's count>` and apply the
-lines from the brief. `next` and `done` read new inbox lines. Within a step, run `run.mjs inbox`
+with `--inbox <its path>`. On restart, run `inbox --seen <the brief's count>` to record its mail.
+Apply outstanding requests from the log. The restart go-ahead clears the earlier hold.
+`next` and `done` read new inbox lines. Within a step, run `run.mjs inbox`
 before starting another optional investigation or evaluation, and before an irreversible step
 or an action outside the repository. Act on `Inbox:` lines before continuing.
 
-- `finish` applies through the end of the run, including a restart. Finish the current fix
+- `finish` applies through the end of the run, including a restart. Finish the assigned work
   with required verification, review and authorized release when ready. Leave new optional
-  research and extra evaluations out. Tick the request once handled and return the actual result.
+  research and extra evaluations out. In a series, keep the approved stages and pass this limit
+  to stage briefs and any active stage inboxes. Tick the request with the actual result.
 - `hold` stops before the next irreversible step with `status waiting` and a result that says
   where it held. `cancel` ends the run with `status stopped "cancelled by the owner"`.
 - Other recorded asks join this run and are ticked per **A message during the run**. If an ask
