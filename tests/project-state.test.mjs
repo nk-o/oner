@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -196,6 +196,21 @@ for (const [scenario, prepare] of [
     assert.equal(readFileSync(requests, 'utf8'), 'Review draft invoices\n');
   });
 }
+
+test('migration leaves a checkout with external Git metadata in place', (t) => {
+  const f = fixture(t);
+  const repo = f.repo('project');
+  const requests = join(repo, '.oner', 'requests.md');
+  put(requests, 'Review draft invoices\n');
+  f.git(repo, 'add', '.oner/requests.md');
+  f.git(repo, 'commit', '-qm', 'Keep the requests');
+  f.env.GIT_DIR = join(f.base, 'git-metadata');
+  f.env.GIT_WORK_TREE = repo;
+  renameSync(join(repo, '.git'), f.env.GIT_DIR);
+
+  assert.doesNotMatch(f.ok(repo, migrate), /--confirm [a-f0-9]{64}/);
+  assert.equal(readFileSync(requests, 'utf8'), 'Review draft invoices\n');
+});
 
 test('parallel worktrees allocate distinct runs and both installed hook variants read central state', async (t) => {
   const f = fixture(t);
