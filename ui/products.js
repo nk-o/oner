@@ -1,4 +1,4 @@
-import { buckets, isDocument, kinds, statuses } from './product-model.mjs';
+import { buckets, isDocument, isMedia, kinds, statuses } from './product-model.mjs';
 
 const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
@@ -176,9 +176,18 @@ function textBlock(text) {
     const part = el(heading ? 'h3' : 'p', {});
     const content = line.slice(heading?.[0].length || 0);
     let at = 0;
-    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s<>]*[^\s<>.,!?:;)\]]|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
+    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s<>]+|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
       part.append(content.slice(at, m.index));
-      part.append(m[3] ? el('strong', {}, m[3]) : m[4] ? el('code', {}, m[4]) : external(m[2] || m[0], m[1]));
+      if (m[2]) part.append(external(m[2], m[1]));
+      else if (m[3]) part.append(el('strong', {}, m[3]));
+      else if (m[4]) part.append(el('code', {}, m[4]));
+      else {
+        let url = m[0].replace(/[.,!?:;]+$/, '');
+        for (const [open, close] of ['()', '[]']) {
+          if (url.endsWith(close) && url.split(close).length > url.split(open).length) url = url.slice(0, -1);
+        }
+        part.append(external(url), m[0].slice(url.length));
+      }
       at = m.index + m[0].length;
     }
     part.append(content.slice(at));
@@ -189,7 +198,7 @@ function textBlock(text) {
 
 function attachment({ localFile, url, title }) {
   const figure = el('figure', {}, external(url, title));
-  if (/^[a-f0-9]{64}\.(png|jpg|webp|gif|mp4|webm|mov)$/.test(localFile)) {
+  if (isMedia(localFile)) {
     const src = '/product-media/' + localFile;
     const preview = /\.(mp4|mov|webm)$/.test(localFile) ?
       el('video', { src, controls: '', preload: 'metadata', 'aria-label': title }) :

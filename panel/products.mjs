@@ -3,7 +3,7 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { commit } from '../skills/oneshot/state-lock.mjs';
-import { buckets, isDocument, kinds, statuses } from '../ui/product-model.mjs';
+import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/product-model.mjs';
 import { workspaceRoot } from './workspace.mjs';
 
 const folder = () => join(workspaceRoot(), 'products');
@@ -33,7 +33,7 @@ function imported(root) {
         ![item.creator, item.assignee, item.plan].every(v => v == null || typeof v === 'string') ||
         ![item.labels, item.related].every(v => v == null || Array.isArray(v) && v.every(present)) ||
         !Array.isArray(item.comments) || !item.comments.every(c => typeof c?.body === 'string') ||
-        !Array.isArray(item.attachments) || !item.attachments.every(a => present(a?.url))) throw new Error();
+        !Array.isArray(item.attachments) || !item.attachments.every(a => present(a?.url) || isMedia(a?.localFile))) throw new Error();
     const comments = item.comments.map(c => ({ ...c, author: present(c.author) ? c.author : 'Unknown' }));
     items.set(item.uuid, { ...item, project: pilot, comments });
   }
@@ -119,8 +119,8 @@ const types = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'i
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
 
 export async function media(name, range, res) {
-  const ext = /^[a-f0-9]{64}\.([a-z0-9]+)$/.exec(name)?.[1];
-  if (!Object.hasOwn(types, ext)) return false;
+  if (!isMedia(name)) return false;
+  const ext = name.split('.')[1];
   const root = folder();
   const dir = join(root, pilot + '-media');
   if (!lstatSync(root).isDirectory() || !lstatSync(dir).isDirectory()) return false;

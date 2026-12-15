@@ -143,6 +143,8 @@ test('local product media supports video seeking and ignores non-media and symli
   const dir = join(productsDir(), 'visual-portfolio-media');
   mkdirSync(dir, { recursive: true });
   const name = 'a'.repeat(64);
+  seed([{ ...sourceItem, attachments: [{ title: 'Preview', localFile: name + '.mp4' }] }]);
+  assert.equal((await getProducts()).items.find(i => i.uuid === sourceItem.uuid).attachments[0].title, 'Preview');
   writeFileSync(join(dir, name + '.mp4'), 'abcdefgh');
   symlinkSync(name + '.mp4', join(dir, name + '.jpg'));
   const load = ext => fetch(url('/product-media/' + name + ext), { headers: { Range: 'bytes=2-4' } });
@@ -188,9 +190,10 @@ test('product pages link to search results, protect drafts and copy a stable pro
   await other.goto(page.url());
   await page.fill('textarea[name=text]', 'Keep this draft');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.fill('[name=description]', 'See https://example.test/guide.');
+  await page.fill('[name=description]', 'See https://example.test/guide. (https://example.test/Redwood_(tree))');
   await page.click('button:text-is("Save changes")');
   await page.waitForSelector('article .prose a[href="https://example.test/guide"]');
+  assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/Redwood_(tree)');
   assert.equal(await page.inputValue('textarea[name=text]'), 'Keep this draft');
   await page.fill('textarea[name=text]', '');
   for (const [tab, title] of [[page, 'First draft'], [other, 'Other draft']]) {
