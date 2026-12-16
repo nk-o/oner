@@ -77,7 +77,7 @@ technical steps, the actual executor and the resume point in the team workspace.
 ## Before a write, and at the end
 
 Read [writing to the tracker](references/writing.md) before the first status change, comment or
-new issue, and when a session that worked on an in-scope issue ends. It holds **The lifecycle**,
+new issue, and when a session ends that worked on an in-scope issue or found follow-up work. It holds **The lifecycle**,
 **At the end of the session**, **Writing to the tracker**, **The pull request**, **Initiatives**
 for a `lead` owner issue, and **Audit on request**.
 

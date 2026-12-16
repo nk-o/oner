@@ -77,6 +77,9 @@ At every size, at least:
 - For a route, handler, job, webhook or query that is new or changed, check who can reach it and
   whether the code checks that caller against the object it touches, and follow user input that
   reaches SQL, a shell, HTML, a fetched URL or a file path.
+- Check the added lines for this stack's known footguns, and for a rule in the repository's own
+  instructions file that a line you can quote breaks.
+- Run the project's own checks, or read the results the brief carries. Do not fix what fails.
 - Run the change at the edge the code admits: the longest accepted value, nothing at all, a
   failed dependency, the same action twice.
 

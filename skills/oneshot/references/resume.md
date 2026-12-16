@@ -1,6 +1,6 @@
 # Resuming and taking over
 
-- **A run on another branch**, finished or not, is in
+- **A stopped run, one on another branch, or one whose folder is gone**, finished or not, is in
   `{{skills_dir}}/oneshot/workspace.mjs list --all`, and `workspace.mjs resume --task <id>`
   brings it back into this checkout.
 - **A log with a `Program.` line** is in its **Release** step: continue that program with

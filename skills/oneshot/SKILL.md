@@ -200,10 +200,10 @@ The investigation lane writes nothing, so it skips this step.
 
 **Resume before you open.** `run.mjs next` finds an open run on this branch. When the task is
 that run, take the step it prints. When it is not, `status stopped "superseded"` on it, say so in
-one line, and open a new one. A finished run on this branch follows **After the report**. A run
-on another branch, a log with a `Program.`, `Auto.` or `Lead.` line, an open series the hook
-names, and a task that names an `improve-code` plan follow [resuming and taking
-over](references/resume.md).
+one line, and open a new one. A finished run on this branch follows **After the report**. A
+stopped run, a run on another branch or without its folder, a log with a `Program.`, `Auto.` or
+`Lead.` line, an open series the hook names, and a task that names an `improve-code` plan follow
+[resuming and taking over](references/resume.md).
 
 **Get off the default branch.** In T3 Code, follow its [checkout
 reference](references/t3-code.md#checkout). Elsewhere, with `.claude/worktree.json`, run
@@ -238,8 +238,8 @@ what you read. The investigation lane has no log: work its steps from its file a
 
 ## Report
 
-When the `Issue.` line names an issue, run **At the end of the session** in `issue-tracker`
-first, on every ending. Then `run.mjs done "Report"` and `run.mjs status done`, or leave the `stopped` status of
+When the `Issue.` line names an issue or the run found follow-up work, run **At the end of the
+session** in `issue-tracker` first, on every ending. Then `run.mjs done "Report"` and `run.mjs status done`, or leave the `stopped` status of
 a run that ends without a pull request, and send the reply.
 
 The report is the end-of-work reply in **Talking to me** in `AGENTS.md`, written from the log.
