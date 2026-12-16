@@ -93,12 +93,21 @@ export function instructionChars(trace) {
   const calls = new Map();
   let total = 0;
   for (const line of trace.split('\n')) {
-    if (!line) continue;
-    const { type, message } = JSON.parse(line);
-    for (const item of [].concat(message?.content ?? [])) {
-      if (item.type === 'tool_use') calls.set(item.id, JSON.stringify(item.input ?? {}));
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      // A killed run can end mid-line.
+      continue;
+    }
+    for (const item of [].concat(entry.message?.content ?? [])) {
+      if (item.type === 'tool_use') {
+        // One Codex command that reads several files is several calls, id, id.1 and so on, with one result.
+        const id = item.id.replace(/\.\d+$/, '');
+        calls.set(id, (calls.get(id) ?? '') + JSON.stringify(item.input ?? {}));
+      }
       const text = item.type === 'tool_result' ? item.content : item.text ?? item;
-      if (type !== 'user' || text === undefined) continue;
+      if (entry.type !== 'user' || text === undefined) continue;
       const body = typeof text === 'string' ? text : [].concat(text).map((part) => part.text ?? '').join('');
       if (item.type === 'tool_result' ? INSTRUCTION.test(calls.get(item.tool_use_id) ?? '')
         : body.startsWith('Base directory for this skill:')) total += body.length;
@@ -124,10 +133,10 @@ function claudeUsage(run) {
 }
 
 // The runner keeps each run's folder so its trace can be read. Only the trace outlives the eval.
-function keepClaudeTrace(run, output, name, number, keep) {
+function keepClaudeTrace(run, directory, keep) {
   if (!run.tracePath || !existsSync(run.tracePath)) return;
   const scaffold = dirname(dirname(run.tracePath));
-  const destination = join(output, name, String(number), 'trace.jsonl');
+  const destination = join(directory, 'trace.jsonl');
   mkdirSync(dirname(destination), { recursive: true });
   cpSync(run.tracePath, destination);
   if (!keep && /^e-\w+$/.test(basename(scaffold))) {
@@ -143,10 +152,10 @@ export function writeResult(output, result, agent = 'codex', { startup, keep = t
   if (startup !== undefined) result.startupChars = startup;
   for (const entry of result.cases ?? []) {
     if (agent === 'claude') {
-      for (const runs of Object.values(entry.arms ?? {})) {
+      for (const [arm, runs] of Object.entries(entry.arms ?? {})) {
         for (const [index, run] of runs.entries()) {
           Object.assign(run, claudeUsage(run));
-          keepClaudeTrace(run, output, entry.name ?? '', index + 1, keep);
+          keepClaudeTrace(run, join(output, entry.name ?? '', ...(arm === 'with' ? [] : [arm]), String(index + 1)), keep);
         }
       }
     }
@@ -189,15 +198,8 @@ export function chunkInstructions(text, limit = CHUNK_LIMIT) {
   return chunks;
 }
 
-export function writeEvalPlugin(repo, config, dir, { local, quick = false, path } = {}) {
+export function writeEvalPlugin(repo, config, dir, { local, quick = false } = {}) {
   const hooks = runHooks(repo);
-  if (path) {
-    (hooks.SessionStart ??= []).push({ hooks: [{ type: 'command',
-      command: `printf 'export PATH=%s:"$PATH"\\n' '${path}' >> "$CLAUDE_ENV_FILE"` }] });
-  }
-  // The runner grades no file that a link leads to outside the run's folder.
-  (hooks.SessionEnd ??= []).push({ hooks: [{ type: 'command',
-    command: 'if [ -L .eval-state ]; then state=$(readlink .eval-state) && rm .eval-state && cp -RL "$state" .eval-state; fi' }] });
   const all = { ...config, disabledSkills: [] };
   for (const [rel, { data, mode }] of renderTarget(repo, all, 'claude', dir, { absolute: true, local })) {
     if (rel === 'CLAUDE.md') {
@@ -234,6 +236,20 @@ export function copyEvalCases(source, destination, { quick = false, legacyState 
     const script = readFileSync(fixtureState, 'utf8');
     write(fixtureState, 'ONER_EVAL_LEGACY_STATE=1\n' + script);
   }
+}
+
+// The Claude runner needs these whatever revision's rules the plugin carries.
+export function writeRunnerHooks(dir, path) {
+  const hookFile = join(dir, 'hooks', 'hooks.json');
+  const config = JSON.parse(readFileSync(hookFile, 'utf8'));
+  if (path) {
+    (config.hooks.SessionStart ??= []).push({ hooks: [{ type: 'command',
+      command: `printf 'export PATH="%s:$PATH"\\n' '${path}' >> "$CLAUDE_ENV_FILE"` }] });
+  }
+  // The runner grades no file that a link leads to outside the run's folder.
+  (config.hooks.SessionEnd ??= []).push({ hooks: [{ type: 'command',
+    command: 'if [ -L .eval-state ]; then state=$(readlink .eval-state) && rm .eval-state && cp -RL "$state" .eval-state; fi' }] });
+  write(hookFile, JSON.stringify(config, null, 2) + '\n');
 }
 
 export function writeQuickEvalHook(dir, { legacyState = false } = {}) {

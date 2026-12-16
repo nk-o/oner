@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BuildError, validateConfig } from '../build/config.mjs';
-import { compareEvalResults, comparisonTotals, copyEvalCases, evalEnvironment, startupChars, toolPath, writeEvalPlugin, writeQuickEvalHook, writeResult } from '../build/eval.mjs';
+import { compareEvalResults, comparisonTotals, copyEvalCases, evalEnvironment, startupChars, toolPath, writeEvalPlugin, writeQuickEvalHook, writeResult, writeRunnerHooks } from '../build/eval.mjs';
 import { runCodexEval, writeCodexEvalHome } from '../build/eval-codex.mjs';
 
 import { projectState } from '../skills/oneshot/project-state.mjs';
@@ -145,10 +145,10 @@ async function runEval(dir, output) {
       child.once('error', (err) => reject(new BuildError(`could not start claude: ${err.message}`)));
       child.once('close', (code, signal) => resolve([code, signal]));
     });
-    if (interrupted || signal) throw new BuildError(`claude interrupted by ${interrupted || signal}`);
-    if ((before || against) && status > 1) throw new BuildError(`${basename(output)} eval exited ${status}`);
     const file = join(output, 'result.json');
     if (existsSync(file)) writeResult(output, JSON.parse(readFileSync(file, 'utf8')), 'claude', { startup: startupChars(dir), keep });
+    if (interrupted || signal) throw new BuildError(`claude interrupted by ${interrupted || signal}`);
+    if ((before || against) && status > 1) throw new BuildError(`${basename(output)} eval exited ${status}`);
     return status;
   } finally {
     process.off('SIGINT', interrupt);
@@ -182,14 +182,15 @@ async function renderAndRun(source, dir, output) {
       pattern: selector('--case'), tag: selector('--tag'), quick, model, legacyState, concurrency: Number(concurrency ?? 4) });
   }
   if (source === repo) {
-    writeEvalPlugin(repo, config, dir, { local, quick, path: sandboxPath });
+    writeEvalPlugin(repo, config, dir, { local, quick });
   } else {
     const previous = await import(pathToFileURL(renderer));
-    previous.writeEvalPlugin(source, config, dir, { local, path: sandboxPath });
+    previous.writeEvalPlugin(source, config, dir, { local });
     rmSync(join(dir, 'evals'), { recursive: true, force: true });
     copyEvalCases(join(repo, 'evals'), join(dir, 'evals'), { quick, legacyState });
     if (quick) writeQuickEvalHook(dir, { legacyState });
   }
+  writeRunnerHooks(dir, sandboxPath);
   return runEval(dir, output);
 }
 

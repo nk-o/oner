@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { validateConfig } from '../build/config.mjs';
-import { CHUNK_LIMIT, chunkInstructions, compareEvalResults, comparisonTotals, instructionChars, startupChars, toolPath, writeEvalPlugin, writeResult } from '../build/eval.mjs';
+import { CHUNK_LIMIT, chunkInstructions, compareEvalResults, comparisonTotals, instructionChars, startupChars, toolPath, writeEvalPlugin, writeResult, writeRunnerHooks } from '../build/eval.mjs';
 import { addEvalHost, codexUsage } from '../build/eval-codex.mjs';
 import { convertCodexTrace, gradeCodex, graderScore, readEvalMarkdown } from '../build/eval-codex-graders.mjs';
 import { walk } from '../build/render.mjs';
@@ -139,6 +139,25 @@ test('a run counts the rules, skills and lane steps it read, not the project fil
     call('code', { file_path: '/work/src/total.mjs' }), reply('code', 'not an instruction'),
   ].map((entry) => JSON.stringify(entry)).join('\n');
   assert.equal(instructionChars(trace), 'Base directory for this skill: /x'.length + 5 + 7);
+
+  const { trace: compound } = convertCodexTrace([{ type: 'item.completed', item: { id: 'item_1', type: 'command_execution',
+    command: 'cat notes.md /home/skills/oneshot/SKILL.md', aggregated_output: 'notes and skill' } }], '/case');
+  assert.equal(instructionChars(compound), 'notes and skill'.length, 'a skill read after another file counts');
+  assert.equal(instructionChars(compound + '\n{"type":"user","mess'), 'notes and skill'.length, 'a killed run ends mid-line');
+});
+
+test('each arm of a baseline run keeps its own trace', () => {
+  const output = join(root, 'baseline-traces');
+  const arm = (name, text) => {
+    const tracePath = join(output, `source-${name}`, 'out', 'trace.jsonl');
+    mkdirSync(join(output, `source-${name}`, 'out'), { recursive: true });
+    writeFileSync(tracePath, JSON.stringify({ type: 'user', message: { content: `Base directory for this skill: ${text}` } }));
+    return [{ tracePath }];
+  };
+  writeResult(output, { cases: [{ name: 'fix', arms: { with: arm('with', 'long path'), without: arm('without', '') } }] }, 'claude');
+  const { with: [run], without: [bare] } = JSON.parse(readFileSync(join(output, 'result.json'), 'utf8')).cases[0].arms;
+  assert.notEqual(run.tracePath, bare.tracePath);
+  assert.equal(run.instructionChars - bare.instructionChars, 'long path'.length);
 });
 
 test('startup counts the rules and the descriptions an agent may act on', () => {
@@ -201,6 +220,7 @@ mkdirSync(output, { recursive: true });
 writeFileSync(join(output, 'observed.json'), JSON.stringify({
   instructions, files, plugin: manifest.name, options: args.slice(3).filter((arg) => !arg.startsWith(output)),
   quickHook: readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8').includes('quick.cjs'),
+  stateHooks: JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')).hooks.SessionEnd?.length,
   configOverride: process.env.ONER_CONFIG,
   workspaceOverride: process.env.ONER_WORKSPACE,
 }));
@@ -245,6 +265,7 @@ process.exitCode = score ? 0 : 1;
   assert.match(before.instructions, /Committed revision instructions/);
   assert.match(after.instructions, /Working tree instructions/);
   for (const observed of [before, after]) {
+    assert.equal(observed.stateHooks, 1, 'both arms run under the same runner hooks');
     assert.match(observed.instructions, /Reply in English\./);
     assert.doesNotMatch(observed.instructions, /Personal overlay canary/);
     assert.equal(observed.configOverride, undefined);
@@ -405,6 +426,7 @@ test('quick eval keeps shared graders and stops at edits outside the run bookkee
 test('the eval plugin carries skills, the instructions as hooks, and the cases', () => {
   const dir = join(root, 'plugin');
   writeEvalPlugin(repo, validateConfig({ skills: { disabled: ['oneshot'] } }, repo), dir);
+  writeRunnerHooks(dir, '/opt/my tools');
 
   const hooks = JSON.parse(readFileSync(join(dir, 'hooks', 'hooks.json'), 'utf8')).hooks;
   const commands = (event) => hooks[event].flatMap((e) => e.hooks.map((h) => h.command));
@@ -417,6 +439,9 @@ test('the eval plugin carries skills, the instructions as hooks, and the cases',
     assert.ok(commands(event).includes('"${CLAUDE_PLUGIN_ROOT}/skills/oneshot/hook.sh"'), `${event} runs the oneshot hook`);
   }
   assert.ok(!Object.values(hooks).flat().some((e) => e.hooks.some((h) => /build\.mjs|update-check|devservers/.test(h.command))));
+  const envFile = join(dir, 'env');
+  execFileSync('sh', ['-c', hooks.SessionStart.at(-1).hooks[0].command], { env: { ...process.env, CLAUDE_ENV_FILE: envFile } });
+  assert.match(execFileSync('sh', ['-c', `. '${envFile}'; echo "$PATH"`], { encoding: 'utf8' }), /^\/opt\/my tools:/);
   const run = join(dir, 'run');
   const state = join(dir, 'state');
   mkdirSync(run);
