@@ -1,11 +1,19 @@
 import { build } from 'esbuild';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { compile } from 'tailwindcss';
+
+const sources = readdirSync('.').filter(file => /\.tsx$/.test(file)).sort();
+const candidates = sources.flatMap(file => [...readFileSync(file, 'utf8').matchAll(/className="([^"]+)"/g)].flatMap(match => match[1].split(' ')));
+const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
+const css = ['style.css', 'settings.css'].map(file => readFileSync(file, 'utf8')).join('\n');
+writeFileSync('../app.css', compiler.build(candidates) + css);
 
 const result = await build({
-  entryPoints: ['controls.jsx'], bundle: true, format: 'esm', minify: true,
-  supported: { 'template-literal': false }, metafile: true, outfile: '../project-controls.js', legalComments: 'inline',
+  entryPoints: ['app.tsx', 'markdown.js'], bundle: true, format: 'esm', minify: true,
+  external: ['./markdown.js'], supported: { 'template-literal': false },
+  metafile: true, outdir: '..', legalComments: 'inline',
 });
-const packages = new Set();
+const packages = new Set(['node_modules/tailwindcss']);
 for (const path of Object.keys(result.metafile.inputs)) {
   const match = path.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/);
   if (match) packages.add(match[0]);

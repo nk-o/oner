@@ -1,0 +1,111 @@
+import { useState, useRef, type ReactElement, type ReactNode } from 'react';
+import { Popover } from '@base-ui/react/popover';
+import { Select } from '@base-ui/react/select';
+import { Tooltip } from '@base-ui/react/tooltip';
+import { Dialog } from '@base-ui/react/dialog';
+
+const chevron = <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+  <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round"/>
+</svg>;
+
+export function Tip({ label, children }: {label: string; children: ReactElement}) {
+  return <Tooltip.Root>
+    <Tooltip.Trigger render={children} delay={450}/>
+    <Tooltip.Portal><Tooltip.Positioner className="overlay" sideOffset={7} collisionPadding={10}>
+      <Tooltip.Popup role="tooltip" data-slot="tooltip-content" className="tooltip">{label}</Tooltip.Popup>
+    </Tooltip.Positioner></Tooltip.Portal>
+  </Tooltip.Root>;
+}
+
+export function Modal({ title, open, onClose, children }: {
+  title: string; open: boolean; onClose: () => void; children: ReactNode;
+}) {
+  return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose(); }}>
+    <Dialog.Portal>
+      <Dialog.Backdrop className="backdrop"/>
+      <Dialog.Popup data-slot="dialog-content" className="dialog">
+        <Dialog.Title className="sr-only">{title}</Dialog.Title>
+        {children}
+      </Dialog.Popup>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
+type PickerProps = {
+  id?: string;
+  label: string;
+  options: Record<string, string>;
+  value: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  searchable?: boolean;
+  custom?: boolean;
+  icon?: (key: string) => ReactNode;
+  missing?: string;
+};
+
+const position = { align: 'start', sideOffset: 6, collisionPadding: 12, className: 'overlay' } as const;
+
+export function Picker({ id, label, options, value, disabled, onChange, searchable, custom, icon, missing }: PickerProps) {
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const display = (key: string) => <>
+    {icon?.(key)}
+    <span>{Object.hasOwn(options, key) ? options[key] : missing ?? key}</span>
+  </>;
+  const entries = Object.entries(options);
+  const props = { id, disabled, className: 'trigger', 'aria-label': label };
+  if (!searchable) {
+    return <Select.Root value={value} onValueChange={next => { if (next !== null) onChange(next); }} items={options}>
+      <Select.Trigger {...props} data-slot="select-trigger">{display(value)}{chevron}</Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner {...position} alignItemWithTrigger={false}>
+          <Select.Popup data-slot="select-content" className="menu">
+            <Select.List className="options">
+              {entries.map(([key, text]) => <Select.Item key={key} value={key} className="option" data-slot="select-item">
+                {icon?.(key)}<Select.ItemText>{text}</Select.ItemText>
+                <Select.ItemIndicator className="check">✓</Select.ItemIndicator>
+              </Select.Item>)}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>;
+  }
+  const term = query.trim();
+  const matches = entries.filter(([, text]) => text.toLowerCase().includes(term.toLowerCase()));
+  if (custom && term && !Object.hasOwn(options, term)) matches.push([term, term]);
+  return <Popover.Root open={open} onOpenChange={next => { setOpen(next); setQuery(''); }}>
+    <Popover.Trigger {...props} data-slot="popover-trigger">{display(value)}{chevron}</Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Positioner {...position}>
+        <Popover.Popup data-slot="popover-content" className="menu" aria-label={label} initialFocus={search}
+
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            const buttons = [...event.currentTarget.querySelectorAll('button')];
+            const index = buttons.indexOf(event.target as HTMLButtonElement);
+            if (event.key === 'Enter' && index < 0) {
+              event.preventDefault();
+              buttons[0]?.click();
+            }
+            if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+            event.preventDefault();
+            if (event.key === 'ArrowUp' && index === 0) event.currentTarget.querySelector('input')?.focus();
+            else buttons[event.key === 'ArrowDown' ? index + 1 : index < 0 ? buttons.length - 1 : index - 1]?.focus();
+          }}>
+          <input ref={search} aria-label={'Search ' + label} placeholder={custom ? 'Find or add…' : 'Search…'}
+            value={query} onChange={event => setQuery(event.target.value)} />
+          <div className="options">
+            {matches.map(([key]) => <button key={key} type="button" className="option" aria-pressed={key === value}
+              onClick={() => { setOpen(false); setQuery(''); onChange(key); }}>
+              {display(key)}{key === value && <span aria-hidden="true" className="check">✓</span>}
+            </button>)}
+            {!matches.length && <small className="block p-3">No matches</small>}
+          </div>
+        </Popover.Popup>
+      </Popover.Positioner>
+    </Popover.Portal>
+  </Popover.Root>;
+}

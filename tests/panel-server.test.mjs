@@ -33,8 +33,7 @@ before(async () => {
   cpSync(source, repo, {
     recursive: true,
     filter: (p) => !/^\/workspace(\/|$)/.test(p.slice(source.length)) &&
-      !/\/(\.git|\.claude|\.oner|tests|docs|local|config\.json(?:\.[^/]+\.tmp)?|\.build-state\.json|\.update-check\.json|\.local-clone-[^/]+)(\/|$)/.test(p.slice(source.length)) &&
-      !/\.panel-stats/.test(p),
+      !/\/(\.git|\.claude|\.oner|node_modules|tests|docs|local|config\.json(?:\.[^/]+\.tmp)?|\.build-state\.json|\.update-check\.json|\.local-clone-[^/]+)(\/|$)/.test(p.slice(source.length)),
   });
   execFileSync('git', ['-C', repo, 'init', '-q']);
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']);
@@ -83,15 +82,18 @@ test('any number of --open runs leave one server and open the browser each time'
   for (const legacy of ['/products', '/api/products', '/product-media/old']) {
     assert.equal((await fetch(url(legacy))).status, 404);
   }
-  assert.match(page, /src="\/projects.js"/);
+  assert.match(page, /src="\/app.js"/);
   token = /<meta name="token" content="([0-9a-f]+)"/.exec(page)?.[1];
-  for (const query of ['view=settings', 'view=skills', 'view=machine', 'view=today', 'view=workspace', 'range=7d']) {
-    const tools = await (await fetch(url('/?' + query))).text();
-    assert.match(tools, /src="\/panel.js"/);
-    assert.equal(/const TOKEN = "([0-9a-f]+)"/.exec(tools)?.[1], token);
+  for (const query of ['view=settings', 'view=skills', 'view=workspace']) {
+    assert.equal(await (await fetch(url('/?' + query))).text(), page);
   }
   assert.ok(token);
 });
+
+async function choose(page, selector, name) {
+  await page.click(selector);
+  await page.getByRole('option', { name, exact: true }).click();
+}
 
 const projectsPath = '/api/projects';
 const getProjects = () => fetch(url(projectsPath)).then(res => res.json());
@@ -166,6 +168,32 @@ test('local project media supports video seeking and ignores non-media and symli
   for (const ext of ['.jpg', '.html', '.mp4.bak']) assert.equal((await load(ext)).status, 404);
 });
 
+test('one application links project work, settings and personal skills', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const external = [];
+  await page.route('https://**', route => { external.push(route.request().url()); return route.abort(); });
+  await page.goto(url('/'));
+  await page.getByRole('button', { name: 'Settings and tools' }).click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await page.waitForSelector('#language');
+  assert.equal(await page.locator('meta[name=draft-profile]').getAttribute('content'), (await (await fetch(url('/api/panel'))).json()).panelId);
+  await page.getByRole('button', { name: 'Settings and tools' }).click();
+  await page.getByRole('menuitem', { name: 'Personal skills' }).click();
+  await page.waitForSelector('#view-skills');
+  await page.reload();
+  await page.waitForSelector('#view-skills');
+  await page.getByRole('link', { name: 'Oner home' }).click();
+  await page.waitForSelector('footer textarea');
+  assert.equal(page.url(), url('/'));
+  assert.deepEqual(external, []);
+});
+
 test('project pages link to search results, protect drafts and copy a stable prompt', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
@@ -185,23 +213,10 @@ test('project pages link to search results, protect drafts and copy a stable pro
   page.setDefaultTimeout(5000);
   await page.goto(url('/'));
   await page.waitForSelector('footer textarea');
-  await page.getByRole('link', { name: 'Settings and tools' }).click();
-  await page.waitForSelector('#language');
-  assert.equal(await page.evaluate(async () => (await (await fetch('/')).text()).includes('const panelId = ')), true);
-  for (const view of ['skills', 'machine', 'today']) {
-    await page.locator('[data-tab][data-view-link=' + view + ']').click();
-    await page.locator('#view-' + view).waitFor();
-  }
-  await page.reload();
-  await page.locator('#view-today').waitFor();
-  await page.getByRole('link', { name: 'Oner home' }).click();
-  await page.waitForSelector('footer textarea');
-  assert.equal(page.url(), url('/'));
-  external.length = 0;
   await page.goto(url('/projects'));
   await page.waitForSelector('footer textarea');
   await page.keyboard.press('Control+k');
-  const search = page.locator('dialog input');
+  const search = page.locator('[role=dialog] input');
   await search.fill('Agent');
   assert.equal(await page.textContent('#results'), 'No matches');
   await search.fill('Sam');
@@ -210,7 +225,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   const result = page.locator('#results a');
   assert.equal(await result.getAttribute('href'), '/projects?item=sample-uuid');
   await search.press('Escape');
-  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
   await page.keyboard.press('Control+k');
   await search.fill('Robin');
   await search.press('ArrowDown');
@@ -286,7 +301,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await other.getByRole('link', { name: 'Show agent comments' }).click();
   await other.getByText('Agent checklist').waitFor();
   await other.keyboard.press('Control+k');
-  await other.locator('dialog input').fill('Agent summary');
+  await other.locator('[role=dialog] input').fill('Agent summary');
   assert.equal(await other.locator('#results a').getAttribute('href'), '/projects?item=agent&agents=1');
   assert.deepEqual(external, []);
 });
@@ -418,18 +433,94 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
 });
 
 
+test('current work stays separate from closed work and exact search opens an archived record', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const item = { ...sourceItem, kind: 'task', bucket: 'work', plan: 'Autumn', comments: [], assignee: 'Robin' };
+  const names = ['Current', 'Shipped', 'Canceled', 'Duplicate', 'Guide', 'Archived', 'Historical idea'];
+  const records = names.map((name, i) => ({
+    ...item, title: name + ' gallery', id: 'TEST-' + (i + 10), uuid: 'record-' + i,
+    kind: ['task', 'task', 'task', 'bug', 'document', 'reference', 'idea'][i],
+    status: ['To do', 'Done', 'Canceled', 'Duplicate', 'Done', 'Done', 'Done'][i],
+    bucket: i === 4 ? 'library' : i >= 5 ? 'history' : 'work',
+    updatedAt: '2026-03-0' + (i + 1) + 'T09:00:00Z',
+  }));
+  seed(records);
+  writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 720 }, hasTouch: true });
+  page.setDefaultTimeout(5000);
+  const project = '/projects?project=visual-portfolio';
+  const visible = async path => {
+    await page.goto(url(path));
+    await page.waitForSelector('main a[href*="item=record-"]');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    return page.locator('main a[href*="item=record-"]').evaluateAll(rows => rows.map(a => new URL(a.href).searchParams.get('item')));
+  };
+  for (const path of ['/', '/projects?view=people', '/projects?person=Robin', project,
+    ...['plans', 'people', 'activity'].map(bucket => project + '&bucket=' + bucket)]) {
+    assert.deepEqual(await visible(path), ['record-0'], path);
+  }
+  assert.deepEqual(await visible(project + '&bucket=library'), ['record-6', 'record-5', 'record-4']);
+  assert.deepEqual(await visible(project + '&bucket=completed'), ['record-6', 'record-5', 'record-4', 'record-3', 'record-2', 'record-1']);
+  await page.getByRole('button', { name: 'Search', exact: true }).tap();
+  const search = page.getByRole('searchbox', { name: 'Search projects' });
+  await search.waitFor();
+  const hits = page.locator('#results .row[href*="item=record-"]');
+  assert.equal(await hits.count(), 1);
+  await search.fill('gallery');
+  assert.equal(await hits.count(), 7);
+  assert.equal(await hits.first().getAttribute('href'), '/projects?item=record-0');
+  const order = ['record-0', 'record-6', 'record-5', 'record-4', 'record-3', 'record-2', 'record-1'];
+  const keys = ['ArrowUp', 'ArrowDown', 'Control+k'];
+  for (const first of keys) {
+    for (const second of keys) {
+      await search.fill('gallery');
+      let index = 0;
+      for (const key of [first, second]) {
+        await search.press(key);
+        if (key !== 'Control+k') index = (index + (key === 'ArrowUp' ? -1 : 1) + order.length) % order.length;
+        await page.locator('#results .current[href="/projects?item=' + order[index] + '"]').waitFor();
+        assert.equal(await page.locator('[role=dialog]').count(), 1);
+      }
+      await search.fill('test-15');
+    }
+  }
+  await search.fill('test-15');
+  assert.equal(await hits.count(), 1);
+  await search.press('Enter');
+  await page.waitForSelector('article');
+  assert.equal(await page.inputValue('[name=title]'), 'Archived gallery');
+  await page.locator('.metadata > summary').tap();
+  const picker = page.getByRole('button', { name: 'Assignee', exact: true });
+  await picker.tap();
+  await page.getByLabel('Search Assignee').press('Escape');
+  await page.locator('.menu').waitFor({ state: 'detached' });
+  assert.equal(await picker.evaluate(node => document.activeElement === node), true);
+  assert.equal(await page.locator('.metadata').evaluate(node => node.open), true);
+  await page.locator('.metadata > summary').tap();
+  await page.getByRole('button', { name: 'Search', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await search.fill('test-11');
+  await search.press('Escape');
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
+});
+
 test('a forged Host is refused, and a write needs the token', async () => {
   const forged = await new Promise((done) => {
-    const child = spawn('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '-H', 'Host: evil.example', url('/api/today')], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '-H', 'Host: evil.example', url('/api/state')], { stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.on('exit', () => done(out));
   });
   assert.equal(forged, '403');
-  for (const path of ['/api/projects', '/api/local/save', '/api/connection', '/api/permissions', '/api/config', '/api/today']) {
+  for (const path of ['/api/projects', '/api/local/save', '/api/connection', '/api/permissions', '/api/config', '/api/state']) {
     assert.equal((await fetch(url(path), { method: 'POST', body: '{}' })).status, 403, path);
   }
-  assert.equal((await fetch(url('/api/today'), { method: 'DELETE', headers: { 'X-Token': token } })).status, 405);
+  assert.equal((await fetch(url('/api/state'), { method: 'DELETE', headers: { 'X-Token': token } })).status, 405);
 });
 
 test('a path the URL parser refuses does not bring the server down', async () => {
@@ -438,16 +529,11 @@ test('a path the URL parser refuses does not bring the server down', async () =>
   assert.equal((await fetch(url('/api/panel'))).status, 200);
 });
 
-test('today answers at once, with each source saying where it stands', async () => {
-  const body = await (await fetch(url('/api/today'))).json();
-  assert.deepEqual(Object.keys(body.groups), ['waiting', 'running', 'finished']);
-  assert.deepEqual(body.sources.map((s) => s.id), ['claude', 'codex', 'github', 'asks']);
-  for (const s of body.sources) assert.ok(['ok', 'partial', 'failed', 'off', 'checking'].includes(s.state), s.id);
-  const machine = await (await fetch(url('/api/machine'))).json();
-  assert.deepEqual(machine.sources.map((s) => s.id), ['worktrees', 'servers']);
-  assert.match(await (await fetch(url('/range.js'))).text(), /export function parseRange/);
-  const stats = await (await fetch(url('/api/stats?from=2026-01-01'))).json();
-  assert.deepEqual(stats.sources.map((s) => s.id), ['stats-claude', 'stats-codex', 'stats-grok', 'stats-prs']);
+test('retired dashboards, collectors and assets are unavailable', async () => {
+  for (const route of ['/api/today', '/api/machine', '/api/stats?from=2026-01-01', '/range.js', '/panel.js',
+    '/?view=today', '/?view=machine', '/?range=7d', '/projects.js', '/project-controls.js']) {
+    assert.equal((await fetch(url(route))).status, 404, route);
+  }
 });
 
 test('the editor saves through the real build, and a build refusal restores the file', async () => {
@@ -634,9 +720,9 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     page.setDefaultTimeout(5000);
     await page.route('https://**', route => route.abort());
     await page.goto(url('/?view=settings&section=team'));
-    await page.selectOption('#connection-name', 'studio');
+    await choose(page, '#connection-name', /^studio ·/);
     await page.waitForSelector('#permission-list .project');
-    assert.match(await page.textContent('#connection-name option:checked'), /studio.*example.test\/second/i);
+    assert.match(await page.textContent('#connection-name'), /studio.*example.test\/second/i);
     assert.equal(await page.isVisible('#team-url'), false);
     await page.locator('#permission-list .project input').first().press('Space');
     assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
@@ -651,32 +737,32 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     assert.equal(await page.textContent('#selection-count'), '1 of 1 selected');
     assert.equal(await page.textContent('#apply-access'), 'Save permissions');
     assert.equal(await page.locator('#access-command').count(), 0);
-    await page.selectOption('#permission-mode', 'team');
+    await choose(page, '#permission-mode', 'Team');
     assert.equal(await page.isEnabled('#apply-access'), true);
-    await page.selectOption('#permission-mode', 'personal');
+    await choose(page, '#permission-mode', 'Personal');
     await page.tap('#apply-access');
     await page.waitForSelector('#permission-message:has-text("Updated 1 repository.")');
     assert.equal(await page.textContent('#selection-count'), '0 of 1 selected');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
     await page.reload();
     await page.waitForSelector('#permission-list .project');
-    assert.equal(await page.inputValue('#connection-name'), 'studio');
+    assert.match(await page.textContent('#connection-name'), /^studio ·/);
     assert.equal(await page.textContent('#selection-count'), '0 of 51 selected');
     await page.goto(url('/?view=workspace&name=studio'));
     await page.waitForSelector('#workspace details');
-    assert.match(await page.textContent('#workspace-view option:checked'), /studio.*example.test\/second/i);
+    assert.match(await page.textContent('#workspace-view'), /studio.*example.test\/second/i);
     assert.doesNotMatch(await page.textContent('#workspace'), /null/);
     await page.route('**/api/workspace*', route => route.fulfill({ status: 500, json: { error: 'Unavailable' } }), { times: 1 });
     await page.click('#workspace-refresh');
     await page.waitForSelector('#workspace .notice');
     assert.equal(await page.isVisible('#workspace-view'), true);
-    await page.selectOption('#workspace-view', '');
+    await choose(page, '#workspace-view', 'Personal runs only');
     await page.waitForSelector('#workspace details', { state: 'detached' });
-    await page.selectOption('#workspace-view', 'studio');
+    await choose(page, '#workspace-view', /^studio ·/);
     await page.waitForSelector('#workspace details');
     await page.tap('#view-workspace a[data-view-link=settings]');
     await page.waitForSelector('#permission-list .project');
-    assert.equal(await page.inputValue('#connection-name'), 'studio');
+    assert.match(await page.textContent('#connection-name'), /^studio ·/);
     assert.equal((await permissions()).body.version, updated.body.version);
   }
   rmSync(projectFile);
@@ -754,7 +840,7 @@ test('published projects route rules and a single save resolves overlapping work
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
   for (const [mode, label] of [['rules', 'Rules only'], ['team', 'Team'], ['personal', 'Personal']]) {
     await page.check('#permission-list input');
-    await page.selectOption('#permission-mode', mode);
+    await choose(page, '#permission-mode', label);
     await page.click('#apply-access');
     await page.waitForSelector('#selection-count:has-text("0 of 1 selected")');
     assert.equal(await status.textContent(), label);
@@ -792,14 +878,16 @@ test('settings preserve drafts through keyboard navigation, history, validation 
   assert.equal(await page.inputValue('#parallel'), '');
   assert.equal(await page.locator('#parallel').evaluate((field) => field.validity.valid), true);
   await page.setViewportSize({ width: 360, height: 720 });
-  for (const key of ['general', 'agents', 'team', 'personal', 'skills', 'reviews', 'delegation', 'workflow']) {
-    await page.selectOption('#category', key);
+  const categories = { general: 'General', agents: 'Agents', team: 'Team workspace', personal: 'Personal files',
+    skills: 'Skills', reviews: 'Reviews', delegation: 'Delegation', workflow: 'Workflow' };
+  for (const key of Object.keys(categories)) {
+    await choose(page, '#category', categories[key]);
     assert.equal(await page.locator('[data-category]:visible').first().getAttribute('data-category'), key);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0, key);
   }
   await page.fill('#parallel', '3');
-  await page.selectOption('#release', 'production');
-  await page.selectOption('#category', 'delegation');
+  await choose(page, '#release', 'Merge automatically');
+  await choose(page, '#category', 'Delegation');
   const provider = page.locator('#delegate-codex');
   const enabled = await provider.isChecked();
   await provider.click();
@@ -811,7 +899,8 @@ test('settings preserve drafts through keyboard navigation, history, validation 
   assert.equal(saved.oneshot.release, 'production');
   assert.equal(saved.executors.codex.enabled, !enabled);
   assert.deepEqual(saved.executors.assign, assign);
-  await page.click('[data-tab][data-view-link=workspace]');
+  await page.click('[aria-label="Settings and tools"]');
+  await page.click('[href="/?view=workspace"]');
   await page.click('#view-workspace a[data-view-link=settings]');
   await page.fill('#team-url', 'https://reader:password@example.test/repo');
   await page.click('#connect');
@@ -866,11 +955,11 @@ test('a legacy server shows recovery instructions instead of empty workspace con
   await page.unroute('**/api/connection*');
   await page.click('#retry-connection');
   await page.waitForSelector('#connection-name:enabled');
-  assert.match(await page.textContent('#connection-name option:checked'), /default/i);
+  assert.match(await page.textContent('#connection-name'), /default/i);
   await page.goto(url('/?view=settings&section=team&name=missing'));
   await page.waitForSelector('#connection-message.error');
-  assert.equal(await page.inputValue('#connection-name'), '');
-  await page.selectOption('#connection-name', 'default');
+  assert.equal(await page.textContent('#connection-name'), 'Choose a workspace');
+  await choose(page, '#connection-name', /^Default ·/i);
   await page.waitForSelector('#team-url:enabled');
 });
 
@@ -892,10 +981,10 @@ test('a server left from before an update of this checkout is replaced', async (
   }
   const before = await (await fetch(url('/api/panel'))).json();
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'update']);
-  const script = join(repo, 'ui', 'panel.js');
+  const script = join(repo, 'ui', 'app.js');
   const original = readFileSync(script, 'utf8');
   writeFileSync(script, original + '\n// updated');
-  assert.equal((await (await fetch(url('/panel.js'))).text()).endsWith('// updated'), false);
+  assert.equal((await (await fetch(url('/app.js'))).text()).endsWith('// updated'), false);
   assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, true);
   if (clean) {
     await clean.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -914,7 +1003,7 @@ test('a server left from before an update of this checkout is replaced', async (
     assert.equal(await draft.inputValue('#language'), 'Italian');
     await draft.route(url('/?view=settings'), async route => {
       const response = await route.fetch();
-      const body = (await response.text()).replace(/const panelId = "[^"]+"/, 'const panelId = "other"');
+      const body = (await response.text()).replace(/name="draft-profile" content="[^"]+"/, 'name="draft-profile" content="other"');
       await route.fulfill({ response, body });
     }, { times: 1 });
     await draft.click('#save');
@@ -927,12 +1016,12 @@ test('a server left from before an update of this checkout is replaced', async (
 });
 
 test('launching after a local script edit serves the changed script without a commit', async () => {
-  const script = join(repo, 'ui', 'range.js');
+  const script = join(repo, 'ui', 'app.js');
   writeFileSync(script, readFileSync(script, 'utf8') + '\n// local edit');
   assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, true);
   const run = await exec(['--open']);
   assert.equal(run.code, 0, run.out);
-  assert.ok((await (await fetch(url('/range.js'))).text()).endsWith('// local edit'));
+  assert.ok((await (await fetch(url('/app.js'))).text()).endsWith('// local edit'));
 });
 
 async function openProfile(environment) {
@@ -980,7 +1069,7 @@ test('a config.json with a mistake still serves the panel', async () => {
   const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], { cwd: repo, env, stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     await new Promise((done) => child.stdout.once('data', done));
-    assert.equal((await fetch(`http://127.0.0.1:${port}/api/today`)).status, 200);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/projects`)).status, 200);
     const state = await fetch(`http://127.0.0.1:${port}/api/state`);
     assert.equal(state.status, 400);
     assert.match((await state.json()).error, /language/);
@@ -1025,7 +1114,7 @@ test('Projects links the same workspace project from search, settings, plans and
   const href = await matches.getAttribute('href');
   assert.equal(new URL(href, panel.address).searchParams.get('project').endsWith(':' + id), true);
   await page.keyboard.press('Control+k');
-  const search = page.locator('dialog input');
+  const search = page.locator('[role=dialog] input');
   assert.equal(await search.getAttribute('aria-label'), 'Search projects');
   await search.fill(name);
   assert.deepEqual(await page.locator('#results a').evaluateAll(rows => rows.map(a => a.getAttribute('href'))), [href]);

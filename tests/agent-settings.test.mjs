@@ -9,6 +9,7 @@ import { listSkills, validateConfig } from '../build/config.mjs';
 import { checkSkillPaths } from '../build/skills.mjs';
 import { build, executorsTable, mergeSettings, renderTarget } from '../build/install.mjs';
 import { TARGETS } from '../build/targets.mjs';
+import { staged } from '../ui/components/skill-groups.mjs';
 import { renderFile, renderText, tokenValues, walk } from '../build/render.mjs';
 
 const personal = 'model = "gpt"\n\n[mcp_servers.node_repl]\ncommand = "node_repl"\n';
@@ -307,9 +308,6 @@ test('the Antigravity build keeps the hooks the user has and takes only its own 
 });
 
 test('the settings page puts every skill under a stage, so none falls into Other', () => {
-  const page = readFileSync(resolve('ui/index.html'), 'utf8');
-  const stages = page.match(/const STAGES = \[([\s\S]*?)\n\];/)[1];
-  const staged = new Set([...stages.matchAll(/"([a-z][a-z-]*)"/g)].map((m) => m[1]));
   assert.deepEqual(listSkills(resolve('.')).filter((name) => !staged.has(name)), []);
 });
 

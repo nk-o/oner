@@ -1,3 +1,4 @@
+import { bareLink } from './link.js';
 import { Editor, Node } from '@tiptap/core';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
@@ -68,21 +69,6 @@ function sourceOf(doc) {
   return text;
 }
 
-export function bareLink(raw) {
-  let length = raw.length;
-  const extra = {
-    ')': raw.split(')').length - raw.split('(').length,
-    ']': raw.split(']').length - raw.split('[').length,
-  };
-  while (length) {
-    const last = raw[length - 1];
-    if (extra[last] > 0) extra[last]--;
-    else if (!'.,!?:;'.includes(last)) break;
-    length--;
-  }
-  return raw.slice(0, length);
-}
-
 // Keep the original Markdown as the editable document. Decorations never become stored HTML.
 function decorations(doc, resolveLink) {
   const spans = [];
@@ -135,7 +121,7 @@ function decorations(doc, resolveLink) {
           }, { key: JSON.stringify([destination, label]) }));
           continue;
         }
-        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', title: 'Open link', href: destination };
+        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', href: destination };
         if (href && label) {
           const left = at + raw.indexOf('[') + 1;
           syntax(at, left);
@@ -183,7 +169,7 @@ export function markdown(host, source, onChange, resolveLink) {
     },
     onUpdate: ({ editor }) => onChange(sourceOf(editor.state.doc)),
   });
-  editor.setSource = value => editor.commands.setContent({ type: 'doc', content: lines(value) }, { emitUpdate: false });
+  const setSource = value => editor.commands.setContent({ type: 'doc', content: lines(value) }, { emitUpdate: false });
   const toolbar = document.createElement('div');
   const lifecycle = new AbortController();
   toolbar.className = 'toolbar';
@@ -253,5 +239,5 @@ export function markdown(host, source, onChange, resolveLink) {
       format(e.key === 'b' ? '**' : '*');
     }
   });
-  return editor;
+  return Object.assign(editor, {setSource});
 }

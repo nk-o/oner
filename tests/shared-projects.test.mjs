@@ -364,8 +364,10 @@ test('two panels converge without manual refresh, recover offline work and resol
     await comment(a).press('Control+Enter');
     await b.locator('.comment').getByText('Reviewed').waitFor(automatic);
     assert.deepEqual(await title(b).evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Unsent title', 2, 5]);
-    b.once('dialog', dialog => dialog.accept('Alex'));
     await title(b).press('Control+Enter');
+    const identity = b.getByRole('dialog', { name: 'Share with team' });
+    await identity.getByRole('textbox').fill('Alex');
+    await identity.getByRole('button', { name: 'Continue' }).click();
     await b.getByText('Review changes', { exact: false }).first().click();
     assert.equal(await b.locator('#sync-status .sync-value').allTextContents().then(values => values.join('|')), 'Revised guide|Unsent title');
     await b.getByRole('radio', { name: /Team version/ }).check();
@@ -398,6 +400,7 @@ test('two panels converge without manual refresh, recover offline work and resol
     await tab.close({ runBeforeUnload: false });
     const pending = b.locator('#sync-status summary').filter({ hasText: 'Waiting to sync' });
     await pending.focus();
+    await b.waitForFunction(async scope => (await (await fetch('/api/project-sync')).json()).workspaces[scope]?.state === 'offline', scope);
     changeAccess(alex.home, [origin, other], 'rules', 'default');
     renameSync(remote + '.offline', remote);
     await b.evaluate(() => dispatchEvent(new Event('online')));

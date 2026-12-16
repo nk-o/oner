@@ -1,8 +1,10 @@
-Run `npm ci` and `npm run build` here after editing the controls. Commit the generated
-`../project-controls.js` and `NOTICES.txt`. The panel serves this bundle directly so
-installing or opening Oner needs neither a package manager nor a network connection.
+Run `npm ci` and `npm run build` here after editing the interface. Commit
+`../app.js`, `../app.css`, `../markdown.js` and `NOTICES.txt`. The Node launcher
+serves these files and the local font directly. Opening Oner requires no
+package manager, build step or external assets.
 
-The Popover and Select components adapt shadcn/ui's new-york-v4 registry components
-to the panel stylesheet. React mounts only inside the pickers. The editor uses Tiptap
-with Markdown stored as text, so opening and editing a record does not reserialize
-its links, code blocks or unsupported markup.
+The build type-checks React and TypeScript, compiles Tailwind utilities and
+packages the shared shadcn-style controls on Base UI. Keep literal utility names
+in className attributes. The record page loads its Tiptap editor on demand.
+The editor keeps Markdown as text so opening a record preserves its original
+links, code blocks and unsupported markup.
