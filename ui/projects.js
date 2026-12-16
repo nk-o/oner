@@ -1046,9 +1046,18 @@ function showSync(force = false) {
   const damaged = damagedOutboxes.filter(applies);
   const current = selectedItem(items);
   const signature = JSON.stringify([outgoing, entries, offline.map(([scope]) => scope), blocked, damaged, syncLost]);
-  if (signature === renderedSync || !force && panel.contains(document.activeElement)) return;
+  const focused = document.activeElement;
+  if (signature === renderedSync || !force && focused?.closest('#sync-status form, #sync-status textarea')) return;
+  const open = new Set([...panel.querySelectorAll('details[open]')].map(node => node.dataset.submission));
+  const focusedEntry = focused?.closest('#sync-status details')?.dataset.submission;
+  const scroll = panel.scrollTop;
   renderedSync = signature;
   panel.replaceChildren();
+  function append(detail, id) {
+    detail.dataset.submission = id;
+    detail.open = open.has(id);
+    panel.append(detail);
+  }
   const status = el('p', { role: 'status' });
   if (syncLost) status.append('Panel unavailable. Changes stay on this device until it reconnects.');
   else if (damaged.length) status.append('Could not read one workspace’s saved submissions. Other workspaces can still sync.');
@@ -1082,16 +1091,21 @@ function showSync(force = false) {
         detail.append(el('div', { class: 'actions' }, action('Retry', 'retry'), action('Dismiss', 'dismiss')));
       }
     }
-    panel.append(detail);
+    append(detail, entry.scope + ':' + entry.id);
   }
   for (const change of outgoing.filter(change => change.error)) {
     const text = Object.values(change.changes ?? { text: change.text ?? change.title, description: change.description })
       .filter(value => value != null).join('\n\n');
-    panel.append(fold('Change needs attention', el('p', { role: 'alert' }, change.error),
+    append(fold('Change needs attention', el('p', { role: 'alert' }, change.error),
       el('textarea', { readonly: '', 'aria-label': 'Submitted text' }, text),
-      button('Dismiss', () => { drafts.acknowledged(change.operation); showSync(true); })));
+      button('Dismiss', () => { drafts.acknowledged(change.operation); showSync(true); })), change.operation);
   }
   panel.hidden = !status.textContent && !count && !panel.querySelector('details');
+  if (focusedEntry) {
+    [...panel.querySelectorAll('details')].find(node => node.dataset.submission === focusedEntry)
+      ?.querySelector('summary').focus({ preventScroll: true });
+  }
+  panel.scrollTop = scroll;
 }
 
 function readSnapshot() {

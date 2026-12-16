@@ -23,7 +23,7 @@ button:active, .row:active { background: #e8e8eb; }
 #sync-status form { margin: 8px 0; }
 #sync-status fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 6px 0; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 #sync-status label { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 4px; cursor: pointer; }
-#sync-status input[type=radio] { margin: 4px 3px; }
+#sync-status input[type=radio] { margin: 4px 3px; accent-color: #1c1c1e; }
 #sync-status .sync-value { grid-column: 1 / -1; padding: 6px; max-height: 120px; overflow: auto; background: white; white-space: pre-wrap; overflow-wrap: anywhere; color: #1c1c1e; }
 #sync-status textarea { width: 100%; padding: 6px; background: white; min-height: 55px; }
 #sync-status a { text-decoration: underline; }

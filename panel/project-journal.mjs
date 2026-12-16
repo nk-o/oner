@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { commit } from '../skills/oneshot/state-lock.mjs';
-import { validScope } from './project-catalog.mjs';
+import { projectScope, validScope } from './project-catalog.mjs';
 import { read, workFolder } from './project-storage.mjs';
 
 const isId = name => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(name);
@@ -33,7 +33,15 @@ export function projectJournal(workspace) {
     const file = join(path, id + '.json');
     const raw = read(file);
     const value = raw === null ? null : JSON.parse(raw);
-    if (raw !== null && (!value?.body || !isId(value.body.operation) || !['pending', 'confirmed', 'blocked', 'conflict', 'dismissed'].includes(value.state))) {
+    if (raw !== null && (!value?.body || !isId(value.body.operation) ||
+        projectScope(value.body.project) !== scope || typeof value.body.uuid !== 'string' ||
+        !validScope.test(value.body.team) || !Number.isFinite(value.createdAt) ||
+        !['create', 'edit', 'comment'].includes(value.body.action) ||
+        !['pending', 'confirmed', 'blocked', 'conflict', 'dismissed'].includes(value.state) ||
+        (value.state === 'blocked' && typeof value.result?.error !== 'string') ||
+        (value.state === 'conflict' && (!value.result?.conflicts || Array.isArray(value.result.conflicts) ||
+          typeof value.result.conflicts !== 'object' || !Object.keys(value.result.conflicts).length ||
+          Object.values(value.result.conflicts).some(field => field !== null && typeof field !== 'string'))))) {
       throw new Error('Invalid submission journal entry.');
     }
     return { scope, id, value,

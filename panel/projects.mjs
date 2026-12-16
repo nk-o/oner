@@ -428,7 +428,7 @@ export async function media(path, range, res) {
     const rows = catalogItems(folder, ids, [], true, readWork(repo, head));
     if (!rows.some(item => item.attachments.some(a => a.localFile === name))) return false;
     const blob = workMedia(repo, head, name);
-    if (!blob || connection.readHead() !== head) return false;
+    if (!blob || !connection.current()) return false;
     ({ size, stream } = blob);
   } else {
     return false;

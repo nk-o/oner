@@ -18,11 +18,22 @@ export async function projectDrafts(profile) {
   const keyFor = (address, id = tab) => prefix + 'draft:' + JSON.stringify(address) + ':' + id;
   addEventListener('pageshow', event => {
     if (!event.persisted) return;
+    const previous = tab;
     tab = crypto.randomUUID();
     void claim(tab);
     sessionStorage.setItem(sessionKey, tab);
-    for (const [address, value] of recent) {
+    const moved = [...recent];
+    for (const [address, value] of moved) {
       localStorage.setItem(keyFor(JSON.parse(address)), value);
+    }
+    if (navigator.locks) {
+      void navigator.locks.request(prefix + previous, { ifAvailable: true }, lock => {
+        if (!lock) return;
+        for (const [address, value] of moved) {
+          const key = keyFor(JSON.parse(address), previous);
+          if (localStorage.getItem(key) === value) localStorage.removeItem(key);
+        }
+      });
     }
   });
   const outgoing = prefix + 'submit:';

@@ -163,6 +163,9 @@ test('submitted operations survive retries, lost acknowledgements and permission
   const otherScope = 'b'.repeat(64);
   mkdirSync(join(robin.home, 'projects/work/outbox', otherScope));
   put('Robin/projects/work/outbox/' + otherScope + '/' + randomUUID() + '.json', '{');
+  put('Robin/projects/work/outbox/' + otherScope + '/' + randomUUID() + '.json', {
+    body: { ...input, project: 'team:' + otherScope + ':p-aaaaaaaaaa' }, createdAt: Date.now(), state: 'conflict',
+  });
   const damaged = new Set();
   assert.equal(projectSubmissions(damaged)[0].state, 'pending');
   assert.deepEqual([...damaged], [otherScope]);
@@ -309,8 +312,17 @@ test('two panels converge without manual refresh, recover offline work and resol
     await title(tab).fill('Independent tab draft');
     assert.equal(await title(b).inputValue(), 'Private draft after restart');
     await tab.close({ runBeforeUnload: false });
+    const pending = b.locator('#sync-status summary').filter({ hasText: 'Waiting to sync' });
+    await pending.focus();
+    changeAccess(alex.home, [origin, other], 'rules', 'default');
     renameSync(remote + '.offline', remote);
     await b.evaluate(() => dispatchEvent(new Event('online')));
+    const blocked = b.locator('#sync-status summary').filter({ hasText: 'Change needs attention' });
+    await blocked.waitFor(automatic);
+    assert.equal(await blocked.evaluate(node => document.activeElement === node), true);
+    changeAccess(alex.home, [origin, other], 'team', 'default');
+    await blocked.click();
+    await b.getByRole('button', { name: 'Retry', exact: true }).click();
     await b.locator('.comment').getByText('Read this later').waitFor(automatic);
     await a.locator('.comment').getByText('Read this later').waitFor(automatic);
     assert.equal(await a.locator('.comment').count(), 2);

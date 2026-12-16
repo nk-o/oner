@@ -66,9 +66,13 @@ test('a local workspace addressed through a symlink keeps the same project keys 
   const alias = join(home, 'git-address');
   symlinkSync(dirname(remote), alias);
   const address = join(alias, 'atlas.git');
+  const direct = join(home, 'git-remote');
+  symlinkSync(remote, direct);
   const key = projectKeys('atlas', address)(projectId);
+  assert.equal(projectKeys('atlas', direct)(projectId), key);
   renameSync(remote, remote + '.offline');
   assert.equal(projectKeys('atlas', address)(projectId), key);
+  assert.equal(projectKeys('atlas', direct)(projectId), key);
 });
 
 async function loadMedia(path) {
