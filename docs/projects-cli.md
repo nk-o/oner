@@ -35,6 +35,9 @@ JSON
 | retry | The original team `operation`. Checks its receipt and attempts pending or blocked delivery. |
 | register | Team issue `uuid` and a short `goal` from the owning repository. Links a technical task to `oner:<uuid>` without starting it or changing its human assignee. |
 
+Use one of these exact `status` values in an edit: `Backlog`, `To do`, `In progress`,
+`Needs decision`, `Paused`, `Done`, `Canceled`, or `Duplicate`.
+
 Reads use the local copy. Add `"refresh":true` to search or read to fetch team changes first.
 A failed refresh, warning or uncertain match is insufficient evidence to create a new issue.
 Use the UUID after lookup. The same displayed id can exist in several projects.

@@ -16,8 +16,28 @@ const publicEntry = ({ scope, id, value: { state, body, result } }) => ({
   ...(state !== 'confirmed' ? { body: imageAction(body.action) ? { ...body, image: undefined } : body, result } : {}),
 });
 function finished(entry, state, result) {
-  const { operation, uuid, project, team, action } = entry.body;
-  return { ...entry, state, body: { operation, uuid, project, team, action }, result };
+  const { operation, uuid, project, team, action, changes } = entry.body;
+  const savedFields = state === 'confirmed' && action === 'edit' ? Object.keys(changes) : undefined;
+  return { ...entry, state, body: { operation, uuid, project, team, action }, result, savedFields };
+}
+
+function dismissSuperseded(edits) {
+  const saved = new Map();
+  for (const { value: { savedFields, body, createdAt } } of edits) {
+    for (const field of savedFields ?? []) {
+      const key = JSON.stringify([body.team, body.uuid, field]);
+      saved.set(key, Math.max(saved.get(key) ?? -Infinity, createdAt));
+    }
+  }
+  for (const entry of edits) {
+    const { state, body, createdAt } = entry.value;
+    if (state !== 'blocked') continue;
+    const fields = Object.keys(body.changes);
+    if (fields.length && fields.every(field => saved.get(JSON.stringify([body.team, body.uuid, field])) > createdAt)) {
+      const dismissed = finished(entry.value, 'dismissed');
+      if (entry.save(dismissed)) entry.value = dismissed;
+    }
+  }
 }
 
 export function projectSubmissions(damaged) {
@@ -80,10 +100,13 @@ export function syncProjectWorkspace(scope, version) {
   const connections = teamConnections(workspace);
   const connection = connections.get(scope);
   const damaged = new Set();
-  const pending = [projectJournal(workspace), projectJournal(workspace, 'images')]
-    .flatMap(journal => journal.entries(scope, damaged)).filter(entry => entry.value.state === 'pending')
+  const records = projectJournal(workspace).entries(scope, damaged);
+  const images = projectJournal(workspace, 'images').entries(scope, damaged);
+  const pending = [...records, ...images].filter(entry => entry.value.state === 'pending')
     .sort((a, b) => a.value.createdAt - b.value.createdAt);
   if (damaged.size) return { state: 'blocked' };
+  const edits = records.filter(entry => entry.value.body.action === 'edit');
+  dismissSuperseded(edits);
   const entry = pending[0];
   if (!entry) {
     const result = refreshProjects(connection, version);
@@ -93,7 +116,11 @@ export function syncProjectWorkspace(scope, version) {
   const result = validateSubmission(workspace, connection, body) ?? projects(body);
   if (result.status === 503) return { state: 'offline' };
   const state = result.conflicts ? 'conflict' : result.status ? 'blocked' : 'confirmed';
-  entry.save(state === 'confirmed' ? finished(entry.value, state, result) : { ...entry.value, state, result });
+  const value = state === 'confirmed' ? finished(entry.value, state, result) : { ...entry.value, state, result };
+  if (entry.save(value) && value.savedFields) {
+    entry.value = value;
+    dismissSuperseded(edits);
+  }
   return { state: 'current', more: pending.length > 1 || state !== 'confirmed' };
 }
 

@@ -144,6 +144,7 @@ function send(body, scope) {
   const match = entry => entry.operation === operation && entry.project === project && entry.team === team;
   let entry = action === 'retry' ? entries().find(match) : submitProject(body);
   if (!entry) return blocked('No matching submission in this workspace.');
+  if (action !== 'retry') requireInput(entry.status !== 400, entry.error);
   if (action === 'retry' && entry.state === 'blocked') entry = resolveProjectSubmission({ action: 'retry', scope, id: entry.id, operation });
   if (entry.state !== 'pending') return delivery(entry);
   let queue = entries();
