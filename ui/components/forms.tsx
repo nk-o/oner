@@ -76,7 +76,7 @@ export function DraftCopy({item, surface, label, onDiscard, unavailable = false}
 
 export function Edit({item, fields, label, children}: {
   item: RecordItem; fields: Fields; label: string;
-  children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean) => ReactNode;
+  children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean, busy:boolean) => ReactNode;
 }) {
   const {save,workspace,drafts} = useProjects();
   const {sync} = usePanel();
@@ -107,6 +107,7 @@ export function Edit({item, fields, label, children}: {
   }
   async function send(patch: Draft) {
     if (busy) return;
+    if (form.current?.querySelector('.upload')) { setError('Finish or cancel uploads before saving.'); return; }
     setBusy(true);
     setError('');
     try {
@@ -130,7 +131,8 @@ export function Edit({item, fields, label, children}: {
   }
   return <form ref={form} inert={busy} data-dirty={draft ? '' : undefined}
     onFocus={() => setFocused(previous => previous ?? initial)}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.querySelector('.upload') &&
+        !event.relatedTarget?.closest('.editor-menu,.toolbar,.link-editor')) setFocused(undefined); }}
     onKeyDown={event => {
       if (!event.currentTarget.contains(event.target as Node)) return;
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && draft) {
@@ -139,7 +141,7 @@ export function Edit({item, fields, label, children}: {
       }
     }}
     onSubmit={event => { event.preventDefault(); if (draft) void send(draft); }}>
-    {children(values,edit,!!draft)}
+    {children(values,edit,!!draft,busy)}
     <div className="actions">
       {draft && <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
       {message && (message !== 'Submitted' || pending) && <span role="status">{message}</span>}

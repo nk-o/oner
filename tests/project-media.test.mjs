@@ -1,0 +1,366 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { request } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { after, test } from 'node:test';
+import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
+
+const projectId = 'p-0ffff00000';
+const origin = 'example.test/studio/project';
+const first = randomUUID();
+const second = randomUUID();
+const image = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+const variant = mark => Buffer.concat([image.subarray(0, -1), Buffer.from([0x21, 0xfe, 1, mark, 0, 0x3b])]);
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const name = bytes => digest(bytes) + '.gif';
+const markdown = '# Guide\r\n\r\n- [x] Oak\r\n\r\n| Tree | Count |\r\n| --- | --- |\r\n| Redwood | 2 |\r\n\r\n~~~js\r\nconst age = 1;\r\n~~~\r\n\r\n[Guide](https://example.test/guide)';
+const embed = href => '![Preview](' + href + ')';
+const git = (root, ...args) => execFileSync('git', ['-C', root, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+const repo = resolve('.');
+
+const roots = [];
+after(() => {
+  for (const root of roots) rmSync(root, { force: true, recursive: true });
+});
+
+function temporary() {
+  const root = mkdtempSync(join(tmpdir(), 'project-media-'));
+  roots.push(root);
+  return root;
+}
+
+function teamRemote(root) {
+  const source = join(root, 'source');
+  const remote = join(root, 'team.git');
+  const put = (path, data) => {
+    path = join(source, path);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, Buffer.isBuffer(data) ? data : JSON.stringify(data));
+  };
+  put('oner.json', { format: 1 });
+  put('projects/' + projectId + '.json', { id: projectId, name: 'Atlas', repos: { [origin]: { role: 'app' } } });
+  put('projects/work/catalog.json', { version: 1, projects: [{ id: projectId, items: [first, second].map((uuid, i) => ({
+    id: 'TEST-' + (i + 1), uuid, title: 'Guide ' + (i + 1), kind: 'document', bucket: 'library', status: 'To do',
+    description: markdown, comments: [], attachments: i === 0 ? [{ title: 'Original', localFile: name(image) }] : [],
+  })) }] });
+  put('projects/work/media/' + name(image), image);
+  git(source, 'init', '-qb', 'main');
+  git(source, 'add', '.');
+  git(source, 'commit', '-qm', 'Fixture');
+  git(source, 'clone', '-q', '--bare', '.', remote);
+  return remote;
+}
+
+async function client(t, root, remote) {
+  const workspace = join(root, 'workspace');
+  if (remote) {
+    createTeam(workspace, null, 'atlas').connect(remote);
+    changeAccess(workspace, [origin], 'team', 'atlas');
+  }
+  let server, base, credentials;
+  async function stop() {
+    if (server?.exitCode === null && server.signalCode === null) {
+      server.kill();
+      await once(server, 'exit');
+    }
+  }
+  async function start() {
+    const probe = createServer().listen(0, '127.0.0.1');
+    await once(probe, 'listening');
+    const { port } = probe.address();
+    await new Promise(resolve => probe.close(resolve));
+    server = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], {
+      cwd: repo, env: { ...process.env, HOME: root, ONER_CONFIG: join(root, 'config.json'), ONER_WORKSPACE: workspace },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let log = '';
+    server.stderr.on('data', chunk => { log += chunk; });
+    base = await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.once('exit', () => reject(new Error('Panel exited: ' + log)));
+      server.stdout.on('data', chunk => {
+        const match = /Panel: (http:\/\/127\.0\.0\.1:\d+)\//.exec(chunk.toString());
+        if (match) resolve(match[1]);
+      });
+    });
+    const page = await get('/').then(res => res.text());
+    credentials = {
+      'X-Token': /<meta name="token" content="([^"]+)"/.exec(page)[1],
+      'X-Profile': /<meta name="draft-profile" content="([^"]+)"/.exec(page)[1],
+    };
+  }
+  const get = (path, headers) => fetch(base + path, { headers });
+  const result = async response => {
+    const res = await response;
+    return { status: res.status, ...await res.json() };
+  };
+  const post = (path, body) => result(fetch(base + path, { method: 'POST',
+    headers: { ...credentials, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+  const upload = (binding, bytes, type = 'image/gif', headers) => result(fetch(base + '/api/project-media?' + new URLSearchParams(binding), {
+    method: 'POST', headers: { ...credentials, 'Content-Type': type, ...headers }, body: bytes,
+  }));
+  async function cancelUpload(binding, bytes) {
+    const req = request(base + '/api/project-media?' + new URLSearchParams(binding), { method: 'POST',
+      headers: { ...credentials, 'Content-Type': 'image/gif', 'Content-Length': bytes.length } });
+    const closed = new Promise(resolve => {
+      req.on('error', () => {});
+      req.on('close', resolve);
+    });
+    await new Promise(resolve => req.write(bytes.subarray(0, -1), resolve));
+    req.destroy();
+    await closed;
+  }
+  const data = async () => get('/api/projects').then(res => res.json());
+  const binding = async () => {
+    const { projects, workspaces } = await data();
+    const { id: project, scope } = projects.find(p => p.workspace === 'atlas');
+    return { project, scope, team: workspaces[scope].version };
+  };
+  t.after(stop);
+  await start();
+  return { get, post, upload, cancelUpload, data, binding, workspace, start, stop, get base() { return base; } };
+}
+
+async function until(read, predicate) {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const value = await read();
+    if (predicate(value)) return value;
+    await delay(100);
+  }
+  assert.fail('Timed out waiting for project synchronization');
+}
+
+const mediaPath = (scope, href) => href.replace('/team/', '/team/' + scope + '/');
+const filesAtHead = remote => git(remote, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'projects/work/media').toString().trim().split('\n');
+const filePath = bytes => 'projects/work/media/' + name(bytes);
+const submit = (client, binding, uuid, before, description, writer) => client.post('/api/project-sync', {
+  action: 'submit', change: { ...binding, uuid, writer, operation: randomUUID(), action: 'edit',
+    before: { description: before }, changes: { description } },
+});
+
+test('personal uploads are authenticated, preserve Markdown and survive a panel restart', async t => {
+  const c = await client(t, temporary());
+  const binding = { project: 'personal', uuid: first };
+  assert.equal((await c.post('/api/projects', { ...binding, action: 'create', kind: 'document', title: 'Guide', description: markdown })).status, 200);
+  assert.equal((await c.upload(binding, image, undefined, { 'X-Token': '' })).status, 403);
+  assert.equal((await c.upload(binding, image, undefined, { 'X-Profile': 'old-profile' })).status, 409);
+  assert.equal((await c.upload(binding, image, 'text/html')).status, 415);
+  assert.equal((await c.upload(binding, Buffer.from('not an image'))).status, 415);
+  assert.equal((await c.upload(binding, image.subarray(0, -1))).status, 415);
+  assert.equal((await c.upload(binding, image, undefined, { 'X-Profile': '' })).status, 409);
+  assert.equal((await c.upload({ ...binding, uuid: '..' }, image)).status, 404);
+  const bytes = variant(65);
+  const [{ href }, duplicate] = await Promise.all([c.upload(binding, bytes), c.upload(binding, bytes)]);
+  assert.equal(href, '/project-media/personal/' + name(bytes));
+  assert.deepEqual(duplicate, { status: 200, href });
+  const next = markdown + '\n\n' + embed(href);
+  assert.equal((await c.post('/api/projects', { ...binding, action: 'edit', before: { description: markdown }, changes: { description: next } })).status, 200);
+  await c.stop();
+  await c.start();
+  assert.equal((await c.data()).items[0].description, next);
+  assert.deepEqual(Buffer.from(await (await c.get(href)).arrayBuffer()), bytes);
+  assert.equal((await c.get(href + '/extra')).status, 404);
+});
+
+test('team uploads are private until the same record submits a real media link', async t => {
+  const root = temporary();
+  const remote = teamRemote(root);
+  const a = await client(t, join(root, 'a'), remote);
+  const b = await client(t, join(root, 'b'), remote);
+  const binding = await a.binding();
+  const other = await b.binding();
+  assert.equal((await a.post('/api/projects', { ...binding, action: 'identify', name: 'Ada' })).writer, 'Ada');
+  assert.equal((await b.post('/api/projects', { ...other, action: 'identify', name: 'Ben' })).writer, 'Ben');
+
+  const own = variant(65);
+  const unused = variant(66);
+  const peers = variant(67);
+  const cancelled = variant(69);
+  assert.equal((await a.upload({ ...binding, scope: 'a'.repeat(64), uuid: first }, own)).status, 409);
+  assert.equal((await a.upload({ ...binding, team: 'b'.repeat(64), uuid: first }, own)).status, 409);
+  const { href } = await a.upload({ ...binding, uuid: first }, own);
+  assert.equal(href, '/project-media/team/' + name(own));
+  const { href: draft } = await a.upload({ ...binding, uuid: first }, unused);
+  const { href: peer } = await b.upload({ ...other, uuid: second }, peers);
+  await a.cancelUpload({ ...binding, uuid: first }, cancelled);
+  assert.equal((await a.get('/project-media/team/' + binding.scope + '/' + name(cancelled))).status, 404);
+  assert.deepEqual(filesAtHead(remote), [filePath(image)]);
+  assert.deepEqual(Buffer.from(await (await a.get(mediaPath(binding.scope, href))).arrayBuffer()), own);
+  assert.equal((await b.get(mediaPath(other.scope, href))).status, 404);
+  const { href: local } = await a.upload({ project: binding.project, scope: binding.scope, uuid: first }, variant(68));
+  assert.match(local, /^\/project-media\/personal\//);
+  assert.equal((await b.get(local)).status, 404);
+
+  assert.equal((await submit(a, binding, second, markdown, embed(href), 'Ada')).status, 202);
+  await until(() => a.get('/api/project-sync').then(res => res.json()), data => data.submissions.some(entry => entry.state === 'blocked'));
+  assert.deepEqual(filesAtHead(remote), [filePath(image)]);
+
+  renameSync(remote, remote + '.offline');
+  const text = markdown + '\n\n' + embed(href) + '\n\n~~~md\n' + embed(draft) + '\n~~~\n' +
+    '\nCode: `' + embed(draft) + '`\n\n<!-- ' + embed(draft) + ' -->';
+  assert.equal((await submit(a, binding, first, markdown, text, 'Ada')).status, 202);
+  await until(() => a.get('/api/project-sync').then(res => res.json()), data => data.workspaces[binding.scope]?.state === 'offline');
+  await a.stop();
+  await a.start();
+  assert.deepEqual(Buffer.from(await (await a.get(mediaPath(binding.scope, href))).arrayBuffer()), own);
+  assert.deepEqual(filesAtHead(remote + '.offline'), [filePath(image)]);
+  renameSync(remote + '.offline', remote);
+  await until(a.data, data => data.items.find(item => item.uuid === first).description === text);
+  assert.deepEqual(filesAtHead(remote).sort(), [filePath(image), filePath(own)].sort());
+  assert.deepEqual(git(remote, 'show', 'HEAD:' + filePath(own)), own);
+  assert.deepEqual(git(remote, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').toString().trim().split('\n'),
+    ['projects/work/changes.json', filePath(own)]);
+
+  const staged = join(b.workspace, 'projects/work/media-drafts', other.scope, other.team, name(peers), projectId, digest(second));
+  writeFileSync(staged, unused);
+  const peerSave = await submit(b, other, second, markdown, markdown + '\n\n' + embed(peer), 'Ben');
+  assert.equal(peerSave.status, 202);
+  await until(() => b.get('/api/project-sync').then(res => res.json()), data => data.submissions.some(entry => entry.id === peerSave.id && entry.state === 'blocked'));
+  assert.deepEqual(filesAtHead(remote).sort(), [filePath(image), filePath(own)].sort());
+  assert.equal((await b.upload({ ...other, uuid: second }, peers)).href, peer);
+  assert.equal((await b.post('/api/project-sync', { action: 'retry', scope: other.scope, id: peerSave.id, operation: peerSave.operation })).status, 202);
+  const updated = await until(b.data, data => data.items.find(item => item.uuid === second).description.includes(peer));
+  assert.equal(updated.items.find(item => item.uuid === first).description, text);
+  assert.deepEqual(updated.items.find(item => item.uuid === first).attachments, [{ title: 'Original', localFile: name(image) }]);
+  assert.deepEqual(filesAtHead(remote).sort(), [filePath(image), filePath(own), filePath(peers)].sort());
+  const res = await b.get(mediaPath(other.scope, href), { Range: 'bytes=2-6' });
+  assert.equal(res.status, 206);
+  assert.equal(res.headers.get('content-range'), 'bytes 2-6/' + own.length);
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), own.subarray(2, 7));
+  assert.equal((await b.get(mediaPath(other.scope, draft))).status, 404);
+
+  createTeam(a.workspace, null, 'atlas').connect(remote);
+  assert.equal((await a.upload({ ...binding, uuid: first }, own)).status, 409);
+  assert.equal((await a.get(mediaPath(binding.scope, draft))).status, 404);
+});
+
+test('two editors keep private selections and resolve an offline description conflict with media', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const root = temporary();
+  const remote = teamRemote(root);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const open = async (name, width) => {
+    const panel = await client(t, join(root, name), remote);
+    const binding = await panel.binding();
+    await panel.post('/api/projects', { ...binding, action: 'identify', name });
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    await page.goto(panel.base + '/projects?item=' + first + '&scope=' + binding.scope);
+    const body = page.getByRole('textbox', { name: 'Description' });
+    await body.locator('table').waitFor();
+    return { page, body, panel };
+  };
+  const a = await open('Ada', 1280);
+  const b = await open('Ben', 390);
+  await b.body.locator('h1').click();
+  await b.page.keyboard.type(' draft');
+  await b.page.keyboard.press('Shift+ArrowLeft');
+  await b.page.getByRole('toolbar').waitFor();
+  await a.body.locator('h1').click();
+  await a.page.keyboard.type(' revised');
+  await a.body.locator('p').first().click();
+  await a.page.locator('article input[type=file]').setInputFiles({ name: 'New.gif', mimeType: 'image/gif', buffer: variant(81) });
+  await a.body.locator('img[src]').waitFor();
+  assert.deepEqual(filesAtHead(remote), [filePath(image)]);
+  await a.page.getByRole('button', { name: 'Save changes' }).click();
+  await until(() => filesAtHead(remote), files => files.includes(filePath(variant(81))));
+  await b.page.evaluate(() => dispatchEvent(new Event('online')));
+  await b.page.waitForFunction(async id => (await (await fetch('/api/projects')).json()).items
+    .some(row => row.uuid === id && row.description.includes('revised')), first);
+  assert.equal(await b.page.evaluate(() => getSelection().toString()), 't');
+  assert.equal(await b.body.locator('h1').innerText(), 'Guide draft');
+  renameSync(remote, remote + '.offline');
+  await b.page.getByRole('button', { name: 'Save changes' }).click();
+  await b.page.getByText('One change waiting to sync').waitFor();
+  await b.page.reload();
+  await b.page.getByText('One change waiting to sync').waitFor();
+  renameSync(remote + '.offline', remote);
+  await b.page.evaluate(() => dispatchEvent(new Event('online')));
+  await b.page.getByText('Review changes', { exact: false }).first().click();
+  const versions = await b.page.locator('#sync-status .sync-value').allTextContents();
+  assert.match(versions[0], /Guide revised/);
+  assert.equal(versions[1], markdown.replace('Guide', 'Guide draft'));
+  await b.page.getByRole('radio', { name: /Team version/ }).check();
+  await b.page.getByRole('button', { name: 'Apply choices' }).click();
+  await b.page.locator('#sync-status details').waitFor({ state: 'hidden' });
+  await b.page.reload();
+  await b.body.locator('img[src]').evaluate(img => img.decode());
+  assert.equal(await b.body.locator('h1').innerText(), 'Guide revised');
+  assert.equal(await b.body.locator('tr').count(), 2);
+  assert.equal(await b.body.locator('pre').innerText(), 'const age = 1;');
+  const box = b.body.getByRole('checkbox');
+  await box.click();
+  await b.page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await box.isChecked(), true);
+  assert.deepEqual(await a.panel.data().then(data => data.items[0].description),
+    await b.page.inputValue('[name=description]'));
+});
+
+test('media between literal backticks in separate paragraphs is published', async () => {
+  const { projectMediaLinks } = await import('../panel/project-media.mjs');
+  const link = embed('/project-media/team/' + name(image));
+  const description = ['Press the ` key', link, 'Press ` again'].join('\n\n');
+  assert.deepEqual(projectMediaLinks(description), [{ team: true, scope: undefined, name: name(image) }]);
+});
+
+test('a submitted image follows the same record moved between two approved projects', async t => {
+  const root = temporary();
+  const remote = teamRemote(root);
+  const other = 'example.test/studio/research';
+  const id = 'p-1ffff00000';
+  const source = join(root, 'source');
+  writeFileSync(join(source, 'projects', id + '.json'), JSON.stringify({ id, name: 'Research', repos: { [other]: { role: 'app' } } }));
+  git(source, 'add', '.');
+  git(source, 'commit', '-qm', 'Research project');
+  git(source, 'push', '-q', remote, 'main');
+  const a = await client(t, join(root, 'a'), remote);
+  changeAccess(a.workspace, [origin, other], 'team', 'atlas');
+  const data = await a.data();
+  const project = data.projects.find(p => p.name === 'Atlas');
+  const binding = { project: project.id, scope: project.scope, team: data.workspaces[project.scope].version };
+  const writer = 'Ada';
+  await a.post('/api/projects', { ...binding, action: 'identify', name: writer });
+  const image = variant(83);
+  const { href } = await a.upload({ ...binding, uuid: first }, image);
+  const target = data.projects.find(p => p.name === 'Research').id;
+  await a.post('/api/project-sync', { action: 'submit', change: { ...binding, uuid: first, writer,
+    operation: randomUUID(), action: 'edit', before: { project: project.id }, changes: { project: target } } });
+  await until(a.data, data => data.items.find(row => row.uuid === first).project === target);
+  await submit(a, binding, first, markdown, markdown + '\n' + embed(href), writer);
+  await until(() => filesAtHead(remote), paths => paths.includes(filePath(image)));
+  assert.deepEqual(git(remote, 'show', 'HEAD:' + filePath(image)), image);
+});
+
+test('comments and fenced examples never publish a draft or hide the next real upload', async () => {
+  const { projectMediaLinks } = await import('../panel/project-media.mjs');
+  const draft = embed('/project-media/team/' + name(image));
+  const published = name(variant(99));
+  const link = '/project-media/team/' + published;
+  const examples = [
+    ['<!--', draft, '-->'],
+    ['<!--', '--> <!--', draft, '-->'],
+    ['- First', '- Second <!--', '  ' + draft, '  -->'],
+    ['- First', '  - ~~~md', '', '    ' + draft, '    ~~~'],
+    ['> > ~~~md', '>> ' + draft, '>> ~~~'],
+    ['- ~~~md', '  Unclosed example'],
+    ['Use <!-- here'],
+    ['> ~~~md', '> ' + draft, '> ~~~'],
+    ['- ~~~md', '  ' + draft, '  ~~~'],
+    ['10. Run', '    ~~~md', '    Example', '', '    ' + draft, '    ~~~', '11. Finish'],
+  ];
+  for (const lines of examples) {
+    for (const live of [embed(link), '![Map](<' + link + '> (A map))', '![Map](<' + link + '>)', "![Map]( " + link + " 'title' )"]) {
+      const description = [...lines, '', live].join('\n');
+      assert.deepEqual(projectMediaLinks(description), [{ team: true, scope: undefined, name: published }], description);
+    }
+  }
+});

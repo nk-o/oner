@@ -74,6 +74,7 @@ function git(cwd, args, { env = {}, allowFail = false, timeout = GIT_TIMEOUT, in
     const detail = (lines.find((line) => /^(fatal|error): /.test(line)) ?? lines[0])?.replace(/^(fatal|error): /, '') ??
       (error.signal ? 'no answer in time' : error.message);
     const failure = new Error(detail);
+    failure.code = error.code;
     failure.stderr = `${error.stderr ?? ''}`;
     throw failure;
   }
@@ -778,7 +779,7 @@ export function createTeam(store, repo, name) {
     });
   }
 
-  function projectCommit(head, changes) {
+  function projectCommit(head, changes, media) {
     const index = join(dir, 'project-write.index');
     const env = { ...AUTHOR, GIT_INDEX_FILE: index };
     const run = (...args) => git(clone, args, { env });
@@ -792,6 +793,20 @@ export function createTeam(store, repo, name) {
       const input = JSON.stringify(changes, null, 2) + '\n';
       const blob = git(clone, ['hash-object', '-w', '--stdin'], { env, input });
       run('update-index', '--add', '--cacheinfo', '100644,' + blob + ',' + projectChanges);
+      for (const { name, bytes } of media) {
+        if (!/^[a-f0-9]{64}\.(?:png|jpg|webp|gif|mp4|webm|mov)$/.test(name)) {
+          throw new TeamRefusal('Invalid project media name.');
+        }
+        const path = 'projects/work/media/' + name;
+        const directory = run('ls-tree', head, '--', 'projects/work/media');
+        if (directory && !directory.startsWith('040000 tree ')) throw new TeamRefusal('The team media folder is invalid.');
+        const existing = run('ls-tree', head, '--', path);
+        const blob = git(clone, ['hash-object', '-w', '--stdin'], { env, input: bytes });
+        if (!existing) run('update-index', '--add', '--cacheinfo', '100644,' + blob + ',' + path);
+        else if (![100644, 100755].some(mode => existing === `${mode} blob ${blob}\t${path}`)) {
+          throw new TeamRefusal('This file conflicts with existing team media. The original was kept.');
+        }
+      }
       const tree = run('write-tree');
       if (tree === run('rev-parse', head + '^{tree}')) return head;
       return run('commit-tree', tree, '-p', head, '-m', 'Update shared project work');
@@ -838,6 +853,7 @@ export function createTeam(store, repo, name) {
           if (privacy.unknown) return { online: false };
         }
       }
+      let verifyTransfer = false;
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const published = updateWork || readConnection ? hasRemoteBranch() : null;
         try {
@@ -872,11 +888,12 @@ export function createTeam(store, repo, name) {
         const ops = [...queued, ...extra];
         if (updateWork) {
           // A panel save must never flush the agent queue or rewrite the imported catalog.
-          const update = updateWork(projects(state));
+          const head = hasRemoteBranch();
+          const update = updateWork(projects(state), head);
           const { result } = update;
           if (!update.next) return { online: true, result };
-          const head = hasRemoteBranch();
-          const next = projectCommit(head, update.next);
+          if (verifyTransfer) throw new TeamRefusal('The file transfer timed out. Check the connection and retry this change.');
+          const next = projectCommit(head, update.next, update.media);
           if (next === head) return { online: true, result };
           if (!teamMode() || !(update.sources ?? []).every(allowed) || !same(config(), initial)) {
             throw new TeamRefusal('Workspace approval changed. Changes stayed local.');
@@ -889,6 +906,11 @@ export function createTeam(store, repo, name) {
             git(clone, ['push', '--quiet', `--force-with-lease=${ref}:${head}`, 'origin', `${next}:${ref}`], { timeout });
           } catch (error) {
             if (/rejected|non-fast-forward|fetch first|stale info|cannot lock ref/i.test(error.stderr ?? error.message)) continue;
+            if (error.code === 'ETIMEDOUT' && git(clone, ['diff', '--name-only', head, next, '--', 'projects/work/media'])) {
+              // The remote may have received the commit before the timeout. Check its receipt on a fresh fetch.
+              verifyTransfer = true;
+              continue;
+            }
             return { online: false, error: error.message };
           }
           if (canRestoreProjects(branch)) restoreTeamCopy(branch);

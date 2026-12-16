@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { buckets, contentLink, isDocument, kinds, mediaPath, relatedItem, statuses } from '../project-model.mjs';
 import { bareLink } from './link';
 import { Picker } from './controls';
+import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
 import { agents, cap, choices, clean, current, path, peopleScope, projectLabel, recordPath, useProjects, when, type RecordItem } from './model';
 import { External, Initial, Kind, Mark, ProjectPicker, ProjectRow, Status } from './rows';
@@ -117,34 +118,6 @@ export function Properties({item}: {item: RecordItem}) {
   </>;
 }
 
-function Description({item,value,onChange,ready}: {item:RecordItem; value:string; onChange?:(value:string)=>void; ready:()=>void}) {
-  const host = useRef<HTMLDivElement>(null);
-  const editor = useRef<ReturnType<typeof import('./markdown.js').markdown> | null>(null);
-  const active = useRef({value,onChange});
-  const [failed,setFailed] = useState(false);
-  useLayoutEffect(() => {
-    let disposed = false;
-    import('./markdown.js').then(({markdown}) => {
-      if (disposed) return;
-      editor.current = markdown(host.current, active.current.value, (text:string) => {
-        active.current.value = text;
-        active.current.onChange?.(text);
-      }, (href:string) => contentLink(href,item));
-      if (!onChange) editor.current.setEditable(false,false);
-    }).catch(() => { if (!disposed) setFailed(true); }).finally(() => { if (!disposed) ready(); });
-    return () => { disposed = true; editor.current?.destroy(); editor.current = null; };
-  },[item.readOnly,item.scope,item.uuid]);
-  useLayoutEffect(() => {
-    if (value !== active.current.value) editor.current?.setSource(value);
-    active.current = {value,onChange};
-  });
-  return <>
-    <input name="description" type="hidden" value={value}/>
-    <div className="body" ref={host}/>
-    {failed && <p role="alert">Could not load the editor. <a href={location.href}>Reload</a></p>}
-  </>;
-}
-
 function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -177,14 +150,14 @@ export function Article({item}: {item: RecordItem}) {
   }}>
     <div className="crumbs"><a href={path({project:item.project,bucket:item.bucket})}><Mark id={item.project}/>
       <span>{project ? projectLabel(project) : 'Unavailable project'}</span></a>
-      <span>› {item.id}{item.agentActivity && ' · Agent record'}</span></div>
+      <span>› {item.id}{item.agentActivity && ' · Agent record'}</span><div className="editor-actions"/></div>
     {item.teamCopy ? <a href={recordPath(item,true)}>Open team version</a> :
       item.localCopy ? <a href={recordPath(item,false)}>Open local version</a> : null}
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
       <h1>{item.title}</h1><Description ready={ready} value={item.description} item={item}/></> :
-      <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit) => <>
+      <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit,dirty,busy) => <>
         <Title value={values.title} edit={value => edit('title',value)}/>
-        <Description ready={ready} item={item} value={values.description} onChange={value => edit('description',value)}/>
+        <Description ready={ready} busy={busy} item={item} value={values.description} onChange={value => edit('description',value)}/>
       </>}</Edit>}
     {!!item.attachments?.length && <h2>Materials</h2>}
     {item.attachments?.map(({localFile,url,title,mediaScope},i) => {

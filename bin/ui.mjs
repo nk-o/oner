@@ -17,6 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { createEditor, EditorError } from '../panel/editor.mjs';
 import { createProjectSync, projectSubmissions, resolveProjectSubmission, syncInterval } from '../panel/project-sync.mjs';
+import { maxUpload } from '../panel/project-media.mjs';
 import { media, projects } from '../panel/projects.mjs';
 import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
 
@@ -119,15 +120,21 @@ function send(res, code, body, type = 'application/json') {
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 }
 
-async function readBody(req, limit) {
+async function readBytes(req, limit) {
   const chunks = [];
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     chunks.push(chunk);
     size += chunk.length;
     if (size > limit) return null;
   }
-  const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  return Buffer.concat(chunks, size);
+}
+
+async function readBody(req, limit) {
+  const bytes = await readBytes(req, limit);
+  if (bytes === null) return null;
+  const body = JSON.parse(bytes.toString('utf8'));
   if (!body || typeof body !== 'object') throw new SyntaxError('Expected a JSON object.');
   return body;
 }
@@ -159,6 +166,23 @@ function handler(port, editor) {
       if (req.method !== 'GET') {
         if (req.headers['x-token'] !== token) return send(res, 403, { error: 'Reload the page and try again.' });
         if (req.method !== 'POST') return send(res, 405, { error: 'Not allowed.' });
+      }
+      if (path === '/api/project-media' && req.method === 'POST') {
+        if (req.headers['x-profile'] !== panelId) return send(res, 409, { error: 'Waiting for the original Projects panel to reconnect.' });
+        const bytes = Number(req.headers['content-length']) > maxUpload ? null : await readBytes(req, maxUpload);
+        if (bytes === null) {
+          res.setHeader('Connection', 'close');
+          return send(res, 413, { error: 'File exceeds 50 MiB.' });
+        }
+        if (!req.complete) return;
+        try {
+          const { status, ...result } = await workspaceRequest('project-media', {
+            binding: Object.fromEntries(url.searchParams), type: req.headers['content-type'], bytes,
+          });
+          return send(res, status ?? 200, result);
+        } catch {
+          return send(res, 500, { error: 'Could not save your file locally. Check the files and retry.' });
+        }
       }
       if (path === '/api/project-sync') {
         if (req.method === 'GET') {
