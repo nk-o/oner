@@ -448,7 +448,7 @@ test('two panels converge without manual refresh, recover offline work and resol
     await title(b).fill('Unsent title');
     await title(b).evaluate(node => node.setSelectionRange(2, 5));
     await title(a).press('Control+Enter');
-    await a.getByText('One change waiting to sync').waitFor({ state: 'hidden' });
+    await a.waitForFunction(async () => !(await (await fetch('/api/project-sync')).json()).submissions.length);
     await comment(a).fill('Reviewed');
     await comment(a).press('Control+Enter');
     await b.locator('.comment').getByText('Reviewed').waitFor(automatic);
@@ -457,16 +457,18 @@ test('two panels converge without manual refresh, recover offline work and resol
     const identity = b.getByRole('dialog', { name: 'Share with team' });
     await identity.getByRole('textbox').fill('Alex');
     await identity.getByRole('button', { name: 'Continue' }).click();
-    await b.getByText('Review changes', { exact: false }).first().click();
-    assert.equal(await b.locator('#sync-status .sync-value').allTextContents().then(values => values.join('|')), 'Revised guide|Unsent title');
-    await b.getByRole('radio', { name: /Team version/ }).check();
-    await b.getByRole('button', { name: 'Apply choices' }).click();
-    await b.locator('#sync-status details').waitFor({ state: 'hidden' });
+    const line = b.locator('.unsaved');
+    const list = b.locator('.unsaved-list');
+    await b.getByRole('button', { name: '1 edit needs your choice' }).click();
+    assert.equal(await list.locator('.value').allTextContents().then(values => values.join('|')), 'Revised guide|Unsent title');
+    await list.getByRole('radio', { name: /Team/ }).check();
+    await list.getByRole('button', { name: 'Save choice' }).click();
+    await line.waitFor({ state: 'detached' });
     assert.equal(await title(b).inputValue(), 'Revised guide');
     renameSync(remote, remote + '.offline');
     await comment(b).fill('Read this later');
     await comment(b).press('Control+Enter');
-    await b.getByText('One change waiting to sync').waitFor();
+    await b.getByRole('button', { name: 'Offline · 1 waiting' }).waitFor(automatic);
     await title(b).fill('Private draft after restart');
     await b.getByRole('textbox', { name: 'Description' }).fill('Private description after restart');
     const port = Number(new URL(second.url).port);
@@ -483,20 +485,17 @@ test('two panels converge without manual refresh, recover offline work and resol
     const tab = await newTab;
     assert.equal(await title(tab).inputValue(), 'Revised guide');
     await tab.locator('article').getByText('Recover a draft', { exact: true }).click();
-    await tab.locator('article form details button').click();
+    await tab.locator('article form details button').first().click();
     assert.equal(await tab.getByRole('textbox', { name: 'Description' }).innerText(), 'Private description after restart');
     await title(tab).fill('Independent tab draft');
     assert.equal(await title(b).inputValue(), 'Private draft after restart');
     await tab.close({ runBeforeUnload: false });
-    const pending = b.locator('#sync-status summary').filter({ hasText: 'Waiting to sync' });
-    await pending.focus();
-    await b.waitForFunction(async scope => (await (await fetch('/api/project-sync')).json()).workspaces[scope]?.state === 'offline', scope);
+    await b.getByRole('button', { name: 'Offline · 1 waiting' }).focus();
     changeAccess(alex.home, [origin, other], 'rules', 'default');
     renameSync(remote + '.offline', remote);
     await b.evaluate(() => dispatchEvent(new Event('online')));
-    const blocked = b.locator('#sync-status summary').filter({ hasText: 'Change needs attention' });
-    await blocked.waitFor(automatic);
-    assert.equal(await blocked.evaluate(node => document.activeElement === node), true);
+    await b.locator('.unsaved[data-danger]').waitFor(automatic);
+    assert.equal(await line.evaluate(node => document.activeElement === node), true);
     assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Private draft after restart/);
     assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Private description after restart/);
     await b.getByRole('button', { name: 'Discard unsaved record text' }).click();
@@ -504,8 +503,9 @@ test('two panels converge without manual refresh, recover offline work and resol
     assert.equal(await b.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
     assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Independent tab draft/);
     changeAccess(alex.home, [origin, other], 'team', 'default');
-    await blocked.click();
-    await b.getByRole('button', { name: 'Retry', exact: true }).click();
+    await b.evaluate(() => dispatchEvent(new Event('online')));
+    await line.click();
+    await list.getByRole('listitem').filter({ hasText: 'Read this later' }).getByRole('button', { name: 'Retry' }).click(automatic);
     await b.locator('.comment').getByText('Read this later').waitFor(automatic);
     await a.locator('.comment').getByText('Read this later').waitFor(automatic);
     assert.equal(await a.locator('.comment').count(), 2);
@@ -517,11 +517,14 @@ test('two panels converge without manual refresh, recover offline work and resol
       }
       return route.continue();
     });
-    for (const [value, message] of [['First offline title', 'One change waiting to sync'], ['Second offline title', '2 changes waiting to sync']]) {
+    for (const value of ['First offline title', 'Second offline title']) {
       await title(a).fill(value);
       await title(a).press('Control+Enter');
-      await a.getByText(message, { exact: true }).waitFor();
+      await a.locator('.metadata, article').getByText('Submitted', { exact: true }).waitFor();
     }
+    await a.getByRole('button', { name: 'Edits aren’t sending' }).click();
+    await a.locator('.unsaved-list').getByText(/^2 edits are kept on this device/).waitFor();
+    await a.keyboard.press('Escape');
     await a.unroute('**/api/project-sync');
     await a.evaluate(() => dispatchEvent(new Event('online')));
     await b.waitForFunction(async uuid => (await (await fetch('/api/projects')).json()).items
@@ -562,7 +565,7 @@ test('two panels converge without manual refresh, recover offline work and resol
     git('commit', '-qam', 'Damaged shared changes');
     git('push', '-q', remote, 'main');
     await a.getByRole('button', { name: 'Refresh team projects', exact: true }).click();
-    await a.locator('#warning').waitFor();
+    await a.getByRole('button', { name: 'Check projects' }).waitFor();
     await a.goto(new URL(a.url()).origin + '/projects?item=' + guide.uuid + '&scope=' + scope);
     await a.locator('article').waitFor();
     assert.equal(await a.locator('article a[href*=Mercury]').getAttribute('href'), 'https://example.test/Mercury_(planet)');
@@ -631,6 +634,26 @@ test('a damaged sibling import and unreadable shared edits leave healthy records
   assert.ok(a(comment).error);
 });
 
+test('a refused edit keeps the reason the panel acts on', t => {
+  const { a, robin, scope, project } = setup(t);
+  const team = robin.request().workspaces[scope].version;
+  const refused = change => {
+    const operation = randomUUID();
+    submitProject({ operation, uuid: guide.uuid, team, writer: 'Robin', project: project('Books'), ...change });
+    syncProjectWorkspace(scope, team);
+    return projectSubmissions().find(entry => entry.operation === operation).result.reason;
+  };
+  assert.equal(refused({ action: 'edit', before: { assignee: null }, changes: { assignee: 'Nobody' } }), 'assignee');
+  assert.equal(refused({ action: 'comment', id: randomUUID(), text: 'password: synthetic' }), 'invalid');
+  assert.equal(refused({ action: 'comment', id: randomUUID(), uuid: randomUUID(), text: 'No such record' }), 'missing');
+  assert.equal(refused({ action: 'comment', id: randomUUID(), writer: 'Sam', text: 'Another writer' }), 'access');
+  const books = project('Books'), notes = project('Notes');
+  const move = { action: 'edit', before: { project: books }, changes: { project: notes } };
+  assert.equal(refused({ ...move, changes: { project: books.slice(0, -10) + 'cccccccccc' } }), 'invalid');
+  assert.deepEqual(a({ ...move, uuid: guide.uuid }), { uuid: guide.uuid });
+  assert.equal(refused({ ...move, before: { ...move.before, status: 'To do' }, changes: { project: notes, status: 'Done' } }), 'moved');
+});
+
 test('pending projects can refresh and a damaged local identity never hides shared work', t => {
   const { a, alex, robin, scope, remote } = setup(t);
   const uuid = randomUUID();
@@ -649,7 +672,7 @@ test('pending projects can refresh and a damaged local identity never hides shar
   assert.equal(alex.request({ action: 'refresh', project: alex.request().projects.find(p => p.shared).id, team: version }).error, undefined);
   const data = alex.request();
   assert.equal(data.items.find(i => i.uuid === uuid)?.title, 'Published');
-  assert.match(data.warning, /name/i);
+  assert.match(data.warning, /display name for the team workspace/);
 });
 
 test('shared catalog names can be assigned and a repeated import does not disable writes', t => {

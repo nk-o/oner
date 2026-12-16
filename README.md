@@ -87,7 +87,8 @@ CLI `gh`.
   Home shows current work. Open a project's Completed tab for closed tasks, or search for
   an exact ID. Library keeps documents, ideas and references readable after work ends.
   The composer shows where a new record will go. Drafts stay on this device. Submitted
-  team edits sync with the selected workspace and you can review conflicts in place.
+  team edits sync with the selected workspace. The top bar says when one did not save and
+  lets you fix, retry or discard it.
 - **Settings and tools.** Use the sliders in the top bar to change agent preferences,
   manage workspace access, edit personal skills or show agent activity.
 - **Updates.** The agent offers a new version once a day. Nothing changes until you agree.

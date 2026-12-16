@@ -37,14 +37,18 @@ function teamConnection(root, name) {
 
 export function teamConnections(root, warnings = []) {
   const connections = new Map();
+  const unavailable = [];
   for (const name of workspaceNames(root)) {
     try {
       const connection = teamConnection(root, name);
       if (connection) connections.set(connection.scope, connection);
     } catch {
-      warnings.push(`Could not open workspace ${name}. Check the connection and reload.`);
+      unavailable.push(name);
     }
   }
+  const label = name => connections.size + unavailable.length > 1 ? 'workspace ' + name : 'the team workspace';
+  for (const connection of connections.values()) connection.label = label(connection.name);
+  for (const name of unavailable) warnings.push(`Could not open ${label(name)}. Check the connection and reload.`);
   return connections;
 }
 

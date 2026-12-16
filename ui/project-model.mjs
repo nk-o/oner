@@ -19,6 +19,27 @@ export function relatedItem(items, id, source) {
   return project.length === 1 ? project[0] : undefined;
 }
 
+// A refusal saved before the panel stored reasons has only its sentence. Drop this table
+// once no journal or browser queue can still hold one.
+const sentences = {
+  'Invalid field.': 'invalid',
+  'Choose an assignee from People.': 'assignee',
+  'Workspace or access changed. Check the project before sharing.': 'access',
+  'A file changed before delivery. Add it again before sharing.': 'file',
+  'A file is unavailable for this record. Add it again before sharing.': 'file',
+  'This file belongs to a different destination. Add it to the team record again.': 'file',
+  'Choose a PNG up to 1 MiB and 2048 pixels per side.': 'image',
+  'This image changed. Check the latest version before replacing it.': 'image',
+  'Workspace approval changed. Changes stayed local.': 'workspace',
+  'The file transfer timed out. Check the connection and retry this change.': 'workspace',
+};
+
+export function refusalReason({ reason = '', status = 0, error = '' }, changes) {
+  if (reason) return reason;
+  if (changes && Object.hasOwn(changes, 'status') && !statuses.includes(changes.status)) return 'status';
+  return sentences[error] ?? (status === 400 || status === 413 ? 'invalid' : 'workspace');
+}
+
 export const sharedDestination = target => Boolean(target?.scope && !target.teamCopy);
 
 export function composerDraftVersion(target, workspace, draft) {
