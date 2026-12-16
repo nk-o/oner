@@ -133,7 +133,7 @@ const help: Record<string, string> = {
   personal: 'Keep repositories offline and ignore workspace rules.',
 };
 
-export function Team({ onDraft }: { onDraft: (dirty: boolean) => void }) {
+export function Team({ active, onDraft }: { active: boolean; onDraft: (dirty: boolean) => void }) {
   const [link, setLink] = useState<WorkspaceLink>();
   const [name, setName] = useState(() => workspaceName() || 'default');
   const [newName, setNewName] = useState('');
@@ -177,6 +177,7 @@ export function Team({ onDraft }: { onDraft: (dirty: boolean) => void }) {
     setFailure('');
     setMessage(change ? 'Switching workspace…' : '');
     const target = next || newName.trim();
+    const startedAt = location.href;
     try {
       const result = await request<WorkspaceLink>('connection?name=' + encodeURIComponent(target),
         change && { ...change, version: link?.version, name: target, create: !next });
@@ -189,7 +190,7 @@ export function Team({ onDraft }: { onDraft: (dirty: boolean) => void }) {
       }
       setLink(result);
       setName(result.name);
-      if (new URLSearchParams(location.search).get('section') === 'team') remember(result.name);
+      if (change && startedAt === location.href && new URLSearchParams(location.search).get('section') === 'team') remember(result.name);
       setOpen(!result.repository);
       setAccess(undefined);
       setSelected(new Set());
@@ -233,18 +234,19 @@ export function Team({ onDraft }: { onDraft: (dirty: boolean) => void }) {
       const team = new URLSearchParams(location.search).get('section') === 'team';
       setHistoryName(team ? workspaceName() : undefined);
     }
+    if (active) restore();
     window.addEventListener('popstate',restore);
     return () => window.removeEventListener('popstate',restore);
-  }, []);
+  }, [active]);
   useEffect(() => {
-    if (busy || historyName === undefined) return;
+    if (!active || busy || historyName === undefined) return;
     setHistoryName(undefined);
     if (historyName === name) return;
     if (dirty) {
       remember(name);
       setMessage('Kept this workspace open because you have unsaved changes.');
     } else choose(historyName);
-  }, [busy,historyName]);
+  }, [active,busy,historyName]);
   const query = search.trim().toLowerCase();
   const rows = new Map(access?.repositories.map(row => [row.origin, row]));
   const known = new Set(workspace?.projects.flatMap(p => p.origins));

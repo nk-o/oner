@@ -45,12 +45,13 @@ export function Composer() {
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '';
   const action = draft?.values.mode ?? mode;
-  const projectId = item?.project ?? draft?.values.projectId ?? selection;
+  const projectId = draft?.values.projectId ?? item?.project ?? selection;
+  const moved = item && projectId !== item.project;
   const target = item ?? projectFor(projectId);
   const team = workspace(target?.scope);
   const version = draft ? draft.values.version : team?.version;
   const shared = sharedDestination(target);
-  const unavailable = !target || changed || team?.version !== version ||
+  const unavailable = moved || !target || changed || team?.version !== version ||
     (shared && (!target.shared || target.readOnly || !team?.version || team.readOnly));
   const ask = action === 'ask';
   const comment = action === 'comment';
@@ -75,12 +76,16 @@ export function Composer() {
     store(next ? {values:{text:next,mode,projectId:id,...(connection && {version:connection}),uuid:draft?.values.uuid ?? crypto.randomUUID()}} : null);
   }
   if (item?.readOnly) return <footer><small>Read only</small>
-    <DraftCopy item={item} surface="composer" label="Unsaved comment"/>
+    <DraftCopy item={item} surface="composer" label="Unsaved comment" onDiscard={() => edit('')}/>
   </footer>;
   return <footer>
     {answer && <Answers text={answer} project={projectId} close={() => setAnswer('')}/>}
     {created && <a href={created}>Open created record</a>}
-    {Object.keys(workspaces).length > 0 && !ask && <small>{unavailable ? 'Refresh ' + (team?.name ?? 'workspace') + ' before sharing' :
+    {moved && !ask && <div className="actions">
+      This record moved.
+      <button onClick={() => edit(text,action,item.project)}>Use {projectFor(item.project)?.name ?? 'current project'}</button>
+    </div>}
+    {!moved && Object.keys(workspaces).length > 0 && !ask && <small>{unavailable ? 'Refresh ' + (team?.name ?? 'workspace') + ' before sharing' :
       shared ? 'Share with ' + team!.name + (team!.writer ? ' as ' + team!.writer : '') : 'Only on this device'}</small>}
     {recovery}
     <form inert={busy} aria-busy={busy} data-dirty={text ? '' : undefined} onSubmit={async event => {
@@ -93,8 +98,8 @@ export function Composer() {
         let href = '';
         if (ask) setAnswer(text.trim());
         else if (item && comment) {
-          await save({action:'comment',uuid:item.uuid,text:text.trim(),id:uuid},item);
-          setPosted(uuid);
+          const saved = await save({action:'comment',uuid:item.uuid,text:text.trim(),id:uuid},item);
+          if (!saved.state) setPosted(uuid);
         } else {
           const [title,...lines] = text.trim().split('\n');
           const result = await save({action:'create',uuid,project:projectId,kind:action,title,description:lines.join('\n')},target);

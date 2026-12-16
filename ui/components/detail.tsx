@@ -117,7 +117,7 @@ export function Properties({item}: {item: RecordItem}) {
   </>;
 }
 
-function Description({item,value,onChange}: {item:RecordItem; value:string; onChange?:(value:string)=>void}) {
+function Description({item,value,onChange,ready}: {item:RecordItem; value:string; onChange?:(value:string)=>void; ready:()=>void}) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<ReturnType<typeof import('./markdown.js').markdown> | null>(null);
   const active = useRef({value,onChange});
@@ -131,8 +131,7 @@ function Description({item,value,onChange}: {item:RecordItem; value:string; onCh
         active.current.onChange?.(text);
       }, (href:string) => contentLink(href,item));
       if (!onChange) editor.current.setEditable(false,false);
-      if (location.hash === '#discussion') document.getElementById('discussion')?.scrollIntoView();
-    }).catch(() => setFailed(true));
+    }).catch(() => { if (!disposed) setFailed(true); }).finally(() => { if (!disposed) ready(); });
     return () => { disposed = true; editor.current?.destroy(); editor.current = null; };
   },[item.readOnly,item.scope,item.uuid]);
   useLayoutEffect(() => {
@@ -168,6 +167,10 @@ function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
 export function Article({item}: {item: RecordItem}) {
   const {projectFor,original} = useProjects();
   const project = projectFor(item.project);
+  const [loaded,setLoaded] = useState(false);
+  useLayoutEffect(() => {
+    if (loaded && location.hash === '#discussion') document.getElementById('discussion')?.scrollIntoView();
+  },[loaded]);
   return <article>
     <div className="crumbs"><a href={path({project:item.project,bucket:item.bucket})}><Mark id={item.project}/>
       <span>{project ? projectLabel(project) : 'Unavailable project'}</span></a>
@@ -175,10 +178,10 @@ export function Article({item}: {item: RecordItem}) {
     {item.teamCopy ? <a href={recordPath(item,true)}>Open team version</a> :
       item.localCopy ? <a href={recordPath(item,false)}>Open local version</a> : null}
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
-      <h1>{item.title}</h1><Description value={item.description} item={item}/></> :
+      <h1>{item.title}</h1><Description ready={() => setLoaded(true)} value={item.description} item={item}/></> :
       <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit) => <>
         <Title value={values.title} edit={value => edit('title',value)}/>
-        <Description item={item} value={values.description} onChange={value => edit('description',value)}/>
+        <Description ready={() => setLoaded(true)} item={item} value={values.description} onChange={value => edit('description',value)}/>
       </>}</Edit>}
     {!!item.attachments?.length && <h2>Materials</h2>}
     {item.attachments?.map(({localFile,url,title,mediaScope},i) => {

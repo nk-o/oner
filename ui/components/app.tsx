@@ -4,6 +4,7 @@ import { Menu } from '@base-ui/react/menu';
 import { Modal, Tip } from './controls';
 import { agents, Context, params, path, useProjects, view } from './model';
 import { context, Identify, load, Notices, usePanel, wake } from './sync';
+import { DraftCopy } from './forms';
 import { Composer } from './composer';
 import { Article, Properties } from './detail';
 import { Directory, Home, People, ProjectInfo, ProjectPage } from './work';
@@ -88,7 +89,18 @@ function Work() {
   const title = item?.title ?? project?.name ?? params.get('person') ?? (view === 'projects' ? 'Projects' : view === 'people' ? 'People' : 'Home');
   useEffect(() => { document.title = title + ' · Oner'; },[title]);
   if (params.has('item') ? !item : params.has('project') && !project) {
+    const uuid = params.get('item');
+    const scope = params.get('scope') || undefined;
+    const projectId = params.get('project') ?? '';
     return <main><h1>{original?.agentActivity ? 'Agent record' : 'Item unavailable'}</h1>
+      {uuid ? [false,true].map(teamCopy => {
+        const target = {uuid,scope,teamCopy};
+        return <div key={String(teamCopy)}>
+          <DraftCopy item={target} surface="Save changes" label="Unsaved record text"/>
+          <DraftCopy item={target} surface="Save details" label="Unsaved details"/>
+          <DraftCopy item={target} surface="composer" label="Unsaved comment"/>
+        </div>;
+      }) : <DraftCopy item={{id:projectId,scope:projectId.split(':')[1]}} surface="composer" label="Unsaved entry"/>}
       {original?.agentActivity ? <a href={toggle.href}>Show this record</a> : <a href="/">Back home</a>}</main>;
   }
   return <>

@@ -406,7 +406,7 @@ function Preferences() {
         <div className="settings-content">
           {failure ? <p id="settings-status" role="alert">Could not read your setup. {failure} Check that Oner is running, then reload.</p> :
             setup && d ? forms(setup, d) : current !== 'team' && <p>Reading settings…</p>}
-          {teamVisited && <section data-category="team" hidden={current !== 'team'}><Team onDraft={setTeamDraft}/></section>}
+          {teamVisited && <section data-category="team" hidden={current !== 'team'}><Team active={current === 'team'} onDraft={setTeamDraft}/></section>}
           {result && <BuildResult id="result" {...result}/>}
         </div>
       </div>

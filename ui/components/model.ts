@@ -30,6 +30,7 @@ export type Change = {
 };
 export type Values = Record<string, string | null>;
 export type Destination = Project | RecordItem;
+export type DraftTarget = Pick<Project, 'id'|'scope'|'teamCopy'> | Pick<RecordItem, 'uuid'|'scope'|'teamCopy'>;
 export type Save = (change: Change, target: Destination) => Promise<{state?: string; operation?: string}>;
 export const params = new URLSearchParams(location.search);
 export const agents = params.get('agents') === '1';
@@ -68,7 +69,7 @@ export function projectData(data: Snapshot) {
     params.get('shared') !== '1' || scope ? itemFor(list, params.get('item'), scope) : undefined;
   const item = select(items);
   const activeScope = scope || project?.scope;
-  const address = (target: Destination | undefined, surface: string) => [
+  const address = (target: DraftTarget | undefined, surface: string) => [
     target?.scope ?? null, workspace(target?.scope)?.version ?? null,
     target && 'uuid' in target ? target.uuid : target?.id ?? view ?? 'home', Boolean(target?.teamCopy), surface,
   ];

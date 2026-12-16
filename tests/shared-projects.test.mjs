@@ -410,6 +410,10 @@ test('two panels converge without manual refresh, recover offline work and resol
     assert.equal(await blocked.evaluate(node => document.activeElement === node), true);
     assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Private draft after restart/);
     assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Private description after restart/);
+    await b.getByRole('button', { name: 'Discard unsaved record text' }).click();
+    await b.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click();
+    assert.equal(await b.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
+    assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Independent tab draft/);
     changeAccess(alex.home, [origin, other], 'team', 'default');
     await blocked.click();
     await b.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -449,7 +453,13 @@ test('two panels converge without manual refresh, recover offline work and resol
     await a.getByRole('searchbox', { name: 'Search projects' }).press('Escape');
     await b.goto(new URL(reference, b.url()).href);
     assert.equal(await title(b).inputValue(), 'New reference');
+    await title(b).fill('Draft while disconnected');
+    renameSync(join(alex.home, 'team/config.json'), join(alex.home, 'team/disconnected.json'));
+    await b.reload();
+    await b.getByRole('heading', { name: 'Item unavailable' }).waitFor();
+    assert.equal(await b.getByLabel('Unsaved record text', { exact: true }).inputValue(), 'Draft while disconnected');
     const changes = git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json');
+    assert.doesNotMatch(changes, /Draft while disconnected/);
     assert.doesNotMatch(changes, /Unsent title/);
     assert.doesNotMatch(changes, /Private draft after restart|Independent tab draft/);
     assert.equal(changes.split('Read this later').length, 2);

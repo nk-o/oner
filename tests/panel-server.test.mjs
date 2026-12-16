@@ -270,7 +270,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   assert.equal(await page.inputValue('[name=description]'), '***R***' + description.slice(1));
   assert.equal(await body.locator('strong.italic').textContent(), 'R');
   await body.fill('See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
-  await page.click('button:text-is("Save changes")');
+  await body.press('Control+Enter');
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/Redwood_(tree)');
   assert.equal(await page.inputValue('textarea[name=text]'), 'Keep this draft');
@@ -529,6 +529,8 @@ test('picker shortcuts cannot submit an edit and new work follows a moved record
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(url('/projects?item=movable&project=unknown'));
+  await choose(page, 'footer [role=combobox]', 'Task');
+  await page.locator('footer textarea').fill('Already drafted');
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   await page.getByRole('button', { name: 'Personal', exact: true }).click();
   await page.getByRole('button', { name: 'Assignee', exact: true }).click();
@@ -538,7 +540,9 @@ test('picker shortcuts cannot submit an edit and new work follows a moved record
   await page.getByRole('button', { name: 'Save details' }).click();
   await page.waitForSelector('.crumbs a[href*="project=personal"]');
   assert.equal((await getProjects()).items.find(i => i.uuid === 'movable').assignee, 'Alex');
-  await choose(page, 'footer [role=combobox]', 'Task');
+  assert.equal(await page.getByRole('button', { name: 'Create', exact: true }).isDisabled(), true);
+  await page.getByRole('button', { name: 'Use Personal' }).click();
+  assert.equal(await page.locator('footer textarea').inputValue(), 'Already drafted');
   await page.locator('footer textarea').fill('Follow up on the move');
   await page.locator('footer textarea').press('Enter');
   await page.waitForURL(/item=(?!movable)/);
@@ -807,6 +811,14 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.waitForSelector('#connection-name:enabled');
     await page.goBack();
     await page.goBack();
+    await page.waitForSelector('#permission-list .project');
+    assert.equal(new URL(page.url()).searchParams.get('name'), 'studio');
+    assert.match(await page.textContent('#connection-name'), /^studio ·/);
+    await page.click('#settings-nav [data-section=general]');
+    await page.click('#settings-nav [data-section=team]');
+    await choose(page, '#connection-name', /^Default ·/i);
+    await page.goBack();
+    await page.click('#settings-nav [data-section=team]');
     await page.waitForSelector('#permission-list .project');
     assert.equal(new URL(page.url()).searchParams.get('name'), 'studio');
     assert.match(await page.textContent('#connection-name'), /^studio ·/);

@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { Modal } from './controls';
 import { usePanel } from './sync';
-import { useProjects, type Destination, type RecordItem, type Values } from './model';
+import { useProjects, type Destination, type DraftTarget, type RecordItem, type Values } from './model';
 
 type Fields = Record<string, string>;
 type Draft = {values: Fields; before?: Fields; time?: number; previousConnection?: boolean};
@@ -38,8 +39,12 @@ export function useDraft(target: Destination | undefined, surface: string) {
   return {draft,store,recovery,changed};
 }
 
-export function DraftCopy({item, surface, label}: {item:RecordItem; surface:string; label:string}) {
+export function DraftCopy({item, surface, label, onDiscard}: {
+  item: DraftTarget; surface: string; label: string; onDiscard?: () => void;
+}) {
   const {drafts,address} = useProjects();
+  const [confirm,setConfirm] = useState(false);
+  const [error,setError] = useState('');
   const key = address(item,surface);
   const own = drafts.read(key);
   const saved: Draft[] = own ? [own] : drafts.others(key);
@@ -48,6 +53,23 @@ export function DraftCopy({item, surface, label}: {item:RecordItem; surface:stri
     <p>Access changed. Copy your unsaved text before leaving.</p>
     {saved.map(({values},i) => <textarea key={i} readOnly aria-label={i ? label + ' ' + (i+1) : label}
       value={values.text ?? Object.values(values).join('\n\n')}/>)}
+    {own && <button type="button" onClick={() => setConfirm(true)}>Discard {label.toLowerCase()}</button>}
+    {error && <p role="alert">{error}</p>}
+    <Modal title="Discard this draft?" open={confirm} onClose={() => setConfirm(false)}>
+      <div className="add-file">
+        <p>Discard the draft from this tab? Other tabs keep their own text.</p>
+        <div className="actions">
+          <button type="button" onClick={() => setConfirm(false)}>Cancel</button>
+          <button type="button" className="primary" onClick={() => {
+            try {
+              drafts.save(key,null);
+              onDiscard?.();
+            } catch { setError('Could not discard the draft on this device.'); }
+            setConfirm(false);
+          }}>Discard</button>
+        </div>
+      </div>
+    </Modal>
   </section>;
 }
 
@@ -109,7 +131,7 @@ export function Edit({item, fields, label, children}: {
     onFocus={() => setFocused(previous => previous ?? initial)}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}
     onKeyDown={event => {
-      if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+      if (!event.currentTarget.contains(event.target as Node)) return;
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && draft) {
         event.preventDefault();
         form.current?.requestSubmit();
