@@ -87,7 +87,7 @@ test('catalog scopes projects and relations to connected workspaces and exposes 
     tasks: [{ title: 'Index guides', status: 'queued' }],
   });
   assert.equal(other.workspace, 'other');
-  assert.equal(new Set(result.projects.map(p => p.id)).size, 5);
+  assert.equal(new Set(result.projects.map(p => p.id)).size, 4);
   assert.ok(guides.id);
   assert.notEqual(guides.id, other.id);
   assert.equal(readProjects().projects.find(p => p.name === 'Field guides').id, guides.id);

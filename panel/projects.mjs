@@ -6,6 +6,7 @@ import { commit } from '../skills/oneshot/state-lock.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
+import { pilotCopiesInTeam } from './project-imports.mjs';
 import { changeImage, imageAction, privateImages, teamAvatars, teamImages } from './project-images.mjs';
 import { mediaTypes, previewProjectMedia, projectMediaFiles, projectMediaLinks, saveProjectMedia } from './project-media.mjs';
 import { catalogItems, hasLegacyWork, imported, pilot, present, read, readChanges, readRoster, readWork, records, saveLocal, submissionDigest, workFolder, workMedia } from './project-storage.mjs';
@@ -303,7 +304,7 @@ function scopedWork(connection, { ids, projects, aliases }, root, warnings, head
   return { items: items.map(item => ({ ...item, scope })), workspace: { name, version, writer, readOnly, people: [...people], ...images } };
 }
 
-function readLocal(root, teams, warnings) {
+function readLocal(root, teams, warnings, local) {
   let roster, imports, source = { items: [] };
   try {
     roster = readRoster(root);
@@ -324,7 +325,6 @@ function readLocal(root, teams, warnings) {
   const items = new Map();
   const bound = teams.get(projectScope(imports?.pilotProject));
   const pilotProject = bound?.catalog.ids.get(imports.pilotProject.split(':').at(-1)) ?? pilot;
-  if (pilotProject === pilot) projects.push({ id: pilot, name: source.project?.name || 'Visual Portfolio' });
   for (const item of source.items) items.set(item.uuid, { ...item, project: pilotProject });
   try {
     const { catalog } = teams.get(imports?.catalog) ?? {};
@@ -336,6 +336,12 @@ function readLocal(root, teams, warnings) {
     }
   } catch {
     warnings.push('Could not load the local catalog. Check the import and reload.');
+  }
+  if (pilotProject === pilot) {
+    const filed = local.items.some(item => item.project === pilot) || local.edits.some(edit => !edit.scope && edit.project === pilot);
+    if (source.items.length || filed) projects.push({ id: pilot, name: source.project?.name || 'Visual Portfolio' });
+  } else {
+    for (const uuid of pilotCopiesInTeam(source.items, bound.items, local.edits)) items.delete(uuid);
   }
   return { projects, items, roster, pilotProject };
 }
@@ -367,7 +373,7 @@ export function projects(body, activity, sharedUuid, scope) {
       warnings.push(`Could not load workspace ${connection.name}. Check the connection and reload.`);
     }
   }
-  const { projects, items: importedItems, roster, pilotProject } = readLocal(root, teams, warnings);
+  const { projects, items: importedItems, roster, pilotProject } = readLocal(root, teams, warnings, local);
   if (imageAction(body?.action)) {
     if (body.scope !== undefined || !requestId(body.operation) || !requestId(body.uuid) ||
         !projects.some(p => p.id === body.project) || body.action === 'avatar' && body.project !== 'personal') return changed;
@@ -402,6 +408,9 @@ export function projects(body, activity, sharedUuid, scope) {
       statusType: edit.status ? null : item.statusType, comments: [...comments, ...edit.comments] };
   };
   const items = originals.map(merge);
+  if (!body && !connections.size && !warnings.length && !items.length) {
+    warnings.push('To see team tasks, connect a workspace in Settings → Team workspace.');
+  }
   if (!body) return {
     projects, avatar, pilotProject, projectAliases: Object.fromEntries(aliases), people: roster?.people ?? [],
     me: roster?.me ?? 'Me', workspaces, items, warning: warnings.join(' ') || undefined,
