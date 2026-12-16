@@ -177,7 +177,7 @@ export function Team({ active, onDraft }: { active: boolean; onDraft: (dirty: bo
     setFailure('');
     setMessage(change ? 'Switching workspace…' : '');
     const target = next || newName.trim();
-    const startedAt = location.href;
+    const previous = workspaceName();
     try {
       const result = await request<WorkspaceLink>('connection?name=' + encodeURIComponent(target),
         change && { ...change, version: link?.version, name: target, create: !next });
@@ -190,7 +190,10 @@ export function Team({ active, onDraft }: { active: boolean; onDraft: (dirty: bo
       }
       setLink(result);
       setName(result.name);
-      if (change && startedAt === location.href && new URLSearchParams(location.search).get('section') === 'team') remember(result.name);
+      if (change && workspaceName() === previous) {
+        setHistoryName(undefined);
+        remember(result.name);
+      }
       setOpen(!result.repository);
       setAccess(undefined);
       setSelected(new Set());
@@ -230,18 +233,14 @@ export function Team({ active, onDraft }: { active: boolean; onDraft: (dirty: bo
   }
   const [historyName,setHistoryName] = useState<string>();
   useEffect(() => {
-    function restore() {
-      const team = new URLSearchParams(location.search).get('section') === 'team';
-      setHistoryName(team ? workspaceName() : undefined);
-    }
-    if (active) restore();
+    const restore = () => setHistoryName(workspaceName());
     window.addEventListener('popstate',restore);
     return () => window.removeEventListener('popstate',restore);
-  }, [active]);
+  }, []);
   useEffect(() => {
     if (!active || busy || historyName === undefined) return;
     setHistoryName(undefined);
-    if (historyName === name) return;
+    if (!name || historyName === name) return;
     if (dirty) {
       remember(name);
       setMessage('Kept this workspace open because you have unsaved changes.');

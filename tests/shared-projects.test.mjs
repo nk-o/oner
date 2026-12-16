@@ -458,6 +458,10 @@ test('two panels converge without manual refresh, recover offline work and resol
     await b.reload();
     await b.getByRole('heading', { name: 'Item unavailable' }).waitFor();
     assert.equal(await b.getByLabel('Unsaved record text', { exact: true }).inputValue(), 'Draft while disconnected');
+    const discard = b.getByRole('button', { name: 'Discard unsaved record text' });
+    await discard.click();
+    await b.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click();
+    assert.equal(await b.getByLabel('Unsaved record text', { exact: true }).count(), 0);
     const changes = git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json');
     assert.doesNotMatch(changes, /Draft while disconnected/);
     assert.doesNotMatch(changes, /Unsent title/);

@@ -64,6 +64,16 @@ export function Composer() {
     }
   },[text]);
   useLayoutEffect(() => {
+    if (!posted) return;
+    const controller = new AbortController();
+    const cancel = () => setPosted('');
+    for (const event of ['pointerdown','keydown','wheel','touchstart']) {
+      document.addEventListener(event,cancel,{capture:true,signal:controller.signal});
+    }
+    document.querySelector('article')?.addEventListener('scroll',cancel,{signal:controller.signal});
+    return () => controller.abort();
+  },[posted]);
+  useLayoutEffect(() => {
     if (!posted || !item?.comments.some(c => c.id === posted)) return;
     const article = document.querySelector('article')!;
     article.scrollTop = article.scrollHeight;
@@ -73,7 +83,9 @@ export function Composer() {
     setCreated('');
     setMode(mode);
     setSelection(id);
-    store(next ? {values:{text:next,mode,projectId:id,...(connection && {version:connection}),uuid:draft?.values.uuid ?? crypto.randomUUID()}} : null);
+    const bookmark = params.get('project');
+    store(next ? {values:{text:next,mode,projectId:id,...(connection && {version:connection}),
+      ...(project && bookmark && bookmark !== project.id && {bookmark}),uuid:draft?.values.uuid ?? crypto.randomUUID()}} : null);
   }
   if (item?.readOnly) return <footer><small>Read only</small>
     <DraftCopy item={item} surface="composer" label="Unsaved comment" onDiscard={() => edit('')}/>
@@ -98,8 +110,8 @@ export function Composer() {
         let href = '';
         if (ask) setAnswer(text.trim());
         else if (item && comment) {
-          const saved = await save({action:'comment',uuid:item.uuid,text:text.trim(),id:uuid},item);
-          if (!saved.state) setPosted(uuid);
+          setPosted(uuid);
+          await save({action:'comment',uuid:item.uuid,text:text.trim(),id:uuid},item);
         } else {
           const [title,...lines] = text.trim().split('\n');
           const result = await save({action:'create',uuid,project:projectId,kind:action,title,description:lines.join('\n')},target);
@@ -108,13 +120,13 @@ export function Composer() {
         edit('');
         if (href && document.querySelector('main form[data-dirty], .metadata form[data-dirty]')) setCreated(href);
         else if (href) requestAnimationFrame(() => location.assign(href));
-      } catch (e) { setError((e as Error).message); }
+      } catch (e) { setPosted(''); setError((e as Error).message); }
       finally { setBusy(false); }
     }}>
       {item ? <small>{item.id}</small> : <ProjectPicker value={projectId} onChange={id => {
         setAnswer(''); edit(text,action,id,workspace(projectFor(id)?.scope)?.version);
       }}/>}
-      <textarea name="text" rows={1} ref={input} aria-label={item ? 'Comment' : 'Quick input'} readOnly={unavailable && !ask}
+      <textarea name="text" rows={1} ref={input} aria-label={item ? 'Comment' : 'Quick input'} readOnly={unavailable && !ask && !moved}
         value={text} placeholder={placeholder} onChange={event => edit(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && (!comment || event.ctrlKey || event.metaKey)) {
             event.preventDefault();

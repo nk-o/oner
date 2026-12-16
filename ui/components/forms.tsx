@@ -16,7 +16,7 @@ export function useDraft(target: Destination | undefined, surface: string) {
     setKey(current);
     setDraft(drafts.read(current) ?? null);
   }
-  const others: Draft[] = draft ? [] : drafts.others(key);
+  const others: Draft[] = draft ? [] : drafts.recover(key);
   const [error,setError] = useState('');
   function store(next: Draft | null) {
     setDraft(next);
@@ -39,15 +39,16 @@ export function useDraft(target: Destination | undefined, surface: string) {
   return {draft,store,recovery,changed};
 }
 
-export function DraftCopy({item, surface, label, onDiscard}: {
-  item: DraftTarget; surface: string; label: string; onDiscard?: () => void;
+export function DraftCopy({item, surface, label, onDiscard, unavailable = false}: {
+  item: DraftTarget; surface: string; label: string; onDiscard?: () => void; unavailable?: boolean;
 }) {
   const {drafts,address} = useProjects();
   const [confirm,setConfirm] = useState(false);
   const [error,setError] = useState('');
   const key = address(item,surface);
-  const own = drafts.read(key);
-  const saved: Draft[] = own ? [own] : drafts.others(key);
+  const matches = drafts.recover(key,{includeOwn:true, unavailable});
+  const own = matches.find(entry => entry.ownedAddress);
+  const saved: Draft[] = own ? [own] : matches;
   if (!saved.length) return null;
   return <section className="recovery" data-dirty={own ? '' : undefined}>
     <p>Access changed. Copy your unsaved text before leaving.</p>
@@ -62,7 +63,7 @@ export function DraftCopy({item, surface, label, onDiscard}: {
           <button type="button" onClick={() => setConfirm(false)}>Cancel</button>
           <button type="button" className="primary" onClick={() => {
             try {
-              drafts.save(key,null);
+              drafts.save(own.ownedAddress,null);
               onDiscard?.();
             } catch { setError('Could not discard the draft on this device.'); }
             setConfirm(false);

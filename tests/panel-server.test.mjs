@@ -541,6 +541,7 @@ test('picker shortcuts cannot submit an edit and new work follows a moved record
   await page.waitForSelector('.crumbs a[href*="project=personal"]');
   assert.equal((await getProjects()).items.find(i => i.uuid === 'movable').assignee, 'Alex');
   assert.equal(await page.getByRole('button', { name: 'Create', exact: true }).isDisabled(), true);
+  assert.equal(await page.locator('footer textarea').isEditable(), true);
   await page.getByRole('button', { name: 'Use Personal' }).click();
   assert.equal(await page.locator('footer textarea').inputValue(), 'Already drafted');
   await page.locator('footer textarea').fill('Follow up on the move');

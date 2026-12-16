@@ -167,21 +167,24 @@ function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
 export function Article({item}: {item: RecordItem}) {
   const {projectFor,original} = useProjects();
   const project = projectFor(item.project);
-  const [loaded,setLoaded] = useState(false);
-  useLayoutEffect(() => {
-    if (loaded && location.hash === '#discussion') document.getElementById('discussion')?.scrollIntoView();
-  },[loaded]);
-  return <article>
+  const discussion = useRef<HTMLDivElement>(null);
+  const follow = useRef(location.hash === '#discussion');
+  const ready = () => {
+    if (follow.current && !document.querySelector('article .recovery[data-dirty]')) discussion.current?.scrollIntoView();
+  };
+  return <article onScroll={event => {
+    if (discussion.current) follow.current = discussion.current.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().bottom;
+  }}>
     <div className="crumbs"><a href={path({project:item.project,bucket:item.bucket})}><Mark id={item.project}/>
       <span>{project ? projectLabel(project) : 'Unavailable project'}</span></a>
       <span>› {item.id}{item.agentActivity && ' · Agent record'}</span></div>
     {item.teamCopy ? <a href={recordPath(item,true)}>Open team version</a> :
       item.localCopy ? <a href={recordPath(item,false)}>Open local version</a> : null}
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
-      <h1>{item.title}</h1><Description ready={() => setLoaded(true)} value={item.description} item={item}/></> :
+      <h1>{item.title}</h1><Description ready={ready} value={item.description} item={item}/></> :
       <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit) => <>
         <Title value={values.title} edit={value => edit('title',value)}/>
-        <Description ready={() => setLoaded(true)} item={item} value={values.description} onChange={value => edit('description',value)}/>
+        <Description ready={ready} item={item} value={values.description} onChange={value => edit('description',value)}/>
       </>}</Edit>}
     {!!item.attachments?.length && <h2>Materials</h2>}
     {item.attachments?.map(({localFile,url,title,mediaScope},i) => {
@@ -194,7 +197,7 @@ export function Article({item}: {item: RecordItem}) {
     })}
     <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
       <a href={recordPath(item) + '&agents=1'}>Show agent comments</a>}</h2>
-    <div className="discussion" id="discussion">{item.comments.map((comment,i) => <section key={i} className="comment">
+    <div className="discussion" id="discussion" ref={discussion}>{item.comments.map((comment,i) => <section key={i} className="comment">
       <div className="line"><Initial name={comment.author}/>{comment.author}<small>{when(comment.createdAt)}</small>
         {comment.agentActivity && <small>Agent</small>}</div>
       <TextBlock text={comment.body} item={item}/>
