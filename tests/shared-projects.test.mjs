@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { projects as readProjects } from '../panel/projects.mjs';
+import { projectSubmissions, resolveProjectSubmission, submitProject, syncProjectWorkspace } from '../panel/project-sync.mjs';
 import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
 import { writerKey } from '../panel/workspace.mjs';
 
@@ -148,15 +149,179 @@ test('failed deliveries keep their scope across offline retries, permission chan
   assert.equal(head(), published);
 });
 
-test('two panels keep conflicting and offline drafts, share work and retry the same comment once', {
+test('submitted operations survive retries, lost acknowledgements and permission changes', t => {
+  const { a, b, robin, scope, project, remote, git, put } = setup(t);
+  assert.equal(b({ action: 'identify', name: 'Alex' }).writer, 'Alex');
+  const alice = robin.request().workspaces[scope];
+  const input = {
+    action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'Revised guide' },
+    project: project('Books'), team: alice.version, writer: alice.writer, operation: randomUUID(),
+  };
+  assert.equal(submitProject(input).state, 'pending');
+  assert.equal(submitProject(input).state, 'pending');
+  assert.equal(submitProject({ ...input, changes: { title: 'Different' } }).status, 409);
+  const otherScope = 'b'.repeat(64);
+  mkdirSync(join(robin.home, 'projects/work/outbox', otherScope));
+  put('Robin/projects/work/outbox/' + otherScope + '/' + randomUUID() + '.json', '{');
+  put('Robin/projects/work/outbox/' + otherScope + '/' + randomUUID() + '.json', {
+    body: { ...input, project: 'team:' + otherScope + ':p-aaaaaaaaaa' }, createdAt: Date.now(), state: 'conflict',
+  });
+  put('Robin/projects/work/outbox/' + otherScope + '/' + randomUUID() + '.json', {
+    body: { ...input, changes: undefined, project: 'team:' + otherScope + ':p-aaaaaaaaaa' },
+    createdAt: Date.now(), state: 'conflict', result: { conflicts: { title: 'Other title' } },
+  });
+  const damaged = new Set();
+  assert.equal(projectSubmissions(damaged)[0].state, 'pending');
+  assert.deepEqual([...damaged], [otherScope]);
+
+  renameSync(remote, remote + '.offline');
+  assert.equal(syncProjectWorkspace(scope, alice.version).state, 'offline');
+  assert.equal(projectSubmissions()[0].state, 'pending');
+  renameSync(remote + '.offline', remote);
+  assert.deepEqual(a(input), { uuid: guide.uuid }, 'the remote accepted it before the local acknowledgement');
+  assert.deepEqual(b({ action: 'edit', uuid: guide.uuid, before: { title: 'Revised guide' }, changes: { title: 'Newest guide' } }), { uuid: guide.uuid });
+  robin.request();
+  assert.equal(syncProjectWorkspace(scope, alice.version).state, 'current');
+  assert.equal(projectSubmissions()[0].state, 'confirmed');
+  assert.equal(robin.request().items.find(item => item.uuid === guide.uuid).title, 'Newest guide');
+  assert.equal(submitProject(input).state, 'confirmed');
+
+  const staleTitle = { ...input, operation: randomUUID(), changes: { title: 'My draft' } };
+  assert.equal(submitProject(staleTitle).state, 'pending');
+  syncProjectWorkspace(scope, alice.version);
+  assert.deepEqual(projectSubmissions().find(({ id }) => id === staleTitle.operation).result.conflicts, { title: 'Newest guide' });
+  const resolution = { ...staleTitle, operation: randomUUID(), before: { title: 'Newest guide' },
+    replace: staleTitle.operation, replacesOperation: staleTitle.operation };
+  assert.equal(submitProject(resolution).state, 'pending');
+  assert.equal(b({ action: 'edit', uuid: guide.uuid, before: { title: 'Newest guide' }, changes: { title: 'Newer team title' } }).uuid, guide.uuid);
+  robin.request();
+  syncProjectWorkspace(scope, alice.version);
+  assert.deepEqual(projectSubmissions().find(({ id }) => id === staleTitle.operation).result.conflicts, { title: 'Newer team title' });
+  assert.equal(submitProject({ ...resolution, operation: randomUUID() }).status, 409);
+
+  const note = { ...input, action: 'comment', id: randomUUID(), operation: randomUUID(), text: 'Private pending note' };
+  assert.equal(submitProject(note).state, 'pending');
+  changeAccess(robin.home, [origin], 'rules', 'default');
+  syncProjectWorkspace(scope, alice.version);
+  assert.equal(projectSubmissions().find(({ id }) => id === note.operation).state, 'blocked');
+  assert.doesNotMatch(git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json'), /Private pending note/);
+  changeAccess(robin.home, [origin], 'team', 'default');
+  assert.equal(resolveProjectSubmission({ action: 'retry', scope, id: note.operation, operation: note.operation }).state, 'pending');
+  syncProjectWorkspace(scope, alice.version);
+  assert.equal(projectSubmissions().find(({ id }) => id === note.operation).state, 'confirmed');
+
+  const filed = { ...note, operation: randomUUID(), id: randomUUID(), text: 'Follow-up after filing' };
+  assert.equal(submitProject(filed).state, 'pending');
+  assert.equal(a({ action: 'edit', uuid: guide.uuid, before: { project: project('Books') },
+    changes: { project: project('Notes') } }).uuid, guide.uuid);
+  syncProjectWorkspace(scope, alice.version);
+  const moved = robin.request().items.find(item => item.uuid === guide.uuid);
+  assert.equal(moved.project, project('Notes'));
+  assert.equal(moved.comments.at(-1).body, filed.text);
+
+  const stale = { ...note, operation: randomUUID(), id: randomUUID(), text: 'Before reconnect' };
+  assert.equal(submitProject(stale).state, 'pending');
+  const team = createTeam(robin.home, null, 'default');
+  team.connect('--personal');
+  createTeam(robin.home, null, 'default').connect(remote);
+  changeAccess(robin.home, [origin], 'team', 'default');
+  syncProjectWorkspace(scope, alice.version);
+  assert.equal(projectSubmissions().find(({ id }) => id === stale.operation).state, 'blocked');
+  assert.doesNotMatch(git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json'), /Before reconnect/);
+});
+
+test('an offline privacy probe leaves a hosted submission pending', t => {
+  const { robin, git, put } = setup(t);
+  const hosted = 'https://git.example.test/demo/atlas.git';
+  const clone = join(robin.home, 'team/repo');
+  const config = createTeam(robin.home, null, 'default').config();
+  put('Robin/team/config.json', { ...config, remote: hosted });
+  git('-C', clone, 'remote', 'set-url', 'origin', hosted);
+  changeAccess(robin.home, [origin, other], 'team', 'default');
+  const data = robin.request();
+  const { id: project, scope } = data.projects.find(p => p.name === 'Books');
+  const { version: team } = data.workspaces[scope];
+  assert.equal(robin.request({ action: 'identify', project, team, name: 'Robin' }).writer, 'Robin');
+  const input = {
+    action: 'comment', uuid: guide.uuid, id: randomUUID(), text: 'Read this later', project, team, writer: 'Robin', operation: randomUUID(),
+  };
+  assert.equal(submitProject(input).state, 'pending');
+  const path = process.env.PATH;
+  const previousGit = process.env.ONER_SYNC_TEST_GIT;
+  process.env.ONER_SYNC_TEST_GIT = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  const bin = join(robin.home, 'bin');
+  mkdirSync(bin);
+  const stub = join(bin, 'git');
+  writeFileSync(stub, '#!/bin/sh\ncase " $* " in *"https://git.example.test/demo/atlas.git"*)\n' +
+    '  echo "fatal: unable to access repository: Could not resolve host: git.example.test" >&2\n  exit 128;;\nesac\n' +
+    'exec "$ONER_SYNC_TEST_GIT" "$@"\n');
+  chmodSync(stub, 0o755);
+  process.env.PATH = bin + ':' + path;
+  t.after(() => {
+    process.env.PATH = path;
+    if (previousGit === undefined) delete process.env.ONER_SYNC_TEST_GIT;
+    else process.env.ONER_SYNC_TEST_GIT = previousGit;
+  });
+  assert.equal(syncProjectWorkspace(scope, team).state, 'offline');
+  assert.equal(projectSubmissions()[0].state, 'pending');
+});
+
+test('Projects sync preserves unshared Git files and commits while recovering submissions', t => {
+  const { robin, scope, project, git, put } = setup(t);
+  const { version, writer } = robin.request().workspaces[scope];
+  const clone = join(robin.home, 'team/repo');
+  const file = 'Fixture.txt';
+  const input = {
+    action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'Revised guide' },
+    project: project('Books'), team: version, writer, operation: randomUUID(),
+  };
+  assert.equal(submitProject(input).state, 'pending');
+  put('Robin/team/repo/' + file, 'Unshared note');
+  syncProjectWorkspace(scope, version);
+  assert.equal(projectSubmissions()[0].state, 'blocked');
+  assert.equal(JSON.parse(readFileSync(join(clone, file), 'utf8')), 'Unshared note');
+  git('-C', clone, 'add', file);
+  git('-C', clone, 'commit', '-qm', 'Unshared fixture');
+  const local = git('-C', clone, 'rev-parse', 'HEAD');
+  assert.equal(syncProjectWorkspace(scope, version).state, 'blocked');
+  assert.equal(git('-C', clone, 'rev-parse', 'HEAD'), local);
+  assert.equal(JSON.parse(readFileSync(join(clone, file), 'utf8')), 'Unshared note');
+});
+
+test('Projects sync recovers confirmed checkout files and follows a rewritten remote branch', t => {
+  const { a, b, robin, remote, git, scope, put } = setup(t);
+  const clone = join(robin.home, 'team/repo');
+  const { version } = robin.request().workspaces[scope];
+  assert.equal(a({ action: 'edit', uuid: guide.uuid, before: { status: 'To do' }, changes: { status: 'In progress' } }).uuid, guide.uuid);
+  assert.equal(b({ action: 'identify', name: 'Alex' }).writer, 'Alex');
+  assert.equal(b({ action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'Confirmed title' } }).uuid, guide.uuid);
+  git('-C', clone, 'fetch', '-q', 'origin');
+  const changes = 'projects/work/changes.json';
+  writeFileSync(join(clone, changes), git('--git-dir', remote, 'show', 'HEAD:' + changes));
+  assert.equal(git('-C', clone, 'status', '--porcelain'), ' M projects/work/changes.json\n');
+  robin.request();
+  assert.equal(syncProjectWorkspace(scope, version).state, 'current');
+  assert.equal(robin.request().items.find(item => item.uuid === guide.uuid).title, 'Confirmed title');
+  const published = git('--git-dir', remote, 'rev-parse', 'HEAD').trim();
+
+  put('projects/p-aaaaaaaaaa.json', { id: 'p-aaaaaaaaaa', name: 'Renamed books', repos: { [origin]: { role: 'app' } } });
+  git('add', 'projects/p-aaaaaaaaaa.json');
+  git('commit', '-qm', 'Rewrite published fixture');
+  git('push', '-q', '--force-with-lease=refs/heads/main:' + published, remote, 'HEAD:refs/heads/main');
+  assert.equal(syncProjectWorkspace(scope, version).state, 'current');
+  const data = robin.request();
+  assert.equal(data.projects.find(p => p.scope === scope && p.name === 'Renamed books').id, 'team:' + scope + ':p-aaaaaaaaaa');
+  assert.equal(data.items.find(item => item.uuid === guide.uuid).title, guide.title);
+});
+
+test('two panels converge without manual refresh, recover offline work and resolve field conflicts', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   const { robin, alex, scope, remote, git } = setup(t);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   const servers = [];
-  async function open({ home }, width) {
-    const port = 5100 + process.pid % 200 + servers.length;
+  async function start({ home }, port = 5100 + process.pid % 200 + servers.length) {
     const server = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], {
       env: { ...process.env, HOME: home, ONER_WORKSPACE: home, ONER_CONFIG: '' },
     });
@@ -165,7 +330,11 @@ test('two panels keep conflicting and offline drafts, share work and retry the s
       server.once('exit', code => reject(new Error('Panel exited with ' + code)));
       server.stdout.once('data', data => resolve(/Panel: (\S+)/.exec(data)[1]));
     });
-    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    return { server, url };
+  }
+  async function open(url, width) {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    const page = await context.newPage();
     page.setDefaultTimeout(5000);
     await page.goto(url + 'projects?item=' + guide.uuid + '&scope=' + scope);
     await page.locator('article').waitFor();
@@ -173,47 +342,110 @@ test('two panels keep conflicting and offline drafts, share work and retry the s
     return page;
   }
   try {
-    const a = await open(robin, 1280);
-    const b = await open(alex, 390);
+    // The automatic check runs every 15 seconds, with a separate browser status poll.
+    const automatic = { timeout: 23_000 };
+    const first = await start(robin);
+    const second = await start(alex);
+    const a = await open(first.url, 1280);
+    const b = await open(second.url, 390);
+    for (const endpoint of ['api/projects', 'api/project-sync']) {
+      const wrong = await a.request.get(first.url + endpoint, { headers: { 'X-Profile': 'another-profile' } });
+      assert.equal(wrong.status(), 409);
+      assert.equal((await wrong.json()).profileChanged, true);
+    }
     const title = page => page.getByLabel('Title', { exact: true });
     const comment = page => page.locator('footer textarea');
     await title(a).fill('Revised guide');
     await title(b).fill('Unsent title');
+    await title(b).evaluate(node => node.setSelectionRange(2, 5));
     await title(a).press('Control+Enter');
-    await a.locator('article').getByText('Saved in default').waitFor();
+    await a.getByText('One change waiting to sync').waitFor({ state: 'hidden' });
+    await comment(a).fill('Reviewed');
+    await comment(a).press('Control+Enter');
+    await b.locator('.comment').getByText('Reviewed').waitFor(automatic);
+    assert.deepEqual(await title(b).evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Unsent title', 2, 5]);
     b.once('dialog', dialog => dialog.accept('Alex'));
     await title(b).press('Control+Enter');
-    await b.getByText('Compare in a new tab').waitFor();
-    assert.equal(await title(b).inputValue(), 'Unsent title');
-    await title(b).fill(guide.title);
-    await b.getByLabel('Refresh default').click();
-    await b.waitForFunction(() => document.querySelector('[name=title]')?.value === 'Revised guide');
+    await b.getByText('Review changes', { exact: false }).first().click();
+    assert.equal(await b.locator('#sync-status .sync-value').allTextContents().then(values => values.join('|')), 'Revised guide|Unsent title');
+    await b.getByRole('radio', { name: /Team version/ }).check();
+    await b.getByRole('button', { name: 'Apply choices' }).click();
+    await b.locator('#sync-status details').waitFor({ state: 'hidden' });
     renameSync(remote, remote + '.offline');
     await comment(b).fill('Read this later');
     await comment(b).press('Control+Enter');
-    await b.locator('footer [role=alert]').waitFor();
-    assert.equal(await comment(b).inputValue(), 'Read this later');
+    await b.getByText('One change waiting to sync').waitFor();
+    await title(b).fill('Private draft after restart');
+    await b.getByRole('textbox', { name: 'Description' }).fill('Private description after restart');
+    const port = Number(new URL(second.url).port);
+    await new Promise(resolve => {
+      second.server.once('exit', resolve);
+      second.server.kill();
+    });
+    await start(alex, port);
+    b.on('dialog', dialog => dialog.accept());
+    await b.reload();
+    assert.equal(await title(b).inputValue(), 'Private draft after restart');
+    const newTab = b.waitForEvent('popup');
+    await b.evaluate(() => { window.open(location.href, '_blank'); });
+    const tab = await newTab;
+    assert.equal(await title(tab).inputValue(), 'Revised guide');
+    await tab.locator('article').getByText('Recover a draft', { exact: true }).click();
+    await tab.locator('article form details button').click();
+    assert.equal(await tab.getByRole('textbox', { name: 'Description' }).innerText(), 'Private description after restart');
+    await title(tab).fill('Independent tab draft');
+    assert.equal(await title(b).inputValue(), 'Private draft after restart');
+    await tab.close({ runBeforeUnload: false });
+    const pending = b.locator('#sync-status summary').filter({ hasText: 'Waiting to sync' });
+    await pending.focus();
+    changeAccess(alex.home, [origin, other], 'rules', 'default');
     renameSync(remote + '.offline', remote);
-    await comment(a).fill('Reviewed');
-    await Promise.all([comment(b).press('Control+Enter'), comment(a).press('Control+Enter')]);
-    await b.locator('.comment').getByText('Read this later').waitFor();
-    await a.locator('.comment').getByText('Reviewed').waitFor();
-    await a.getByLabel('Refresh default').click();
-    await a.locator('.comment').getByText('Read this later').waitFor();
+    await b.evaluate(() => dispatchEvent(new Event('online')));
+    const blocked = b.locator('#sync-status summary').filter({ hasText: 'Change needs attention' });
+    await blocked.waitFor(automatic);
+    assert.equal(await blocked.evaluate(node => document.activeElement === node), true);
+    changeAccess(alex.home, [origin, other], 'team', 'default');
+    await blocked.click();
+    await b.getByRole('button', { name: 'Retry', exact: true }).click();
+    await b.locator('.comment').getByText('Read this later').waitFor(automatic);
+    await a.locator('.comment').getByText('Read this later').waitFor(automatic);
     assert.equal(await a.locator('.comment').count(), 2);
     assert.equal(await a.locator('.comment').filter({ hasText: 'Read this later' }).locator('.line')
       .evaluate(line => line.childNodes[1].textContent), 'Alex');
+    await a.route('**/api/project-sync', route => {
+      if (route.request().method() === 'POST' && route.request().postDataJSON().action === 'submit') {
+        return route.fulfill({ status: 409, json: { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' } });
+      }
+      return route.continue();
+    });
+    for (const [value, message] of [['First offline title', 'One change waiting to sync'], ['Second offline title', '2 changes waiting to sync']]) {
+      await title(a).fill(value);
+      await title(a).press('Control+Enter');
+      await a.getByText(message, { exact: true }).waitFor();
+    }
+    await a.unroute('**/api/project-sync');
+    await a.evaluate(() => dispatchEvent(new Event('online')));
+    await b.waitForFunction(async uuid => (await (await fetch('/api/projects')).json()).items
+      .some(item => item.uuid === uuid && item.title === 'Second offline title'), guide.uuid, automatic);
     await a.getByRole('combobox', { name: 'Action' }).click();
     await a.getByRole('option', { name: 'Document', exact: true }).click();
     await comment(a).fill('New reference\nNotes');
     await comment(a).press('Enter');
-    await a.waitForFunction(() => document.querySelector('[name=title]')?.value === 'New reference');
-    await b.getByLabel('Refresh default').click();
-    await b.locator('.comment').getByText('Reviewed').waitFor();
-    await b.goto(new URL(b.url()).origin + new URL(a.url()).pathname + new URL(a.url()).search, { waitUntil: 'load' });
+    await b.getByRole('button', { name: 'Search', exact: true }).click();
+    const search = b.getByRole('searchbox', { name: 'Search projects' });
+    await search.fill('New reference');
+    await b.waitForFunction(async () => (await (await fetch('/api/projects')).json()).items.some(item => item.title === 'New reference'));
+    await search.press('Escape');
+    await title(b).fill('Revised guide');
+    await a.getByRole('button', { name: 'Search', exact: true }).click();
+    await a.getByRole('searchbox', { name: 'Search projects' }).fill('New reference');
+    const reference = await a.getByRole('link', { name: /New reference/ }).getAttribute('href', automatic);
+    await a.getByRole('searchbox', { name: 'Search projects' }).press('Escape');
+    await b.goto(new URL(reference, b.url()).href);
     assert.equal(await title(b).inputValue(), 'New reference');
     const changes = git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json');
     assert.doesNotMatch(changes, /Unsent title/);
+    assert.doesNotMatch(changes, /Private draft after restart|Independent tab draft/);
     assert.equal(changes.split('Read this later').length, 2);
     const books = robin.request().projects.find(p => p.name === 'Books').id;
     git('pull', '-q', '--ff-only', remote, 'main');

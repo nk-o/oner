@@ -183,7 +183,9 @@ export function markdown(host, source, onChange, resolveLink) {
     },
     onUpdate: ({ editor }) => onChange(sourceOf(editor.state.doc)),
   });
+  editor.setSource = value => editor.commands.setContent({ type: 'doc', content: lines(value) }, { emitUpdate: false });
   const toolbar = document.createElement('div');
+  const lifecycle = new AbortController();
   toolbar.className = 'toolbar';
   toolbar.hidden = true;
   toolbar.setAttribute('role', 'toolbar');
@@ -225,6 +227,7 @@ export function markdown(host, source, onChange, resolveLink) {
     toolbar.append(button);
   }
   function position() {
+    if (editor.isDestroyed) return;
     const { empty, from } = editor.state.selection;
     toolbar.hidden = empty || !(editor.isFocused || toolbar.contains(document.activeElement));
     if (toolbar.hidden) return;
@@ -237,8 +240,12 @@ export function markdown(host, source, onChange, resolveLink) {
   editor.on('selectionUpdate', position);
   editor.on('focus', position);
   editor.on('blur', () => requestAnimationFrame(position));
-  document.addEventListener('scroll', position, true);
-  window.addEventListener('resize', position);
+  document.addEventListener('scroll', position, { capture: true, signal: lifecycle.signal });
+  window.addEventListener('resize', position, { signal: lifecycle.signal });
+  editor.on('destroy', () => {
+    lifecycle.abort();
+    toolbar.remove();
+  });
   host.addEventListener('keydown', e => {
     if (e.key === 'Escape') toolbar.hidden = true;
     if ((e.ctrlKey || e.metaKey) && !e.isComposing && ['b', 'i'].includes(e.key)) {

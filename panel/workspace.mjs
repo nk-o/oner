@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { onerHome } from '../skills/oneshot/oner-home.mjs';
 import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceNames } from '../skills/oneshot/team.mjs';
 import { taskId, taskStatus } from '../skills/oneshot/team-tasks.mjs';
@@ -75,6 +76,19 @@ export function confirmed(root, branch, requireBranch = false) {
   return Boolean(confirmedHead(root, branch, requireBranch));
 }
 
+export function fetchedHead(repo, { branch, remote }) {
+  const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
+    cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+  try {
+    const url = git('remote', 'get-url', '--all', 'origin');
+    if (url !== remote && (!remote.startsWith('/') || url !== pathToFileURL(remote).href)) return null;
+    return git('rev-parse', '--verify', 'refs/remotes/origin/' + branch);
+  } catch {
+    return null;
+  }
+}
+
 function projectDetails(state, project, root, branch) {
   const repos = Object.entries(project.repos).map(([key, { role }]) => ({ repo: repository(key), role }));
   const roles = new Set(repos.map((r) => r.role));
@@ -92,8 +106,30 @@ function projectDetails(state, project, root, branch) {
   };
 }
 
+function workspacePathWhileOffline(path) {
+  const suffix = [];
+  const visited = new Set();
+  for (let entry = path; !visited.has(entry);) {
+    visited.add(entry);
+    try { return join(realpathSync(entry), ...suffix); } catch (error) {
+      if (error.code !== 'ENOENT') return path;
+    }
+    const parent = dirname(entry);
+    if (parent === entry) break;
+    if (lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      entry = resolve(parent, readlinkSync(entry));
+    } else {
+      suffix.unshift(basename(entry));
+      entry = parent;
+    }
+  }
+  return path;
+}
+
 export function projectKeys(name, url) {
-  const remote = normalizeRemote(url.split(/[?#]/)[0]);
+  const address = url.split(/[?#]/)[0];
+  const path = address.replace(/^file:\/\//i, '');
+  const remote = normalizeRemote(isAbsolute(path) ? workspacePathWhileOffline(path) : address);
   const scope = createHash('sha256').update(JSON.stringify([name, remote])).digest('hex');
   return id => `team:${scope}:${id}`;
 }

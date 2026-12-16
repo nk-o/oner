@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { media, projects } from '../panel/projects.mjs';
+import { projectKeys } from '../panel/workspace.mjs';
 import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
 
 const projectId = 'p-0ffff00000';
@@ -59,6 +60,21 @@ function scopeFor(data, name) {
   return { scope: project.scope, project: project.id, team: data.workspaces[project.scope].version };
 }
 
+test('a local workspace addressed through a symlink keeps the same project keys offline', t => {
+  const { connect, home } = fixture(t);
+  const { remote } = connect('atlas');
+  const alias = join(home, 'git-address');
+  symlinkSync(dirname(remote), alias);
+  const address = join(alias, 'atlas.git');
+  const direct = join(home, 'git-remote');
+  symlinkSync(remote, direct);
+  const key = projectKeys('atlas', address)(projectId);
+  assert.equal(projectKeys('atlas', direct)(projectId), key);
+  renameSync(remote, remote + '.offline');
+  assert.equal(projectKeys('atlas', address)(projectId), key);
+  assert.equal(projectKeys('atlas', direct)(projectId), key);
+});
+
 async function loadMedia(path) {
   const chunks = [];
   const res = new Writable({ write(chunk, encoding, done) { chunks.push(chunk); done(); } });
@@ -96,6 +112,10 @@ test('Projects isolates colliding records, writers, media and local overlays in 
   assert.deepEqual(projects().workspaces[forge.scope].people, ['Ben']);
   assert.equal(await loadMedia('team/' + atlas.scope + '/' + attachment), 'atlas');
   assert.equal(await loadMedia('team/' + forge.scope + '/' + attachment), 'forge');
+  const syncLock = join(home, 'teams/atlas/sync.lock');
+  mkdirSync(syncLock);
+  assert.equal(await loadMedia('team/' + atlas.scope + '/' + attachment), 'atlas', 'confirmed media stays readable during sync');
+  rmSync(syncLock, { recursive: true });
   assert.equal(await loadMedia('personal/' + attachment), 'personal image');
   assert.equal(await loadMedia('team/' + 'a'.repeat(64) + '/' + attachment), null);
   const atlasHead = a.head();

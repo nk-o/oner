@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTeam, teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
-import { confirmedHead, projectKeys, revision, workspace, writerKey } from './workspace.mjs';
+import { confirmedHead, fetchedHead, projectKeys, revision, workspace, writerKey } from './workspace.mjs';
 import { present, workFolder } from './project-storage.mjs';
 
 const scopedProject = /^team:([a-f0-9]{64}):p-[a-f0-9]{10}$/;
@@ -27,10 +27,12 @@ function teamConnection(root, name) {
   const current = () => !lstatSync(switching, { throwIfNoEntry: false }) && revision(name, team.config()) === version;
   const checkedHead = () => current() && confirmedHead(dir, config.branch, true);
   const repo = join(dir, 'repo');
+  const syncing = () => Boolean(lstatSync(join(dir, 'sync.lock'), { throwIfNoEntry: false }));
+  const readHead = () => current() && (syncing() ? fetchedHead(repo, config) : checkedHead());
   if (![dir, repo].every(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory())) {
     throw new Error('Workspace copy is unavailable.');
   }
-  return { name, scope, version, writerKey: writerKey(name, config), scoped, team, repo, current, checkedHead, folder: workFolder(repo) };
+  return { name, scope, version, writerKey: writerKey(name, config), scoped, team, repo, current, checkedHead, readHead, syncing, folder: workFolder(repo) };
 }
 
 export function teamConnections(root, warnings = []) {
@@ -46,9 +48,9 @@ export function teamConnections(root, warnings = []) {
   return connections;
 }
 
-export function teamProjects(connection, activity) {
+export function teamProjects(connection, activity, head) {
   const { scoped, scope, name, version, team, current } = connection;
-  const entries = team.projects(team.view()).filter(project => present(project.name));
+  const entries = team.projects(head || connection.syncing() ? team.publishedProjects(head) : team.view()).filter(project => present(project.name));
   const ids = new Map(entries.flatMap(({ id, aliases = [] }) => [id, ...aliases].map(key => [key, scoped(id)])));
   const projects = entries.map(({ id, name: title, purpose, repos, uses }) => {
     const links = Object.entries(repos).flatMap(([key, { role }]) => repositoryLink(key, role));
