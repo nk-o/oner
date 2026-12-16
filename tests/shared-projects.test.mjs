@@ -249,7 +249,7 @@ test('Projects rejects invalid edit values before adding them to the outbox', t 
 });
 
 test('Projects hides failed edits only after later confirmations cover every field on the same record', t => {
-  const { a, robin, scope, project } = setup(t);
+  const { a, robin, scope, project, remote } = setup(t);
   const { version, writer } = robin.request().workspaces[scope];
   const input = { action: 'edit', uuid: guide.uuid, project: project('Books'), team: version, writer };
   const journal = projectJournal(robin.home);
@@ -289,10 +289,34 @@ test('Projects hides failed edits only after later confirmations cover every fie
   assert.equal(visible(unrelated), 'blocked');
   assert.equal(visible(previousConnection), 'blocked');
   const interrupted = failed({ status: 'Completed' });
-  syncProjectWorkspace(scope, version);
+  const pending = { ...input, operation: randomUUID(), before: { title: 'Saved title' },
+    changes: { title: 'Another draft' } };
+  assert.equal(submitProject(pending).state, 'pending');
+  renameSync(remote, remote + '.offline');
+  assert.equal(syncProjectWorkspace(scope, version).state, 'offline');
   assert.equal(visible(interrupted), undefined);
+  assert.equal(visible(pending.operation), 'pending');
+  renameSync(remote + '.offline', remote);
   const item = robin.request().items.find(item => item.uuid === guide.uuid);
   assert.deepEqual([item.status, item.title, item.description], ['Done', 'Saved title', guide.description]);
+});
+
+test('a later save preserves an unresolved Projects conflict', t => {
+  const { a, robin, scope, project } = setup(t);
+  const { version, writer } = robin.request().workspaces[scope];
+  assert.equal(a({ action: 'edit', uuid: guide.uuid, before: { title: guide.title },
+    changes: { title: 'Team title' } }).uuid, guide.uuid);
+  const input = { action: 'edit', uuid: guide.uuid, project: project('Books'), team: version, writer };
+  const draft = { ...input, operation: randomUUID(), before: { title: guide.title }, changes: { title: 'My draft' } };
+  assert.equal(submitProject(draft).state, 'pending');
+  syncProjectWorkspace(scope, version);
+  assert.equal(projectSubmissions().find(({ id }) => id === draft.operation)?.state, 'conflict');
+  const later = { ...input, operation: randomUUID(), before: { title: 'Team title' }, changes: { title: 'Later title' } };
+  assert.equal(submitProject(later).state, 'pending');
+  syncProjectWorkspace(scope, version);
+  const conflict = projectSubmissions().find(({ id }) => id === draft.operation);
+  assert.equal(conflict?.state, 'conflict');
+  assert.equal(conflict.body.changes.title, 'My draft');
 });
 
 test('an offline privacy probe leaves a hosted submission pending', t => {

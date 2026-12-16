@@ -31,10 +31,11 @@ function dismissSuperseded(edits) {
   }
   for (const entry of edits) {
     const { state, body, createdAt } = entry.value;
-    if (!['blocked', 'conflict'].includes(state)) continue;
+    if (state !== 'blocked') continue;
     const fields = Object.keys(body.changes);
     if (fields.length && fields.every(field => saved.get(JSON.stringify([body.team, body.uuid, field])) > createdAt)) {
-      entry.save(finished(entry.value, 'dismissed'));
+      const dismissed = finished(entry.value, 'dismissed');
+      if (entry.save(dismissed)) entry.value = dismissed;
     }
   }
 }
@@ -105,9 +106,9 @@ export function syncProjectWorkspace(scope, version) {
     .sort((a, b) => a.value.createdAt - b.value.createdAt);
   if (damaged.size) return { state: 'blocked' };
   const edits = records.filter(entry => entry.value.body.action === 'edit');
+  dismissSuperseded(edits);
   const entry = pending[0];
   if (!entry) {
-    dismissSuperseded(edits);
     const result = refreshProjects(connection, version);
     return { state: result.status === 503 ? 'offline' : result.status ? 'blocked' : 'current' };
   }
@@ -116,8 +117,10 @@ export function syncProjectWorkspace(scope, version) {
   if (result.status === 503) return { state: 'offline' };
   const state = result.conflicts ? 'conflict' : result.status ? 'blocked' : 'confirmed';
   const value = state === 'confirmed' ? finished(entry.value, state, result) : { ...entry.value, state, result };
-  if (entry.save(value)) entry.value = value;
-  dismissSuperseded(edits);
+  if (entry.save(value) && value.savedFields) {
+    entry.value = value;
+    dismissSuperseded(edits);
+  }
   return { state: 'current', more: pending.length > 1 || state !== 'confirmed' };
 }
 
