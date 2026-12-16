@@ -147,10 +147,14 @@ function share(workspace, root, body, connections) {
   if (!source) return changed;
   const repositories = Object.keys(source.repos);
   if (body.action === 'refresh') {
-    const team = repositories.map(repo => createTeam(workspace, repo, name))
-      .find(team => revision(name, team.config()) === body.team && team.canRead());
-    if (!team) return changed;
-    return team.sync({ push: false }).online && connection.current() ? {} : unavailable;
+    const candidates = new Set([...repositories, ...entries.flatMap(project => Object.keys(project.repos))]);
+    for (const repo of candidates) {
+      const team = createTeam(workspace, repo, name);
+      if (revision(name, team.config()) === body.team && team.canRead()) {
+        return team.sync({ push: false }).online && connection.current() ? {} : unavailable;
+      }
+    }
+    return changed;
   }
   const repo = repositories.find(reader.allowed);
   if (!repo) return changed;

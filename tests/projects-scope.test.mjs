@@ -49,7 +49,7 @@ function fixture(t) {
     git(source, 'clone', '-q', '--bare', '.', remote);
     createTeam(home, null, name).connect(remote);
     changeAccess(home, [origin], 'team', name);
-    return { remote, origin, head: () => git(remote, 'rev-parse', 'HEAD') };
+    return { remote, origin, source, git, head: () => git(remote, 'rev-parse', 'HEAD') };
   };
   return { connect, home, put };
 }
@@ -140,12 +140,22 @@ test('a same-destination reconnect keeps the team writer and rejects a stale req
 });
 
 test('a Rules-only connection refreshes Git without enabling shared saves', t => {
-  const { connect, home } = fixture(t);
-  const { origin, head } = connect('atlas');
+  const { connect, home, put } = fixture(t);
+  const { origin, head, source, git, remote } = connect('atlas');
   const scope = scopeFor(projects(), 'atlas');
+  const inaccessible = 'p-0ffff00001';
+  const privateRepo = 'example.test/studio/personal';
+  put(join(source, 'projects', inaccessible + '.json'), { id: inaccessible, name: 'A personal checkout',
+    repos: { [privateRepo]: { role: 'app' } } });
+  git(source, 'add', '.');
+  git(source, 'commit', '-qm', 'Project fixture');
+  git(source, 'push', '-q', remote, 'main');
+  assert.deepEqual(projects({ ...scope, action: 'refresh' }), {});
+  const privateProject = projects().projects.find(project => project.name === 'A personal checkout').id;
   const before = head();
   changeAccess(home, [origin], 'rules', 'atlas');
-  assert.deepEqual(projects({ ...scope, action: 'refresh' }), {});
+  changeAccess(home, [privateRepo], 'personal', 'atlas');
+  assert.deepEqual(projects({ ...scope, project: privateProject, action: 'refresh' }), {});
   assert.equal(projects({ ...scope, action: 'create', uuid: randomUUID(), kind: 'task', title: 'Refused' }).status, 409);
   assert.equal(head(), before);
 });
@@ -158,7 +168,6 @@ test('unmigrated personal work cannot be stranded by a new Projects write', t =>
   assert.match(result.error, /migrat/i);
   assert.match(projects().warning, /migrat/i);
 });
-
 
 test('unmigrated team work cannot be stranded by a new shared save', t => {
   const { connect } = fixture(t);

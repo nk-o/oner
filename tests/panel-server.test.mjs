@@ -345,9 +345,11 @@ test('project capture keeps its scope, retries once and searches only visible an
 test('touch links, clipboard lines, imported embeds and retired assignees stay editable', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const description = '3 * 4 * 5 and src/**/*.ts\n- a\n- b\n~~~js\nconst x = 1;\n~~~~\n~~~linear-image\n{"linear-image":"test"}\n~~~\nText\n[Guide](' + url('/projects?item=touch-target') + ')';
+  const description = '3 * 4 * 5 and src/**/*.ts\n- a\n- b\n~~~js\nconst x = 1;\n~~~~\n~~~linear-image\n{"linear-image":"test"}\n~~~\nText\n[Guide](' + url('/projects?item=touch-target') +
+    ')\nGET /api/projects returns work.\nOpen /projects.\n[Quarter](/projects?plan=Q3(final))';
   const uuid = 'editor-example';
-  seed([{ ...sourceItem, uuid, assignee: 'Former member', description }]);
+  const comments = [{ author: 'Robin', body: 'GET /api/projects returns work. Open /projects.' }];
+  seed([{ ...sourceItem, uuid, assignee: 'Former member', description, comments }]);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
@@ -358,8 +360,12 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   const body = page.getByRole('textbox', { name: 'Description' });
   assert.equal((await body.innerText()).split('\n')[0], '3 * 4 * 5 and src/**/*.ts');
   assert.doesNotMatch(await body.innerText(), /linear-image/);
+  assert.equal(await body.locator('p').filter({ hasText: 'GET /api/projects returns work.' }).locator('a').count(), 0);
+  assert.equal(await body.getByRole('link', { name: '/projects', exact: true }).getAttribute('href'), '/projects');
+  assert.equal(await body.getByRole('link', { name: 'Quarter', exact: true }).getAttribute('href'), '/projects?plan=Q3(final)');
+  assert.equal(await page.locator('.comment').getByRole('link', { name: '/projects', exact: true }).count(), 1);
   const popup = page.waitForEvent('popup');
-  await body.locator('a').tap();
+  await body.getByRole('link', { name: 'Guide', exact: true }).tap();
   const linked = await popup;
   assert.equal(linked.url(), url('/projects?item=touch-target'));
   await linked.close();

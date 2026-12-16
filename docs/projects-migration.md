@@ -8,11 +8,12 @@ Team links to items and attachments are relative to the team that owns the recor
 
 Coordinate a maintenance window with the team. Stop the old panel and pause team sync and writers on all clients until verification finishes. Prepare each connected team clone so its current branch, tracking ref and remote branch agree and its worktree is clean. This includes ignored files. Keep the approved workspace config and Git credentials in place. The same team branch must have one configured worktree on the machine performing the cutover.
 
-Run the following from the upgraded source checkout. `workspaceRoot()` resolves the installed workspace using the same rules as the panel. Keep the checkpoint outside the workspace on the same filesystem and accessible only to the account running the transfer.
+Run the following from the upgraded source checkout. Set `panel_url` to the address reported by the running panel before stopping it. This identifies its saved absolute links when the port differs from the default. `workspaceRoot()` resolves the installed workspace using the same rules as the panel. Keep the checkpoint outside the workspace on the same filesystem and accessible only to the account running the transfer.
 
 ```sh
 workspace=$(node --input-type=module -e 'import { workspaceRoot } from "./panel/workspace.mjs"; console.log(workspaceRoot())')
-node bin/migrate-projects.mjs --workspace "$workspace" --dry-run
+panel_url=http://127.0.0.1:4719
+node bin/migrate-projects.mjs --workspace "$workspace" --dry-run --panel-url "$panel_url"
 ```
 
 The dry run is also the default when no action flag is provided. It reads workspace files and remote refs and checks the proposed conversion without writing workspace files, Git refs or a checkpoint. An empty install or a connected clone with no legacy work requires no move.
@@ -24,7 +25,7 @@ umask 077
 cutover=$(mktemp -d "$(dirname "$workspace")/.oner-projects-cutover.XXXXXXXX")
 checkpoint="$cutover/checkpoint"
 printf '%s\n' "$checkpoint"
-node bin/migrate-projects.mjs --workspace "$workspace" --checkpoint "$checkpoint"
+node bin/migrate-projects.mjs --workspace "$workspace" --checkpoint "$checkpoint" --panel-url "$panel_url"
 node bin/migrate-projects.mjs --workspace "$workspace" --apply "$checkpoint"
 node bin/migrate-projects.mjs --workspace "$workspace" --verify "$checkpoint"
 ```

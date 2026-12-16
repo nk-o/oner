@@ -413,7 +413,7 @@ function textBlock(text, item) {
     const part = el(heading ? 'h3' : 'p', {});
     const content = line.slice(heading?.[0].length || 0);
     let at = 0;
-    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\(((?:https?:\/\/|\/project-media\/)[^)\s]+|\/projects(?:[?#][^)\s]+)?)\)|(?:https?:\/\/|\/project-media\/)[^\s<>]+|\/projects(?:[?#][^\s<>]+)?(?![\w/.-])|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
+    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\(((?:https?:\/\/|\/project-media\/)[^)\s]+|\/projects(?:[?#](?:[^\s()]|\([^)]*\))+)?)\)|https?:\/\/[^\s<>]+|(?<![\w~/-])(?:\/project-media\/[^\s<>]+|\/projects(?:[?#][^\s<>]+)?(?![\w/-]|\.[\w/-]))|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
       part.append(content.slice(at, m.index));
       if (m[2]) {
         const href = contentLink(m[2], item);

@@ -371,3 +371,26 @@ syncBuiltinESMExports();
   assert.equal(existsSync(join(dir, 'sync.lock')), false);
   assert.equal(existsSync(join(repo, 'projects/work/catalog.json')), true);
 });
+test('the selected panel port identifies Oner links without taking over other localhost routes', t => {
+  const { checkpoint, put, read, ok } = fixture(t);
+  const description = 'Open http://localhost:8123/products. [people](http://127.0.0.1:8123/products?view=people) ' +
+    '[personal](http://localhost:8123/products?project=personal) Other app: http://localhost:4739/products?sort=price';
+  put('products/visual-portfolio.json', json({ version: 1, project: { id: 'visual-portfolio' }, items: [record(uuid, { description })] }));
+  ok('--checkpoint', checkpoint, '--panel-url', 'http://127.0.0.1:8123');
+  ok('--apply', checkpoint);
+  assert.equal(JSON.parse(read('projects/work/visual-portfolio.json')).items[0].description,
+    'Open /projects. [people](/projects?view=people) [personal](/projects?project=personal) Other app: http://localhost:4739/products?sort=price');
+});
+
+test('a disconnected catalog edit stays personal when the confirmed checkout proves it was staged', t => {
+  const { checkpoint, put, read, ok, team, root } = fixture(t);
+  const prior = team('default');
+  put('team/config.json', json({ mode: 'personal' }));
+  put('products/catalog.json', json({ version: 1, projects: [{ id: projectId, items: [record(second)] }] }));
+  const edit = { uuid: second, sourceProject: `team:${prior.scope}:${projectId}`, title: 'Private staged edit', comments: [] };
+  put('products/local.json', json({ version: 1, items: [], edits: [edit] }));
+  ok('--checkpoint', checkpoint);
+  ok('--apply', checkpoint);
+  assert.deepEqual(JSON.parse(read('projects/work/local.json')).edits, [edit]);
+  assert.ok(existsSync(join(root, 'team/repo/products/catalog.json')));
+});
