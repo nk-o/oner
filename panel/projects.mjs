@@ -6,7 +6,7 @@ import { commit } from '../skills/oneshot/state-lock.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
-import { catalogItems, hasLegacyWork, imported, pilot, present, read, readChanges, readRoster, readWork, records, saveLocal, submissionDigest, trackedFile, workFolder } from './project-storage.mjs';
+import { catalogItems, hasLegacyWork, imported, pilot, present, read, readChanges, readRoster, readWork, records, saveLocal, submissionDigest, workFolder, workMedia } from './project-storage.mjs';
 import { revision, workspaceRoot } from './workspace.mjs';
 
 export const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
@@ -159,7 +159,8 @@ export function validateSubmission(workspace, connection, body) {
 export function refreshProjects(connection, version) {
   if (!connection?.current() || connection.version !== version) return changed;
   const { team } = connection;
-  return team.sync({ push: false, readConnection: true }).online && connection.current() ? {} : unavailable;
+  const result = team.sync({ push: false, readConnection: true });
+  return result.blocked ? result.result : result.online && connection.current() ? {} : unavailable;
 }
 
 function share(workspace, root, body, connections) {
@@ -406,32 +407,35 @@ export async function media(path, range, res) {
   const name = parts.at(-1);
   if (!isMedia(name)) return false;
   const workspace = workspaceRoot();
-  let dir, connection, head;
+  let file, stream, size;
   const isDirectory = path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
   if (kind === 'personal' && parts.length === 1) {
     const root = workFolder(workspace);
-    dir = [join(root, pilot + '-media'), join(root, 'media')].find(dir =>
+    const dir = [join(root, pilot + '-media'), join(root, 'media')].find(dir =>
       isDirectory(dir) && lstatSync(join(dir, name), { throwIfNoEntry: false })?.isFile());
     if (!dir) return false;
+    file = await open(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = await file.stat();
+    if (!stat.isFile()) { await file.close(); return false; }
+    size = stat.size;
+    stream = (start, end) => file.createReadStream({ start, end });
   } else if (kind === 'team' && parts.length === 2 && validScope.test(parts[0])) {
-    connection = teamConnections(workspace).get(parts[0]);
-    head = connection?.checkedHead();
+    const connection = teamConnections(workspace).get(parts[0]);
+    const head = connection?.readHead();
     if (!head) return false;
-    const { folder } = connection;
-    const { ids } = teamProjects(connection);
-    dir = join(folder, 'media');
-    if (!isDirectory(dir) || !trackedFile(folder, 'media/' + name)) return false;
-    const rows = catalogItems(folder, ids, [], true);
+    const { repo, folder } = connection;
+    const { ids } = teamProjects(connection, null, head);
+    const rows = catalogItems(folder, ids, [], true, readWork(repo, head));
     if (!rows.some(item => item.attachments.some(a => a.localFile === name))) return false;
+    const blob = workMedia(repo, head, name);
+    if (!blob || connection.readHead() !== head) return false;
+    ({ size, stream } = blob);
   } else {
     return false;
   }
   const ext = name.split('.')[1];
-  const file = await open(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const stat = await file.stat();
-    if (!stat.isFile() || !stat.size || (connection && connection.checkedHead() !== head)) return false;
-    const { size } = stat;
+    if (!size) return false;
     const match = /^bytes=(\d+)-(\d*)$/.exec(range);
     const start = match ? Number(match[1]) : 0;
     const end = match?.[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
@@ -444,9 +448,9 @@ export async function media(path, range, res) {
       'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
       ...(match && { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size }),
     });
-    await pipeline(file.createReadStream({ start, end }), res);
+    await pipeline(stream(start, end), res);
     return true;
   } finally {
-    await file.close();
+    await file?.close();
   }
 }

@@ -96,6 +96,10 @@ test('Projects isolates colliding records, writers, media and local overlays in 
   assert.deepEqual(projects().workspaces[forge.scope].people, ['Ben']);
   assert.equal(await loadMedia('team/' + atlas.scope + '/' + attachment), 'atlas');
   assert.equal(await loadMedia('team/' + forge.scope + '/' + attachment), 'forge');
+  const syncLock = join(home, 'teams/atlas/sync.lock');
+  mkdirSync(syncLock);
+  assert.equal(await loadMedia('team/' + atlas.scope + '/' + attachment), 'atlas', 'confirmed media stays readable during sync');
+  rmSync(syncLock, { recursive: true });
   assert.equal(await loadMedia('personal/' + attachment), 'personal image');
   assert.equal(await loadMedia('team/' + 'a'.repeat(64) + '/' + attachment), null);
   const atlasHead = a.head();

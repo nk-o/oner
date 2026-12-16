@@ -1,7 +1,7 @@
 @font-face { font-family: Geist; font-weight: 100 900; src: url(/geist.woff2) format('woff2'); }
 :root { color-scheme: light; --quiet: #69696d; --line: #ededee; --soft: #f6f6f7; --hover: #f0f0f2; }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-:is(main,article,.metadata,.options,.buckets,#answer,#results,textarea,[data-radix-select-viewport]):hover { scrollbar-color: #0003 transparent; }
+:is(main,article,.metadata,.options,.buckets,#answer,#results,#sync-status,.sync-value,textarea,[data-radix-select-viewport]):hover { scrollbar-color: #0003 transparent; }
 body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr); overflow: hidden; color: #1c1c1e; font: 15px/1.5 Geist,system-ui,sans-serif; letter-spacing: -.014em; -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 p, h1, h2, h3, figure { margin: 0; }
@@ -170,6 +170,7 @@ dialog input { font-size: 17px; width: 100%; padding: 12px; outline: none !impor
 .tips { display: block; padding: 12px 10px 2px; font-size: 12px; }
 @media (min-width: 860px) {
   body:has(.detail) { grid-template-columns: minmax(0,1fr) clamp(326px,24vw,354px); }
+  body:has(.detail) #notices { grid-column: 1; }
   main.detail { display: contents; }
   .metadata { grid-column: 2; grid-row: 1/-1; }
   .metadata > summary { display: none; }

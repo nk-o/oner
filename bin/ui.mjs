@@ -162,7 +162,9 @@ function handler(port, panel) {
         if (req.method === 'GET') {
           const protocol = { version: 1, interval: syncInterval };
           if (url.searchParams.get('summary') === '1') return send(res, 200, protocol);
-          return send(res, 200, { ...protocol, workspaces: projectSync.states(), submissions: projectSubmissions() });
+          const damaged = new Set();
+          const submissions = projectSubmissions(damaged).filter(entry => entry.state !== 'confirmed');
+          return send(res, 200, { ...protocol, workspaces: projectSync.states(), submissions, damaged: [...damaged] });
         }
         const body = await readBody(req, 2 * 1024 * 1024);
         if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });

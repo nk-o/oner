@@ -48,9 +48,9 @@ export function teamConnections(root, warnings = []) {
   return connections;
 }
 
-export function teamProjects(connection, activity) {
+export function teamProjects(connection, activity, head) {
   const { scoped, scope, name, version, team, current } = connection;
-  const entries = team.projects(connection.syncing() ? team.publishedProjects() : team.view()).filter(project => present(project.name));
+  const entries = team.projects(head || connection.syncing() ? team.publishedProjects(head) : team.view()).filter(project => present(project.name));
   const ids = new Map(entries.flatMap(({ id, aliases = [] }) => [id, ...aliases].map(key => [key, scoped(id)])));
   const projects = entries.map(({ id, name: title, purpose, repos, uses }) => {
     const links = Object.entries(repos).flatMap(([key, { role }]) => repositoryLink(key, role));

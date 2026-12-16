@@ -9,7 +9,7 @@
 // work on that project waits until someone picks one.
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -61,10 +61,10 @@ function writeJson(path, value) {
 }
 
 // The team's Git runs without a terminal, so a missing credential fails instead of waiting on a prompt.
-function git(cwd, args, { env = {}, allowFail = false, timeout = GIT_TIMEOUT } = {}) {
+function git(cwd, args, { env = {}, allowFail = false, timeout = GIT_TIMEOUT, input } = {}) {
   try {
     return execFileSync('git', cwd ? ['-C', cwd, ...args] : args, {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout,
+      encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], timeout, input,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
     }).trim();
   } catch (error) {
@@ -676,9 +676,8 @@ export function createTeam(store, repo, name) {
   }
 
   // During a push the checkout can already contain an edit that the remote will refuse.
-  function publishedProjects() {
+  function publishedProjects(revision = hasRemoteBranch()) {
     const state = new Map();
-    const revision = hasRemoteBranch();
     if (!revision) return state;
     const cached = publishedCopies.get(clone);
     if (cached?.revision === revision) return structuredClone(cached.state);
@@ -752,6 +751,46 @@ export function createTeam(store, repo, name) {
 
   const remoteBranch = () => config().branch;
   const hasRemoteBranch = () => git(clone, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${remoteBranch()}`], { allowFail: true });
+  const projectChanges = 'projects/work/changes.json';
+
+  function canRestoreProjects(branch) {
+    const tip = hasRemoteBranch();
+    const head = git(clone, ['rev-parse', '--verify', 'HEAD'], { allowFail: true });
+    if (head && git(clone, ['branch', '--show-current']) !== branch) return false;
+    if (head && head !== tip && (!tip || git(clone, ['merge-base', '--is-ancestor', head, tip], { allowFail: true }) === null)) return false;
+    const changes = git(clone, ['status', '--porcelain', '--untracked-files=all', '--ignored']);
+    if (!changes) return true;
+    // An interrupted checkout may leave the confirmed blob on disk before advancing HEAD.
+    if (!tip || !/^[ MAD?]{2} projects\/work\/changes\.json$/.test(changes) ||
+        !lstatSync(join(clone, projectChanges), { throwIfNoEntry: false })?.isFile()) return false;
+    const expected = git(clone, ['rev-parse', '--verify', tip + ':' + projectChanges], { allowFail: true });
+    const index = git(clone, ['rev-parse', '--verify', ':' + projectChanges], { allowFail: true });
+    const original = head && git(clone, ['rev-parse', '--verify', head + ':' + projectChanges], { allowFail: true });
+    return expected && (index === expected || index === original) &&
+      git(clone, ['hash-object', '--', projectChanges]) === expected;
+  }
+
+  function projectCommit(head, changes) {
+    const index = join(dir, 'project-write.index');
+    const env = { ...AUTHOR, GIT_INDEX_FILE: index };
+    const run = (...args) => git(clone, args, { env });
+    const clear = () => {
+      rmSync(index, { force: true });
+      rmSync(index + '.lock', { force: true });
+    };
+    clear();
+    try {
+      run('read-tree', head);
+      const input = JSON.stringify(changes, null, 2) + '\n';
+      const blob = git(clone, ['hash-object', '-w', '--stdin'], { env, input });
+      run('update-index', '--add', '--cacheinfo', '100644,' + blob + ',' + projectChanges);
+      const tree = run('write-tree');
+      if (tree === run('rev-parse', head + '^{tree}')) return head;
+      return run('commit-tree', tree, '-p', head, '-m', 'Update shared project work');
+    } finally {
+      clear();
+    }
+  }
 
   function restoreTeamCopy(branch) {
     if (hasRemoteBranch()) {
@@ -780,6 +819,9 @@ export function createTeam(store, repo, name) {
         throw new TeamRefusal('The workspace fetch address changed. Reconnect before syncing.');
       }
       const branch = remoteBranch();
+      if ((updateWork || readConnection) && !canRestoreProjects(branch)) {
+        return { online: true, blocked: true, result: { status: 409, error: 'The workspace copy has local Git changes. Review them before syncing.' } };
+      }
       if (updateWork) {
         if (!teamMode() || !same(config(), initial)) throw new TeamRefusal('Workspace approval changed.');
         if (!isLocal(destination) && readableByAnyone(destination).public !== false) {
@@ -791,16 +833,19 @@ export function createTeam(store, repo, name) {
           if (readConnection) {
             const ref = `refs/heads/${branch}`;
             const [tip] = git(clone, ['ls-remote', '--refs', 'origin', ref], { timeout }).split(/\s/);
-            if (!tip || tip === hasRemoteBranch() && tip === git(clone, ['rev-parse', 'HEAD'], { allowFail: true })) {
-              return { online: true, pushed: false, outcomes: {} };
+            const previous = hasRemoteBranch();
+            if (!tip || tip === previous && tip === git(clone, ['rev-parse', 'HEAD'], { allowFail: true })) {
+              return { online: Boolean(tip || !previous), pushed: false, outcomes: {} };
             }
-            if (git(clone, ['status', '--porcelain', '--ignored'])) return { online: false };
             git(clone, ['fetch', '--quiet', '--no-tags', 'origin', `+${ref}:refs/remotes/origin/${branch}`], { timeout });
           } else {
             git(clone, ['fetch', '--quiet', '--prune', 'origin'], { timeout });
           }
         } catch (error) {
           return { online: false, error: error.message };
+        }
+        if ((updateWork || readConnection) && !canRestoreProjects(branch)) {
+          return { online: true, blocked: true, result: { status: 409, error: 'The workspace copy has local Git changes. Review them before syncing.' } };
         }
         restoreTeamCopy(branch);
         unconfirmed = false;
@@ -813,31 +858,42 @@ export function createTeam(store, repo, name) {
         const state = load(clone);
         const queued = updateWork ? [] : pending();
         const ops = [...queued, ...extra];
-        let outcomes = {}, result, message, sources = [];
         if (updateWork) {
           // A panel save must never flush the agent queue or rewrite the imported catalog.
           const update = updateWork(projects(state));
-          result = update.result;
-          sources = update.sources ?? [];
+          const { result } = update;
           if (!update.next) return { online: true, result };
-          unconfirmed = true;
-          writeJson(join(clone, 'projects', 'work', 'changes.json'), update.next);
-          git(clone, ['add', '--', 'projects/work/changes.json']);
-          message = 'Update shared project work';
-        } else {
-          outcomes = replay(state, ops, delivered());
-          repair(state);
-          unconfirmed = true;
-          writeState(state);
-          git(clone, ['add', '-A']);
-          const applied = ops.filter((op) => !/^(delivered|unchanged|refused)/.test(outcomes[op.id])).map((op) => op.id);
-          message = `Update team workspace${applied.length ? `\n\nOps: ${applied.join(' ')}` : ''}`;
+          const head = hasRemoteBranch();
+          const next = projectCommit(head, update.next);
+          if (next === head) return { online: true, result };
+          if (!teamMode() || !(update.sources ?? []).every(allowed) || !same(config(), initial)) {
+            throw new TeamRefusal('Workspace approval changed. Changes stayed local.');
+          }
+          if (!matchesDestination(git(clone, ['remote', 'get-url', '--push', '--all', 'origin']))) {
+            return { online: false };
+          }
+          try {
+            const ref = `refs/heads/${branch}`;
+            git(clone, ['push', '--quiet', `--force-with-lease=${ref}:${head}`, 'origin', `${next}:${ref}`], { timeout });
+          } catch (error) {
+            if (/rejected|non-fast-forward|fetch first|stale info|cannot lock ref/i.test(error.stderr ?? error.message)) continue;
+            return { online: false, error: error.message };
+          }
+          if (canRestoreProjects(branch)) restoreTeamCopy(branch);
+          return { online: true, result };
         }
+        const outcomes = replay(state, ops, delivered());
+        repair(state);
+        unconfirmed = true;
+        writeState(state);
+        git(clone, ['add', '-A']);
+        const applied = ops.filter((op) => !/^(delivered|unchanged|refused)/.test(outcomes[op.id])).map((op) => op.id);
+        const message = `Update team workspace${applied.length ? `\n\nOps: ${applied.join(' ')}` : ''}`;
         const changed = git(clone, ['status', '--porcelain']);
         if (changed) {
           git(clone, ['commit', '--quiet', '-m', message], { env: AUTHOR });
           // Git config can send pushes elsewhere than reads; the privacy check covered the reads.
-          if (!teamMode() || !ops.every(permitted) || !sources.every(allowed) || updateWork && !same(config(), initial)) throw new TeamRefusal('Workspace approval changed. Changes stayed local.');
+          if (!teamMode() || !ops.every(permitted)) throw new TeamRefusal('Workspace approval changed. Changes stayed local.');
           const target = git(clone, ['remote', 'get-url', '--push', '--all', 'origin']);
           if (!matchesDestination(target)) {
             return { online: false, error: `pushes to the team repository would go to ${displayRemote(target)}, which connect did not check` };
@@ -850,7 +906,6 @@ export function createTeam(store, repo, name) {
           }
         }
         unconfirmed = false;
-        if (updateWork) return { online: true, result };
         acknowledgeEdits(state, queued.filter(op => outcomes[op.id] === 'applied'), true);
         for (const op of queued) {
           if (outcomes[op.id].startsWith('refused')) writeJson(join(dir, 'refused', `${op.id}.json`), { ...op, reason: outcomes[op.id] });

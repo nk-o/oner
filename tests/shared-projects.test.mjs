@@ -150,7 +150,7 @@ test('failed deliveries keep their scope across offline retries, permission chan
 });
 
 test('submitted operations survive retries, lost acknowledgements and permission changes', t => {
-  const { a, b, robin, scope, project, remote, git } = setup(t);
+  const { a, b, robin, scope, project, remote, git, put } = setup(t);
   assert.equal(b({ action: 'identify', name: 'Alex' }).writer, 'Alex');
   const alice = robin.request().workspaces[scope];
   const input = {
@@ -160,6 +160,12 @@ test('submitted operations survive retries, lost acknowledgements and permission
   assert.equal(submitProject(input).state, 'pending');
   assert.equal(submitProject(input).state, 'pending');
   assert.equal(submitProject({ ...input, changes: { title: 'Different' } }).status, 409);
+  const otherScope = 'b'.repeat(64);
+  mkdirSync(join(robin.home, 'projects/work/outbox', otherScope));
+  put('Robin/projects/work/outbox/' + otherScope + '/' + randomUUID() + '.json', '{');
+  const damaged = new Set();
+  assert.equal(projectSubmissions(damaged)[0].state, 'pending');
+  assert.deepEqual([...damaged], [otherScope]);
 
   renameSync(remote, remote + '.offline');
   assert.equal(syncProjectWorkspace(scope, alice.version).state, 'offline');
@@ -172,6 +178,19 @@ test('submitted operations survive retries, lost acknowledgements and permission
   assert.equal(projectSubmissions()[0].state, 'confirmed');
   assert.equal(robin.request().items.find(item => item.uuid === guide.uuid).title, 'Newest guide');
   assert.equal(submitProject(input).state, 'confirmed');
+
+  const staleTitle = { ...input, operation: randomUUID(), changes: { title: 'My draft' } };
+  assert.equal(submitProject(staleTitle).state, 'pending');
+  syncProjectWorkspace(scope, alice.version);
+  assert.deepEqual(projectSubmissions().find(({ id }) => id === staleTitle.operation).result.conflicts, { title: 'Newest guide' });
+  const resolution = { ...staleTitle, operation: randomUUID(), before: { title: 'Newest guide' },
+    replace: staleTitle.operation, replacesOperation: staleTitle.operation };
+  assert.equal(submitProject(resolution).state, 'pending');
+  assert.equal(b({ action: 'edit', uuid: guide.uuid, before: { title: 'Newest guide' }, changes: { title: 'Newer team title' } }).uuid, guide.uuid);
+  robin.request();
+  syncProjectWorkspace(scope, alice.version);
+  assert.deepEqual(projectSubmissions().find(({ id }) => id === staleTitle.operation).result.conflicts, { title: 'Newer team title' });
+  assert.equal(submitProject({ ...resolution, operation: randomUUID() }).status, 409);
 
   const note = { ...input, action: 'comment', id: randomUUID(), operation: randomUUID(), text: 'Private pending note' };
   assert.equal(submitProject(note).state, 'pending');
@@ -195,6 +214,28 @@ test('submitted operations survive retries, lost acknowledgements and permission
   assert.doesNotMatch(git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json'), /Before reconnect/);
 });
 
+test('Projects sync preserves unshared Git files and commits while recovering submissions', t => {
+  const { robin, scope, project, git, put } = setup(t);
+  const { version, writer } = robin.request().workspaces[scope];
+  const clone = join(robin.home, 'team/repo');
+  const file = 'Fixture.txt';
+  const input = {
+    action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'Revised guide' },
+    project: project('Books'), team: version, writer, operation: randomUUID(),
+  };
+  assert.equal(submitProject(input).state, 'pending');
+  put('Robin/team/repo/' + file, 'Unshared note');
+  syncProjectWorkspace(scope, version);
+  assert.equal(projectSubmissions()[0].state, 'blocked');
+  assert.equal(JSON.parse(readFileSync(join(clone, file), 'utf8')), 'Unshared note');
+  git('-C', clone, 'add', file);
+  git('-C', clone, 'commit', '-qm', 'Unshared fixture');
+  const local = git('-C', clone, 'rev-parse', 'HEAD');
+  assert.equal(syncProjectWorkspace(scope, version).state, 'blocked');
+  assert.equal(git('-C', clone, 'rev-parse', 'HEAD'), local);
+  assert.equal(JSON.parse(readFileSync(join(clone, file), 'utf8')), 'Unshared note');
+});
+
 test('two panels converge without manual refresh, recover offline work and resolve field conflicts', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
@@ -216,13 +257,15 @@ test('two panels converge without manual refresh, recover offline work and resol
   async function open(url, width) {
     const context = await browser.newContext({ viewport: { width, height: 800 } });
     const page = await context.newPage();
-    page.setDefaultTimeout(25_000);
+    page.setDefaultTimeout(5000);
     await page.goto(url + 'projects?item=' + guide.uuid + '&scope=' + scope);
     await page.locator('article').waitFor();
     assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
     return page;
   }
   try {
+    // The automatic check runs every 15 seconds, with a separate browser status poll.
+    const automatic = { timeout: 23_000 };
     const first = await start(robin);
     const second = await start(alex);
     const a = await open(first.url, 1280);
@@ -236,7 +279,7 @@ test('two panels converge without manual refresh, recover offline work and resol
     await a.getByText('One change waiting to sync').waitFor({ state: 'hidden' });
     await comment(a).fill('Reviewed');
     await comment(a).press('Control+Enter');
-    await b.locator('.comment').getByText('Reviewed').waitFor();
+    await b.locator('.comment').getByText('Reviewed').waitFor(automatic);
     assert.deepEqual(await title(b).evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Unsent title', 2, 5]);
     b.once('dialog', dialog => dialog.accept('Alex'));
     await title(b).press('Control+Enter');
@@ -267,8 +310,8 @@ test('two panels converge without manual refresh, recover offline work and resol
     await tab.close({ runBeforeUnload: false });
     renameSync(remote + '.offline', remote);
     await b.evaluate(() => dispatchEvent(new Event('online')));
-    await b.locator('.comment').getByText('Read this later').waitFor();
-    await a.locator('.comment').getByText('Read this later').waitFor();
+    await b.locator('.comment').getByText('Read this later').waitFor(automatic);
+    await a.locator('.comment').getByText('Read this later').waitFor(automatic);
     assert.equal(await a.locator('.comment').count(), 2);
     assert.equal(await a.locator('.comment').filter({ hasText: 'Read this later' }).locator('.line')
       .evaluate(line => line.childNodes[1].textContent), 'Alex');
@@ -284,7 +327,8 @@ test('two panels converge without manual refresh, recover offline work and resol
     await title(b).fill('Revised guide');
     await a.getByRole('button', { name: 'Search', exact: true }).click();
     await a.getByRole('searchbox', { name: 'Search projects' }).fill('New reference');
-    const reference = await a.getByRole('link', { name: /New reference/ }).getAttribute('href');
+    const reference = await a.getByRole('link', { name: /New reference/ }).getAttribute('href', automatic);
+    await a.getByRole('searchbox', { name: 'Search projects' }).press('Escape');
     await b.goto(new URL(reference, b.url()).href);
     assert.equal(await title(b).inputValue(), 'New reference');
     const changes = git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json');

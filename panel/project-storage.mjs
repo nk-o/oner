@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,16 +33,46 @@ export function trackedFile(folder, path) {
   return /^100(?:644|755) blob /.test(entry);
 }
 
+function gitWork(repo, ...args) {
+  return execFileSync('git', ['--no-optional-locks', ...args], {
+    cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: Infinity,
+  });
+}
+
+function workBlob(repo, head, file) {
+  const entry = gitWork(repo, 'ls-tree', head, '--', 'projects/work/' + file);
+  if (!entry) return null;
+  const match = /^100(?:644|755) blob ([a-f0-9]+)\t/.exec(entry);
+  if (!match) throw new Error('Expected a regular tracked work file.');
+  return match[1];
+}
+
 export function readWork(repo, head) {
   return file => {
-    const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
-      cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: Infinity,
-    });
-    const path = 'projects/work/' + file;
-    const entry = git('ls-tree', head, '--', path);
-    if (!entry) return null;
-    if (!/^100(?:644|755) blob /.test(entry)) throw new Error('Expected a regular tracked work file.');
-    return git('show', head + ':' + path);
+    const blob = workBlob(repo, head, file);
+    return blob === null ? null : gitWork(repo, 'cat-file', 'blob', blob);
+  };
+}
+
+export function workMedia(repo, head, file) {
+  const blob = workBlob(repo, head, 'media/' + file);
+  if (!blob) return null;
+  return {
+    size: Number(gitWork(repo, 'cat-file', '-s', blob)),
+    async *stream(start, end) {
+      const child = spawn('git', ['cat-file', 'blob', blob], { cwd: repo, stdio: ['ignore', 'pipe', 'ignore'] });
+      child.once('error', error => child.stdout.destroy(error));
+      try {
+        let offset = 0;
+        for await (const chunk of child.stdout) {
+          if (offset + chunk.length > start) yield chunk.subarray(Math.max(0, start - offset), end - offset + 1);
+          offset += chunk.length;
+          if (offset > end) break;
+        }
+      } finally {
+        child.kill();
+      }
+    },
   };
 }
 

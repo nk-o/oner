@@ -25,6 +25,7 @@ let drafts;
 const profile = $('meta[name=draft-profile]').content;
 const knownSubmissions = new Map();
 let syncStates = {};
+let damagedOutboxes = [];
 let syncLost = false;
 let renderedSync = '';
 let lastSnapshot;
@@ -188,13 +189,13 @@ async function post(path, body) {
     const page = await fetch('/projects');
     const html = new DOMParser().parseFromString(await page.text(), 'text/html');
     if (!page.ok || html.querySelector('meta[name=draft-profile]')?.content !== profile) {
-      throw new Error('This panel now belongs to another profile. Your draft is still on this device.');
+      throw Object.assign(new Error('This panel now belongs to another profile. Your draft is still on this device.'), { status: 403 });
     }
     token.content = html.querySelector('meta[name=token]').content;
     response = await send();
   }
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
   return result;
 }
 
@@ -206,6 +207,9 @@ async function handOff(change) {
         drafts.acknowledged(change.operation);
         knownSubmissions.set(result.id, result);
         return result;
+      }).catch(error => {
+        if ([400, 403, 409, 413].includes(error.status)) drafts.reject(change, error.message);
+        throw error;
       }).finally(() => handingOff.delete(change.operation)));
   }
   return handingOff.get(change.operation);
@@ -214,9 +218,14 @@ async function handOff(change) {
 async function submitShared(body) {
   const change = { ...body, operation: crypto.randomUUID() };
   drafts.enqueue(change);
-  const result = await handOff(change).catch(() => ({ state: 'pending' }));
-  showSync();
-  return result;
+  try {
+    return await handOff(change).catch(error => {
+      if ([400, 403, 409, 413].includes(error.status)) throw error;
+      return { state: 'pending' };
+    });
+  } finally {
+    showSync();
+  }
 }
 
 async function save(body, target) {
@@ -976,6 +985,19 @@ function conflictEditor(entry) {
   const labels = { title: 'Title', description: 'Description', project: 'Project', bucket: 'Filed in', plan: 'Plan',
     kind: 'Kind', status: 'Status', assignee: 'Assignee', executor: 'Executor' };
   const display = (key, value) => value === null ? 'Unset' : key === 'project' ? projectName(value) : key === 'bucket' ? buckets[value] : value;
+  const kept = el('span', { role: 'status' });
+  const copy = button('Keep a private copy', () => {
+    try {
+      for (const [label, names] of [['Save changes', ['title', 'description']], ['Save details', ['project', 'bucket', 'status', 'kind', 'assignee', 'executor', 'plan']]]) {
+        const selected = Object.entries(body.changes).filter(([key]) => names.includes(key));
+        if (!selected.length) continue;
+        const before = Object.fromEntries(selected.map(([key]) => [key, body.before[key] ?? '']));
+        const values = Object.fromEntries(selected.map(([key, value]) => [key, value ?? '']));
+        drafts.saveCopy([entry.scope, entry.team, entry.uuid, false, label], entry.operation, { before, values });
+      }
+      kept.textContent = 'Available under Recover a draft';
+    } catch { kept.textContent = 'Could not keep a copy on this device'; }
+  });
   const node = form(async data => {
     const changes = { ...body.changes };
     const before = { ...body.before };
@@ -988,7 +1010,7 @@ function conflictEditor(entry) {
       }
     }
     if (Object.keys(changes).length) {
-      await submitShared({ ...body, changes, before, replace: entry.id });
+      await submitShared({ ...body, changes, before, replace: entry.id, replacesOperation: entry.operation });
     } else {
       await post('/api/project-sync', { action: 'dismiss', scope: entry.scope, id: entry.id, operation: entry.operation });
       knownSubmissions.delete(entry.id);
@@ -1001,7 +1023,7 @@ function conflictEditor(entry) {
       el('label', {}, el('input', { type: 'radio', name: key, value, required: '' }), el('span', {}, name),
         el('span', { class: 'sync-value' }, display(key, text)))
     )),
-  )), submit('Apply choices'));
+  )), el('div', { class: 'actions' }, submit('Apply choices'), copy, kept));
   const clearDraft = formDraft(node, [entry.scope, entry.id, entry.operation, 'conflict'], node.initial,
     () => Object.fromEntries(new FormData(node)),
     values => {
@@ -1012,21 +1034,28 @@ function conflictEditor(entry) {
 
 function showSync(force = false) {
   const panel = $('#sync-status');
-  const outgoing = drafts.submissions();
-  const entries = [...knownSubmissions.values()].filter(entry => entry.state !== 'confirmed');
   const active = activeScope();
+  const overview = !['item', 'project', 'person'].some(key => params.has(key));
+  const applies = scope => overview || Boolean(active && active === scope);
+  const outgoing = drafts.submissions().filter(change => applies(change.project.split(':')[1]));
+  const entries = [...knownSubmissions.values()].filter(entry => entry.state !== 'confirmed' && applies(entry.scope));
   const offline = Object.entries(syncStates).filter(([scope, job]) => job.state === 'offline' &&
-    workspaceFor(scope) && (!active || active === scope));
+    workspaceFor(scope) && applies(scope));
+  const blocked = Object.entries(syncStates).filter(([scope, job]) => job.state === 'blocked' &&
+    workspaceFor(scope) && applies(scope)).map(([scope]) => scope);
+  const damaged = damagedOutboxes.filter(applies);
   const current = selectedItem(items);
-  const signature = JSON.stringify([outgoing, entries, offline.map(([scope]) => scope), syncLost]);
+  const signature = JSON.stringify([outgoing, entries, offline.map(([scope]) => scope), blocked, damaged, syncLost]);
   if (signature === renderedSync || !force && panel.contains(document.activeElement)) return;
   renderedSync = signature;
   panel.replaceChildren();
   const status = el('p', { role: 'status' });
   if (syncLost) status.append('Panel unavailable. Changes stay on this device until it reconnects.');
+  else if (damaged.length) status.append('Could not read one workspace’s saved submissions. Other workspaces can still sync.');
   else if (offline.length) status.append(offline.map(([scope]) => workspaceFor(scope).name).join(', ') + ' offline. Oner will retry.');
+  else if (blocked.length) status.append(blocked.map(scope => workspaceFor(scope).name).join(', ') + ' sync needs attention. Check the workspace and retry.');
   panel.append(status);
-  const count = outgoing.length + entries.filter(entry => entry.state === 'pending').length;
+  const count = outgoing.filter(change => !change.error).length + entries.filter(entry => entry.state === 'pending').length;
   if (count) panel.append(el('p', { role: 'status' }, count === 1 ? 'One change waiting to sync' : count + ' changes waiting to sync'));
   for (const entry of entries) {
     const item = itemFor(items, entry.uuid, entry.scope);
@@ -1054,6 +1083,13 @@ function showSync(force = false) {
       }
     }
     panel.append(detail);
+  }
+  for (const change of outgoing.filter(change => change.error)) {
+    const text = Object.values(change.changes ?? { text: change.text ?? change.title, description: change.description })
+      .filter(value => value != null).join('\n\n');
+    panel.append(fold('Change needs attention', el('p', { role: 'alert' }, change.error),
+      el('textarea', { readonly: '', 'aria-label': 'Submitted text' }, text),
+      button('Dismiss', () => { drafts.acknowledged(change.operation); showSync(true); })));
   }
   panel.hidden = !status.textContent && !count && !panel.querySelector('details');
 }
@@ -1130,12 +1166,13 @@ async function poll() {
   if (polling) return;
   polling = true;
   try {
-    await Promise.allSettled(drafts.submissions().map(handOff));
+    await Promise.allSettled(drafts.submissions().filter(change => !change.error).map(handOff));
     const response = await fetch('/api/project-sync');
     if (!response.ok) throw new Error();
     const data = await response.json();
     const previous = syncStates;
     syncStates = data.workspaces;
+    damagedOutboxes = data.damaged;
     knownSubmissions.clear();
     for (const entry of data.submissions) knownSubmissions.set(entry.id, entry);
     if (syncLost || JSON.stringify(previous) !== JSON.stringify(syncStates)) await updateProjects();

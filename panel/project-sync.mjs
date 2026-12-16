@@ -19,21 +19,22 @@ function finished(entry, state, result) {
   return { ...entry, state, body: { operation, uuid, project, team, action }, result };
 }
 
-export function projectSubmissions() {
-  return projectJournal(workspaceRoot()).entries().filter(entry => entry.value.state !== 'dismissed').map(publicEntry);
+export function projectSubmissions(damaged) {
+  return projectJournal(workspaceRoot()).entries(undefined, damaged).filter(entry => entry.value.state !== 'dismissed').map(publicEntry);
 }
 
 export function submitProject(input) {
   const workspace = workspaceRoot();
-  const { replace, ...body } = input;
+  const { replace, replacesOperation, ...body } = input;
   const scope = projectScope(body.project);
-  if (!scope || !requestId(body.operation) || replace !== undefined && !requestId(replace)) return invalid;
+  if (!scope || !requestId(body.operation) ||
+      replace !== undefined && (!requestId(replace) || !requestId(replacesOperation))) return invalid;
   const entry = projectJournal(workspace).entry(scope, replace ?? body.operation);
   const previous = entry.value;
   if (previous?.body.operation === body.operation) {
     return sameSubmission(previous, body) ? publicEntry(entry) : outdated;
   }
-  if (replace && (!previous || !['blocked', 'conflict'].includes(previous.state) ||
+  if (replace && (!previous || previous.body.operation !== replacesOperation || previous.state !== 'conflict' ||
       previous.body.uuid !== body.uuid || previous.body.project !== body.project ||
       previous.body.team !== body.team || previous.body.action !== body.action)) return outdated;
   if (!replace && previous) return outdated;
@@ -64,7 +65,9 @@ export function syncProjectWorkspace(scope, version) {
   const workspace = workspaceRoot();
   const connections = teamConnections(workspace);
   const connection = connections.get(scope);
-  const pending = projectJournal(workspace).entries(scope).filter(entry => entry.value.state === 'pending');
+  const damaged = new Set();
+  const pending = projectJournal(workspace).entries(scope, damaged).filter(entry => entry.value.state === 'pending');
+  if (damaged.size) return { state: 'blocked' };
   const entry = pending[0];
   if (!entry) {
     const result = refreshProjects(connection, version);

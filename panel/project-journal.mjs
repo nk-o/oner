@@ -13,12 +13,16 @@ export function projectJournal(workspace) {
     if (stat && !stat.isDirectory()) throw new Error('Expected a private outbox directory.');
     return stat;
   }
-  function entries(scope) {
+  function entries(scope, damaged = new Set()) {
     return directory(root) ? (scope ? [scope] : readdirSync(root)).filter(key => validScope.test(key))
       .flatMap(key => {
         const path = join(root, key);
-        return directory(path) ? readdirSync(path).filter(name => name.endsWith('.json') && isId(name.slice(0, -5)))
-          .map(name => entry(key, name.slice(0, -5))) : [];
+        try {
+          return directory(path) ? readdirSync(path).filter(name => name.endsWith('.json') && isId(name.slice(0, -5)))
+            .flatMap(name => {
+              try { return [entry(key, name.slice(0, -5))]; } catch { damaged.add(key); return []; }
+            }) : [];
+        } catch { damaged.add(key); return []; }
       }).filter(record => record.value).sort((a, b) => a.value.createdAt - b.value.createdAt) : [];
   }
   function entry(scope, id) {
@@ -28,7 +32,11 @@ export function projectJournal(workspace) {
     directory(path);
     const file = join(path, id + '.json');
     const raw = read(file);
-    return { scope, id, value: raw === null ? null : JSON.parse(raw),
+    const value = raw === null ? null : JSON.parse(raw);
+    if (raw !== null && (!value?.body || !isId(value.body.operation) || !['pending', 'confirmed', 'blocked', 'conflict', 'dismissed'].includes(value.state))) {
+      throw new Error('Invalid submission journal entry.');
+    }
+    return { scope, id, value,
       save: value => commit([{ file, raw, next: JSON.stringify(value) }], [file + '.lock']) };
   }
   return { entries, entry };
