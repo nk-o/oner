@@ -9,7 +9,7 @@ import { projectKeys, revision, writerKey } from '../panel/workspace.mjs';
 import { teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
 import { normalizeRemote } from '../skills/oneshot/workspace.mjs';
 
-const usage = 'Usage: node bin/migrate-projects.mjs --workspace DIR [--dry-run | --checkpoint DIR | --apply DIR | --verify DIR] [--panel-url URL]';
+const usage = 'Usage: node bin/migrate-projects.mjs --workspace DIR [--dry-run | --checkpoint DIR | --apply DIR | --verify DIR] [--panel-url URL]...';
 const source = 'products';
 const destination = 'projects/work';
 const mediaName = /^[a-f0-9]{64}\.(?:png|jpg|webp|gif|mp4|webm|mov)$/;
@@ -47,17 +47,17 @@ function json(raw, label) {
   }
 }
 
-function git(repo, args, { input, env, allowMissing = false } = {}) {
+function git(repo, args, { input, env, allowMissing = false, binary = false } = {}) {
   const environment = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
   for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_NAMESPACE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) {
     delete environment[key];
   }
   const result = spawnSync('git', ['--no-optional-locks', '-C', repo, ...args], {
-    encoding: 'utf8', env: { ...environment, ...env }, input, stdio: ['pipe', 'pipe', 'pipe'], timeout: 120_000, maxBuffer: 32 * 1024 * 1024,
+    encoding: binary ? null : 'utf8', env: { ...environment, ...env }, input, stdio: ['pipe', 'pipe', 'pipe'], timeout: 120_000, maxBuffer: 32 * 1024 * 1024,
   });
   if (allowMissing && result.status === 1) return null;
   if (result.status !== 0) fail(`Git ${args[0] === '-c' ? args[2] : args[0]} failed. Check the workspace repository and retry with the same checkpoint.`);
-  return result.stdout.replace(/\n$/, '');
+  return binary ? result.stdout : result.stdout.replace(/\n$/, '');
 }
 
 function inventory(root, algorithm) {
@@ -175,9 +175,9 @@ function verifyPrivate(team) {
   fail('Cannot confirm that a team Git destination is private.');
 }
 
-function readWork(folder) {
+function readWork(folder, readFile = read) {
   function document(name, label) {
-    const raw = read(join(folder, name));
+    const raw = readFile(join(folder, name));
     const data = json(raw, label);
     if (raw && (!data || typeof data !== 'object' || Array.isArray(data))) fail(`Unexpected ${label.toLowerCase()} format.`);
     return data;
@@ -201,11 +201,11 @@ function readWork(folder) {
   return { catalog, pilot, local, shared, ids: new Set(records.map(item => item.uuid)) };
 }
 
-function teamProjects(team) {
+function teamProjects(team, names, readFile = read) {
   const folder = join(team.repo, 'projects');
-  if (!directory(folder)) return [];
-  return readdirSync(folder).filter(name => /^p-[a-f0-9]{10}\.json$/.test(name)).map(name => {
-    const record = json(read(join(folder, name)), 'Team project');
+  names ??= directory(folder) ? readdirSync(folder) : [];
+  return names.filter(name => /^p-[a-f0-9]{10}\.json$/.test(name)).map(name => {
+    const record = json(readFile(join(folder, name)), 'Team project');
     return record?.id === basename(name, '.json') ? record : null;
   }).filter(record => typeof record?.name === 'string' && record.name.trim());
 }
@@ -235,18 +235,18 @@ function pilotProject(pilot, teams) {
   if (matches.length === 1 && match.team.name === 'default') return `team:${match.team.scope}:${match.project.id}`;
 }
 
-function draftTeam(edit, work, teams, defaultTeam) {
+function draftTeam(edit, work, teams, defaultTeam, priorDefault) {
   const scope = /^team:([a-f0-9]{64}):p-[a-f0-9]{10}$/.exec(edit.sourceProject)?.[1];
-  const owner = scope ? teams.find(team => team.scope === scope) ?? (scope === defaultTeam?.scope ? defaultTeam : null) :
+  const owner = scope ? teams.find(team => team.scope === scope) ?? (scope === priorDefault?.scope ? priorDefault : null) :
     edit.sourceProject === undefined ? defaultTeam : null;
   if (owner?.sharedIds.has(edit.uuid)) return owner;
   if (!scope) return;
-  const staged = owner && owner === defaultTeam && work.catalog?.projects.some(project =>
+  const staged = owner && (owner === defaultTeam || owner === priorDefault) && work.catalog?.projects.some(project =>
     owner.projectIds.has(project.id) && project.items.some(item => item.uuid === edit.uuid));
   if (!staged) return { scope, sharedIds: new Set([edit.uuid]) };
 }
 
-function rewriteLinks(text, { itemScope, projectId, knownItem, mediaPath, panel }) {
+function rewriteLinks(text, { itemScope, projectId, knownItem, mediaPath, panelOrigins }) {
   const links = /(?<=^|[\s"'(<={\[])\b(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)(?=\/)|(?<=^|[\s"'(<={\[])\/(?=(?:products|product-media)(?![\w-]))/gi;
   const spans = [];
   for (const match of text.matchAll(links)) {
@@ -264,7 +264,7 @@ function rewriteLinks(text, { itemScope, projectId, knownItem, mediaPath, panel 
     const item = params.get('item');
     const project = params.get('project');
     const origin = !relative && URL.canParse(match[0]) ? new URL(match[0]) : null;
-    const panelUrl = origin?.protocol === panel.protocol && origin.port === panel.port;
+    const panelUrl = origin && panelOrigins.has(origin.protocol + origin.port);
     const panelQuery = [...params.keys()].every(key =>
       ['item', 'project', 'person', 'view', 'bucket', 'plan', 'agents', 'shared', 'scope'].includes(key));
     const markdown = text.slice(at - 2, at) === '](';
@@ -333,7 +333,7 @@ function jsonLinks(text, data, rewrite, contexts, fields) {
   return patch(text, spans);
 }
 
-function changes(folder, entries, work, teams, panel, team, priorDefault) {
+function changes(folder, entries, work, teams, panelOrigins, team, priorDefault) {
   const defaultTeam = teams.find(entry => entry.name === 'default');
   const pilot = !team && pilotProject(work.pilot, teams);
   const localMedia = new Set((entries ?? []).filter(entry => /^(?:media|visual-portfolio-media)\//.test(entry.name))
@@ -354,7 +354,7 @@ function changes(folder, entries, work, teams, panel, team, priorDefault) {
     if (!data) continue;
     const text = read(join(folder, name)).toString('utf8');
     const rewrite = (value, draft) => rewriteLinks(value, {
-      panel, mediaPath,
+      panelOrigins, mediaPath,
       itemScope: (id, shared) => {
         if (team) return;
         if (draft?.sharedIds.has(id)) return draft.scope;
@@ -368,7 +368,7 @@ function changes(folder, entries, work, teams, panel, team, priorDefault) {
     const fields = new Map();
     if (!team) {
       for (const edit of edits ?? []) {
-        const owner = draftTeam(edit, work, teams, defaultTeam ?? priorDefault);
+        const owner = draftTeam(edit, work, teams, defaultTeam, priorDefault);
         if (Object.hasOwn(edit, 'scope') && edit.scope !== owner?.scope) fail('An existing local edit scope disagrees with the original workspace.');
         if (!owner) continue;
         contexts.set(edit, owner);
@@ -420,29 +420,52 @@ function afterInventory(before, updates, algorithm) {
 const sorted = entries => entries?.sort((a, b) => a.name < b.name ? -1 : a.name === b.name ? 0 : 1) ?? null;
 const head = team => git(team.repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowMissing: true });
 
+function publishedWork(work, projects) {
+  const projectIds = new Set(projects.flatMap(project => [project.id, ...(project.aliases ?? [])]));
+  const moves = new Map(work.shared?.edits.filter(edit => edit.project).map(edit => [edit.uuid, edit.project]));
+  const catalog = (work.catalog?.projects ?? []).filter(project => projectIds.has(project.id) && project.items.every(item => readableRecord(item)))
+    .flatMap(project => [...new Map(project.items.map(item => [item.uuid, item])).values()].map(item => [item, project.id]));
+  const shared = catalog.map(([item, project]) => [item.uuid, project]).concat((work.shared?.items ?? [])
+    .filter(item => readableRecord(item, item.attachments === undefined ? [] : item.attachments)).map(item => [item.uuid, item.project]));
+  const sharedIds = new Set(shared.filter(([id, project]) => projectIds.has(moves.get(id) ?? project)).map(([id]) => id));
+  return { projectIds, catalog, sharedIds };
+}
+
 function disconnectedDefault(root) {
   const dir = teamDir(root, 'default');
   const repo = join(dir, 'repo');
   try {
     if (json(read(join(dir, 'config.json')), 'Team config')?.mode !== 'personal' ||
         !directory(repo) || !directory(join(repo, '.git')) || git(repo, ['rev-parse', '--show-toplevel']) !== repo) return;
-    const remote = git(repo, ['remote', 'get-url', 'origin']);
-    const ref = git(repo, ['symbolic-ref', 'HEAD']);
-    const branch = ref.replace(/^refs\/heads\//, '');
-    const team = { repo, remote, ref };
-    checkClone(team);
+    const remote = git(repo, ['remote', 'get-url', '--all', 'origin']);
+    const branch = git(repo, ['symbolic-ref', '--short', 'HEAD']);
+    if (!remote || remote.includes('\n') || !branch) return;
+    const team = { repo };
     const base = head(team);
     if (!base || base !== git(repo, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/' + branch], { allowMissing: true })) return;
-    const ids = teamProjects(team).flatMap(project => [project.id, ...(project.aliases ?? [])]);
-    return { scope: projectKeys('default', remote)('').split(':')[1], projectIds: new Set(ids),
-      sharedIds: readWork(join(repo, source)).ids };
+
+    // Derive origin from the confirmed tree even when the disconnected checkout is dirty.
+    const projects = gitEntries(team, base, 'projects');
+    const legacy = gitEntries(team, base, source);
+    const folder = legacy.length ? source : destination;
+    const files = new Map(projects.map(entry => ['projects/' + entry.name, entry]));
+    for (const entry of legacy) files.set(source + '/' + entry.name, entry);
+    const readBlob = path => {
+      const entry = files.get(relative(repo, path));
+      if (!entry) return null;
+      if (!['100644', '100755'].includes(entry.mode)) fail('An archived work file is not a regular Git blob.');
+      return git(repo, ['cat-file', 'blob', entry.blob], { binary: true });
+    };
+    const records = readWork(join(repo, folder), readBlob);
+    const { projectIds, sharedIds } = publishedWork(records, teamProjects(team, projects.map(entry => entry.name), readBlob));
+    return { scope: projectKeys('default', remote)('').split(':')[1], projectIds, sharedIds };
   } catch {
     // An unconfirmed archived copy cannot disambiguate a private draft.
     return undefined;
   }
 }
 
-function plan(root, teams, panel) {
+function plan(root, teams, panelOrigins) {
   const stores = teams.map(team => {
     const base = head(team);
     if (remoteHead(team) !== base || git(team.repo, ['rev-parse', '--verify', '--quiet', team.tracking], { allowMissing: true }) !== base) {
@@ -458,13 +481,7 @@ function plan(root, teams, panel) {
     const work = readWork(before ? folder : existing);
     const files = new Set((before ?? (base ? gitEntries(team, base, destination) : [])).map(entry => entry.name));
     const projects = teamProjects(team);
-    const projectIds = new Set(projects.flatMap(project => [project.id, ...(project.aliases ?? [])]));
-    const moves = new Map(work.shared?.edits.filter(edit => edit.project).map(edit => [edit.uuid, edit.project]));
-    const catalog = (work.catalog?.projects ?? []).filter(project => projectIds.has(project.id) && project.items.every(item => readableRecord(item)))
-      .flatMap(project => [...new Map(project.items.map(item => [item.uuid, item])).values()].map(item => [item, project.id]));
-    const shared = catalog.map(([item, project]) => [item.uuid, project]).concat((work.shared?.items ?? [])
-      .filter(item => readableRecord(item, item.attachments === undefined ? [] : item.attachments)).map(item => [item.uuid, item.project]));
-    const sharedIds = new Set(shared.filter(([id, project]) => projectIds.has(moves.get(id) ?? project)).map(([id]) => id));
+    const { projectIds, catalog, sharedIds } = publishedWork(work, projects);
     const fallbackMedia = new Set(catalog.flatMap(([item]) => item.attachments.map(attachment => attachment.localFile))
       .filter(file => typeof file === 'string' && mediaName.test(file) && files.has(`media/${file}`)));
     return { ...team, base, folder, before: sorted(before), work, projects, projectIds, sharedIds, fallbackMedia };
@@ -474,7 +491,7 @@ function plan(root, teams, panel) {
     const key = `${normalizeRemote(team.remote)}\0${team.ref}`;
     if (team.before && teamsByBranch.has(key)) fail('Two configured worktrees share a legacy team branch. Keep one connection during cutover.');
     if (team.before) teamsByBranch.set(key, team);
-    team.updates = team.before ? changes(team.folder, team.before, team.work, stores, panel, team) : new Map();
+    team.updates = team.before ? changes(team.folder, team.before, team.work, stores, panelOrigins, team) : new Map();
     team.after = team.before && afterInventory(team.before, team.updates, team.algorithm);
   }
   directory(join(root, 'projects'));
@@ -482,7 +499,7 @@ function plan(root, teams, panel) {
   const before = sorted(inventory(folder));
   if (before && stat(join(root, destination))) fail('The local project destination already exists. Verify it before moving any data.');
   const priorDefault = before && !stores.some(team => team.name === 'default') ? disconnectedDefault(root) : undefined;
-  const updates = before ? changes(folder, before, readWork(folder), stores, panel, undefined, priorDefault) : new Map();
+  const updates = before ? changes(folder, before, readWork(folder), stores, panelOrigins, undefined, priorDefault) : new Map();
   return { teams: stores, local: { folder, before, updates, after: before && afterInventory(before, updates) } };
 }
 
@@ -798,15 +815,18 @@ function apply(root, checkpoint, manifest) {
 function main(args) {
   if (args.length === 1 && args[0] === '--help') return console.log(usage);
   const panelOption = args.indexOf('--panel-url');
-  let panel = new URL('http://127.0.0.1:4719');
+  const panelOrigins = new Set();
   if (panelOption >= 0) {
-    const value = args[panelOption + 1];
-    if (panelOption !== args.length - 2 || !URL.canParse(value)) fail(usage);
-    panel = new URL(value);
+    for (let index = panelOption; index < args.length; index += 2) {
+      const value = args[index + 1];
+      if (args[index] !== '--panel-url' || !URL.canParse(value)) fail(usage);
+      const panel = new URL(value);
+      if (!['http:', 'https:'].includes(panel.protocol) || !['localhost', '127.0.0.1'].includes(panel.hostname) ||
+          panel.username || panel.password || panel.pathname !== '/' || panel.search || panel.hash) fail('Use a local panel URL.');
+      panelOrigins.add(panel.protocol + panel.port);
+    }
     args = args.slice(0, panelOption);
-    if (!['http:', 'https:'].includes(panel.protocol) || !['localhost', '127.0.0.1'].includes(panel.hostname) ||
-        panel.username || panel.password || panel.pathname !== '/' || panel.search || panel.hash) fail('Use the local panel URL.');
-  }
+  } else panelOrigins.add('http:4719');
   const [flag, path, mode = '--dry-run', target] = args;
   if (panelOption >= 0 && mode !== '--dry-run' && mode !== '--checkpoint') fail(usage);
   if (flag !== '--workspace' || !path || path.startsWith('--') || args.length > 4 ||
@@ -815,7 +835,7 @@ function main(args) {
   const root = stat(absolute) ? realpathSync(absolute) : absolute;
   directory(root);
   if (mode === '--dry-run') {
-    const work = plan(root, inspectTeams(root), panel);
+    const work = plan(root, inspectTeams(root), panelOrigins);
     console.log(work.local.before || work.teams.some(team => team.before)
       ? 'Dry run verified the conversion plan. No files or Git refs were changed.'
       : 'Dry run found no legacy project work. No files or Git refs were changed.');
@@ -826,7 +846,7 @@ function main(args) {
   if (inside === '' || (!inside.startsWith('../') && inside !== '..' && !isAbsolute(inside))) fail('The checkpoint must be outside the workspace.');
   if (!directory(root)) fail('The requested workspace directory does not exist.');
   if (mode === '--checkpoint') {
-    saveCheckpoint(root, checkpoint, plan(root, inspectTeams(root), panel));
+    saveCheckpoint(root, checkpoint, plan(root, inspectTeams(root), panelOrigins));
     console.log('Private checkpoint created and verified. Workspace files and Git refs are unchanged.');
   } else {
     const manifest = checkpointManifest(root, checkpoint);

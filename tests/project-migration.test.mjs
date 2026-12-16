@@ -371,20 +371,28 @@ syncBuiltinESMExports();
   assert.equal(existsSync(join(dir, 'sync.lock')), false);
   assert.equal(existsSync(join(repo, 'projects/work/catalog.json')), true);
 });
-test('the selected panel port identifies Oner links without taking over other localhost routes', t => {
+test('selected panel ports identify Oner links without taking over other localhost routes', t => {
   const { checkpoint, put, read, ok } = fixture(t);
   const description = 'Open http://localhost:8123/products. [people](http://127.0.0.1:8123/products?view=people) ' +
-    '[personal](http://localhost:8123/products?project=personal) Other app: http://localhost:4739/products?sort=price';
+    '[personal](http://localhost:8123/products?project=personal) Earlier: http://localhost:4720/products?view=projects and http://localhost:4719/products. Other app: http://localhost:4720/products?sort=price';
   put('products/visual-portfolio.json', json({ version: 1, project: { id: 'visual-portfolio' }, items: [record(uuid, { description })] }));
-  ok('--checkpoint', checkpoint, '--panel-url', 'http://127.0.0.1:8123');
+  ok('--checkpoint', checkpoint, '--panel-url', 'http://127.0.0.1:8123', '--panel-url', 'http://localhost:4720', '--panel-url', 'http://127.0.0.1:4719');
   ok('--apply', checkpoint);
   assert.equal(JSON.parse(read('projects/work/visual-portfolio.json')).items[0].description,
-    'Open /projects. [people](/projects?view=people) [personal](/projects?project=personal) Other app: http://localhost:4739/products?sort=price');
+    'Open /projects. [people](/projects?view=people) [personal](/projects?project=personal) Earlier: /projects?view=projects and /projects. Other app: http://localhost:4720/products?sort=price');
 });
 
 test('a disconnected catalog edit stays personal when the confirmed checkout proves it was staged', t => {
   const { checkpoint, put, read, ok, team, root } = fixture(t);
   const prior = team('default');
+  const file = join(prior.repo, 'products/catalog.json');
+  const catalog = JSON.parse(readFileSync(file, 'utf8'));
+  catalog.projects.push({ id: 'p-dddddddddd', items: [record(second)] });
+  write(file, json(catalog));
+  git(prior.repo, 'add', 'products/catalog.json');
+  git(prior.repo, 'commit', '-qm', 'Unfiled catalog fixture');
+  git(prior.repo, 'push', '-q', 'origin', 'main');
+  write(join(prior.repo, 'untracked.txt'), 'Archived fixture notes');
   put('team/config.json', json({ mode: 'personal' }));
   put('products/catalog.json', json({ version: 1, projects: [{ id: projectId, items: [record(second)] }] }));
   const edit = { uuid: second, sourceProject: `team:${prior.scope}:${projectId}`, title: 'Private staged edit', comments: [] };
@@ -393,4 +401,31 @@ test('a disconnected catalog edit stays personal when the confirmed checkout pro
   ok('--apply', checkpoint);
   assert.deepEqual(JSON.parse(read('projects/work/local.json')).edits, [edit]);
   assert.ok(existsSync(join(root, 'team/repo/products/catalog.json')));
+});
+
+test('an untagged personal edit does not attach to a disconnected copy', t => {
+  const { checkpoint, put, read, ok, team } = fixture(t);
+  team('default');
+  put('team/config.json', json({ mode: 'personal' }));
+  put('products/visual-portfolio.json', json({ version: 1, project: { id: 'visual-portfolio' }, items: [record(uuid)] }));
+  const edit = { uuid, title: 'Private edit', comments: [] };
+  put('products/local.json', json({ version: 1, items: [], edits: [edit] }));
+  ok('--checkpoint', checkpoint);
+  ok('--apply', checkpoint);
+  assert.deepEqual(JSON.parse(read('projects/work/local.json')).edits, [edit]);
+});
+
+test('a disconnected migrated team copy still proves a shared origin', t => {
+  const { checkpoint, put, read, ok, team } = fixture(t);
+  const prior = team('default');
+  git(prior.repo, 'mv', 'products', 'projects/work');
+  git(prior.repo, 'commit', '-qm', 'Migrated workspace fixture');
+  git(prior.repo, 'push', '-q', 'origin', 'main');
+  put('team/config.json', json({ mode: 'personal' }));
+  put('products/catalog.json', json({ version: 1, projects: [{ id: projectId, items: [record(uuid)] }] }));
+  const edit = { uuid, sourceProject: `team:${prior.scope}:${projectId}`, title: 'Private team draft', comments: [] };
+  put('products/local.json', json({ version: 1, items: [], edits: [edit] }));
+  ok('--checkpoint', checkpoint);
+  ok('--apply', checkpoint);
+  assert.deepEqual(JSON.parse(read('projects/work/local.json')).edits, [{ ...edit, scope: prior.scope }]);
 });
