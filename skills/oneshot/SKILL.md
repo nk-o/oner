@@ -87,8 +87,9 @@ or an action outside the repository. Act on `Inbox:` lines before continuing.
 - Other recorded asks join this run and are ticked per **A message during the run**. If an ask
   needs its own pull request, tick it `moved: result` and return it in the short result.
 
-**Finish check.** From the first launch, give every delegate, including QA and reviewers,
-this instruction with the dispatcher's worker log as an absolute path. In a series use the
+**Finish check.** From the first launch, give every local delegate, including QA and reviewers,
+this instruction with the dispatcher's worker log as an absolute path. Keep private paths
+out of external review. In a series use the
 coordinator's log. Pass the same instruction unchanged through every level and restart.
 
 > Run `{{skills_dir}}/oneshot/run.mjs inbox --check --log "<root log>"` on entry, on resume,
@@ -145,8 +146,9 @@ What the rest depends on, such as a migration, a shared type, or a generated fil
 as its own task. Two parallel tasks that would touch the same state each get their own copy
 instead of a lock.
 
-**The brief** includes the **Finish check** when dispatched. It names the oneshot run, the spec folder's absolute path, its
-one task quoted, the files it may write, the names and data shape already settled, the gate
+**The brief** includes the **Finish check** when dispatched. It names the oneshot run, the
+spec folder's absolute path, its one task quoted, the files it may write, the names and data
+shape already settled, the gate
 decisions that bear on the task, and the check that proves it as a command. Not the
 conversation, the brainstorm, earlier findings, or the reasoning behind a decision it only has
 to honor. Read the returned evidence and make the next decision in this run. A fix after the

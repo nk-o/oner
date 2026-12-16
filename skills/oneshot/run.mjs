@@ -9,6 +9,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createTeam } from './team.mjs';
+import { workspacePath } from './oner-home.mjs';
 import { hasTask, resumeBranch, save, store, taskId, tasks, repoKey, teamRepoKey } from './workspace.mjs';
 
 const lanes = new URL('./lanes/', import.meta.url);
@@ -236,12 +237,9 @@ function openRun(root, branch, args) {
 }
 
 const finishNotice = 'Finish: required work only.\n';
+const finishHeader = 'Finish. requested';
 const isFinish = (line) => line.trim().toLowerCase() === 'finish';
-
-function recordedFinish(lines) {
-  return lines.some((line) => line.replace(/\r$/, '') === '## Requests') &&
-    items(lines, 'Requests').some(({ open, title }) => isFinish(open ? title : title.split(' — ')[0]));
-}
+const recordedFinish = (lines) => lines.some((line) => line.trimEnd() === finishHeader);
 
 function inboxMessages(path) {
   checkMigrationConflict(path);
@@ -300,16 +298,17 @@ function updateInbox(lines, seen, attach) {
   // A restart's brief carries the lines its worker never read, so --seen records them too.
   const read = seen === undefined ? Math.max(count, messages.length) : Math.max(count, Number(seen));
   const unread = messages.slice(count, read);
-  const asks = unread.filter((line) => !/^(hold|cancel)$/i.test(line.trim()));
+  const firstFinish = messages.findIndex(isFinish);
+  const finished = recordedFinish(lines);
+  if (!finished && firstFinish >= 0 && firstFinish < read) {
+    lines.splice(index + 1, 0, finishHeader + (lines[index].endsWith('\r') ? '\r' : ''));
+  }
+  const asks = unread.filter((line, offset) => isFinish(line)
+    ? !finished && count + offset === firstFinish
+    : !/^(hold|cancel)$/i.test(line.trim()));
   if (asks.length && lines.some((line) => line.replace(/\r$/, '') === '## Requests')) {
     const recorded = new Set(items(lines, 'Requests').map(({ title }) => title));
-    let finished = recordedFinish(lines);
-    const fresh = asks.filter((line) => {
-      if (!isFinish(line)) return !recorded.has(line);
-      if (finished) return false;
-      finished = true;
-      return true;
-    });
+    const fresh = asks.filter((line) => !recorded.has(line));
     if (fresh.length) appendLines(lines, 'Requests', ...fresh.map((line) => `- [ ] ${line}`));
   }
   replaceLine(lines, index, `Inbox. ${read} ${path}`);
@@ -403,6 +402,8 @@ function main([command, ...args]) {
   requireArgs(['open', 'next', 'done', 'lane', 'reopen', 'inbox', 'request', 'decide', 'status'].includes(command));
   let override;
   if (command !== 'open') {
+    // Path resolution normally migrates a legacy workspace and updates Git excludes.
+    if (command === 'inbox' && args.includes('--check')) process.env.ONER_WORKSPACE = workspacePath({ readOnly: true });
     const index = args.indexOf('--log');
     if (index !== -1) {
       requireArgs(singleLine(args[index + 1]));

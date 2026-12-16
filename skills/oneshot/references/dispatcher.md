@@ -31,7 +31,8 @@ worker as a hold, then the worker pauses the task per
 - Each independent new implementation task gets its own row, with its `oneshot` lane, the
   repository that owns the change, and its client project, and a worker per **Starting a
   worker**. A prototype gets its own worker for the design decision. A `lead` initiative takes
-  one row and follows **From the dispatcher** in `lead`.
+  one row and follows **From the dispatcher** in `lead`. When coordinating directly, prepare
+  and attach that row's inbox per [Run the stages](../lanes/series.md) before launching a stage.
 
 Before replying, account for the whole message. Read back the row or inbox line for each
 request, including additions that arrived while another launch was in progress. Answer any
@@ -100,7 +101,8 @@ dispatcher took.
    honor it first. An unavailable choice leaves the row at `waits on you` with the question,
    without a launch request id.
 
-   Just before launch, write the row as `working` with an unused branch name for a new task.
+   Just before launch, create the task's empty inbox if absent. Preserve existing mail.
+   Write the row as `working` with an unused branch name for a new task.
    In **Worker** record the choice and the request id, `<board root>#<id>@<the inbox's line
    count>`, so a retry of the same launch is recognized and a restart after a new inbox line
    is not. Pass the launch settings, brief and request id per the client's session reference.

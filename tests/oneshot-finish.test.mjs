@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -91,4 +91,29 @@ test('all pairs of finish, ordinary mail and resumed reads agree with the delega
       assert.equal(run('inbox', '--check', '--log', log), expected);
     }
   }
+});
+
+test('only an inbox control limits work, including after a prose request is ticked', (t) => {
+  const { run, send, log } = fixture(t);
+  run('request', 'Finish\nthe examples');
+  assert.equal(run('inbox'), '');
+  send('finish — include the optional examples\n');
+  run('inbox');
+  run('request', '--tick', '2', 'answered');
+  assert.equal(run('inbox', '--check', '--log', log), 'No finish request.\n');
+});
+
+test('checking finish leaves an existing Oner source checkout untouched', (t) => {
+  const { options, log } = fixture(t);
+  const home = dirname(options.cwd);
+  const source = join(home, '.oner');
+  execFileSync('git', ['init', '-q', source], options);
+  const exclude = join(source, '.git/info/exclude');
+  writeFileSync(exclude, 'existing\n');
+  const workspace = join(source, 'workspace');
+  const env = { ...options.env, HOME: home, ONER_WORKSPACE: undefined, XDG_DATA_HOME: undefined };
+  const path = log.replace(options.env.ONER_WORKSPACE, workspace);
+  renameSync(options.env.ONER_WORKSPACE, workspace);
+  assert.equal(execFileSync(script, ['inbox', '--check', '--log', path], { ...options, env }), 'No finish request.\n');
+  assert.equal(readFileSync(exclude, 'utf8'), 'existing\n');
 });

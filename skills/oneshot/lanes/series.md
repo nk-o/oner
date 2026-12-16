@@ -90,8 +90,10 @@ waiting, and failure. This lane adds what only a program of several stages needs
    later turn pays for, so it holds `next`, merges, production checks, the series log, and the
    user's questions, and hands out the rest. Each stage run goes to a fresh background delegate
    with the provider, model and effort `lead` recorded, else per **Delegating**, in its own
-   checkout, and so does long browser or provider work. For a dispatched program give each one
-   the [Finish check](../SKILL.md) with the coordinator's log, including on replacement.
+   checkout, and so does long browser or provider work. For a dispatched program, even when
+   the dispatcher coordinates it directly, attach the task's inbox before the first launch
+   with `run.mjs inbox --log <series log> --attach <absolute inbox path>`. Give each delegate
+   the [Finish check](../SKILL.md) with that log, including on replacement.
    Keep that path in `## Now` for takeover. The delegate returns its pull request
    and a few lines of summary. Read the pull request's `--stat` and the stage log's **Review**
    and **Checks**, not its transcript: the stage's tail already gave the diff two readers, so
