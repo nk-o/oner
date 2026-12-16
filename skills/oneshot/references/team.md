@@ -1,8 +1,8 @@
 # The team workspace
 
 A team shares projects, rules, and explicit task summaries through one private Git repository.
-Local run logs, notes, and detailed checks stay on each computer. Every command below
-runs through `{{skills_dir}}/oneshot/workspace.mjs`.
+Local run logs, notes, and detailed checks stay on each computer. Run commands without the `oner` prefix
+through `{{skills_dir}}/oneshot/workspace.mjs`.
 
 ## Connecting
 
@@ -64,7 +64,9 @@ redo what it breaks, then run the acknowledgement command shown and repeat the r
 
 Use the [checkout context](#what-an-agent-reads), the current local run or board entry, and
 `task list` to match a request to an existing task. Read the match with `task show <id>` and
-check its linked issue through the tracker tools. If the tracker is unavailable, leave that
+check its linked issue through [the tracker home]({{skills_dir}}/issue-tracker/SKILL.md#the-home).
+Read `oner:<uuid>` as a `reference` from the owning project. A moved issue returns its
+current project within the same workspace. Keep the existing execution task in its repository. If the tracker is unavailable, leave that
 work pending and pause, publish, or finish no team task until the issue can be read. A question gets an answer through the active client. Append a
 follow-up to the existing result. Create or reuse one tracker issue for a result that can
 independently be assigned, deferred, or canceled. A request to create, assign, or defer a
@@ -72,10 +74,12 @@ task ends with the stored assignment or deferral. It needs a separate instructio
 implementation. If the tracker search or create result is unknown, stop creation and check
 the outcome before retrying.
 
-- Register the issue returned by the tracker with `task add --outcome <stable tracker ID>
-  --tracker <issue URL> --goal "<one line>"`. The ID is the same across cloned repositories
-  and issue title changes. A retry finds the existing ID. Set the assignee, priority,
-  workflow status, and relationships through the tracker tools and read them back.
+- For an Oner issue, use a Projects edit for a requested human assignment. From the owning
+  checkout, use `oner projects register --stdin` with the confirmed project, team, writer,
+  issue uuid and a one-line goal. Keep the returned task ID for execution. Check
+  `task refresh <id>` before continuing. A retry reuses this task without launching it.
+- Only for an explicitly selected external tracker, use `task add --outcome <stable tracker ID>
+  --tracker <issue URL> --goal "<one line>"` and read the human assignment back there.
 - Record the actual agent with `task set <id> --executor <name>` and a postponement with
   `task set <id> --disposition deferred`. Record the next action with `--next`, other team
   task dependencies with repeated `--depends-on`, and an accessible outcome with

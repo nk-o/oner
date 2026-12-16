@@ -1,30 +1,34 @@
 ---
 name: issue-tracker
 description: >-
-  Keeps tracker issues (Linear, GitHub Issues, Jira, any other) in step with the work: finds
-  the issue a task belongs to before the work starts, moves its status, ticks its checklist,
-  closes it and its parent when the work is done, opens linked issues for work found on the
-  way, and keeps tracker text short. Use when a task starts in a repository whose issues live
-  in a tracker, when that work opens a pull request, gets blocked, merges, ships, stops, or is
-  dropped, before creating any issue, and when asked to audit the tracker for issues already
-  done.
+  Finds, creates, assigns and updates Oner tasks and issues in explicitly selected external
+  trackers. Use before starting work, at a pull request, block, merge, release or change of
+  plans, and when auditing completed issues.
 ---
 
 # Issue tracker
 
 Which issues are in scope, and the permission to write to them, are in **Issue trackers** in
-`AGENTS.md`. This skill is what those writes are. Use whatever tracker tool the session has.
+`AGENTS.md`. This skill is what those writes are.
 
 ## The home
 
-The home is the team or project this repository's issues live in. Find it once per run, first
-match wins: the team of an issue already in scope; a team or project the repository's
-`AGENTS.md`, `CLAUDE.md`, or README names; the team whose keys (`ENG-123`) appear in
-`git log -50 --format='%s %b %D'`; a project in the tracker named after the repository; the
-repository's own GitHub Issues when it has any open. A `#123` in a commit counts as an issue
-only when `gh issue view 123 --json url` prints an `/issues/` URL, because pull request numbers
-pass that command too. With no tracker tool or no home, the run searches nothing and opens no
-issue, and still keeps the issues already in scope current.
+Use the tracker explicitly selected by the user, the linked task or this project's
+instructions. An imported issue key, an old commit or an installed connector does not select
+an external tracker. Never mirror updates or switch to Linear or another service on failure.
+
+For native work, run `oner projects list` and match the exact repository and connected
+workspace from [checkout context]({{skills_dir}}/oneshot/references/team.md#what-an-agent-reads).
+Use the selected project id throughout. Ask if several match. Use Personal only for explicitly
+personal work. With no home, leave the issue line at `none (no tracker home)`. Keep a known
+but unavailable issue pending.
+
+If `oner` is outside PATH, run `node {{repo_dir}}/bin/oner.mjs`.
+For Oner read [the CLI guide]({{repo_dir}}/docs/projects-cli.md). Use `oner projects read --stdin`
+with `reference` for `oner:<uuid>` or exact `id` for a displayed key. Keep the project
+and UUID together in the run log. Refresh team data before deciding, include history before
+creating, and read back each confirmed write. On pending, blocked or conflicting delivery,
+keep the operation and report what remains unconfirmed. Never create a replacement.
 
 ## Find the issue before the work
 
@@ -61,6 +65,11 @@ status and links in the tracker. Use the existing tracker tools and read back ch
 technical steps, the actual executor and the resume point in the team workspace.
 
 ## The lifecycle
+
+For Oner apply only supported fields. Use an edit for the human assignee, checklist and
+status. Keep the pull request in the team task until the verified result comment. Check
+existing comments before posting, since Oner comments are append-only. Keep technical
+updates in the team task. For external trackers follow their own workflow.
 
 Before the first write, read the issue: its status, checklist, parent, attachments, and which
 changes the tracker's automation makes on a branch, a pull request, or a merge. Leave a change
@@ -118,12 +127,13 @@ The person reading an issue wants its state in a glance, and every comment notif
   A decision or change comment says what it needs or what changed, and for whom.
 - No commit, branch, path, code, check output, or log line in any comment. What a later agent
   needs stays in the run log and the pull request.
-- One result per issue. A later write edits it instead of adding one. A decision or change
+- One result per issue. Edit a result only when the tracker supports it. A decision or change
   comment stays a comment of its own, because it has to notify.
 
 ## The pull request
 
-A pull request that finishes the issue ends its body with the keyword the tracker closes on
+Keep native Oner references in the private run and team task. The following
+references apply only to an external tracker. End the body with its closing keyword
 (`Fixes ENG-123`, `Closes #42`). One that finishes only part of it, such as a spec, one stage,
 or an issue marked `part`, carries a partial reference (`Part of ENG-123`, `Refs #42`). A
 `lead` stage's pull request refers to its owner issue that way too, because the issue stays
