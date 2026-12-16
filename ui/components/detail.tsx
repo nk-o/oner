@@ -63,7 +63,7 @@ export function Properties({item}: {item: RecordItem}) {
     status:statusOptions(item.status),assignee:{'':'Unassigned',...Object.fromEntries(names.map(name => [name,name]))},
     executor:{'':'None',...choices(executors)},bucket:buckets,kind:choices(kinds),plan:{'':'None',...choices(plans)},
   };
-  const keys = (Object.keys(labels) as Key[]).filter(key => key !== 'status' || !isDocument(item.kind));
+  const keys = Object.keys(labels) as Key[];
   const fields = Object.fromEntries(keys.map(key => [key,item[key] ?? '']));
   const scope = workspace(item.scope)?.name || 'workspace';
   const extra: Record<string,ReactNode> = {Topic:item.groupTitle,Area:item.area,Milestone:item.milestone,Labels:item.labels?.join(', '),
@@ -96,9 +96,9 @@ export function Properties({item}: {item: RecordItem}) {
         key === 'kind' ? cap(item.kind) : item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
     </> : <Edit item={item} fields={fields} label="Save details">{(values,edit,dirty) => <>
       <div className="quick">
-        {!isDocument(item.kind) && ['In progress','Paused'].includes(status) && <button type="button" disabled={dirty}
-          onClick={() => edit('status',status === 'Paused' ? 'In progress' : 'Paused',true)}>
-          {status === 'Paused' ? 'Continue' : 'Pause'}
+        {['In progress','Paused'].includes(statusLabel(values.status)) && <button type="button" disabled={dirty}
+          onClick={() => edit('status',statusLabel(values.status) === 'Paused' ? 'In progress' : 'Paused',true)}>
+          {statusLabel(values.status) === 'Paused' ? 'Continue' : 'Pause'}
         </button>}
         <CopyPrompt item={item}/>
       </div>
@@ -106,7 +106,7 @@ export function Properties({item}: {item: RecordItem}) {
         <ProjectPicker value={values.project} item={item} onChange={value => edit(key,value)}/> :
         <Picker label={labels[key]} value={key === 'status' ? statusLabel(values[key]) : values[key]} options={options[key]}
           separateAt={key === 'status' ? 'Backlog' : undefined}
-          onChange={value => edit(key,key === 'status' && value === status ? item.status : value)}
+          onChange={value => edit(key,value)}
           searchable={['assignee','executor','plan'].includes(key)} custom={['executor','plan'].includes(key)}
           missing={key === 'assignee' ? 'Outside team' : undefined}
           icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name}/> :

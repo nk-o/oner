@@ -1,7 +1,6 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Status, statusLabel } from './status';
 import { useState } from 'react';
-import { isDocument } from '../project-model.mjs';
 import { current, choices, clean, params, participants, path, peopleScope, personPath, projectLabel, projectSuffix, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem } from './model';
 import { Picker } from './controls';
@@ -56,10 +55,9 @@ function Team({scope,project,heading}: {scope?: string; project?: Project; headi
   const records = items.filter(i => current(i) && peopleScope(i) === scope && (!project || i.project === project.id));
   const names = roster(scope);
   const filed = new Set(records.map(i => i.project));
-  const status = (item: RecordItem) => isDocument(item.kind) ? '' : statusLabel(item.status);
-  const statuses = records.map(status).filter(Boolean);
+  const statuses = records.map(item => statusLabel(item.status));
   const filtered = records.filter(i => Object.entries(filters).every(([key,value]) => !value ||
-    (key === 'status' ? status(i) : i[key as keyof RecordItem]) === value));
+    (key === 'status' ? statusLabel(i.status) : i[key as keyof RecordItem]) === value));
   const groups = Map.groupBy(filtered,i => i.assignee && names.includes(i.assignee) ? i.assignee : '');
   function filter(key:string,label:string,options:Record<string,string>) {
     return <Picker label={label} options={options} value={filters[key] ?? ''} searchable

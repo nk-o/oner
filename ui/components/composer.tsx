@@ -19,7 +19,7 @@ function Answers({text,project,close}: {text:string; project:string; close:()=>v
     const lines = [i.title,facts,...[i.description,...i.comments.map(c => c.body)].flatMap(t => clean(t).split('\n'))];
     let best = {line:i.title,score:0};
     for (const line of lines) {
-      const lower = line.toLowerCase();
+      const lower = (line === facts ? facts + ' ' + i.status : line).toLowerCase();
       const score = terms.filter(w => lower.includes(w)).length;
       if (score > best.score) best = {line,score};
     }
