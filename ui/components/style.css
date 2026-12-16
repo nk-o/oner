@@ -261,8 +261,10 @@ main.detail { display: contents; }
 .body .prose h2 { font-size: 21px; }
 .body .prose :is(ul,ol) { padding-left: 1.5em; margin: 0; }
 .body .prose li { padding: 1px 0; }
-.body .prose ul[data-tasks] { padding-left: 0; }
-.body .prose ul[data-tasks] > li { display: flex; gap: 10px; align-items: flex-start; }
+.body .prose [data-tasks] { padding-left: 0; }
+.body .prose [data-tasks] > li { display: flex; gap: 10px; align-items: flex-start; }
+.body .prose ol[data-tasks] > li { counter-increment: list-item; }
+.body .prose ol[data-tasks] > li::before { content: counter(list-item) "."; font-variant-numeric: tabular-nums; }
 .body .prose input[type=checkbox] { flex: none; margin: 5px 0; width: 17px; height: 17px; accent-color: #27272b; cursor: pointer; }
 .body .prose input:checked + div > p:first-child { color: var(--quiet); text-decoration: line-through; }
 .body .prose blockquote { margin: 0; padding: 3px 14px; color: #58585d; font-style: italic; }
@@ -294,5 +296,5 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 @media (max-width: 640px), (pointer: coarse) {
   .toolbar button { min-height: 42px; min-width: min(42px,11vw); padding-inline: 5px; }
   .body .prose :is(td,th) { padding: 6px; }
-  .body .prose ul[data-tasks] > li { padding-block: 5px; }
+  .body .prose [data-tasks] > li { padding-block: 5px; }
 }

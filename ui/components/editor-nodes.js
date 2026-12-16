@@ -84,8 +84,8 @@ function list(name, tag, find) {
     name, group: 'block list', content: name === 'taskList' ? 'taskItem+' : 'listItem+',
     addAttributes: attrs(tag === 'ol' ? { start: 1 } : name === 'taskList' ? { start: null } : {}),
     parseHTML: tags(name === 'taskList' ? 'ul[data-tasks]' : tag),
-    renderHTML: ({ node }) => [tag, tag === 'ol' ? { start: node.attrs.start } :
-      name === 'taskList' ? { 'data-tasks': '' } : {}, 0],
+    renderHTML: ({ node }) => [node.attrs.start != null ? 'ol' : tag, tag === 'ol' ? { start: node.attrs.start } :
+      name === 'taskList' ? { 'data-tasks': '', start: node.attrs.start } : {}, 0],
     addInputRules() {
       return [wrappingInputRule({ find, type: this.type, getAttributes: m => tag === 'ol' ? { start: Number(m[1]) } : {} })];
     },
@@ -123,11 +123,13 @@ export function extensions(resolve) {
     Node.create({ name: 'quote', group: 'block', content: 'inline*', parseHTML: tags('blockquote'), renderHTML: () => ['blockquote', 0] }),
     Node.create({
       name: 'codeBlock', group: 'block', content: 'text*', marks: '', code: true, defining: true,
-      addAttributes: attrs({ info: '', marker: '```' }),
+      addAttributes: attrs({ info: '', marker: '```', quote: '' }),
       parseHTML: tags('pre'), renderHTML: () => ['pre', ['code', 0]],
     }),
     Node.create({ name: 'rule', group: 'block', parseHTML: tags('hr'), renderHTML: () => ['hr'] }),
     Node.create({ name: 'hardBreak', group: 'inline', inline: true, selectable: false, parseHTML: tags('br'), renderHTML: () => ['br'] }),
+    Node.create({ name: 'comment', group: 'inline', inline: true, atom: true, addAttributes: attrs({ source: '' }),
+      renderHTML: () => ['span', { class: 'embedded', contenteditable: 'false' }, 'Comment'] }),
     Node.create({ name: 'embed', group: 'block', atom: true, isolating: true,
       renderHTML: () => ['div', { class: 'embedded', contenteditable: 'false' }, 'Embedded media'] }),
     list('bulletList', 'ul', /^[-+*]\s$/), list('orderedList', 'ol', /^(\d+)\.\s$/), list('taskList', 'ul', /^\[ ?\]\s$/),

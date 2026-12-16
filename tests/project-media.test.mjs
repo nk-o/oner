@@ -339,3 +339,22 @@ test('a submitted image follows the same record moved between two approved proje
   await until(() => filesAtHead(remote), paths => paths.includes(filePath(image)));
   assert.deepEqual(git(remote, 'show', 'HEAD:' + filePath(image)), image);
 });
+
+test('comments and fenced examples never publish a draft or hide the next real upload', async () => {
+  const { projectMediaLinks } = await import('../panel/project-media.mjs');
+  const draft = embed('/project-media/team/' + name(image));
+  const published = name(variant(99));
+  const link = '/project-media/team/' + published;
+  const examples = [
+    ['<!--', draft, '-->'],
+    ['> ~~~md', '> ' + draft, '> ~~~'],
+    ['- ~~~md', '  ' + draft, '  ~~~'],
+    ['10. Run', '    ~~~md', '    Example', '', '    ' + draft, '    ~~~', '11. Finish'],
+  ];
+  for (const lines of examples) {
+    for (const live of [embed(link), '![Map](<' + link + '>)', "![Map]( " + link + " 'title' )"]) {
+      const description = [...lines, '', live].join('\n');
+      assert.deepEqual(projectMediaLinks(description), [{ team: true, scope: undefined, name: published }], description);
+    }
+  }
+});

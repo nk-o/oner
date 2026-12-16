@@ -592,6 +592,7 @@ test('editor round-trips overlapping marks, literal block prefixes, nested lists
   assert.equal(await body.locator('p').nth(2).innerText(), 'Next paragraph');
   assert.equal(await body.locator('p').nth(3).innerText(), 'Added snake_case_name file.ts');
   assert.equal(await body.locator('a code').innerText(), 'file.ts');
+  assert.equal(await body.locator('ol[data-tasks]').getAttribute('start'), '1');
   assert.equal(await body.locator('input:checked').count(), 2);
   assert.equal(await body.locator('li table td code').innerText(), 'ls | wc');
   assert.equal(await body.locator('li table + p, li .table-scroll + p').innerText(), 'More text');

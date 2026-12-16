@@ -853,6 +853,7 @@ export function createTeam(store, repo, name) {
           if (privacy.unknown) return { online: false };
         }
       }
+      let verifyTransfer = false;
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const published = updateWork || readConnection ? hasRemoteBranch() : null;
         try {
@@ -891,6 +892,7 @@ export function createTeam(store, repo, name) {
           const update = updateWork(projects(state), head);
           const { result } = update;
           if (!update.next) return { online: true, result };
+          if (verifyTransfer) throw new TeamRefusal('The file transfer timed out. Check the connection and retry this change.');
           const next = projectCommit(head, update.next, update.media);
           if (next === head) return { online: true, result };
           if (!teamMode() || !(update.sources ?? []).every(allowed) || !same(config(), initial)) {
@@ -905,7 +907,9 @@ export function createTeam(store, repo, name) {
           } catch (error) {
             if (/rejected|non-fast-forward|fetch first|stale info|cannot lock ref/i.test(error.stderr ?? error.message)) continue;
             if (error.code === 'ETIMEDOUT' && git(clone, ['diff', '--name-only', head, next, '--', 'projects/work/media'])) {
-              throw new TeamRefusal('The file transfer timed out. Check the connection and retry this change.');
+              // The remote may have received the commit before the timeout. Check its receipt on a fresh fetch.
+              verifyTransfer = true;
+              continue;
             }
             return { online: false, error: error.message };
           }

@@ -9,7 +9,7 @@ const html = Object.fromEntries(Object.entries(tags).map(([tag, type]) => [type,
 function inline(value, marks = [], depth = 0) {
   if (depth > 12) return text(value, marks);
   const result = [];
-  const tokens = /<!--.*?(?:-->|$)|\\[<\\*_`~[\]()!|#>+.-]|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|(!?)\[((?:\\.|[^\[\]\\])*)\]\(((?:[^\s()\\]|\\.|\([^()]*\))+)(?:\s+"([^"]*)")?\)|<(strong|em|s|u|code)>(.+?)<\/\7>|<br\s*\/?>|(?<![*_/])(\*{1,3}|(?<!\w)_{1,3}|~~)(?!\s)(.+?)(?<!\s)\9(?![*/_])/gi;
+  const tokens = /<!--[\s\S]*?(?:-->|$)|\\[<\\*_`~[\]()!|#>+.-]|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|(!?)\[((?:\\.|[^\[\]\\])*)\]\([ \t]*(<[^<>\n]+>|(?:[^\s()\\]|\\.|\([^()]*\))+)(?:[ \t]+("[^"]*"|'[^']*'))?[ \t]*\)|<(strong|em|s|u|code)>(.+?)<\/\7>|<br\s*\/?>|(?<![*_/])(\*{1,3}|(?<!\w)_{1,3}|~~)(?!\s)(.+?)(?<!\s)\9(?![*/_])/gi;
   let at = 0;
   for (const match of value.matchAll(tokens)) {
     const [raw, ticks, code, image, label, href, title, tag, body, marker, content] = match;
@@ -18,16 +18,17 @@ function inline(value, marks = [], depth = 0) {
       const padded = code.startsWith(' ') && code.endsWith(' ') && code.trim();
       result.push(...text(padded ? code.slice(1, -1) : code, [...marks, mark('code')]));
     } else if (href) {
-      const attrs = { href: unescape(href), title: title ?? null };
+      const target = href.startsWith('<') && href.endsWith('>') ? href.slice(1, -1) : href;
+      const attrs = { href: unescape(target), title: title?.slice(1, -1) ?? null };
       if (image) result.push({ type: 'media', attrs: { ...attrs, alt: unescape(label) } });
       else result.push(...inline(label || href, [...marks, { type: 'link', attrs }], depth + 1));
     } else if (tag?.toLowerCase() === 'code') {
-      result.push(...text(unescape(body), [...marks, mark('code')]));
+      result.push(...text(body.replaceAll('&lt;', '<').replaceAll('&#91;', '[').replaceAll('&#93;', ']').replaceAll('&amp;', '&'), [...marks, mark('code')]));
     } else if (marker || tag) {
       const types = tag ? [tags[tag.toLowerCase()]] : marker === '~~' ? ['strike'] :
         marker.length === 3 ? ['bold', 'italic'] : [marker.length === 2 ? 'bold' : 'italic'];
       result.push(...inline(body || content, [...marks, ...types.map(mark)], depth + 1));
-    } else if (raw.startsWith('<!--')) result.push(...text(raw, marks));
+    } else if (raw.startsWith('<!--')) result.push({ type: 'comment', attrs: { source: raw } });
     else if (raw.startsWith('<')) result.push({ type: 'hardBreak' });
     else result.push(...text(raw.slice(1), marks));
     at = match.index + raw.length;
@@ -35,6 +36,8 @@ function inline(value, marks = [], depth = 0) {
   return result.concat(text(value.slice(at), marks));
 }
 
+const fenceLine = /^(\s*(?:>\s*)*)(`{3,}|~{3,})(.*)$/;
+const closes = (line, marker) => line.startsWith(marker) && !line.replaceAll(marker[0], '');
 const paragraph = value => ({ type: 'paragraph', content: inline(value) });
 const listLine = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/;
 const listType = match => match[4] ? 'taskList' : match[3] ? 'orderedList' : 'bulletList';
@@ -62,12 +65,19 @@ export function parse(source, depth = 0) {
       const match = listLine.exec(lines[i]);
       if (!match || match[1].length !== indent || listType(match) !== type || !!match[3] !== numbered) break;
       const task = type === 'taskList';
-      const children = [paragraph(match[5])];
+      const width = indent + (numbered ? match[3].length + 2 : 2);
+      let marker = fenceLine.exec(match[5])?.[2];
+      const children = [paragraph(marker ? '' : match[5])];
+      const continuation = marker ? [match[5]] : [];
       i++;
-      const continuation = [];
-      while (i < lines.length && lines[i].search(/\S/) > indent) {
-        const line = lines[i++];
-        continuation.push(line.slice(Math.min(indent + 2, line.search(/\S/))));
+      while (i < lines.length) {
+        const space = lines[i].search(/\S/);
+        if (!marker && space <= indent) break;
+        const line = lines[i++].slice(Math.min(width, space < 0 ? width : space));
+        continuation.push(line);
+        const fence = fenceLine.exec(line);
+        if (!marker) marker = fence?.[2];
+        else if (fence && closes(fence[2] + fence[3].trim(), marker)) marker = null;
       }
       if (continuation.length) children.push(...parse(continuation.join('\n'), depth + 1).content);
       content.push({ type: task ? 'taskItem' : 'listItem', attrs: task ? { checked: /x/i.test(match[4]) } : {},
@@ -79,20 +89,34 @@ export function parse(source, depth = 0) {
     const start = i;
     const line = lines[i];
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    const fence = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    const fence = fenceLine.exec(line);
     const item = listLine.exec(line);
     const divider = line.includes('|') && lines[i + 1]?.includes('|') && cells(lines[i + 1]);
     let block;
-    if (item && depth < 24) block = list(item);
-    else if (fence) {
-      const [, marker, info] = fence;
+    if (fence) {
+      const [, prefix, marker, info] = fence;
+      const quote = prefix.includes('>') ? prefix : '';
+      const body = [];
       i++;
-      while (i < lines.length && !(lines[i].trim().startsWith(marker) && !lines[i].trim().replaceAll(marker[0], ''))) i++;
-      const body = lines.slice(start + 1, i).join('\n');
-      if (i < lines.length) i++;
+      while (i < lines.length) {
+        if (quote && !/^\s*>/.test(lines[i])) break;
+        const next = lines[i++];
+        const value = quote && next.startsWith(quote) ? next.slice(quote.length) :
+          quote ? next.replace(/^\s*> ?/, '') : next;
+        if (closes(value.trim(), marker)) break;
+        body.push(value);
+      }
       block = /^linear-(image|embed)$/i.test(info.trim()) ? { type: 'embed' } :
-        { type: 'codeBlock', attrs: { info: info.trim(), marker }, content: text(body) };
-    } else if (divider && divider.every(cell => /^:?-+:?$/.test(cell)) && divider.length === cells(line).length) {
+        { type: 'codeBlock', attrs: { info: info.trim(), marker, quote }, content: text(body.join('\n')) };
+    } else if (line.includes('<!--') && inline(line).some(node =>
+      node.type === 'comment' && !node.attrs.source.endsWith('-->'))) {
+      i++;
+      while (i < lines.length) {
+        if (lines[i++].includes('-->')) break;
+      }
+      block = paragraph(parts.slice(start * 2, i * 2 - 1).join(''));
+    } else if (item && depth < 24) block = list(item);
+    else if (divider && divider.every(cell => /^:?-+:?$/.test(cell)) && divider.length === cells(line).length) {
       const rows = [cells(line)];
       i += 2;
       while (i < lines.length && lines[i].includes('|')) {
@@ -120,14 +144,16 @@ export function parse(source, depth = 0) {
 }
 
 function destination({ href, title }) {
-  return '(' + href.replace(/[()\\]/g, '\\$&') + (title ? ' "' + title + '"' : '') + ')';
+  const url = /\s/.test(href) ? '<' + href + '>' : href.replace(/[()\\]/g, '\\$&');
+  const delimiter = title?.includes('"') ? "'" : '"';
+  return '(' + url + (title ? ' ' + delimiter + title + delimiter : '') + ')';
 }
 
 function renderInline(nodes) {
   // Adjacent or overlapping marks and marked spaces have ambiguous Markdown delimiters.
   const explicit = nodes.some(({ text, marks }, i) => marks?.length &&
-    (/^\s|\s$/.test(text) || nodes[i - 1]?.marks?.length || /[*/_]$/.test(nodes[i - 1]?.text) ||
-     /^[*/_]/.test(nodes[i + 1]?.text) || marks.some(m => m.type === 'code') && text?.includes('`')));
+    (/^\s|\s$/.test(text) || nodes[i - 1]?.marks?.length || /[*/_`]$/.test(nodes[i - 1]?.text) ||
+     /^[*/_`]/.test(nodes[i + 1]?.text) || marks.some(m => m.type === 'code') && (marks.length > 1 || text?.includes('`'))));
   let output = '';
   const open = [];
   function close(index) {
@@ -137,7 +163,7 @@ function renderInline(nodes) {
     }
   }
   for (const node of nodes) {
-    const marks = (node.marks ?? []).filter(m => explicit || m.type !== 'code');
+    const marks = (node.type === 'text' ? node.marks ?? [] : []).filter(m => explicit || m.type !== 'code');
     let same = 0;
     while (same < open.length && same < marks.length && open[same].type === marks[same].type &&
       (marks[same].type !== 'link' || destination(open[same].attrs) === destination(marks[same].attrs))) same++;
@@ -147,9 +173,11 @@ function renderInline(nodes) {
       open.push(m);
     }
     if (node.type === 'hardBreak') output += '<br>';
+    else if (node.type === 'comment') output += node.attrs.source;
     else if (node.type === 'media') output += '![' + node.attrs.alt.replace(/[\\[\]]/g, '\\$&') + ']' + destination(node.attrs);
     else if (node.marks?.some(m => m.type === 'code')) {
-      output += explicit ? node.text.replace(/[\\<\[\]]/g, '\\$&') : '`' + node.text + '`';
+      output += explicit ? node.text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+        .replaceAll('[', '&#91;').replaceAll(']', '&#93;') : '`' + node.text + '`';
     } else if (!marks.length && !node.text.includes('\\') && inline(node.text).every(part => part.type === 'text' && !part.marks.length)) output += node.text;
     else output += node.text.replace(/[\\*_`~[\]<]/g, '\\$&');
   }
@@ -168,7 +196,7 @@ function serialize({ type, content = [], attrs }) {
         const run = line.trim();
         if (run.startsWith(marker) && !run.replaceAll(marker[0], '')) marker = run + marker[0];
       }
-      return marker + attrs.info + '\n' + code + '\n' + marker;
+      return [marker + attrs.info, ...code.split('\n'), marker].map(line => attrs.quote + line).join('\n');
     }
     case 'table': {
       const rows = content.map(row => row.content.map(cell => cell.content.map(serialize).join('<br>').replaceAll('|', '\\|')));
@@ -183,7 +211,7 @@ function serialize({ type, content = [], attrs }) {
         const number = type === 'orderedList' || attrs.start != null;
         const marker = number ? (attrs.start + index) + '. ' : '- ';
         const prefix = marker + (type === 'taskList' ? item.attrs.checked ? '[x] ' : '[ ] ' : '');
-        return prefix + item.content.map(serialize).join('\n').replaceAll('\n', '\n  ');
+        return prefix + item.content.map(serialize).join('\n').replaceAll('\n', '\n' + ' '.repeat(marker.length));
       }).join('\n');
     case 'heading': return '#'.repeat(attrs.level) + ' ' + renderInline(content);
     case 'quote': return '> ' + renderInline(content);
