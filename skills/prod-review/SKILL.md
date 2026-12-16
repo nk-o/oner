@@ -37,8 +37,8 @@ Ceremony is a cost. Match it to the job, and say which rung you picked and why.
 
 | The job | Do this |
 | --- | --- |
-| Small, and touches nothing shared | Steps 3 to 5. Read every hunk and its enclosing function yourself, with no fan-out and no bucket sort |
-| Medium, touches shared code at all, or is shipped code | Sort into buckets, then take the seams and the passes they call for from [the full method](references/full-method.md) |
+| Small, and touches none of what the next row names | Steps 3 to 5. Read every hunk and its enclosing function yourself, with no fan-out and no bucket sort |
+| Medium, shipped code, or touches shared code, access, stored data, concurrency, or CI at all | Sort into buckets, then take the seams and the passes they call for from [the full method](references/full-method.md) |
 | Large, or crosses layers, schema, or infrastructure | The full method, with parallel passes |
 | A previous round's fixes | Check the named findings against the fix commits and trace callers affected by those corrections. Report regressions and release blockers. List unrelated discoveries separately without expanding the review |
 
@@ -75,7 +75,8 @@ At every size, at least:
 - For every function whose signature or semantics changed, check each caller. For every deleted
   or replaced line, find where the new code keeps what it held.
 - For a route, handler, job, webhook or query that is new or changed, check who can reach it and
-  whether the code checks that caller against the object it touches.
+  whether the code checks that caller against the object it touches, and follow user input that
+  reaches SQL, a shell, HTML, a fetched URL or a file path.
 - Run the change at the edge the code admits: the longest accepted value, nothing at all, a
   failed dependency, the same action twice.
 
