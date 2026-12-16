@@ -130,7 +130,7 @@ function workspaceLabelsFixture(multiple) {
   const workspace = (name, people) => ({ name, version: 'test', writer: 'Alex', people, avatars: {} });
   const workspaces = { [first]: workspace('default', ['Alex', 'Sam']) };
   if (multiple) {
-    projects.push(project(second, 'Field', 'Studio', 'b'));
+    projects.push(project(second, 'Field', 'Studio ', 'b'));
     workspaces[second] = workspace('Field', ['Alex']);
   } else {
     projects.push({ id: 'local-library', name: 'Library' });
@@ -173,6 +173,12 @@ test('Projects hides the only workspace name while keeping project and person se
   await page.getByRole('heading', { name: 'Team' }).waitFor();
   await page.getByRole('link', { name: 'Alex', exact: true }).click();
   await page.getByRole('heading', { name: 'Alex', exact: true }).waitFor();
+
+  delete data.workspaces[primary.scope].writer;
+  await page.goto(origin + '?project=' + primary.id);
+  await page.getByRole('textbox', { name: 'Quick input' }).fill('Review the receipt');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByLabel('What name should your team see on your edits and comments?').waitFor();
 });
 
 test('Projects distinguishes matching projects and people across connected workspaces', chromiumTest, async t => {

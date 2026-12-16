@@ -48,6 +48,7 @@ export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 export const choices = (values: string[]) => Object.fromEntries(values.map(value => [value, cap(value)]));
 export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 export const projectSearchText = (project: Project) => [project.name, project.workspace].filter(Boolean).join(' · ');
+const displayName = (name: string) => name.trim().replace(/\s+/g, ' ');
 export const peopleScope = (item: RecordItem) => item.teamCopy ? undefined : item.scope;
 export const participants = (item: RecordItem) => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(Boolean);
 export const closed = (item: RecordItem) =>
@@ -64,13 +65,15 @@ export function projectData(data: Snapshot) {
   const scopes = Object.keys(data.workspaces);
   const workspaceLabel = (scope?: string) => scopes.length > 1 ? workspace(scope)?.name : undefined;
   const projectSuffix = (project: Project, candidates = data.projects) => {
-    if (!candidates.some(p => p.id !== project.id && p.name === project.name)) return;
+    const name = displayName(project.name);
+    if (!candidates.some(p => p.id !== project.id && displayName(p.name) === name)) return;
     return project.scope ? workspaceLabel(project.scope) ?? 'Team' : 'Local';
   };
   const projectLabel = (project: Project, candidates?: Project[]) =>
     [project.name, projectSuffix(project, candidates)].filter(Boolean).join(' · ');
   const personSuffix = (name: string, scope?: string) => {
-    if (![undefined, ...scopes].some(other => other !== scope && roster(other).includes(name))) return;
+    const label = displayName(name);
+    if (![undefined, ...scopes].some(other => other !== scope && roster(other).some(person => displayName(person) === label))) return;
     return scope ? workspaceLabel(scope) ?? 'Team' : 'Personal';
   };
   const projectFor = (id: string) => data.projects.find(p => p.id === id);
