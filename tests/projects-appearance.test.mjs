@@ -60,7 +60,7 @@ test('Projects separates task artwork from imported status and keeps the editor 
   await picker.click();
   await page.getByRole('option').first().waitFor();
   assert.deepEqual(await page.getByRole('option').allInnerTexts(),
-    ['To do', 'In progress', 'Paused', 'Needs decision', 'Done', 'Backlog', 'Canceled', 'Duplicate']);
+    ['To do', 'In progress', 'In review', 'Paused', 'Needs decision', 'Done', 'Backlog', 'Canceled', 'Duplicate']);
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 360, height: 760 });
   await page.reload();
@@ -82,6 +82,39 @@ test('Projects separates task artwork from imported status and keeps the editor 
   await page.getByRole('button', { name: 'Status', exact: true }).click();
   await page.getByRole('button', { name: 'To do', exact: true }).click();
   assert.equal(await rows.count(), 2);
+});
+
+test('work that waits on a person leads its project and keeps its own icon', chromiumTest, async t => {
+  const items = ['In progress', 'In review', 'Done', 'Needs decision', 'Awaiting release'].map((status, i) => ({
+    id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status, kind: 'task', bucket: 'work',
+    title: status + ' task', description: '', comments: [], plan: 'Now',
+  }));
+  const page = await projectsPage(t, {
+    items, projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},
+  });
+  await page.goto(origin);
+  const rows = page.locator('main .row');
+  await rows.first().waitFor();
+  assert.deepEqual(await rows.allInnerTexts(), ['Needs decision task', 'In review task']);
+  await page.goto(origin + '?project=personal');
+  await rows.first().waitFor();
+  assert.deepEqual(await page.locator('.group h2').allInnerTexts(), ['Needs decision\n1', 'In review\n1', 'Now\n2']);
+  assert.equal(await page.locator('.status-icon').nth(1).getAttribute('aria-label'), 'In review');
+  const icons = await page.locator('svg.status-icon').evaluateAll(nodes => nodes.map(node => node.querySelector('path').getAttribute('fill')));
+  assert.equal(new Set(icons).size, 3);
+  const unknown = rows.filter({ hasText: 'Awaiting release task' });
+  assert.equal(await unknown.locator('.status-icon').getAttribute('aria-label'), 'Awaiting release');
+  await unknown.click();
+  assert.equal(await page.getByRole('combobox', { name: 'Status' }).innerText(), 'Awaiting release');
+  await page.goto(origin + '?item=sample-1');
+  const picker = page.getByRole('combobox', { name: 'Status' });
+  await picker.waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Pause', exact: true }).count(), 0);
+  await page.setViewportSize({ width: 360, height: 900 });
+  await page.getByText('Details', { exact: true }).click();
+  await picker.click();
+  await page.getByRole('option', { name: 'Duplicate' }).waitFor();
+  assert.ok(await page.locator('.menu .options').evaluate(list => list.scrollHeight <= list.clientHeight));
 });
 
 test('a pending status edit keeps the imported precondition and submits only canonical labels', chromiumTest, async t => {

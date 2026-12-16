@@ -241,8 +241,8 @@ test('Projects rejects invalid edit values before adding them to the outbox', t 
   });
   assert.equal(cli.status, 2, cli.stdout);
   assert.equal(JSON.parse(cli.stdout).error,
-    'Choose a status: Backlog, To do, In progress, Needs decision, Paused, Done, Canceled, Duplicate.');
-  for (const [field, value] of Object.entries({ status: 'In review', kind: 'epic', bucket: 'other', title: '', unknown: 'value' })) {
+    'Choose a status: Backlog, To do, In progress, In review, Needs decision, Paused, Done, Canceled, Duplicate.');
+  for (const [field, value] of Object.entries({ status: 'Reviewing', kind: 'epic', bucket: 'other', title: '', unknown: 'value' })) {
     assert.equal(submitProject({ ...input, operation: randomUUID(), before: { [field]: null }, changes: { [field]: value } }).status, 400, field);
   }
   assert.deepEqual(projectSubmissions(), []);
@@ -632,6 +632,28 @@ test('a damaged sibling import and unreadable shared edits leave healthy records
   assert.equal(data.items[0].readOnly, true);
   assert.ok(data.workspaces[scope].version);
   assert.ok(a(comment).error);
+});
+
+test('a status from a newer copy keeps team edits readable and the record writable', t => {
+  const { a, robin, scope, git, put, remote } = setup(t);
+  const uuid = randomUUID();
+  assert.deepEqual(a({ action: 'create', uuid, title: 'Take notes', kind: 'task' }), { uuid });
+  git('pull', '-q', '--ff-only', remote, 'main');
+  const file = 'projects/work/changes.json';
+  const changes = JSON.parse(readFileSync(join(robin.home, '..', file), 'utf8'));
+  put(file, { ...changes, edits: [{ uuid: guide.uuid, comments: [], status: 'Awaiting release', updatedBy: 'Alex' }] });
+  git('commit', '-qam', 'Set a newer status');
+  git('push', '-q', remote, 'main');
+  assert.equal(a({ action: 'refresh' }).error, undefined);
+  const data = robin.request();
+  assert.equal(data.warning, undefined);
+  assert.equal(data.workspaces[scope].readOnly, false);
+  assert.deepEqual(data.items.map(item => [item.title, item.status]).sort(), [['Field guide', 'Awaiting release'], ['Take notes', 'To do']]);
+  const edit = { action: 'edit', uuid: guide.uuid, before: { status: 'Awaiting release' } };
+  assert.equal(a({ ...edit, changes: { status: 'Awaiting launch' } }).reason, 'status');
+  assert.deepEqual(a({ ...edit, before: { title: guide.title }, changes: { title: 'New guide' } }), { uuid: guide.uuid });
+  assert.equal(robin.request().items.find(item => item.uuid === guide.uuid).status, 'Awaiting release');
+  assert.deepEqual(a({ ...edit, changes: { status: 'In review' } }), { uuid: guide.uuid });
 });
 
 test('a refused edit keeps the reason the panel acts on', t => {

@@ -3,7 +3,8 @@
 ## The lifecycle
 
 For Oner apply only supported fields. Take the status for each moment from the table in the
-[CLI guide]({{repo_dir}}/docs/projects-cli.md), which replaces the Status column below.
+[CLI guide]({{repo_dir}}/docs/projects-cli.md). It agrees with the Status column below, except
+that work waiting on a decision or an action gets `Needs decision`.
 Use an edit for the human assignee, checklist and status. Keep the pull request in the team
 task until the verified result comment. Check existing comments before posting, since Oner
 comments are append-only. Keep technical updates in the team task. For external trackers

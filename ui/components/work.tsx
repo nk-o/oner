@@ -23,7 +23,9 @@ function Stack({id,items}: {id:string; items: RecordItem[]}) {
   </section>;
 }
 
-const prioritize = (a: RecordItem,b: RecordItem) => Number(statusLabel(b.status) === 'Needs decision') - Number(statusLabel(a.status) === 'Needs decision');
+// These wait on a person and come first, the last one on top.
+const waiting = ['In review','Needs decision'];
+const prioritize = (a: RecordItem,b: RecordItem) => waiting.indexOf(statusLabel(b.status)) - waiting.indexOf(statusLabel(a.status));
 
 export function Home() {
   const {items} = useProjects();
@@ -162,7 +164,8 @@ export function ProjectPage({project}: {project: Project}) {
     return i.bucket === bucket && (bucket === 'history' || current(i));
   }).sort(prioritize);
   const groups = Map.groupBy(visible,i => {
-    if (bucket === 'work' && statusLabel(i.status) === 'Needs decision') return 'Needs decision';
+    const status = statusLabel(i.status);
+    if (bucket === 'work' && waiting.includes(status)) return status;
     if (bucket === 'plans') return i.plan!;
     return (bucket !== 'work' && i.groupTitle) || i.plan || i.groupTitle || i.area || 'Other';
   });

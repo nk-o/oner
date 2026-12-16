@@ -38,20 +38,20 @@ JSON
 The responses to `list`, `search` and `read` hold `allowed`, the exact values a write accepts for
 `status`, `kind` and `bucket`. Anything else is refused, another letter case included. `search`
 and `read` add `assignee`. When Personal has no such list, any name works. The `review` bucket
-is the app's To sort list and has nothing to do with code review. A record imported from
-another tracker can still show that tracker's value, such as `Completed`. Copy it into `before`
-unchanged and take the new one from `allowed`.
+is the app's To sort list. Work that waits for a review gets the `In review` status and stays in
+its bucket. A record imported from another tracker can still show that tracker's value, such as
+`Completed`. Copy it into `before` unchanged and take the new one from `allowed`.
 
-For an Oner issue this table sets the status, also where the issue-tracker skill's lifecycle
-names another one. Oner has no review status. When only your attempt is dropped and the issue
+For an Oner issue this table sets the status. When only your attempt is dropped and the issue
 still stands, go back to its earlier status, or to the closest one in `allowed`.
 
 | Moment | `status` |
 | --- | --- |
 | Recorded, with no plan to do it yet | `Backlog` |
 | Planned and not started | `To do` |
-| Work started, its pull request is open or in review, or its result is not verified yet | `In progress` |
-| Work cannot go on without someone's decision or action, other than a pull request review | `Needs decision` |
+| Work started, its open pull request covers only part of the issue, or a review sent it back for rework | `In progress` |
+| The author's work on the whole issue is done and waits for a review, a merge or a check of the result. For code, once the pull request that closes the issue opens | `In review` |
+| Work is not done and cannot go on without someone's answer or action | `Needs decision` |
 | Work stopped for now and will resume | `Paused` |
 | Merged or shipped, and verified | `Done` |
 | The issue will not be done | `Canceled` |
