@@ -1,3 +1,6 @@
+import { ArrowDown, ArrowUp, X } from 'lucide-react';
+import { statusLabel } from './status';
+import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { current, peopleScope, participants, personPath, projectLabel, recordPath, resource, useProjects } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
@@ -35,7 +38,7 @@ export function Search() {
     const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
     if (exact && exact.length) group('Records',exact,render);
     else {
-      const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
+      const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,statusLabel(i.status),
         ...participants(i).filter(name => name && roster(peopleScope(i)).includes(name)),...i.comments.map(c => c.body)]));
       group('Projects',projects.filter(p => matches([projectLabel(p),p.description,...(p.links || []).map(l => l.title)])),
         p => <ProjectRow key={p.id} project={p}/>);
@@ -55,9 +58,7 @@ export function Search() {
   },[list,selected,query,open,items]);
   return <>
     <button id="search" aria-label="Search" onClick={show}>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-        <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
-      </svg><kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
+      <Icon name="search" size={20}/><kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
     </button>
     <Modal title="Search projects" open={open} onClose={() => setOpen(false)}>
       <div className="flex items-center">
@@ -80,10 +81,10 @@ export function Search() {
             event.preventDefault();
             setSelected(rows[(index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].href);
           }}/>
-        <button aria-label="Close search" onClick={() => setOpen(false)}>×</button>
+        <button aria-label="Close search" onClick={() => setOpen(false)}><X size={18}/></button>
       </div>
       <div id="results" ref={setList}>{groups.length ? groups : <h2>No matches</h2>}</div>
-      <small className="tips">↑ ↓ Navigate · Enter Open · ⌘ / Ctrl Enter New tab · Esc Close</small>
+      <small className="tips"><ArrowUp size={13}/><ArrowDown size={13}/> Navigate · Enter Open · ⌘ / Ctrl Enter New tab · Esc Close</small>
     </Modal>
   </>;
 }
