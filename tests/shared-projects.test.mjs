@@ -266,6 +266,7 @@ test('Projects hides failed edits only after later confirmations cover every fie
   const otherRecord = randomUUID();
   assert.equal(a({ action: 'create', uuid: otherRecord, title: 'Separate task', kind: 'task' }).uuid, otherRecord);
   const unrelated = failed({ status: 'Completed' }, { uuid: otherRecord });
+  const previousConnection = failed({ status: 'Completed' }, { team: 'b'.repeat(64) });
   const olderReceipt = randomUUID();
   assert.equal(journal.entry(scope, olderReceipt).save({ state: 'confirmed', createdAt: 2,
     body: { ...input, operation: olderReceipt }, result: { uuid: guide.uuid } }), true);
@@ -286,6 +287,10 @@ test('Projects hides failed edits only after later confirmations cover every fie
   assert.equal(visible(twoFields), undefined);
   assert.equal(visible(untouched), 'blocked');
   assert.equal(visible(unrelated), 'blocked');
+  assert.equal(visible(previousConnection), 'blocked');
+  const interrupted = failed({ status: 'Completed' });
+  syncProjectWorkspace(scope, version);
+  assert.equal(visible(interrupted), undefined);
   const item = robin.request().items.find(item => item.uuid === guide.uuid);
   assert.deepEqual([item.status, item.title, item.description], ['Done', 'Saved title', guide.description]);
 });

@@ -32,6 +32,11 @@ const fields = {
   plan: value => value === null || present(value),
 };
 
+function invalidEditField(key, value) {
+  if (Object.hasOwn(fields, key) && fields[key](value)) return;
+  return { status: 400, error: key === 'status' ? `Choose a status: ${statuses.join(', ')}.` : 'Invalid field.' };
+}
+
 function apply(body, items, local, available, resolveProject, roster) {
   const { action, uuid, project, title, kind, description = '' } = body;
   const item = items.find(row => row.uuid === uuid);
@@ -62,9 +67,9 @@ function apply(body, items, local, available, resolveProject, roster) {
   } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
     const conflicts = {};
     for (const [key, value] of Object.entries(body.changes)) {
-      if (!Object.hasOwn(fields, key) || !fields[key](value) || (key === 'project' && !available.has(value))) {
-        return { status: 400, error: 'Invalid field.' };
-      }
+      const problem = invalidEditField(key, value);
+      if (problem) return problem;
+      if (key === 'project' && !available.has(value)) return { status: 400, error: 'Invalid field.' };
       if (value === item[key]) continue;
       if (key === 'assignee' && value !== null && roster && !roster.people.includes(value)) {
         return { status: 400, error: 'Choose an assignee from People.' };
@@ -151,6 +156,16 @@ function targetFor(connection, body, published) {
 }
 
 export function validateSubmission(workspace, connection, body) {
+  if (body.action === 'edit') {
+    const changes = Object.entries(body.changes);
+    for (const [key, value] of changes) {
+      const problem = invalidEditField(key, value);
+      if (problem) return problem;
+    }
+    if (!changes.length || changes.some(([key]) => !Object.hasOwn(body.before, key))) {
+      return { status: 400, error: 'Supply before and changes for each edited field.' };
+    }
+  }
   if (!connection?.current() || connection.version !== body.team || !targetFor(connection, body, true).repo ||
       hasLegacyWork(workspace) || hasLegacyWork(connection.repo) ||
       !body.writer || identity(workFolder(workspace), connection.writerKey, connection.team) !== body.writer) return changed;

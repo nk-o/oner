@@ -48,10 +48,12 @@ export function projectJournal(workspace, namespace) {
     const raw = read(file);
     const value = raw === null ? null : JSON.parse(raw);
     if (raw !== null) {
-      const { state, body, result, createdAt } = value ?? {};
+      const { state, body, result, createdAt, savedFields } = value ?? {};
       const complete = state === 'confirmed' || state === 'dismissed';
       if (!validSubmissionBody(body, scope, complete) ||
           !Number.isFinite(createdAt) || !['pending', 'confirmed', 'blocked', 'conflict', 'dismissed'].includes(state) ||
+          (savedFields !== undefined && (state !== 'confirmed' || body.action !== 'edit' ||
+            !Array.isArray(savedFields) || savedFields.some(field => typeof field !== 'string'))) ||
           (state === 'blocked' && typeof result?.error !== 'string') ||
           (state === 'conflict' && (body.action !== 'edit' || !isFields(result?.conflicts) ||
             !Object.keys(result.conflicts).length || Object.keys(result.conflicts).some(key => !Object.hasOwn(body.changes, key))))) {
