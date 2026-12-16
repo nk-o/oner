@@ -7,7 +7,7 @@ import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
 import { pilotCopiesInTeam } from './project-imports.mjs';
-import { changeImage, imageAction, privateImages, teamAvatars, teamImages } from './project-images.mjs';
+import { changeImage, imageAction, privateImages, privateLogo, teamAvatars, teamImages } from './project-images.mjs';
 import { mediaTypes, previewProjectMedia, projectMediaFiles, projectMediaLinks, saveProjectMedia } from './project-media.mjs';
 import { catalogItems, hasLegacyWork, imported, pilot, present, read, readChanges, readRoster, readWork, records, saveLocal, submissionDigest, workFolder, workMedia } from './project-storage.mjs';
 import { revision, workspaceRoot } from './workspace.mjs';
@@ -338,10 +338,14 @@ function readLocal(root, teams, warnings, local) {
     warnings.push('Could not load the local catalog. Check the import and reload.');
   }
   if (pilotProject === pilot) {
-    const filed = local.items.some(item => item.project === pilot) || local.edits.some(edit => !edit.scope && edit.project === pilot);
-    if (source.items.length || filed) projects.push({ id: pilot, name: source.project?.name || 'Visual Portfolio' });
-  } else {
-    for (const uuid of pilotCopiesInTeam(source.items, bound.items, local.edits)) items.delete(uuid);
+    const filed = local.items.some(item => item.project === pilot) || local.edits.some(edit => edit.project === pilot);
+    const project = { id: pilot, name: source.project?.name || 'Visual Portfolio' };
+    if (!source.items.length && !filed) project.logo = privateLogo(root, pilot, warnings);
+    if (source.items.length || filed || project.logo?.src) projects.push(project);
+  } else if (!bound.workspace.readOnly) {
+    const writable = new Set(bound.catalog.projects.filter(project => project.shared).map(project => project.id));
+    const confirmed = bound.items.filter(item => writable.has(item.project));
+    for (const uuid of pilotCopiesInTeam(source.items, confirmed, local.edits)) items.delete(uuid);
   }
   return { projects, items, roster, pilotProject };
 }
@@ -408,9 +412,6 @@ export function projects(body, activity, sharedUuid, scope) {
       statusType: edit.status ? null : item.statusType, comments: [...comments, ...edit.comments] };
   };
   const items = originals.map(merge);
-  if (!body && !connections.size && !warnings.length && !items.length) {
-    warnings.push('To see team tasks, connect a workspace in Settings → Team workspace.');
-  }
   if (!body) return {
     projects, avatar, pilotProject, projectAliases: Object.fromEntries(aliases), people: roster?.people ?? [],
     me: roster?.me ?? 'Me', workspaces, items, warning: warnings.join(' ') || undefined,

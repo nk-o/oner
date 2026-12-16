@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -37,6 +37,7 @@ function fixture(t) {
         changeAccess(home, [origin], 'team', alias);
         return projects().projects.find(project => project.workspace === alias);
       },
+      access(mode) { changeAccess(home, [origin], mode, 'default'); },
       disconnect() { createTeam(home).connect('--personal'); },
       put(file, data) { return put(`${name}/projects/work/${file}`, data); },
     };
@@ -62,7 +63,7 @@ test('a fresh Projects profile has only Personal until a real workspace is conne
   workspace('fresh');
   const initial = projects();
   assert.deepEqual(initial.projects.map(project => project.id), ['personal']);
-  assert.match(initial.warning, /connect.*Settings.*Team workspace/i);
+  assert.equal(initial.warning, undefined);
   const guide = record('TEST-1', 'Publish field guide');
   const shared = remote('shared', [guide]);
   for (const name of ['fresh', 'other-client']) {
@@ -83,14 +84,19 @@ test('the bound workspace supersedes an unedited pilot copy and keeps independen
   const personal = record('TEST-4', 'Personal notes');
   const withLocalMedia = record('TEST-5', 'Notes with a sketch');
   const revised = { ...guide, title: 'Current field guide' };
-  const team = migrated.connect(remote('shared', [revised, edited, personal, withLocalMedia]));
-  const other = migrated.connect(remote('other', [{ ...guide, title: 'Independent field guide' }]), 'other');
   const privateComment = { author: 'Demo', body: 'Private draft feedback' };
   const description = '![Private sketch](/project-media/personal/' + 'a'.repeat(64) + '.png)';
+  const teamDescription = description.replace('/personal/', '/team/');
+  const attachment = { localFile: 'b'.repeat(64) + '.png', title: 'Private chart' };
+  const withLocalAttachment = { ...record('TEST-6', 'Notes with a chart'), attachments: [attachment] };
+  const team = migrated.connect(remote('shared', [revised, edited, personal,
+    { ...withLocalMedia, description: teamDescription }, withLocalAttachment]));
+  const other = migrated.connect(remote('other', [{ ...guide, title: 'Independent field guide' }]), 'other');
+  migrated.access('team');
   migrated.put('imports.json', { pilotProject: team.id, catalog: team.scope });
   migrated.put('catalog.json', { version: 1, projects: [{ id: projectId, items: [guide] }] });
   const importFile = migrated.put(pilot + '.json', { version: 1, project: { id: pilot, name: 'Old guides' },
-    items: [guide, edited, unique, { ...withLocalMedia, description }] });
+    items: [guide, edited, unique, { ...withLocalMedia, description }, withLocalAttachment] });
   const original = readFileSync(importFile, 'utf8');
   migrated.put('local.json', { version: 1, items: [{ ...personal, title: 'Private notes', project: 'personal' }], edits: [
     { uuid: edited.uuid, sourceProject: team.id, title: 'Private reference draft', description, comments: [privateComment] },
@@ -102,7 +108,8 @@ test('the bound workspace supersedes an unedited pilot copy and keeps independen
   assert.deepEqual(titles(edited.uuid), [[team.scope, edited.title], [undefined, 'Private reference draft']]);
   assert.deepEqual(titles(personal.uuid), [[team.scope, personal.title], [undefined, 'Private notes']]);
   assert.equal(data.items.find(item => item.uuid === unique.uuid).project, team.id);
-  assert.equal(data.items.find(item => item.uuid === withLocalMedia.uuid && !item.scope).description, description);
+  assert.equal(data.items.find(item => item.uuid === withLocalMedia.uuid && !item.scope)?.description, description);
+  assert.deepEqual(data.items.find(item => item.uuid === withLocalAttachment.uuid && !item.scope)?.attachments, [attachment]);
   const draft = data.items.find(item => item.uuid === edited.uuid && !item.scope);
   assert.deepEqual(draft.comments, [privateComment]);
   assert.equal(draft.description, description);
@@ -112,4 +119,38 @@ test('the bound workspace supersedes an unedited pilot copy and keeps independen
   assert.equal(fallback.project, pilot);
   assert.equal(fallback.title, guide.title);
   assert.equal(readFileSync(importFile, 'utf8'), original);
+});
+
+test('a read-only team record keeps its editable import', t => {
+  const { workspace, remote } = fixture(t);
+  const client = workspace('client');
+  const guide = record('TEST-1', 'Field guide');
+  const team = client.connect(remote('shared', [guide]));
+  client.put('imports.json', { pilotProject: team.id });
+  client.put(pilot + '.json', { version: 1, project: { id: pilot, name: 'Field guides' }, items: [guide] });
+  client.access('rules');
+  assert.deepEqual(projects().items.map(({ scope, readOnly }) => [scope, Boolean(readOnly)]), [
+    [team.scope, true], [undefined, false],
+  ]);
+});
+
+test('a scoped private draft keeps its filing in the local pilot project', t => {
+  const { workspace, remote } = fixture(t);
+  const client = workspace('client');
+  const guide = record('TEST-1', 'Field guide');
+  const team = client.connect(remote('shared', [guide]));
+  client.put('local.json', { version: 1, items: [], edits: [
+    { uuid: guide.uuid, scope: team.scope, sourceProject: team.id, project: pilot, comments: [] },
+  ] });
+  assert.equal(projects().items.find(item => item.uuid === guide.uuid).project, pilot);
+});
+
+test('a saved logo keeps an otherwise empty local pilot project visible', t => {
+  const { workspace } = fixture(t);
+  const client = workspace('client');
+  const revision = randomUUID();
+  const slot = 'image-' + createHash('sha256').update('logo:' + pilot).digest('hex');
+  client.put(slot + '.json', { revision, digest: 'c'.repeat(64) });
+  assert.equal(projects().projects.find(project => project.id === pilot)?.logo?.src,
+    '/project-images/personal/' + slot + '/' + revision);
 });

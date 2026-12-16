@@ -1,3 +1,4 @@
+import { mediaPath } from '../ui/project-model.mjs';
 import { projectMediaLinks } from './project-media.mjs';
 
 export function pilotCopiesInTeam(imported, shared, edits) {
@@ -10,10 +11,8 @@ export function pilotCopiesInTeam(imported, shared, edits) {
     const commentsShared = item.comments.every(comment => confirmed.comments.some(other =>
       comment.author === other.author && comment.body === other.body));
     const attachmentsShared = item.attachments.every(file => confirmed.attachments?.some(other =>
-      file.localFile ? file.localFile === other.localFile : file.url === other.url));
-    const privateMedia = projectMediaLinks(item.description).filter(ref => !ref.team);
-    const teamMedia = privateMedia.length ? projectMediaLinks(confirmed.description) : [];
-    return commentsShared && attachmentsShared && privateMedia.every(ref =>
-      teamMedia.some(other => other.team && other.name === ref.name));
+      file.url === other.url && mediaPath({}, file.localFile, file.mediaScope) ===
+        mediaPath(confirmed, other.localFile, other.mediaScope)));
+    return commentsShared && attachmentsShared && !projectMediaLinks(item.description).some(ref => !ref.team);
   }).map(item => item.uuid);
 }

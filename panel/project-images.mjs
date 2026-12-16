@@ -120,16 +120,21 @@ export function teamImages(connection, projects, people, images, aliases) {
   return { avatars: Object.fromEntries(avatars), ownAvatar: reference(key, images[key], destination) };
 }
 
-export function privateImages(root, projects, warnings) {
-  function lookup(key) {
-    try { return reference(key, JSON.parse(read(join(root, slot(key) + '.json')))); }
-    catch {
-      warnings.push('Could not read a personal image on this device.');
-      return null;
-    }
+function privateImage(root, key, warnings) {
+  try { return reference(key, JSON.parse(read(join(root, slot(key) + '.json')))); }
+  catch {
+    warnings.push('Could not read a personal image on this device.');
+    return null;
   }
-  for (const project of projects) project.logo = lookup('logo:' + project.id);
-  return lookup('avatar');
+}
+
+export function privateLogo(root, project, warnings) {
+  return privateImage(root, 'logo:' + project, warnings);
+}
+
+export function privateImages(root, projects, warnings) {
+  for (const project of projects) project.logo ??= privateLogo(root, project.id, warnings);
+  return privateImage(root, 'avatar', warnings);
 }
 
 export function changeImage(root, body, project, changes, aliases = [], writerKey) {
