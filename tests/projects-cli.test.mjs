@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -73,6 +73,49 @@ test('Projects CLI requires exact scope and reads Unicode, closed work and liter
   assert.equal(cli('search', { project, query: 'ON-1' }).items[0].title, 'ON-1 migration');
   assert.equal(cli('search', { project, query: 'ON-1', all: true }).items[0].uuid, item.uuid);
   assert.equal(cli('read', { project, reference: 'oner:' + item.uuid }).item.title, 'Café');
+});
+
+test('Projects CLI shows the values an edit accepts before the edit, and the guide uses the same statuses', t => {
+  const { root, cli, connect, git } = fixture(t);
+  const project = 'personal';
+  const uuid = randomUUID();
+  cli('create', { project, operation: uuid, title: 'Receipts' });
+  const { item, allowed } = cli('read', { project, uuid });
+  assert.deepEqual(cli('list').allowed, allowed);
+  assert.deepEqual(cli('search', { project }).allowed, allowed);
+  const set = (field, value, status = 0) => cli('edit', { project, uuid, operation: randomUUID(),
+    before: { [field]: cli('read', { project, uuid }).item[field] ?? null }, changes: { [field]: value } }, status);
+  for (const [field, values] of Object.entries(allowed)) {
+    for (const value of values) assert.equal(set(field, value).state, 'confirmed', field + ': ' + value);
+  }
+  const readOnly = ['uuid', 'project', 'id', 'creator', 'comments', 'createdAt', 'updatedAt'];
+  const open = ['title', 'description', 'assignee', 'executor', 'plan'];
+  assert.deepEqual(Object.keys(item).sort(), [...readOnly, ...open, ...Object.keys(allowed)].sort());
+  for (const field of open) assert.equal(set(field, 'Anything').state, 'confirmed', field);
+
+  const help = execFileSync(process.execPath, [launcher, 'projects', '--help'], { encoding: 'utf8' });
+  for (const [field, values] of Object.entries(allowed)) assert.ok(help.includes(`\n${field}  ${values.join(', ')}\n`), field);
+  const guide = readFileSync('docs/projects-cli.md', 'utf8').split('| Moment | `status` |')[1].split('\n\n')[0];
+  assert.deepEqual([...guide.matchAll(/\| `([^`]+)` \|$/gm)].map(match => match[1]).sort(), [...allowed.status].sort());
+
+  const team = connect('east', 'shop');
+  const seed = join(root, 'seed');
+  git('clone', '-q', join(root, 'east.git'), seed);
+  mkdirSync(join(seed, 'projects/work'), { recursive: true });
+  writeFileSync(join(seed, 'projects/work/catalog.json'), JSON.stringify({ version: 1, projects: [{ id: team.project.split(':')[2],
+    items: [{ uuid, id: 'SHOP-1', title: 'Receipts', description: '', kind: 'task', bucket: 'work', status: 'Completed',
+      creator: 'robin@example.test', assignee: 'Robin', comments: [{ author: 'Robin', body: 'Sent' }], attachments: [] }] }] }));
+  git('-C', seed, 'add', '-A');
+  git('-C', seed, '-c', 'user.name=Robin', '-c', 'user.email=robin@example.invalid', 'commit', '-qm', 'Import');
+  git('-C', seed, 'push', '-q', 'origin', 'main');
+  const shared = cli('read', { project: team.project, uuid, refresh: true });
+  assert.deepEqual(shared.allowed, { ...allowed, assignee: [null, 'Robin', 'Alex'] });
+  const before = { status: 'Completed', assignee: 'Robin' };
+  for (const assignee of ['Alex', 'Robin', null]) {
+    const changes = { status: 'In progress', assignee };
+    assert.equal(cli('edit', { ...team, uuid, operation: randomUUID(), before, changes }).state, 'confirmed', String(assignee));
+    Object.assign(before, changes);
+  }
 });
 
 test('Projects CLI scopes identical records, denies stale or revoked writers, and retries an offline comment once', t => {
