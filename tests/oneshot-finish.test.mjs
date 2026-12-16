@@ -117,3 +117,30 @@ test('checking finish leaves an existing Oner source checkout untouched', (t) =>
   assert.equal(execFileSync(script, ['inbox', '--check', '--log', path], { ...options, env }), 'No finish request.\n');
   assert.equal(readFileSync(exclude, 'utf8'), 'existing\n');
 });
+
+test('older runs retain their recorded finish after the inbox is retired', (t) => {
+  const { run, send, log, inbox, read } = fixture(t);
+  send('finish\n');
+  run('inbox');
+  run('request', '--tick', '1', 'required checks passed');
+  writeFileSync(log, read().replace('Finish. requested\n', ''));
+  rmSync(inbox);
+  assert.equal(run('inbox'), limit);
+  assert.equal(run('inbox', '--check', '--log', log), limit);
+});
+
+test('a read-only check can use legacy state and refuses two distinct workspaces', (t) => {
+  const { options, log, send } = fixture(t);
+  const home = dirname(options.cwd);
+  const legacy = join(home, '.local/share/oner/workspace');
+  const current = join(home, '.oner/workspace');
+  mkdirSync(dirname(legacy), { recursive: true });
+  renameSync(options.env.ONER_WORKSPACE, legacy);
+  const env = { ...options.env, HOME: home, ONER_WORKSPACE: undefined, XDG_DATA_HOME: undefined };
+  const path = log.replace(options.env.ONER_WORKSPACE, legacy);
+  const args = ['inbox', '--check', '--log', path];
+  send('finish\n');
+  assert.equal(execFileSync(script, args, { ...options, env }), limit);
+  mkdirSync(current, { recursive: true });
+  assert.match(spawnSync(script, args, { ...options, env }).stderr, /conflicting paths/);
+});

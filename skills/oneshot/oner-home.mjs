@@ -65,10 +65,14 @@ export function workspacePath({ readOnly = false } = {}) {
   const home = onerHome();
   const source = join(legacyRoot(), 'workspace');
   const destination = join(home, 'workspace');
-  if (readOnly) return destination;
   const journal = join(home, '.oner', 'workspace-migration');
   const from = entry(source);
   const to = entry(destination);
+  if (readOnly) {
+    if (from && !to && isDirectory(source)) return source;
+    if (from && to && !sharesDirectory(source, destination, from, to)) throw conflict(source, destination);
+    return destination;
+  }
   const checkout = entry(join(home, '.git'));
   if (!entry(journal)) {
     if (!from || (!to && forwardsTo(source, destination, from)) || sharesDirectory(source, destination, from, to)) {

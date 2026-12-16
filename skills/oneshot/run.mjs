@@ -239,7 +239,18 @@ function openRun(root, branch, args) {
 const finishNotice = 'Finish: required work only.\n';
 const finishHeader = 'Finish. requested';
 const isFinish = (line) => line.trim().toLowerCase() === 'finish';
-const recordedFinish = (lines) => lines.some((line) => line.trimEnd() === finishHeader);
+
+function recordedFinish(lines) {
+  if (lines.some((line) => line.trimEnd() === finishHeader)) return true;
+  // Older runs kept only the request. A continuation or a second separator can belong to prose.
+  if (!lines.some((line) => /^Inbox\. [1-9]\d* /.test(line)) ||
+      !lines.some((line) => /^## Requests\r?$/.test(line))) return false;
+  return items(lines, 'Requests').some(({ index, open, title }) => {
+    if (lines[index + 1]?.startsWith('  ')) return false;
+    const parts = title.split(' — ');
+    return parts.length === (open ? 1 : 2) && isFinish(parts[0]);
+  });
+}
 
 function inboxMessages(path) {
   checkMigrationConflict(path);
