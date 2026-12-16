@@ -30,7 +30,7 @@ export type Change = {
 };
 export type Values = Record<string, string | null>;
 export type Destination = Project | RecordItem;
-export type Save = (change: Change, target: Destination) => Promise<{state?: string}>;
+export type Save = (change: Change, target: Destination) => Promise<{state?: string; operation?: string}>;
 export const params = new URLSearchParams(location.search);
 export const agents = params.get('agents') === '1';
 export const view = params.get('view');

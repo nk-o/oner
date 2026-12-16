@@ -86,10 +86,11 @@ async function submitShared(body: Change & {project:string; replace?:string; rep
   const change = { ...body, operation: crypto.randomUUID() };
   drafts.enqueue(change);
   try {
-    return await handOff(submissionScope(change), change.operation);
+    const result = await handOff(submissionScope(change), change.operation);
+    return { ...result, operation: change.operation };
   } catch (error) {
     if (terminal(error)) throw error;
-    return { state: 'pending' };
+    return { state: 'pending', operation: change.operation };
   } finally {
     publish({});
   }

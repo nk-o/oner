@@ -373,6 +373,7 @@ test('two panels converge without manual refresh, recover offline work and resol
     await b.getByRole('radio', { name: /Team version/ }).check();
     await b.getByRole('button', { name: 'Apply choices' }).click();
     await b.locator('#sync-status details').waitFor({ state: 'hidden' });
+    assert.equal(await title(b).inputValue(), 'Revised guide');
     renameSync(remote, remote + '.offline');
     await comment(b).fill('Read this later');
     await comment(b).press('Control+Enter');

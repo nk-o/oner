@@ -159,7 +159,7 @@ article :is(textarea[name=title], .prose):focus-visible { outline: 1px solid #d6
 .prose p:empty { height: .85em; }
 .prose p:only-child:has(>br:only-child)::before { content: 'Add a description…'; color: var(--quiet); pointer-events: none; float: left; height: 0; }
 article .syntax { display: none; }
-article form[data-dirty] .prose:focus .syntax { display: inline; color: var(--quiet); }
+article form[data-dirty] .prose .syntax { display: inline; color: var(--quiet); }
 .embedded { display: inline-block; border-radius: 6px; background: var(--soft); padding: 2px 8px; color: var(--quiet); font-size: 13px; }
 h3, .heading { font-size: 18px; font-weight: 580; }
 .prose a, figure a { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
