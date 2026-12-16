@@ -425,7 +425,8 @@ run_codex() {
 }
 
 codex_run() {
-  local one=0 mark=0 log="$outdir/codex.log"
+  local one=0 mark=0 log="$outdir/codex.log" sandbox=read-only
+  if [ "$mode" = consult ]; then sandbox=workspace-write; fi
   if [ -f "$log" ]; then mark="$(wc -l <"$log" | tr -d ' ')"; fi
   local copy="$outdir/codex-repository"
   rm -rf -- "$copy" || return
@@ -434,7 +435,7 @@ codex_run() {
     cd "$copy" || exit
     codex exec --ignore-user-config --ignore-rules \
       -c model="$codex_model" -c model_reasoning_effort="$codex_effort" \
-      -c sandbox_mode=workspace-write -c approval_policy=never \
+      -c sandbox_mode="$sandbox" -c approval_policy=never \
       -c sandbox_workspace_write.network_access=false \
       -c 'sandbox_workspace_write.writable_roots=[]' \
       -c sandbox_workspace_write.exclude_slash_tmp=true \

@@ -10,6 +10,12 @@ If the Codex sandbox refuses writes to Oner state, get the absolute directory fr
 For a writable directory the host already grants, use the same path for the dispatcher and
 its workers; the board, inbox, and run state must all resolve to the same workspace.
 
+For [QA and review](checks.md), never use `delegate_task`. Neither `shared` nor `worktree`
+enforces read-only access. A role label, approval mode or pasted agent body cannot restrict
+tools. Use a native typed role only if the host guarantees those restrictions, including
+for MCP tools. Otherwise take the inline fallback. This takes precedence over the launch
+instructions below.
+
 Use the native subagent tool for a child with the same provider, an available model, and no
 extra settings. Use `delegate_task` for a background child, a different provider, named
 settings, a separate checkout, or a request that names that tool. Use `isolation: "worktree"`

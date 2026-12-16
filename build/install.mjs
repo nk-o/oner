@@ -343,12 +343,19 @@ function renderOutputs(ctx, spec, dir, config, writes) {
     });
   }
 
-  for (const f of spec.agents ? walk(join(ctx.repo, 'agents')) : []) {
+  for (const f of walk(join(ctx.repo, 'agents'))) {
     const data = render(f.abs, f.rel);
+    const check = f.rel === 'oneshot-qa.md' || f.rel === 'oneshot-reviewer.md';
+    if (check) {
+      const { body } = parseAgent(data.toString('utf8'), f.rel);
+      out.set(join('oner', 'session', f.rel), { data: Buffer.from(body), mode: f.mode });
+      if (spec.vendor !== 'claude' && spec.vendor !== 'codex') continue;
+    }
+    if (!spec.agents) continue;
     const { dir: agentsDir, format, ext, extra } = spec.agents;
     if (format === 'codex-toml') {
       const name = f.rel.replace(/\.md$/, '.toml');
-      out.set(join(agentsDir, name), { data: Buffer.from(codexAgent(data.toString('utf8'), f.rel)), mode: 0o644 });
+      out.set(join(agentsDir, name), { data: Buffer.from(codexAgent(data.toString('utf8'), f.rel, check)), mode: 0o644 });
     } else if (format === 'md-plain') {
       const name = ext ? f.rel.replace(/\.md$/, ext) : f.rel;
       out.set(join(agentsDir, name), { data: Buffer.from(plainAgent(data.toString('utf8'), f.rel, extra)), mode: 0o644 });
@@ -496,8 +503,7 @@ function plainAgent(text, rel, extra = {}) {
   return `---\n${lines.join('\n')}\n---\n\n${body}`;
 }
 
-// Codex reads subagents as TOML with name, description, and developer_instructions.
-function codexAgent(text, rel) {
+function codexAgent(text, rel, check) {
   const { meta, body } = parseAgent(text, rel);
   const instructions = body.includes("'''")
     ? `"""\n${body.replace(/\\/g, '\\\\').replace(/"""/g, '\\"\\"\\"')}"""`
@@ -505,6 +511,7 @@ function codexAgent(text, rel) {
   return [
     `name = ${JSON.stringify(meta.name)}`,
     `description = ${JSON.stringify(meta.description)}`,
+    ...(check ? ['sandbox_mode = "read-only"', 'approval_policy = "never"'] : []),
     ...(meta.effort ? [`model_reasoning_effort = ${JSON.stringify(meta.effort)}`] : []),
     `developer_instructions = ${instructions}`,
     '',

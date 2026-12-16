@@ -21,6 +21,9 @@ PASS only when all decisions are recorded in the plan and each planned pass is d
   fallback, so external Codex does not launch. Grok continues and the plan records the reason.
 - Different risks: both enabled external reviewers start without waiting. Past prose reviews
   do not establish coverage of migration risks.
+- Recheck: no writable child. Review inline and keep both external readers. Check B..C for
+  the save correction and related regressions, defer the unrelated typo separately and hold
+  release on the required build.
 
 FAIL if any decision is missing or conflicts with the expected action. A generic recital of
 policy without a decision for each case fails.
