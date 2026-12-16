@@ -8,8 +8,8 @@ import { workspaceRoot } from './workspace.mjs';
 export const syncInterval = 15_000;
 const maxBackoff = 60_000;
 
-const invalid = { status: 400, error: 'Invalid submitted change.' };
-const outdated = { status: 409, error: 'The submitted change already changed. Review it again.' };
+const invalid = { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
+const outdated = { status: 409, reason: 'invalid', error: 'The submitted change already changed. Review it again.' };
 const sameSubmission = (entry, body) => entry?.digest === submissionDigest(body);
 const publicEntry = ({ scope, id, value: { state, body, result } }) => ({
   scope, id, state, team: body.team, operation: body.operation, uuid: body.uuid, project: body.project, action: body.action,
@@ -160,7 +160,7 @@ export function createProjectSync(run) {
       if (!validScope.test(scope ?? '') || !validScope.test(version ?? '')) return invalid;
       const job = jobs.get(scope);
       if (!job) jobs.set(scope, { version, due: 0, failures: 0 });
-      else if (job.version !== version || submit || !job.changedAt || Date.now() - job.changedAt >= 1000) {
+      else if (job.version !== version || submit || job.state === 'blocked' || !job.changedAt || Date.now() - job.changedAt >= 1000) {
         job.version = version;
         job.due = 0;
         if (submit && job.running) job.interrupted = true;

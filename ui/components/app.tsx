@@ -4,13 +4,14 @@ import { createRoot } from 'react-dom/client';
 import { Menu } from '@base-ui/react/menu';
 import { Modal, Tip, Summary } from './controls';
 import { agents, Context, params, path, useProjects, view } from './model';
-import { context, Identify, load, Notices, usePanel, wake } from './sync';
+import { context, Identify, load, usePanel, wake } from './sync';
 import { DraftCopy } from './forms';
 import { Composer } from './composer';
 import { Article, Properties } from './detail';
 import { Directory, Home, People, ProjectInfo, ProjectPage } from './work';
 import { Search } from './search';
 import { Settings } from './settings';
+import { Unsaved } from './unsaved';
 
 const settings = ['settings','workspace','skills'].includes(view ?? '');
 const toggle = new URL(location.href);
@@ -54,6 +55,7 @@ function Header({ready}: {ready:boolean}) {
         <path stroke="white" strokeWidth="5" strokeLinecap="round" d="M26 29v5m12-6v5"/>
       </svg>Oner
     </a>
+    {ready && <Unsaved/>}
     <nav aria-label="Main">
       <a href={path({view:'projects'})} aria-current={view === 'projects' ? 'page' : undefined}>Projects</a>
       <a href={path({view:'people'})} aria-current={view === 'people' ? 'page' : undefined}>People</a>
@@ -113,7 +115,7 @@ function App() {
   const {data,error,identification} = usePanel();
   return <Context.Provider value={data ? context(data) : null}>
     <Header ready={!!data}/>
-    {settings ? <>{data && <Notices/>}<Settings/></> : data ? <><Notices/><Work/></> :
+    {settings ? <Settings/> : data ? <Work/> :
       <main>{error ? <>Could not load projects. <a href={location.href}>Retry</a></> : 'Loading projects…'}</main>}
     {identification && <Identify request={identification}/>}
   </Context.Provider>;

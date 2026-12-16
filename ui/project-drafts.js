@@ -74,14 +74,14 @@ export async function projectDrafts(profile) {
       const order = Math.max(Date.now(), ...list(outgoing).map(({ value }) => value.order + 1));
       localStorage.setItem(outgoing + change.operation, JSON.stringify({ change, order }));
     },
-    reject(change, error) {
+    reject(change, { error, reason }) {
       const key = outgoing + change.operation;
       const raw = localStorage.getItem(key);
-      if (raw !== null) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), error }));
+      if (raw !== null) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), error, reason }));
     },
     acknowledged: operation => localStorage.removeItem(outgoing + operation),
     submissions: () => list(outgoing).sort((a, b) => a.value.order - b.value.order)
-      .map(({ value }) => ({ ...value.change, ...(value.error && { error: value.error }) })),
+      .map(({ value }) => ({ ...value.change, ...(value.error && { error: value.error, reason: value.reason }) })),
     sequence: (scope, submit) => navigator.locks ? navigator.locks.request(outgoing + scope, submit) : submit(),
   };
 }

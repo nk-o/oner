@@ -1,8 +1,8 @@
-import { useState, useSyncExternalStore } from 'react';
-import { buckets, itemFor, projectWrite } from '../project-model.mjs';
+import { useSyncExternalStore } from 'react';
+import { projectWrite, refusalReason } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
-import { agents, params, projectData, recordPath, useProjects, type Change, type Data, type Drafts, type Save, type Values } from './model';
-import { Modal, Summary } from './controls';
+import { agents, params, projectData, type Change, type Data, type Drafts, type Save, type Values } from './model';
+import { Modal } from './controls';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -30,23 +30,27 @@ async function post(path: string, body: object) {
   }
   const result = await response.json();
   if (result.profileChanged) throw new Error(result.error);
-  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status, reason: result.reason });
   return result;
 }
 
-type Submission = {
+export type Shared = Change & {project: string; team: string; writer: string; operation: string};
+export type Refusal = {error?: string; reason?: string; status?: number};
+export type Submission = {
   scope: string; id: string; team: string; operation: string; uuid: string; action: string;
-  body: Change; result?: {conflicts?: Values; error?: string}; state: 'pending'|'confirmed'|'blocked'|'conflict';
+  body: Shared; result?: Refusal & {conflicts?: Values}; state: 'pending'|'confirmed'|'blocked'|'conflict';
 };
-type Sync = {
+export type Sync = {
   imageRevision: string;
   workspaces: Record<string, {state?:string; changedAt?:number}>;
   submissions: Submission[];
   damaged: string[];
 };
 type Identification = {name: string; resolve: (name: string) => void};
-type State = {data?: Data; sync: Sync; lost?: boolean; identification?: Identification; error?: boolean};
-let state: State = {sync: {imageRevision:'', workspaces:{}, submissions:[], damaged:[]}};
+// Undo works while a discard waits. After that it is finishing, or it failed and the edit stays.
+export type Discard = {state: 'waiting'; timer: number} | {state: 'finishing'} | {state: 'failed'};
+type State = {data?: Data; sync: Sync; lost?: boolean; refusing?: boolean; identification?: Identification; error?: boolean; discards: Record<string,Discard>};
+let state: State = {sync: {imageRevision:'', workspaces:{}, submissions:[], damaged:[]}, discards: {}};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
 function publish(update: Partial<State>) {
@@ -73,8 +77,13 @@ function handOff(scope: string, operation?: string) {
         if (change.operation === operation) return result;
       } catch (error) {
         if (!terminal(error)) throw error;
-        drafts.reject(change, (error as Error).message);
-        if (change.operation === operation) throw error;
+        // The caller still holds this edit and shows the refusal next to it.
+        if (change.operation === operation) {
+          drafts.acknowledged(operation);
+          throw error;
+        }
+        const {message, status, reason} = error as Error & Refusal;
+        drafts.reject(change, {error: message, reason: refusalReason({error: message, status, reason}, change.changes)});
       }
     }
     return { state: 'pending' };
@@ -87,7 +96,7 @@ function replace(entry: Submission, remove = false) {
   publish({sync: {...state.sync, submissions}});
 }
 
-async function submitShared(body: Change & {project:string; replace?:string; replacesOperation?:string}) {
+export async function submitShared(body: Omit<Shared,'operation'> & {replace?:string; replacesOperation?:string}) {
   const change = { ...body, operation: crypto.randomUUID() };
   drafts.enqueue(change);
   try {
@@ -153,11 +162,13 @@ async function poll() {
   polling = true;
   try {
     const scopes = new Set<string>(drafts.submissions().filter(change => !change.error).map(submissionScope));
-    await Promise.allSettled([...scopes].map(scope => handOff(scope)));
+    const handed = await Promise.allSettled([...scopes].map(scope => handOff(scope)));
+    const refusing = handed.some(result => result.status === 'rejected');
     const previous = state.sync;
     const response = await fetch(endpoint, {headers});
     if (!response.ok) throw new Error();
     const sync: Sync = await response.json();
+    if (refusing !== Boolean(state.refusing)) publish({refusing});
     if (previous !== state.sync || !state.lost && JSON.stringify(previous) === JSON.stringify(sync)) return;
     // A scheduled workspace has no completed read yet. Its checkout may still be switching revisions.
     const completed = Object.entries(sync.workspaces).some(([scope,job]) =>
@@ -222,126 +233,55 @@ export function Identify({request}: {request: Identification}) {
   </Modal>;
 }
 
-function Conflict({entry}: {entry: Submission}) {
-  const {projectFor} = useProjects();
-  const {body, result} = entry;
-  const [address] = useState(() => [entry.scope, entry.id, entry.operation, 'conflict']);
-  const [selection, setSelection] = useState<Record<string,string>>(() => drafts.read(address)?.values ?? {});
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const labels: Record<string,string> = {title:'Title', description:'Description', project:'Project', bucket:'Filed in',
-    plan:'Plan', kind:'Kind', status:'Status', assignee:'Assignee', executor:'Executor'};
-  const display = (key: string, value: string | null) => value === null ? 'Unset' :
-    key === 'project' ? projectFor(value)?.name ?? 'Unavailable project' :
-    key === 'bucket' ? buckets[value as keyof typeof buckets] : value;
-  function copy() {
-    try {
-      for (const label of ['Save changes', 'Save details']) {
-        const before: Values = {}, values: Values = {};
-        for (const [key, value] of Object.entries(body.changes!)) {
-          if (['title','description'].includes(key) !== (label === 'Save changes')) continue;
-          before[key] = body.before![key] ?? '';
-          values[key] = value ?? '';
-        }
-        if (Object.keys(values).length) drafts.saveCopy([entry.scope, entry.team, entry.uuid, false, label], entry.operation, {before, values});
-      }
-      setMessage('Available under Recover a draft');
-    } catch { setMessage('Could not keep a copy on this device'); }
-  }
-  return <form inert={busy} onSubmit={async event => {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    const changes = {...body.changes}, before = {...body.before};
-    for (const [key, current] of Object.entries(result!.conflicts!)) {
-      if (selection[key] === 'team') { delete changes[key]; delete before[key]; }
-      else before[key] = current;
-    }
-    try {
-      if (Object.keys(changes).length) {
-        await submitShared({...body, project:body.project!, changes, before, replace:entry.id, replacesOperation:entry.operation});
-      } else {
-        await resolve(entry,'dismiss');
-      }
-      drafts.save(address,null);
-    } catch (e) { setMessage((e as Error).message); }
-    finally { setBusy(false); }
-  }}>
-    {Object.entries(result!.conflicts!).map(([key,current]) => <fieldset key={key}>
-      <legend>{labels[key] ?? key}</legend>
-      {(['team','mine'] as const).map(value => <label key={value}>
-        <input type="radio" name={key} value={value} required checked={selection[key] === value} onChange={() => {
-          const values = {...selection,[key]:value};
-          setSelection(values);
-          try { drafts.save(address,{values}); } catch { setMessage('Could not keep these choices on this device.'); }
-        }}/>
-        <span>{value === 'team' ? 'Team version' : 'Your version'}</span>
-        <span className="sync-value">{display(key, value === 'team' ? current : body.changes![key])}</span>
-      </label>)}
-    </fieldset>)}
-    <div className="actions"><button className="primary">Apply choices</button>
-      <button type="button" onClick={copy}>Keep a private copy</button><span role="status">{message}</span></div>
-  </form>;
-}
-
-async function resolve(entry: Submission, action: 'dismiss'|'retry') {
+export async function resolve(entry: Submission, action: 'dismiss'|'retry') {
   const {scope,id,operation} = entry;
   const result = await post(endpoint, {action,scope,id,operation});
   if (action === 'dismiss') replace(entry, true);
   else replace(result);
 }
 
-function submittedText(body: Change) {
-  return Object.values(body.changes ?? {text: body.text ?? body.title, description:body.description}).filter(value => value != null).join('\n\n');
+export async function resend(change: Shared) {
+  drafts.enqueue(change);
+  publish({});
+  await handOff(submissionScope(change));
+  publish({});
 }
 
-function ChangeNotice({entry}: {entry: Submission}) {
-  const {items,item,workspace} = useProjects();
-  const target = itemFor(items, entry.uuid, entry.scope);
-  const [error,setError] = useState('');
-  const [busy,setBusy] = useState(false);
-  const image = entry.action === 'logo' || entry.action === 'avatar';
-  const active = item && item === target;
-  if (!active && entry.state === 'pending' && entry.action !== 'create') return null;
-  const title = entry.state === 'conflict' ? 'Review changes' : entry.state === 'blocked' ? 'Change needs attention' : 'Waiting to sync';
-  return <details>
-    <Summary>{[title,workspace(entry.scope)?.name,image ? entry.action : target?.title].filter(Boolean).join(' · ')}</Summary>
-    {!active && target && <a href={recordPath(target)}>Open record</a>}
-    {entry.state === 'conflict' ? <Conflict entry={entry} key={entry.operation}/> : <>
-      <p role="alert">{error || entry.result?.error}</p>
-      {!image && <textarea readOnly aria-label="Submitted text" value={submittedText(entry.body)}/>}
-      {entry.state === 'blocked' && <div className="actions">{(['retry','dismiss'] as const).map(action =>
-        <button key={action} disabled={busy} onClick={async () => {
-          setBusy(true);
-          try { await resolve(entry,action); } catch (e) { setError((e as Error).message); }
-          finally { setBusy(false); }
-        }}>{action === 'retry' ? 'Retry' : 'Dismiss'}</button>)}</div>}
-    </>}
-  </details>;
+export function forget(operation: string) {
+  drafts.acknowledged(operation);
+  publish({});
 }
 
-export function Notices() {
-  const {sync, lost} = usePanel();
-  const {workspace, activeScope, warning} = useProjects();
-  const overview = !['item','project','person'].some(key => params.has(key));
-  const applies = (scope: string) => overview || scope === activeScope;
-  const outgoing = drafts.submissions().filter(change => applies(submissionScope(change)));
-  const entries = sync.submissions.filter(entry => applies(entry.scope));
-  const count = outgoing.filter(change => !change.error).length + entries.filter(entry => entry.state === 'pending').length;
-  return <div id="notices">
-    {warning && <p role="alert" id="warning">{warning}</p>}
-    <section id="sync-status" aria-label="Workspace sync">
-      {lost && <p role="status">Panel unavailable. Changes stay on this device until it reconnects.</p>}
-      {sync.damaged.some(applies) && <p role="alert">Could not read one workspace’s saved submissions. Other workspaces can still sync.</p>}
-      {Object.entries(sync.workspaces).map(([scope,job]) => applies(scope) && workspace(scope) && ['offline','blocked'].includes(job.state ?? '') &&
-        <p role="status" key={scope}>{workspace(scope)!.name}{job.state === 'offline' ? ' offline. Oner will retry.' : ' sync needs attention. Check the workspace and retry.'}</p>)}
-      {!!count && <p role="status">{count === 1 ? 'One change waiting to sync' : count + ' changes waiting to sync'}</p>}
-      {entries.map(entry => <ChangeNotice key={entry.scope+entry.id} entry={entry}/>)}
-      {outgoing.filter(change => change.error).map(change => <details key={change.operation}>
-        <Summary>Change needs attention</Summary><p role="alert">{change.error}</p>
-        <textarea readOnly aria-label="Submitted text" value={submittedText(change)}/>
-        <button onClick={() => { drafts.acknowledged(change.operation); publish({}); }}>Dismiss</button>
-      </details>)}
-    </section>
-  </div>;
+// Resolves once the workspace reports the attempt, or after a few seconds without a report.
+export async function retryWorkspace(scope: string) {
+  const reported = () => state.sync.workspaces[scope]?.changedAt;
+  const before = reported();
+  await wake(scope);
+  for (let wait = 0; wait < 6 && reported() === before; wait++) {
+    await new Promise(next => setTimeout(next, 500));
+    await poll();
+  }
+}
+
+function setDiscard(key: string, next?: Discard) {
+  const {[key]: _, ...discards} = state.discards;
+  publish({discards: next ? {...discards, [key]: next} : discards});
+}
+
+export function discard(key: string, finish: () => Promise<void>) {
+  const timer = window.setTimeout(async () => {
+    setDiscard(key, {state: 'finishing'});
+    try {
+      await finish();
+      setDiscard(key);
+    } catch { setDiscard(key, {state: 'failed'}); }
+  }, 6000);
+  setDiscard(key, {state: 'waiting', timer});
+}
+
+export function undoDiscard(key: string) {
+  const current = state.discards[key];
+  if (current?.state !== 'waiting') return;
+  clearTimeout(current.timer);
+  setDiscard(key);
 }
