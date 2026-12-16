@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  contentLink, itemFor, mediaPath, projectWrite, recordParams, relatedItem,
+  composerDraftVersion, contentLink, itemFor, mediaPath, projectWrite, recordParams, relatedItem,
 } from '../ui/project-model.mjs';
 
 const alpha = 'a'.repeat(64);
@@ -37,6 +37,19 @@ test('personal writes stay personal and team overlays keep their source scope', 
   assert.deepEqual(projectWrite(change, second, { version: 'rev-b', writer: 'Rae' }), {
     ...change, team: 'rev-b', project: second.project, writer: 'Rae',
   });
+});
+
+test('composer ignores a previous team connection for a Personal draft', () => {
+  const personal = { id: 'personal' };
+  assert.equal(composerDraftVersion(personal, undefined, { version: 'rev-a' }), undefined);
+});
+
+test('composer keeps the selected connection for existing scoped drafts', () => {
+  const workspace = { version: 'rev-b' };
+  assert.equal(composerDraftVersion(second, workspace), 'rev-b');
+  assert.equal(composerDraftVersion(second, workspace, { version: 'rev-a' }), 'rev-a');
+  assert.equal(composerDraftVersion(second, workspace, {}), undefined);
+  assert.equal(composerDraftVersion(first, workspace, { version: 'rev-a' }), 'rev-a');
 });
 
 test('attachment media follows its origin, including records filed under team projects', () => {
