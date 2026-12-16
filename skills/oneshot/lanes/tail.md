@@ -1,19 +1,16 @@
 ### Shared tail
 
-Every lane that writes code ends here, after its own steps. The scope of everything below is
-what this run wrote: the branch's diff for a feature or a fix, and the commits since **Base** in
-the run log for a review. The tail is done when what the gate promised is shown working where a
-user touches it, one independent review left nothing open, and the pull request is ready or
-released.
+Every lane that writes code ends here, after its own steps. The scope below is what this run
+wrote: the branch's diff for a feature or a fix, and the commits since **Base** in the run log
+for a review. The tail is done when what the gate promised is shown working where a user touches
+it, one independent review left nothing open, and the pull request is ready or released.
 
 - **Clean the diff.** Read the whole diff once, the delegates' parts included, against
   [`deslop`'s criteria](../../deslop/criteria.md), scoped to the diff. When `deslop` is turned
   off and that file is missing, use **Editing** and **Verifying** in `AGENTS.md` instead. Remove
   what the criteria name, options nothing uses, and edits outside the task. An item they mark
   `DECIDE` stays and goes into the report. A relaxed gate, a behavior change, and a workaround
-  whose cause the change could reach are findings for the review, not cleanups. A second change
-  a user would notice is a follow-up for the report, per **Commits and pull requests** in
-  `AGENTS.md`.
+  whose cause the change could reach are findings for the review, not cleanups.
 - **Green.** Run `green-repo` and paste what it printed into the run log's **Checks**. A
   failure counts as pre-existing only when it also fails on **Base**; log how you showed that,
   and report it rather than fix it here. Then commit what is still uncommitted, so the review
@@ -21,10 +18,11 @@ released.
 - **Verify against the running product.** Show what the gate promised working on the surface a
   user would touch, not on a proxy: the acceptance criteria for a feature, the reproduction from
   step 1 for a fix, the causes from step 1 for a refine, the measurement for a perf change, the
-  failing input each `FIX` named for a review. The suite going green, a unit test, or an
-  inconclusive result is not this. Nothing found here is fixed here, except a migration below
-  that does not apply or takes a used version number: what did not hold is a finding for
-  Resolve, and every result goes into **Checks**.
+  failing input each `FIX` named for a review. The suite going green, a unit test, an
+  inconclusive result, or a check that passed before this request is not this. In a reopened
+  run, rerun the checks the new commits touch and keep the other results with the head they ran
+  on. What did not hold here is a finding for Resolve, except a migration below that does not
+  apply or takes a used version number. Every result goes into **Checks**.
 
   When the repository has a project skill named `verify-<app>` under `.claude/skills/`, drive
   the surface through its CLI with `--out` set to the run folder's `media/`, and add a command
@@ -35,7 +33,7 @@ released.
   is new.
 
   Then run the checks this change calls for, and name in **Checks** which ran and why the rest
-  did not apply. Each catches what the others cannot:
+  did not apply:
   - Server code a build bundles, a background job or workflow, an RPC, or a migration: run that
     path once from the production build against the local stack, seeded with the most data the
     `verify-<app>` **Seed** section can put in front of it, logging the count and reverting the
@@ -52,39 +50,11 @@ released.
     <Base>` names, or `check --all` when it prints `unmapped` files. When the change adds,
     moves, or removes something a user reaches, update `features.json` in the same diff first
     and run `map`. A pin that moved is a finding unless **Assumptions** records the move as
-    intended, because the regression lands in the caller the change had no reason to touch.
+    intended.
 
-  **Migration checks.** A migration or stored shape *only adds* when it is a new table, a new
-  column that is nullable or has a constant default, a non-unique index built without blocking
-  writes where the database can, or a new optional field in a stored record. A unique index, a
-  foreign key, a check or other constraint on existing rows, an existing column made required, a
-  rename, a type change, or a rewrite of rows does more than add, and is on the stop list in
-  **Decisions** in `AGENTS.md`. When the change carries a migration or adds to a stored data
-  shape, run these in a scratch worktree (`git worktree add`, removed after), so the branch's own
-  checkout stays as it is, and paste each result into **Checks** with the head it ran on:
-  1. It applies cleanly to existing rows. Build a scratch database by replaying, in version
-     order through the project's own migration tool, every migration on the default branch,
-     seed it per the project's `verify-<app>` **Seed** section where it has one, then apply
-     this change's migrations.
-  2. The code production runs works on that database. Find that commit with the command
-     **The facts** in the [production reference](../references/production.md) finds; when nothing prints it, take the default branch's head and log
-     `Attention. Production commit unknown, checked the default branch`. Run its tests and its
-     writes to each table or record the change touches, inserts included, against the
-     database from check 1. A stored shape with no migration file gets its own scratch store
-     and this check alone: this change's code writes a record with the new field, then that
-     commit's code reads it and writes it back, and the field is still there.
-  3. No open pull request clashes with it. List them with `gh pr list --state open --limit
-     1000`, and read each one's migration files with `gh api repos/<owner>/<repo>/pulls/<number>/files
-     --paginate`, this one left out. One that takes the same version number, or renames, drops,
-     or alters a table or field this change touches, is logged as `Attention. Clashes with
-     #<number>`, not a stop: whichever merges second meets it in its own checks at merge time.
-
-  A migration of this change that does not apply, or a version number the default branch
-  already took or passed, is renumbered or fixed and checked again. Old code that breaks on it, a default-branch
-  change that cannot be reconciled with it, and a check that cannot run are hard stops. The
-  checks hold for one head: run them again on the exact head right before it merges, wherever
-  the merge happens (**Release**, a series `merge` action, or `pr-wait`'s merge), whenever
-  **Checks** names another head or the default branch moved since.
+  **Migration checks.** When the change carries a migration or adds to a stored data shape, read
+  [the migration checks](../references/migration-checks.md). They say what *only adds*, run in
+  a scratch worktree, and hold for one head: the one that merges.
 
 - **Review.** Apply [QA and review]({{target_dir}}/oner/session/checks.md) before launching
   any reader. Each works independently. Finish inline passes first, then start the remaining

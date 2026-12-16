@@ -69,7 +69,7 @@ and reading the source is not measuring.
    A target the run did not reach is reported as the number and the multiple it did reach,
    with the floor and what stands between them, never as met. When a goal run kept no change
    to the repository, revert its benchmark commit, keep a copy in the run folder, and end per
-   **A run can end without a pull request** in the skill.
+   **A run ends at a ready pull request** in the skill.
 
 A change to a running environment rather than to this repository, such as a server setting, a
 plugin's version, or a CDN rule, takes the same steps, and the run log records each one with
@@ -78,7 +78,7 @@ production, needs the user's consent, one of **Things only the user can do** in 
 once every hypothesis that needs none has been tried, with every such change known by then in
 one message, leaving out one the user's standing consent covers or one they declined. Each kept
 environment change, its numbers, and what undoes it go in the report. A run that kept
-environment changes and no commit ends after step 7 per **A run can end without a pull
+environment changes and no commit ends after step 7 per **A run ends at a ready pull
 request** in the skill, with `stopped: environment change, no commit`. A run that kept commits
 runs the tail for them as written.
 

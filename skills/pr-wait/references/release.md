@@ -4,8 +4,8 @@
 
 A change that carries a migration or adds to a stored data shape merges only after its migration checks ran on the exact head that merges and on the default
 branch as it is now: it applies to existing rows, the code production runs works on it, and no
-migration merged since takes its number or alters what it touches. See **Migration checks**
-in the [oneshot tail](../../oneshot/lanes/tail.md).
+migration merged since takes its number or alters what it touches. See the
+[migration checks](../../oneshot/references/migration-checks.md).
 
 Merge only when the task says to merge once the pull request is ready. Never turn on
 auto-merge, the app's switch included. It waits only for required checks, merges at once on a
