@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -41,7 +41,10 @@ function fixture(t) {
       assert.equal(cli('identify', { project, team, name: writer }).state, 'confirmed');
       return { project, team, writer };
     };
-    return { cli, git, ws, connect };
+    const panel = body => JSON.parse(run(process.execPath, '--input-type=module', '-e',
+      `import { projects } from ${JSON.stringify(new URL('../panel/projects.mjs', import.meta.url))};
+       console.log(JSON.stringify(projects(${JSON.stringify(body)})));`));
+    return { cli, git, ws, connect, panel };
   };
   return { root, member, ...member('Alex', '.codex') };
 }
@@ -87,6 +90,8 @@ test('Projects CLI scopes identical records, denies stale or revoked writers, an
   assert.equal(cli('comment', { ...comment, writer: 'Someone else' }, 1).state, 'blocked');
   const remote = join(root, 'east.git');
   renameSync(remote, remote + '.offline');
+  const first = { ...comment, text: 'First review', operation: randomUUID() };
+  assert.equal(cli('comment', first, 1).state, 'pending');
   assert.equal(cli('comment', comment, 1).state, 'pending');
   assert.equal(cli('comment', comment, 1).state, 'pending');
   assert.equal(cli('read', { project: east.project, uuid, refresh: true }, 1).state, 'blocked');
@@ -94,7 +99,7 @@ test('Projects CLI scopes identical records, denies stale or revoked writers, an
   renameSync(remote + '.offline', remote);
   assert.equal(cli('retry', { ...east, operation }).state, 'confirmed');
   assert.equal(cli('comment', comment).state, 'confirmed');
-  assert.deepEqual(cli('read', { project: east.project, uuid }).item.comments.map(c => c.body), [comment.text]);
+  assert.deepEqual(cli('read', { project: east.project, uuid }).item.comments.map(c => c.body), [first.text, comment.text]);
   assert.deepEqual(cli('read', { project: west.project, uuid }).item.comments, []);
   const queued = { ...comment, ...west, operation: randomUUID() };
   const second = join(root, 'west.git');
@@ -112,7 +117,7 @@ test('Projects CLI scopes identical records, denies stale or revoked writers, an
 });
 
 test('native Oner assignment links one shared outcome across agents and keeps technical checks off the issue', t => {
-  const { member, cli, connect, ws } = fixture(t);
+  const { root, member, cli, connect, ws, git } = fixture(t);
   const a = connect('studio', 'shop');
   const b = member('Robin', '.claude');
   const other = b.connect('studio', 'shop', false);
@@ -132,7 +137,13 @@ test('native Oner assignment links one shared outcome across agents and keeps te
   b.cli('comment', { ...other, uuid, operation: randomUUID(), text: 'Ready' });
   cli('edit', { ...a, uuid, operation: randomUUID(), before: { assignee: null }, changes: { assignee: 'Robin' } });
   const registration = { ...a, uuid, goal: 'Check receipt totals' };
+  const hook = join(root, 'studio.git/hooks/pre-receive');
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const queued = cli('register', registration, 1);
+  assert.equal(queued.state, 'pending');
+  rmSync(hook);
   const { task } = cli('register', registration);
+  assert.equal(task, queued.task);
   assert.match(task, /^t-[a-f0-9]{24}$/);
   assert.equal(b.cli('register', { ...registration, ...other }).task, task);
   ws('task', 'set', task, '--executor', 'Codex');
@@ -147,4 +158,49 @@ test('native Oner assignment links one shared outcome across agents and keeps te
   assert.equal(item.executor, null);
   assert.deepEqual(item.comments.map(c => c.body), ['Ready']);
   assert.equal(b.cli('search', { project: other.project, all: true }).items.length, 1);
+  git('remote', 'set-url', 'origin', 'https://example.test/team/docs.git');
+  ws('access', 'team', '--workspace', 'studio');
+  ws('project', 'add', '--name', 'Docs', '--purpose', 'Guides');
+  const next = cli('list').projects.find(p => p.name === 'Docs').id;
+  const move = { ...a, uuid, operation: randomUUID(), before: { project: a.project }, changes: { project: next } };
+  assert.equal(cli('edit', move).state, 'confirmed');
+  assert.equal(cli('edit', move).state, 'confirmed');
+  assert.equal(b.cli('read', { project: other.project, reference: details.tracker, refresh: true }).item.project, next);
+  assert.equal(b.cli('read', { project: other.project, uuid }, 2).state, 'blocked');
+});
+
+test('personal edit receipts survive an intervening panel edit, reject key reuse and confirm repeated moves', t => {
+  const { cli, panel } = fixture(t);
+  const project = 'personal';
+  const uuid = randomUUID();
+  cli('create', { project, operation: uuid, title: 'Before' });
+  const edit = { project, uuid, operation: randomUUID(), before: { title: 'Before' }, changes: { title: 'After' } };
+  assert.equal(cli('edit', edit).state, 'confirmed');
+  assert.deepEqual(panel({ action: 'edit', uuid, before: { title: 'After' }, changes: { title: 'Before' } }), { uuid });
+  assert.equal(cli('edit', edit).state, 'confirmed');
+  assert.equal(cli('read', { project, uuid }).item.title, 'Before');
+  assert.equal(cli('edit', { ...edit, changes: { title: 'Different' } }, 1).state, 'blocked');
+  assert.equal(panel({ ...edit, action: 'edit', operation: 'bad' }).status, 400);
+  const destination = cli('list').projects.find(p => p.id !== project).id;
+  const move = { project, uuid, operation: randomUUID(), before: { project }, changes: { project: destination } };
+  assert.equal(cli('edit', move).state, 'confirmed');
+  assert.equal(cli('edit', move).state, 'confirmed');
+  assert.equal(cli('read', { project: destination, uuid }).item.title, 'Before');
+});
+
+test('private filings stay in Personal and hyphenated search terms do not match ID prefixes', t => {
+  const { cli, panel, connect } = fixture(t);
+  const team = connect('studio', 'shop');
+  const uuid = randomUUID();
+  panel({ action: 'create', project: team.project, title: 'On-call UTF-8', kind: 'task', uuid });
+  const project = 'personal';
+  assert.equal(cli('read', { project, uuid }).item.title, 'On-call UTF-8');
+  assert.equal(cli('search', { project, query: 'on-call' }).items[0].uuid, uuid);
+  assert.equal(cli('search', { project, query: 'utf-8' }).items[0].uuid, uuid);
+  for (let i = 2; i <= 10; i++) cli('create', { project, operation: randomUUID(), title: 'Extra ' + i });
+  assert.deepEqual(cli('search', { project, query: 'ON-1 Extra' }).items, []);
+  assert.equal(cli('search', { project, query: 'ON-10 Extra' }).items[0].title, 'Extra 10');
+  cli('comment', { project, uuid, operation: randomUUID(), text: 'Private' });
+  assert.equal(cli('read', { project, uuid }).item.comments[0].body, 'Private');
+  assert.deepEqual(cli('search', { project: team.project, all: true }).items, []);
 });

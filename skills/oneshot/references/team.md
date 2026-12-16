@@ -65,7 +65,8 @@ redo what it breaks, then run the acknowledgement command shown and repeat the r
 Use the [checkout context](#what-an-agent-reads), the current local run or board entry, and
 `task list` to match a request to an existing task. Read the match with `task show <id>` and
 check its linked issue through [the tracker home]({{skills_dir}}/issue-tracker/SKILL.md#the-home).
-Resolve `oner:<uuid>` in this task's workspace and project. If the tracker is unavailable, leave that
+Read `oner:<uuid>` as a `reference` from the owning project. A moved issue returns its
+current project within the same workspace. Keep the existing execution task in its repository. If the tracker is unavailable, leave that
 work pending and pause, publish, or finish no team task until the issue can be read. A question gets an answer through the active client. Append a
 follow-up to the existing result. Create or reuse one tracker issue for a result that can
 independently be assigned, deferred, or canceled. A request to create, assign, or defer a

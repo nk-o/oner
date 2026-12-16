@@ -28,7 +28,7 @@ JSON
 | Command | Fields in addition to the project and any team write fields |
 | --- | --- |
 | search | Optional `query` matches words in the id, title or description. Use `all:true` to include completed and agent history. |
-| read | One exact displayed `id` or stable `uuid`. Returns the record, comments and attachments. |
+| read | An exact displayed `id`, stable `uuid` or native team `reference` such as `oner:<uuid>`. Returns the record, comments and attachments. |
 | create | `operation`, `title`, optional `description` and `kind` (task by default, bug, idea, document or reference). The operation becomes the record UUID. |
 | edit | `operation`, `uuid`, `before` and `changes`. Supply each changed field's original value, e.g. `"before":{"assignee":null},"changes":{"assignee":"Alex"}`. Choose a person from the project roster. |
 | comment | `operation`, `uuid` and `text`. A comment is appended once. |
@@ -38,6 +38,11 @@ JSON
 Reads use the local copy. Add `"refresh":true` to search or read to fetch team changes first.
 A failed refresh, warning or uncertain match is insufficient evidence to create a new issue.
 Use the UUID after lookup. The same displayed id can exist in several projects.
+A team task's `reference` follows a moved issue within that workspace and returns its
+current project id. Check the destination before editing. The technical task stays in
+its original repository. Like the app, a queued comment follows a move within the workspace
+only when both projects allow delivery. Access a private record filed under a team project
+through `personal`. It stays local.
 
 Use a new lowercase UUID per change. Keep the input and operation in private run state until
 confirmed. Repeat an interrupted request with identical input. A successful write exits 0
@@ -45,7 +50,7 @@ with `state: confirmed`. Read back the result. Invalid input exits 2. Other unco
 writes exit 1.
 
 * `pending` means the submission is saved locally. Retry in the same workspace after reconnecting.
-  For a pending registration use the workspace task commands to sync and refresh the returned task.
+  For a pending registration repeat `register`, then refresh the returned team task.
 * `blocked` means check the error, connection, permissions and writer before retrying.
   Never send the text to a different project or tracker to work around a refusal.
 * `conflict` identifies fields changed by another writer. Read the current record and review

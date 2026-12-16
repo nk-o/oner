@@ -382,6 +382,18 @@ export function projects(body, activity, sharedUuid, scope) {
   };
   const editScope = body.scope;
   if (editScope !== undefined && (typeof editScope !== 'string' || !validScope.test(editScope) || body.action === 'create')) return changed;
+  if (Object.hasOwn(body, 'operation')) {
+    if (!requestId(body.operation) || !present(body.uuid) || !['create', 'edit', 'comment'].includes(body.action)) {
+      return { status: 400, error: 'Invalid submitted change.' };
+    }
+    const digest = submissionDigest(body);
+    const receipts = local.receipts ??= {};
+    if (typeof receipts !== 'object' || Array.isArray(receipts)) return conflict;
+    if (Object.hasOwn(receipts, body.operation)) {
+      return receipts[body.operation] === digest ? { uuid: body.uuid } : { status: 409, error: 'Operation already used for a different change.' };
+    }
+    receipts[body.operation] = digest;
+  }
   const scoped = items.filter(item => item.scope === editScope);
   const localChanges = { ...local, edits: local.edits.filter(edit => edit.scope === editScope) };
   if (body.action === 'create') body = { ...body, project: resolveProject(body.project) };

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { projectScope, teamConnections } from '../panel/project-catalog.mjs';
-import { present } from '../panel/project-storage.mjs';
+import { present, readChanges, submissionDigest, workFolder } from '../panel/project-storage.mjs';
 import { projectSubmissions, resolveProjectSubmission, submitProject, syncProjectWorkspace } from '../panel/project-sync.mjs';
 import { projects, refreshProjects, requestId } from '../panel/projects.mjs';
 import { workspaceRoot } from '../panel/workspace.mjs';
@@ -11,7 +11,7 @@ import { isDocument, projectWrite } from '../ui/project-model.mjs';
 
 const commands = {
   search: ['query', 'all', 'refresh'],
-  read: ['id', 'uuid', 'refresh'],
+  read: ['id', 'uuid', 'reference', 'refresh'],
   identify: ['team', 'name'],
   register: ['team', 'writer', 'uuid', 'goal'],
   create: ['team', 'writer', 'operation', 'title', 'kind', 'description'],
@@ -52,9 +52,18 @@ function input(action) {
   return data;
 }
 
+function filedIn(item, project, scope) {
+  return item.scope === scope && (item.project === project || project === 'personal' && projectScope(item.project));
+}
+
 function read(action, data, scope) {
-  const { project, id, uuid, query = '', all } = data;
-  if (action === 'read') requireInput(present(uuid) && id === undefined || present(id) && uuid === undefined, 'Choose one exact id or uuid.');
+  const { project, id, reference, query = '', all } = data;
+  if (action === 'read') {
+    requireInput([id, data.uuid, reference].filter(value => value !== undefined).length === 1 &&
+      (present(id) || present(data.uuid) || scope && typeof reference === 'string' && /^oner:[\w-]+$/.test(reference)),
+      'Choose one exact id, uuid or team task reference.');
+  }
+  const uuid = reference ? reference.slice(5) : data.uuid;
   let refreshed;
   if (scope && data.refresh) {
     const connection = teamConnections(workspaceRoot()).get(scope);
@@ -71,25 +80,25 @@ function read(action, data, scope) {
   const rows = catalog.items.filter(item => item.scope === scope &&
     (action === 'search' || (uuid ? item.uuid === uuid : item.id === id))).map(shared);
   if (rows.includes(undefined) || refreshed && !refreshed.current()) return blocked('Workspace changed during read. Refresh and retry.');
-  const inProject = item => item.project === project && item.scope === scope;
+  const inProject = item => filedIn(item, project, scope);
   if (action === 'search') {
     requireInput(typeof query === 'string', 'Use a string for query.');
     const needle = query.trim().toLowerCase();
     const words = needle.split(/\s+/);
-    const exact = /^(?:on-[a-z0-9]+|[a-z][a-z0-9_]*-\d+)$/.test(needle);
+    const exact = rows.some(item => inProject(item) && item.id.toLowerCase() === needle);
     const items = rows.filter(item => {
       if (!inProject(item)) return false;
       const closed = ['completed', 'duplicate', 'canceled'].includes(item.statusType) || ['Done', 'Canceled', 'Duplicate'].includes(item.status);
       if (!all && (item.agentActivity || item.bucket === 'history' || (closed && !isDocument(item.kind)))) return false;
       if (exact) return item.id.toLowerCase() === needle;
-      const text = [item.id, item.title, item.description].join(' ').toLowerCase();
-      return words.every(word => text.includes(word));
+      const text = [item.title, item.description].join(' ').toLowerCase();
+      return words.every(word => item.id.toLowerCase() === word || text.includes(word));
     }).map(({ id, uuid, title, status, kind, assignee }) => ({ id, uuid, title, status, kind, assignee }));
     return { ...context, items };
   }
-  const records = rows.filter(inProject);
+  const records = reference ? rows : rows.filter(inProject);
   requireInput(records.length === 1, 'No unique record here. Check the project and uuid.');
-  return { ...context, item: records[0] };
+  return { ...context, project: reference ? records[0].project : project, item: records[0] };
 }
 
 function register({ project, team: version, uuid, goal }, scope) {
@@ -108,9 +117,10 @@ function register({ project, team: version, uuid, goal }, scope) {
   }
   team.checkProjectText('Task goal', goal);
   const tracker = 'oner:' + uuid;
-  const { id } = addTask(team, state, repo, owner, { outcome: uuid, tracker, goal });
+  const { id, message } = addTask(team, state, repo, owner, { outcome: uuid, tracker, goal });
+  if (!message && team.pending().some(op => op.project?.id === id)) team.sync();
   if (!connection.current() || team.taskSyncNotes(id).length || team.view().get(id)?.tracker !== tracker) {
-    return { state: 'pending', task: id, error: 'Check the team task with workspace.mjs task refresh before continuing.' };
+    return { state: 'pending', task: id, error: 'Retry registration when connected, then check workspace.mjs task refresh.' };
   }
   return { state: 'confirmed', task: id, tracker };
 }
@@ -124,13 +134,21 @@ function delivery(entry) {
 
 function send(body, scope) {
   const { operation, team, project, action } = body;
-  const find = () => projectSubmissions().find(e => e.scope === scope && e.operation === operation && e.project === project && e.team === team);
-  let entry = action === 'retry' ? find() : submitProject(body);
+  const entries = () => projectSubmissions().filter(entry => entry.scope === scope);
+  const match = entry => entry.operation === operation && entry.project === project && entry.team === team;
+  let entry = action === 'retry' ? entries().find(match) : submitProject(body);
   if (!entry) return blocked('No matching submission in this workspace.');
   if (action === 'retry' && entry.state === 'blocked') entry = resolveProjectSubmission({ action: 'retry', scope, id: entry.id, operation });
   if (entry.state !== 'pending') return delivery(entry);
-  syncProjectWorkspace(scope, team);
-  entry = find();
+  let queue = entries();
+  while (entry?.state === 'pending') {
+    const first = queue.find(e => e.state === 'pending');
+    if (!first) break;
+    const result = syncProjectWorkspace(scope, team);
+    queue = entries();
+    entry = queue.find(match);
+    if (!result.more || queue.some(e => e.operation === first.operation && e.state === 'pending')) break;
+  }
   return entry ? delivery(entry) : blocked('Submission changed. Review it in Projects.');
 }
 
@@ -155,11 +173,7 @@ function write(action, data, scope) {
     requireInput(scope, 'Only team changes have a delivery queue.');
     return send({ action, ...data }, scope);
   }
-  if (action !== 'create') {
-    requireInput(present(uuid), 'Read the item first and supply its uuid.');
-    requireInput(catalog.items.some(item => item.uuid === uuid && item.scope === scope && item.project === project),
-      'No matching record in this project.');
-  }
+  if (action !== 'create') requireInput(present(uuid), 'Read the item first and supply its uuid.');
   const body = { action, ...data };
   if (action === 'create') {
     requireInput(present(data.title), 'Give the record a title.');
@@ -178,6 +192,12 @@ function write(action, data, scope) {
       requireInput(catalog.projects.some(p => p.id === data.changes.project && p.scope === scope && (!scope || p.shared)),
         'Move records only between writable projects in the same workspace.');
     }
+  }
+  if (action !== 'create' && !catalog.items.some(item => item.uuid === uuid && filedIn(item, project, scope))) {
+    const replay = scope
+      ? projectSubmissions().some(e => e.scope === scope && e.operation === operation && e.project === project && e.uuid === uuid)
+      : readChanges(workFolder(workspaceRoot())).changes.receipts?.[operation] === submissionDigest(body);
+    requireInput(replay, 'No matching record in this project.');
   }
   if (scope) return send(projectWrite(body, target, workspace), scope);
   const result = projects(body);
