@@ -19,9 +19,9 @@ and bind the returned task id to that attempt.
 
 ## Delegation
 
-Follow the [session reference]({{target_dir}}/oner/session/t3-code.md). When sending a plan task,
-review or QA pass with `delegate_task`, open its brief with the matching definition in `{{agents_dir}}/`
-(`oneshot-worker`, `oneshot-reviewer`, or `oneshot-qa`).
+Follow the [session reference]({{target_dir}}/oner/session/t3-code.md), including its
+restrictions for QA and review. For a plan task sent with `delegate_task`, open the brief
+with the `oneshot-worker` definition in `{{agents_dir}}/`.
 
 ## Background work
 

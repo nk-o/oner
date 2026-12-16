@@ -82,7 +82,7 @@ test('catalog scopes projects and relations to connected workspaces and exposes 
   const guides = result.projects.find(p => p.name === 'Field guides');
   const companion = result.projects.find(p => p.name === 'Companion');
   const other = result.projects.find(p => p.name === 'Second workspace');
-  assert.deepEqual(guides, { id: guides.id, name: 'Field guides', workspace: 'default', scope: guides.scope, description: 'Write field guides',
+  assert.deepEqual(guides, { id: guides.id, logo: null, name: 'Field guides', workspace: 'default', scope: guides.scope, description: 'Write field guides',
     related: [companion.id], links: [{ title: origin, url: `https://${origin}`, role: 'app' }],
     tasks: [{ title: 'Index guides', status: 'queued' }],
   });

@@ -6,6 +6,7 @@ import { commit } from '../skills/oneshot/state-lock.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
+import { changeImage, imageAction, privateImages, teamAvatars, teamImages } from './project-images.mjs';
 import { mediaTypes, previewProjectMedia, projectMediaFiles, projectMediaLinks, saveProjectMedia } from './project-media.mjs';
 import { catalogItems, hasLegacyWork, imported, pilot, present, read, readChanges, readRoster, readWork, records, saveLocal, submissionDigest, workFolder, workMedia } from './project-storage.mjs';
 import { revision, workspaceRoot } from './workspace.mjs';
@@ -152,7 +153,7 @@ export function validateSubmission(workspace, connection, body) {
   if (!connection?.current() || connection.version !== body.team || !targetFor(connection, body, true).repo ||
       hasLegacyWork(workspace) || hasLegacyWork(connection.repo) ||
       !body.writer || identity(workFolder(workspace), connection.writerKey, connection.team) !== body.writer) return changed;
-  if (!requestId(body.operation) || !present(body.uuid) || !['create', 'edit', 'comment'].includes(body.action)) {
+  if (!requestId(body.operation) || !present(body.uuid) || !imageAction(body.action) && !['create', 'edit', 'comment'].includes(body.action)) {
     return { status: 400, error: 'Invalid submitted change.' };
   }
 }
@@ -208,6 +209,7 @@ function share(workspace, root, body, connections) {
     const ids = new Map(entries.flatMap(p => [p.id, ...(p.aliases ?? [])].map(id => [id, p.id])));
     const rows = catalogItems(folder, ids, [], true);
     const { items, changes, people } = sharedWork(folder, ids, rows);
+    for (const person of teamAvatars(changes.images).keys()) people.add(person);
     const item = items.find(row => row.uuid === body.uuid);
     const input = { ...body, project: source.id };
     const sources = [repos.get(source.id)];
@@ -220,6 +222,15 @@ function share(workspace, root, body, connections) {
     }
     const receipt = fingerprint && changes.receipts?.[body.operation];
     if (receipt) return { result: receipt === fingerprint ? { uuid: body.uuid } : changed };
+    if (imageAction(body.action)) {
+      if (!requestId(body.operation) || !requestId(body.uuid) || scoped(source.id) !== body.project ||
+          body.scope !== undefined && body.scope !== connection.scope) return { result: changed };
+      const published = team.projects(team.publishedProjects(head)).find(p => p.id === source.id);
+      if (!published) return { result: changed };
+      const update = changeImage(root, body, source.id, changes, published.aliases, writerKey);
+      if (update.next) (changes.receipts ??= {})[body.operation] = fingerprint;
+      return { ...update, sources };
+    }
     if (body.action !== 'create' && item?.project !== source.id) {
       const moved = item && input.changes?.project === item.project &&
         Object.entries(input.changes).every(([key, value]) => item[key] === value);
@@ -251,10 +262,11 @@ function share(workspace, root, body, connections) {
   return team.sync({ updateWork }).result ?? unavailable;
 }
 
-function scopedWork(connection, { ids, projects }, root, warnings, head) {
+function scopedWork(connection, { ids, projects, aliases }, root, warnings, head) {
   const { folder, name, scope, version } = connection;
   const people = new Set();
   let items = [];
+  let images = { avatars: {} };
   const migrating = hasLegacyWork(connection.repo);
   let readOnly = !head || migrating;
   if (migrating) warnings.push(`Saved work in ${name} needs migration before sharing.`);
@@ -270,6 +282,7 @@ function scopedWork(connection, { ids, projects }, root, warnings, head) {
     if (!readOnly) {
       try {
         const work = sharedWork(folder, ids, items, snapshot);
+        images = teamImages(connection, projects, people, work.changes.images, aliases);
         items = work.items;
         for (const person of work.people) people.add(person);
       } catch {
@@ -287,7 +300,7 @@ function scopedWork(connection, { ids, projects }, root, warnings, head) {
     warnings.push(`Could not read your team display name for ${name}. Check your local profile.`);
   }
   if (!connection.current()) throw new Error('Workspace changed during read.');
-  return { items: items.map(item => ({ ...item, scope })), workspace: { name, version, writer, readOnly, people: [...people] } };
+  return { items: items.map(item => ({ ...item, scope })), workspace: { name, version, writer, readOnly, people: [...people], ...images } };
 }
 
 function readLocal(root, teams, warnings) {
@@ -355,6 +368,12 @@ export function projects(body, activity, sharedUuid, scope) {
     }
   }
   const { projects, items: importedItems, roster, pilotProject } = readLocal(root, teams, warnings);
+  if (imageAction(body?.action)) {
+    if (body.scope !== undefined || !requestId(body.operation) || !requestId(body.uuid) ||
+        !projects.some(p => p.id === body.project) || body.action === 'avatar' && body.project !== 'personal') return changed;
+    return changeImage(root, body, body.project).result;
+  }
+  const avatar = !body && privateImages(root, projects, warnings);
   const workspaces = Object.fromEntries([...teams].map(([key, { workspace }]) => [key, workspace]));
   const aliases = new Map([...teams.values()].flatMap(({ catalog }) => catalog.aliases));
   for (const { catalog } of teams.values()) projects.push(...catalog.projects);
@@ -378,12 +397,13 @@ export function projects(body, activity, sharedUuid, scope) {
     if (!edit) return { ...item, project, ...(item.scope && { shared: Boolean(canShare), readOnly: !canShare }) };
     const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
     const { sourceProject, scope: editScope, ...changes } = edit;
+    const comments = item.scope ? item.comments.map(comment => ({ ...comment, authorScope: item.scope })) : item.comments;
     return { ...item, ...changes, project, ...(item.scope && { shared: false, teamCopy: true }), updatedAt,
-      statusType: edit.status ? null : item.statusType, comments: [...item.comments, ...edit.comments] };
+      statusType: edit.status ? null : item.statusType, comments: [...comments, ...edit.comments] };
   };
   const items = originals.map(merge);
   if (!body) return {
-    projects, pilotProject, projectAliases: Object.fromEntries(aliases), people: roster?.people ?? [],
+    projects, avatar, pilotProject, projectAliases: Object.fromEntries(aliases), people: roster?.people ?? [],
     me: roster?.me ?? 'Me', workspaces, items, warning: warnings.join(' ') || undefined,
   };
   const editScope = body.scope;

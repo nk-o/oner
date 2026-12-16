@@ -41,9 +41,8 @@ badge, at device scale factor 2, and open each crop at full size beside the same
 reference. Then run the geometry script per **Composition** in
 [interface checks](references/interface-checks.md#composition).
 
-The look is done by a reader who did not build the change. Where the host has subagents, a
-fresh delegate gets the captures, the reference, and the task, and not the diff or the
-author's notes. Otherwise it is a separate pass whose only input is those three. In an
+Choose the reader per [QA and review]({{target_dir}}/oner/session/checks.md).
+Give the reader only the captures, measurements, reference and task. In an
 oneshot run, the **QA pass** in `{{skills_dir}}/oneshot/lanes/tail.md` is
 that reader. A look already done on the same captures and reference is reused. The reader is
 skeptical: a screen passes only when its line names nothing that reads worse than the reference or breaks the brief.

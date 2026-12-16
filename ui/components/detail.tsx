@@ -109,7 +109,7 @@ export function Properties({item}: {item: RecordItem}) {
           onChange={value => edit(key,value)}
           searchable={['assignee','executor','plan'].includes(key)} custom={['executor','plan'].includes(key)}
           missing={key === 'assignee' ? 'Outside team' : undefined}
-          icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name}/> :
+          icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name} scope={peopleScope(item)}/> :
             key === 'status' ? value => <Status value={value}/> : undefined}/>))}</div>
     </>}</Edit>}
     {Object.values(extra).some(Boolean) && <details><Summary>Source and details</Summary>
@@ -176,7 +176,7 @@ export function Article({item}: {item: RecordItem}) {
     <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
       <a href={recordPath(item) + '&agents=1'}>Show agent comments</a>}</h2>
     <div className="discussion" id="discussion" ref={discussion}>{item.comments.map((comment,i) => <section key={i} className="comment">
-      <div className="line"><Initial name={comment.author}/>{comment.author}<small>{when(comment.createdAt)}</small>
+      <div className="line"><Initial name={comment.author} scope={item.teamCopy ? comment.authorScope : item.scope}/>{comment.author}<small>{when(comment.createdAt)}</small>
         {comment.agentActivity && <small>Agent</small>}</div>
       <TextBlock text={comment.body} item={item}/>
     </section>)}</div>

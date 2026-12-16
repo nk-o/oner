@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Status, statusLabel } from './status';
 import { contentLink, isDocument } from '../project-model.mjs';
 import { cap, path, peopleScope, projectLabel, recordPath, useProjects, when, type Project, type RecordItem } from './model';
@@ -36,14 +37,27 @@ export function Kind({item, size}: {item: RecordItem; size: number}) {
   </svg>;
 }
 
-export function Initial({name}: {name: string}) {
-  return <span className="initial" aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>;
+export function Portrait({name, logo, src}: {name:string; logo?:boolean; src?:string}) {
+  const [loaded, setLoaded] = useState('');
+  return <>
+    {src && <img key={src} className={logo ? 'logo' : 'initial'} src={src} alt="" hidden={loaded !== src}
+      onLoad={() => setLoaded(src)} onError={() => setLoaded('')}/>}
+    {(!src || loaded !== src) && <span className={logo ? 'project-mark' : 'initial'} aria-hidden="true">
+      {Array.from(name)[0]?.toUpperCase() ?? '?'}
+    </span>}
+  </>;
+}
+
+export function Initial({name,scope}: {name: string; scope?: string}) {
+  const {avatar, me, workspace} = useProjects();
+  const team = workspace(scope);
+  const image = scope ? team && Object.hasOwn(team.avatars,name) && team.avatars[name] : name === me && avatar;
+  return <Portrait name={name} src={image ? image.src : undefined}/>;
 }
 
 export function Mark({id}: {id: string}) {
-  const {pilotProject, projectFor} = useProjects();
-  return id === pilotProject ? <img className="logo" src="/portfolio.webp" alt=""/> :
-    <span className="project-mark" aria-hidden="true">{projectFor(id)?.name[0]?.toUpperCase() ?? '?'}</span>;
+  const project = useProjects().projectFor(id);
+  return <Portrait name={project?.name ?? '?'} logo src={project?.logo?.src}/>;
 }
 
 export function ProjectPicker({value, onChange, item}: {value: string; onChange: (value: string) => void; item?: RecordItem}) {
@@ -71,7 +85,7 @@ export function ItemRow({item, context = false, compact = false, activity = fals
   const row = <a className="row" href={recordPath(item)}>
     <Kind item={item} size={compact ? 31 : 21}/>
     <span className="name flex-1 min-w-0"><span>{item.title}</span>{meta && <small>{meta}</small>}</span>
-    {!compact && assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee}/></span>}
+    {!compact && assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee} scope={peopleScope(item)}/></span>}
     {status && <Status value={status} standalone/>}
   </a>;
   return <Tip label={[status, item.id, assignee].filter(Boolean).join(' · ')}>{row}</Tip>;

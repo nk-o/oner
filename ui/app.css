@@ -217,6 +217,8 @@ article h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
 .option { display: flex; align-items: center; width: 100%; gap: 10px; font-size: 14px; font-weight: 440; text-align: left; min-height: 34px; padding: 6px 9px; border-radius: 11px; cursor: pointer; overflow-wrap: anywhere; }
 .option[data-separated] { position: relative; margin-top: 9px; }
 .option[data-separated]::before { content: ''; position: absolute; inset: -5px 6px auto; height: 1px; background: var(--line); }
+.option :is(.logo,.initial,.project-mark) { align-self: flex-start; margin-top: 1px; }
+.options:has(.initial,.logo,.project-mark) .option:not(:has(.initial,.logo,.project-mark)) { padding-left: 38px; }
 .option:is(:focus-visible,[data-highlighted],:hover) { background: var(--hover); outline: none; }
 .option:is([aria-pressed=true],[data-selected]) { font-weight: 570; }
 .backdrop { position: fixed; inset: 0; background: #15151b38; z-index: 10; }
@@ -234,6 +236,16 @@ article h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
 .top { grid-row: 1; grid-column: 1; }
 .status { display: inline-flex; align-items: center; gap: 5px; color: var(--quiet); font-size: 13px; white-space: nowrap; flex: none; }
 .status-icon { color: var(--quiet); }
+.logo { border-radius: 0; object-fit: contain; }
+:is(img,canvas).initial { object-fit: cover; background: transparent; }
+.home h2 :is(.project-mark,.logo) { width: 19px; height: 19px; }
+.image-action { border: 1px solid #0002; background: white; box-shadow: var(--shadow-sm); flex: none; }
+.info .image-action { margin-top: 12px; }
+.dialog:has(.image-editor) { max-width: 400px; padding: 22px; overflow-wrap: anywhere; }
+.image-editor h2 { color: inherit; margin: 0 0 3px; font-size: 19px; font-weight: 580; }
+.image-choice { display: flex; gap: 20px; align-items: center; margin: 22px 0; }
+.image-choice :is(.logo,.initial,.project-mark) { width: 80px; height: 80px; font-size: 32px; }
+.remove-image { color: #ad302a; }
 .project-mark { background: #ededf2; color: #464652; border-radius: 8px; }
 .filters .trigger { width: auto; }
 .filters { margin: 12px 0; }
