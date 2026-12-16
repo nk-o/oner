@@ -1,17 +1,17 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Status, statusLabel } from './status';
 import { useState } from 'react';
-import { current, choices, clean, params, participants, path, peopleScope, personPath, projectLabel, projectSuffix, recordPath,
+import { current, choices, clean, params, participants, path, peopleScope, personPath, projectSearchText, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem } from './model';
 import { ImageButton } from './images';
 import { Picker } from './controls';
 import { External, Initial, ItemRow, List, Mark, ProjectRow } from './rows';
 
 function Stack({id,items}: {id:string; items: RecordItem[]}) {
-  const {projectFor, projects} = useProjects();
+  const {projectFor, projectSuffix} = useProjects();
   const [expanded,setExpanded] = useState(false);
   const project = projectFor(id);
-  const suffix = project && projectSuffix(project, projects);
+  const suffix = project && projectSuffix(project);
   return <section>
     <h2><a href={path({project:id})}>{project?.logo?.src && <Mark id={id}/>}{project?.name ?? 'Unavailable project'}
       {suffix && <small>{suffix}</small>}<ChevronRight size={13}/></a>
@@ -42,7 +42,7 @@ export function Home() {
 export function Directory() {
   const {projects} = useProjects();
   const [query,setQuery] = useState('');
-  const matches = projects.filter(p => projectLabel(p).toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = projects.filter(p => projectSearchText(p).toLowerCase().includes(query.trim().toLowerCase()));
   return <main><h1>Projects</h1>
     <input type="search" aria-label="Find a project" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)}/>
     {matches.map(p => <ProjectRow key={p.id} project={p}/>)}
@@ -51,28 +51,30 @@ export function Directory() {
 }
 
 function Team({scope,project,heading}: {scope?: string; project?: Project; heading:boolean}) {
-  const {items,projects,roster,workspace} = useProjects();
+  const {items,projects,projectFor,projectLabel,roster,workspaceLabel} = useProjects();
   const [filters,setFilters] = useState<Record<string,string>>({});
   const records = items.filter(i => current(i) && peopleScope(i) === scope && (!project || i.project === project.id));
   const names = roster(scope);
   const filed = new Set(records.map(i => i.project));
+  const available = projects.filter(p => filed.has(p.id));
   const statuses = records.map(item => statusLabel(item.status));
   const filtered = records.filter(i => Object.entries(filters).every(([key,value]) => !value ||
     (key === 'status' ? statusLabel(i.status) : i[key as keyof RecordItem]) === value));
   const groups = Map.groupBy(filtered,i => i.assignee && names.includes(i.assignee) ? i.assignee : '');
   function filter(key:string,label:string,options:Record<string,string>) {
     return <Picker label={label} options={options} value={filters[key] ?? ''} searchable
+      searchText={key === 'project' ? id => { const p = projectFor(id); return p && projectSearchText(p); } : undefined}
       onChange={value => setFilters({...filters,[key]:value})} icon={key === 'executor' ? undefined :
         value => value && (key === 'project' ? <Mark id={value}/> : key === 'status' ? <Status value={value}/> : <Initial name={value} scope={scope}/>)}/>;
   }
   return <section className="team">
-    {heading && <h2>{workspace(scope)?.name ?? 'Personal'}</h2>}
+    {heading && <h2>{scope ? workspaceLabel(scope) ?? 'Team' : 'Personal'}</h2>}
     {!names.length && <p><small>{scope ? 'No people in this workspace.' : 'Add a local roster to assign personal work.'}</small></p>}
     <div className="filters">
       {filter('assignee','Assignee',{'':'Everyone',...Object.fromEntries(names.map(name => [name,name]))})}
       {filter('executor','Executor',{'':'All executors',...choices(records.flatMap(i => i.executor || []))})}
       {filter('status','Status',{'':'All statuses',...Object.fromEntries(statuses.map(label => [label,label]))})}
-      {!project && filter('project','Project',{'':'All projects',...Object.fromEntries(projects.filter(p => filed.has(p.id)).map(p => [p.id,projectLabel(p)]))})}
+      {!project && filter('project','Project',{'':'All projects',...Object.fromEntries(available.map(p => [p.id,projectLabel(p, available)]))})}
     </div>
     {[...names,''].map(name => {
       const group = groups.get(name);
@@ -87,14 +89,15 @@ function Team({scope,project,heading}: {scope?: string; project?: Project; headi
 }
 
 export function People() {
-  const {workspaces,activeScope,workspace,items,roster} = useProjects();
+  const {workspaces,activeScope,items,roster,personSuffix} = useProjects();
   const name = params.get('person');
   if (name) {
     if (!roster(activeScope).includes(name)) return <main><h1>Person unavailable</h1></main>;
     const completed = params.get('bucket') === 'completed';
     const records = items.filter(i => peopleScope(i) === activeScope && participants(i).includes(name) && current(i) !== completed);
+    const suffix = personSuffix(name, activeScope);
     return <main>
-      <h1><Initial name={name} scope={activeScope}/>{name}<small>{workspace(activeScope)?.name}</small></h1>
+      <h1><Initial name={name} scope={activeScope}/>{name}{suffix && <small>{suffix}</small>}</h1>
       <nav className="buckets">{['Work','Completed'].map(label =>
         <a key={label} href={personPath(name,activeScope) + (label === 'Completed' ? '&bucket=completed' : '')}
           aria-current={completed === (label === 'Completed') ? 'page' : undefined}>{label}</a>)}</nav>
@@ -108,12 +111,12 @@ export function People() {
 }
 
 export function ProjectInfo({project}: {project:Project}) {
-  const {projects,workspace} = useProjects();
+  const {projects,workspace,workspaceLabel} = useProjects();
   const related = projects.filter(p => p.scope === project.scope && (project.related?.includes(p.id) || p.related?.includes(project.id)));
   return <div className="info">
     <h2><Mark id={project.id}/>{project.name}</h2>
     <small>{!project.scope ? 'Edits and new records stay on this device.' :
-      project.shared && !workspace(project.scope)?.readOnly ? 'Shared with ' + project.workspace : 'Read only'}</small>
+      project.shared && !workspace(project.scope)?.readOnly ? 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team') : 'Read only'}</small>
     <ImageButton key={project.id} project={project} action="logo" current={project.logo} name={project.name}/>
     {project.description && <p>{project.description}</p>}
     {!!project.links?.length && <h3>Links and repositories</h3>}
@@ -145,7 +148,7 @@ function Activity({records,project}: {records: RecordItem[]; project: Project}) 
 }
 
 export function ProjectPage({project}: {project: Project}) {
-  const {items, projects} = useProjects();
+  const {items, projects, projectSuffix} = useProjects();
   const records = items.filter(item => item.project === project.id);
   const active = records.filter(current);
   const bucket = params.get('bucket') || 'work';
@@ -164,7 +167,7 @@ export function ProjectPage({project}: {project: Project}) {
     return (bucket !== 'work' && i.groupTitle) || i.plan || i.groupTitle || i.area || 'Other';
   });
   return <main>
-    <h1 className="project-title"><Mark id={project.id}/><span>{project.name}</span><small>{projectSuffix(project, projects)}</small></h1>
+    <h1 className="project-title"><Mark id={project.id}/><span>{project.name}</span><small>{projectSuffix(project)}</small></h1>
     <nav className="buckets" aria-label="Project views">
       {Object.entries(tabs).map(([key,name]) => <a key={key} href={page(key)} aria-current={key === bucket ? 'page' : undefined}>
         {name}{key === 'review' && <small>{active.filter(i => i.bucket === key).length}</small>}

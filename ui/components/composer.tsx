@@ -36,7 +36,7 @@ function Answers({text,project,close}: {text:string; project:string; close:()=>v
 }
 
 export function Composer() {
-  const {project,item,projectFor,workspace,workspaces,save} = useProjects();
+  const {project,item,projectFor,workspace,workspaceLabel,workspaces,save} = useProjects();
   const {draft,store,recovery,changed} = useDraft(item ?? project,'composer');
   const [mode,setMode] = useState(item ? 'comment' : params.get('bucket') === 'library' ? 'document' : 'task');
   const [selection,setSelection] = useState(project?.id ?? 'personal');
@@ -52,6 +52,7 @@ export function Composer() {
   const moved = item && projectId !== item.project;
   const target = item ?? projectFor(projectId);
   const team = workspace(target?.scope);
+  const teamName = workspaceLabel(target?.scope);
   const version = composerDraftVersion(target,team,draft?.values);
   const shared = sharedDestination(target);
   const unavailable = moved || !target || changed || team?.version !== version ||
@@ -100,8 +101,8 @@ export function Composer() {
       This record moved.
       <button onClick={() => edit(text,action,item.project)}>Use {projectFor(item.project)?.name ?? 'current project'}</button>
     </div>}
-    {!moved && Object.keys(workspaces).length > 0 && !ask && <small>{unavailable ? 'Refresh ' + (team?.name ?? 'workspace') + ' before sharing' :
-      shared ? 'Share with ' + team!.name + (team!.writer ? ' as ' + team!.writer : '') : 'Only on this device'}</small>}
+    {!moved && Object.keys(workspaces).length > 0 && !ask && <small>{unavailable ? 'Refresh ' + (teamName ?? 'the workspace') + ' before sharing' :
+      shared ? 'Share with ' + (teamName ?? 'your team') + (team?.writer ? ' as ' + team.writer : '') : 'Only on this device'}</small>}
     {recovery}
     <form inert={busy} aria-busy={busy} data-dirty={text ? '' : undefined} onSubmit={async event => {
       event.preventDefault();

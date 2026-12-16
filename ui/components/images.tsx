@@ -21,7 +21,7 @@ async function preview(file: Blob, canvas: HTMLCanvasElement) {
 type Target = { project: Project; action: 'logo' | 'avatar'; name: string; current?: ImageRef };
 
 export function ImageButton({project, action, name, current}: Target) {
-  const {workspace, save, avatar} = useProjects();
+  const {workspace, workspaceLabel, save, avatar} = useProjects();
   const {sync} = usePanel();
   const team = workspace(project.scope);
   const [dialog, setDialog] = useState<{previous:string|null; version?:string; writer?:string}>();
@@ -32,6 +32,7 @@ export function ImageButton({project, action, name, current}: Target) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const logo = action === 'logo';
+  const destination = logo ? workspaceLabel(project.scope) ?? 'your team' : team?.name;
   const label = logo ? current?.src ? 'Change logo' : 'Add logo' :
     current?.src ? 'Change avatar' : team ? 'Share avatar' : 'Add avatar';
   const pending = sync.submissions.some(entry => entry.action === action && entry.scope === project.scope &&
@@ -73,7 +74,7 @@ export function ImageButton({project, action, name, current}: Target) {
     <Modal title={label} open={!!dialog} onClose={() => { if (!busy) close(); }}>
       <div className="image-editor" data-dirty={image !== undefined || undefined}>
         <h2>{label}</h2>
-        <small>{team ? 'Shared with ' + team.name + ' · Previous images stay in Git history.' : 'Only on this device'}</small>
+        <small>{team ? 'Shared with ' + destination + ' · Previous images stay in Git history.' : 'Only on this device'}</small>
         <div className="image-choice">
           <canvas ref={canvas} hidden={!image} className={logo ? 'logo' : 'initial'} aria-label="Image preview"/>
           {!image && <Portrait name={name} logo={logo} src={image === null ? undefined : current?.src}/>}

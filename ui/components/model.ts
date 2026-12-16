@@ -47,9 +47,8 @@ export const personPath = (person: string, scope?: string) => path({ person, ...
 export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 export const choices = (values: string[]) => Object.fromEntries(values.map(value => [value, cap(value)]));
 export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-export const projectSuffix = (project: Project, projects: Project[]) =>
-  projects.some(p => p.id !== project.id && p.name === project.name) ? project.workspace ?? 'Local' : undefined;
-export const projectLabel = (p: Project) => [p.name, p.workspace].filter(Boolean).join(' · ');
+export const projectSearchText = (project: Project) => [project.name, project.workspace].filter(Boolean).join(' · ');
+const displayName = (name: string) => name.trim().replace(/\s+/g, ' ');
 export const peopleScope = (item: RecordItem) => item.teamCopy ? undefined : item.scope;
 export const participants = (item: RecordItem) => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(Boolean);
 export const closed = (item: RecordItem) =>
@@ -63,6 +62,20 @@ export const clean = (text: string) => text.replace(/~~~linear-(?:image|embed)[\
 export function projectData(data: Snapshot) {
   const workspace = (scope?: string) => scope ? data.workspaces[scope] : undefined;
   const roster = (scope?: string) => scope ? workspace(scope)?.people ?? [] : data.people;
+  const scopes = Object.keys(data.workspaces);
+  const workspaceLabel = (scope?: string) => scopes.length > 1 ? workspace(scope)?.name : undefined;
+  const projectSuffix = (project: Project, candidates = data.projects) => {
+    const name = displayName(project.name);
+    if (!candidates.some(p => p.id !== project.id && displayName(p.name) === name)) return;
+    return project.scope ? workspaceLabel(project.scope) ?? 'Team' : 'Local';
+  };
+  const projectLabel = (project: Project, candidates?: Project[]) =>
+    [project.name, projectSuffix(project, candidates)].filter(Boolean).join(' · ');
+  const personSuffix = (name: string, scope?: string) => {
+    const label = displayName(name);
+    if (![undefined, ...scopes].some(other => other !== scope && roster(other).some(person => displayName(person) === label))) return;
+    return scope ? workspaceLabel(scope) ?? 'Team' : 'Personal';
+  };
   const projectFor = (id: string) => data.projects.find(p => p.id === id);
   const from = params.get('project') ?? '';
   const project = projectFor(Object.hasOwn(data.projectAliases, from) ? data.projectAliases[from] : from);
@@ -80,7 +93,8 @@ export function projectData(data: Snapshot) {
     target?.scope ?? null, workspace(target?.scope)?.version ?? null,
     target && 'uuid' in target ? target.uuid : target?.id ?? view ?? 'home', Boolean(target?.teamCopy), surface,
   ];
-  return { ...data, items, originals, original: select(originals), item, workspace, roster, projectFor, project, activeScope, address };
+  return { ...data, items, originals, original: select(originals), item, workspace, workspaceLabel, roster, personSuffix,
+    projectFor, projectSuffix, projectLabel, project, activeScope, address };
 }
 
 export type Data = ReturnType<typeof projectData>;

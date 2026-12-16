@@ -102,11 +102,13 @@ async function submitShared(body: Change & {project:string; replace?:string; rep
 }
 
 const save: Save = async (change, target) => {
-  const workspace = state.data!.workspace(target.scope);
+  const data = state.data!;
+  const workspace = data.workspace(target.scope);
   const body = projectWrite(change, target, workspace);
   if (body.team && !body.writer) {
     if (state.identification) throw new Error('Finish entering your name first.');
-    const name = await new Promise<string>(resolve => publish({identification: {name: workspace!.name, resolve}}));
+    const destination = data.workspaceLabel(target.scope) ?? 'your team';
+    const name = await new Promise<string>(resolve => publish({identification: {name: destination, resolve}}));
     if (!name) throw new Error('Enter your name to share with the team.');
     body.writer = (await post('/api/projects', {action:'identify', name, team: body.team, project: body.project})).writer;
     if (workspace && workspace.version === body.team) workspace.writer = body.writer;

@@ -561,7 +561,7 @@ test('two panels converge without manual refresh, recover offline work and resol
     writeFileSync(join(remote, '../projects/work/changes.json'), '{');
     git('commit', '-qam', 'Damaged shared changes');
     git('push', '-q', remote, 'main');
-    await a.getByLabel('Refresh default').click();
+    await a.getByRole('button', { name: 'Refresh team projects', exact: true }).click();
     await a.locator('#warning').waitFor();
     await a.goto(new URL(a.url()).origin + '/projects?item=' + guide.uuid + '&scope=' + scope);
     await a.locator('article').waitFor();

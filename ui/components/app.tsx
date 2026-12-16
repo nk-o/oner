@@ -19,13 +19,14 @@ else toggle.searchParams.set('agents','1');
 const agentLabel = agents ? 'Hide agent activity' : 'Show agent activity';
 
 function Refresh() {
-  const {workspaces,activeScope} = useProjects();
+  const {workspaces,activeScope,workspaceLabel} = useProjects();
   const [busy,setBusy] = useState(false);
   const [open,setOpen] = useState(false);
   const targets = Object.entries(workspaces).filter(([,workspace]) => workspace.version);
   if (!targets.length) return null;
   const scope = targets.find(([key]) => key === activeScope)?.[0] ?? (targets.length === 1 ? targets[0][0] : null);
-  const label = scope ? 'Refresh ' + workspaces[scope].name : 'Refresh team projects';
+  const name = scope && workspaceLabel(scope);
+  const label = name ? 'Refresh ' + name : 'Refresh team projects';
   async function run(key:string) {
     setOpen(false);
     setBusy(true);

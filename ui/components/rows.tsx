@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Status, statusLabel } from './status';
 import { contentLink, isDocument } from '../project-model.mjs';
-import { cap, path, peopleScope, projectLabel, recordPath, useProjects, when, type Project, type RecordItem } from './model';
+import { cap, path, peopleScope, projectSearchText, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
 
 const paints = ['#8060e9', '#0cad80', '#ef8b24', '#eb5372', '#4184ed', '#747780'];
@@ -61,23 +61,27 @@ export function Mark({id}: {id: string}) {
 }
 
 export function ProjectPicker({value, onChange, item}: {value: string; onChange: (value: string) => void; item?: RecordItem}) {
-  const {projects, projectFor} = useProjects();
-  const options = Object.fromEntries(projects.filter(p => !item?.scope ||
-    (p.scope === item.scope && (!item.shared || p.shared)) || (!p.scope && item.teamCopy))
-    .map(p => [p.id, item?.scope ? p.name : projectLabel(p)]));
-  if (!Object.hasOwn(options, value)) options[value] = projectFor(value)?.name ?? 'Unavailable project';
+  const {projects, projectFor, projectLabel} = useProjects();
+  const available = projects.filter(p => !item?.scope ||
+    (p.scope === item.scope && (!item.shared || p.shared)) || (!p.scope && item.teamCopy));
+  const options = Object.fromEntries(available.map(p => [p.id, projectLabel(p, available)]));
+  const selected = projectFor(value);
+  if (!Object.hasOwn(options, value)) options[value] = selected ? projectLabel(selected) : 'Unavailable project';
   return <div className="project"><Picker label="Project" options={options} value={value}
+    searchText={item?.scope ? undefined : id => { const p = projectFor(id); return p && projectSearchText(p); }}
     onChange={onChange} searchable icon={id => <Mark id={id}/>}/></div>;
 }
 
 export function ProjectRow({project}: {project: Project}) {
-  return <a className="row" href={path({project: project.id})}><Mark id={project.id}/>{project.name}<small>{project.workspace ?? 'Local'}</small></a>;
+  const suffix = useProjects().projectSuffix(project);
+  return <a className="row" href={path({project: project.id})}><Mark id={project.id}/>{project.name}{suffix && <small>{suffix}</small>}</a>;
 }
 
 export function ItemRow({item, context = false, compact = false, activity = false}: {item: RecordItem; context?: boolean; compact?: boolean; activity?: boolean}) {
-  const {projectFor, workspace, roster} = useProjects();
+  const {projectFor, projectLabel, workspaceLabel, roster} = useProjects();
   const project = projectFor(item.project);
-  const scope = item.teamCopy ? 'Local version' : project?.scope === item.scope ? null : workspace(item.scope)?.name ?? 'Local';
+  const scope = item.teamCopy ? 'Local version' : project?.scope === item.scope ? null :
+    item.scope ? workspaceLabel(item.scope) ?? 'Team workspace' : 'Local';
   const meta = [context ? project && projectLabel(project) : !compact && item.executor, scope, item.agentActivity && 'Agent',
     activity && when(item.updatedAt)].filter(Boolean).join(' · ');
   const assignee = item.assignee && roster(peopleScope(item)).includes(item.assignee) && item.assignee;
