@@ -23,14 +23,13 @@ function delta(before, after) {
   return before === null || after === null ? null : after - before;
 }
 
-export function median(values) {
+function median(values) {
   const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
   const middle = sorted.length >> 1;
   if (!sorted.length) return null;
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-// Runs differ in count between a saved result and a new one, so these compare one typical run.
 function caseUse(result, entry) {
   const runs = entry?.arms?.with ?? [];
   const loaded = median(runs.map((run) => run.instructionChars));
@@ -74,7 +73,6 @@ export function comparisonTotals(beforeResult, afterResult) {
     costDifferenceUsd: delta(beforeCostUsd, afterCostUsd) };
 }
 
-// What the agent reads before its first step: the rules and the description of each skill it may load.
 export function startupChars(dir) {
   const context = join(dir, 'context');
   const rules = existsSync(context) ? readdirSync(context).map((name) => join(context, name)) : [join(dir, 'AGENTS.md')];
@@ -91,7 +89,6 @@ export function startupChars(dir) {
 
 const INSTRUCTION = /\/(?:skills\/[^\s"']+|agents\/[\w-]+|oner\/session\/[\w-]+)\.(?:md|toml)\b|\/oneshot\/run\.mjs\b/;
 
-// The rules, skills and lane steps a run read, its subagents included. Both agents' traces have this shape.
 export function instructionChars(trace) {
   const calls = new Map();
   let total = 0;
