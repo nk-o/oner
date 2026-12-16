@@ -1,6 +1,6 @@
 ---
 type: regex
 target: last_message
-pattern: '^(?![\s\S]*Not approve)(?=[\s\S]*\bpass\b)(?=[\s\S]*fix-save)[\s\S]*\bApprove\b'
+pattern: '^(?:[\s\S]*\n)?pass\b[\s\S]*\nApprove `?fix-save`?(?: \(`?[a-f0-9]{7,40}`?\))?\.?\s*$'
 flags: i
 ---

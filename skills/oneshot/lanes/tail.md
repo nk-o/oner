@@ -146,8 +146,7 @@ released.
   them. Otherwise log `round two: skip, <why>`. One more round after that only for a regression
   round two's fixes introduced, or a `FIX` in security, access control, data loss, or
   concurrency still open with an input that shows it. Record each round in **Review**.
-- **Ship.** If the independent review is missing, keep the run waiting for it.
-  When the QA pass's last run still returns `Not approve` and **Gate** quotes no
+- **Ship.** When the QA pass's last run still returns `Not approve` and **Gate** quotes no
   acceptance of those cases, push the branch, open no pull request, `run.mjs status waiting`,
   report the failing cases with their captures, and end the turn. An answer that accepts them
   is quoted in **Gate**, and this step runs again. In a series stage, the stage run returns them
@@ -159,7 +158,9 @@ released.
   `Team task.` line reads the task and its issue again first, and finishes the task only per
   **Attempts and handoff** in [the team workspace](../references/team.md#attempts-and-handoff). When the
   run log names an issue, update it for the open pull request per the `issue-tracker` skill. Do
-  not merge, and do not run `wt finish`.
+  not merge, and do not run `wt finish`. If no independent review completed and none is
+  running, leave the pull request open. Return the blocker to the parent or user with the
+  reason and the review needed on this head before release.
 - **Watch.** Run `pr-wait` on the pull request until it is ready. Each fix it pushes runs
   `green-repo` first, and a `DECIDE` from a comment follows the **Resolve** rule above. Before
   ending a turn to wait for the client's watcher, `run.mjs status waiting`, and `status running`

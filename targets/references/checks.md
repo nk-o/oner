@@ -10,14 +10,16 @@ apply [its launch restrictions](t3-code.md) first.
 
 Otherwise launch no child. Run a separate pass here from just the brief and
 [QA](oneshot-qa.md) or [review](oneshot-reviewer.md), before reading any other verdict.
-Record the fallback. Preserve independent review through the configured external checks.
-If no independent reader completes the required review, report the gap before shipping.
+The verdict ends this pass only. The parent records it and continues in the same turn.
+Keep the configured external checks. When no independent reader can run, record the reason
+and report the gap with the pull request. Never count the author's pass as independent.
 
 - **QA.** Run each case as a user would on both revisions, including the examples beyond the
   seed. The parent starts the app, prepares a disposable base checkout and separate seeded
   data for each revision, restores the seed between runs if it cannot be copied, and saves
-  captures and output by revision and case. Clean up after the pass. Give the checker the raw
-  evidence, including interaction recordings or test output for behavior a still cannot show.
+  captures and output by revision and case. Before teardown, collect the 2x component crops
+  and live geometry results required by **Look first** in `design-review`. Give the checker
+  this evidence and recordings or test output for behavior a still cannot show.
 - **Review.** Supply the exact base and head, diff, assumptions and check output. Run any
   needed write probes yourself on disposable data outside the checkout.
 

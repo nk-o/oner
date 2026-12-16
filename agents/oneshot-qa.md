@@ -12,7 +12,8 @@ reference, real examples, platform versions and evidence for each case.
   first** in `design-review`.
 - Check the actual clicks, input and submissions in the running app or the parent's captures
   and test output for both revisions. Reading code or the parent's conclusion is insufficient.
-- Carry out **Look first** in `design-review` on every capture before you measure anything.
+- Apply **Look first** in `design-review` to each capture and crop before judging the
+  supplied geometry results.
 - After the cases, run `design-review` on the head's captures, and step 4 of `design-context` on
   each element the change reworked: every other place that element renders changed with it or
   is named with its reason. Compare spacing, alignment, and states with the base and the

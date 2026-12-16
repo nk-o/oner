@@ -51,7 +51,7 @@ and get permission before sending context outside that scope. Every enabled voic
 the same question using a sanitized copy, even on a clean tree. Use this script for consultations. A
 delegate or subagent on the actual checkout has access beyond the snapshot the consent covers.
 
-Codex uses `codex exec` with the same sandbox settings as review. The other voices receive the
+Codex uses `codex exec` with writes confined to its disposable copy. The other voices receive the
 question with their existing read-only setup. Deadlines, report paths, and exit codes work as
 in review mode, with exit 3 reserved for reviews.
 
