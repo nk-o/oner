@@ -471,17 +471,26 @@ test('a teammate known only by an avatar can be assigned a shared record', async
   const root = temporary();
   const remote = teamRemote(root);
   const a = await client(t, join(root, 'a'), remote);
+  const b = await client(t, join(root, 'b'), remote);
   const binding = await a.binding();
+  const other = await b.binding();
+  assert.equal(other.scope, binding.scope);
   const writer = 'Robin';
+  const assignee = 'Sam';
   assert.equal((await a.post('/api/projects', { ...binding, action: 'identify', name: writer })).writer, writer);
+  assert.equal((await b.post('/api/projects', { ...other, action: 'identify', name: assignee })).writer, assignee);
   const avatar = { ...binding, writer, action: 'avatar', uuid: randomUUID(), operation: randomUUID(), previous: null,
     image: imagePng.toString('base64') };
   assert.equal((await a.post('/api/project-sync', { action: 'submit', change: avatar })).state, 'pending');
   await until(a.data, data => data.workspaces[binding.scope].avatars[writer]?.src);
+  await b.post('/api/project-sync', { action: 'refresh', scope: other.scope, version: other.team });
+  const shared = await until(b.data, data => data.workspaces[other.scope].avatars[writer]?.src);
+  assert.ok(shared.workspaces[other.scope].people.includes(writer));
   const operation = randomUUID();
-  assert.equal((await a.post('/api/project-sync', { action: 'submit', change: { ...binding, writer,
-    action: 'edit', uuid: first, operation, before: { assignee: null }, changes: { assignee: writer } } })).state, 'pending');
-  const updated = await until(a.data, data => data.items.find(item => item.uuid === first).assignee === writer);
+  const assignment = { ...other, writer: assignee, action: 'edit', uuid: first, operation,
+    before: { assignee: null }, changes: { assignee: writer } };
+  assert.equal((await b.post('/api/project-sync', { action: 'submit', change: assignment })).state, 'pending');
+  const updated = await until(b.data, data => data.items.find(item => item.uuid === first).assignee === writer);
   assert.equal(updated.items.find(item => item.uuid === first).assignee, writer);
 });
 
@@ -497,7 +506,7 @@ test('an invalid team image reference falls back without hiding shared changes',
       status: 'To do', description: '', creator: 'Robin', assignee: null, executor: null, plan: null,
       comments: [], attachments: [], createdAt: now, updatedAt: now }],
     edits: [],
-    images: { 'avatar:Robin': { revision: 'broken', digest: 'broken' } },
+    images: { 'avatar:broken': { name: 'Robin', revision: 'broken', digest: 'broken' } },
   }));
   git(teamRepo, 'add', '.');
   git(teamRepo, 'commit', '-qm', 'Add damaged image reference');
@@ -506,7 +515,7 @@ test('an invalid team image reference falls back without hiding shared changes',
   const team = data.workspaces[(await a.binding()).scope];
   assert.equal(team.readOnly, false);
   assert.ok(data.items.some(item => item.uuid === created && item.title === 'Shared note'));
-  assert.equal(team.avatars.Robin, null);
+  assert.deepEqual(team.avatars, {});
 });
 
 test('a damaged private image record can be replaced without losing compare-and-swap protection', async t => {
@@ -528,10 +537,15 @@ test('a shared logo remains readable and replaceable through a merged project al
   const data = await c.data();
   const project = data.projects.find(item => item.workspace === 'atlas');
   const original = project.logo;
+  const change = { ...binding, writer: 'Robin', action: 'logo', uuid: randomUUID(), operation: randomUUID(),
+    previous: null, image: imagePng.toString('base64') };
   assert.ok(original?.src);
   assert.equal(Buffer.from(await (await c.get(original.src)).arrayBuffer()).toString('base64'), imagePng.toString('base64'));
   const writer = 'Robin';
   assert.equal((await c.post('/api/projects', { ...binding, action: 'identify', name: writer })).writer, writer);
+  assert.equal((await c.post('/api/project-sync', { action: 'submit', change })).state, 'pending');
+  await until(() => c.get('/api/project-sync').then(r => r.json()),
+    data => data.submissions.some(entry => entry.operation === change.operation && entry.state === 'blocked'));
   const operation = randomUUID();
   assert.equal((await c.post('/api/project-sync', { action: 'submit', change: { ...binding, writer, action: 'logo',
     uuid: randomUUID(), operation, previous: original.revision, image: imagePng.toString('base64') } })).state, 'pending');
@@ -544,6 +558,13 @@ test('a shared logo remains readable and replaceable through a merged project al
   });
   const next = updated.projects.find(item => item.workspace === 'atlas').logo;
   assert.equal(Buffer.from(await (await c.get(next.src)).arrayBuffer()).toString('base64'), imagePng.toString('base64'));
+  assert.equal((await c.post('/api/project-sync', { action: 'submit', change: { ...binding, writer, action: 'logo',
+    uuid: randomUUID(), operation: randomUUID(), previous: next.revision, image: null } })).state, 'pending');
+  await until(c.data, current => {
+    const logo = current.projects.find(item => item.workspace === 'atlas')?.logo;
+    return logo && !logo.src;
+  });
+  assert.equal((await c.get(next.src)).status, 404);
 });
 
 test('image submissions stay outside the legacy outbox reader', t => {
@@ -606,4 +627,28 @@ test('a team image Git read does not block other panel requests', async t => {
   assert.equal(firstResponse, 'panel');
   assert.equal((await imageRequest).status, 200);
   assert.equal((await panelRequest).status, 200);
+});
+
+test('two writers named Robin manage separate avatars in one workspace', async t => {
+  const root = temporary();
+  const remote = teamRemote(root);
+  const a = await client(t, join(root, 'a'), remote);
+  const b = await client(t, join(root, 'b'), remote);
+  const share = async (c, previous = null, image = imagePng.toString('base64')) => {
+    const binding = await c.binding();
+    const writer = 'Robin';
+    assert.equal((await c.post('/api/projects', { ...binding, action: 'identify', name: writer })).writer, writer);
+    const operation = randomUUID();
+    const change = { ...binding, writer, action: 'avatar', uuid: randomUUID(), operation, previous, image };
+    assert.equal((await c.post('/api/project-sync', { action: 'submit', change })).state, 'pending');
+    const data = await until(c.data, data => data.workspaces[binding.scope].ownAvatar?.revision === operation);
+    return data.workspaces[binding.scope];
+  };
+  const robin = await share(a);
+  const other = await share(b);
+  assert.notEqual(other.ownAvatar.revision, robin.ownAvatar.revision);
+  assert.equal(other.avatars.Robin, null);
+  const removed = await share(b, other.ownAvatar.revision, null);
+  assert.equal(removed.ownAvatar.src, undefined);
+  assert.equal(removed.avatars.Robin.revision, robin.ownAvatar.revision);
 });

@@ -6,7 +6,7 @@ import { commit } from '../skills/oneshot/state-lock.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
-import { changeImage, imageAction, privateImages, teamAvatarNames, teamImages } from './project-images.mjs';
+import { changeImage, imageAction, privateImages, teamAvatars, teamImages } from './project-images.mjs';
 import { mediaTypes, previewProjectMedia, projectMediaFiles, projectMediaLinks, saveProjectMedia } from './project-media.mjs';
 import { catalogItems, hasLegacyWork, imported, pilot, present, read, readChanges, readRoster, readWork, records, saveLocal, submissionDigest, workFolder, workMedia } from './project-storage.mjs';
 import { revision, workspaceRoot } from './workspace.mjs';
@@ -209,7 +209,7 @@ function share(workspace, root, body, connections) {
     const ids = new Map(entries.flatMap(p => [p.id, ...(p.aliases ?? [])].map(id => [id, p.id])));
     const rows = catalogItems(folder, ids, [], true);
     const { items, changes, people } = sharedWork(folder, ids, rows);
-    for (const person of teamAvatarNames(changes.images)) people.add(person);
+    for (const person of teamAvatars(changes.images).keys()) people.add(person);
     const item = items.find(row => row.uuid === body.uuid);
     const input = { ...body, project: source.id };
     const sources = [repos.get(source.id)];
@@ -225,7 +225,9 @@ function share(workspace, root, body, connections) {
     if (imageAction(body.action)) {
       if (!requestId(body.operation) || !requestId(body.uuid) || scoped(source.id) !== body.project ||
           body.scope !== undefined && body.scope !== connection.scope) return { result: changed };
-      const update = changeImage(root, body, source.id, changes, source.aliases);
+      const published = team.projects(team.publishedProjects(head)).find(p => p.id === source.id);
+      if (!published) return { result: changed };
+      const update = changeImage(root, body, source.id, changes, published.aliases, writerKey);
       if (update.next) (changes.receipts ??= {})[body.operation] = fingerprint;
       return { ...update, sources };
     }
@@ -264,7 +266,7 @@ function scopedWork(connection, { ids, projects, aliases }, root, warnings, head
   const { folder, name, scope, version } = connection;
   const people = new Set();
   let items = [];
-  let avatars = {};
+  let images = { avatars: {} };
   const migrating = hasLegacyWork(connection.repo);
   let readOnly = !head || migrating;
   if (migrating) warnings.push(`Saved work in ${name} needs migration before sharing.`);
@@ -280,7 +282,7 @@ function scopedWork(connection, { ids, projects, aliases }, root, warnings, head
     if (!readOnly) {
       try {
         const work = sharedWork(folder, ids, items, snapshot);
-        avatars = teamImages(connection, projects, people, work.changes.images, aliases);
+        images = teamImages(connection, projects, people, work.changes.images, aliases);
         items = work.items;
         for (const person of work.people) people.add(person);
       } catch {
@@ -298,7 +300,7 @@ function scopedWork(connection, { ids, projects, aliases }, root, warnings, head
     warnings.push(`Could not read your team display name for ${name}. Check your local profile.`);
   }
   if (!connection.current()) throw new Error('Workspace changed during read.');
-  return { items: items.map(item => ({ ...item, scope })), workspace: { name, version, writer, readOnly, people: [...people], avatars } };
+  return { items: items.map(item => ({ ...item, scope })), workspace: { name, version, writer, readOnly, people: [...people], ...images } };
 }
 
 function readLocal(root, teams, warnings) {

@@ -24,6 +24,7 @@ export function projectSubmissions(damaged) {
   const workspace = workspaceRoot();
   return [projectJournal(workspace), projectJournal(workspace, 'images')]
     .flatMap(journal => journal.entries(undefined, damaged))
+    .sort((a, b) => a.value.createdAt - b.value.createdAt)
     .filter(entry => entry.value.state !== 'dismissed').map(publicEntry);
 }
 
@@ -53,7 +54,7 @@ export function submitProject(input) {
   if (result?.status === 400) return result;
   const value = { body, digest: submissionDigest(body), state: result ? 'blocked' : 'pending', createdAt: Date.now(), ...(result && { result }) };
   if (entry.save(value)) return publicEntry({ ...entry, value });
-  const latest = projectJournal(workspace).entry(scope, entry.id);
+  const latest = journal.entry(scope, entry.id);
   return sameSubmission(latest.value, body) ? publicEntry(latest) : outdated;
 }
 

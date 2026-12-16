@@ -76,10 +76,9 @@ export function decodeImage(image) {
 }
 
 function reference(key, entry, destination = 'personal') {
-  if (!entry) return null;
+  if (!entry || typeof entry.revision !== 'string' || !/^[a-f0-9-]{36}$/.test(entry.revision) ||
+      entry.digest !== null && (typeof entry.digest !== 'string' || !/^[a-f0-9]{64}$/.test(entry.digest))) return null;
   const { revision, digest } = entry;
-  if (typeof revision !== 'string' || !/^[a-f0-9-]{36}$/.test(revision) ||
-      digest !== null && (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest))) throw new Error('Invalid image reference.');
   return { revision, ...(digest && { src: '/project-images/' + destination + '/' + slot(key) + '/' + revision }) };
 }
 
@@ -87,42 +86,38 @@ function imageEntries(images) {
   return images && typeof images === 'object' && !Array.isArray(images) ? images : {};
 }
 
-export function teamAvatarNames(images) {
-  return Object.entries(imageEntries(images)).flatMap(([key, entry]) => {
-    if (!key.startsWith('avatar:') || !entry?.digest) return [];
-    try { return reference(key, entry)?.src ? [key.slice(7)] : []; }
-    catch { return []; }
-  });
+function logoKey(id, aliases, images) {
+  const keys = [id, ...aliases].map(id => 'logo:' + id);
+  return keys.find(key => reference(key, images?.[key])) ?? keys[0];
 }
 
-export function teamImages(connection, projects, people, images = {}, aliases = []) {
+const avatarKey = writerKey => 'avatar:' + hash(writerKey);
+
+export function teamAvatars(images, destination) {
+  const avatars = new Map();
+  for (const [key, entry] of Object.entries(imageEntries(images))) {
+    if (!key.startsWith('avatar:') || typeof entry?.name !== 'string' || !entry.name) continue;
+    const avatar = reference(key, entry, destination);
+    if (!avatar?.src) continue;
+    // Existing records identify assignees by display name. Ambiguous names keep initials.
+    avatars.set(entry.name, avatars.has(entry.name) ? null : avatar);
+  }
+  return avatars;
+}
+
+export function teamImages(connection, projects, people, images, aliases) {
   const destination = connection.scope + '/' + connection.version;
   images = imageEntries(images);
   for (const project of projects) {
-    const ids = [project.id, ...aliases.filter(([, canonical]) => canonical === project.id).map(([alias]) => alias)]
-      .map(id => id.split(':').at(-1));
-    project.logo = null;
-    if (project.shared) for (const id of ids) {
-      const key = 'logo:' + id;
-      if (!Object.hasOwn(images, key) || !images[key] || typeof images[key] !== 'object' || Array.isArray(images[key])) continue;
-      try {
-        project.logo = reference(key, images[key], destination);
-        break;
-      } catch {}
-    }
+    const ids = aliases.filter(([, canonical]) => canonical === project.id).map(([alias]) => alias.split(':').at(-1));
+    const key = logoKey(project.id.split(':').at(-1), ids, images);
+    project.logo = project.shared ? reference(key, images[key], destination) : null;
   }
-  if (!projects.some(project => project.shared)) return {};
-  const avatars = [];
-  for (const [key, entry] of Object.entries(images)) {
-    if (!key.startsWith('avatar:')) continue;
-    const name = key.slice(7);
-    let avatar;
-    try { avatar = reference(key, entry, destination); }
-    catch { avatar = null; }
-    if (avatar?.src) people.add(name);
-    avatars.push([name, avatar]);
-  }
-  return Object.fromEntries(avatars);
+  if (!projects.some(project => project.shared)) return { avatars: {} };
+  const avatars = teamAvatars(images, destination);
+  for (const name of avatars.keys()) people.add(name);
+  const key = avatarKey(connection.writerKey);
+  return { avatars: Object.fromEntries(avatars), ownAvatar: reference(key, images[key], destination) };
 }
 
 export function privateImages(root, projects, warnings) {
@@ -137,28 +132,20 @@ export function privateImages(root, projects, warnings) {
   return lookup('avatar');
 }
 
-export function changeImage(root, body, project, changes, aliases = []) {
+export function changeImage(root, body, project, changes, aliases = [], writerKey) {
   const { action, image, previous, operation, uuid } = body;
   if (changes?.images !== undefined && (!changes.images || typeof changes.images !== 'object' || Array.isArray(changes.images))) {
     return { result: stale };
   }
-  const keys = action === 'logo' ? [project, ...aliases].map(id => 'logo:' + id) :
-    [changes ? 'avatar:' + body.writer : 'avatar'];
-  const key = changes && action === 'logo' && previous
-    ? keys.find(candidate => {
-      try { return reference(candidate, changes.images?.[candidate])?.revision === previous; }
-      catch { return false; }
-    }) ?? keys[0]
-    : keys[0];
+  const key = action === 'logo' ? logoKey(project, aliases, changes?.images) :
+    changes ? avatarKey(writerKey) : 'avatar';
   const file = join(root, slot(key) + '.json');
   const raw = changes ? null : read(file);
-  let current;
-  try { current = changes ? changes.images?.[key] : raw === null ? null : JSON.parse(raw); }
-  catch { current = null; }
-  if (current) {
-    try { reference(key, current); }
-    catch { current = null; }
+  let current = changes?.images?.[key];
+  if (raw !== null) {
+    try { current = JSON.parse(raw); } catch { current = null; }
   }
+  if (!reference(key, current)) current = null;
   const bytes = image === null ? null : decodeImage(image);
   if (bytes === undefined) return { result: invalid };
   const entry = { revision: operation, digest: bytes && hash(bytes) };
@@ -166,6 +153,7 @@ export function changeImage(root, body, project, changes, aliases = []) {
   if (current?.revision === operation) return { result: current.digest === entry.digest ? result : stale };
   if ((current?.revision ?? null) !== previous) return { result: stale };
   if (changes) {
+    if (action === 'avatar') entry.name = body.writer;
     (changes.images ??= {})[key] = entry;
     return { result, next: changes, image: { slot: slot(key), bytes } };
   }
@@ -194,10 +182,9 @@ export function projectImage(path) {
   const { changes } = readChanges(connection.folder, true, readWork(connection.repo, head));
   const images = imageEntries(changes.images);
   const key = Object.keys(images).find(key => slot(key) === id);
-  if (!key || !images[key] || typeof images[key] !== 'object' || images[key].revision !== revision || !images[key].digest) return;
+  if (!key || !reference(key, images[key])?.src || images[key].revision !== revision) return;
   const projects = connection.team.projects(connection.team.publishedProjects(head));
-  if (!projects.some(project => (key.startsWith('avatar:') || [project.id, ...(project.aliases ?? [])]
-      .some(id => key === 'logo:' + id)) &&
+  if (!projects.some(project => (key.startsWith('avatar:') || key === logoKey(project.id, project.aliases ?? [], images)) &&
       Object.keys(project.repos).some(connection.team.allowed))) return;
   const bytes = workImage(connection.repo, head, id + '.png');
   if (bytes && hash(bytes) === images[key].digest && connection.current()) return bytes;

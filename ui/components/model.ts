@@ -21,7 +21,7 @@ export type RecordItem = Target & {
   groupTitle?: string; area?: string; milestone?: string; reason?: string;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
-export type Workspace = { avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
+export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
 export type Snapshot = {
   avatar: ImageRef;
   imageRevision?: string;

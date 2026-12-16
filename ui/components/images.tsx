@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Modal } from './controls';
 import { useProjects, type ImageRef, type Project } from './model';
-import { Initial, Portrait } from './rows';
+import { Portrait } from './rows';
 import { usePanel } from './sync';
 
 async function preview(file: Blob, canvas: HTMLCanvasElement) {
@@ -107,7 +107,7 @@ export function Profile() {
   const {projectFor, projects, workspaces, me, avatar} = data;
   function row(project: Project, title: string, name: string, current?: ImageRef) {
     return <div key={project.id} className="setting-row">
-      <div className="line"><Initial name={name} scope={project.scope}/><div>{title}
+      <div className="line"><Portrait name={name} src={current?.src}/><div>{title}
         <small>{project.scope ? name : 'Only on this device'}</small></div></div>
       <ImageButton project={project} action="avatar" current={current} name={name}/>
     </div>;
@@ -119,7 +119,7 @@ export function Profile() {
       const target = projects.find(p => p.shared && p.scope === scope);
       if (!target || team.readOnly) return null;
       const writer = team.writer;
-      return row(target, team.name, writer ?? 'No team name yet', writer && Object.hasOwn(team.avatars,writer) ? team.avatars[writer] : null);
+      return row(target, team.name, writer ?? 'No team name yet', team.ownAvatar);
     })}
   </>;
 }
