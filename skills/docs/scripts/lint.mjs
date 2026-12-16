@@ -274,7 +274,8 @@ function lintBody(lines, body, report, fragment = false) {
     // A bold interface label is the product's wording, so the prose rules skip it.
     checkProse(text.replace(/\*\*[^*]+\*\*/g, '**'), lineNo, local);
 
-    if (/^\s*($|[-*+]\s|\d+\.\s|[|#><])/.test(raw)) endParagraph();
+    // An indented line belongs to a list item, however the item is wrapped.
+    if (/^($|\s|[-*+]\s|\d+\.\s|[|#><])/.test(raw)) endParagraph();
     else {
       paragraph ??= { line: lineNo, words: 0, report: local };
       paragraph.words += text.split(/\s+/).filter(Boolean).length;

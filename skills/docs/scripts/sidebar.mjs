@@ -48,12 +48,12 @@ function check(collection, where) {
   const seen = new Set();
   for (const article of articles(collection)) {
     const entry = label(article);
-    const text = key(entry);
+    const plain = words(entry).join(' ');
     if (!article.title) report('title', `${entry} has no title`);
     if (words(entry).length > MAX_WORDS) report('label', `"${entry}" is ${words(entry).length} words, keep it within ${MAX_WORDS}`);
-    if (text.includes(key(collection.name))) report('repeat', `"${entry}" repeats the collection's name`);
-    if (seen.has(text)) report('same', `"${entry}" is there twice`);
-    seen.add(text);
+    if (key(entry).includes(key(collection.name))) report('repeat', `"${entry}" repeats the collection's name`);
+    if (seen.has(plain)) report('same', `"${entry}" is there twice`);
+    seen.add(plain);
     if (places.has(article.slug)) report('twice', `${article.slug} is also in ${places.get(article.slug)}`);
     else places.set(article.slug, where);
   }

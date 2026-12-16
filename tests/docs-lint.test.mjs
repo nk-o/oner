@@ -36,5 +36,5 @@ test('a paragraph stays within 80 words, a table row does not count', t => {
   assert.match(lint(t, 'how-to', `**Format** ${words(80)}`), /^9 paragraph is 81 words/);
   assert.equal(lint(t, 'how-to', `${words(41)}\n\n${words(40)}`), '');
   assert.equal(lint(t, 'how-to', `| ${words(81)} |`), '');
-  assert.equal(lint(t, 'how-to', `- ${words(81)}`), '');
+  assert.equal(lint(t, 'how-to', `- ${words(41)}\n  ${words(41)}\n  ${words(40)}`), '');
 });

@@ -21,14 +21,14 @@ const many = (prefix, count) => Array.from({ length: count }, (_, i) => article(
 
 test('a clean tree prints as the sidebar opens, with a family of articles closed', t => {
   const result = sidebar(t, [
-    { name: 'Getting started', articles: [article('install', 'Install Acme on your site', 'Install'), article('first', 'Create a report')] },
+    { name: 'Getting started', articles: [article('install', 'Install Acme on your site', 'Install'), article('installs', 'Installs')] },
     { name: 'Charts', articles: [article('charts', 'How charts work', 'Overview')], collections: [{ name: 'Types', articles: many('Bar', 10) }] },
   ]);
   assert.equal(result.stdout.trim(), [
     'Docs: 13 articles, 6 rows',
     '  Getting started',
     '    Install',
-    '    Create a report',
+    '    Installs',
     '  Charts',
     '    Overview',
     '    > Types (closed, 10)',
