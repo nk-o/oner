@@ -39,13 +39,14 @@ type Submission = {
   body: Change; result?: {conflicts?: Values; error?: string}; state: 'pending'|'confirmed'|'blocked'|'conflict';
 };
 type Sync = {
+  imageRevision: string;
   workspaces: Record<string, {state?:string; changedAt?:number}>;
   submissions: Submission[];
   damaged: string[];
 };
 type Identification = {name: string; resolve: (name: string) => void};
 type State = {data?: Data; sync: Sync; lost?: boolean; identification?: Identification; error?: boolean};
-let state: State = {sync: {workspaces:{}, submissions:[], damaged:[]}};
+let state: State = {sync: {imageRevision:'', workspaces:{}, submissions:[], damaged:[]}};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
 function publish(update: Partial<State>) {
@@ -159,7 +160,8 @@ async function poll() {
     // A scheduled workspace has no completed read yet. Its checkout may still be switching revisions.
     const completed = Object.entries(sync.workspaces).some(([scope,job]) =>
       job.changedAt && job.changedAt !== previous.workspaces[scope]?.changedAt);
-    if (state.lost || completed || JSON.stringify(previous.submissions) !== JSON.stringify(sync.submissions)) await update();
+    const imagesChanged = state.data?.imageRevision !== sync.imageRevision;
+    if (state.lost || completed || imagesChanged || JSON.stringify(previous.submissions) !== JSON.stringify(sync.submissions)) await update();
     publish({sync, lost:false});
   } catch {
     publish({lost:true});

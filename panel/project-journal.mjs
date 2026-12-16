@@ -20,8 +20,8 @@ export function validSubmissionBody(body, scope, complete = false) {
     (complete || body.action !== 'edit' || isFields(body.before) && isFields(body.changes));
 }
 
-export function projectJournal(workspace) {
-  const root = join(workFolder(workspace), 'outbox');
+export function projectJournal(workspace, namespace) {
+  const root = join(workFolder(workspace), 'outbox', ...(namespace === 'images' ? ['images'] : []));
   function directory(path) {
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (stat && !stat.isDirectory()) throw new Error('Expected a private outbox directory.');

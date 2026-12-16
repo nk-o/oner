@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { commit } from '../skills/oneshot/state-lock.mjs';
@@ -12,6 +13,26 @@ const invalid = { status: 400, error: 'Choose a PNG up to 1 MiB and 2048 pixels 
 const stale = { status: 409, error: 'This image changed. Check the latest version before replacing it.' };
 
 export const imageAction = action => action === 'logo' || action === 'avatar';
+
+export function privateImageRevision(root = workspaceRoot()) {
+  const folder = workFolder(root);
+  const entries = [];
+  let names;
+  try { names = readdirSync(folder); }
+  catch (error) {
+    if (error.code === 'ENOENT') return hash(JSON.stringify(entries));
+    return hash(JSON.stringify([['unavailable', error.code]]));
+  }
+  for (const name of names.filter(name => /^image-[a-f0-9]{64}\.json$/.test(name)).sort()) {
+    try {
+      const stat = lstatSync(join(folder, name));
+      if (stat.isFile()) entries.push([name, stat.size, stat.mtimeMs, stat.ino]);
+    } catch (error) {
+      if (error.code !== 'ENOENT') entries.push([name, 'unavailable', error.code]);
+    }
+  }
+  return hash(JSON.stringify(entries));
+}
 
 // Node 20 has no zlib.crc32. Check the chunk before it can replace a working image.
 function checksum(bytes) {
@@ -62,18 +83,42 @@ function reference(key, entry, destination = 'personal') {
   return { revision, ...(digest && { src: '/project-images/' + destination + '/' + slot(key) + '/' + revision }) };
 }
 
-export function teamImages(connection, projects, people, images = {}) {
+function imageEntries(images) {
+  return images && typeof images === 'object' && !Array.isArray(images) ? images : {};
+}
+
+export function teamAvatarNames(images) {
+  return Object.entries(imageEntries(images)).flatMap(([key, entry]) => {
+    if (!key.startsWith('avatar:') || !entry?.digest) return [];
+    try { return reference(key, entry)?.src ? [key.slice(7)] : []; }
+    catch { return []; }
+  });
+}
+
+export function teamImages(connection, projects, people, images = {}, aliases = []) {
   const destination = connection.scope + '/' + connection.version;
+  images = imageEntries(images);
   for (const project of projects) {
-    const key = 'logo:' + project.id.split(':').at(-1);
-    project.logo = project.shared ? reference(key, images[key], destination) : null;
+    const ids = [project.id, ...aliases.filter(([, canonical]) => canonical === project.id).map(([alias]) => alias)]
+      .map(id => id.split(':').at(-1));
+    project.logo = null;
+    if (project.shared) for (const id of ids) {
+      const key = 'logo:' + id;
+      if (!Object.hasOwn(images, key) || !images[key] || typeof images[key] !== 'object' || Array.isArray(images[key])) continue;
+      try {
+        project.logo = reference(key, images[key], destination);
+        break;
+      } catch {}
+    }
   }
   if (!projects.some(project => project.shared)) return {};
   const avatars = [];
   for (const [key, entry] of Object.entries(images)) {
     if (!key.startsWith('avatar:')) continue;
     const name = key.slice(7);
-    const avatar = reference(key, entry, destination);
+    let avatar;
+    try { avatar = reference(key, entry, destination); }
+    catch { avatar = null; }
     if (avatar?.src) people.add(name);
     avatars.push([name, avatar]);
   }
@@ -92,15 +137,28 @@ export function privateImages(root, projects, warnings) {
   return lookup('avatar');
 }
 
-export function changeImage(root, body, project, changes) {
+export function changeImage(root, body, project, changes, aliases = []) {
   const { action, image, previous, operation, uuid } = body;
   if (changes?.images !== undefined && (!changes.images || typeof changes.images !== 'object' || Array.isArray(changes.images))) {
     return { result: stale };
   }
-  const key = action === 'logo' ? 'logo:' + project : changes ? 'avatar:' + body.writer : 'avatar';
+  const keys = action === 'logo' ? [project, ...aliases].map(id => 'logo:' + id) :
+    [changes ? 'avatar:' + body.writer : 'avatar'];
+  const key = changes && action === 'logo' && previous
+    ? keys.find(candidate => {
+      try { return reference(candidate, changes.images?.[candidate])?.revision === previous; }
+      catch { return false; }
+    }) ?? keys[0]
+    : keys[0];
   const file = join(root, slot(key) + '.json');
   const raw = changes ? null : read(file);
-  const current = changes ? changes.images?.[key] : JSON.parse(raw);
+  let current;
+  try { current = changes ? changes.images?.[key] : raw === null ? null : JSON.parse(raw); }
+  catch { current = null; }
+  if (current) {
+    try { reference(key, current); }
+    catch { current = null; }
+  }
   const bytes = image === null ? null : decodeImage(image);
   if (bytes === undefined) return { result: invalid };
   const entry = { revision: operation, digest: bytes && hash(bytes) };
@@ -121,7 +179,9 @@ export function projectImage(path) {
   const [, scope, version, id, revision] = match;
   const root = workspaceRoot();
   if (!scope) {
-    const record = JSON.parse(read(join(workFolder(root), id + '.json')));
+    let record;
+    try { record = JSON.parse(read(join(workFolder(root), id + '.json'))); }
+    catch { return; }
     if (record?.revision !== revision || !record.image) return;
     const bytes = Buffer.from(record.image, 'base64');
     if (hash(bytes) === record.digest) return bytes;
@@ -132,11 +192,12 @@ export function projectImage(path) {
   const head = connection.readHead();
   if (!head) return;
   const { changes } = readChanges(connection.folder, true, readWork(connection.repo, head));
-  const images = changes.images ?? {};
+  const images = imageEntries(changes.images);
   const key = Object.keys(images).find(key => slot(key) === id);
-  if (!key || images[key].revision !== revision || !images[key].digest) return;
+  if (!key || !images[key] || typeof images[key] !== 'object' || images[key].revision !== revision || !images[key].digest) return;
   const projects = connection.team.projects(connection.team.publishedProjects(head));
-  if (!projects.some(project => (key.startsWith('avatar:') || key === 'logo:' + project.id) &&
+  if (!projects.some(project => (key.startsWith('avatar:') || [project.id, ...(project.aliases ?? [])]
+      .some(id => key === 'logo:' + id)) &&
       Object.keys(project.repos).some(connection.team.allowed))) return;
   const bytes = workImage(connection.repo, head, id + '.png');
   if (bytes && hash(bytes) === images[key].digest && connection.current()) return bytes;

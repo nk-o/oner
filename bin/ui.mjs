@@ -17,7 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { createEditor, EditorError } from '../panel/editor.mjs';
 import { createProjectSync, projectSubmissions, resolveProjectSubmission, syncInterval } from '../panel/project-sync.mjs';
-import { imageAction, projectImage } from '../panel/project-images.mjs';
+import { imageAction, privateImageRevision, projectImage } from '../panel/project-images.mjs';
 import { maxUpload } from '../panel/project-media.mjs';
 import { media, projects } from '../panel/projects.mjs';
 import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
@@ -191,7 +191,7 @@ function handler(port, editor) {
           if (url.searchParams.get('summary') === '1') return send(res, 200, protocol);
           const damaged = new Set();
           const submissions = projectSubmissions(damaged).filter(entry => entry.state !== 'confirmed');
-          return send(res, 200, { ...protocol, workspaces: projectSync.states(), submissions, damaged: [...damaged] });
+          return send(res, 200, { ...protocol, imageRevision: privateImageRevision(), workspaces: projectSync.states(), submissions, damaged: [...damaged] });
         }
         const body = await readBody(req, 2 * 1024 * 1024);
         if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
@@ -239,7 +239,10 @@ function handler(port, editor) {
           return send(res, 200, page, 'text/html; charset=utf-8');
         }
         if (path.startsWith('/project-images/')) {
-          const bytes = projectImage(path.slice('/project-images/'.length));
+          const imagePath = path.slice('/project-images/'.length);
+          const teamImage = /^[a-f0-9]{64}\/[a-f0-9]{64}\/image-[a-f0-9]{64}\/[a-f0-9-]{36}$/.test(imagePath);
+          const bytes = imagePath.startsWith('personal/') ? projectImage(imagePath) :
+            teamImage ? await workspaceRequest('project-image', { path: imagePath }) : undefined;
           if (!bytes) return send(res, 404, { error: 'Image unavailable.' });
           res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store',
             'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' });

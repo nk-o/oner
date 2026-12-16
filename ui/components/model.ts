@@ -23,6 +23,7 @@ export type RecordItem = Target & {
 export type Workspace = { avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
 export type Snapshot = {
   avatar: ImageRef;
+  imageRevision?: string;
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];
   pilotProject?: string; projectAliases: Record<string, string>; me: string; warning?: string;
 };

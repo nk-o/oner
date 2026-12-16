@@ -708,6 +708,7 @@ export function createTeam(store, repo, name) {
       }
       if (project) state.set(project.id, project);
     }
+    repair(state);
     publishedCopies.set(clone, { revision, state: structuredClone(state) });
     return state;
   }

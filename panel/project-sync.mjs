@@ -21,7 +21,10 @@ function finished(entry, state, result) {
 }
 
 export function projectSubmissions(damaged) {
-  return projectJournal(workspaceRoot()).entries(undefined, damaged).filter(entry => entry.value.state !== 'dismissed').map(publicEntry);
+  const workspace = workspaceRoot();
+  return [projectJournal(workspace), projectJournal(workspace, 'images')]
+    .flatMap(journal => journal.entries(undefined, damaged))
+    .filter(entry => entry.value.state !== 'dismissed').map(publicEntry);
 }
 
 export function submitProject(input) {
@@ -32,7 +35,12 @@ export function submitProject(input) {
       replace !== undefined && (!requestId(replace) || !requestId(replacesOperation))) return invalid;
   if (imageAction(body.action) && (body.scope !== undefined && body.scope !== scope ||
       body.image !== null && !decodeImage(body.image))) return invalid;
-  const entry = projectJournal(workspace).entry(scope, replace ?? body.operation);
+  const image = imageAction(body.action);
+  const journal = projectJournal(workspace, image ? 'images' : undefined);
+  const other = projectJournal(workspace, image ? undefined : 'images');
+  const entryId = replace ?? body.operation;
+  if ([...new Set([entryId, body.operation])].some(id => other.entry(scope, id).value)) return outdated;
+  const entry = journal.entry(scope, entryId);
   const previous = entry.value;
   if (previous?.body.operation === body.operation) {
     return sameSubmission(previous, body) ? publicEntry(entry) : outdated;
@@ -51,12 +59,14 @@ export function submitProject(input) {
 
 export function resolveProjectSubmission({ action, scope, id, operation }) {
   if (!validScope.test(scope ?? '') || !requestId(id) || !requestId(operation)) return invalid;
-  const entry = projectJournal(workspaceRoot()).entry(scope, id);
+  const workspace = workspaceRoot();
+  const entry = [projectJournal(workspace), projectJournal(workspace, 'images')]
+    .map(journal => journal.entry(scope, id)).find(candidate => candidate.value?.body.operation === operation);
+  if (!entry) return outdated;
   if (action === 'dismiss' && entry.value?.state === 'dismissed') return {};
   if (entry.value?.body.operation !== operation || !['conflict', 'blocked'].includes(entry.value?.state)) return outdated;
   if (action === 'dismiss') return entry.save(finished(entry.value, 'dismissed')) ? {} : outdated;
   if (entry.value.state !== 'blocked') return outdated;
-  const workspace = workspaceRoot();
   const { body } = entry.value;
   const problem = validateSubmission(workspace, teamConnections(workspace).get(scope), body);
   if (problem) return problem;
@@ -69,7 +79,9 @@ export function syncProjectWorkspace(scope, version) {
   const connections = teamConnections(workspace);
   const connection = connections.get(scope);
   const damaged = new Set();
-  const pending = projectJournal(workspace).entries(scope, damaged).filter(entry => entry.value.state === 'pending');
+  const pending = [projectJournal(workspace), projectJournal(workspace, 'images')]
+    .flatMap(journal => journal.entries(scope, damaged)).filter(entry => entry.value.state === 'pending')
+    .sort((a, b) => a.value.createdAt - b.value.createdAt);
   if (damaged.size) return { state: 'blocked' };
   const entry = pending[0];
   if (!entry) {
