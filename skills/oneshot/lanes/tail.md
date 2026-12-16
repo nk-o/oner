@@ -86,25 +86,20 @@ released.
   the merge happens (**Release**, a series `merge` action, or `pr-wait`'s merge), whenever
   **Checks** names another head or the default branch moved since.
 
-- **Review.** One independent check of the finished change. Each reader works from the diff
-  alone, and nobody acts on a finding until every reader is in. Start these together:
+- **Review.** Apply [QA and review]({{target_dir}}/oner/session/checks.md) before launching
+  any reader. Each works independently. Finish inline passes first, then start the remaining
+  readers together. Wait for every result before acting on findings.
   1. The ready external reviewers, once, in the background, by the script per **Reaching the
      other skills**, with the round's scope and reviewers set by [Review
      coverage](../references/review-coverage.md). Record each configured reviewer's outcome and
      any reason it did not run or finish. In T3 Code, follow the [background work
      reference](../references/t3-code.md#background-work) before ending the turn.
-  2. `oneshot-reviewer` running `prod-review` on this session's model per **Delegating** in
-     `AGENTS.md`. Its brief carries the run log's **Assumptions** and the results **Verify**
-     already has, each with the head it ran on, so it reads them instead of running them again.
-     Where it is unavailable, run `prod-review` inline before starting the external reviewers,
-     and have it return an **Attention** line for each assumption it would have decided
-     differently or whose evidence is thin.
+  2. `oneshot-reviewer` running `prod-review`. Include **Assumptions** and the results
+     **Verify** already has, each with the head it ran on.
   3. The QA pass, when the diff touches anything a screen in this repository renders (markup,
      styles, copy, a component, or the data such a screen shows). A skip names the files that
      show no screen changed; "checked by the author" is not a skip. The reader is
-     `oneshot-qa`, per **Delegating** in `AGENTS.md` with `light` for read-only checks, or without
-     subagents a separate pass that follows the `oneshot-qa` definition in `{{agents_dir}}/`
-     with only the brief's inputs. Its brief holds the test plan (the cases the lane picked
+     `oneshot-qa`. Its brief holds the test plan (the cases the lane picked
      before the edit and the acceptance criteria), the screen's element list where plan.md has
      one, **Base** and the head, how to start the app, the widths the user named or sent
      screenshots at, the reference **Look first** in `design-review` names, the run folder's
@@ -118,7 +113,7 @@ released.
   brief, and the plan or findings the user approved, and for each ask name the capture, output,
   or file that shows it delivered; an ask nothing shows is a finding. List every change a user
   would notice that none of those names, such as an effect redone another way or a layout that
-  spread to a page nobody named. Revert it and commit, unless a `decided:` line under
+  spread to a page nobody named. Revert it in Resolve, unless a `decided:` line under
   **Assumptions** gives its reason; a duplicate that step 4 of `design-context` brought in
   belongs to the change.
 
@@ -135,9 +130,15 @@ released.
   **Decisions after the gate** in `oneshot`, or it is on the stop list in **Decisions** in
   `AGENTS.md` and the run pauses, or under **Away** leaves it as that paragraph says. Re-run
   `green-repo` after the fixes, then commit them. A fix that changes what an After capture
-  shows takes that capture again on the new head. When the QA pass returned `Not approve`, run
-  it once more on the committed head; that is its last run. Each fix closes a finding with the
-  least code that does it: the review is there to catch what the change broke, not to grow it.
+  shows takes that capture again on the new head. When QA returned `Not approve`, recheck the
+  failed and affected cases once on the committed head. Keep the results of unaffected cases
+  with their original head.
+
+  Give each recheck the previous head, new head, named findings, failing inputs and expected
+  results. Check the fixes and regressions they could introduce. Record unrelated discoveries
+  separately as `LATER` per `issue-tracker`, unless evidence shows they block release.
+  A failing required check or broken acceptance criterion still blocks release. Keep all
+  required checks and independent review of the fix commits.
 
   Before the fixes, write `Round 2 base. <sha>` in **Review**. Review the fix commits alone,
   with `--base` set to that sha, when they touch access control, stored data, concurrency, or
@@ -145,7 +146,8 @@ released.
   them. Otherwise log `round two: skip, <why>`. One more round after that only for a regression
   round two's fixes introduced, or a `FIX` in security, access control, data loss, or
   concurrency still open with an input that shows it. Record each round in **Review**.
-- **Ship.** When the QA pass's last run still returns `Not approve` and **Gate** quotes no
+- **Ship.** If the independent review is missing, keep the run waiting for it.
+  When the QA pass's last run still returns `Not approve` and **Gate** quotes no
   acceptance of those cases, push the branch, open no pull request, `run.mjs status waiting`,
   report the failing cases with their captures, and end the turn. An answer that accepts them
   is quoted in **Gate**, and this step runs again. In a series stage, the stage run returns them
