@@ -253,7 +253,9 @@ export function addTask(team, state, repo, project, { outcome, tracker, goal }) 
 
 export function taskCommand(team, [action, id, section, key, extra], flags, repo, root) {
   const fail = (message) => { throw team.refusal(message); };
-  const usage = 'Usage: workspace.mjs task <list|show|refresh|add|set|entry|start|pause|release|finish|archive|reopen> ...';
+  const usage = 'Usage: workspace.mjs task <list|show|refresh|add|set|entry|start|pause|release|finish|archive|reopen> ...\n' +
+    `  workspace.mjs task set <id> --disposition ${dispositions.join('|')}\n` +
+    `  workspace.mjs task entry <id> <section> <key> ... --state ${states.join('|')}`;
   const one = (name) => {
     const values = flags[name];
     if (values?.length > 1) fail(`Use --${name} once.`);
