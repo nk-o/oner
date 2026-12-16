@@ -48,7 +48,8 @@ export async function projectDrafts(profile) {
         if (key === keyFor(address)) return [];
         try {
           const owner = JSON.parse(key.slice(base.length, key.lastIndexOf(':')));
-          if (owner.length !== address.length || owner.some((part, i) => i !== 1 && part !== address[i])) return [];
+          if (owner.length !== address.length ||
+              owner.some((part, i) => i !== 1 && !(i === 3 && value.privateCopy) && part !== address[i])) return [];
           return [{ ...value, previousConnection: owner[1] !== address[1] }];
         } catch { return []; }
       }).sort((a, b) => b.time - a.time);
@@ -65,7 +66,7 @@ export async function projectDrafts(profile) {
       }
     },
     saveCopy(address, id, value) {
-      localStorage.setItem(keyFor(address, 'copy-' + id), JSON.stringify({ ...value, time: Date.now() }));
+      localStorage.setItem(keyFor(address, 'copy-' + id), JSON.stringify({ ...value, privateCopy: true, time: Date.now() }));
     },
     enqueue(change) {
       const order = Math.max(Date.now(), ...list(outgoing).map(({ value }) => value.order + 1));

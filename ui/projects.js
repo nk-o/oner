@@ -23,6 +23,7 @@ const when = date => date ? new Date(date).toLocaleDateString('en', { month: 'sh
 let projects, items, people, me, originals, pilotProject, workspaces;
 let drafts;
 const profile = $('meta[name=draft-profile]').content;
+const profileHeaders = { 'X-Profile': profile };
 const knownSubmissions = new Map();
 let syncStates = {};
 let damagedOutboxes = [];
@@ -185,7 +186,7 @@ function draftAddress(target, surface) {
 async function post(path, body) {
   const token = $('meta[name=token]');
   const send = () => fetch(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token.content },
+    method: 'POST', headers: { ...profileHeaders, 'Content-Type': 'application/json', 'X-Token': token.content },
     body: JSON.stringify(body),
   });
   let response = await send();
@@ -193,12 +194,13 @@ async function post(path, body) {
     const page = await fetch('/projects');
     const html = new DOMParser().parseFromString(await page.text(), 'text/html');
     if (!page.ok || html.querySelector('meta[name=draft-profile]')?.content !== profile) {
-      throw Object.assign(new Error('This panel now belongs to another profile. Your draft is still on this device.'), { status: 403 });
+      throw new Error('Waiting for the original Projects panel to reconnect.');
     }
     token.content = html.querySelector('meta[name=token]').content;
     response = await send();
   }
   const result = await response.json();
+  if (result.profileChanged) throw new Error(result.error);
   if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
   return result;
 }
@@ -1130,7 +1132,7 @@ function readSnapshot() {
     url.searchParams.set('shared', params.get('item'));
     url.searchParams.set('scope', params.get('scope'));
   }
-  return fetch(url).then(async response => {
+  return fetch(url, { headers: profileHeaders }).then(async response => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     return data;
@@ -1196,7 +1198,7 @@ async function poll() {
   try {
     const scopes = new Set(drafts.submissions().filter(change => !change.error).map(submissionScope));
     await Promise.allSettled([...scopes].map(scope => handOff(scope)));
-    const response = await fetch('/api/project-sync');
+    const response = await fetch('/api/project-sync', { headers: profileHeaders });
     if (!response.ok) throw new Error();
     const data = await response.json();
     const previous = syncStates;

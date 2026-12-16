@@ -288,6 +288,32 @@ test('Projects sync preserves unshared Git files and commits while recovering su
   assert.equal(JSON.parse(readFileSync(join(clone, file), 'utf8')), 'Unshared note');
 });
 
+test('Projects sync recovers confirmed checkout files and follows a rewritten remote branch', t => {
+  const { a, b, robin, remote, git, scope, put } = setup(t);
+  const clone = join(robin.home, 'team/repo');
+  const { version } = robin.request().workspaces[scope];
+  assert.equal(a({ action: 'edit', uuid: guide.uuid, before: { status: 'To do' }, changes: { status: 'In progress' } }).uuid, guide.uuid);
+  assert.equal(b({ action: 'identify', name: 'Alex' }).writer, 'Alex');
+  assert.equal(b({ action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'Confirmed title' } }).uuid, guide.uuid);
+  git('-C', clone, 'fetch', '-q', 'origin');
+  const changes = 'projects/work/changes.json';
+  writeFileSync(join(clone, changes), git('--git-dir', remote, 'show', 'HEAD:' + changes));
+  assert.equal(git('-C', clone, 'status', '--porcelain'), ' M projects/work/changes.json\n');
+  robin.request();
+  assert.equal(syncProjectWorkspace(scope, version).state, 'current');
+  assert.equal(robin.request().items.find(item => item.uuid === guide.uuid).title, 'Confirmed title');
+  const published = git('--git-dir', remote, 'rev-parse', 'HEAD').trim();
+
+  put('projects/p-aaaaaaaaaa.json', { id: 'p-aaaaaaaaaa', name: 'Renamed books', repos: { [origin]: { role: 'app' } } });
+  git('add', 'projects/p-aaaaaaaaaa.json');
+  git('commit', '-qm', 'Rewrite published fixture');
+  git('push', '-q', '--force-with-lease=refs/heads/main:' + published, remote, 'HEAD:refs/heads/main');
+  assert.equal(syncProjectWorkspace(scope, version).state, 'current');
+  const data = robin.request();
+  assert.equal(data.projects.find(p => p.scope === scope && p.name === 'Renamed books').id, 'team:' + scope + ':p-aaaaaaaaaa');
+  assert.equal(data.items.find(item => item.uuid === guide.uuid).title, guide.title);
+});
+
 test('two panels converge without manual refresh, recover offline work and resolve field conflicts', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
@@ -322,6 +348,11 @@ test('two panels converge without manual refresh, recover offline work and resol
     const second = await start(alex);
     const a = await open(first.url, 1280);
     const b = await open(second.url, 390);
+    for (const endpoint of ['api/projects', 'api/project-sync']) {
+      const wrong = await a.request.get(first.url + endpoint, { headers: { 'X-Profile': 'another-profile' } });
+      assert.equal(wrong.status(), 409);
+      assert.equal((await wrong.json()).profileChanged, true);
+    }
     const title = page => page.getByLabel('Title', { exact: true });
     const comment = page => page.locator('footer textarea');
     await title(a).fill('Revised guide');
@@ -382,7 +413,9 @@ test('two panels converge without manual refresh, recover offline work and resol
     assert.equal(await a.locator('.comment').filter({ hasText: 'Read this later' }).locator('.line')
       .evaluate(line => line.childNodes[1].textContent), 'Alex');
     await a.route('**/api/project-sync', route => {
-      if (route.request().method() === 'POST' && route.request().postDataJSON().action === 'submit') return route.abort();
+      if (route.request().method() === 'POST' && route.request().postDataJSON().action === 'submit') {
+        return route.fulfill({ status: 409, json: { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' } });
+      }
       return route.continue();
     });
     for (const [value, message] of [['First offline title', 'One change waiting to sync'], ['Second offline title', '2 changes waiting to sync']]) {

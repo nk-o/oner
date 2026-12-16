@@ -154,6 +154,10 @@ function handler(port, panel) {
     try {
       const url = new URL(req.url, `http://${req.headers.host}`);
       const path = url.pathname;
+      if (['/api/projects', '/api/project-sync'].includes(path) &&
+          req.headers['x-profile'] !== undefined && req.headers['x-profile'] !== panelId) {
+        return send(res, 409, { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' });
+      }
       if (req.method !== 'GET') {
         if (req.headers['x-token'] !== token) return send(res, 403, { error: 'Reload the page and try again.' });
         if (req.method !== 'POST') return send(res, 405, { error: 'Not allowed.' });

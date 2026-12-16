@@ -61,12 +61,13 @@ function writeJson(path, value) {
 }
 
 // The team's Git runs without a terminal, so a missing credential fails instead of waiting on a prompt.
-function git(cwd, args, { env = {}, allowFail = false, timeout = GIT_TIMEOUT, input } = {}) {
+function git(cwd, args, { env = {}, allowFail = false, timeout = GIT_TIMEOUT, input, raw = false } = {}) {
   try {
-    return execFileSync('git', cwd ? ['-C', cwd, ...args] : args, {
+    const output = execFileSync('git', cwd ? ['-C', cwd, ...args] : args, {
       encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], timeout, input,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
-    }).trim();
+    });
+    return raw ? output : output.trim();
   } catch (error) {
     if (allowFail) return null;
     const lines = `${error.stderr ?? ''}`.trim().split('\n').filter(Boolean);
@@ -753,21 +754,28 @@ export function createTeam(store, repo, name) {
   const hasRemoteBranch = () => git(clone, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${remoteBranch()}`], { allowFail: true });
   const projectChanges = 'projects/work/changes.json';
 
-  function canRestoreProjects(branch) {
+  function canRestoreProjects(branch, published) {
     const tip = hasRemoteBranch();
     const head = git(clone, ['rev-parse', '--verify', 'HEAD'], { allowFail: true });
     if (head && git(clone, ['branch', '--show-current']) !== branch) return false;
-    if (head && head !== tip && (!tip || git(clone, ['merge-base', '--is-ancestor', head, tip], { allowFail: true }) === null)) return false;
-    const changes = git(clone, ['status', '--porcelain', '--untracked-files=all', '--ignored']);
+    if (head && head !== tip && head !== published &&
+        (!tip || git(clone, ['merge-base', '--is-ancestor', head, tip], { allowFail: true }) === null)) return false;
+    const changes = git(clone, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignored'], { raw: true });
     if (!changes) return true;
-    // An interrupted checkout may leave the confirmed blob on disk before advancing HEAD.
-    if (!tip || !/^[ MAD?]{2} projects\/work\/changes\.json$/.test(changes) ||
-        !lstatSync(join(clone, projectChanges), { throwIfNoEntry: false })?.isFile()) return false;
-    const expected = git(clone, ['rev-parse', '--verify', tip + ':' + projectChanges], { allowFail: true });
-    const index = git(clone, ['rev-parse', '--verify', ':' + projectChanges], { allowFail: true });
-    const original = head && git(clone, ['rev-parse', '--verify', head + ':' + projectChanges], { allowFail: true });
-    return expected && (index === expected || index === original) &&
-      git(clone, ['hash-object', '--', projectChanges]) === expected;
+    if (!tip || !head) return false;
+    // An interrupted checkout may leave confirmed files on disk before advancing the index and HEAD.
+    return changes.split('\0').slice(0, -1).every(change => {
+      if (!/^(?:[ MAD]{2}|\?\?) /.test(change)) return false;
+      const path = change.slice(3);
+      const blob = ref => git(clone, ['rev-parse', '--verify', ref + ':' + path], { allowFail: true });
+      const expected = blob(tip);
+      const original = blob(head);
+      if (expected === original) return false;
+      const index = blob('');
+      if (index !== expected && index !== original) return false;
+      const file = lstatSync(join(clone, path), { throwIfNoEntry: false });
+      return expected ? file?.isFile() && git(clone, ['hash-object', '--', path]) === expected : !file;
+    });
   }
 
   function projectCommit(head, changes) {
@@ -831,13 +839,13 @@ export function createTeam(store, repo, name) {
         }
       }
       for (let attempt = 0; attempt < 5; attempt += 1) {
+        const published = updateWork || readConnection ? hasRemoteBranch() : null;
         try {
           if (readConnection) {
             const ref = `refs/heads/${branch}`;
             const [tip] = git(clone, ['ls-remote', '--refs', 'origin', ref], { timeout }).split(/\s/);
-            const previous = hasRemoteBranch();
-            if (!tip && previous) return { online: true, blocked: true, result: { status: 409, error: 'The configured workspace branch is missing.' } };
-            if (!tip || tip === previous && tip === git(clone, ['rev-parse', 'HEAD'], { allowFail: true })) return { online: true };
+            if (!tip && published) return { online: true, blocked: true, result: { status: 409, error: 'The configured workspace branch is missing.' } };
+            if (!tip || tip === published && tip === git(clone, ['rev-parse', 'HEAD'], { allowFail: true })) return { online: true };
             git(clone, ['fetch', '--quiet', '--no-tags', 'origin', `+${ref}:refs/remotes/origin/${branch}`], { timeout });
           } else {
             git(clone, ['fetch', '--quiet', '--prune', 'origin'], { timeout });
@@ -845,7 +853,10 @@ export function createTeam(store, repo, name) {
         } catch (error) {
           return { online: false, error: error.message };
         }
-        if ((updateWork || readConnection) && !canRestoreProjects(branch)) {
+        if (updateWork && published && !hasRemoteBranch()) {
+          return { online: true, blocked: true, result: { status: 409, error: 'The configured workspace branch is missing.' } };
+        }
+        if ((updateWork || readConnection) && !canRestoreProjects(branch, published)) {
           return { online: true, blocked: true, result: { status: 409, error: 'The workspace copy has local Git changes. Review them before syncing.' } };
         }
         restoreTeamCopy(branch);
