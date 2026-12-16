@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { kinds, sharedDestination } from '../project-model.mjs';
+import { composerDraftVersion, kinds, sharedDestination } from '../project-model.mjs';
 import { Picker } from './controls';
 import { DraftCopy, useDraft } from './forms';
 import { ProjectPicker } from './rows';
@@ -49,7 +49,7 @@ export function Composer() {
   const moved = item && projectId !== item.project;
   const target = item ?? projectFor(projectId);
   const team = workspace(target?.scope);
-  const version = draft ? draft.values.version : team?.version;
+  const version = composerDraftVersion(target,team,draft?.values);
   const shared = sharedDestination(target);
   const unavailable = moved || !target || changed || team?.version !== version ||
     (shared && (!target.shared || target.readOnly || !team?.version || team.readOnly));
@@ -79,7 +79,7 @@ export function Composer() {
     article.scrollTop = article.scrollHeight;
     setPosted('');
   },[posted,item?.comments]);
-  function edit(next: string, mode = action, id = projectId, connection = version) {
+  function edit(next: string, mode = action, id = projectId, connection: string | null | undefined = version) {
     setCreated('');
     setMode(mode);
     setSelection(id);
@@ -124,7 +124,7 @@ export function Composer() {
       finally { setBusy(false); }
     }}>
       {item ? <small>{item.id}</small> : <ProjectPicker value={projectId} onChange={id => {
-        setAnswer(''); edit(text,action,id,workspace(projectFor(id)?.scope)?.version);
+        setAnswer(''); edit(text,action,id,workspace(projectFor(id)?.scope)?.version ?? null);
       }}/>}
       <textarea name="text" rows={1} ref={input} aria-label={item ? 'Comment' : 'Quick input'} readOnly={unavailable && !ask && !moved}
         value={text} placeholder={placeholder} onChange={event => edit(event.target.value)} onKeyDown={event => {
