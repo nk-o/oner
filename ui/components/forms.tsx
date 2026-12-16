@@ -1,6 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Modal, Summary } from './controls';
-import { statusLabel } from './status';
 import { usePanel } from './sync';
 import { useProjects, type Destination, type DraftTarget, type RecordItem, type Values } from './model';
 
@@ -99,7 +98,7 @@ export function Edit({item, fields, label, children}: {
   function edit(key:string,value:string,submit = false) {
     const next = {...draft?.values,[key]:value};
     const before = {...draft?.before,[key]:draft?.before?.[key] ?? (focused ?? initial)[key]};
-    if ((key === 'status' ? statusLabel(before[key]) : before[key]) === value) { delete next[key]; delete before[key]; }
+    if (before[key] === value) { delete next[key]; delete before[key]; }
     const patch = Object.keys(next).length ? {values:next,before} : null;
     store(patch);
     setMessage('');

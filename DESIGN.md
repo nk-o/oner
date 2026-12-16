@@ -63,8 +63,9 @@ reduce the artwork and gap before reducing the touch target.
 
 Work type leads. A 21px status icon ends the row. Keep its name available
 on hover, keyboard focus and to screen readers. Use text alongside the icon
-in pickers and details. A plan or date never substitutes for status. Keep the
-original spelling for writes when presenting an imported status.
+in pickers and details. A plan or date never substitutes for status. Only
+Done has a solid fill. Needs decision and then In review lead Home and a project's
+lists, because both wait on a person. Show an unknown status by name with the neutral icon.
 
 Use Hugeicons for actions and Lucide for arrows, chevrons and angular symbols.
 Center vectors with the text and adjacent tools, including the block picker

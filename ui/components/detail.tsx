@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { Status, statusLabel, statusOptions } from './status';
+import { Status, statusOptions } from './status';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { buckets, contentLink, isDocument, kinds, mediaPath, relatedItem } from '../project-model.mjs';
 import { bareLink } from './link';
@@ -58,7 +58,6 @@ export function Properties({item}: {item: RecordItem}) {
   const scoped = items.filter(i => i.scope === item.scope && current(i));
   const executors = ['Codex','Claude Code','Grok',...scoped.flatMap(i => i.executor || [])];
   const plans = scoped.flatMap(i => i.project === item.project && i.plan || []);
-  const status = statusLabel(item.status);
   const options = {
     status:statusOptions(item.status),assignee:{'':'Unassigned',...Object.fromEntries(names.map(name => [name,name]))},
     executor:{'':'None',...choices(executors)},bucket:buckets,kind:choices(kinds),plan:{'':'None',...choices(plans)},
@@ -92,20 +91,20 @@ export function Properties({item}: {item: RecordItem}) {
       <div className="quick"><CopyPrompt item={item}/></div>
       <DraftCopy item={item} surface="Save details" label="Unsaved details"/>
       <div className="sheet">{keys.map(key => field(key, key === 'project' ? projectFor(item.project)?.name :
-        key === 'status' ? <span className="status"><Status value={status}/>{status}</span> :
+        key === 'status' ? <span className="status"><Status value={item.status}/>{item.status}</span> :
         key === 'bucket' ? buckets[item.bucket as keyof typeof buckets] :
         key === 'kind' ? cap(item.kind) : item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
     </> : <Edit item={item} fields={fields} label="Save details">{(values,edit,dirty) => <>
       <div className="quick">
-        {['In progress','Paused'].includes(statusLabel(values.status)) && <button type="button" disabled={dirty}
-          onClick={() => edit('status',statusLabel(values.status) === 'Paused' ? 'In progress' : 'Paused',true)}>
-          {statusLabel(values.status) === 'Paused' ? 'Continue' : 'Pause'}
+        {['In progress','Paused'].includes(values.status) && <button type="button" disabled={dirty}
+          onClick={() => edit('status',values.status === 'Paused' ? 'In progress' : 'Paused',true)}>
+          {values.status === 'Paused' ? 'Continue' : 'Pause'}
         </button>}
         <CopyPrompt item={item}/>
       </div>
       <div className="sheet">{keys.map(key => field(key, key === 'project' ?
         <ProjectPicker value={values.project} item={item} onChange={value => edit(key,value)}/> :
-        <Picker label={labels[key]} value={key === 'status' ? statusLabel(values[key]) : values[key]} options={options[key]}
+        <Picker label={labels[key]} value={values[key]} options={options[key]}
           separateAt={key === 'status' ? 'Backlog' : undefined}
           onChange={value => edit(key,value)}
           searchable={['assignee','executor','plan'].includes(key)} custom={['executor','plan'].includes(key)}

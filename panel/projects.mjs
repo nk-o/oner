@@ -106,7 +106,8 @@ function sharedWork(folder, ids, imported, snapshot) {
         edit.comments.some(c => !requestId(c.id) || !present(c.author) || !present(c.body))) throw new Error();
     for (const [key, value] of Object.entries(edit)) {
       if (['uuid', 'comments', 'updatedBy', 'updatedAt'].includes(key)) continue;
-      if (!Object.hasOwn(fields, key) || !fields[key](value)) throw new Error();
+      // A teammate's newer copy can store a status this one does not know. Only writes check the name.
+      if (key === 'status' ? !present(value) : !Object.hasOwn(fields, key) || !fields[key](value)) throw new Error();
     }
   }
   const edits = new Map(changes.edits.map(edit => [edit.uuid, edit]));

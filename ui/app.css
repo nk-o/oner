@@ -195,7 +195,7 @@ article h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
 .trigger, .trigger span, .filters .project { min-width: 0; max-width: 100%; }
 .trigger > svg:last-child, .check { display: inline-flex; flex: none; margin-left: auto; color: var(--quiet); }
 .menu { background: white; border-radius: 16px; box-shadow: var(--shadow-menu); padding: 5px; width: min(254px,100vw - 24px); max-height: min(360px,var(--available-height)); display: flex; flex-direction: column; outline: none; overflow: auto; }
-.menu:has([data-separated]) { width: min(208px,100vw - 24px); }
+.menu:has([data-separated]) { width: min(208px,100vw - 24px); max-height: min(400px,var(--available-height)); }
 .menu input:focus-visible { outline: 1px solid #999; outline-offset: -1px; }
 .menu input, main > input[type=search], .identity-form input { width: 100%; padding: 10px 12px; background: var(--soft); border-radius: 11px; margin-bottom: 5px; }
 .menu input { flex: none; }

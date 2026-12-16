@@ -1,4 +1,3 @@
-import { statusLabel } from './status';
 import { createContext, useContext } from 'react';
 import { itemFor, recordParams, sharedDestination } from '../project-model.mjs';
 import type { projectDrafts } from '../project-drafts.js';
@@ -52,7 +51,7 @@ const displayName = (name: string) => name.trim().replace(/\s+/g, ' ');
 export const peopleScope = (item: RecordItem) => item.teamCopy ? undefined : item.scope;
 export const participants = (item: RecordItem) => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(Boolean);
 export const closed = (item: RecordItem) =>
-  ['completed','duplicate','canceled'].includes(item.statusType ?? '') || ['Done','Canceled','Duplicate'].includes(statusLabel(item.status));
+  ['completed','duplicate','canceled'].includes(item.statusType ?? '') || ['Done','Canceled','Duplicate'].includes(item.status);
 export const resource = (item: RecordItem) => ['document', 'reference', 'idea'].includes(item.kind);
 export const current = (item: RecordItem) => !closed(item) && item.bucket !== 'history';
 export const clean = (text: string) => text.replace(/~~~linear-(?:image|embed)[\s\S]*?~~~/gi, '')

@@ -6,7 +6,7 @@ import { Picker } from './controls';
 import { Icon, type IconName } from './icons';
 import { path, recordPath, useProjects, type Data, type Drafts, type RecordItem, type Values } from './model';
 import { Kind, Mark, Portrait } from './rows';
-import { Status, statusLabel, statusOptions } from './status';
+import { Status, statusOptions } from './status';
 import { discard, forget, resend, resolve, retryWorkspace, submitShared, undoDiscard, usePanel,
   type Refusal, type Shared, type Submission, type Sync } from './sync';
 
@@ -26,7 +26,6 @@ const imageEdit = (body: Shared) => body.action === 'logo' || body.action === 'a
 
 function display(data: Data, key: string, value: string | null) {
   if (!value) return 'None';
-  if (key === 'status') return statusLabel(value);
   if (key === 'project') return data.projectFor(data.resolveProject(value))?.name ?? 'Unavailable project';
   return key === 'bucket' ? buckets[value as keyof typeof buckets] ?? value : value;
 }

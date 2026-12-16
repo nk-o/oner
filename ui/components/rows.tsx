@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Status, statusLabel } from './status';
+import { Status } from './status';
 import { contentLink, isDocument } from '../project-model.mjs';
 import { cap, path, peopleScope, projectSearchText, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
@@ -85,7 +85,7 @@ export function ItemRow({item, context = false, compact = false, activity = fals
   const meta = [context ? project && projectLabel(project) : !compact && item.executor, scope, item.agentActivity && 'Agent',
     activity && when(item.updatedAt)].filter(Boolean).join(' · ');
   const assignee = item.assignee && roster(peopleScope(item)).includes(item.assignee) && item.assignee;
-  const status = !isDocument(item.kind) && item.status && statusLabel(item.status);
+  const status = !isDocument(item.kind) && item.status;
   const row = <a className="row" href={recordPath(item)}>
     <Kind item={item} size={compact ? 31 : 21}/>
     <span className="name flex-1 min-w-0"><span>{item.title}</span>{meta && <small>{meta}</small>}</span>
