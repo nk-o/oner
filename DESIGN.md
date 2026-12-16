@@ -32,6 +32,18 @@ the reader selects text. Focus must not add a stripe or change the text inset.
 Use workspace names to distinguish matching project or person names, or to identify
 the workspace involved in an action or group when several are connected.
 
+## Unsaved edits
+
+One header line names what did not save on every page. It opens a list over the page
+and never moves content. Below 645px of header width it keeps the icon and the number.
+Use `--danger` only on its icon. Stay quiet while edits are offline and waiting, and show
+nothing for an edit on its way. The line says All saved for a moment, then leaves.
+
+Each entry names the record, what did not save, why, and one action that can help.
+Offer Retry only when repeating can succeed. Discard waits six seconds for Undo and then
+keeps the text as a draft on the record. Choosing the team version keeps the writer's text
+the same way. Add a new sync state to this list. Never put a notice above the content.
+
 ## Controls
 
 Use the searchable picker for people and projects and the short select for

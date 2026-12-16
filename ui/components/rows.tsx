@@ -15,7 +15,7 @@ const shapes: Record<string, [number,string,string,string]> = {
   document: [2,'','M3 9Q3 4 8 4H24Q29 4 29 9V24Q29 29 24 29H8Q3 29 3 24Z','M11 11h10M11 16h10m-10 5h6'],
 };
 
-function artworkKind({kind, title}: RecordItem) {
+function artworkKind({kind, title}: Pick<RecordItem,'kind'|'title'>) {
   if (kind !== 'task') return kind === 'idea' ? 'preview' : kind === 'reference' ? 'document' : kind;
   const action = title.replace(/^(?:в |in )?[\p{L}\d]+\s*[:·]\s*/iu, '');
   if (/^(?:fix\b|prevent\b|repair\b|resolve\b|исправ|почин|устран|предотврат)/i.test(action)) return 'bug';
@@ -26,7 +26,7 @@ function artworkKind({kind, title}: RecordItem) {
   return 'task';
 }
 
-export function Kind({item, size}: {item: RecordItem; size: number}) {
+export function Kind({item, size}: {item: Pick<RecordItem,'kind'|'title'>; size: number}) {
   const kind = artworkKind(item);
   const [index, legs, body, line] = shapes[kind] ?? shapes.task;
   return <svg className="badge shrink-0" width={size} height={size} viewBox="0 0 32 32" role="img" aria-label={cap(item.kind === 'task' ? kind : item.kind)}>

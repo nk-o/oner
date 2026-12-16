@@ -9,8 +9,8 @@ import { workspaceRoot } from './workspace.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const slot = key => 'image-' + hash(key);
-const invalid = { status: 400, error: 'Choose a PNG up to 1 MiB and 2048 pixels per side.' };
-const stale = { status: 409, error: 'This image changed. Check the latest version before replacing it.' };
+const invalid = { status: 400, reason: 'image', error: 'Choose a PNG up to 1 MiB and 2048 pixels per side.' };
+const stale = { status: 409, reason: 'image', error: 'This image changed. Check the latest version before replacing it.' };
 
 export const imageAction = action => action === 'logo' || action === 'avatar';
 

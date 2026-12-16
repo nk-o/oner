@@ -8,8 +8,8 @@ import { workspaceRoot } from './workspace.mjs';
 export const syncInterval = 15_000;
 const maxBackoff = 60_000;
 
-const invalid = { status: 400, error: 'Invalid submitted change.' };
-const outdated = { status: 409, error: 'The submitted change already changed. Review it again.' };
+const invalid = { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
+const outdated = { status: 409, reason: 'invalid', error: 'The submitted change already changed. Review it again.' };
 const sameSubmission = (entry, body) => entry?.digest === submissionDigest(body);
 const publicEntry = ({ scope, id, value: { state, body, result } }) => ({
   scope, id, state, team: body.team, operation: body.operation, uuid: body.uuid, project: body.project, action: body.action,

@@ -8,6 +8,10 @@ export const mediaTypes = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/we
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
 export const maxUpload = 50 * 1024 * 1024;
 
+class FileRefusal extends TeamRefusal {
+  reason = 'file';
+}
+
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const openFile = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
@@ -114,7 +118,7 @@ export function* projectMediaFiles(root, binding, description, previous, publish
   for (const ref of projectMediaLinks(description)) {
     if (before.has(key(ref))) continue;
     if (!ref.team || ref.scope && ref.scope !== binding.scope) {
-      throw new TeamRefusal('This file belongs to a different destination. Add it to the team record again.');
+      throw new FileRefusal('This file belongs to a different destination. Add it to the team record again.');
     }
     const { name } = ref;
     if (names.has(name)) continue;
@@ -132,12 +136,12 @@ export function* projectMediaFiles(root, binding, description, previous, publish
     }
     if (!stat && published(name)) continue;
     if (!stat?.isFile() || stat.size > maxUpload) {
-      throw new TeamRefusal('A file is unavailable for this record. Add it again before sharing.');
+      throw new FileRefusal('A file is unavailable for this record. Add it again before sharing.');
     }
     const fd = openSync(file, openFile);
     let bytes;
     try {
-      if (!fstatSync(fd).isFile()) throw new TeamRefusal('A file changed before delivery. Add it again before sharing.');
+      if (!fstatSync(fd).isFile()) throw new FileRefusal('A file changed before delivery. Add it again before sharing.');
       const buffer = Buffer.allocUnsafe(stat.size + 1);
       let size = 0;
       while (size < buffer.length) {
@@ -145,12 +149,12 @@ export function* projectMediaFiles(root, binding, description, previous, publish
         if (!count) break;
         size += count;
       }
-      if (size !== stat.size) throw new TeamRefusal('A file changed before delivery. Add it again before sharing.');
+      if (size !== stat.size) throw new FileRefusal('A file changed before delivery. Add it again before sharing.');
       bytes = buffer.subarray(0, size);
     } finally {
       closeSync(fd);
     }
-    if (hash(bytes) !== name.split('.')[0]) throw new TeamRefusal('A file changed before delivery. Add it again before sharing.');
+    if (hash(bytes) !== name.split('.')[0]) throw new FileRefusal('A file changed before delivery. Add it again before sharing.');
     yield { name, bytes };
   }
 }

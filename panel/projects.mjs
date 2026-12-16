@@ -15,9 +15,9 @@ import { revision, workspaceRoot } from './workspace.mjs';
 export const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const conflict = { status: 409, error: 'Changed in another tab. Copy your draft and reload to compare.' };
 export const unavailable = { status: 503, error: 'Could not confirm the team update. Check your connection and retry.' };
-export const changed = { status: 409, error: 'Workspace or access changed. Check the project before sharing.' };
+export const changed = { status: 409, reason: 'access', error: 'Workspace or access changed. Check the project before sharing.' };
 const migrationRequired = { status: 409, error: 'Saved work needs migration before you can save in Projects.' };
-const missing = { status: 404, error: 'Item unavailable. Reload the page.' };
+const missing = { status: 404, reason: 'missing', error: 'Item unavailable. Reload the page.' };
 const recordKey = ({ uuid, scope }) => `${scope ?? ''}:${uuid}`;
 
 const fields = {
@@ -34,7 +34,8 @@ const fields = {
 
 function invalidEditField(key, value) {
   if (Object.hasOwn(fields, key) && fields[key](value)) return;
-  return { status: 400, error: key === 'status' ? `Choose a status: ${statuses.join(', ')}.` : 'Invalid field.' };
+  return key === 'status' ? { status: 400, reason: 'status', error: `Choose a status: ${statuses.join(', ')}.` }
+    : { status: 400, reason: 'invalid', error: 'Invalid field.' };
 }
 
 function apply(body, items, local, available, resolveProject, roster) {
@@ -69,10 +70,10 @@ function apply(body, items, local, available, resolveProject, roster) {
     for (const [key, value] of Object.entries(body.changes)) {
       const problem = invalidEditField(key, value);
       if (problem) return problem;
-      if (key === 'project' && !available.has(value)) return { status: 400, error: 'Invalid field.' };
+      if (key === 'project' && !available.has(value)) return { status: 400, reason: 'invalid', error: 'Invalid field.' };
       if (value === item[key]) continue;
       if (key === 'assignee' && value !== null && roster && !roster.people.includes(value)) {
-        return { status: 400, error: 'Choose an assignee from People.' };
+        return { status: 400, reason: 'assignee', error: 'Choose an assignee from People.' };
       }
       const before = key === 'project' ? resolveProject(body.before[key]) : body.before[key];
       if ((item[key] ?? null) !== before) conflicts[key] = item[key] ?? null;
@@ -80,7 +81,7 @@ function apply(body, items, local, available, resolveProject, roster) {
     }
     if (Object.keys(conflicts).length) return body.operation ? { ...conflict, conflicts } : conflict;
   } else {
-    return { status: 400, error: 'Check the title or comment and try again.' };
+    return { status: 400, reason: 'invalid', error: 'Check the title or comment and try again.' };
   }
   if (!Object.keys(patch).length) return { uuid };
   if (!edit) {
@@ -163,14 +164,14 @@ export function validateSubmission(workspace, connection, body) {
       if (problem) return problem;
     }
     if (!changes.length || changes.some(([key]) => !Object.hasOwn(body.before, key))) {
-      return { status: 400, error: 'Supply before and changes for each edited field.' };
+      return { status: 400, reason: 'invalid', error: 'Supply before and changes for each edited field.' };
     }
   }
   if (!connection?.current() || connection.version !== body.team || !targetFor(connection, body, true).repo ||
       hasLegacyWork(workspace) || hasLegacyWork(connection.repo) ||
       !body.writer || identity(workFolder(workspace), connection.writerKey, connection.team) !== body.writer) return changed;
   if (!requestId(body.operation) || !present(body.uuid) || !imageAction(body.action) && !['create', 'edit', 'comment'].includes(body.action)) {
-    return { status: 400, error: 'Invalid submitted change.' };
+    return { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
   }
 }
 
@@ -248,16 +249,21 @@ function share(workspace, root, body, connections) {
       return { ...update, sources };
     }
     if (body.action !== 'create' && item?.project !== source.id) {
-      const moved = item && input.changes?.project === item.project &&
+      if (!item) return { result: missing };
+      const moved = input.changes?.project === item.project &&
         Object.entries(input.changes).every(([key, value]) => item[key] === value);
       if (moved) return { result: { uuid: item.uuid } };
-      const currentRepo = item && repos.get(item.project);
+      const currentRepo = repos.get(item.project);
       if (!body.operation || !currentRepo || Object.hasOwn(input.changes ?? {}, 'project')) return { result: changed };
       sources.push(currentRepo);
     }
-    for (const value of [input.title, input.description, input.text]) team.checkProjectText('This change', value);
-    for (const [key, value] of Object.entries(input.changes ?? {})) {
-      team.checkProjectText('This change', value, undefined, key === 'description' ? item?.description : undefined);
+    try {
+      for (const value of [input.title, input.description, input.text]) team.checkProjectText('This change', value);
+      for (const [key, value] of Object.entries(input.changes ?? {})) {
+        team.checkProjectText('This change', value, undefined, key === 'description' ? item?.description : undefined);
+      }
+    } catch (error) {
+      throw Object.assign(error, { reason: 'invalid' });
     }
     const author = { me, shared: true, people: [...people, me] };
     const previous = item?.description ?? '';
@@ -265,7 +271,8 @@ function share(workspace, root, body, connections) {
     if (result === conflict || result.conflicts) {
       const current = result.conflicts && Object.fromEntries(Object.entries(result.conflicts)
         .map(([key, value]) => [key, key === 'project' ? scoped(value) : value]));
-      return { result: { status: 409, error: 'Review the fields that changed in the team version.', ...(current && { conflicts: current }) } };
+      return { result: { status: 409, error: 'Review the fields that changed in the team version.',
+        ...(current ? { conflicts: current } : { reason: 'invalid' }) } };
     }
     if (result.error) return { result };
     if (fingerprint) (changes.receipts ??= {})[body.operation] = fingerprint;
@@ -279,21 +286,21 @@ function share(workspace, root, body, connections) {
 }
 
 function scopedWork(connection, { ids, projects, aliases }, root, warnings, head) {
-  const { folder, name, scope, version } = connection;
+  const { folder, name, label, scope, version } = connection;
   const people = new Set();
   let items = [];
   let images = { avatars: {} };
   const migrating = hasLegacyWork(connection.repo);
   let readOnly = !head || migrating;
-  if (migrating) warnings.push(`Saved work in ${name} needs migration before sharing.`);
-  else if (readOnly && projects.length) warnings.push(`The shared catalog in ${name} is unavailable. Try again after workspace sync finishes.`);
+  if (migrating) warnings.push(`Saved work in ${label} needs migration before sharing.`);
+  else if (readOnly && projects.length) warnings.push(`The shared catalog in ${label} is unavailable. Try again after workspace sync finishes.`);
   if (!readOnly) {
     const snapshot = readWork(connection.repo, head);
     try {
       items = catalogItems(folder, ids, warnings, true, snapshot);
     } catch {
       readOnly = true;
-      warnings.push(`Could not read the shared catalog in ${name}. Refresh to try again.`);
+      warnings.push(`Could not read the shared catalog in ${label}. Refresh to try again.`);
     }
     if (!readOnly) {
       try {
@@ -303,7 +310,7 @@ function scopedWork(connection, { ids, projects, aliases }, root, warnings, head
         for (const person of work.people) people.add(person);
       } catch {
         readOnly = true;
-        warnings.push(`Could not read team changes in ${name}. Refresh to try again.`);
+        warnings.push(`Could not read team changes in ${label}. Refresh to try again.`);
       }
     }
   }
@@ -313,7 +320,7 @@ function scopedWork(connection, { ids, projects, aliases }, root, warnings, head
     if (writer) people.add(writer);
   } catch {
     readOnly = true;
-    warnings.push(`Could not read your team display name for ${name}. Check your local profile.`);
+    warnings.push(`Could not read your team display name for ${label}. Check your local profile.`);
   }
   if (!connection.current()) throw new Error('Workspace changed during read.');
   return { items: items.map(item => ({ ...item, scope })), workspace: { name, version, writer, readOnly, people: [...people], ...images } };
@@ -377,7 +384,7 @@ export function projects(body, activity, sharedUuid, scope) {
     try {
       return share(workspace, root, body, connections);
     } catch (error) {
-      return error instanceof TeamRefusal ? { status: 400, error: error.message } : unavailable;
+      return error instanceof TeamRefusal ? { status: 400, reason: error.reason ?? 'workspace', error: error.message } : unavailable;
     }
   }
   const { raw, changes: local } = readChanges(root);
@@ -389,7 +396,7 @@ export function projects(body, activity, sharedUuid, scope) {
       const catalog = teamProjects(connection, !body && activity, connection.syncing() ? head : undefined);
       teams.set(connection.scope, { catalog, ...scopedWork(connection, catalog, root, warnings, head) });
     } catch {
-      warnings.push(`Could not load workspace ${connection.name}. Check the connection and reload.`);
+      warnings.push(`Could not load ${connection.label}. Check the connection and reload.`);
     }
   }
   const { projects, items: importedItems, roster, pilotProject } = readLocal(root, teams, warnings, local);
