@@ -302,8 +302,9 @@ test('two panels converge without manual refresh, recover offline work and resol
     b.on('dialog', dialog => dialog.accept());
     await b.reload();
     assert.equal(await title(b).inputValue(), 'Private draft after restart');
-    const tab = await b.context().newPage();
-    await tab.goto(b.url());
+    const newTab = b.waitForEvent('popup');
+    await b.evaluate(() => { window.open(location.href, '_blank'); });
+    const tab = await newTab;
     assert.equal(await title(tab).inputValue(), 'Revised guide');
     await title(tab).fill('Independent tab draft');
     assert.equal(await title(b).inputValue(), 'Private draft after restart');

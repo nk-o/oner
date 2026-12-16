@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { onerHome } from '../skills/oneshot/oner-home.mjs';
 import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceNames } from '../skills/oneshot/team.mjs';
@@ -107,7 +107,20 @@ function projectDetails(state, project, root, branch) {
 }
 
 export function projectKeys(name, url) {
-  const remote = normalizeRemote(url.split(/[?#]/)[0]);
+  const address = url.split(/[?#]/)[0];
+  const path = address.replace(/^file:\/\//i, '');
+  let remote = normalizeRemote(address);
+  if (isAbsolute(path)) {
+    // Resolve the part of a local remote's path that still exists during an outage.
+    for (let parent = dirname(path); ; parent = dirname(parent)) {
+      try {
+        remote = normalizeRemote(join(realpathSync(parent), relative(parent, path)));
+        break;
+      } catch {
+        if (dirname(parent) === parent) break;
+      }
+    }
+  }
   const scope = createHash('sha256').update(JSON.stringify([name, remote])).digest('hex');
   return id => `team:${scope}:${id}`;
 }
