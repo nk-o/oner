@@ -51,6 +51,14 @@ function fixture(t) {
   return { root, bare, git, alice, bob, project, member };
 }
 
+test('task usage lists accepted disposition and entry state values', (t) => {
+  const { alice } = fixture(t);
+  const usage = alice.attempt(workspace, 'task');
+  assert.equal(usage.status, 2);
+  assert.match(usage.stderr, /task set .*--disposition queued\|deferred/);
+  assert.match(usage.stderr, /task entry .*--state open\|done/);
+});
+
 test('assign, defer, and repeat one tracker outcome without starting a run or uploading local notes', (t) => {
   const { root, bare, alice, bob, git } = fixture(t);
   const id = alice.add();

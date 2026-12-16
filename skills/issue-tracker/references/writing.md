@@ -2,10 +2,12 @@
 
 ## The lifecycle
 
-For Oner apply only supported fields. Use an edit for the human assignee, checklist and
-status. Keep the pull request in the team task until the verified result comment. Check
-existing comments before posting, since Oner comments are append-only. Keep technical
-updates in the team task. For external trackers follow their own workflow.
+For Oner apply only supported fields. Take the status for each moment from the table in the
+[CLI guide]({{repo_dir}}/docs/projects-cli.md), which replaces the Status column below.
+Use an edit for the human assignee, checklist and status. Keep the pull request in the team
+task until the verified result comment. Check existing comments before posting, since Oner
+comments are append-only. Keep technical updates in the team task. For external trackers
+follow their own workflow.
 
 Before the first write, read the issue: its status, checklist, parent, attachments, and which
 changes the tracker's automation makes on a branch, a pull request, or a merge. Leave a change
