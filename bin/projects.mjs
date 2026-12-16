@@ -7,7 +7,7 @@ import { workspaceRoot } from '../panel/workspace.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { addTask } from '../skills/oneshot/team-tasks.mjs';
 import { teamRepoKey } from '../skills/oneshot/workspace.mjs';
-import { isDocument, projectWrite } from '../ui/project-model.mjs';
+import { buckets, isDocument, kinds, projectWrite, statuses } from '../ui/project-model.mjs';
 
 const commands = {
   search: ['query', 'all', 'refresh'],
@@ -19,6 +19,7 @@ const commands = {
   comment: ['team', 'writer', 'operation', 'uuid', 'text'],
   retry: ['team', 'writer', 'operation'],
 };
+const allowed = { status: statuses, kind: kinds, bucket: Object.keys(buckets) };
 const usage = `oner projects list
 oner projects <command> --stdin
 
@@ -30,6 +31,13 @@ Search current work by default, or set all to true to include history.
 Copy team and writer from list for team writes. Set a missing writer with identify.
 Use a fresh lowercase UUID for operation, reused only for an identical retry.
 Create uses operation as the record uuid. Edit needs previous values in before.
+
+Values a write accepts, spelled exactly. list, search and read return these in allowed.
+${Object.entries(allowed).map(([name, values]) => name + '  ' + values.join(', ')).join('\n')}
+assignee  null or a name from allowed in search or read. Personal without that list takes any name.
+project  the id of a writable project in the same workspace, from list
+title, description, executor and plan take text. null clears executor or plan.
+
 Only confirmed writes exit 0. Check state and error in the JSON response.`;
 
 class InputError extends Error {}
@@ -56,6 +64,21 @@ function filedIn(item, project, scope) {
   return item.scope === scope && (item.project === project || project === 'personal' && projectScope(item.project));
 }
 
+function allowedIn(catalog, scope) {
+  if (!scope) return { ...allowed, ...(catalog.people.length && { assignee: [null, ...catalog.people] }) };
+  const { team } = teamConnections(workspaceRoot()).get(scope);
+  const shareable = name => {
+    try {
+      team.checkProjectText('Assignee', name);
+      return true;
+    } catch (error) {
+      if (error instanceof TeamRefusal) return false;
+      throw error;
+    }
+  };
+  return { ...allowed, assignee: [null, ...catalog.workspaces[scope].people.filter(shareable)] };
+}
+
 function read(action, data, scope) {
   const { project, id, reference, query = '', all } = data;
   if (action === 'read') {
@@ -73,7 +96,7 @@ function read(action, data, scope) {
   }
   const catalog = projects();
   requireInput(catalog.projects.some(p => p.id === project), 'Unknown project. Check oner projects list.');
-  const context = { freshness: refreshed ? 'current' : 'local', project, warning: catalog.warning };
+  const context = { freshness: refreshed ? 'current' : 'local', project, warning: catalog.warning, allowed: allowedIn(catalog, scope) };
   const shared = item => item.teamCopy
     ? projects(undefined, undefined, item.uuid, scope).items.find(row => row.uuid === item.uuid && row.scope === scope)
     : item;
@@ -215,7 +238,7 @@ function write(action, data, scope) {
 function run(action) {
   if (action === 'list' && process.argv.length === 4) {
     const catalog = projects();
-    return { warning: catalog.warning, projects: catalog.projects.map(project => {
+    return { warning: catalog.warning, allowed, projects: catalog.projects.map(project => {
       const workspace = catalog.workspaces[project.scope];
       if (!workspace) return project;
       return { ...project, team: workspace.version, writer: workspace.writer, people: workspace.people,
