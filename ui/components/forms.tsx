@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Modal } from './controls';
+import { Modal, Summary } from './controls';
 import { usePanel } from './sync';
 import { useProjects, type Destination, type DraftTarget, type RecordItem, type Values } from './model';
 
@@ -27,10 +27,10 @@ export function useDraft(target: Destination | undefined, surface: string) {
   }
   const recovery = <>
     {error && <p role="alert">{error}</p>}
-    {!draft && !!others.length && <details className="recovery"><summary>Recover a draft</summary>
+    {!draft && !!others.length && <details className="recovery"><Summary>Recover a draft</Summary>
       {others.map((saved,index) => {
         const time = new Date(saved.time!).toLocaleString();
-        return saved.previousConnection ? <details key={index}><summary>{time} · Previous connection</summary>
+        return saved.previousConnection ? <details key={index}><Summary>{time} · Previous connection</Summary>
           <textarea readOnly aria-label="Draft from the previous connection" value={saved.values.text ?? Object.values(saved.values).join('\n\n')}/>
         </details> : <button key={index} type="button" onClick={() => store(saved)}>{time}</button>;
       })}

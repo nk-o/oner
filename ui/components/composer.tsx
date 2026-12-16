@@ -1,3 +1,6 @@
+import { ArrowUp } from 'lucide-react';
+import { Icon } from './icons';
+import { statusLabel } from './status';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { composerDraftVersion, kinds, sharedDestination } from '../project-model.mjs';
 import { Picker } from './controls';
@@ -12,7 +15,7 @@ function Answers({text,project,close}: {text:string; project:string; close:()=>v
   const rows = item ? [item] : items.filter(i => i.project === project);
   const exact = rows.filter(i => i.id.toLowerCase() === text.toLowerCase());
   const hits = (exact.length ? exact : rows).flatMap(i => {
-    const facts = [i.id, i.status, i.assignee && roster(peopleScope(i)).includes(i.assignee) && i.assignee, i.executor, i.plan, i.groupTitle].filter(Boolean).join(' · ');
+    const facts = [i.id, statusLabel(i.status), i.assignee && roster(peopleScope(i)).includes(i.assignee) && i.assignee, i.executor, i.plan, i.groupTitle].filter(Boolean).join(' · ');
     const lines = [i.title,facts,...[i.description,...i.comments.map(c => c.body)].flatMap(t => clean(t).split('\n'))];
     let best = {line:i.title,score:0};
     for (const line of lines) {
@@ -136,9 +139,7 @@ export function Composer() {
       <Picker label="Action" options={modes} value={action} onChange={value => { setAnswer(''); edit(text,value); }}/>
       <button className="primary" type="submit" aria-label={ask ? 'Ask' : comment ? 'Comment' : 'Create'}
         disabled={busy || !text.trim() || unavailable && !ask}>
-        {busy ? <span aria-hidden="true">…</span> : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" aria-hidden="true">
-          <path d="M12 20V4m-7 7 7-7 7 7"/>
-        </svg>}
+        {busy ? <Icon name="busy"/> : <ArrowUp size={22}/>}
       </button>
       {error && <p role="alert">{error}</p>}
     </form>

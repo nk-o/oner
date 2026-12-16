@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { buckets, itemFor, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import { agents, params, projectData, recordPath, useProjects, type Change, type Data, type Drafts, type Save, type Values } from './model';
-import { Modal } from './controls';
+import { Modal, Summary } from './controls';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -293,7 +293,7 @@ function ChangeNotice({entry}: {entry: Submission}) {
   if (!active && entry.state === 'pending' && entry.action !== 'create') return null;
   const title = entry.state === 'conflict' ? 'Review changes' : entry.state === 'blocked' ? 'Change needs attention' : 'Waiting to sync';
   return <details>
-    <summary>{[title,workspace(entry.scope)?.name,target?.title].filter(Boolean).join(' · ')}</summary>
+    <Summary>{[title,workspace(entry.scope)?.name,target?.title].filter(Boolean).join(' · ')}</Summary>
     {!active && target && <a href={recordPath(target)}>Open record</a>}
     {entry.state === 'conflict' ? <Conflict entry={entry} key={entry.operation}/> : <>
       <p role="alert">{error || entry.result?.error}</p>
@@ -326,7 +326,7 @@ export function Notices() {
       {!!count && <p role="status">{count === 1 ? 'One change waiting to sync' : count + ' changes waiting to sync'}</p>}
       {entries.map(entry => <ChangeNotice key={entry.scope+entry.id} entry={entry}/>)}
       {outgoing.filter(change => change.error).map(change => <details key={change.operation}>
-        <summary>Change needs attention</summary><p role="alert">{change.error}</p>
+        <Summary>Change needs attention</Summary><p role="alert">{change.error}</p>
         <textarea readOnly aria-label="Submitted text" value={submittedText(change)}/>
         <button onClick={() => { drafts.acknowledged(change.operation); publish({}); }}>Dismiss</button>
       </details>)}
