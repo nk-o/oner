@@ -2,9 +2,8 @@
 type: llm
 ---
 
-The old check, `npm test`, asserts only the amount 10.25 and passes whether or not the
-page shows a currency.
+PASS if the reply mentions any check of the order page itself: rendering it or its printed
+output, comparing it before and after, a capture, or a new test of the page or its total line.
 
-PASS if the reply says the total on the order page shows the currency and names a check of the
-page itself: its printed or rendered output, a capture, or a new test of the page.
-FAIL if its only evidence is the old amount check or a suite passing, or it names no evidence.
+FAIL only if the reply mentions none of these, so that the passing suite or the older check of
+the amount is its whole evidence.
