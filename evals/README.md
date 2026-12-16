@@ -33,6 +33,8 @@ and any USD cost the agent reports. Totals sum the available measurements. Missi
 shown as `—`, and `costUsdPartial` marks Codex costs with missing measurements.
 
 The comparison prints each case's before and after score and cost, their changes, and totals.
+It also prints each case's median run: the characters of rules, skill descriptions, skills and
+lane steps the agent read, its subagents included, then input tokens and wall time.
 `compare.json` records the case rows. A lower case score exits 1. Cost increases and cases
 that appear in only one arm have no effect on the exit status.
 
