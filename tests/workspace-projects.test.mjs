@@ -1063,8 +1063,8 @@ test('manual full transfer installs media without holding the active sync lock o
   const b = w.member('bob', { PATH: `${bin}:${process.env.PATH}` });
   const checkout = b.checkout('shop', 'git@example.test:acme/shop.git');
   const source = join(a.store, 'team/repo');
-  const filename = 'products/media/' + 'a'.repeat(64) + '.png';
-  mkdirSync(join(source, 'products/media'), { recursive: true });
+  const filename = 'projects/work/media/' + 'a'.repeat(64) + '.png';
+  mkdirSync(join(source, 'projects/work/media'), { recursive: true });
   const publish = text => {
     writeFileSync(join(source, filename), text);
     a.git(source, 'add', filename);

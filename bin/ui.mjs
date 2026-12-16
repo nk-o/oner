@@ -17,7 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
-import { media, products } from '../panel/products.mjs';
+import { media, projects } from '../panel/projects.mjs';
 import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
@@ -38,8 +38,8 @@ const panelId = createHash('sha256').update(JSON.stringify([
 const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path));
-const assets = new Map(['/index.html', '/panel.js', '/range.js', '/products.html', '/products.js', '/product-model.mjs',
-  '/product-controls.js', '/products.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
+const assets = new Map(['/index.html', '/panel.js', '/range.js', '/projects.html', '/projects.js', '/project-model.mjs',
+  '/project-controls.js', '/projects.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
   .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
 
@@ -155,12 +155,12 @@ function handler(port, panel) {
         if (req.headers['x-token'] !== token) return send(res, 403, { error: 'Reload the page and try again.' });
         if (req.method !== 'POST') return send(res, 405, { error: 'Not allowed.' });
       }
-      if (path === '/api/products') {
+      if (path === '/api/projects') {
         try {
           const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
           if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
           const result = body && Object.hasOwn(body, 'team') ? await workspaceRequest(path, body)
-            : products(body, url.searchParams.get('activity'), url.searchParams.get('shared'));
+            : projects(body, url.searchParams.get('activity'), url.searchParams.get('shared'), url.searchParams.get('scope'));
           return send(res, result.status ?? 200, result);
         } catch {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
@@ -182,17 +182,17 @@ function handler(port, panel) {
         if (path === '/' && (refresh || ['view', 'range', 'from', 'to'].some(key => url.searchParams.has(key)))) {
           return send(res, 200, page, 'text/html; charset=utf-8');
         }
-        if (path === '/' || path === '/products') {
+        if (path === '/' || path === '/projects') {
           res.setHeader('Referrer-Policy', 'no-referrer');
           res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
-          return send(res, 200, assets.get('/products.html').toString().replace('__TOKEN__', token), 'text/html; charset=utf-8');
+          return send(res, 200, assets.get('/projects.html').toString().replace('__TOKEN__', token), 'text/html; charset=utf-8');
         }
-        if (path.startsWith('/product-media/')) {
-          if (await media(path.slice('/product-media/'.length), req.headers.range, res).catch(() => res.headersSent)) return;
+        if (path.startsWith('/project-media/')) {
+          if (await media(path.slice('/project-media/'.length), req.headers.range, res).catch(() => res.headersSent)) return;
           return send(res, 404, { error: 'Media unavailable.' });
         }
         if (!path.endsWith('.html') && assets.has(path)) {
-          const type = { '/products.css': 'text/css', '/geist.woff2': 'font/woff2', '/portfolio.webp': 'image/webp' }[path];
+          const type = { '/projects.css': 'text/css', '/geist.woff2': 'font/woff2', '/portfolio.webp': 'image/webp' }[path];
           return send(res, 200, assets.get(path), type ?? 'text/javascript; charset=utf-8');
         }
         if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });

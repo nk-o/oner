@@ -5,20 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="token" content="__TOKEN__">
   <title>Projects · Oner</title>
-  <link rel="stylesheet" href="/products.css">
-  <script type="module" src="/products.js"></script>
+  <link rel="stylesheet" href="/projects.css">
+  <script type="module" src="/projects.js"></script>
 </head>
 <body>
   <header>
-    <a class="brand" href="/products" aria-label="Oner home">
+    <a class="brand" href="/projects" aria-label="Oner home">
       <svg width="30" height="30" viewBox="0 0 60 60" aria-hidden="true">
         <path fill="currentColor" d="M5 34C4 27 9 21 16 19C13 8 23 3 31 12C40-1 51 9 45 21C62 27 58 51 42 51Q36 51 32 48C25 56 13 54 13 46Q5 45 5 34"/>
         <path stroke="white" stroke-width="5" stroke-linecap="round" d="M26 29v5m12-6v5"/>
       </svg>Oner
     </a>
     <nav>
-      <a href="/products?view=projects">Projects</a>
-      <a href="/products?view=people">People</a>
+      <a href="/projects?view=projects">Projects</a>
+      <a href="/projects?view=people">People</a>
       <a id="agents" aria-label="Show agent activity" title="Show agent activity" hidden>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
           <rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V3m-2 0h4m-5 9v2m6-2v2M2 12v3m20-3v3"/>
@@ -47,6 +47,11 @@
   <dialog aria-label="Search projects">
     <input type="search" placeholder="Search tasks, documents, projects, people…" aria-label="Search projects" autofocus autocomplete="off">
     <div id="results"></div><small class="tips">↑ ↓ Navigate · Enter Open · ⌘ / Ctrl Enter New tab · Esc Close</small>
+  </dialog>
+  <dialog id="refresh-workspaces" aria-labelledby="refresh-title">
+    <h2 id="refresh-title">Refresh workspace</h2>
+    <div id="refresh-targets"></div>
+    <form method="dialog"><button type="submit">Cancel</button></form>
   </dialog>
 </body>
 </html>

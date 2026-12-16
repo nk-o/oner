@@ -1,5 +1,8 @@
-import { buckets, isDocument, isMedia, kinds, statuses } from './product-model.mjs';
-import { bareLink, markdown, picker } from './product-controls.js';
+import {
+  buckets, contentLink, isDocument, itemFor, kinds, mediaPath, projectWrite, recordParams,
+  relatedItem, sharedDestination, statuses,
+} from './project-model.mjs';
+import { bareLink, markdown, picker } from './project-controls.js';
 
 const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
@@ -8,11 +11,15 @@ const dialog = $('dialog');
 const query = $('dialog input');
 const results = $('#results');
 const agents = params.get('agents') === '1';
-const path = values => '/products?' + new URLSearchParams(agents ? { ...values, agents: '1' } : values);
-const recordPath = item => path({ item: item.uuid, ...(item.localCopy && { shared: '1' }) });
+const path = values => '/projects?' + new URLSearchParams(agents ? { ...values, agents: '1' } : values);
+const recordPath = (item, shared) => path(recordParams(item, shared));
+const selectedItem = list => {
+  const scope = params.get('scope');
+  if (params.get('shared') !== '1' || scope) return itemFor(list, params.get('item'), scope);
+};
 const cap = value => value[0].toUpperCase() + value.slice(1);
 const when = date => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-let projects, items, people, me, originals, pilotProject, teamVersion, writer, readOnly;
+let projects, items, people, me, originals, pilotProject, workspaces;
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -26,11 +33,17 @@ const muted = text => el('small', {}, text);
 const row = (href, ...children) => el('a', { href, class: 'row' }, ...children);
 const initials = name => el('span', { class: 'initial', 'aria-hidden': 'true' }, name.slice(0, 1).toUpperCase());
 
-const projectName = id => projects.find(p => p.id === id)?.name || 'Unavailable project';
+const projectFor = id => projects.find(p => p.id === id);
+const projectName = id => projectFor(id)?.name || 'Unavailable project';
+const projectLabel = p => [p.name, p.workspace].filter(Boolean).join(' · ');
+const workspaceFor = scope => scope ? workspaces[scope] : undefined;
+const roster = scope => scope ? workspaceFor(scope)?.people ?? [] : people;
+const peopleScope = item => item.teamCopy ? null : item.scope ?? null;
 const projectMark = id => id === pilotProject ? el('img', { class: 'logo', src: '/portfolio.webp', alt: '' }) :
   id === 'personal' ? initials('Personal') : initials(projectName(id));
-const participants = item => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(name => people.includes(name));
-const personRow = name => row(path({ person: name }), initials(name), name);
+const participants = item => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(name => roster(peopleScope(item)).includes(name));
+const personPath = (person, scope) => path({ person, ...(scope && { scope }) });
+const personRow = ({ name, scope }) => row(personPath(name, scope), initials(name), name, muted(workspaceFor(scope)?.name || 'Local'));
 const projectRow = p => row(path({ project: p.id }), projectMark(p.id), p.name, muted(p.workspace || 'Local'));
 const closed = item => ['completed', 'duplicate', 'canceled'].includes(item.statusType) || ['Done', 'Canceled', 'Duplicate'].includes(item.status);
 const button = (label, action, className = '') => {
@@ -67,12 +80,17 @@ function badge(item, size = 25) {
 
 function itemRow(item, context = false) {
   const home = main.className === 'home' && !context;
-  const meta = [context ? projectName(item.project) : item.executor, item.agentActivity ? 'Agent' : '', when(item.updatedAt)].filter(Boolean);
-  const assignee = people.includes(item.assignee) && item.assignee;
+  const project = projectFor(item.project);
+  const workspace = workspaceFor(item.scope)?.name || 'Local';
+  const scopeLabel = item.teamCopy ? 'Local version' : (project?.scope ?? null) === (item.scope ?? null) ? null : workspace;
+  const meta = [context ? project && projectLabel(project) : item.executor, scopeLabel,
+    item.agentActivity ? 'Agent' : '', when(item.updatedAt)].filter(Boolean);
+  const assignee = roster(peopleScope(item)).includes(item.assignee) && item.assignee;
   const label = el('span', { class: 'name' }, el('span', {}, item.title), !home && meta.length ? muted(meta.join(' · ')) : null);
   const status = el('small', { class: 'status', 'data-status': item.status }, item.status);
   const node = row(recordPath(item), badge(item, home ? 31 : 25), label,
-    home ? muted('›') : status, !home && assignee ? initials(assignee) : null);
+    home ? scopeLabel ? el('small', { class: 'scope-label' }, scopeLabel) : muted('›') : status,
+    !home && assignee ? initials(assignee) : null);
   node.title = [item.id, item.status, assignee].filter(Boolean).join(' · ');
   return node;
 }
@@ -108,21 +126,20 @@ function form(submit, ...children) {
 }
 
 async function save(body, target) {
-  if (target?.shared) {
-    const project = target.project ?? target.id;
-    if (!writer) {
-      const name = window.prompt('What name should your teammates see on your edits and comments?')?.trim();
-      if (!name) throw new Error('Enter your name to share with the team.');
-      writer = (await save({ action: 'identify', team: teamVersion, project, name })).writer;
-    }
-    body = { ...body, team: teamVersion, project, writer };
+  const workspace = workspaceFor(target?.scope);
+  body = projectWrite(body, target, workspace);
+  if (target && body.team && !workspace.writer && body.action !== 'identify') {
+    const name = window.prompt('What name should ' + workspace.name + ' see on your edits and comments?')?.trim();
+    if (!name) throw new Error('Enter your name to share with the team.');
+    workspace.writer = (await save({ action: 'identify', name }, target)).writer;
+    body.writer = workspace.writer;
   }
-  const response = await fetch('/api/products', {
+  const response = await fetch('/api/projects', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': $('meta[name=token]').content },
     body: JSON.stringify(body),
   });
   const result = await response.json();
-  if (target?.shared && response.status === 403) throw new Error('Copy your draft before reloading. The panel restarted.');
+  if (body.team && response.status === 403) throw new Error('Copy your draft before reloading. The panel restarted.');
   if (!response.ok) throw new Error(result.error);
   return result;
 }
@@ -130,10 +147,16 @@ async function save(body, target) {
 const choices = values => Object.fromEntries(values.map(value => [value, cap(value)]));
 const submit = label => el('button', { type: 'submit', class: 'primary' }, label);
 
-const projectOptions = (sharedOnly = false) => Object.fromEntries(projects.filter(p => !sharedOnly || p.shared).map(p => [p.id, p.name +
-  (projects.some(other => other !== p && other.name === p.name) ? ' · ' + (p.workspace || 'Local') : '')]));
-const personOptions = () => Object.fromEntries(people.map(name => [name, name]));
-const projectPicker = (project, onChange, sharedOnly) => picker('project', 'Project', projectOptions(sharedOnly), project,
+function projectOptions(item, selected) {
+  const scope = item?.scope;
+  const options = Object.fromEntries(projects.filter(project =>
+    !scope || (project.scope === scope && (!item.shared || project.shared)) || (!project.scope && item.teamCopy))
+    .map(project => [project.id, scope ? project.name : projectLabel(project)]));
+  if (selected && !Object.hasOwn(options, selected)) options[selected] = projectName(selected);
+  return options;
+}
+const personOptions = scope => Object.fromEntries(roster(scope).map(name => [name, name]));
+const projectPicker = (project, onChange, item) => picker('project', 'Project', projectOptions(item, project), project,
   { searchable: true, icon: 'project', pilotProject, onChange });
 
 function answer(text, project, item) {
@@ -143,7 +166,7 @@ function answer(text, project, item) {
   const rows = item ? [item] : items.filter(i => i.project === project);
   const hits = [];
   for (const i of rows) {
-    const facts = [i.id, i.status, people.includes(i.assignee) && i.assignee, i.executor, i.plan, i.groupTitle].filter(Boolean).join(' · ');
+    const facts = [i.id, i.status, roster(peopleScope(i)).includes(i.assignee) && i.assignee, i.executor, i.plan, i.groupTitle].filter(Boolean).join(' · ');
     const lines = [i.title, facts, ...[i.description, ...i.comments.map(c => c.body)].flatMap(t => clean(t).split('\n'))];
     let best = { line: i.title, score: 0 };
     for (const line of lines) {
@@ -170,36 +193,41 @@ function composer(project, bucket, item, onComment) {
   const send = submit('↑');
   const modes = { ...(item && { comment: 'Comment' }), ...choices(kinds), ask: 'Ask' };
   let mode = item ? 'comment' : bucket === 'library' ? 'document' : 'task';
-  let scope = project || 'personal';
-  const destination = () => item || projects.find(p => p.id === scope);
+  let projectId = project || 'personal';
+  const destination = () => item || projectFor(projectId);
   const audience = muted('');
-  const unavailable = () => readOnly && destination()?.shared && mode !== 'ask';
   function refresh() {
-    audience.hidden = !teamVersion || mode === 'ask';
-    const share = writer ? 'Share with team as ' + writer : 'Share with team';
-    audience.textContent = unavailable() ? 'Refresh before sharing' : destination()?.shared ? share : 'Only on this device';
+    const target = destination();
+    const workspace = workspaceFor(target?.scope);
+    const shared = sharedDestination(target);
+    audience.hidden = !Object.keys(workspaces).length || mode === 'ask';
+    const unavailable = shared && (!target.shared || target.readOnly || !workspace?.version || workspace.readOnly);
+    const name = workspace?.name || 'workspace';
+    audience.textContent = unavailable ? 'Refresh ' + name + ' before sharing' :
+      shared ? 'Share with ' + name + (workspace.writer ? ' as ' + workspace.writer : '') : 'Only on this device';
     input.placeholder = mode === 'ask' ? 'Search local notes and answers…' : mode === 'comment' ?
       'Write a comment…' : 'Add ' + (mode === 'idea' ? 'an ' : 'a ') + mode + '…';
     send.setAttribute('aria-label', mode === 'ask' ? 'Ask' : mode === 'comment' ? 'Comment' : 'Create');
-    input.readOnly = unavailable();
+    input.readOnly = Boolean(unavailable && mode !== 'ask');
     send.disabled = input.readOnly || !input.value.trim();
   }
   const kind = picker('kind', 'Action', modes, mode, { onChange(value) { panel.replaceChildren(); mode = value; refresh(); } });
-  const target = item ? muted(item.id) : projectPicker(scope, value => { panel.replaceChildren(); scope = value; refresh(); });
+  const target = item ? muted(item.id) : projectPicker(projectId, value => { panel.replaceChildren(); projectId = value; refresh(); });
   const entry = form(async ({ text }) => {
     text = text.trim();
     if (!text) throw new Error('Enter some text.');
     if (mode === 'ask') {
-      answer(text, item?.project || scope, item);
+      answer(text, item?.project || projectId, item);
     } else if (mode === 'comment') {
       await save({ action: 'comment', uuid: item.uuid, text, id: uuid }, item);
-      const comment = { author: item.shared ? writer : me, createdAt: new Date(), body: text };
+      const comment = { author: item.shared ? workspaceFor(item.scope).writer : me, createdAt: new Date(), body: text };
       item.comments.push(comment);
       onComment(comment);
     } else {
       const [title, ...lines] = text.split('\n');
-      await save({ action: 'create', uuid, project: item?.project || scope, kind: mode, title, description: lines.join('\n') }, destination());
-      const href = recordPath({ uuid });
+      const target = destination();
+      await save({ action: 'create', uuid, project: item?.project || projectId, kind: mode, title, description: lines.join('\n') }, target);
+      const href = recordPath({ uuid, scope: target?.shared ? target.scope : undefined });
       if (!$('main [data-dirty]')) return href;
       panel.replaceChildren('Created ', link(href, text));
     }
@@ -234,7 +262,8 @@ function home() {
   const groups = Map.groupBy(work, item => item.project);
   const sections = [];
   for (const [id, records] of groups) {
-    const heading = el('h2', {}, link(path({ project: id }), projectName(id)));
+    const project = projectFor(id);
+    const heading = el('h2', {}, link(path({ project: id }), project ? projectLabel(project) : projectName(id)));
     const group = el('section', {}, heading, list(records.slice(0, 2)));
     if (records.length > 2) {
       const label = '+' + (records.length - 2) + ' ⌄';
@@ -263,30 +292,39 @@ function home() {
   composer();
 }
 
-function team(records, project) {
-  if (!people.length) main.append(muted('No team roster yet. Add a local roster to assign work.'));
+function team(scope, project, showWorkspace = !project && Object.keys(workspaces).length) {
+  const records = items.filter(item => peopleScope(item) === (scope ?? null) && (!project || item.project === project.id));
+  const names = roster(scope);
+  const section = el('section', {});
+  if (showWorkspace) section.append(el('h2', {}, workspaceFor(scope)?.name || 'Personal'));
+  if (!names.length) section.append(muted(scope ? 'No people in this workspace.' : 'Add a local roster to assign personal work.'));
   const filters = el('div', { class: 'filters' });
   const output = el('div', {});
   const selected = {};
   const add = (name, label, options, icon) => filters.append(picker(name, label, options, '', {
     searchable: true, icon, onChange(value) { selected[name] = value; update(); },
   }));
-  add('assignee', 'Assignee', { '': 'Everyone', ...personOptions() }, 'person');
+  add('assignee', 'Assignee', { '': 'Everyone', ...personOptions(scope) }, 'person');
   add('executor', 'Executor', { '': 'All executors', ...choices(records.map(i => i.executor).filter(Boolean)) });
   add('status', 'Status', { '': 'All statuses', ...choices(records.map(i => i.status)) });
-  if (!project) add('project', 'Project', { '': 'All projects', ...projectOptions() }, 'project');
+  if (!project) {
+    const filedUnder = new Set(records.map(i => i.project));
+    add('project', 'Project', { '': 'All projects', ...Object.fromEntries(projects
+      .filter(p => filedUnder.has(p.id)).map(p => [p.id, projectLabel(p)])) }, 'project');
+  }
   function update() {
     output.replaceChildren();
     const filtered = records.filter(i => Object.entries(selected).every(([key, value]) => !value || i[key] === value));
-    for (const name of [...people, null]) {
-      const subset = filtered.filter(i => name ? i.assignee === name : !people.includes(i.assignee));
+    for (const name of [...names, null]) {
+      const subset = filtered.filter(i => name ? i.assignee === name : !names.includes(i.assignee));
       if ((!name && !subset.length) || (selected.assignee && selected.assignee !== name)) continue;
-      output.append(el('h2', {}, name ? link(path({ person: name }), initials(name), name) : 'Unassigned', muted(subset.length)),
+      output.append(el('h2', {}, name ? link(personPath(name, scope), initials(name), name) : 'Unassigned', muted(subset.length)),
         subset.length ? list(subset, !project) : muted('No assignments here.'));
     }
     if (!output.childElementCount) output.append(muted('No work matches these filters.'));
   }
-  main.append(filters, output);
+  section.append(filters, output);
+  main.append(section);
   update();
 }
 
@@ -302,8 +340,8 @@ function projectPage(project) {
     if (key === bucket) tab.setAttribute('aria-current', 'page');
     tabs.append(tab);
   }
-  const heading = el('h1', {}, projectMark(project.id), project.name);
-  const related = projects.filter(p => project.related?.includes(p.id) || p.related?.includes(project.id));
+  const heading = el('h1', {}, projectMark(project.id), project.name, project.workspace && muted(project.workspace));
+  const related = projects.filter(p => p.scope === project.scope && (project.related?.includes(p.id) || p.related?.includes(project.id)));
   const connections = el('div', { class: 'connections' });
   for (const p of related) {
     const node = link(path({ project: p.id }), projectMark(p.id));
@@ -312,8 +350,11 @@ function projectPage(project) {
     connections.append(node);
   }
   main.append(el('div', { class: 'project-head' }, heading, connections), tabs);
-  if (bucket === 'people') team(records, project);
-  else if (bucket === 'activity') {
+  if (bucket === 'people') {
+    const personal = project.scope && records.some(item => peopleScope(item) === null);
+    team(project.scope, project, personal);
+    if (personal) team(null, project, true);
+  } else if (bucket === 'activity') {
     main.append(el('h2', {}, 'Recently updated', link(page('history'), 'History ›')));
     const activity = records.flatMap(item => [{ item, date: item.updatedAt || item.createdAt }, ...item.comments.map(comment =>
       ({ item, date: comment.createdAt, comment }))]).sort((a,b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
@@ -347,12 +388,15 @@ function projectPage(project) {
   const info = fold('Project details', muted(project.workspace || 'Local'), el('p', {}, project.description));
   for (const { title, role, url } of project.links || []) info.append(el('p', {}, external(url, title), role ? muted(' · ' + role) : null));
   if (related.length) info.append(el('h2', {}, 'Connected projects'), ...related.map(projectRow));
-  info.append(el('p', {}, muted(project.shared ? 'New records are shared with the team.' : 'Edits and new records stay on this device.')));
+  const audience = !project.scope ? 'Edits and new records stay on this device.' :
+    project.shared && !workspaceFor(project.scope)?.readOnly ? 'New records are shared with ' + project.workspace + '.' : 'Read only';
+  info.append(el('p', {}, muted(audience)));
   main.append(info);
   composer(project.id, bucket);
 }
-function external(url, title) {
-  if (!/^https?:\/\//i.test(url)) return null;
+function external(url, title, item = {}) {
+  url = contentLink(url, item);
+  if (!url) return null;
   return el('a', { href: url, rel: 'noreferrer', target: '_blank' }, title || url);
 }
 
@@ -362,22 +406,25 @@ function clean(text) {
     .replace(/^\s*\{.*"linear-(image|embed)".*\}\s*$/gim, '').trim();
 }
 
-function textBlock(text) {
+function textBlock(text, item) {
   const block = el('div', { class: 'prose' });
   for (const line of clean(text).split('\n')) {
     const heading = /^#{1,6}\s+/.exec(line);
     const part = el(heading ? 'h3' : 'p', {});
     const content = line.slice(heading?.[0].length || 0);
     let at = 0;
-    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s<>]+|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
+    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\(((?:https?:\/\/|\/project-media\/)[^)\s]+|\/projects(?:[?#](?:[^\s()]|\([^)]*\))+)?)\)|https?:\/\/[^\s<>]+|(?<![\w~/-])(?:\/project-media\/[^\s<>]+|\/projects(?:[?#][^\s<>]+)?(?![\w/-]|\.[\w/-]))|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
       part.append(content.slice(at, m.index));
-      if (m[2]) part.append(external(m[2], m[1]));
-      else if (m[3]) part.append(el('strong', {}, m[3]));
+      if (m[2]) {
+        const href = contentLink(m[2], item);
+        const image = m[0].startsWith('!') && href?.startsWith('/project-media/') && /\.(png|jpg|webp|gif)(?:[?#]|$)/.test(href);
+        part.append(image ? el('img', { src: href, alt: m[1], loading: 'lazy' }) : external(m[2], m[1], item) || m[0]);
+      } else if (m[3]) part.append(el('strong', {}, m[3]));
       else if (m[4]) part.append(el('code', {}, m[4]));
       else {
         const raw = m[0];
         const url = bareLink(raw);
-        part.append(external(url), raw.slice(url.length));
+        part.append(external(url, undefined, item) || url, raw.slice(url.length));
       }
       at = m.index + m[0].length;
     }
@@ -387,10 +434,10 @@ function textBlock(text) {
   return block;
 }
 
-function attachment({ localFile, url, title }) {
-  const figure = el('figure', {}, external(url, title));
-  if (isMedia(localFile)) {
-    const src = '/product-media/' + localFile;
+function attachment({ localFile, url, title, mediaScope }, item) {
+  const figure = el('figure', {}, external(url, title, item));
+  const src = mediaPath(item, localFile, mediaScope);
+  if (src) {
     const preview = /\.(mp4|mov|webm)$/.test(localFile) ?
       el('video', { src, controls: '', preload: 'metadata', 'aria-label': title }) :
       el('img', { src, loading: 'lazy', alt: title });
@@ -458,7 +505,7 @@ function editor(item, fields, label, onSave) {
     for (const [key, value] of Object.entries(data)) initial.set(key, value);
     confirm.hidden = true;
     confirm.textContent = label;
-    result.textContent = item.shared ? 'Shared with team' : 'Saved on this device';
+    result.textContent = item.shared ? 'Saved in ' + workspaceFor(item.scope).name : 'Saved on this device';
     onSave(changes);
   }, ...fields, el('div', { class: 'actions' }, confirm, result), recovery);
   node.addEventListener('input', () => {
@@ -480,18 +527,19 @@ function properties(item, update) {
   metadata.open = desktop.matches;
   desktop.onchange = () => { metadata.open = desktop.matches; };
   const heading = el('div', { class: 'identity' });
-  const executors = [...new Set(['Codex', 'Claude Code', 'Grok', ...items.map(i => i.executor).filter(Boolean)])];
-  const plans = items.filter(i => i.project === item.project && i.plan).map(i => i.plan);
+  const scopedItems = items.filter(i => (i.scope ?? null) === (item.scope ?? null));
+  const executors = [...new Set(['Codex', 'Claude Code', 'Grok', ...scopedItems.map(i => i.executor).filter(Boolean)])];
+  const plans = scopedItems.filter(i => i.project === item.project && i.plan).map(i => i.plan);
   const optional = (key, name, values, placeholder, config) => picker(key, name, { '': placeholder, ...values },
     item[key] || '', { searchable: true, ...config });
   const field = (label, control) => el('div', { class: 'field' }, muted(label), control);
   const status = picker('status', 'Status', choices([item.status, ...statuses]), item.status);
   const fields = [
     field('Status', status),
-    field('Assignee', picker('assignee', 'Assignee', { '': 'Unassigned', ...personOptions() },
+    field('Assignee', picker('assignee', 'Assignee', { '': 'Unassigned', ...personOptions(peopleScope(item)) },
       item.assignee || '', { searchable: true, icon: 'person' })),
     field('Executor', optional('executor', 'Executor', choices(executors), 'None', { custom: true })),
-    field('Project', projectPicker(item.project, undefined, item.shared)),
+    field('Project', projectPicker(item.project, undefined, item)),
     field('Filed in', picker('bucket', 'Filed in', buckets, item.bucket)),
     field('Kind', picker('kind', 'Kind', choices(kinds), item.kind)),
     field('Plan', optional('plan', 'Plan', choices(plans), 'None', { custom: true })),
@@ -502,7 +550,8 @@ function properties(item, update) {
     edit.requestSubmit();
   });
   const refresh = () => {
-    const scope = item.readOnly ? 'Read only' : item.shared ? 'Shared with team' : 'Edits stay on this device';
+    const workspace = workspaceFor(item.scope)?.name || 'workspace';
+    const scope = item.readOnly ? workspace + ' · Read only' : item.shared ? 'Shared with ' + workspace : 'Edits stay on this device';
     heading.replaceChildren(badge(item, 54), el('strong', {}, cap(item.kind), ' · ', item.id), muted(scope));
     pause.hidden = !['In progress', 'Paused'].includes(item.status);
     pause.textContent = item.status === 'Paused' ? 'Continue' : 'Pause';
@@ -527,24 +576,19 @@ function properties(item, update) {
     Topic: item.groupTitle, Area: item.area, Milestone: item.milestone, Labels: item.labels?.join(', '),
     Creator: item.creator, Updated: when(item.updatedAt), 'Import note': item.reason,
   };
-  if (item.assignee && !people.includes(item.assignee)) extra['Original assignee'] = item.assignee;
+  if (item.assignee && !roster(peopleScope(item)).includes(item.assignee)) extra['Original assignee'] = item.assignee;
   if (item.url) extra.Source = external(item.url, 'Linear · ' + item.id);
   const fieldsWithData = Object.entries(extra).filter(([, value]) => value);
   if (fieldsWithData.length) metadata.append(fold('Source and details', ...fieldsWithData.map(([key, value]) => field(key, value))));
-  const resolveLink = (id, project) => {
-    const matches = originals.filter(i => i.id === id);
-    if (matches.length === 1) return matches[0];
-    const local = matches.filter(i => i.project === project);
-    return local.length === 1 ? local[0] : null;
-  };
   const links = new Map();
   for (const id of [item.parentId, ...(item.related || [])].filter(Boolean)) {
-    const other = resolveLink(id, item.project);
-    links.set(other?.uuid || id, { id, other });
+    const other = relatedItem(originals, id, item);
+    links.set(other ? recordPath(other) : id, { id, other });
   }
   for (const child of originals) {
-    if (child.parentId === item.id && resolveLink(child.parentId, child.project)?.uuid === item.uuid) {
-      links.set(child.uuid, { id: child.id, other: child });
+    if (child.parentId === item.id && (child.scope ?? null) === (item.scope ?? null) &&
+      relatedItem(originals, child.parentId, child)?.uuid === item.uuid) {
+      links.set(recordPath(child), { id: child.id, other: child });
     }
   }
   const connections = projects.filter(project => item.relatedProjects?.includes(project.id));
@@ -567,31 +611,34 @@ function detail(item) {
   const edit = editor(item, [el('h1', {}, title), body, description], 'Save changes', () => {
     document.title = item.title + ' · Oner';
   });
-  const copy = item.teamCopy ? link(path({ item: item.uuid, shared: '1' }), 'Open team version') :
-    item.localCopy ? link(path({ item: item.uuid }), 'Open local version') : null;
+  const copy = item.teamCopy ? link(recordPath(item, true), 'Open team version') :
+    item.localCopy ? link(recordPath(item, false), 'Open local version') : null;
   const article = el('article', {}, crumbs, copy && el('div', { class: 'recovery' }, copy), edit);
   const update = () => {
-    const project = link(path({ project: item.project, bucket: item.bucket }), projectMark(item.project), projectName(item.project));
+    const destination = projectFor(item.project);
+    const project = link(path({ project: item.project, bucket: item.bucket }), projectMark(item.project),
+      destination ? projectLabel(destination) : projectName(item.project));
     crumbs.replaceChildren(project, muted('›'), item.id, item.agentActivity ? ' · Agent record' : '');
   };
   update();
-  if (item.attachments?.length) article.append(el('h2', {}, 'Materials'), ...item.attachments.map(attachment));
+  if (item.attachments?.length) article.append(el('h2', {}, 'Materials'), ...item.attachments.map(file => attachment(file, item)));
   const discussion = el('div', { class: 'discussion', id: 'discussion' });
   function addComment(comment) {
     discussion.append(el('section', { class: 'comment' },
       el('div', { class: 'line' }, initials(comment.author), comment.author, muted(when(comment.createdAt)),
-        comment.agentActivity ? muted('Agent') : null), textBlock(comment.body)));
+        comment.agentActivity ? muted('Agent') : null), textBlock(comment.body, item)));
   }
   item.comments.forEach(addComment);
   const heading = el('h2', {}, 'Discussion');
-  if (!agents && originals.find(i => i.uuid === item.uuid).comments.some(c => c.agentActivity)) {
+  if (!agents && itemFor(originals, item.uuid, item.scope).comments.some(c => c.agentActivity)) {
     heading.append(link(recordPath(item) + '&agents=1', 'Show agent comments'));
   }
   article.append(heading, discussion);
   main.append(properties(item, update), article);
+  const resolveLink = href => contentLink(href, item);
   if (item.readOnly) {
     edit.replaceWith(el('h1', {}, item.title), body);
-    markdown(body, item.description, () => {}).setEditable(false, false);
+    markdown(body, item.description, () => {}, resolveLink).setEditable(false, false);
     $('footer').append(muted('Read only'));
     if (location.hash === '#discussion') discussion.scrollIntoView();
     return;
@@ -611,7 +658,7 @@ function detail(item) {
   markdown(body, item.description, text => {
     description.value = text;
     description.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  }, resolveLink);
   if (location.hash === '#discussion') discussion.scrollIntoView();
   composer(item.project, item.bucket, item, comment => {
     addComment(comment);
@@ -624,31 +671,33 @@ function render() {
   const view = params.get('view');
   let pageTitle;
   if (params.has('item')) {
-    const item = items.find(i => i.uuid === params.get('item'));
+    const item = selectedItem(items);
     if (item) detail(item);
-    else if (originals.some(i => i.uuid === params.get('item') && i.agentActivity)) {
+    else if (selectedItem(originals)?.agentActivity) {
       main.append(el('h1', {}, 'Agent record'), link($('#agents').href, 'Show this record'));
     }
   } else if (params.has('project')) {
     const id = params.get('project');
-    const project = projects.find(p => p.id === (id === 'visual-portfolio' ? pilotProject : id));
+    const project = projectFor(id);
     if (project) {
       pageTitle = project.name;
       projectPage(project);
     }
   } else if (params.has('person')) {
     const name = params.get('person');
-    if (people.includes(name)) {
+    const scope = params.get('scope');
+    if (roster(scope).includes(name)) {
       pageTitle = name;
-      const records = items.filter(i => participants(i).includes(name));
-      main.append(el('h1', {}, initials(name), name), records.length ? list(records, true) : muted('No work or discussions yet.'));
+      const records = items.filter(i => peopleScope(i) === scope && participants(i).includes(name));
+      main.append(el('h1', {}, initials(name), name, scope && muted(workspaceFor(scope).name)),
+        records.length ? list(records, true) : muted('No work or discussions yet.'));
     }
   } else if (view === 'projects') {
     main.append(el('h1', {}, 'Projects'));
     const filter = el('input', { type: 'search', placeholder: 'Find a project…', 'aria-label': 'Find a project' });
     const output = el('div', {});
     filter.oninput = () => {
-      const matches = projects.filter(p => p.name.toLowerCase().includes(filter.value.toLowerCase().trim()));
+      const matches = projects.filter(p => projectLabel(p).toLowerCase().includes(filter.value.toLowerCase().trim()));
       output.replaceChildren(...matches.map(projectRow));
       if (!matches.length) output.append(muted('No matching projects.'));
     };
@@ -656,9 +705,10 @@ function render() {
     main.append(filter, output);
   } else if (view === 'people') {
     main.append(el('h1', {}, 'People'));
-    team(items);
+    team(null);
+    for (const scope of Object.keys(workspaces)) team(scope);
   } else home();
-  if (!main.childElementCount) main.append(el('h1', {}, 'Item unavailable'), link('/products', 'Back home'));
+  if (!main.childElementCount) main.append(el('h1', {}, 'Item unavailable'), link('/projects', 'Back home'));
   if (!$('footer').childElementCount) composer();
   document.title = (pageTitle || $('textarea[name=title]')?.value || $('h1')?.textContent || 'Home') + ' · Oner';
 }
@@ -672,7 +722,8 @@ function search() {
     if (records.length) results.append(el('h2', {}, title), ...(term ? records : records.slice(0, 5)).map(r => create(r)));
   };
   group('Projects', projects.filter(p => matches([p.name, p.description, p.workspace, ...(p.links || []).map(l => l.title)].join(' '))), projectRow);
-  group('People', people.filter(matches), personRow);
+  const people = [null, ...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({ scope, name })));
+  group('People', people.filter(({ scope, name }) => matches([name, workspaceFor(scope)?.name].join(' '))), personRow);
   group('Tasks', found.filter(i => !isDocument(i.kind)), i => itemRow(i, true));
   group('Documents', found.filter(i => isDocument(i.kind)), i => itemRow(i, true));
   if (!results.childElementCount) results.append(el('h2', {}, 'No matches'));
@@ -682,8 +733,14 @@ function search() {
 
 query.oninput = search;
 query.onkeydown = event => {
+  if (event.isComposing) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    dialog.close();
+    return;
+  }
   const selected = results.querySelector('.current');
-  if (!selected || event.isComposing) return;
+  if (!selected) return;
   if (event.key === 'Enter') {
     event.preventDefault();
     if (event.ctrlKey || event.metaKey) window.open(selected.href, '_blank', 'noopener');
@@ -725,36 +782,65 @@ window.addEventListener('pageshow', event => {
 
 function refreshControl() {
   const button = $('#refresh');
+  const chooser = $('#refresh-workspaces');
+  const project = projectFor(params.get('project'));
+  const scope = selectedItem(originals)?.scope ?? project?.scope ?? (params.has('person') && params.get('scope'));
+  const targets = Object.entries(workspaces).flatMap(([key, workspace]) => {
+    const candidates = projects.filter(p => p.scope === key);
+    const target = project?.scope === key && project.shared ? project : candidates.find(p => p.shared) ?? candidates[0];
+    return workspace.version && target ? [{ key, workspace, target }] : [];
+  });
+  if (!targets.length) return;
   button.hidden = false;
-  button.onclick = async () => {
+  const active = targets.find(({ key }) => key === scope);
+  async function refresh({ workspace, target }) {
     button.disabled = true;
     const warning = $('#warning');
     try {
-      await save({ action: 'refresh', team: teamVersion, project: projects.find(p => p.shared).id });
+      await save({ action: 'refresh', team: workspace.version, project: target.id });
       if (!$('form[data-dirty]')) return location.reload();
-      warning.textContent = 'Team updates downloaded. Save or copy your draft before reloading.';
+      warning.dataset.state = 'status';
+      warning.setAttribute('role', 'status');
+      warning.textContent = workspace.name + ' updated. Save or copy your draft before reloading.';
     } catch (error) {
+      delete warning.dataset.state;
+      warning.setAttribute('role', 'alert');
       warning.textContent = error.message;
     } finally {
       button.disabled = false;
       warning.hidden = false;
     }
-  };
+  }
+  if (active) {
+    button.title = 'Refresh ' + active.workspace.name;
+    button.setAttribute('aria-label', button.title);
+    button.onclick = () => refresh(active);
+  } else {
+    for (const target of targets) {
+      const option = el('button', { type: 'button', class: 'option' }, target.workspace.name);
+      option.onclick = () => {
+        chooser.close();
+        refresh(target);
+      };
+      $('#refresh-targets').append(option);
+    }
+    button.onclick = () => chooser.showModal();
+  }
 }
 
 async function load() {
   const activity = agents && params.get('bucket') === 'activity' && params.get('project');
-  const url = new URL('/api/products', location.origin);
+  const url = new URL('/api/projects', location.origin);
   if (activity) url.searchParams.set('activity', activity);
-  if (params.get('shared') === '1' && params.has('item')) url.searchParams.set('shared', params.get('item'));
+  if (params.get('shared') === '1' && params.has('item') && params.has('scope')) {
+    url.searchParams.set('shared', params.get('item'));
+    url.searchParams.set('scope', params.get('scope'));
+  }
   const response = await fetch(url);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   projects = data.projects;
-  teamVersion = data.team;
-  readOnly = data.readOnly;
-  writer = data.writer;
-  if (teamVersion) refreshControl();
+  workspaces = data.workspaces;
   pilotProject = data.pilotProject;
   const from = params.get('project');
   if (Object.hasOwn(data.projectAliases, from)) params.set('project', data.projectAliases[from]);
@@ -762,8 +848,12 @@ async function load() {
   me = data.me;
   originals = data.items;
   items = originals.filter(i => agents || !i.agentActivity)
-    .map(i => ({ ...i, comments: i.comments.filter(c => agents || !c.agentActivity) }))
+    .map(i => ({ ...i,
+      readOnly: i.readOnly || (sharedDestination(i) && workspaceFor(i.scope)?.readOnly),
+      comments: i.comments.filter(c => agents || !c.agentActivity),
+    }))
     .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+  refreshControl();
   const toggle = $('#agents');
   const next = new URL(location.href);
   if (agents) {
@@ -771,7 +861,7 @@ async function load() {
     toggle.title = 'Hide agent activity';
     toggle.setAttribute('aria-label', toggle.title);
     toggle.setAttribute('aria-current', 'true');
-    for (const a of document.querySelectorAll('header a[href^="/products"]')) {
+    for (const a of document.querySelectorAll('header a[href^="/projects"]')) {
       const url = new URL(a.href);
       url.searchParams.set('agents', '1');
       a.href = url.href;

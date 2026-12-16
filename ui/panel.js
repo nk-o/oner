@@ -430,7 +430,7 @@ async function readWorkspace(query = '') {
   return response.json();
 }
 
-const projectLink = (key, title) => el('a', { href: '/products?' + new URLSearchParams({ project: key }) }, title);
+const projectLink = (key, title) => el('a', { href: '/projects?' + new URLSearchParams({ project: key }) }, title);
 
 function projectRow(project, name, version) {
   const info = el('div', { class: 'project-info' });

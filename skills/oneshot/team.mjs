@@ -373,7 +373,7 @@ export function createTeam(store, repo, name) {
     }
   }
 
-  function checkProductText(label, text, limit = 2 * 1024 * 1024, previous) {
+  function checkProjectText(label, text, limit = 2 * 1024 * 1024, previous) {
     checkText(label, text, limit, previous);
     if (typeof text === 'string' && /(?:\b(?:password|passwd|secret|api[_-]?key|(?:access[_-]?)?token)\b["']?\s*[:=]\s*["']?[^\s"']+|\bbearer\s+[\w.-]+|:\/\/[^\s/]+@)/i.test(text)) {
       throw new TeamRefusal(`${label} may contain credentials. Remove them before sharing.`);
@@ -769,7 +769,7 @@ export function createTeam(store, repo, name) {
   // Bring the local copy to the team's latest version, replay local edits on it, and push.
   // Returns { online, pushed, outcomes, error, busy }.
   // `extra` operations are pushed in this sync or not at all: they never wait in the queue.
-  function sync({ timeout = GIT_TIMEOUT, push = true, extra = [], updateProducts } = {}) {
+  function sync({ timeout = GIT_TIMEOUT, push = true, extra = [], updateWork } = {}) {
     if (!canRead()) return { online: false, personal: true };
     if (!lock(lockDir)) return { online: false, busy: true };
     let unconfirmed = false;
@@ -779,7 +779,7 @@ export function createTeam(store, repo, name) {
         throw new TeamRefusal('The workspace fetch address changed. Reconnect before syncing.');
       }
       const branch = remoteBranch();
-      if (updateProducts) {
+      if (updateWork) {
         if (!teamMode() || !same(config(), initial)) throw new TeamRefusal('Workspace approval changed.');
         if (!isLocal(destination) && readableByAnyone(destination).public !== false) {
           throw new TeamRefusal('Cannot confirm a private workspace. Check the connection and retry.');
@@ -800,17 +800,18 @@ export function createTeam(store, repo, name) {
           return { online: true, pushed: false, outcomes: {} };
         }
         const state = load(clone);
-        const queued = updateProducts ? [] : pending();
+        const queued = updateWork ? [] : pending();
         const ops = [...queued, ...extra];
-        let outcomes = {}, result, message;
-        if (updateProducts) {
+        let outcomes = {}, result, message, sources = [];
+        if (updateWork) {
           // A panel save must never flush the agent queue or rewrite the imported catalog.
-          const update = updateProducts(projects(state));
+          const update = updateWork(projects(state));
           result = update.result;
+          sources = update.sources ?? [];
           if (!update.next) return { online: true, result };
           unconfirmed = true;
-          writeJson(join(clone, 'products', 'changes.json'), update.next);
-          git(clone, ['add', '--', 'products/changes.json']);
+          writeJson(join(clone, 'projects', 'work', 'changes.json'), update.next);
+          git(clone, ['add', '--', 'projects/work/changes.json']);
           message = 'Update shared project work';
         } else {
           outcomes = replay(state, ops, delivered());
@@ -825,7 +826,7 @@ export function createTeam(store, repo, name) {
         if (changed) {
           git(clone, ['commit', '--quiet', '-m', message], { env: AUTHOR });
           // Git config can send pushes elsewhere than reads; the privacy check covered the reads.
-          if (!teamMode() || !ops.every(permitted)) throw new TeamRefusal('Workspace approval changed. Changes stayed local.');
+          if (!teamMode() || !ops.every(permitted) || !sources.every(allowed) || updateWork && !same(config(), initial)) throw new TeamRefusal('Workspace approval changed. Changes stayed local.');
           const target = git(clone, ['remote', 'get-url', '--push', '--all', 'origin']);
           if (!matchesDestination(target)) {
             return { online: false, error: `pushes to the team repository would go to ${displayRemote(target)}, which connect did not check` };
@@ -838,7 +839,7 @@ export function createTeam(store, repo, name) {
           }
         }
         unconfirmed = false;
-        if (updateProducts) return { online: true, result };
+        if (updateWork) return { online: true, result };
         acknowledgeEdits(state, queued.filter(op => outcomes[op.id] === 'applied'), true);
         for (const op of queued) {
           if (outcomes[op.id].startsWith('refused')) writeJson(join(dir, 'refused', `${op.id}.json`), { ...op, reason: outcomes[op.id] });
@@ -1621,7 +1622,7 @@ export function createTeam(store, repo, name) {
     projects, taskProject, taskBoundary, taskSyncNotes, refusal: (message) => new TeamRefusal(message),
     start, bindRun, launched, pause, release, finish, archive, handedTo,
     newId: (prefix) => `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 10)}`,
-    checkProductText, checkRepo, canonical, allowed, describeRule, projectFor, roleIn, repoKeyIn,
+    checkProjectText, checkRepo, canonical, allowed, describeRule, projectFor, roleIn, repoKeyIn,
   };
 }
 

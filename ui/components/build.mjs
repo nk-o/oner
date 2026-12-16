@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
 const result = await build({
   entryPoints: ['controls.jsx'], bundle: true, format: 'esm', minify: true,
-  supported: { 'template-literal': false }, metafile: true, outfile: '../product-controls.js', legalComments: 'inline',
+  supported: { 'template-literal': false }, metafile: true, outfile: '../project-controls.js', legalComments: 'inline',
 });
 const packages = new Set();
 for (const path of Object.keys(result.metafile.inputs)) {
