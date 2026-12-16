@@ -37,10 +37,10 @@ test('nested QA sees finish while its stage and coordinator wait, without consum
   const before = [read(), readFileSync(stage, 'utf8')];
   const qa = () => execFileSync(script, ['inbox', '--check', '--log', log], { ...options, cwd: tmpdir() });
   send('Please finish the report\nfinish\n');
-  assert.equal(run('inbox'), limit);
   assert.equal(qa(), limit);
   assert.equal(qa(), limit);
   assert.deepEqual([read(), readFileSync(stage, 'utf8')], before);
+  assert.equal(run('inbox'), limit);
   assert.match(run('next'), /^Finish: required work only\./);
   assert.match(run('inbox', '--log', log), /Inbox: Please finish the report\nInbox: finish\n/);
 });
@@ -74,4 +74,21 @@ test('hold, cancel and ordinary prose do not issue finish', (t) => {
   send('Please finish the report\nhold\ncancel\n');
   assert.equal(run('inbox', '--check', '--log', log), 'No finish request.\n');
   assert.equal(run('inbox'), 'Inbox: Please finish the report\nInbox: hold\nInbox: cancel\n');
+});
+
+test('all pairs of finish, ordinary mail and resumed reads agree with the delegate', (t) => {
+  const { run, send, log, inbox, read } = fixture(t);
+  const start = read();
+  const events = [' FINISH \r\n', 'finish the report\n', 'resume'];
+  for (const first of events) for (const second of events) {
+    writeFileSync(log, start);
+    writeFileSync(inbox, '');
+    let expected = 'No finish request.\n';
+    for (const event of [first, second]) {
+      if (event === 'resume') run('inbox');
+      else send(event);
+      if (event === events[0]) expected = limit;
+      assert.equal(run('inbox', '--check', '--log', log), expected);
+    }
+  }
 });

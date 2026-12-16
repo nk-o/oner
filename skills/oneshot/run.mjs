@@ -4,7 +4,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,11 +13,11 @@ import { hasTask, resumeBranch, save, store, taskId, tasks, repoKey, teamRepoKey
 
 const lanes = new URL('./lanes/', import.meta.url);
 const usage = 'Usage: run.mjs <open|next|done|lane|reopen|inbox|request|decide|status> [arguments] [--log <path>]\n' +
-  'Options: open [--inbox <absolute path>] [--team-task <id> [--executor <name>]], inbox [--attach <absolute path>] [--seen <count>]';
+  'Options: open [--inbox <absolute path>] [--team-task <id> [--executor <name>]], inbox [--attach <absolute path>] [--seen <count>] | inbox --check --log <root log>';
 const itemPattern = /^- \[([ x])\] (.*)$/;
 const skipPattern = /^(.*?)( skip: .*)?$/;
 
-import { checkMigrationConflict, contains, projectState, relocatedPath } from './project-state.mjs';
+import { checkMigrationConflict, contains, projectState, relocatedPath, stateProject } from './project-state.mjs';
 import { commit, runLocked } from './state-lock.mjs';
 
 class Refusal extends Error {}
@@ -235,6 +235,42 @@ function openRun(root, branch, args) {
   return `${summary ?? team}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in team Git.\n` : ''}${path}\n${output}`;
 }
 
+const finishNotice = 'Finish: required work only.\n';
+const isFinish = (line) => line.trim().toLowerCase() === 'finish';
+
+function recordedFinish(lines) {
+  return lines.some((line) => line.replace(/\r$/, '') === '## Requests') &&
+    items(lines, 'Requests').some(({ open, title }) => isFinish(open ? title : title.split(' — ')[0]));
+}
+
+function inboxMessages(path) {
+  checkMigrationConflict(path);
+  return readFileSync(path, 'utf8').split(/\r?\n/).filter((line) => line.trim());
+}
+
+// Delegates can be outside the checkout. Never advance the root's cursor or save its log.
+function rootFinish(path) {
+  path = realpathSync(path);
+  if (!stateProject(path) || basename(path) !== 'oneshot.md') throw new Refusal('Expected a run log in Oner state.');
+  checkMigrationConflict(path);
+  const lines = readFileSync(path, 'utf8').split(/\r?\n/);
+  if (recordedFinish(lines)) return true;
+  const inbox = lines.find((line) => line.startsWith('Inbox. '))?.match(/^Inbox\. \d+ (.+)$/);
+  if (!inbox) return null;
+  return inboxMessages(relocatedPath(inbox[1])).some(isFinish);
+}
+
+function finishStatus(lines) {
+  if (recordedFinish(lines)) return finishNotice;
+  const series = lines.find((line) => line.startsWith('Series. '))?.match(/^Series\. (.+) stage \S+\r?$/);
+  if (!series) return '';
+  try {
+    return rootFinish(relocatedPath(join(series[1], 'oneshot.md'))) ? finishNotice : '';
+  } catch (error) {
+    return `Cannot check coordinator finish. Skip optional work. ${error.message}\n`;
+  }
+}
+
 function updateInbox(lines, seen, attach) {
   const index = lines.findIndex((line) => line.startsWith('Inbox. '));
   const match = /^Inbox\. (\d+) (.+)$/.exec(lines[index]?.replace(/\r$/, '') ?? '');
@@ -254,11 +290,10 @@ function updateInbox(lines, seen, attach) {
   if (!match) return '';
   const [, stored, inbox] = match;
   const path = relocatedPath(inbox);
-  checkMigrationConflict(path);
   const count = Number(stored);
   let messages = [];
   try {
-    messages = readFileSync(path, 'utf8').split(/\r?\n/).filter((line) => line.trim());
+    messages = inboxMessages(path);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -268,7 +303,13 @@ function updateInbox(lines, seen, attach) {
   const asks = unread.filter((line) => !/^(hold|cancel)$/i.test(line.trim()));
   if (asks.length && lines.some((line) => line.replace(/\r$/, '') === '## Requests')) {
     const recorded = new Set(items(lines, 'Requests').map(({ title }) => title));
-    const fresh = asks.filter((line) => !recorded.has(line));
+    let finished = recordedFinish(lines);
+    const fresh = asks.filter((line) => {
+      if (!isFinish(line)) return !recorded.has(line);
+      if (finished) return false;
+      finished = true;
+      return true;
+    });
     if (fresh.length) appendLines(lines, 'Requests', ...fresh.map((line) => `- [ ] ${line}`));
   }
   replaceLine(lines, index, `Inbox. ${read} ${path}`);
@@ -387,6 +428,12 @@ function main([command, ...args]) {
         requireArgs(args.length === 1 && singleLine(first));
         break;
       case 'inbox': {
+        if (first === '--check') {
+          requireArgs(args.length === 1 && override);
+          const finish = rootFinish(override);
+          if (finish === null) throw new Refusal('No inbox attached to the root log.');
+          return finish ? finishNotice : 'No finish request.\n';
+        }
         const seen = first === '--attach' ? args.slice(2) : args;
         if (first === '--attach') requireArgs(singleLine(second) && isAbsolute(second));
         requireArgs(!seen.length || (seen.length === 2 && seen[0] === '--seen' && /^\d+$/.test(seen[1]) &&
@@ -453,7 +500,7 @@ function main([command, ...args]) {
     throw new Refusal('Another session updated the run. Read its current state and retry.');
   }
   saveCopy(path, root);
-  return team + output;
+  return team + (step || command === 'inbox' ? finishStatus(lines) : '') + output;
 }
 
 // A run starts and moves between steps on the team's latest projects and rules. A changed

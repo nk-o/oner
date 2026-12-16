@@ -144,15 +144,21 @@ The worker gets this and nothing from the chat:
 ## The inbox
 
 `<id>.inbox.md` beside the board, one line per entry, appended only by the dispatcher.
-The worker reads it per **A worker's inbox** in `oneshot`. Never send a second chat message to
-a live worker: a resumed agent drops directives silently.
+The worker reads it per **A worker's inbox** in `oneshot`. Keep ordinary follow-ups in the
+inbox. A resumed agent can drop chat directives silently.
 
 - A follow-up adds one line in the owner's words.
-- A request to finish current work adds `finish`. Preserve any release instruction or other
-  follow-up in the owner's words on a separate line. Read back each inbox and report that the
-  request was sent. Keep the tasks `working` and use their returned results to report what finished.
+- A request to finish current work adds `finish` once per affected inbox. Preserve any release
+  instruction or other follow-up separately. Read back each entry. Keep tasks `working`.
+  Reach active descendants too, including those below a waiting parent. Each reads the root
+  directly per **Finish check** in `oneshot`. For a live agent without that check, use the
+  host's live steering where available ([T3 Code](t3.md)). Pass only the finish limit
+  and ask it to relay to its children. Leave unreachable agents unconfirmed.
+  Report a written request as queued. Confirm receipt only for agents that acknowledged it
+  or returned evidence of applying it. Report completion from results.
 - `hold` stops the worker before its next irreversible step. A later go-ahead restarts it.
-- `cancel` ends the run. Cancel the worker through the host as well. For a program, follow
+- An explicit stop of a delegate targets that delegate through the host. A task-wide
+  `cancel` ends the run. Cancel the worker through the host as well. For a program, follow
   **From the dispatcher** in `lead`.
 - A follow-up that contradicts work already done adds `cancel`. Once the host shows the worker
   ended, restart the task with the whole scope.

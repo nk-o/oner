@@ -10,8 +10,8 @@ argument-hint: "[feature idea, ticket, bug report, or question]"
 
 # Oneshot
 
-If your brief assigns one plan task, QA pass, or review within a parent's run, do that
-assignment and return its evidence or blocker to the parent. The parent advances its run
+If your brief assigns one plan task, QA pass, or review within a parent's run, apply its
+**Finish check** below and return the assignment's evidence or blocker. The parent advances its run
 and starts any further delegation or review.
 
 Resume an open run on this branch from its log. Run a dispatcher brief or a series stage
@@ -78,14 +78,29 @@ Apply outstanding requests from the log. The restart go-ahead clears the earlier
 before starting another optional investigation or evaluation, and before an irreversible step
 or an action outside the repository. Act on `Inbox:` lines before continuing.
 
-- `finish` applies through the end of the run, including a restart. Finish the assigned work
-  with required verification, review and authorized release when ready. Leave new optional
-  research and extra evaluations out. In a series, keep the approved stages and pass this limit
-  to stage briefs and any active stage inboxes. Tick the request with the actual result.
+- `finish` or `Finish: required work only.` applies through the end of the run, including a
+  restart. Keep approved stages, required checks, review, fixes and authorized release. End
+  optional work at the next safe point. Start no extra probes, evaluations or reviews.
+  Honor holds and explicit stops first. Tick the request with the actual result.
 - `hold` stops before the next irreversible step with `status waiting` and a result that says
   where it held. `cancel` ends the run with `status stopped "cancelled by the owner"`.
 - Other recorded asks join this run and are ticked per **A message during the run**. If an ask
   needs its own pull request, tick it `moved: result` and return it in the short result.
+
+**Finish check.** From the first launch, give every delegate, including QA and reviewers,
+this instruction with the dispatcher's worker log as an absolute path. In a series use the
+coordinator's log. Pass the same instruction unchanged through every level and restart.
+
+> Run `{{skills_dir}}/oneshot/run.mjs inbox --check --log "<root log>"` on entry, on resume,
+> between cases, before any optional probe, review or delegation and before returning.
+> On finish, end optional work safely and complete only the required assignment. On a read
+> failure, skip optional work and report the gap. Pass this instruction to every child.
+> Report who observed finish and any child whose receipt is unknown.
+
+The check reads the root inbox even while parents wait. Only its owner consumes mail.
+Include a known finish in the brief even when the child cannot read the log. When finish
+arrives, [reach active delegates](references/dispatcher.md#the-inbox) and check again on
+return from a wait. A check for finish grants no permission to proceed past a hold or stop.
 
 **Standing consent.** Consent the user gives in words, such as "merge it yourself", goes into
 **Gate** verbatim and covers the actions it names for the rest of the run or series. When the
@@ -130,7 +145,7 @@ What the rest depends on, such as a migration, a shared type, or a generated fil
 as its own task. Two parallel tasks that would touch the same state each get their own copy
 instead of a lock.
 
-**The brief** says it comes from an oneshot run and gives the spec folder's absolute path, its
+**The brief** includes the **Finish check** when dispatched. It names the oneshot run, the spec folder's absolute path, its
 one task quoted, the files it may write, the names and data shape already settled, the gate
 decisions that bear on the task, and the check that proves it as a command. Not the
 conversation, the brainstorm, earlier findings, or the reasoning behind a decision it only has

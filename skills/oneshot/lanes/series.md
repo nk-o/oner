@@ -90,7 +90,9 @@ waiting, and failure. This lane adds what only a program of several stages needs
    later turn pays for, so it holds `next`, merges, production checks, the series log, and the
    user's questions, and hands out the rest. Each stage run goes to a fresh background delegate
    with the provider, model and effort `lead` recorded, else per **Delegating**, in its own
-   checkout, and so does long browser or provider work. The delegate returns its pull request
+   checkout, and so does long browser or provider work. For a dispatched program give each one
+   the [Finish check](../SKILL.md) with the coordinator's log, including on replacement.
+   Keep that path in `## Now` for takeover. The delegate returns its pull request
    and a few lines of summary. Read the pull request's `--stat` and the stage log's **Review**
    and **Checks**, not its transcript: the stage's tail already gave the diff two readers, so
    open code only where the review left an **Attention** line or a deferred finding. Rule on
@@ -106,7 +108,9 @@ waiting, and failure. This lane adds what only a program of several stages needs
    take the pull request from there.
 
    **A stage run** is an ordinary oneshot run in the stage's checkout, with `Lane. feature` and
-   one more line, `Series. <program folder> stage <id>`. Copy the program's spec.md into its
+   one more line, `Series. <program folder> stage <id>`. Use the absolute folder so `inbox`,
+   `next` and `done` see finish directly. Pass the coordinator's check to nested delegates.
+   Copy the program's spec.md into its
    folder, and write its plan.md from the program plan's `Planned at.` line, Done when,
    Decisions, and this stage's tasks alone, so its `implement` builds this stage and checks
    what earlier stages changed under its tasks. Skip Ground and gate and Spec as `approved
