@@ -42,8 +42,17 @@ export async function projectDrafts(profile) {
   }).filter(entry => entry.value);
   return {
     read: address => list(keyFor(address))[0]?.value,
-    others: address => list(keyFor(address, '')).filter(({ key }) => key !== keyFor(address))
-      .sort((a, b) => b.value.time - a.value.time).map(({ value }) => value),
+    others(address) {
+      const base = prefix + 'draft:';
+      return list(base).flatMap(({ key, value }) => {
+        if (key === keyFor(address)) return [];
+        try {
+          const owner = JSON.parse(key.slice(base.length, key.lastIndexOf(':')));
+          if (owner.length !== address.length || owner.some((part, i) => i !== 1 && part !== address[i])) return [];
+          return [{ ...value, previousConnection: owner[1] !== address[1] }];
+        } catch { return []; }
+      }).sort((a, b) => b.time - a.time);
+    },
     save(address, value) {
       const key = keyFor(address);
       if (value) {
@@ -58,9 +67,18 @@ export async function projectDrafts(profile) {
     saveCopy(address, id, value) {
       localStorage.setItem(keyFor(address, 'copy-' + id), JSON.stringify({ ...value, time: Date.now() }));
     },
-    enqueue: change => localStorage.setItem(outgoing + change.operation, JSON.stringify(change)),
-    reject: (change, error) => localStorage.setItem(outgoing + change.operation, JSON.stringify({ ...change, error })),
+    enqueue(change) {
+      const order = Math.max(Date.now(), ...list(outgoing).map(({ value }) => value.order + 1));
+      localStorage.setItem(outgoing + change.operation, JSON.stringify({ change, order }));
+    },
+    reject(change, error) {
+      const key = outgoing + change.operation;
+      const raw = localStorage.getItem(key);
+      if (raw !== null) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), error }));
+    },
     acknowledged: operation => localStorage.removeItem(outgoing + operation),
-    submissions: () => list(outgoing).map(({ value }) => value),
+    submissions: () => list(outgoing).sort((a, b) => a.value.order - b.value.order)
+      .map(({ value }) => ({ ...value.change, ...(value.error && { error: value.error }) })),
+    sequence: (scope, submit) => navigator.locks ? navigator.locks.request(outgoing + scope, submit) : submit(),
   };
 }

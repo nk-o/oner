@@ -824,8 +824,10 @@ export function createTeam(store, repo, name) {
       }
       if (updateWork) {
         if (!teamMode() || !same(config(), initial)) throw new TeamRefusal('Workspace approval changed.');
-        if (!isLocal(destination) && readableByAnyone(destination).public !== false) {
-          throw new TeamRefusal('Cannot confirm a private workspace. Check the connection and retry.');
+        if (!isLocal(destination)) {
+          const privacy = readableByAnyone(destination);
+          if (privacy.public) throw new TeamRefusal('The workspace is publicly readable. Changes stayed local.');
+          if (privacy.unknown) return { online: false };
         }
       }
       for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -834,9 +836,8 @@ export function createTeam(store, repo, name) {
             const ref = `refs/heads/${branch}`;
             const [tip] = git(clone, ['ls-remote', '--refs', 'origin', ref], { timeout }).split(/\s/);
             const previous = hasRemoteBranch();
-            if (!tip || tip === previous && tip === git(clone, ['rev-parse', 'HEAD'], { allowFail: true })) {
-              return { online: Boolean(tip || !previous), pushed: false, outcomes: {} };
-            }
+            if (!tip && previous) return { online: true, blocked: true, result: { status: 409, error: 'The configured workspace branch is missing.' } };
+            if (!tip || tip === previous && tip === git(clone, ['rev-parse', 'HEAD'], { allowFail: true })) return { online: true };
             git(clone, ['fetch', '--quiet', '--no-tags', 'origin', `+${ref}:refs/remotes/origin/${branch}`], { timeout });
           } else {
             git(clone, ['fetch', '--quiet', '--prune', 'origin'], { timeout });

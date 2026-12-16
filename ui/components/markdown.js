@@ -183,6 +183,7 @@ export function markdown(host, source, onChange, resolveLink) {
     },
     onUpdate: ({ editor }) => onChange(sourceOf(editor.state.doc)),
   });
+  editor.setSource = value => editor.commands.setContent({ type: 'doc', content: lines(value) }, { emitUpdate: false });
   const toolbar = document.createElement('div');
   const lifecycle = new AbortController();
   toolbar.className = 'toolbar';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -166,6 +166,10 @@ test('submitted operations survive retries, lost acknowledgements and permission
   put('Robin/projects/work/outbox/' + otherScope + '/' + randomUUID() + '.json', {
     body: { ...input, project: 'team:' + otherScope + ':p-aaaaaaaaaa' }, createdAt: Date.now(), state: 'conflict',
   });
+  put('Robin/projects/work/outbox/' + otherScope + '/' + randomUUID() + '.json', {
+    body: { ...input, changes: undefined, project: 'team:' + otherScope + ':p-aaaaaaaaaa' },
+    createdAt: Date.now(), state: 'conflict', result: { conflicts: { title: 'Other title' } },
+  });
   const damaged = new Set();
   assert.equal(projectSubmissions(damaged)[0].state, 'pending');
   assert.deepEqual([...damaged], [otherScope]);
@@ -206,6 +210,15 @@ test('submitted operations survive retries, lost acknowledgements and permission
   syncProjectWorkspace(scope, alice.version);
   assert.equal(projectSubmissions().find(({ id }) => id === note.operation).state, 'confirmed');
 
+  const filed = { ...note, operation: randomUUID(), id: randomUUID(), text: 'Follow-up after filing' };
+  assert.equal(submitProject(filed).state, 'pending');
+  assert.equal(a({ action: 'edit', uuid: guide.uuid, before: { project: project('Books') },
+    changes: { project: project('Notes') } }).uuid, guide.uuid);
+  syncProjectWorkspace(scope, alice.version);
+  const moved = robin.request().items.find(item => item.uuid === guide.uuid);
+  assert.equal(moved.project, project('Notes'));
+  assert.equal(moved.comments.at(-1).body, filed.text);
+
   const stale = { ...note, operation: randomUUID(), id: randomUUID(), text: 'Before reconnect' };
   assert.equal(submitProject(stale).state, 'pending');
   const team = createTeam(robin.home, null, 'default');
@@ -215,6 +228,42 @@ test('submitted operations survive retries, lost acknowledgements and permission
   syncProjectWorkspace(scope, alice.version);
   assert.equal(projectSubmissions().find(({ id }) => id === stale.operation).state, 'blocked');
   assert.doesNotMatch(git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json'), /Before reconnect/);
+});
+
+test('an offline privacy probe leaves a hosted submission pending', t => {
+  const { robin, git, put } = setup(t);
+  const hosted = 'https://git.example.test/demo/atlas.git';
+  const clone = join(robin.home, 'team/repo');
+  const config = createTeam(robin.home, null, 'default').config();
+  put('Robin/team/config.json', { ...config, remote: hosted });
+  git('-C', clone, 'remote', 'set-url', 'origin', hosted);
+  changeAccess(robin.home, [origin, other], 'team', 'default');
+  const data = robin.request();
+  const { id: project, scope } = data.projects.find(p => p.name === 'Books');
+  const { version: team } = data.workspaces[scope];
+  assert.equal(robin.request({ action: 'identify', project, team, name: 'Robin' }).writer, 'Robin');
+  const input = {
+    action: 'comment', uuid: guide.uuid, id: randomUUID(), text: 'Read this later', project, team, writer: 'Robin', operation: randomUUID(),
+  };
+  assert.equal(submitProject(input).state, 'pending');
+  const path = process.env.PATH;
+  const previousGit = process.env.ONER_SYNC_TEST_GIT;
+  process.env.ONER_SYNC_TEST_GIT = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  const bin = join(robin.home, 'bin');
+  mkdirSync(bin);
+  const stub = join(bin, 'git');
+  writeFileSync(stub, '#!/bin/sh\ncase " $* " in *"https://git.example.test/demo/atlas.git"*)\n' +
+    '  echo "fatal: unable to access repository: Could not resolve host: git.example.test" >&2\n  exit 128;;\nesac\n' +
+    'exec "$ONER_SYNC_TEST_GIT" "$@"\n');
+  chmodSync(stub, 0o755);
+  process.env.PATH = bin + ':' + path;
+  t.after(() => {
+    process.env.PATH = path;
+    if (previousGit === undefined) delete process.env.ONER_SYNC_TEST_GIT;
+    else process.env.ONER_SYNC_TEST_GIT = previousGit;
+  });
+  assert.equal(syncProjectWorkspace(scope, team).state, 'offline');
+  assert.equal(projectSubmissions()[0].state, 'pending');
 });
 
 test('Projects sync preserves unshared Git files and commits while recovering submissions', t => {
@@ -296,6 +345,7 @@ test('two panels converge without manual refresh, recover offline work and resol
     await comment(b).press('Control+Enter');
     await b.getByText('One change waiting to sync').waitFor();
     await title(b).fill('Private draft after restart');
+    await b.getByRole('textbox', { name: 'Description' }).fill('Private description after restart');
     const port = Number(new URL(second.url).port);
     await new Promise(resolve => {
       second.server.once('exit', resolve);
@@ -309,6 +359,9 @@ test('two panels converge without manual refresh, recover offline work and resol
     await b.evaluate(() => { window.open(location.href, '_blank'); });
     const tab = await newTab;
     assert.equal(await title(tab).inputValue(), 'Revised guide');
+    await tab.locator('article').getByText('Recover a draft', { exact: true }).click();
+    await tab.locator('article form details button').click();
+    assert.equal(await tab.getByRole('textbox', { name: 'Description' }).innerText(), 'Private description after restart');
     await title(tab).fill('Independent tab draft');
     assert.equal(await title(b).inputValue(), 'Private draft after restart');
     await tab.close({ runBeforeUnload: false });
@@ -328,6 +381,19 @@ test('two panels converge without manual refresh, recover offline work and resol
     assert.equal(await a.locator('.comment').count(), 2);
     assert.equal(await a.locator('.comment').filter({ hasText: 'Read this later' }).locator('.line')
       .evaluate(line => line.childNodes[1].textContent), 'Alex');
+    await a.route('**/api/project-sync', route => {
+      if (route.request().method() === 'POST' && route.request().postDataJSON().action === 'submit') return route.abort();
+      return route.continue();
+    });
+    for (const [value, message] of [['First offline title', 'One change waiting to sync'], ['Second offline title', '2 changes waiting to sync']]) {
+      await title(a).fill(value);
+      await title(a).press('Control+Enter');
+      await a.getByText(message, { exact: true }).waitFor();
+    }
+    await a.unroute('**/api/project-sync');
+    await a.evaluate(() => dispatchEvent(new Event('online')));
+    await b.waitForFunction(async uuid => (await (await fetch('/api/projects')).json()).items
+      .some(item => item.uuid === uuid && item.title === 'Second offline title'), guide.uuid, automatic);
     await a.getByRole('combobox', { name: 'Action' }).click();
     await a.getByRole('option', { name: 'Document', exact: true }).click();
     await comment(a).fill('New reference\nNotes');

@@ -164,9 +164,13 @@ function formDraft(node, address, initial, readValues, loadValues) {
   else {
     const saved = drafts.others(address);
     if (saved.length) {
-      const recovery = fold('Recover a draft', ...saved.map(draft => button(
-        new Date(draft.time).toLocaleString(), () => { recovery.remove(); restore(draft); },
-      )));
+      const recovery = fold('Recover a draft', ...saved.map(draft => {
+        const time = new Date(draft.time).toLocaleString();
+        return draft.previousConnection ? fold(time + ' · Previous connection',
+          el('textarea', { readonly: '', 'aria-label': 'Draft from the previous connection' },
+            draft.values.text ?? Object.values(draft.values).join('\n\n')))
+          : button(time, () => { recovery.remove(); restore(draft); });
+      }));
       node.append(recovery);
     }
   }
@@ -199,28 +203,34 @@ async function post(path, body) {
   return result;
 }
 
-const handingOff = new Map();
-async function handOff(change) {
-  if (!handingOff.has(change.operation)) {
-    handingOff.set(change.operation, post('/api/project-sync', { action: 'submit', change })
-      .then(result => {
+const terminal = error => [400, 403, 409, 413].includes(error.status);
+const submissionScope = change => change.project.split(':')[1];
+
+function handOff(scope, target) {
+  return drafts.sequence(scope, async () => {
+    for (const change of drafts.submissions()) {
+      if (change.error || submissionScope(change) !== scope) continue;
+      try {
+        const result = await post('/api/project-sync', { action: 'submit', change });
         drafts.acknowledged(change.operation);
         knownSubmissions.set(result.id, result);
-        return result;
-      }).catch(error => {
-        if ([400, 403, 409, 413].includes(error.status)) drafts.reject(change, error.message);
-        throw error;
-      }).finally(() => handingOff.delete(change.operation)));
-  }
-  return handingOff.get(change.operation);
+        if (change.operation === target) return result;
+      } catch (error) {
+        if (!terminal(error)) throw error;
+        drafts.reject(change, error.message);
+        if (change.operation === target) throw error;
+      }
+    }
+    return { state: 'pending' };
+  });
 }
 
 async function submitShared(body) {
   const change = { ...body, operation: crypto.randomUUID() };
   drafts.enqueue(change);
   try {
-    return await handOff(change).catch(error => {
-      if ([400, 403, 409, 413].includes(error.status)) throw error;
+    return await handOff(submissionScope(change), change.operation).catch(error => {
+      if (terminal(error)) throw error;
       return { state: 'pending' };
     });
   } finally {
@@ -657,7 +667,10 @@ function editor(item, fields, label, onSave) {
       for (const [name, value] of Object.entries(values)) {
         const input = node.elements.namedItem(name);
         if (input?.parentElement.classList.contains('picker')) input.parentElement.choose(value);
-        else if (input) input.value = value;
+        else if (input) {
+          input.value = value;
+          input.restore?.(value);
+        }
       }
     });
   return node;
@@ -815,6 +828,7 @@ function detail(item) {
     description.value = text;
     description.dispatchEvent(new Event('input', { bubbles: true }));
   }, resolveLink);
+  description.restore = model.setSource;
   detailCleanup = () => { observer.disconnect(); model.destroy(); };
   if (location.hash === '#discussion') discussion.scrollIntoView();
   composer(item.project, item.bucket, item, comment => {
@@ -1037,7 +1051,7 @@ function showSync(force = false) {
   const active = activeScope();
   const overview = !['item', 'project', 'person'].some(key => params.has(key));
   const applies = scope => overview || Boolean(active && active === scope);
-  const outgoing = drafts.submissions().filter(change => applies(change.project.split(':')[1]));
+  const outgoing = drafts.submissions().filter(change => applies(submissionScope(change)));
   const entries = [...knownSubmissions.values()].filter(entry => entry.state !== 'confirmed' && applies(entry.scope));
   const offline = Object.entries(syncStates).filter(([scope, job]) => job.state === 'offline' &&
     workspaceFor(scope) && applies(scope));
@@ -1180,7 +1194,8 @@ async function poll() {
   if (polling) return;
   polling = true;
   try {
-    await Promise.allSettled(drafts.submissions().filter(change => !change.error).map(handOff));
+    const scopes = new Set(drafts.submissions().filter(change => !change.error).map(submissionScope));
+    await Promise.allSettled([...scopes].map(scope => handOff(scope)));
     const response = await fetch('/api/project-sync');
     if (!response.ok) throw new Error();
     const data = await response.json();

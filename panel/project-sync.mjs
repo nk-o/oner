@@ -1,5 +1,5 @@
 import { projectScope, teamConnections, validScope } from './project-catalog.mjs';
-import { projectJournal } from './project-journal.mjs';
+import { projectJournal, validSubmissionBody } from './project-journal.mjs';
 import { submissionDigest } from './project-storage.mjs';
 import { changed, projects, refreshProjects, requestId, validateSubmission } from './projects.mjs';
 import { workspaceRoot } from './workspace.mjs';
@@ -27,7 +27,7 @@ export function submitProject(input) {
   const workspace = workspaceRoot();
   const { replace, replacesOperation, ...body } = input;
   const scope = projectScope(body.project);
-  if (!scope || !requestId(body.operation) ||
+  if (!scope || !validSubmissionBody(body, scope) ||
       replace !== undefined && (!requestId(replace) || !requestId(replacesOperation))) return invalid;
   const entry = projectJournal(workspace).entry(scope, replace ?? body.operation);
   const previous = entry.value;

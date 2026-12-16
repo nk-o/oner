@@ -222,7 +222,10 @@ function share(workspace, root, body, connections) {
     if (body.action !== 'create' && item?.project !== source.id) {
       const moved = item && input.changes?.project === item.project &&
         Object.entries(input.changes).every(([key, value]) => item[key] === value);
-      return { result: moved ? { uuid: item.uuid } : changed };
+      if (moved) return { result: { uuid: item.uuid } };
+      const currentRepo = item && repos.get(item.project);
+      if (!body.operation || !currentRepo || Object.hasOwn(input.changes ?? {}, 'project')) return { result: changed };
+      sources.push(currentRepo);
     }
     for (const value of [input.title, input.description, input.text]) team.checkProjectText('This change', value);
     for (const [key, value] of Object.entries(input.changes ?? {})) {
@@ -242,11 +245,10 @@ function share(workspace, root, body, connections) {
   return team.sync({ updateWork }).result ?? unavailable;
 }
 
-function scopedWork(connection, { ids, projects }, root, warnings) {
+function scopedWork(connection, { ids, projects }, root, warnings, head) {
   const { folder, name, scope, version } = connection;
   const people = new Set();
   let items = [];
-  const head = connection.readHead();
   const migrating = hasLegacyWork(connection.repo);
   let readOnly = !head || migrating;
   if (migrating) warnings.push(`Saved work in ${name} needs migration before sharing.`);
@@ -278,7 +280,7 @@ function scopedWork(connection, { ids, projects }, root, warnings) {
     readOnly = true;
     warnings.push(`Could not read your team display name for ${name}. Check your local profile.`);
   }
-  if (!connection.current() || (head && connection.readHead() !== head)) throw new Error('Workspace changed during read.');
+  if (!connection.current()) throw new Error('Workspace changed during read.');
   return { items: items.map(item => ({ ...item, scope })), workspace: { name, version, writer, readOnly, people: [...people] } };
 }
 
@@ -339,8 +341,9 @@ export function projects(body, activity, sharedUuid, scope) {
   const teams = new Map();
   for (const connection of connections.values()) {
     try {
-      const catalog = teamProjects(connection, !body && activity);
-      teams.set(connection.scope, { catalog, ...scopedWork(connection, catalog, root, warnings) });
+      const head = connection.readHead();
+      const catalog = teamProjects(connection, !body && activity, connection.syncing() ? head : undefined);
+      teams.set(connection.scope, { catalog, ...scopedWork(connection, catalog, root, warnings, head) });
     } catch {
       warnings.push(`Could not load workspace ${connection.name}. Check the connection and reload.`);
     }
