@@ -1,0 +1,298 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Menu } from '@base-ui/react/menu';
+import { contentLink, sharedDestination } from '../project-model.mjs';
+import { renewToken } from './sync';
+import { Modal, Tip } from './controls';
+import { useProjects, type RecordItem } from './model';
+
+type Editor = ReturnType<typeof import('./markdown.js').markdown>;
+type Action = { label: string; run: () => void; disabled?: boolean; active?: boolean };
+type Upload = { file: File; pos: number; request?: XMLHttpRequest; progress: number; error?: string };
+
+function Actions({label, children, actions, editor}: {
+  label: string; children: ReactNode; actions: Action[]; editor: Editor;
+}) {
+  return <Menu.Root modal={false}>
+    <Menu.Trigger aria-label={label}>{children}</Menu.Trigger>
+    <Menu.Portal><Menu.Positioner className="overlay" sideOffset={6} collisionPadding={10}>
+      <Menu.Popup className="menu editor-menu" aria-label={label} finalFocus={() => document.querySelector('[role=dialog]') ? false : editor.view.dom}>
+        {actions.map(action => <Menu.Item className="option" key={action.label} disabled={action.disabled}
+          onClick={() => { action.run(); editor.view.focus(); }}>{action.label}{action.active && <span aria-hidden="true">✓</span>}</Menu.Item>)}
+      </Menu.Popup>
+    </Menu.Positioner></Menu.Portal>
+  </Menu.Root>;
+}
+
+const marks = [
+  ['bold','Bold','B'], ['italic','Italic','I'], ['underline','Underline','U'], ['strike','Strikethrough','S'], ['code','Code','‹›'],
+];
+
+function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; openLink: () => void}) {
+  const toolbar = useRef<HTMLDivElement>(null);
+  const [,refresh] = useState(0);
+  const [dismissed,setDismissed] = useState(!editor.isFocused);
+  const { selection } = editor.state;
+  const media = 'node' in editor.state.selection && editor.isActive('media');
+  const table = editor.isActive('table');
+  const show = !dismissed && (table || media || !selection.empty && !('node' in selection) && !editor.isEmpty);
+  useLayoutEffect(() => {
+    const update = () => refresh(i => i + 1);
+    const reveal = () => { setDismissed(false); update(); };
+    const close = (e: KeyboardEvent) => {
+      if (e.isComposing || (e.target as Element).closest('.menu,.dialog')) return;
+      if (e.key === 'Escape' && toolbar.current) {
+        setDismissed(true);
+        editor.view.focus();
+      } else if (e.key === 'F10' && e.altKey && toolbar.current && editor.isFocused) {
+        e.preventDefault();
+        toolbar.current.querySelector('button')?.focus();
+      }
+    };
+    const outside = (e: Event) => {
+      const target = e.target as Element;
+      if (!target.closest('.body,.toolbar,.editor-menu,.dialog,.overlay')) setDismissed(true);
+    };
+    editor.on('transaction', update).on('selectionUpdate', reveal).on('focus', reveal);
+    document.addEventListener('keydown',close);
+    document.addEventListener('focusin',outside);
+    document.addEventListener('pointerdown',outside);
+    return () => {
+      editor.off('transaction', update).off('selectionUpdate', reveal).off('focus', reveal);
+      document.removeEventListener('keydown',close);
+      document.removeEventListener('focusin',outside);
+      document.removeEventListener('pointerdown',outside);
+    };
+  },[editor]);
+  useLayoutEffect(() => {
+    const bar = toolbar.current;
+    if (!bar) return;
+    const host = editor.view.dom;
+    const article = host.closest('article')!;
+    function position() {
+      if (!bar || editor.isDestroyed) return;
+      const panel = article.getBoundingClientRect();
+      const bounds = host.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const top = Math.max(bounds.top, panel.top, viewport?.offsetTop ?? 0);
+      const bottom = Math.min(panel.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+      bar.hidden = false;
+      if (editor.state.selection !== selection) return;
+      const start = editor.view.coordsAtPos(selection.from);
+      const end = editor.view.coordsAtPos(selection.to);
+      const grid = table ? (editor.view.domAtPos(selection.from).node.parentElement?.closest('table'))?.getBoundingClientRect() : null;
+      const above = (grid && grid.top - bar.offsetHeight - 7 >= top ? grid.top : start.top) - bar.offsetHeight - 7;
+      const below = (grid && grid.bottom + bar.offsetHeight + 7 <= bottom ? grid.bottom : end.bottom) + 7;
+      const y = above >= top ? above : below + bar.offsetHeight <= bottom ? below : top;
+      bar.hidden = end.bottom < top || start.top > bottom || bottom - top < bar.offsetHeight;
+      if (bar.hidden) return;
+      bar.style.top = y + 'px';
+      const center = (start.left + end.right - bar.offsetWidth) / 2;
+      const right = bounds.right - bar.offsetWidth;
+      const left = Math.min(bounds.left, panel.right - bar.offsetWidth - 8);
+      bar.style.left = (table && selection.empty ? right : Math.max(left, Math.min(right, center))) + 'px';
+    }
+    const controller = new AbortController();
+    const options = {signal:controller.signal, capture:true};
+    const observer = new ResizeObserver(position);
+    observer.observe(article);
+    observer.observe(host);
+    document.addEventListener('scroll', position, options);
+    window.visualViewport?.addEventListener('resize', position, options);
+    position();
+    return () => { observer.disconnect(); controller.abort(); };
+  });
+
+  const list = (label:string, name:string):Action => ({
+    label, active:editor.isActive(name), run:() => editor.commands.toggleList(name, name === 'taskList' ? 'taskItem' : 'listItem'),
+  });
+  const blocks: Action[] = [
+    {label:'Paragraph',run:() => editor.commands.clearNodes()},
+    ...[1,2,3].map(level => ({ label:'Heading ' + level, active:editor.isActive('heading',{level}),
+      run:() => editor.commands.toggleNode('heading','paragraph',{level}) })),
+    list('Bulleted list','bulletList'),list('Numbered list','orderedList'),list('Task list','taskList'),
+    {label:'Quote',active:editor.isActive('quote'),run:() => editor.commands.toggleNode('quote','paragraph')},
+    {label:'Code block',active:editor.isActive('codeBlock'),run:() => editor.commands.toggleNode('codeBlock','paragraph')},
+    {label:'Insert table',run:editor.insertTable},
+    {label:'Image or video',run:pick},
+  ];
+  const history = [
+    {label:'Undo',disabled:!editor.can().undo(),run:()=>editor.commands.undo()},
+    {label:'Redo',disabled:!editor.can().redo(),run:()=>editor.commands.redo()},
+  ];
+  const buttons = table ? editor.tableTools() : blocks;
+  const anchor = editor.view.dom.closest('article')!.querySelector('.editor-actions')!;
+  return <>
+    {createPortal(<Actions label="Edit description" editor={editor} actions={[...buttons,...history]}>
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+        <path d="M10 4v12M4 10h12"/>
+      </svg>Insert
+    </Actions>,anchor)}
+    {show && createPortal(<div ref={toolbar} className="toolbar" role="toolbar" aria-label="Format selection"
+      onMouseDown={event => event.preventDefault()}>
+      {media ? <>
+        <button type="button" onClick={openLink}>Edit media description</button>
+        <button type="button" onClick={() => editor.chain().focus().deleteSelection().run()}>Remove</button>
+      </> : <>
+        <Actions label={table ? 'Table actions' : 'Block type'} editor={editor} actions={buttons}>
+          {table ? 'Table' : 'Aa'} <span aria-hidden="true">⌄</span>
+        </Actions>
+        {!selection.empty && <>{marks.map(([name,label,glyph]) => <Tip key={name} label={label}>
+          <button type="button" aria-label={label} className={'mark-' + name} disabled={!editor.can().toggleMark(name)}
+            aria-pressed={editor.isActive(name)} onClick={() => editor.chain().focus().toggleMark(name).run()}>{glyph}</button>
+        </Tip>)}
+        <Tip label="Link"><button type="button" aria-label="Link" aria-pressed={editor.isActive('link')} onClick={openLink}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="m9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2"/>
+          </svg>
+        </button></Tip></>}
+      </>}
+    </div>,document.body)}
+  </>;
+}
+
+function LinkDialog({editor,item,close}: {editor:Editor;item:RecordItem;close:()=>void}) {
+  const media = 'node' in editor.state.selection && editor.isActive('media');
+  const type = media ? 'media' : 'link';
+  const [text,setText] = useState<string>(editor.getAttributes(type)[media ? 'alt' : 'href'] ?? '');
+  const href = text.trim();
+  const valid = media || (!/\s/.test(href) && !!contentLink(href,item));
+  function finish() { close(); editor.commands.focus(); }
+  function apply() {
+    if (!valid) return;
+    if (media) editor.commands.updateAttributes(type,{alt:text});
+    else if (editor.state.selection.empty && !editor.isActive('link')) {
+      editor.commands.insertContent({type:'text',text:href,marks:[{type:'link',attrs:{href}}]});
+    } else editor.chain().extendMarkRange('link').setMark('link',{href}).run();
+    finish();
+  }
+  const label = media ? 'Media description' : 'Link address';
+  return <Modal title={label} open onClose={finish}>
+    <div className="add-file link-editor">
+      <label>{label}<input autoFocus value={text} onChange={event=>setText(event.target.value)} onKeyDown={event=>{
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); apply(); }
+      }}/></label>
+      {!valid && href && <p role="alert">Use an HTTP, HTTPS or Projects link.</p>}
+      <div className="actions">
+        {!media && editor.isActive('link') && <button type="button" onClick={()=>{
+          editor.chain().extendMarkRange('link').unsetMark('link').run(); finish();
+        }}>Remove link</button>}
+        <button type="button" onClick={finish}>Cancel</button>
+        <button type="button" className="primary" disabled={!valid} onClick={apply}>Apply</button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+export function Description({item,value,onChange,ready}: {item:RecordItem; value:string; onChange?:(value:string)=>void; ready:()=>void}) {
+  const host = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [editor,setEditor] = useState<Editor>();
+  const [link,setLink] = useState(false);
+  const [failed,setFailed] = useState(false);
+  const {workspace} = useProjects();
+  const team = sharedDestination(item) ? workspace(item.scope)?.version : undefined;
+  const uploads = useRef(new Set<Upload>());
+  const [,render] = useState(0);
+  const refresh = () => render(value => value + 1);
+  function cancel(upload:Upload) {
+    uploads.current.delete(upload);
+    upload.request?.abort();
+    refresh();
+  }
+  function start(instance: Editor, upload: Upload, renewed = false) {
+    const params = new URLSearchParams({uuid:item.uuid,project:item.project});
+    if (item.scope) params.set('scope',item.scope);
+    if (team) params.set('team',team);
+    const request = new XMLHttpRequest();
+    Object.assign(upload,{request,progress:0,error:undefined});
+    request.open('POST','/api/project-media?' + params);
+    for (const [header,name] of [['X-Profile','draft-profile'],['X-Token','token']]) {
+      request.setRequestHeader(header,document.querySelector<HTMLMetaElement>('meta[name='+name+']')!.content);
+    }
+    request.responseType = 'json';
+    request.upload.onprogress = e => { upload.progress = Math.round(e.loaded / upload.file.size * 100); refresh(); };
+    request.onloadend = async () => {
+      if (!uploads.current.has(upload) || instance.isDestroyed || request !== upload.request) return;
+      if (request.status === 403 && !renewed) {
+        try {
+          await renewToken();
+          if (uploads.current.has(upload) && !instance.isDestroyed && request === upload.request) start(instance,upload,true);
+          return;
+        } catch { upload.error = 'Reconnect to the original panel and retry.'; refresh(); return; }
+      }
+      const href = request.response?.href;
+      if (request.status >= 200 && request.status < 300 && href && contentLink(href,item)?.startsWith('/project-media/') &&
+        instance.insertMedia(upload.pos,href,upload.file.name)) uploads.current.delete(upload);
+      else upload.error = request.response?.error || 'Could not add this file.';
+      refresh();
+    };
+    if (!upload.file.size || upload.file.size > 50 * 1024 * 1024) {
+      upload.error = upload.file.size ? 'File exceeds 50 MiB.' : 'The file is empty.';
+    } else request.send(upload.file);
+    refresh();
+  }
+  function add(instance: Editor, files: File[], pos:number) {
+    for (const file of files) {
+      const upload = { file, pos, progress:0 };
+      uploads.current.add(upload);
+      start(instance,upload);
+    }
+  }
+  const active = useRef({value,onChange});
+  useLayoutEffect(() => {
+    let disposed = false;
+    let instance: Editor | undefined;
+    import('./markdown.js').then(({markdown}) => {
+      if (disposed) return;
+      instance = markdown(host.current, active.current.value, (text:string) => {
+        active.current.value = text;
+        active.current.onChange?.(text);
+      }, (href:string, embedded:boolean) => {
+        const path = contentLink(href,item);
+        if (embedded && path?.startsWith('/project-media/')) {
+          if (path.startsWith('/project-media/team/') && !path.startsWith('/project-media/team/' + item.scope + '/')) return;
+          if (path.startsWith('/project-media/personal/') && sharedDestination(item)) return;
+        }
+        return path;
+      }, !!onChange,
+      (files:File[],pos:number) => add(instance!,files,pos), ()=>setLink(true));
+      instance.on('transaction',({transaction})=>{
+        for (const upload of uploads.current) upload.pos = transaction.mapping.map(upload.pos,1);
+      });
+      setEditor(instance);
+    }).catch(() => { if (!disposed) setFailed(true); }).finally(() => { if (!disposed) ready(); });
+    return () => {
+      disposed = true;
+      instance?.destroy();
+      for (const upload of uploads.current) cancel(upload);
+      setEditor(undefined);
+      setLink(false);
+    };
+  },[item.readOnly,item.scope,item.uuid,item.project,team]);
+  useLayoutEffect(() => {
+    if (value !== active.current.value && editor && !editor.isDestroyed) {
+      for (const upload of uploads.current) cancel(upload);
+      editor.setSource(value);
+    }
+    active.current = {value,onChange};
+  });
+  return <>
+    <input name="description" type="hidden" value={value}/>
+    <div className="body" ref={host}/>
+    {failed && <p role="alert">Could not load the editor. <a href={location.href}>Reload</a></p>}
+    {editor && onChange && <>
+      <input hidden ref={picker} type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime"
+        onChange={e => { add(editor,[...e.target.files!],editor.state.selection.from); e.target.value=''; }}/>
+      <Tools editor={editor} pick={()=>picker.current?.click()} openLink={()=>setLink(true)}/>
+      {link && <LinkDialog editor={editor} item={item} close={()=>setLink(false)}/>}
+      {!!uploads.current.size && <div className="uploads">{[...uploads.current].map((upload,i)=><div className="upload" data-dirty="" key={i}>
+        <span>{upload.file.name}</span>
+        {upload.error ? <><span role="alert">{upload.error}</span>
+          <button type="button" onClick={()=>start(editor,upload)}>Retry upload</button></> :
+          <progress aria-label="Uploading" value={upload.progress} max={100}/>}
+        <button type="button" onClick={()=>cancel(upload)}>Cancel upload</button>
+      </div>)}</div>}
+    </>}
+  </>;
+}

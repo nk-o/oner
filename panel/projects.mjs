@@ -6,6 +6,7 @@ import { commit } from '../skills/oneshot/state-lock.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
+import { mediaTypes, previewProjectMedia, projectMediaFiles, projectMediaLinks, saveProjectMedia } from './project-media.mjs';
 import { catalogItems, hasLegacyWork, imported, pilot, present, read, readChanges, readRoster, readWork, records, saveLocal, submissionDigest, workFolder, workMedia } from './project-storage.mjs';
 import { revision, workspaceRoot } from './workspace.mjs';
 
@@ -196,7 +197,7 @@ function share(workspace, root, body, connections) {
   }
   if (!me || body.writer !== me) return changed;
   const fingerprint = body.operation && submissionDigest(body);
-  const updateWork = entries => {
+  const updateWork = (entries, head) => {
     if (hasLegacyWork(connection.repo)) return { result: migrationRequired };
     workFolder(connection.repo);
     const repos = new Map(entries.flatMap(p => {
@@ -232,6 +233,7 @@ function share(workspace, root, body, connections) {
       team.checkProjectText('This change', value, undefined, key === 'description' ? item?.description : undefined);
     }
     const author = { me, shared: true, people: [...people, me] };
+    const previous = item?.description ?? '';
     const result = apply(input, items, changes, repos, id => ids.get(id), author);
     if (result === conflict || result.conflicts) {
       const current = result.conflicts && Object.fromEntries(Object.entries(result.conflicts)
@@ -240,7 +242,11 @@ function share(workspace, root, body, connections) {
     }
     if (result.error) return { result };
     if (fingerprint) (changes.receipts ??= {})[body.operation] = fingerprint;
-    return { result, next: changes, sources };
+    const description = input.action === 'edit' ? input.changes?.description : input.action === 'create' ? input.description : undefined;
+    const media = typeof description === 'string' && description !== previous ? projectMediaFiles(root,
+      { scope: connection.scope, team: body.team, project: item?.project ?? source.id, uuid: body.uuid }, description, previous,
+      name => workMedia(connection.repo, head, name)) : [];
+    return { result, next: changes, sources, media };
   };
   return team.sync({ updateWork }).result ?? unavailable;
 }
@@ -414,52 +420,84 @@ export function projects(body, activity, sharedUuid, scope) {
   return saveLocal(root, raw, local) ? result : conflict;
 }
 
-const types = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
-  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
+export function uploadProjectMedia({ uuid, project, scope, team }, type, bytes) {
+  if (!present(uuid) || !present(project) || scope !== undefined && !validScope.test(scope) ||
+      team !== undefined && !validScope.test(team)) return { status: 400, error: 'Choose a record and destination for the file.' };
+  const workspace = workspaceRoot();
+  const root = workFolder(workspace);
+  if (hasLegacyWork(workspace)) return migrationRequired;
+  if (team !== undefined) {
+    const targetScope = projectScope(project);
+    if (!targetScope || scope && scope !== targetScope) return changed;
+    const connection = teamConnections(workspace).get(targetScope);
+    if (!connection?.current() || connection.version !== team || hasLegacyWork(connection.repo)) return changed;
+    const head = connection.readHead();
+    if (!head) return unavailable;
+    const { ids, projects } = teamProjects(connection, null, head);
+    if (!projects.some(row => row.id === project && row.shared)) return changed;
+    const snapshot = readWork(connection.repo, head);
+    const rows = catalogItems(connection.folder, ids, [], true, snapshot);
+    const { items } = sharedWork(connection.folder, ids, rows, snapshot);
+    if (!items.some(row => row.uuid === uuid && row.project === project)) return missing;
+    if (!connection.current()) return changed;
+    return saveProjectMedia(root, { uuid, project: project.split(':').at(-1), scope: targetScope, team }, type, bytes);
+  }
+  if (!projects().items.some(row => row.uuid === uuid && row.project === project && row.scope === scope)) return missing;
+  return saveProjectMedia(root, { uuid }, type, bytes);
+}
 
 export async function media(path, range, res) {
   const [kind, ...parts] = path.split('/');
   const name = parts.at(-1);
   if (!isMedia(name)) return false;
   const workspace = workspaceRoot();
-  let file, stream, size;
+  let local, file, stream, size;
+  let current;
   const isDirectory = path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
   if (kind === 'personal' && parts.length === 1) {
     const root = workFolder(workspace);
     const dir = [join(root, pilot + '-media'), join(root, 'media')].find(dir =>
       isDirectory(dir) && lstatSync(join(dir, name), { throwIfNoEntry: false })?.isFile());
     if (!dir) return false;
-    file = await open(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const stat = await file.stat();
-    if (!stat.isFile()) { await file.close(); return false; }
-    size = stat.size;
-    stream = (start, end) => file.createReadStream({ start, end });
+    local = join(dir, name);
   } else if (kind === 'team' && parts.length === 2 && validScope.test(parts[0])) {
     const connection = teamConnections(workspace).get(parts[0]);
     const head = connection?.readHead();
     if (!head) return false;
+    current = connection.current;
     const { repo, folder } = connection;
     const { ids } = teamProjects(connection, null, head);
-    const rows = catalogItems(folder, ids, [], true, readWork(repo, head));
-    if (!rows.some(item => item.attachments.some(a => a.localFile === name))) return false;
+    const snapshot = readWork(repo, head);
+    const rows = catalogItems(folder, ids, [], true, snapshot);
+    const original = rows.some(item => item.attachments.some(a => a.localFile === name));
     const blob = workMedia(repo, head, name);
-    if (!blob || !connection.current()) return false;
-    ({ size, stream } = blob);
+    const linked = blob && (original || sharedWork(folder, ids, rows, snapshot).items.some(item =>
+      projectMediaLinks(item.description).some(ref => ref.team && (!ref.scope || ref.scope === connection.scope) && ref.name === name)));
+    if (linked) ({ size, stream } = blob);
+    else local = previewProjectMedia(workFolder(workspace), connection, connection.team.projects(connection.team.publishedProjects(head)), name);
   } else {
     return false;
   }
   const ext = name.split('.')[1];
   try {
-    if (!size) return false;
-    const match = /^bytes=(\d+)-(\d*)$/.exec(range);
-    const start = match ? Number(match[1]) : 0;
-    const end = match?.[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    if (local) {
+      file = await open(local, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const stat = await file.stat();
+      if (!stat.isFile()) return false;
+      size = stat.size;
+      stream = (start, end) => file.createReadStream({ start, end });
+    }
+    if (!size || current && !current()) return false;
+    const match = /^bytes=(?:(\d+)-(\d*)|-(\d+))$/.exec(range);
+    const suffix = match?.[3];
+    const start = suffix ? Math.max(0, size - Number(suffix)) : Number(match?.[1] ?? 0);
+    const end = !suffix && match?.[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
     if (start > end) {
       res.writeHead(416, { 'Content-Range': 'bytes */' + size }).end();
       return true;
     }
     res.writeHead(match ? 206 : 200, {
-      'Content-Type': types[ext], 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
+      'Content-Type': mediaTypes[ext], 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
       ...(match && { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size }),
     });

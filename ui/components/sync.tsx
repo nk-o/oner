@@ -9,6 +9,15 @@ const headers = { 'X-Profile': profile };
 const token = document.querySelector<HTMLMetaElement>('meta[name=token]')!;
 const endpoint = '/api/project-sync';
 
+export async function renewToken() {
+  const page = await fetch('/projects');
+  const html = new DOMParser().parseFromString(await page.text(), 'text/html');
+  if (!page.ok || html.querySelector<HTMLMetaElement>('meta[name=draft-profile]')?.content !== profile) {
+    throw new Error('Waiting for the original Projects panel to reconnect.');
+  }
+  token.content = html.querySelector<HTMLMetaElement>('meta[name=token]')!.content;
+}
+
 async function post(path: string, body: object) {
   const send = () => fetch(path, {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
@@ -16,12 +25,7 @@ async function post(path: string, body: object) {
   });
   let response = await send();
   if (response.status === 403) {
-    const page = await fetch('/projects');
-    const html = new DOMParser().parseFromString(await page.text(), 'text/html');
-    if (!page.ok || html.querySelector<HTMLMetaElement>('meta[name=draft-profile]')?.content !== profile) {
-      throw new Error('Waiting for the original Projects panel to reconnect.');
-    }
-    token.content = html.querySelector<HTMLMetaElement>('meta[name=token]')!.content;
+    await renewToken();
     response = await send();
   }
   const result = await response.json();

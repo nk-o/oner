@@ -107,6 +107,7 @@ export function Edit({item, fields, label, children}: {
   }
   async function send(patch: Draft) {
     if (busy) return;
+    if (form.current?.querySelector('.upload')) { setError('Finish or cancel uploads before saving.'); return; }
     setBusy(true);
     setError('');
     try {
@@ -130,7 +131,8 @@ export function Edit({item, fields, label, children}: {
   }
   return <form ref={form} inert={busy} data-dirty={draft ? '' : undefined}
     onFocus={() => setFocused(previous => previous ?? initial)}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.querySelector('.upload') &&
+        !event.relatedTarget?.closest('.editor-menu,.toolbar,.link-editor')) setFocused(undefined); }}
     onKeyDown={event => {
       if (!event.currentTarget.contains(event.target as Node)) return;
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && draft) {

@@ -268,7 +268,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await body.locator('strong').evaluate(node => window.getSelection().selectAllChildren(node));
   await page.getByRole('button', { name: 'Italic', exact: true }).click();
   assert.equal(await page.inputValue('[name=description]'), '***R***' + description.slice(1));
-  assert.equal(await body.locator('strong.italic').textContent(), 'R');
+  assert.equal(await body.locator('strong em').textContent(), 'R');
   await body.fill('See https://example.test/guide. ((https://example.test/Redwood_(tree)!))');
   await body.press('Control+Enter');
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
@@ -364,6 +364,184 @@ test('project capture keeps its scope, retries once and searches only visible an
   assert.ok(await article.evaluate(el => el.querySelector('.comment:last-child').getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom));
   const comments = (await getProjects()).items.find(i => i.uuid === 'large-document').comments;
   assert.equal(comments.at(-1).body, 'Review the notes');
+});
+
+test('visual descriptions keep untouched Markdown, undo and local drafts across clients', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const uuid = 'mixed-editor';
+  const rest = [
+    '', '## Notes', '', '- [x] Book tickets', '- [ ] Repérer le sentier', '  - [ ] 林の音',
+    '', '3. Three', '4. Four', '', '| Trial | Rating |', '| :-- | --: |', '| A | **High** |',
+    '', '~~~~ts', 'const literal = "**ok**";', '~~~~', '', '![Photo](https://example.test/no.jpg)',
+    '', '<custom detail="preserve exactly">A & B</custom>', '',
+  ].join('\r\n');
+  const description = 'Read **this** [guide](/projects)\r\n' + rest;
+  seed([{ ...sourceItem, uuid, description }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const other = await browser.newPage();
+  const external = [];
+  for (const tab of [page, other]) {
+    tab.setDefaultTimeout(5000);
+    await tab.route('https://**', route => { external.push(route.request().url()); return route.abort(); });
+    await tab.goto(url('/projects?item=' + uuid));
+  }
+  const body = page.getByRole('textbox', { name: 'Description' });
+  await body.focus();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('First ');
+  assert.equal(await body.locator('p').first().innerText(), 'First Read this guide');
+  assert.equal(await body.locator('h2').innerText(), 'Notes');
+  assert.equal(await body.locator('pre').innerText(), 'const literal = "**ok**";');
+  assert.equal(await body.locator('ol').getAttribute('start'), '3');
+  assert.equal(await body.locator('table td strong').innerText(), 'High');
+  assert.equal(await body.locator('input:checked').count(), 1);
+  assert.equal(await page.inputValue('[name=description]'), 'First ' + description);
+  await page.reload();
+  await body.waitFor();
+  assert.equal(await page.inputValue('[name=description]'), 'First ' + description);
+  assert.equal(await other.inputValue('[name=description]'), description);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
+  await other.reload();
+  const second = other.getByRole('textbox', { name: 'Description' });
+  assert.equal(await second.locator('p').first().innerText(), 'First Read this guide');
+  await second.getByRole('checkbox').nth(1).click();
+  assert.equal(await other.inputValue('[name=description]'), 'First ' + description.replace('- [ ] Repérer','- [x] Repérer'));
+  await other.keyboard.press('ControlOrMeta+z');
+  assert.equal(await other.inputValue('[name=description]'), 'First ' + description);
+  assert.deepEqual(external, []);
+});
+
+test('editor commands preserve focus and selection through links, tables, lists and undo', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const uuid = 'editor-commands';
+  seed([{ ...sourceItem, uuid, description: 'Notes' }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 720 }, hasTouch: true });
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/projects?item=' + uuid));
+  const body = page.getByRole('textbox', { name: 'Description' });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const action = name => page.getByRole('menuitem', { name, exact: true });
+  const source = () => page.inputValue('[name=description]');
+  const select = async () => { await body.focus(); await page.keyboard.press('ControlOrMeta+a'); };
+  await select();
+  await page.keyboard.press('Alt+F10');
+  assert.equal(await button('Block type').evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press('Enter');
+  await action('Task list').tap();
+  await body.getByRole('checkbox').waitFor();
+  assert.equal(await source(), '- [ ] Notes');
+  await body.getByRole('checkbox').tap();
+  assert.equal(await source(), '- [x] Notes');
+  await body.press('ControlOrMeta+z');
+  await body.press('ControlOrMeta+z');
+  assert.equal(await source(), 'Notes');
+  await select();
+  await button('Link').tap();
+  const link = page.getByRole('textbox', { name: 'Link address' });
+  await link.fill('javascript:alert(1)');
+  assert.equal(await button('Apply').isDisabled(), true);
+  assert.equal(await source(), 'Notes');
+  await link.fill('/projects');
+  await button('Apply').tap();
+  assert.equal(await source(), '[Notes](/projects)');
+  await select();
+  await body.press('ControlOrMeta+k');
+  await button('Remove link').click();
+  assert.equal(await source(), 'Notes');
+  await body.locator('p').first().click();
+  await page.getByRole('toolbar').waitFor({ state: 'hidden' });
+  await button('Edit description').tap();
+  await action('Insert table').tap();
+  const editTable = async label => {
+    await button('Table actions').tap();
+    await action(label).tap();
+  };
+  await body.locator('th').first().waitFor();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('ProseMirror'));
+  await page.keyboard.type('Date');
+  assert.equal(await body.locator('th').first().innerText(), 'Date');
+  await body.locator('td').first().tap();
+  await editTable('Add row below');
+  await editTable('Add column right');
+  assert.equal(await body.locator('tr').count(), 4);
+  assert.equal(await body.locator('th').count(), 4);
+  await body.locator('td').nth(1).tap();
+  await editTable('Delete column');
+  await editTable('Delete row');
+  assert.equal(await body.locator('tr').count(), 3);
+  assert.equal(await body.locator('th').count(), 3);
+  await button('Save changes').tap();
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
+  await page.reload();
+  assert.equal(await body.locator('th').first().innerText(), 'Date');
+  await body.locator('td').last().tap();
+  await editTable('Delete table');
+  assert.equal(await source(), 'Notes');
+  await body.press('ControlOrMeta+z');
+  assert.equal(await body.locator('th').first().innerText(), 'Date');
+});
+
+test('editor media handles a file once per paste or drop, retries, cancels and undoes', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const uuid = 'editor-media';
+  seed([{ ...sourceItem, uuid, description: 'Notes' }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(url('/projects?item=' + uuid));
+  const body = page.getByRole('textbox', { name: 'Description' });
+  const src = () => page.inputValue('[name=description]');
+  const image = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const file = Buffer.from(image, 'base64');
+  const path = '/project-media/personal/' + createHash('sha256').update(file).digest('hex') + '.gif';
+  const transfer = kind => body.evaluate((node, { kind, image }) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(image), ch => ch.charCodeAt(0))], 'Lake.gif', { type: 'image/gif' }));
+    data.setData('text/html', '<img src="https://example.test/also.gif">');
+    data.setData('text/plain', 'Duplicate');
+    const init = { bubbles: true, cancelable: true };
+    const rect = node.getBoundingClientRect();
+    node.dispatchEvent(kind === 'paste' ? new ClipboardEvent(kind, { ...init, clipboardData: data }) :
+      new DragEvent(kind, { ...init, dataTransfer: data, clientX: rect.left + 2, clientY: rect.top + 10 }));
+  }, { kind, image });
+  await body.focus();
+  await body.locator('p').first().click();
+  await page.getByRole('toolbar').waitFor({ state: 'hidden' });
+  await page.route('**/api/project-media?*', route => route.abort(), { times: 1 });
+  await transfer('paste');
+  await page.getByRole('button', { name: 'Retry upload' }).click();
+  await body.locator('img[src]').waitFor();
+  assert.equal(await src(), 'Notes![Lake.gif](' + path + ')');
+  await body.press('ControlOrMeta+z');
+  assert.equal(await src(), 'Notes');
+  await transfer('drop');
+  await body.locator('img[src]').waitFor();
+  assert.equal(await src(), '![Lake.gif](' + path + ')Notes');
+  await page.reload();
+  await body.locator('img[src]').waitFor();
+  assert.equal(await body.locator('img[src]').evaluate(img => img.naturalWidth), 1);
+  await page.route('**/api/project-media?*', route => route.abort(), { times: 1 });
+  await transfer('paste');
+  await page.getByRole('button', { name: 'Retry upload' }).waitFor();
+  await page.getByRole('button', { name: 'Cancel upload' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
+  assert.equal((await getProjects()).items.find(i => i.uuid === uuid).description, '![Lake.gif](' + path + ')Notes');
+  assert.deepEqual(errors, []);
 });
 
 test('touch links, clipboard lines, imported embeds and retired assignees stay editable', {

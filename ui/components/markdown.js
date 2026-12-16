@@ -1,247 +1,135 @@
-import { bareLink } from './link.js';
-import { Editor, Node } from '@tiptap/core';
-import Document from '@tiptap/extension-document';
-import Paragraph from '@tiptap/extension-paragraph';
-import Text from '@tiptap/extension-text';
-import { UndoRedo } from '@tiptap/extensions';
-import { Slice, Fragment } from '@tiptap/pm/model';
+import { Editor } from '@tiptap/core';
+import { Slice } from '@tiptap/pm/model';
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { closeHistory } from '@tiptap/pm/history';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { addRowAfter, addRowBefore, addColumnBefore, addColumnAfter, deleteRow, deleteColumn, deleteTable, selectedRect } from '@tiptap/pm/tables';
+import { bareLink } from './link.js';
+import { parse, remember, sourceOf, table } from './markdown-source.js';
+import { extensions } from './editor-nodes.js';
 
-const Line = Paragraph.extend({
-  addAttributes: () => ({ newline: { default: '\n', rendered: false } }),
-});
-
-const Media = Node.create({
-  name: 'media', inline: true, group: 'inline', atom: true,
-  addAttributes: () => ({ source: { default: '', rendered: false } }),
-  renderHTML: () => ['span', { class: 'embedded', contenteditable: 'false' }, 'Embedded media'],
-});
-
-function closesFence(text, marker) {
-  const end = text.trim();
-  return end.startsWith(marker) && !end.replaceAll(marker[0], '');
-}
-
-function lines(source) {
-  const parts = source.split(/(\r\n?|\n)/);
-  const content = [];
-  let fence;
-  for (let i = 0; i < parts.length; i += 2) {
-    const newline = parts[i - 1] || '\n';
-    const text = parts[i];
-    const start = !fence && /^\s*(`{3,}|~{3,})linear-(?:image|embed)\s*$/i.exec(text);
-    let value = !fence && /^\s*\{.*"linear-(image|embed)".*\}\s*$/.test(text) ? text : null;
-    if (start) {
-      for (let j = i + 2; j < parts.length; j += 2) {
-        if (!closesFence(parts[j], start[1])) continue;
-        value = parts.slice(i, j + 1).join('');
-        i = j;
-        break;
-      }
-    }
-    if (!value) {
-      if (!fence) fence = /^\s*(`{3,}|~{3,})/.exec(text)?.[1];
-      else if (closesFence(text, fence)) fence = null;
-    }
-    const nodes = value ? [{ type: 'media', attrs: { source: value } }] : text ? [{ type: 'text', text }] : [];
-    content.push({ type: 'paragraph', attrs: { newline }, content: nodes });
-  }
-  return content;
-}
-
-function sourceOf(doc) {
-  let text = '';
-  doc.forEach((node, pos) => {
-    if (node.isInline) {
-      text += node.isText ? node.text : node.attrs.source;
-      return;
-    }
-    if (pos) text += node.attrs.newline;
-    node.forEach((child, index) => {
-      if (child.isText) text += child.text;
-      else {
-        if (index) text += node.attrs.newline;
-        text += child.attrs.source;
-        if (index + child.nodeSize < node.content.size) text += node.attrs.newline;
-      }
-    });
-  });
-  return text;
-}
-
-// Keep the original Markdown as the editable document. Decorations never become stored HTML.
-function decorations(doc, resolveLink) {
-  const spans = [];
-  let fence;
-  doc.forEach((node, pos) => {
-    const text = node.textBetween(0, node.content.size, '', '\uFFFC');
-    const block = name => spans.push(Decoration.node(pos, pos + node.nodeSize, { class: name }));
-    const inline = (start, end, attrs) => {
-      if (start < end) spans.push(Decoration.inline(pos + start + 1, pos + end + 1, attrs));
-    };
-    const syntax = (start, end) => inline(start, end, { class: 'syntax' });
-    if (fence) {
-      block('code-line');
-      if (closesFence(text, fence)) fence = null;
-      return;
-    }
-    const start = /^\s*(`{3,}|~{3,})(.*)/.exec(text);
-    if (start) {
-      fence = start[1];
-      block('code-line');
-      return;
-    }
-    const heading = /^#{1,6}\s+/.exec(text);
-    if (heading) {
-      block('heading');
-      syntax(0, heading[0].length);
-    }
-    for (const match of text.matchAll(/`([^`]+)`|!?\[([^\]]*)\]\(((?:https?:\/\/|\/project-media\/)(?:[^\s()]|\([^)]*\))+|\/projects(?:[?#](?:[^\s()]|\([^)]*\))+)?)\)|https?:\/\/[^\s<>]+|(?<![\w~/-])(?:\/project-media\/[^\s<>]+|\/projects(?:[?#][^\s<>]+)?(?![\w/-]|\.[\w/-]))|(?<![*/])(\*{1,3})(?!\s)([^*]+)(?<!\s)\4(?![*/])/gi)) {
-      const [raw, code, label, href, emphasis] = match;
-      const at = match.index;
-      const end = at + raw.length;
-      if (code || emphasis) {
-        const size = emphasis?.length || 1;
-        syntax(at, at + size);
-        inline(at + size, end - size, { nodeName: code ? 'code' : size >= 2 ? 'strong' : 'em', ...(size === 3 && { class: 'italic' }) });
-        syntax(end - size, end);
-      } else {
-        const url = href || bareLink(raw);
-        const destination = resolveLink(url);
-        if (!destination) continue;
-        if (raw.startsWith('!') && destination.startsWith('/project-media/') && /\.(png|jpg|webp|gif)(?:[?#]|$)/.test(destination)) {
-          syntax(at, end);
-          spans.push(Decoration.widget(pos + end + 1, () => {
-            const image = document.createElement('img');
-            image.className = 'inline-media';
-            image.src = destination;
-            image.alt = label;
-            image.loading = 'lazy';
-            return image;
-          }, { key: JSON.stringify([destination, label]) }));
-          continue;
-        }
-        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', href: destination };
-        if (href && label) {
-          const left = at + raw.indexOf('[') + 1;
-          syntax(at, left);
-          inline(left, left + label.length, link);
-          syntax(left + label.length, end);
-        } else {
-          inline(at, href ? end : at + url.length, link);
-        }
-      }
+function bareLinks(doc, resolve) {
+  const links = [];
+  doc.descendants((node, pos) => {
+    if (node.type.spec.code) return false;
+    if (!node.isText || node.marks.some(mark => ['link','code'].includes(mark.type.name))) return;
+    for (const match of node.text.matchAll(/https?:\/\/[^\s<>]+|(?<![\w~/-])(?:\/project-media\/[^\s<>]+|\/projects(?:[?#][^\s<>]+)?(?![\w/-]|\.[\w/-]))/gi)) {
+      const url = bareLink(match[0]);
+      const href = resolve(url);
+      const from = pos + match.index;
+      if (href) links.push(Decoration.inline(from, from + url.length, { nodeName:'a', href, target:'_blank', rel:'noreferrer' }));
     }
   });
-  return DecorationSet.create(doc, spans);
+  return DecorationSet.create(doc, links);
 }
 
-export function markdown(host, source, onChange, resolveLink) {
-  let cache, last;
+const tableActions = {
+  'Add row above': addRowBefore, 'Add row below': addRowAfter,
+  'Add column left': addColumnBefore, 'Add column right': addColumnAfter,
+  'Delete row': deleteRow, 'Delete column': deleteColumn, 'Delete table': deleteTable,
+};
+
+export function markdown(host, source, onChange, resolve, editable, onFiles, openLink) {
+  let last, cache;
   const editor = new Editor({
-    element: host, injectCSS: false,
-    extensions: [Document, Line, Text, Media, UndoRedo],
-    content: { type: 'doc', content: lines(source) },
+    element: host, injectCSS: false, editable,
+    extensions: extensions(resolve),
+    content: parse(source),
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Description', 'aria-multiline': 'true', class: 'prose' },
       decorations({ doc }) {
-        if (last !== doc) { last = doc; cache = decorations(doc, resolveLink); }
+        if (last !== doc) { last = doc; cache = bareLinks(doc, resolve); }
         return cache;
       },
       clipboardTextSerializer: slice => sourceOf(slice.content),
       handleDOMEvents: {
         click(view, event) {
-          const link = event.target.closest('a');
+          const link = event.target.closest('a[href]');
           if (!link || !view.state.selection.empty) return false;
           event.preventDefault();
           window.open(link.href, '_blank', 'noopener,noreferrer');
           return true;
         },
+        paste(view, event) {
+          if (!editable || !event.clipboardData?.files.length) return false;
+          event.preventDefault();
+          onFiles([...event.clipboardData.files], view.state.selection.from);
+          return true;
+        },
+        drop(view, event) {
+          if (!editable || !event.dataTransfer?.files.length) return false;
+          event.preventDefault();
+          const target = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          onFiles([...event.dataTransfer.files], target?.pos ?? view.state.selection.from);
+          return true;
+        },
+      },
+      handleKeyDown(view, event) {
+        const { selection, doc } = view.state;
+        if (event.key === 'Backspace' && selection.empty && selection.$from.depth === 1 &&
+          !selection.$from.parentOffset && doc.resolve(selection.$from.before()).nodeBefore?.type.name === 'embed') {
+          view.dispatch(view.state.tr.setSelection(NodeSelection.create(doc, selection.$from.before() - 1)));
+          return true;
+        }
+        if (!editable || event.isComposing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return false;
+        event.stopPropagation();
+        openLink();
+        return true;
       },
       handlePaste(view, event) {
-        const text = event.clipboardData.getData('text/plain');
-        if (text) {
-          const nodes = lines(text).map(line => view.state.schema.nodeFromJSON(line));
-          view.dispatch(view.state.tr.replaceSelection(new Slice(Fragment.from(nodes), 1, 1)).scrollIntoView());
-        }
+        const value = event.clipboardData?.getData('text/plain');
+        if (!value || view.state.selection.$from.parent.type.spec.code) return false;
+        const { state } = view;
+        const doc = remember(state.schema.nodeFromJSON(parse(value)));
+        const simple = doc.childCount === 1 && doc.firstChild.type.name === 'paragraph';
+        const slice = simple ? new Slice(doc.firstChild.content, 0, 0) : new Slice(doc.content, 0, 0);
+        view.dispatch(state.tr.replaceSelection(slice).scrollIntoView());
         return true;
       },
     },
-    onUpdate: ({ editor }) => onChange(sourceOf(editor.state.doc)),
+    onUpdate: ({ editor }) => onChange(sourceOf(editor.state.doc.content)),
   });
-  const setSource = value => editor.commands.setContent({ type: 'doc', content: lines(value) }, { emitUpdate: false });
-  const toolbar = document.createElement('div');
-  const lifecycle = new AbortController();
-  toolbar.className = 'toolbar';
-  toolbar.hidden = true;
-  toolbar.setAttribute('role', 'toolbar');
-  toolbar.setAttribute('aria-label', 'Format selection');
-  document.body.append(toolbar);
-  function format(marker) {
-    const { doc, selection: { from, to }, tr } = editor.state;
-    const ranges = [];
-    doc.nodesBetween(from, to, (node, pos) => {
-      if (!node.isText) return;
-      if (editor.view.nodeDOM(pos)?.parentElement?.closest('.code-line')) return;
-      const prefix = doc.resolve(pos).parentOffset ? '' : /^(?:#{1,6}|[-+*>]|\d+\.)\s+/.exec(node.text)?.[0] || '';
-      const left = Math.max(from, pos + prefix.length);
-      const right = Math.min(to, pos + node.nodeSize);
-      if (left >= right) return;
-      const text = node.text.slice(left - pos, right - pos);
-      const before = node.text.slice(0, left - pos);
-      const after = node.text.slice(right - pos);
-      const stars = Math.min(before.match(/\**$/)[0].length, after.match(/^\**/)[0].length);
-      const wrapped = marker === '`' ? before.endsWith(marker) && after.startsWith(marker) : (stars & marker.length) !== 0;
-      ranges.push({ left, right, text, wrapped });
-    });
-    if (!ranges.length) return false;
-    for (const { left, right, text, wrapped } of ranges.reverse()) {
-      if (wrapped) tr.insertText(text, left - marker.length, right + marker.length);
-      else tr.insertText(marker + text + marker, left, right);
-    }
-    editor.view.dispatch(tr);
-    editor.view.focus();
+  remember(editor.state.doc);
+  function setSource(value) {
+    const { state, view } = editor;
+    const doc = remember(state.schema.nodeFromJSON(parse(value)));
+    const selection = TextSelection.near(doc.resolve(Math.min(doc.content.size, state.selection.head)));
+    view.updateState(EditorState.create({ doc, selection, plugins: state.plugins }));
+  }
+  function insertMedia(pos, href, alt) {
+    const { state, view } = editor;
+    const tr = closeHistory(state.tr);
+    const media = state.schema.nodes.media.create({ href, alt });
+    tr.replaceRangeWith(pos, pos, media);
+    if (!tr.docChanged) return false;
+    view.dispatch(tr);
     return true;
   }
-  for (const [label, glyph, marker] of [['Bold', 'B', '**'], ['Italic', 'I', '*'], ['Code', '</>', '`']]) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('aria-label', label);
-    button.textContent = glyph;
-    button.onmousedown = e => e.preventDefault();
-    button.onclick = () => format(marker);
-    toolbar.append(button);
+  function insertTable() {
+    const { state, view } = editor;
+    const node = state.schema.nodeFromJSON(table(Array.from({ length: 3 }, () => ['', '', ''])));
+    const tr = state.tr.insert(state.selection.to, node);
+    const start = tr.mapping.map(state.selection.to, -1);
+    tr.doc.nodesBetween(start, tr.doc.content.size, (child, pos) => {
+      if (child === node) tr.setSelection(TextSelection.create(tr.doc, pos + 4));
+      return false;
+    });
+    view.dispatch(tr.scrollIntoView());
   }
-  function position() {
-    if (editor.isDestroyed) return;
-    const { empty, from } = editor.state.selection;
-    toolbar.hidden = empty || !(editor.isFocused || toolbar.contains(document.activeElement));
-    if (toolbar.hidden) return;
-    const rect = editor.view.coordsAtPos(from);
-    const panel = host.closest('article').getBoundingClientRect();
-    toolbar.hidden = rect.bottom < panel.top || rect.top > panel.bottom;
-    const above = rect.top - toolbar.offsetHeight - 6;
-    const firstLine = host.getBoundingClientRect().top;
-    const below = editor.view.coordsAtPos(editor.state.selection.to).bottom + 6;
-    const fitsBelow = below + toolbar.offsetHeight <= panel.bottom;
-    toolbar.style.top = (fitsBelow && above < Math.max(panel.top, firstLine) ? below : Math.max(panel.top, above)) + 'px';
-    toolbar.style.left = Math.max(8, Math.min(innerWidth - toolbar.offsetWidth - 8, rect.left - 20)) + 'px';
+  function tableTools() {
+    if (!editor.isActive('table')) return [];
+    const { top, left, right, map } = selectedRect(editor.state);
+    const actions = Object.entries(tableActions).map(([label, action]) => ({
+      label, disabled: (action === addRowBefore || action === deleteRow) && !top ||
+        action === deleteColumn && right - left === map.width,
+      run: () => action(editor.state, editor.view.dispatch),
+    }));
+    actions.unshift({ label: 'Paragraph after table', disabled: false, run: () => {
+      const { table, tableStart } = selectedRect(editor.state);
+      const pos = tableStart - 1 + table.nodeSize;
+      return editor.commands.insertContentAt(pos, { type: 'paragraph' });
+    } });
+    return actions;
   }
-  editor.on('selectionUpdate', position);
-  editor.on('focus', position);
-  editor.on('blur', () => requestAnimationFrame(position));
-  document.addEventListener('scroll', position, { capture: true, signal: lifecycle.signal });
-  window.addEventListener('resize', position, { signal: lifecycle.signal });
-  editor.on('destroy', () => {
-    lifecycle.abort();
-    toolbar.remove();
-  });
-  host.addEventListener('keydown', e => {
-    if (e.key === 'Escape') toolbar.hidden = true;
-    if ((e.ctrlKey || e.metaKey) && !e.isComposing && ['b', 'i'].includes(e.key)) {
-      e.preventDefault();
-      format(e.key === 'b' ? '**' : '*');
-    }
-  }, { signal: lifecycle.signal });
-  return Object.assign(editor, {setSource});
+  return Object.assign(editor, { setSource, insertMedia, insertTable, tableTools });
 }
