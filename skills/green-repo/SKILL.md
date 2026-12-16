@@ -13,7 +13,7 @@ description: >-
    that exist, in this order: `format`, `lint`, `type-check`, `test`, `knip`, `build`, then each
    other verification script a CI workflow calls or the user names. Leave out anything that is not
    verification, such as a deploy, a release, `dev`, a watch mode, or a bench that needs live
-   secrets. With neither, take the commands the CI workflow or the `Makefile` runs, and
+   secrets. With neither, take the verification commands the CI workflow or the `Makefile` runs, and
    when there are none, stop and say that no gate was found: such a repository is not green.
 
 2. Use the repository's package manager, from `packageManager` or the lockfile.

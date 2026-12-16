@@ -145,10 +145,15 @@ async function runEval(dir, output) {
       child.once('error', (err) => reject(new BuildError(`could not start claude: ${err.message}`)));
       child.once('close', (code, signal) => resolve([code, signal]));
     });
+    const failure = interrupted || signal ? `claude interrupted by ${interrupted || signal}`
+      : (before || against) && status > 1 ? `${basename(output)} eval exited ${status}` : null;
     const file = join(output, 'result.json');
-    if (existsSync(file)) writeResult(output, JSON.parse(readFileSync(file, 'utf8')), 'claude', { startup: startupChars(dir), keep });
-    if (interrupted || signal) throw new BuildError(`claude interrupted by ${interrupted || signal}`);
-    if ((before || against) && status > 1) throw new BuildError(`${basename(output)} eval exited ${status}`);
+    try {
+      if (existsSync(file)) writeResult(output, JSON.parse(readFileSync(file, 'utf8')), 'claude', { startup: startupChars(dir), keep });
+    } catch (error) {
+      if (!failure) throw error;
+    }
+    if (failure) throw new BuildError(failure);
     return status;
   } finally {
     process.off('SIGINT', interrupt);

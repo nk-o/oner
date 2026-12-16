@@ -2,7 +2,8 @@
 
 - **A stopped run, one on another branch, or one whose folder is gone**, finished or not, is in
   `{{skills_dir}}/oneshot/workspace.mjs list --all`, and `workspace.mjs resume --task <id>`
-  brings it back into this checkout.
+  brings it back into this checkout. A stopped log stays stopped, so run
+  `run.mjs status running --log <its path>` before `next`.
 - **A log with a `Program.` line** is in its **Release** step: continue that program with
   `--program`.
 - **A log with an `Auto.` line** finishes under [its original unattended terms](legacy-auto.md).

@@ -125,6 +125,9 @@ test('Claude metrics retain reported dollars and include cache tokens from the r
   writeResult(output, { cases: [{ arms: { with: [{ costUsd: 0.2827533, durationSeconds: 50, tracePath }] } }] }, 'claude');
   const { aggregates } = JSON.parse(readFileSync(join(output, 'result.json'), 'utf8')).cases[0];
   assert.deepEqual(aggregates, { inputTokens: 623097, outputTokens: 3306, costUsd: 0.2827533, durationSeconds: 50 });
+  writeFileSync(tracePath, '{"type":"result","usage":{"input_tok');
+  writeResult(output, { cases: [{ arms: { with: [{ tracePath }] } }] }, 'claude');
+  assert.equal(JSON.parse(readFileSync(join(output, 'result.json'), 'utf8')).cases[0].aggregates.inputTokens, null);
 });
 
 test('a run counts the rules, skills and lane steps it read, not the project files', () => {

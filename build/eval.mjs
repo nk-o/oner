@@ -87,19 +87,23 @@ export function startupChars(dir) {
   return sumMeasurements([...rules.map((file) => readFileSync(file, 'utf8').length), ...descriptions]);
 }
 
+// A killed run can end mid-line.
+function traceEntries(trace) {
+  return trace.split('\n').flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+}
+
 const INSTRUCTION = /\/(?:skills\/[^\s"']+|agents\/[\w-]+|oner\/session\/[\w-]+)\.(?:md|toml)\b|\/oneshot\/run\.mjs\b/;
 
 export function instructionChars(trace) {
   const calls = new Map();
   let total = 0;
-  for (const line of trace.split('\n')) {
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      // A killed run can end mid-line.
-      continue;
-    }
+  for (const entry of traceEntries(trace)) {
     for (const item of [].concat(entry.message?.content ?? [])) {
       if (item.type === 'tool_use') {
         // One Codex command that reads several files is several calls, id, id.1 and so on, with one result.
@@ -117,19 +121,13 @@ export function instructionChars(trace) {
 }
 
 function claudeUsage(run) {
-  if (!run.tracePath || !existsSync(run.tracePath)) return { inputTokens: null, outputTokens: null };
-  const lines = readFileSync(run.tracePath, 'utf8').trimEnd().split('\n');
-  for (const line of lines.reverse()) {
-    if (!line.includes('"result"')) continue;
-    const { type, usage } = JSON.parse(line);
-    if (type !== 'result') continue;
-    return {
-      inputTokens: usage?.input_tokens == null ? null
-        : usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
-      outputTokens: usage?.output_tokens ?? null,
-    };
-  }
-  return { inputTokens: null, outputTokens: null };
+  const trace = run.tracePath && existsSync(run.tracePath) ? readFileSync(run.tracePath, 'utf8') : '';
+  const usage = traceEntries(trace).findLast(({ type }) => type === 'result')?.usage;
+  return {
+    inputTokens: usage?.input_tokens == null ? null
+      : usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+    outputTokens: usage?.output_tokens ?? null,
+  };
 }
 
 // The runner keeps each run's folder so its trace can be read. Only the trace outlives the eval.

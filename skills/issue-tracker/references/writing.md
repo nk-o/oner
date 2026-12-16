@@ -51,6 +51,8 @@ pull request, stopped, or was dropped.
    first, as in **Find the issue**. A match gets a related link and no comment. Otherwise
    create one in the home: a title, one to three sentences on what a user would notice, and a
    related link to the in-scope issue. Name each in the result when the session writes one.
+   With no in-scope issue, this step is the whole procedure and the issue gets no link. With no
+   home, the follow-up stays in the report.
 4. **Related issues** from the start's search get a related link to the in-scope issue.
 
 ## Writing to the tracker
