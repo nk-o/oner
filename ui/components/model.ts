@@ -1,15 +1,18 @@
+import { statusLabel } from './status';
 import { createContext, useContext } from 'react';
 import { itemFor, recordParams, sharedDestination } from '../project-model.mjs';
 import type { projectDrafts } from '../project-drafts.js';
 
 export type Drafts = Awaited<ReturnType<typeof projectDrafts>>;
 type Target = {scope?: string; shared?: boolean; readOnly?: boolean; teamCopy?: boolean};
+export type ImageRef = { revision: string; src?: string } | null;
 export type Project = Target & {
+  logo?: ImageRef;
   id: string; name: string; workspace?: string; description?: string;
   links?: {title: string; url: string; role?: string}[]; related?: string[];
   tasks?: {title: string; status: string}[];
 };
-export type Comment = {id?: string; author: string; body: string; agentActivity?: boolean; createdAt?: string};
+export type Comment = {id?: string; author: string; authorScope?: string; body: string; agentActivity?: boolean; createdAt?: string};
 export type RecordItem = Target & {
   id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string;
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
@@ -18,13 +21,15 @@ export type RecordItem = Target & {
   groupTitle?: string; area?: string; milestone?: string; reason?: string;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
-export type Workspace = {name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
+export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
 export type Snapshot = {
+  avatar: ImageRef;
+  imageRevision?: string;
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];
   pilotProject?: string; projectAliases: Record<string, string>; me: string; warning?: string;
 };
 export type Change = {
-  action: 'create' | 'comment' | 'edit'; uuid: string; id?: string; text?: string;
+  action: 'create' | 'comment' | 'edit' | 'logo' | 'avatar'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
   kind?: string; project?: string; title?: string; description?: string;
   changes?: Values; before?: Values;
 };
@@ -42,11 +47,13 @@ export const personPath = (person: string, scope?: string) => path({ person, ...
 export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 export const choices = (values: string[]) => Object.fromEntries(values.map(value => [value, cap(value)]));
 export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+export const projectSuffix = (project: Project, projects: Project[]) =>
+  projects.some(p => p.id !== project.id && p.name === project.name) ? project.workspace ?? 'Local' : undefined;
 export const projectLabel = (p: Project) => [p.name, p.workspace].filter(Boolean).join(' · ');
 export const peopleScope = (item: RecordItem) => item.teamCopy ? undefined : item.scope;
 export const participants = (item: RecordItem) => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(Boolean);
 export const closed = (item: RecordItem) =>
-  ['completed','duplicate','canceled'].includes(item.statusType ?? '') || ['Done','Canceled','Duplicate'].includes(item.status);
+  ['completed','duplicate','canceled'].includes(item.statusType ?? '') || ['Done','Canceled','Duplicate'].includes(statusLabel(item.status));
 export const resource = (item: RecordItem) => ['document', 'reference', 'idea'].includes(item.kind);
 export const current = (item: RecordItem) => !closed(item) && item.bucket !== 'history';
 export const clean = (text: string) => text.replace(/~~~linear-(?:image|embed)[\s\S]*?~~~/gi, '')

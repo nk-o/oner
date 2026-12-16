@@ -1,7 +1,8 @@
+import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Menu } from '@base-ui/react/menu';
-import { Modal, Tip } from './controls';
+import { Modal, Tip, Summary } from './controls';
 import { agents, Context, params, path, useProjects, view } from './model';
 import { context, Identify, load, Notices, usePanel, wake } from './sync';
 import { DraftCopy } from './forms';
@@ -33,9 +34,7 @@ function Refresh() {
   return <>
     <Tip label={label}>
       <button id="refresh" aria-label={label} disabled={busy} onClick={() => scope ? run(scope) : setOpen(true)}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4"/>
-        </svg>
+        <Icon name="refresh" size={18}/>
       </button>
     </Tip>
     <Modal title="Refresh workspace" open={open} onClose={() => setOpen(false)}>
@@ -60,9 +59,7 @@ function Header({ready}: {ready:boolean}) {
       {ready && <><Refresh/><Search/></>}
       <Menu.Root>
         <Menu.Trigger aria-label="Settings and tools" aria-current={settings ? 'page' : undefined}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-            <path d="M3 7h8m6 0h4M3 17h3m6 0h9"/><circle cx="14" cy="7" r="3"/><circle cx="9" cy="17" r="3"/>
-          </svg>
+          <Icon name="settings" size={20}/>
         </Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}>
           <Menu.Popup data-slot="dropdown-menu-content" className="menu">
@@ -102,7 +99,7 @@ function Work() {
   }
   return <>
     {(item || project) && <details className="metadata" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>{item ? 'Details' : 'Project details'}</summary>
+      <Summary>{item ? 'Details' : 'Project details'}</Summary>
       {item ? <Properties item={item}/> : project && <ProjectInfo project={project}/>}
     </details>}
     {item ? <main className="detail"><Article item={item}/></main> : project ? <ProjectPage project={project}/> :
@@ -115,7 +112,7 @@ function App() {
   const {data,error,identification} = usePanel();
   return <Context.Provider value={data ? context(data) : null}>
     <Header ready={!!data}/>
-    {settings ? <Settings/> : data ? <><Notices/><Work/></> :
+    {settings ? <>{data && <Notices/>}<Settings/></> : data ? <><Notices/><Work/></> :
       <main>{error ? <>Could not load projects. <a href={location.href}>Retry</a></> : 'Loading projects…'}</main>}
     {identification && <Identify request={identification}/>}
   </Context.Provider>;

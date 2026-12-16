@@ -1,12 +1,15 @@
+import { Check, ChevronDown } from 'lucide-react';
 import { useState, useRef, type ReactElement, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Select } from '@base-ui/react/select';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { Dialog } from '@base-ui/react/dialog';
 
-const chevron = <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-  <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round"/>
-</svg>;
+const chevron = <ChevronDown size={14}/>;
+
+export function Summary({children}: {children: ReactNode}) {
+  return <summary>{children}<ChevronDown size={14}/></summary>;
+}
 
 export function Tip({ label, children }: {label: string; children: ReactElement}) {
   return <Tooltip.Root>
@@ -42,11 +45,12 @@ type PickerProps = {
   custom?: boolean;
   icon?: (key: string) => ReactNode;
   missing?: string;
+  separateAt?: string;
 };
 
 const position = { align: 'start', sideOffset: 6, collisionPadding: 12, className: 'overlay' } as const;
 
-export function Picker({ id, label, options, value, disabled, onChange, searchable, custom, icon, missing }: PickerProps) {
+export function Picker({ id, label, options, value, disabled, onChange, searchable, custom, icon, missing, separateAt }: PickerProps) {
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -63,9 +67,9 @@ export function Picker({ id, label, options, value, disabled, onChange, searchab
         <Select.Positioner {...position} alignItemWithTrigger={false}>
           <Select.Popup data-slot="select-content" className="menu">
             <Select.List className="options">
-              {entries.map(([key, text]) => <Select.Item key={key} value={key} className="option" data-slot="select-item">
+              {entries.map(([key, text]) => <Select.Item key={key} value={key} className="option" data-separated={key === separateAt || undefined} data-slot="select-item">
                 {icon?.(key)}<Select.ItemText>{text}</Select.ItemText>
-                <Select.ItemIndicator className="check">✓</Select.ItemIndicator>
+                <Select.ItemIndicator className="check"><Check size={16}/></Select.ItemIndicator>
               </Select.Item>)}
             </Select.List>
           </Select.Popup>
@@ -100,7 +104,7 @@ export function Picker({ id, label, options, value, disabled, onChange, searchab
           <div className="options">
             {matches.map(([key]) => <button key={key} type="button" className="option" aria-pressed={key === value}
               onClick={() => { setOpen(false); setQuery(''); onChange(key); }}>
-              {display(key)}{key === value && <span aria-hidden="true" className="check">✓</span>}
+              {display(key)}{key === value && <span aria-hidden="true" className="check"><Check size={16}/></span>}
             </button>)}
             {!matches.length && <small className="block p-3">No matches</small>}
           </div>

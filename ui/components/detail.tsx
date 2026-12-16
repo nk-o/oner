@@ -1,11 +1,13 @@
+import { ChevronRight } from 'lucide-react';
+import { Status, statusLabel, statusOptions } from './status';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { buckets, contentLink, isDocument, kinds, mediaPath, relatedItem, statuses } from '../project-model.mjs';
+import { buckets, contentLink, isDocument, kinds, mediaPath, relatedItem } from '../project-model.mjs';
 import { bareLink } from './link';
-import { Picker } from './controls';
+import { Picker, Summary } from './controls';
 import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
 import { agents, cap, choices, clean, current, path, peopleScope, projectLabel, recordPath, useProjects, when, type RecordItem } from './model';
-import { External, Initial, Kind, Mark, ProjectPicker, ProjectRow, Status } from './rows';
+import { External, Initial, Kind, Mark, ProjectPicker, ProjectRow } from './rows';
 
 function TextBlock({text,item}: {text:string; item:RecordItem}) {
   return <div className="prose">{clean(text).split('\n').map((line,i) => {
@@ -56,8 +58,9 @@ export function Properties({item}: {item: RecordItem}) {
   const scoped = items.filter(i => i.scope === item.scope && current(i));
   const executors = ['Codex','Claude Code','Grok',...scoped.flatMap(i => i.executor || [])];
   const plans = scoped.flatMap(i => i.project === item.project && i.plan || []);
+  const status = statusLabel(item.status);
   const options = {
-    status:choices([item.status,...statuses]),assignee:{'':'Unassigned',...Object.fromEntries(names.map(name => [name,name]))},
+    status:statusOptions(item.status),assignee:{'':'Unassigned',...Object.fromEntries(names.map(name => [name,name]))},
     executor:{'':'None',...choices(executors)},bucket:buckets,kind:choices(kinds),plan:{'':'None',...choices(plans)},
   };
   const keys = Object.keys(labels) as Key[];
@@ -81,36 +84,38 @@ export function Properties({item}: {item: RecordItem}) {
   const connections = projects.filter(p => item.relatedProjects?.includes(p.id));
   const field = (key: Key, node: ReactNode) => <div key={key} className="field"><small>{labels[key]}</small>{node}</div>;
   return <>
-    <div className="identity"><Kind kind={item.kind} size={42}/><strong>{cap(item.kind)} · {item.id}</strong>
+    <div className="identity"><Kind item={item} size={42}/><strong>{cap(item.kind)} · {item.id}</strong>
       <small>{item.readOnly ? scope + ' · Read only' : item.shared ? 'Shared with ' + scope : 'Edits stay on this device'}</small>
     </div>
     {item.readOnly ? <>
       <div className="quick"><CopyPrompt item={item}/></div>
       <DraftCopy item={item} surface="Save details" label="Unsaved details"/>
       <div className="sheet">{keys.map(key => field(key, key === 'project' ? projectFor(item.project)?.name :
-        key === 'status' ? <span className="status"><Status value={item.status}/>{item.status}</span> :
+        key === 'status' ? <span className="status"><Status value={status}/>{status}</span> :
         key === 'bucket' ? buckets[item.bucket as keyof typeof buckets] :
         key === 'kind' ? cap(item.kind) : item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
     </> : <Edit item={item} fields={fields} label="Save details">{(values,edit,dirty) => <>
       <div className="quick">
-        {['In progress','Paused'].includes(item.status) && <button type="button" disabled={dirty}
-          onClick={() => edit('status',item.status === 'Paused' ? 'In progress' : 'Paused',true)}>
-          {item.status === 'Paused' ? 'Continue' : 'Pause'}
+        {['In progress','Paused'].includes(statusLabel(values.status)) && <button type="button" disabled={dirty}
+          onClick={() => edit('status',statusLabel(values.status) === 'Paused' ? 'In progress' : 'Paused',true)}>
+          {statusLabel(values.status) === 'Paused' ? 'Continue' : 'Pause'}
         </button>}
         <CopyPrompt item={item}/>
       </div>
       <div className="sheet">{keys.map(key => field(key, key === 'project' ?
         <ProjectPicker value={values.project} item={item} onChange={value => edit(key,value)}/> :
-        <Picker label={labels[key]} value={values[key]} options={options[key]} onChange={value => edit(key,value)}
+        <Picker label={labels[key]} value={key === 'status' ? statusLabel(values[key]) : values[key]} options={options[key]}
+          separateAt={key === 'status' ? 'Backlog' : undefined}
+          onChange={value => edit(key,value)}
           searchable={['assignee','executor','plan'].includes(key)} custom={['executor','plan'].includes(key)}
           missing={key === 'assignee' ? 'Outside team' : undefined}
-          icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name}/> :
+          icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name} scope={peopleScope(item)}/> :
             key === 'status' ? value => <Status value={value}/> : undefined}/>))}</div>
     </>}</Edit>}
-    {Object.values(extra).some(Boolean) && <details><summary>Source and details</summary>
+    {Object.values(extra).some(Boolean) && <details><Summary>Source and details</Summary>
       {Object.entries(extra).map(([key,value]) => value && <div key={key} className="field"><small>{key}</small>{value}</div>)}
     </details>}
-    {!!(links.size + connections.length) && <details><summary>Related · {links.size + connections.length}</summary>
+    {!!(links.size + connections.length) && <details><Summary>Related · {links.size + connections.length}</Summary>
       {connections.map(p => <ProjectRow project={p} key={p.id}/>)}
       {[...links].map(([href,{id,other}]) => <p key={href}>{other ?
         <a href={href}>{id} · {other.agentActivity && !agents ? 'Agent record' : other.title}</a> : id}</p>)}
@@ -150,7 +155,7 @@ export function Article({item}: {item: RecordItem}) {
   }}>
     <div className="crumbs"><a href={path({project:item.project,bucket:item.bucket})}><Mark id={item.project}/>
       <span>{project ? projectLabel(project) : 'Unavailable project'}</span></a>
-      <span>› {item.id}{item.agentActivity && ' · Agent record'}</span><div className="editor-actions"/></div>
+      <ChevronRight size={14}/><span>{item.id}{item.agentActivity && ' · Agent record'}</span><div className="editor-actions"/></div>
     {item.teamCopy ? <a href={recordPath(item,true)}>Open team version</a> :
       item.localCopy ? <a href={recordPath(item,false)}>Open local version</a> : null}
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
@@ -171,7 +176,7 @@ export function Article({item}: {item: RecordItem}) {
     <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
       <a href={recordPath(item) + '&agents=1'}>Show agent comments</a>}</h2>
     <div className="discussion" id="discussion" ref={discussion}>{item.comments.map((comment,i) => <section key={i} className="comment">
-      <div className="line"><Initial name={comment.author}/>{comment.author}<small>{when(comment.createdAt)}</small>
+      <div className="line"><Initial name={comment.author} scope={item.teamCopy ? comment.authorScope : item.scope}/>{comment.author}<small>{when(comment.createdAt)}</small>
         {comment.agentActivity && <small>Agent</small>}</div>
       <TextBlock text={comment.body} item={item}/>
     </section>)}</div>
