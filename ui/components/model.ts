@@ -14,7 +14,7 @@ export type Project = Target & {
 };
 export type Comment = {id?: string; author: string; authorScope?: string; body: string; agentActivity?: boolean; createdAt?: string};
 export type RecordItem = Target & {
-  id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string;
+  id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string; teamProject?: string;
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
   agentActivity?: boolean; localCopy?: boolean; comments: Comment[]; updatedAt?: string; createdAt?: string;
   parentId?: string; related?: string[]; relatedProjects?: string[]; labels?: string[]; url?: string;

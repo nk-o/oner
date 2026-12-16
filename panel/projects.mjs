@@ -434,7 +434,7 @@ export function projects(body, activity, sharedUuid, scope) {
     const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
     const { sourceProject, scope: editScope, ...changes } = edit;
     const comments = item.scope ? item.comments.map(comment => ({ ...comment, authorScope: item.scope })) : item.comments;
-    return { ...item, ...changes, project, ...(item.scope && { shared: false, teamCopy: true }), updatedAt,
+    return { ...item, ...changes, project, ...(item.scope && { shared: false, teamCopy: true, teamProject: originalProject }), updatedAt,
       statusType: edit.status ? null : item.statusType, comments: [...comments, ...edit.comments] };
   };
   const items = originals.map(merge);

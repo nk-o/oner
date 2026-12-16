@@ -219,6 +219,29 @@ test('a refused new record follows its project through a merge', chromiumTest, a
   await page.getByText('Recover a draft').waitFor();
 });
 
+test('editing a refused move again starts from the team record, not from a private copy', chromiumTest, async t => {
+  const [from, to] = [projectId(first), 'team:' + first + ':p-1111111111'];
+  const { page, data, line, list } = await panel(t, { submissions: [
+    entry('blocked', { changes: { project: to }, before: { project: 'team:' + first + ':p-2222222222' } }, { status: 409, reason: 'moved', error: 'Moved.' })] });
+  data.projects.push({ id: to, name: 'Essays', scope: first, shared: true });
+  Object.assign(data.items[0], { shared: false, teamCopy: true, teamProject: from, project: 'personal' });
+  await page.goto(home);
+  await line.click();
+  await Promise.all([page.waitForURL(/shared=1/), list.getByRole('button', { name: 'Edit again' }).click()]);
+  const [draft] = await drafts(page);
+  assert.deepEqual([draft.values, draft.before], [{ project: to }, { project: from }]);
+});
+
+test('a refused logo of a merged project is chosen again on the project page', chromiumTest, async t => {
+  const old = 'team:' + first + ':p-0000000000';
+  const { page, data, line, list } = await panel(t, { submissions: [
+    entry('blocked', { action: 'logo', uuid: 'logo', project: old }, { status: 409, reason: 'access', error: 'Changed.' })] });
+  data.projectAliases[old] = projectId(first);
+  await page.goto(home);
+  await line.click();
+  assert.deepEqual(await list.locator('.remedies > *').allInnerTexts(), ['Open project', 'Discard']);
+});
+
 test('edits the panel cannot take are named without calling the panel stopped', chromiumTest, async t => {
   const { page, state, line, list } = await panel(t);
   state.refusing = true;
@@ -273,14 +296,19 @@ test('retry is offered only while the connection that sent the edit is still in 
 
 test('held edits and workspace problems are named once, with workspace names only when several are connected', chromiumTest, async t => {
   const waiting = scope => entry('pending', { action: 'comment', text: 'Later', id: 'c' }, undefined, scope);
-  const { page, state, line, list } = await panel(t, { connected: [first, second], submissions: [waiting(first), waiting(second)] });
+  const { page, state, data, line, list } = await panel(t, { connected: [first, second], submissions: [waiting(first), waiting(second)] });
+  for (const item of data.items) item.title = 'Verify every renewal notice before the first one goes out to the readers of the printed edition';
   await page.goto(home);
   await page.waitForResponse('**/api/project-sync');
   assert.equal(await line.count(), 0, 'an edit on its way needs no line');
   state.workspaces = { [first]: { state: 'offline', changedAt: 1 }, [second]: { state: 'offline', changedAt: 1 } };
   await page.getByRole('button', { name: 'Offline · 2 waiting' }).click();
   assert.match(await list.innerText(), /You’re offline/);
-  assert.match(await list.innerText(), /Verify renewal\s+Field/);
+  const place = list.getByText('Field', { exact: true });
+  assert.ok(await place.evaluate(node => {
+    const { left, top } = node.getBoundingClientRect();
+    return document.elementFromPoint(left + 2, top + 2) === node;
+  }));
   state.workspaces = { [first]: { state: 'offline', changedAt: 2 }, [second]: { state: 'current', changedAt: 2 } };
   await page.getByRole('button', { name: 'Offline · 1 waiting' }).waitFor();
   state.workspaces = { [first]: { state: 'current', changedAt: 2 }, [second]: { state: 'blocked', changedAt: 2 } };

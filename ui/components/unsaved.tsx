@@ -13,7 +13,7 @@ import { discard, forget, resend, resolve, retryWorkspace, submitShared, undoDis
 type Fix = 'status' | 'assignee' | 'edit' | 'retry' | 'image' | 'connect';
 type Edit = {
   key: string; state: 'failed' | 'conflict' | 'waiting'; scope: string; body: Shared; entry?: Submission;
-  item?: RecordItem; project: string; title: string; place?: string; href: string; what: string; why: string; fix?: Fix; text?: string;
+  item?: RecordItem; project: string; changes: Values; title: string; place?: string; href: string; what: string; why: string; fix?: Fix; text?: string;
 };
 type Issue = {key: string; icon: IconName; label: string; title: string; text: string; scope?: string; held?: number; retry?: boolean; connect?: boolean};
 
@@ -27,7 +27,7 @@ const imageEdit = (body: Shared) => body.action === 'logo' || body.action === 'a
 function display(data: Data, key: string, value: string | null) {
   if (!value) return 'None';
   if (key === 'status') return statusLabel(value);
-  if (key === 'project') return data.projectFor(value)?.name ?? 'Unavailable project';
+  if (key === 'project') return data.projectFor(data.resolveProject(value))?.name ?? 'Unavailable project';
   return key === 'bucket' ? buckets[value as keyof typeof buckets] ?? value : value;
 }
 
@@ -39,6 +39,7 @@ const explanations: Record<string,string> = {
   missing: 'It is no longer in the workspace.',
   moved: 'It moved to another project first.',
 };
+const teamProject = (item?: RecordItem) => item?.teamCopy ? item.teamProject : item?.project;
 const explain = (reason: string, error = '') =>
   explanations[reason] ?? (error === 'Invalid field.' ? 'One of its values isn’t accepted.' : error);
 
@@ -46,14 +47,16 @@ function remedy(data: Data, body: Shared, refusal: Refusal, item?: RecordItem): 
   const reason = refusalReason(refusal, body.changes);
   const workspace = data.workspace(body.project.split(':')[1]);
   const why = explain(reason, refusal.error);
-  const places = [data.resolveProject(body.project), item && !item.teamCopy ? item.project : undefined];
+  const project = data.resolveProject(body.project);
+  const places = [project, teamProject(item)];
   if (!workspace || workspace.readOnly || places.some(id => id && !data.projectFor(id)?.shared)) {
     return ['This device can’t save to its workspace now.', 'connect'];
   }
   if (reason === 'missing' || !item && ['edit','comment'].includes(body.action)) return [explanations.missing];
   const same = workspace.version === body.team && (!workspace.writer || workspace.writer === body.writer);
   const temporary = reason === 'access' || reason === 'workspace';
-  if (same && temporary) return [why, 'retry'];
+  // The team takes an image only under the project's current id, and a merge changed it.
+  if (same && temporary && !(imageEdit(body) && project !== body.project)) return [why, 'retry'];
   if (imageEdit(body)) return [why, 'image'];
   return [why, same && (reason === 'status' || reason === 'assignee') ? reason : 'edit'];
 }
@@ -63,14 +66,14 @@ function readEdit(data: Data, body: Shared, state: Edit['state'], refusal: Refus
   const item = itemFor(data.originals, body.uuid, scope) as RecordItem | undefined;
   const projectId = data.resolveProject(body.project);
   const project = data.projectFor(projectId);
-  const changes = body.changes ?? {};
+  const changes: Values = {...body.changes, ...(body.changes?.project && {project:data.resolveProject(body.changes.project)})};
   const keys = Object.keys(changes);
   const fields = keys.map((key,i) => (i ? labels[key]?.toLowerCase() : labels[key]) + (long(key) ? '' : ' “' + display(data,key,changes[key]) + '”'));
   const created = body.action === 'create', image = imageEdit(body);
   const [why, fix] = state === 'failed' ? remedy(data, body, refusal, item) : ['', undefined];
   return {
-    key: entry ? scope + entry.id : body.operation, state, scope, body, entry, item, why, fix,
-    project: body.action === 'comment' ? item?.project ?? projectId : projectId,
+    key: entry ? scope + entry.id : body.operation, state, scope, body, entry, item, changes, why, fix,
+    project: body.action === 'comment' ? teamProject(item) ?? projectId : projectId,
     title: created ? body.title! : body.action === 'avatar' ? body.writer : item?.title ?? (image && project?.name || 'Unavailable record'),
     href: body.action === 'avatar' ? '/?view=settings' : created || image ? path({project: projectId}) :
       recordPath(item ?? {uuid: body.uuid, scope}, item?.teamCopy || item?.localCopy),
@@ -149,7 +152,7 @@ function useUnsaved() {
 }
 
 // The shapes the record editor and the composer read back.
-function draftsOf({body, project, item}: Edit, keys?: string[]): {surface: string; target: string; values: Record<string,string>; before?: Record<string,string>}[] {
+function draftsOf({body, project, item, changes}: Edit, keys?: string[]): {surface: string; target: string; values: Record<string,string>; before?: Record<string,string>}[] {
   if (body.action === 'create' || body.action === 'comment') {
     const create = body.action === 'create';
     const text = create ? [body.title, body.description].filter(Boolean).join('\n') : body.text!;
@@ -158,11 +161,11 @@ function draftsOf({body, project, item}: Edit, keys?: string[]): {surface: strin
   }
   if (body.action !== 'edit') return [];
   return ['Save changes','Save details'].flatMap(surface => {
-    const own = Object.keys(body.changes!).filter(key => long(key) === (surface === 'Save changes') && (!keys || keys.includes(key)));
+    const own = Object.keys(changes).filter(key => long(key) === (surface === 'Save changes') && (!keys || keys.includes(key)));
     const pick = (from: Values = {}) => Object.fromEntries(own.map(key => [key, from[key] ?? '']));
-    return own.length ? [{surface, target:body.uuid, values:pick(body.changes),
+    return own.length ? [{surface, target:body.uuid, values:pick(changes),
       // A move starts from where the record is now. Other fields keep the text the writer saw.
-      before:pick({...body.before, ...(item && body.before?.project && {project:item.project})})}] : [];
+      before:pick({...body.before, ...(item && changes.project && {project:teamProject(item)!})})}] : [];
   });
 }
 
@@ -298,7 +301,8 @@ function EditEntry({edit}: {edit: Edit}) {
     <span className="art">{record ? <Kind item={record} size={21}/> : body.action === 'avatar' ? <Portrait name={body.writer}/> :
       imageEdit(body) ? <Mark id={body.project}/> : <Icon name="unknown" size={20}/>}</span>
     <div ref={actions}>
-      <a className="name" href={edit.href}>{edit.title}{edit.place && <small>{edit.place}</small>}</a>
+      <a className="name" href={edit.href}>{edit.title}</a>
+      {edit.place && <small>{edit.place}</small>}
       {discarded ? <p className="undo" role="status">Discarded
         {discarding.state === 'waiting' && <button type="button" onClick={() => undoDiscard(edit.key)}>Undo</button>}</p> : <>
         {state === 'conflict' ? <p>The team changed this {item?.kind ?? 'record'} while you were editing it. Choose what to keep.</p> :
