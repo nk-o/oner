@@ -39,8 +39,7 @@ The responses to `list`, `search` and `read` hold `allowed`, the exact values a 
 `status`, `kind` and `bucket`. Anything else is refused, another letter case included. `search`
 and `read` add `assignee`. When Personal has no such list, any name works. The `review` bucket
 is the app's To sort list. Work that waits for a review gets the `In review` status and stays in
-its bucket. A record imported from another tracker can still show that tracker's value, such as
-`Completed`. Copy it into `before` unchanged and take the new one from `allowed`.
+its bucket.
 
 For an Oner issue this table sets the status. When only your attempt is dropped and the issue
 still stands, go back to its earlier status, or to the closest one in `allowed`.

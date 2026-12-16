@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Status, statusLabel } from './status';
+import { Status } from './status';
 import { useState } from 'react';
 import { current, choices, clean, params, participants, path, peopleScope, personPath, projectSearchText, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem } from './model';
@@ -25,7 +25,7 @@ function Stack({id,items}: {id:string; items: RecordItem[]}) {
 
 // These wait on a person and come first, the last one on top.
 const waiting = ['In review','Needs decision'];
-const prioritize = (a: RecordItem,b: RecordItem) => waiting.indexOf(statusLabel(b.status)) - waiting.indexOf(statusLabel(a.status));
+const prioritize = (a: RecordItem,b: RecordItem) => waiting.indexOf(b.status) - waiting.indexOf(a.status);
 
 export function Home() {
   const {items} = useProjects();
@@ -59,9 +59,9 @@ function Team({scope,project,heading}: {scope?: string; project?: Project; headi
   const names = roster(scope);
   const filed = new Set(records.map(i => i.project));
   const available = projects.filter(p => filed.has(p.id));
-  const statuses = records.map(item => statusLabel(item.status));
+  const statuses = records.map(item => item.status);
   const filtered = records.filter(i => Object.entries(filters).every(([key,value]) => !value ||
-    (key === 'status' ? statusLabel(i.status) : i[key as keyof RecordItem]) === value));
+    i[key as keyof RecordItem] === value));
   const groups = Map.groupBy(filtered,i => i.assignee && names.includes(i.assignee) ? i.assignee : '');
   function filter(key:string,label:string,options:Record<string,string>) {
     return <Picker label={label} options={options} value={filters[key] ?? ''} searchable
@@ -164,8 +164,7 @@ export function ProjectPage({project}: {project: Project}) {
     return i.bucket === bucket && (bucket === 'history' || current(i));
   }).sort(prioritize);
   const groups = Map.groupBy(visible,i => {
-    const status = statusLabel(i.status);
-    if (bucket === 'work' && waiting.includes(status)) return status;
+    if (bucket === 'work' && waiting.includes(i.status)) return i.status;
     if (bucket === 'plans') return i.plan!;
     return (bucket !== 'work' && i.groupTitle) || i.plan || i.groupTitle || i.area || 'Other';
   });

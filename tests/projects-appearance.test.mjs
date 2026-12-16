@@ -25,8 +25,8 @@ async function projectsPage(t, data) {
 
 const origin = 'http://127.0.0.1/projects';
 
-test('Projects separates task artwork from imported status and keeps the editor on screen', chromiumTest, async t => {
-  const items = ['In Progress', 'Todo', 'To do', 'Completed', 'Cancelled', 'Snoozed', 'help', 'Custom'].map((status, i) => ({
+test('Projects separates task artwork from status and keeps the editor on screen', chromiumTest, async t => {
+  const items = ['In progress', 'To do', 'To do', 'Done', 'Canceled', 'Paused', 'Needs decision', 'Custom'].map((status, i) => ({
     id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status, kind: 'task', bucket: 'work',
     title: ['Verify renewal', 'Preview receipt'][i] ?? 'Sample ' + i,
     description: 'Select this text', comments: [], plan: 'Now',
@@ -117,12 +117,12 @@ test('work that waits on a person leads its project and keeps its own icon', chr
   assert.ok(await page.locator('.menu .options').evaluate(list => list.scrollHeight <= list.clientHeight));
 });
 
-test('a pending status edit keeps the imported precondition and submits only canonical labels', chromiumTest, async t => {
+test('a pending status edit keeps its precondition', chromiumTest, async t => {
   const scope = 'a'.repeat(64);
   const project = 'team:' + scope + ':p-aaaaaaaaaa';
   const page = await projectsPage(t, {
     items: [{ id: 'Q-1', uuid: 'sample', project, scope, shared: true, title: 'Verify renewal',
-      description: '', status: 'In Progress', kind: 'task', bucket: 'work', comments: [] }],
+      description: '', status: 'In progress', kind: 'task', bucket: 'work', comments: [] }],
     projects: [{ id: project, scope, shared: true, name: 'Studio' }], projectAliases: {}, people: [],
     workspaces: { [scope]: { name: 'Studio', version: 'test', writer: 'Alex', people: ['Alex'], avatars: {} } },
   });
@@ -151,7 +151,7 @@ test('a pending status edit keeps the imported precondition and submits only can
     page.waitForResponse(response => response.url().endsWith('/api/project-sync') && response.request().postDataJSON()?.change),
     save.click(),
   ]);
-  assert.deepEqual(edits, [['In Progress', 'Paused'], ['Paused', 'In progress']]);
+  assert.deepEqual(edits, [['In progress', 'Paused'], ['Paused', 'In progress']]);
 });
 
 function workspaceLabelsFixture(multiple) {

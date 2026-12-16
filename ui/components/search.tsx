@@ -1,5 +1,4 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
-import { statusLabel } from './status';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { current, peopleScope, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
@@ -38,7 +37,7 @@ export function Search() {
     const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
     if (exact && exact.length) group('Records',exact,render);
     else {
-      const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,statusLabel(i.status),
+      const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
         ...participants(i).filter(name => name && roster(peopleScope(i)).includes(name)),...i.comments.map(c => c.body)]));
       group('Projects',projects.filter(p => matches([projectSearchText(p),p.description,...(p.links || []).map(l => l.title)])),
         p => <ProjectRow key={p.id} project={p}/>);

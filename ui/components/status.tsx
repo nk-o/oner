@@ -18,29 +18,19 @@ const artwork = new Map<string, Artwork>([
   ['Duplicate', { color: '#858993', lines: ['M16.25 11.25L9.75 11.25', 'M16.25 15.25L9.75 15.25'] }],
 ]);
 
-const aliases = new Map([...artwork.keys()].map(label => [label.toLowerCase(), label]));
-aliases.set('todo', 'To do');
-aliases.set('completed', 'Done');
-aliases.set('cancelled', 'Canceled');
-aliases.set('snoozed', 'Paused');
-aliases.set('help', 'Needs decision');
-
-export const statusLabel = (value: string) => aliases.get(value.trim().toLowerCase()) ?? value;
-
 export function statusOptions(current: string) {
-  const labels = [...artwork.keys(), statusLabel(current)];
+  const labels = [...artwork.keys(), current];
   return Object.fromEntries(labels.map(label => [label, label]));
 }
 
 export function Status({value, standalone = false}: {value: string; standalone?: boolean}) {
-  const label = statusLabel(value);
   const id = useId();
-  const art = artwork.get(label);
+  const art = artwork.get(value);
   const size = standalone ? 21 : 18;
-  const props = standalone ? {role: 'img', 'aria-label': label} : {'aria-hidden': true};
+  const props = standalone ? {role: 'img', 'aria-label': value} : {'aria-hidden': true};
   if (!art) return <span className="status-icon" {...props}><Icon name="unknown" size={size}/></span>;
   return <svg className="status-icon" {...props} width={size} height={size} viewBox="0 0 26 26" fill="none">
-    <path d={inset} opacity={label === 'Done' ? 1 : 0.1} fill={art.color}/>
+    <path d={inset} opacity={value === 'Done' ? 1 : 0.1} fill={art.color}/>
     {art.segment && <>
       <mask id={id + 'inset'} maskUnits="userSpaceOnUse" x="5" y="5" width="16" height="16">
         <path d={inset} fill="white"/>
@@ -49,6 +39,6 @@ export function Status({value, standalone = false}: {value: string; standalone?:
     </>}
     <mask id={id}><path d={outline} fill="white"/></mask>
     <path d={border} strokeWidth="4" stroke={art.color} mask={'url(#' + id + ')'}/>
-    {art.lines?.map(d => <path key={d} d={d} strokeWidth="2" strokeLinecap="round" stroke={label === 'Done' ? 'white' : art.color}/>)}
+    {art.lines?.map(d => <path key={d} d={d} strokeWidth="2" strokeLinecap="round" stroke={value === 'Done' ? 'white' : art.color}/>)}
   </svg>;
 }
