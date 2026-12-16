@@ -24,6 +24,7 @@ skill: stop.
 | Upload media | `add_article_media` and the upload tools |
 | Detect drift | `get_article` with `ifNoneMatch` |
 | Verify | `scripts/poise/verify.mjs`, until it prints `all … pages match` |
+| Search | `search_articles`, which ranks published articles as the public site does |
 | What readers ask | `search_tickets` |
 
 ## Reading
@@ -128,10 +129,11 @@ uploaded once. Annotations are the image's `<Frame>` tags; **Annotations Poise d
 says which to use.
 Leave `color` off the Frame, so the marks take the help center's accent, unless that accent is black, white or gray: marks in a neutral color read as part of the screenshot, so every Frame with marks takes `color="red"`. Record the choice in `run.md` so every lane uses it.
 
-A collection page's own text says what the collection is for and where to start; the page lists
-its articles and child collections itself, so the text never repeats them. Write it with
-`save_collection`'s `markdown`. An image on the page is uploaded through any article of the run
-with `add_article_media`, and its URL goes into the page's Markdown.
+The sidebar keeps every top-level collection open and every child collection closed until a
+reader opens it or an article inside it. A collection page lists its articles and child
+collections itself. Write its text with `save_collection`'s `markdown`. An image on the page is
+uploaded through any article of the run with `add_article_media`, and its URL goes into the
+page's Markdown.
 
 ## Links between articles
 

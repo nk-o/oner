@@ -29,10 +29,10 @@ would search for it there, no "How to", no "Guide to", no colon subtitles.
 ## nav_title
 
 Optional. The article's name in the help center's sidebar, where titles sit in a narrow column
-next to each other, at most 32 characters. Write one only when the title is longer than that
-or reads badly in a list: "Send a report to your team every week" becomes "Weekly report email".
-It names the same thing as the title in fewer words, never something else, and drops what the
-collection already says: under **Reports**, "Report export settings" is "Export settings".
+next to each other, at most 32 characters. Write one when the title is longer than four words
+or repeats its collection, by **Sidebar labels** in [structure.md](structure.md#sidebar-labels):
+under **Reports**, "Send a report to your team every week" is "Weekly email". It names the same
+thing as the title, never something else.
 
 ## slug
 
@@ -55,16 +55,18 @@ not what a linked page does. It never starts with "This article", "Learn", or "D
 ## excerpt
 
 The line under the title in the help center's lists and search, 40 to 200 characters, one
-sentence. It answers "is this the page I need" for someone browsing a collection, so it
-describes the thing, where `seo_description` describes the outcome. Never a copy of either,
+sentence. It answers "is this the page I need" for someone browsing a collection and for an
+agent choosing a page from the site's `llms.txt`, so it describes the thing in the words both
+search for, where `seo_description` describes the outcome. Never a copy of either,
 and never a copy of the article's first paragraph: a reader who clicks has already read it.
 
 ## keywords
 
 Hidden search terms, comma-separated: the words a reader types that the article does not use,
 such as "spreadsheet" for an article titled "Export settings", or the name a competing product gives
-the feature. At most 30, each at most 60 characters. Never a word the title or text already
-has, because the search finds that without help.
+the feature, and the reader questions as typed when their words are not in the text, such as
+"how much does it cost". At most 30, each at most 60 characters. Never a word the title or text
+already has, because the search finds that without help.
 
 ## product_refs
 

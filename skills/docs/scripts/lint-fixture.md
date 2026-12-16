@@ -16,6 +16,8 @@ The export is a stunning way to showcase your numbers — and it's easy!
 
 ## Good to know
 
+The export holds each row of the table and each chart under it. The export holds each row of the table and each chart under it. The export holds each row of the table and each chart under it. The export holds each row of the table and each chart under it. The export holds each row of the table and each chart under it. The export holds each row of the table and each chart under it. The export holds each row of the table and each chart under it.
+
 The layout is the one shown above in the screenshot.
 
 In order to change the logo, simply follow these steps. Select **Logo** in the image picker.

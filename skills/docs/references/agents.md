@@ -26,33 +26,10 @@ work that writes and `light` for bounded read-only lookups. A cheaper lane's bri
 exact tool calls, the files they read, and what to record, and stops at the first answer that
 differs from the brief: a mechanical lane never decides what to do about one.
 
-## Comparing two models on writing
-
-No run has measured a cheaper model against the strongest on writing. Before moving writers to
-a cheaper model, measure it on one batch:
-
-1. Pick five articles from the run's checklist of at least three types, at least one with an
-   image to place and one whose change touches a condition in the code.
-2. Run two writer lanes on the same brief and the same slugs, one per model, each into a
-   folder of its own, `<run>/compare-a/` and `<run>/compare-b/`, with its own `articles/` and
-   `edits/` and a copy of `media/`. Neither sees the other.
-3. For each lane, count: lint findings; facts that disagree with the inventory or the code,
-   checked by a third subagent that reads each claim against its `sources`; edits outside what
-   the change made wrong; findings the writer raised that the brief did not hold; and the fresh
-   reader's questions a user would ask.
-4. Build the preview of each folder with `preview.mjs <run>/compare-a` and `compare-b`, the
-   folders named `A` and `B` only, and ask
-   the user which reads better per article, without saying which model wrote it. It shows the
-   text and the images without the help center's marks, which is what the comparison judges.
-5. Write the counts and the user's verdict into `run.md`. Move writers to the cheaper model only
-   when its counts and the verdict are no worse, and keep the comparison for the next run.
-
 ## The fresh reader at scale
 
 Every article a run writes or changes gets a fresh reader, however many there are. A run of
 many articles runs them in parallel, five at a time, one reader per article given that article
 and its images alone, because a term another article defines would answer the reader's
-question for it. For an update the reader gets the article as the platform's read
-returns it and its edits, before anything is written. The writer of a batch answers its
-reader's questions and the session reads the answers. Skipping the readers to save time leaves
-every question a user will ask to the user.
+question for it. The writer of a batch answers its reader's questions and the session reads the
+answers.

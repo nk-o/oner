@@ -10,9 +10,11 @@ one has to earn that.
   control beside it.
 - Where the result of a setting is visual and hard to say in words: a layout, an effect, the
   difference between two presets.
+- At the end of a `guide`, showing what the reader now has.
 
 Never an image of text the article can hold, of code, or of a step a label already makes
-clear. The clearest help centers use few images, and so should this one.
+clear. The clearest help centers use few images. A product with screens whose help center shows
+none of them leaves a reader unsure they opened the right one.
 
 ## What an image shows
 

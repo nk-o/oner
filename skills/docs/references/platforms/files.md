@@ -36,6 +36,7 @@ the generator has no key for, often `excerpt` or `seo_title`, stays out of the f
 | Upload media | copy into `media` |
 | Detect drift | `git log` and `git diff` on the file since the commit the run read it at |
 | Verify | the site's own build or link check, and the built page |
+| Search | the site's search, in a browser; a site without one has no such check |
 
 ## Reading
 

@@ -1,7 +1,10 @@
 # Article types
 
-Each article is exactly one type. When a draft needs two, it is two articles that link to
-each other. The type goes in the frontmatter `type` field.
+Each article has exactly one type, which sets its title and skeleton and goes in the frontmatter
+`type` field. One feature stays one article: a how-to may end with the table of the settings it
+uses, a reference may hold a short task, and either may end with the one symptom readers report.
+It becomes two articles when two readers come with different questions, not because two types
+would describe it.
 
 | Type | Answers | Title |
 | --- | --- | --- |
@@ -23,8 +26,8 @@ each other. The type goes in the frontmatter `type` field.
 4. What the reader sees when it worked, when that is not obvious from the last step.
 5. One sentence linking the likely next task, when there is one.
 
-One task per article. The main way to do it comes first. A second way goes under its own
-heading only when readers need it.
+The main way to do it comes first. A second way goes under its own heading only when readers
+need it.
 
 ## reference
 
@@ -49,11 +52,11 @@ looking at.
 6. A limit or an interaction a reader would trip over goes beside the setting it concerns.
    When it concerns the whole part, it gets a `##` heading that names it.
 
-A reference describes. It does not instruct, beyond one sentence that links to the how-to for
-adding the part. Settings that many parts share (date range, time zone) are described once in their
-own reference and linked, not copied into every page. The exception is the setting the reader
-opened the page for: a report's date range is shared with every report, and it still belongs on
-the export's page, because which dates the file holds is what someone exporting asks first.
+Settings that many parts share (date range, time zone) belong to one article, by
+**One owner for each fact** in [structure.md](structure.md#one-owner-for-each-fact), and the
+others say in a line which of them apply and link there. The exception is the setting the reader
+opened the page for: which dates the file holds is what someone exporting asks first, so it is
+stated on the export's page too.
 
 Describe what the reader sees in each value, and where on the page it lands, rather than what
 the value is called: "puts the buttons on the left and the paragraph on the right", not
@@ -62,7 +65,9 @@ the value is called: "puts the buttons on the left and the paragraph on the righ
 ## guide
 
 One path from nothing to a visible result, with no alternatives. Each `##` part ends with
-something the reader can see. It links to how-tos and references instead of repeating them.
+something the reader can see, and an image shows the final result. It links to how-tos and
+references instead of repeating them. What only some readers need, such as moving from another
+product or taxes in one country, is an article of its own.
 
 ## concept
 

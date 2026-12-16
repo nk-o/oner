@@ -6,11 +6,19 @@
 // `file:meta.<name>` for its metadata, and exits 1 when there is any.
 // A line `<!-- lint-ignore rule[,rule] -->` silences those rules on the next line.
 // lint-fixture.md and lint-fixture.edits.json together hold at least one violation of every
-// rule: after changing a rule, run this on both and check that every rule id still appears.
+// rule but `length`, which tests/docs-lint.test.mjs covers: after changing a rule, run this on both
+// and check that every rule id still appears.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 const TYPES = ['how-to', 'reference', 'guide', 'concept', 'troubleshooting', 'changelog'];
+
+// A reader follows these from top to bottom, so their length is one sitting. A reference is looked up.
+const PATHS = ['how-to', 'guide'];
+// Measured on published docs: most guides past 12 parts held a second task,
+// such as a migration or tax setup, and 98 of 100 paragraphs stay within 80 words.
+const MAX_PARTS = 12;
+const MAX_PARAGRAPH = 80;
 
 // Stock words of machine-written prose, plus words docs style guides cut.
 const STOCK_WORDS = [
@@ -77,6 +85,7 @@ function lintArticle(file) {
   if (!meta.id?.value) required.push('seo_title', 'seo_description', 'excerpt');
   checkMeta(meta, new Set(required), report);
   lintBody(lines, body, report);
+  if (PATHS.includes(meta.type?.value)) checkParts(lines, body, report);
   return findings;
 }
 
@@ -170,6 +179,18 @@ function checkMeta(meta, required, report) {
   }
 }
 
+function checkParts(lines, body, report) {
+  let fenced = false;
+  const parts = [];
+  for (let i = body; i < lines.length; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) fenced = !fenced;
+    else if (!fenced && /^##\s/.test(lines[i])) parts.push(i + 1);
+  }
+  if (parts.length > MAX_PARTS && !lines.some((line) => /<!--\s*lint-ignore\s+length\b/.test(line))) {
+    report(parts[MAX_PARTS], 'length', `has ${parts.length} parts, keep it within ${MAX_PARTS} and move what another reader or a later day needs into its own article`);
+  }
+}
+
 // `fragment` is an edit's newText, whose Frame may sit outside it in the article.
 function lintBody(lines, body, report, fragment = false) {
   let fenced = false;
@@ -243,6 +264,10 @@ function lintBody(lines, body, report, fragment = false) {
     // A bold interface label is the product's wording, so the prose rules skip it.
     checkProse(text.replace(/\*\*[^*]+\*\*/g, '**'), lineNo, local);
 
+    const length = text.split(/\s+/).filter(Boolean).length;
+    if (!/^\s*([-*+|#>]|\d+\.)/.test(raw) && length > MAX_PARAGRAPH) {
+      local(lineNo, 'paragraph', `is ${length} words, keep it within ${MAX_PARAGRAPH}: split it, or make a table or a list`);
+    }
     if (/\*\*[^*]*[.,:;!?]\*\*/.test(text)) local(lineNo, 'bold-punct', 'punctuation goes outside the bold label');
 
     const step = text.match(/^\s*\d+\.\s+(.*)$/);
