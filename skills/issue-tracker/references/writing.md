@@ -12,11 +12,12 @@ follow their own workflow.
 Before the first write, read the issue: its status, checklist, parent, attachments, and which
 changes the tracker's automation makes on a branch, a pull request, or a merge. Leave a change
 to the automation, then read the issue back and make the change yourself when it did not
-happen.
+happen. When work starts, keep the current status if the issue is already started, done, or
+canceled.
 
 | Moment | Status | Write |
 | --- | --- | --- |
-| Work starts (in `oneshot`, once the gate is settled) | the first started status, unless already started, done, or canceled | none |
+| Work starts (in `oneshot`, once the gate is settled) | the first started status | none |
 | A checklist item is done and verified | unchanged | tick it, and change no other text in the description |
 | A pull request opens | review, when it closes the issue and the automation did not move it | the pull request as a link attachment when the tracker did not attach it |
 | The work waits on a decision or an action from someone other than the user | unchanged | a comment of its own: who and what |
