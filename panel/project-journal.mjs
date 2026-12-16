@@ -2,6 +2,7 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { commit } from '../skills/oneshot/state-lock.mjs';
 import { projectScope, validScope } from './project-catalog.mjs';
+import { imageAction } from './project-images.mjs';
 import { read, workFolder } from './project-storage.mjs';
 
 const isId = name => typeof name === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(name);
@@ -12,13 +13,15 @@ export function validSubmissionBody(body, scope, complete = false) {
   if (!body || !isId(body.operation) || projectScope(body.project) !== scope ||
       typeof body.uuid !== 'string' || typeof body.team !== 'string' || !validScope.test(body.team) ||
       ![body.text, body.title, body.description].every(value => value === undefined || typeof value === 'string')) return false;
+  if (imageAction(body.action)) return isId(body.uuid) && (complete ||
+    (body.previous === null || isId(body.previous)) && (body.image === null || typeof body.image === 'string'));
   if (body.changes !== undefined && !isFields(body.changes)) return false;
   return ['create', 'edit', 'comment'].includes(body.action) &&
     (complete || body.action !== 'edit' || isFields(body.before) && isFields(body.changes));
 }
 
-export function projectJournal(workspace) {
-  const root = join(workFolder(workspace), 'outbox');
+export function projectJournal(workspace, namespace) {
+  const root = join(workFolder(workspace), 'outbox', ...(namespace === 'images' ? ['images'] : []));
   function directory(path) {
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (stat && !stat.isDirectory()) throw new Error('Expected a private outbox directory.');

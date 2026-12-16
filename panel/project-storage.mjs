@@ -54,6 +54,11 @@ export function readWork(repo, head) {
   };
 }
 
+export function workImage(repo, head, file) {
+  const blob = workBlob(repo, head, file);
+  if (blob) return execFileSync('git', ['cat-file', 'blob', blob], { cwd: repo, maxBuffer: 1048576, stdio: ['ignore', 'pipe', 'ignore'] });
+}
+
 export function workMedia(repo, head, file) {
   const blob = workBlob(repo, head, 'media/' + file);
   if (!blob) return null;
