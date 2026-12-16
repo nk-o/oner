@@ -38,17 +38,18 @@ test('a clean tree prints as the sidebar opens, with a family of articles closed
 
 test('an overloaded tree names each thing in the way', t => {
   const result = sidebar(t, [
-    { name: 'Export', articles: [article('a', 'Export settings'), article('b', 'Send a report to the whole team'), article('c', 'Dates'), article('d', 'Dates')] },
+    { name: 'Export', articles: [article('a', 'Export settings'), article('b', 'Send a report to the whole team'), article('c', 'Dates'), article('d', 'Dates'), article('e', 'Two-factor sign-in codes'), article('f', 'Exports in CSV')] },
     { name: 'Support', articles: [article('a', 'Contact us')] },
-    { name: 'Fields', articles: many('Field type', 11) },
+    { name: 'Fields', articles: many('Part', 11) },
     ...Array.from({ length: 10 }, (_, i) => ({ name: `Group ${i}`, articles: many(`Item ${i}`, 7) })),
   ]);
   assert.deepEqual(result.stdout.split('\n').filter(line => line.startsWith('Docs') && !line.includes('articles,')), [
-    'Docs: rows the sidebar opens with 99, keep it within 80',
+    'Docs: rows the sidebar opens with 101, keep it within 80',
     'Docs: top 13 collections, keep it within 12',
     'Docs / Export: repeat "Export settings" repeats the collection\'s name',
     'Docs / Export: label "Send a report to the whole team" is 5 words, keep it within 4',
     'Docs / Export: same "Dates" is there twice',
+    'Docs / Export: repeat "Exports in CSV" repeats the collection\'s name',
     'Docs / Support: small holds 1 article, join it to a neighbor',
     'Docs / Support: twice a is also in Docs / Export',
     'Docs / Fields: long has 11 entries, keep it within 10 or group them in subcollections',

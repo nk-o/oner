@@ -7,13 +7,13 @@ under the same names, and only those that differ from `live/<slug>.json` are wri
 
 ```yaml
 ---
-title: Export settings
-slug: export-settings
-type: reference
+title: Export a report
+slug: export-report
+type: how-to
 collection: Reports
-seo_title: Export settings for reports, CSV and PDF | Acme
+seo_title: Export a report to PDF or CSV | Acme
 seo_description: Choose the file format, date range and columns of an Acme report export, and send the file to your inbox when it is too large to download.
-excerpt: The options for the file a report downloads as: format, dates, and columns.
+excerpt: Download a report as a file, and choose its format, dates, and columns.
 keywords: download, spreadsheet, excel
 product_refs: screen:reports, setting:export_format, setting:export_columns
 sources: src/reports/export-menu.tsx, src/locales/en.json
@@ -30,9 +30,9 @@ would search for it there, no "How to", no "Guide to", no colon subtitles.
 
 Optional. The article's name in the help center's sidebar, where titles sit in a narrow column
 next to each other, at most 32 characters. Write one when the title is longer than four words
-or repeats its collection, by **Sidebar labels** in [structure.md](structure.md#sidebar-labels):
-under **Reports**, "Send a report to your team every week" is "Weekly email". It names the same
-thing as the title, never something else.
+or repeats its collection, by **Sidebar labels** in [structure.md](structure.md#sidebar-labels),
+which also says when it is "Overview": under **Reports**, "Send a report to your team every week"
+is "Weekly email". It names the same thing as the title, never something else.
 
 ## slug
 
@@ -63,7 +63,7 @@ and never a copy of the article's first paragraph: a reader who clicks has alrea
 ## keywords
 
 Hidden search terms, comma-separated: the words a reader types that the article does not use,
-such as "spreadsheet" for an article titled "Export settings", or the name a competing product gives
+such as "spreadsheet" for an article titled "Export a report", or the name a competing product gives
 the feature, and the reader questions as typed when their words are not in the text, such as
 "how much does it cost". At most 30, each at most 60 characters. Never a word the title or text
 already has, because the search finds that without help.

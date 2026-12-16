@@ -15,8 +15,8 @@ argument-hint: "[the article, the change or release range, or the structure to c
 
 The reader is a user of the product in the middle of a job: someone who wants a report in their
 inbox every Monday, not a developer who wants to know how the scheduler is built. Every article
-answers one question that reader has, in the words the product's interface uses, and stops when
-the question is answered. A page that describes everything the code can do, in the order the
+covers one subject that reader asks about, in the words the product's interface uses, and stops
+when their question is answered. A page that describes everything the code can do, in the order the
 code does it, is not documentation. It is the code read aloud.
 
 ## Where things live
@@ -135,8 +135,8 @@ will touch. For **Update** that list is whole only at the end of step 2, so step
   platform file describes. Find those articles with the platform's find, never by reading
   every article and never with a search that ranks by meaning.
 - Write the reader questions into `run.md`, per
-  [references/structure.md](references/structure.md#reader-questions). The article answers each
-  one or `run.md` marks it out of scope.
+  [references/structure.md](references/structure.md#reader-questions); for **Update**, only the
+  ones the change bears on. The article answers each one or `run.md` marks it out of scope.
 - For **Update**, start from the product, not from the commit messages. Run today's
   `inventory` command against both ends of the range, the older tree checked out in a detached
   worktree, so both outputs have one shape, and diff the two:
@@ -248,7 +248,8 @@ Tick each article as `checked` in `run.md`.
 
 Stop and ask, by the question routing in `AGENTS.md`, before any of these:
 
-- Publishing a new article.
+- Publishing a new article, or a new part of a published article in place of one the user asked
+  for. The stop shows the part's text, since it has no draft link.
 - **Update** or **Structure** deleting, renaming, or moving an article, or adding a section or
   collection.
 - In a full build, the structure proposal and the pilot.
@@ -281,10 +282,11 @@ is written once.
    its URL and its draft link.
 5. **Search** for every reader question the run touched, worded as in `run.md`, and write the
    article's place into the table. People and the chat widget reach an article this way, so it
-   belongs in the first three. When it is not, put the question's own words into its title,
-   excerpt, first sentence, or `keywords`, publish again, and repeat the search once. What still
-   misses goes into the report as the platform's to fix. Where no tool reaches the site's
-   search, `run.md` says so.
+   belongs in the first three. When it is not, put the question's own words into its excerpt,
+   first sentence, or `keywords` in one more write, publish, and repeat the search once. What
+   still misses goes into the report, with a better title when that is the cause, since a rename
+   waits for a yes. Where no tool reaches the site's search, `run.md` says so.
 
 Done when every checklist line reads `published <id>`, or names what it waits on, and every
-touched question has its place in the search. Set `Status. done`.
+touched question has its place in the search, or `run.md` says the site's search is out of reach.
+Set `Status. done`.

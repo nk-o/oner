@@ -17,8 +17,8 @@ The tree, the articles, and the checks all start from one table in `run.md`:
 Write each question the way a person types it, "how much does it cost" and not "pricing tiers".
 Take them from the support inbox, where the platform file names one, then from the steps of a
 first use, the product's own site and pricing page, and the messages it shows when something
-fails. One article answers three to five of them. A full build needs at least two per
-collection. **Article** names the article that answers the question, and the checks below and in
+fails. One article answers the three to five ways people ask about its subject. A full build
+needs at least two per collection. **Article** names the article that answers the question, and the checks below and in
 step 7 of `SKILL.md` fill the last two columns.
 
 ## One owner for each fact
@@ -50,7 +50,7 @@ step 7 of `SKILL.md` fill the last two columns.
 
 ## Sidebar labels
 
-- One to four words, the one that sets the entry apart first. The article's title stays as long
+- One to four words, a, an and the aside, the one that sets the entry apart first. The article's title stays as long
   as it needs to be, and `nav_title` carries the label.
 - A label never repeats its collection: under **Proofing**, "Settings" and "Invite clients". An
   article that would carry the collection's own name is labeled "Overview".
@@ -79,7 +79,8 @@ Write the planned tree, the articles that stay included, into `tree.json`:
    reader first sees it, and a line per finding. Fix each finding, or write in `run.md` why this
    tree needs it.
 2. Give a subagent the printed sidebar and the questions, nothing else, and ask which entry it
-   would open first for each. Write its answers into **First pick**. A wrong pick means a label
+   would open first for each. When it picks a closed subcollection, show it the labels inside and
+   ask again. Write its answers into **First pick**. A wrong pick means a label
    or a collection in the reader's way: rename or move it, and ask a new subagent.
 
 Done when every question's first pick is its article, and the script prints no finding `run.md`

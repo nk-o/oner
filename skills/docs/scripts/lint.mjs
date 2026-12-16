@@ -151,8 +151,9 @@ function checkMeta(meta, required, report) {
   );
   field('nav_title', length(3, 32));
   const title = meta.title?.value ?? '';
-  if (title.length > 32 && !meta.nav_title?.value)
-    report(meta.title.line, 'meta', `title is ${title.length} characters, add a nav_title within 32 for the sidebar`);
+  const words = title.split(/\s+/).filter((word) => !/^(a|an|the)$/i.test(word)).length;
+  if ((title.length > 32 || words > 4) && !meta.nav_title?.value)
+    report(meta.title.line, 'meta', `title is ${title.length} characters and ${words} words, add a nav_title within 32 and four for the sidebar`);
   field('collection', present);
   field('sources', present);
   field('seo_title', length(20, 60));
@@ -186,7 +187,7 @@ function checkParts(lines, body, report) {
     if (/^\s*(```|~~~)/.test(lines[i])) fenced = !fenced;
     else if (!fenced && /^##\s/.test(lines[i])) parts.push(i + 1);
   }
-  if (parts.length > MAX_PARTS && !lines.some((line) => /<!--\s*lint-ignore\s+length\b/.test(line))) {
+  if (parts.length > MAX_PARTS && !lines.some((line) => /<!--\s*lint-ignore\s+(?:[\w-]+,)*length\b/.test(line))) {
     report(parts[MAX_PARTS], 'length', `has ${parts.length} parts, keep it within ${MAX_PARTS} and move what another reader or a later day needs into its own article`);
   }
 }
@@ -196,7 +197,14 @@ function lintBody(lines, body, report, fragment = false) {
   let fenced = false;
   let callout = false;
   let frame = null;
+  let paragraph = null;
   let ignore = new Set();
+  const endParagraph = () => {
+    if (paragraph?.words > MAX_PARAGRAPH) {
+      paragraph.report(paragraph.line, 'paragraph', `is ${paragraph.words} words, keep it within ${MAX_PARAGRAPH}: split it, or make a table or a list`);
+    }
+    paragraph = null;
+  };
   for (let i = body; i < lines.length; i++) {
     const raw = lines[i];
     const lineNo = i + 1;
@@ -204,10 +212,12 @@ function lintBody(lines, body, report, fragment = false) {
     ignore = new Set();
     const directive = raw.match(/<!--\s*lint-ignore\s+([\w,-]+)\s*-->/);
     if (directive) {
+      endParagraph();
       ignore = new Set(directive[1].split(','));
       continue;
     }
     if (/^\s*(```|~~~)/.test(raw)) {
+      endParagraph();
       fenced = !fenced;
       continue;
     }
@@ -264,9 +274,10 @@ function lintBody(lines, body, report, fragment = false) {
     // A bold interface label is the product's wording, so the prose rules skip it.
     checkProse(text.replace(/\*\*[^*]+\*\*/g, '**'), lineNo, local);
 
-    const length = text.split(/\s+/).filter(Boolean).length;
-    if (!/^\s*([-*+|#>]|\d+\.)/.test(raw) && length > MAX_PARAGRAPH) {
-      local(lineNo, 'paragraph', `is ${length} words, keep it within ${MAX_PARAGRAPH}: split it, or make a table or a list`);
+    if (/^\s*($|[-*+]\s|\d+\.\s|[|#><])/.test(raw)) endParagraph();
+    else {
+      paragraph ??= { line: lineNo, words: 0, report: local };
+      paragraph.words += text.split(/\s+/).filter(Boolean).length;
     }
     if (/\*\*[^*]*[.,:;!?]\*\*/.test(text)) local(lineNo, 'bold-punct', 'punctuation goes outside the bold label');
 
@@ -281,6 +292,7 @@ function lintBody(lines, body, report, fragment = false) {
       if (actions > 1 || chained) local(lineNo, 'one-action', 'one action per step');
     }
   }
+  endParagraph();
   if (frame) checkFrame(frame);
 }
 

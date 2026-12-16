@@ -26,7 +26,12 @@ if (!Array.isArray(tree.sections)) {
 
 const findings = [];
 const places = new Map();
-const words = (text) => (text.toLowerCase().match(/[\p{L}\p{N}'’.]+/gu) ?? []).filter((word) => !['a', 'an', 'the'].includes(word));
+// A hyphenated word is one word, and the articles a, an and the cost a reader nothing.
+const words = (text) => text.toLowerCase().split(/\s+/)
+  .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+  .filter((word) => word && !['a', 'an', 'the'].includes(word));
+// "Notification settings" repeats the collection "Notifications".
+const key = (text) => ` ${words(text).map((word) => word.replace(/s$/, '')).join(' ')} `;
 const label = (article) => article.nav_title || article.title || article.slug || '(no title)';
 const articles = (collection) => collection.articles ?? [];
 const children = (collection) => collection.collections ?? [];
@@ -40,14 +45,13 @@ function check(collection, where) {
   const rows = articles(collection).length + children(collection).length;
   if (rows > MAX_IN_COLLECTION) report('long', `has ${rows} entries, keep it within ${MAX_IN_COLLECTION} or group them in subcollections`);
 
-  const name = words(collection.name).join(' ');
   const seen = new Set();
   for (const article of articles(collection)) {
     const entry = label(article);
-    const text = words(entry).join(' ');
+    const text = key(entry);
     if (!article.title) report('title', `${entry} has no title`);
     if (words(entry).length > MAX_WORDS) report('label', `"${entry}" is ${words(entry).length} words, keep it within ${MAX_WORDS}`);
-    if (` ${text} `.includes(` ${name} `)) report('repeat', `"${entry}" repeats the collection's name`);
+    if (text.includes(key(collection.name))) report('repeat', `"${entry}" repeats the collection's name`);
     if (seen.has(text)) report('same', `"${entry}" is there twice`);
     seen.add(text);
     if (places.has(article.slug)) report('twice', `${article.slug} is also in ${places.get(article.slug)}`);

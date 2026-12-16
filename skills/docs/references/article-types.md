@@ -3,16 +3,16 @@
 Each article has exactly one type, which sets its title and skeleton and goes in the frontmatter
 `type` field. One feature stays one article: a how-to may end with the table of the settings it
 uses, a reference may hold a short task, and either may end with the one symptom readers report.
-It becomes two articles when two readers come with different questions, not because two types
-would describe it.
+It becomes two articles when two readers come for different results, not because two types would
+describe it.
 
 | Type | Answers | Title |
 | --- | --- | --- |
 | `how-to` | How do I get this result? | Verb and object, the reader's goal: "Schedule a report by email" |
-| `reference` | What does each part of this do? | The name the interface uses: "Export settings" |
+| `reference` | What does each part of this do? | The name the interface uses: "Line chart" |
 | `guide` | Where do I start? | The outcome of the whole path: "Set up your workspace in Acme" |
 | `concept` | How does this work, so I can decide? | The idea as a noun phrase: "How report filters work" |
-| `troubleshooting` | Why is this wrong, and how do I fix it? | The symptom in the reader's words: "My export is empty" |
+| `troubleshooting` | Why is this wrong, and how do I fix it? | The symptom in the reader's words: "My changes do not show" |
 | `changelog` | What changed in this release? | The product and the version: "Acme 2.4.0"; the lines come from the `changelog` skill |
 
 ## how-to

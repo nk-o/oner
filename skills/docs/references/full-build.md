@@ -14,8 +14,8 @@ ticks it.
    title. The questions decide which articles exist.
 4. Map every inventory item to the one article that owns it. An item no article owns goes into
    the article readers would look in, or is written down as left out on purpose, with the reason.
-   It is not a reason for a new article. The map becomes each article's `product_refs`, as the
-   platform file describes.
+   It is not a reason for a new article. Each article's `product_refs` are the items it owns and
+   the ones its steps change or its tables list.
 5. Pass **Check the tree** in `structure.md`.
 
 **Stop.** Show the sidebar as `sidebar.mjs` prints it, the articles as a table with the
@@ -69,6 +69,7 @@ order (on Poise, `publish_articles` 50 at a time), and tick each as `published <
 the merge of a pull request publishes, this stop is the pull request.
 
 Then run the search step in `SKILL.md` step 7 on every reader question, and give a subagent the
-questions, the site's search, and the published pages, with no code and no product. It answers as
-the chat widget would. Each wrong or missing answer is an **Update** of the article that owns it.
-The build is done when every question has the right answer.
+questions, the site's search where a tool reaches it, and the published pages, with no code and
+no product. It answers as the chat widget would. Each wrong or missing answer is an **Update** of
+the article that owns it. The build is done when every question has the right answer, or the
+report names what in the platform's search keeps its article out of reach.
