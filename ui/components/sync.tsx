@@ -180,7 +180,7 @@ export async function load() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
   setInterval(() => { if (!document.hidden) void poll(); }, 1500);
   addEventListener('beforeunload', event => {
-    if (document.querySelector('form[data-dirty]')) event.preventDefault();
+    if (document.querySelector('[data-dirty]')) event.preventDefault();
   });
   resume();
 }

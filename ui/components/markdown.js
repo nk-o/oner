@@ -220,7 +220,11 @@ export function markdown(host, source, onChange, resolveLink) {
     const rect = editor.view.coordsAtPos(from);
     const panel = host.closest('article').getBoundingClientRect();
     toolbar.hidden = rect.bottom < panel.top || rect.top > panel.bottom;
-    toolbar.style.top = (rect.top < 56 ? rect.bottom + 5 : rect.top - 47) + 'px';
+    const above = rect.top - toolbar.offsetHeight - 6;
+    const firstLine = host.getBoundingClientRect().top;
+    const below = editor.view.coordsAtPos(editor.state.selection.to).bottom + 6;
+    const fitsBelow = below + toolbar.offsetHeight <= panel.bottom;
+    toolbar.style.top = (fitsBelow && above < Math.max(panel.top, firstLine) ? below : Math.max(panel.top, above)) + 'px';
     toolbar.style.left = Math.max(8, Math.min(innerWidth - toolbar.offsetWidth - 8, rect.left - 20)) + 'px';
   }
   editor.on('selectionUpdate', position);
@@ -238,6 +242,6 @@ export function markdown(host, source, onChange, resolveLink) {
       e.preventDefault();
       format(e.key === 'b' ? '**' : '*');
     }
-  });
+  }, { signal: lifecycle.signal });
   return Object.assign(editor, {setSource});
 }

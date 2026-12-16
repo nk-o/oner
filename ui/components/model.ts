@@ -9,7 +9,7 @@ export type Project = Target & {
   links?: {title: string; url: string; role?: string}[]; related?: string[];
   tasks?: {title: string; status: string}[];
 };
-export type Comment = {author: string; body: string; agentActivity?: boolean; createdAt?: string};
+export type Comment = {id?: string; author: string; body: string; agentActivity?: boolean; createdAt?: string};
 export type RecordItem = Target & {
   id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string;
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
@@ -40,7 +40,7 @@ export const recordPath = (item: Pick<RecordItem, 'uuid'|'scope'|'localCopy'>, s
 export const personPath = (person: string, scope?: string) => path({ person, ...(scope && { scope }) });
 export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 export const choices = (values: string[]) => Object.fromEntries(values.map(value => [value, cap(value)]));
-export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : '';
+export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 export const projectLabel = (p: Project) => [p.name, p.workspace].filter(Boolean).join(' · ');
 export const peopleScope = (item: RecordItem) => item.teamCopy ? undefined : item.scope;
 export const participants = (item: RecordItem) => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(Boolean);

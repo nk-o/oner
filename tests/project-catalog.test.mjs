@@ -259,7 +259,7 @@ test('catalog imports only accessible default projects and preserves filing, lin
 });
 
 test('reconnecting and merging duplicate projects retain local work and catalog aliases', t => {
-  const { put } = fixture(t);
+  const { put, git } = fixture(t);
   configure(put, 'team', { connectionId: 'original' });
   project(put, 'team', second, { name: 'Field guides' });
   const guide = importedItem();
@@ -275,6 +275,12 @@ test('reconnecting and merging duplicate projects retain local work and catalog 
   const merged = readProjects();
   const projectId = merged.projects.find(p => p.name === 'Field guides').id;
   assert.notEqual(projectId, oldId);
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('commit', '-qm', 'Confirmed');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const current = readProjects(undefined, oldId).projects.find(p => p.id === projectId);
+  assert.deepEqual(current.tasks, []);
   assert.deepEqual(merged.items.map(i => [i.project, i.title]), [[projectId, 'Revised'], [projectId, 'Field notes']]);
   assert.deepEqual(readProjects(create), { uuid: create.uuid });
 });

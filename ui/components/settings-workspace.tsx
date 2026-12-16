@@ -227,6 +227,24 @@ export function Team({ onDraft }: { onDraft: (dirty: boolean) => void }) {
       connect(next);
     }
   }
+  const [historyName,setHistoryName] = useState<string>();
+  useEffect(() => {
+    function restore() {
+      const team = new URLSearchParams(location.search).get('section') === 'team';
+      setHistoryName(team ? workspaceName() : undefined);
+    }
+    window.addEventListener('popstate',restore);
+    return () => window.removeEventListener('popstate',restore);
+  }, []);
+  useEffect(() => {
+    if (busy || historyName === undefined) return;
+    setHistoryName(undefined);
+    if (historyName === name) return;
+    if (dirty) {
+      remember(name);
+      setMessage('Kept this workspace open because you have unsaved changes.');
+    } else choose(historyName);
+  }, [busy,historyName]);
   const query = search.trim().toLowerCase();
   const rows = new Map(access?.repositories.map(row => [row.origin, row]));
   const known = new Set(workspace?.projects.flatMap(p => p.origins));

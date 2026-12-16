@@ -7,3 +7,5 @@ export const stages = Object.entries({
   Upkeep: ["configure", "dev-tidy", "worktree", "worktree-setup", "reflect", "deslop"],
 });
 export const staged = new Set(stages.flatMap(([, names]) => names));
+
+export const compactPattern = /^\s*(?:[1-9][0-9]{5}|1000000)?\s*$/;

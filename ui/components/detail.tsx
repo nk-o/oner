@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { buckets, contentLink, isDocument, kinds, mediaPath, relatedItem, statuses } from '../project-model.mjs';
 import { bareLink } from './link';
 import { Picker } from './controls';
-import { Edit } from './forms';
+import { DraftCopy, Edit } from './forms';
 import { agents, cap, choices, clean, current, path, peopleScope, projectLabel, recordPath, useProjects, when, type RecordItem } from './model';
 import { External, Initial, Kind, Mark, ProjectPicker, ProjectRow, Status } from './rows';
 
@@ -85,9 +85,11 @@ export function Properties({item}: {item: RecordItem}) {
     </div>
     {item.readOnly ? <>
       <div className="quick"><CopyPrompt item={item}/></div>
+      <DraftCopy item={item} surface="Save details" label="Unsaved details"/>
       <div className="sheet">{keys.map(key => field(key, key === 'project' ? projectFor(item.project)?.name :
         key === 'status' ? <span className="status"><Status value={item.status}/>{item.status}</span> :
-        item[key] ? cap(item[key]) : key === 'assignee' ? 'Unassigned' : 'None'))}</div>
+        key === 'bucket' ? buckets[item.bucket as keyof typeof buckets] :
+        key === 'kind' ? cap(item.kind) : item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
     </> : <Edit item={item} fields={fields} label="Save details">{(values,edit,dirty) => <>
       <div className="quick">
         {['In progress','Paused'].includes(item.status) && <button type="button" disabled={dirty}
@@ -129,6 +131,7 @@ function Description({item,value,onChange}: {item:RecordItem; value:string; onCh
         active.current.onChange?.(text);
       }, (href:string) => contentLink(href,item));
       if (!onChange) editor.current.setEditable(false,false);
+      if (location.hash === '#discussion') document.getElementById('discussion')?.scrollIntoView();
     }).catch(() => setFailed(true));
     return () => { disposed = true; editor.current?.destroy(); editor.current = null; };
   },[item.readOnly,item.scope,item.uuid]);
@@ -165,14 +168,14 @@ function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
 export function Article({item}: {item: RecordItem}) {
   const {projectFor,original} = useProjects();
   const project = projectFor(item.project);
-  useLayoutEffect(() => { if (location.hash === '#discussion') document.getElementById('discussion')?.scrollIntoView(); },[]);
   return <article>
     <div className="crumbs"><a href={path({project:item.project,bucket:item.bucket})}><Mark id={item.project}/>
       <span>{project ? projectLabel(project) : 'Unavailable project'}</span></a>
       <span>› {item.id}{item.agentActivity && ' · Agent record'}</span></div>
     {item.teamCopy ? <a href={recordPath(item,true)}>Open team version</a> :
       item.localCopy ? <a href={recordPath(item,false)}>Open local version</a> : null}
-    {item.readOnly ? <><h1>{item.title}</h1><Description value={item.description} item={item}/></> :
+    {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
+      <h1>{item.title}</h1><Description value={item.description} item={item}/></> :
       <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit) => <>
         <Title value={values.title} edit={value => edit('title',value)}/>
         <Description item={item} value={values.description} onChange={value => edit('description',value)}/>

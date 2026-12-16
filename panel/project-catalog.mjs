@@ -63,7 +63,8 @@ export function teamProjects(connection, activity, head) {
   if (!current()) throw new Error('Workspace changed during read.');
   projects.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const aliases = [...ids].filter(([key, id]) => id !== scoped(key)).map(([key, id]) => [scoped(key), id]);
-  const selected = projects.find(p => p.id === activity);
+  const currentId = aliases.find(([id]) => id === activity)?.[1] ?? activity;
+  const selected = projects.find(p => p.id === currentId);
   if (selected) {
     const tasks = workspace(selected.id.split(':').at(-1), name, version)?.tasks;
     if (tasks) selected.tasks = tasks.flatMap(({ goal, status }) => present(goal) ? [{ title: goal, status }] : []);

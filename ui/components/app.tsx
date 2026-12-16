@@ -87,7 +87,7 @@ function Work() {
   },[]);
   const title = item?.title ?? project?.name ?? params.get('person') ?? (view === 'projects' ? 'Projects' : view === 'people' ? 'People' : 'Home');
   useEffect(() => { document.title = title + ' · Oner'; },[title]);
-  if (params.has('item') && !item || params.has('project') && !project) {
+  if (params.has('item') ? !item : params.has('project') && !project) {
     return <main><h1>{original?.agentActivity ? 'Agent record' : 'Item unavailable'}</h1>
       {original?.agentActivity ? <a href={toggle.href}>Show this record</a> : <a href="/">Back home</a>}</main>;
   }

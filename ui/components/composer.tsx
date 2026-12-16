@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { kinds, sharedDestination } from '../project-model.mjs';
 import { Picker } from './controls';
-import { useDraft } from './forms';
+import { DraftCopy, useDraft } from './forms';
 import { ProjectPicker } from './rows';
 import { choices, clean, current, params, peopleScope, recordPath, useProjects } from './model';
 
@@ -36,8 +36,8 @@ export function Composer() {
   const {project,item,projectFor,workspace,workspaces,save} = useProjects();
   const {draft,store,recovery,changed} = useDraft(item ?? project,'composer');
   const [mode,setMode] = useState(item ? 'comment' : params.get('bucket') === 'library' ? 'document' : 'task');
-  const [selection,setSelection] = useState(() => ({projectId: item?.project ?? project?.id ?? 'personal',
-    version: workspace((item ?? project)?.scope)?.version}));
+  const [selection,setSelection] = useState(project?.id ?? 'personal');
+  const [posted,setPosted] = useState('');
   const [answer,setAnswer] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -45,10 +45,10 @@ export function Composer() {
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '';
   const action = draft?.values.mode ?? mode;
-  const projectId = draft?.values.projectId ?? selection.projectId;
-  const version = draft ? draft.values.version : selection.version;
+  const projectId = item?.project ?? draft?.values.projectId ?? selection;
   const target = item ?? projectFor(projectId);
   const team = workspace(target?.scope);
+  const version = draft ? draft.values.version : team?.version;
   const shared = sharedDestination(target);
   const unavailable = !target || changed || team?.version !== version ||
     (shared && (!target.shared || target.readOnly || !team?.version || team.readOnly));
@@ -62,13 +62,21 @@ export function Composer() {
       input.current.style.height = input.current.scrollHeight + 'px';
     }
   },[text]);
+  useLayoutEffect(() => {
+    if (!posted || !item?.comments.some(c => c.id === posted)) return;
+    const article = document.querySelector('article')!;
+    article.scrollTop = article.scrollHeight;
+    setPosted('');
+  },[posted,item?.comments]);
   function edit(next: string, mode = action, id = projectId, connection = version) {
     setCreated('');
     setMode(mode);
-    setSelection({projectId:id,version:connection});
+    setSelection(id);
     store(next ? {values:{text:next,mode,projectId:id,...(connection && {version:connection}),uuid:draft?.values.uuid ?? crypto.randomUUID()}} : null);
   }
-  if (item?.readOnly) return <footer><small>Read only</small>{recovery}</footer>;
+  if (item?.readOnly) return <footer><small>Read only</small>
+    <DraftCopy item={item} surface="composer" label="Unsaved comment"/>
+  </footer>;
   return <footer>
     {answer && <Answers text={answer} project={projectId} close={() => setAnswer('')}/>}
     {created && <a href={created}>Open created record</a>}
@@ -86,7 +94,7 @@ export function Composer() {
         if (ask) setAnswer(text.trim());
         else if (item && comment) {
           await save({action:'comment',uuid:item.uuid,text:text.trim(),id:uuid},item);
-          requestAnimationFrame(() => { const article = document.querySelector('article'); if (article) article.scrollTop = article.scrollHeight; });
+          setPosted(uuid);
         } else {
           const [title,...lines] = text.trim().split('\n');
           const result = await save({action:'create',uuid,project:projectId,kind:action,title,description:lines.join('\n')},target);

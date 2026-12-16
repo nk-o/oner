@@ -408,6 +408,8 @@ test('two panels converge without manual refresh, recover offline work and resol
     const blocked = b.locator('#sync-status summary').filter({ hasText: 'Change needs attention' });
     await blocked.waitFor(automatic);
     assert.equal(await blocked.evaluate(node => document.activeElement === node), true);
+    assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Private draft after restart/);
+    assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Private description after restart/);
     changeAccess(alex.home, [origin, other], 'team', 'default');
     await blocked.click();
     await b.getByRole('button', { name: 'Retry', exact: true }).click();

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Switch } from '@base-ui/react/switch';
 import { Picker } from './controls';
-import { staged, stages } from './skill-groups.mjs';
+import { compactPattern, staged, stages } from './settings-model.mjs';
 import { BuildResult, PanelUpdate, request } from './settings-api';
 import { LocalSkills } from './settings-local';
 import { Team, Workspace } from './settings-workspace';
@@ -312,7 +312,7 @@ function Preferences() {
           </Row>)}
           <Row label={<label htmlFor="compact">Compact the conversation at</label>} note="100,000 to 1,000,000 tokens for Claude Code and Codex">
             <input id="compact" inputMode="numeric" aria-label="Compact the conversation at this many tokens" placeholder="Agent default"
-              pattern={String.raw`\s*(?:[1-9][0-9]{5}|1000000)?\s*`} value={d.autoCompact} onChange={e => edit({ autoCompact: e.target.value })}/>
+              pattern={compactPattern.source} value={d.autoCompact} onChange={e => edit({ autoCompact: e.target.value })}/>
           </Row>
         </div>
       </section>

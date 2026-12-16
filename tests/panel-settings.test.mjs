@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { compactPattern } from '../ui/components/settings-model.mjs';
+
+test('compact limits accept a blank default or a whole number in the configured range', () => {
+  for (const value of ['25', '99999', '1000001', '250000.5', '25e4']) assert.equal(compactPattern.test(value), false, value);
+  for (const value of ['', '100000', '250000', '1000000']) assert.equal(compactPattern.test(value), true, value);
+});
 
 const chromiumTest = { skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium' };
 

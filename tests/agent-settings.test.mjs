@@ -9,7 +9,7 @@ import { listSkills, validateConfig } from '../build/config.mjs';
 import { checkSkillPaths } from '../build/skills.mjs';
 import { build, executorsTable, mergeSettings, renderTarget } from '../build/install.mjs';
 import { TARGETS } from '../build/targets.mjs';
-import { staged } from '../ui/components/skill-groups.mjs';
+import { staged } from '../ui/components/settings-model.mjs';
 import { renderFile, renderText, tokenValues, walk } from '../build/render.mjs';
 
 const personal = 'model = "gpt"\n\n[mcp_servers.node_repl]\ncommand = "node_repl"\n';

@@ -6,9 +6,15 @@ type Fields = Record<string, string>;
 type Draft = {values: Fields; before?: Fields; time?: number; previousConnection?: boolean};
 
 export function useDraft(target: Destination | undefined, surface: string) {
-  const {address, drafts, workspace} = useProjects();
-  const [key] = useState(() => address(target, surface));
+  const {address, drafts} = useProjects();
+  const current = address(target, surface);
+  const [key,setKey] = useState(current);
   const [draft,setDraft] = useState<Draft | null>(() => drafts.read(key) ?? null);
+  const changed = current.some((part,index) => part !== key[index]);
+  if (!draft && changed) {
+    setKey(current);
+    setDraft(drafts.read(current) ?? null);
+  }
   const others: Draft[] = draft ? [] : drafts.others(key);
   const [error,setError] = useState('');
   function store(next: Draft | null) {
@@ -18,7 +24,6 @@ export function useDraft(target: Destination | undefined, surface: string) {
       setError('');
     } catch { setError('Could not keep this draft on this device. Copy your text before leaving.'); }
   }
-  const changed = key[1] !== (workspace(target?.scope)?.version ?? null) || key[3] !== Boolean(target?.teamCopy);
   const recovery = <>
     {error && <p role="alert">{error}</p>}
     {!draft && !!others.length && <details className="recovery"><summary>Recover a draft</summary>
@@ -31,6 +36,19 @@ export function useDraft(target: Destination | undefined, surface: string) {
     </details>}
   </>;
   return {draft,store,recovery,changed};
+}
+
+export function DraftCopy({item, surface, label}: {item:RecordItem; surface:string; label:string}) {
+  const {drafts,address} = useProjects();
+  const key = address(item,surface);
+  const own = drafts.read(key);
+  const saved: Draft[] = own ? [own] : drafts.others(key);
+  if (!saved.length) return null;
+  return <section className="recovery" data-dirty={own ? '' : undefined}>
+    <p>Access changed. Copy your unsaved text before leaving.</p>
+    {saved.map(({values},i) => <textarea key={i} readOnly aria-label={i ? label + ' ' + (i+1) : label}
+      value={values.text ?? Object.values(values).join('\n\n')}/>)}
+  </section>;
 }
 
 export function Edit({item, fields, label, children}: {
@@ -91,6 +109,7 @@ export function Edit({item, fields, label, children}: {
     onFocus={() => setFocused(previous => previous ?? initial)}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}
     onKeyDown={event => {
+      if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && draft) {
         event.preventDefault();
         form.current?.requestSubmit();

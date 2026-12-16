@@ -40,7 +40,7 @@ const token = randomBytes(16).toString('hex');
 const asset = path => readFileSync(join(repo, 'ui', path));
 const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
-  .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__DRAFT_PROFILE__', panelId);
+  .replaceAll('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replaceAll('__DRAFT_PROFILE__', panelId);
 
 function outdated() {
   try {

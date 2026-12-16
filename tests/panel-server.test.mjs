@@ -88,6 +88,9 @@ test('any number of --open runs leave one server and open the browser each time'
     assert.equal(await (await fetch(url('/?' + query))).text(), page);
   }
   assert.ok(token);
+  const credentials = await (await fetch(url('/?view=settings'))).text();
+  assert.equal(/const TOKEN = "([0-9a-f]+)"/.exec(credentials)?.[1], token);
+  assert.equal(/const panelId = "([0-9a-f]+)"/.exec(credentials)?.[1], (await (await fetch(url('/api/panel'))).json()).panelId);
 });
 
 async function choose(page, selector, name) {
@@ -250,6 +253,10 @@ test('project pages link to search results, protect drafts and copy a stable pro
   assert.equal(await page.isVisible('button:text-is("Save changes")'), false);
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Shift+ArrowRight');
+  const toolbar = page.getByRole('toolbar');
+  await toolbar.waitFor();
+  const heading = await page.locator('article h1').boundingBox();
+  assert.ok((await toolbar.boundingBox()).y >= heading.y + heading.height);
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await page.click('button:text-is("Save changes")');
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
@@ -341,9 +348,10 @@ test('project capture keeps its scope, retries once and searches only visible an
   await page.waitForSelector('article .prose');
   const created = (await getProjects()).items.filter(i => i.title === 'Wrong caption');
   assert.deepEqual(created.map(i => [i.project, i.kind, i.description]), [['visual-portfolio', 'bug', 'On a small screen']]);
-  await page.goto(url('/projects?item=large-document'));
+  await page.goto(url('/projects?item=large-document#discussion'));
   const article = page.locator('article');
-  await article.waitFor();
+  await article.locator('.prose[contenteditable]').waitFor();
+  assert.equal(await article.evaluate(el => el.querySelector('#discussion').getBoundingClientRect().top < el.getBoundingClientRect().bottom), true);
   assert.equal(await article.evaluate(e => e.scrollWidth === e.clientWidth && e.scrollHeight > e.clientHeight), true);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.mouse.move(0, 0);
@@ -352,7 +360,8 @@ test('project capture keeps its scope, retries once and searches only visible an
   assert.equal(await article.evaluate(e => e.clientWidth), width);
   await page.locator('footer textarea').fill('Review the notes');
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
-  await page.getByText('Review the notes', { exact: true }).waitFor();
+  await article.locator('.comment').getByText('Review the notes', { exact: true }).waitFor();
+  assert.ok(await article.evaluate(el => el.querySelector('.comment:last-child').getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom));
   const comments = (await getProjects()).items.find(i => i.uuid === 'large-document').comments;
   assert.equal(comments.at(-1).body, 'Review the notes');
 });
@@ -507,6 +516,33 @@ test('current work stays separate from closed work and exact search opens an arc
   await search.press('Escape');
   await page.locator('[role=dialog]').waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
+});
+
+test('picker shortcuts cannot submit an edit and new work follows a moved record', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  seed([{ ...sourceItem, uuid: 'movable' }]);
+  writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/projects?item=movable&project=unknown'));
+  await page.getByRole('button', { name: 'Project', exact: true }).click();
+  await page.getByRole('button', { name: 'Personal', exact: true }).click();
+  await page.getByRole('button', { name: 'Assignee', exact: true }).click();
+  const input = page.getByLabel('Search Assignee');
+  await input.fill('Alex');
+  await input.press('Control+Enter');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.waitForSelector('.crumbs a[href*="project=personal"]');
+  assert.equal((await getProjects()).items.find(i => i.uuid === 'movable').assignee, 'Alex');
+  await choose(page, 'footer [role=combobox]', 'Task');
+  await page.locator('footer textarea').fill('Follow up on the move');
+  await page.locator('footer textarea').press('Enter');
+  await page.waitForURL(/item=(?!movable)/);
+  assert.equal((await getProjects()).items.find(i => i.title === 'Follow up on the move').project, 'personal');
 });
 
 test('a forged Host is refused, and a write needs the token', async () => {
@@ -764,6 +800,16 @@ exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
     await page.waitForSelector('#permission-list .project');
     assert.match(await page.textContent('#connection-name'), /^studio ·/);
     assert.equal((await permissions()).body.version, updated.body.version);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.click('#settings-nav [data-section=general]');
+    await page.click('#settings-nav [data-section=team]');
+    await choose(page, '#connection-name', /^Default ·/i);
+    await page.waitForSelector('#connection-name:enabled');
+    await page.goBack();
+    await page.goBack();
+    await page.waitForSelector('#permission-list .project');
+    assert.equal(new URL(page.url()).searchParams.get('name'), 'studio');
+    assert.match(await page.textContent('#connection-name'), /^studio ·/);
   }
   rmSync(projectFile);
   mkdirSync(join(studio, 'launch'));

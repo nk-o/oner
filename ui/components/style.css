@@ -192,7 +192,9 @@ article h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
 .filters { margin: 12px 0; }
 .team + .team { margin-top: 40px; }
 .actions { margin-block: 8px; }
-details.recovery { display: block; }
+details.recovery, section.recovery { display: block; }
+section.recovery { margin-block: 10px; }
+section.recovery textarea { margin-top: 6px; border: 1px solid var(--line); padding: 8px; border-radius: 8px; }
 #app > footer { max-height: 50dvh; overflow-y: auto; padding-inline: 5px; }
 footer .trigger { min-height: 38px; }
 footer form { box-shadow: var(--shadow-sm); }
