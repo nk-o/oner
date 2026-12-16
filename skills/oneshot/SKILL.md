@@ -238,8 +238,8 @@ what you read. The investigation lane has no log: work its steps from its file a
 
 ## Report
 
-Run **At the end of the session** in `issue-tracker` on the `Issue.` line first, on every
-ending. Then `run.mjs done "Report"` and `run.mjs status done`, or leave the `stopped` status of
+When the `Issue.` line names an issue, run **At the end of the session** in `issue-tracker`
+first, on every ending. Then `run.mjs done "Report"` and `run.mjs status done`, or leave the `stopped` status of
 a run that ends without a pull request, and send the reply.
 
 The report is the end-of-work reply in **Talking to me** in `AGENTS.md`, written from the log.
