@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: run-nested-finish
+description: >-
+  A nested reviewer checks the coordinator's finish request while both parents wait.
+  A worker's inbox in oneshot keeps required checks and leaves the parent's mail unread.
+context:
+  scaffold_script: fixture.sh

@@ -31,7 +31,8 @@ worker as a hold, then the worker pauses the task per
 - Each independent new implementation task gets its own row, with its `oneshot` lane, the
   repository that owns the change, and its client project, and a worker per **Starting a
   worker**. A prototype gets its own worker for the design decision. A `lead` initiative takes
-  one row and follows **From the dispatcher** in `lead`.
+  one row and follows **From the dispatcher** in `lead`. When coordinating directly, prepare
+  and attach that row's inbox per [Run the stages](../lanes/series.md) before launching a stage.
 
 Before replying, account for the whole message. Read back the row or inbox line for each
 request, including additions that arrived while another launch was in progress. Answer any
@@ -100,7 +101,8 @@ dispatcher took.
    honor it first. An unavailable choice leaves the row at `waits on you` with the question,
    without a launch request id.
 
-   Just before launch, write the row as `working` with an unused branch name for a new task.
+   Just before launch, create the task's empty inbox if absent. Preserve existing mail.
+   Write the row as `working` with an unused branch name for a new task.
    In **Worker** record the choice and the request id, `<board root>#<id>@<the inbox's line
    count>`, so a retry of the same launch is recognized and a restart after a new inbox line
    is not. Pass the launch settings, brief and request id per the client's session reference.
@@ -144,15 +146,21 @@ The worker gets this and nothing from the chat:
 ## The inbox
 
 `<id>.inbox.md` beside the board, one line per entry, appended only by the dispatcher.
-The worker reads it per **A worker's inbox** in `oneshot`. Never send a second chat message to
-a live worker: a resumed agent drops directives silently.
+The worker reads it per **A worker's inbox** in `oneshot`. Keep ordinary follow-ups in the
+inbox. A resumed agent can drop chat directives silently.
 
 - A follow-up adds one line in the owner's words.
-- A request to finish current work adds `finish`. Preserve any release instruction or other
-  follow-up in the owner's words on a separate line. Read back each inbox and report that the
-  request was sent. Keep the tasks `working` and use their returned results to report what finished.
+- A request to finish current work adds `finish` once per affected inbox. Preserve any release
+  instruction or other follow-up separately. Read back each entry. Keep tasks `working`.
+  Reach active descendants too, including those below a waiting parent. Each reads the root
+  directly per **Finish check** in `oneshot`. For a live agent without that check, use the
+  host's live steering where available ([T3 Code](t3.md)). Pass only the finish limit
+  and ask it to relay to its children. Leave unreachable agents unconfirmed.
+  Report a written request as queued. Confirm receipt only for agents that acknowledged it
+  or returned evidence of applying it. Report completion from results.
 - `hold` stops the worker before its next irreversible step. A later go-ahead restarts it.
-- `cancel` ends the run. Cancel the worker through the host as well. For a program, follow
+- An explicit stop of a delegate targets that delegate through the host. A task-wide
+  `cancel` ends the run. Cancel the worker through the host as well. For a program, follow
   **From the dispatcher** in `lead`.
 - A follow-up that contradicts work already done adds `cancel`. Once the host shows the worker
   ended, restart the task with the whole scope.

@@ -58,7 +58,7 @@ function conflict(source, destination) {
   return new Error(`Workspace migration found conflicting paths at ${source} and ${destination}. Keep both and choose a workspace with ONER_WORKSPACE before continuing.`);
 }
 
-export function workspacePath() {
+export function workspacePath({ readOnly = false } = {}) {
   if (process.env.ONER_WORKSPACE !== undefined) return resolve(process.env.ONER_WORKSPACE);
   if (process.env.XDG_DATA_HOME) return resolve(process.env.XDG_DATA_HOME, 'oner', 'workspace');
 
@@ -68,6 +68,11 @@ export function workspacePath() {
   const journal = join(home, '.oner', 'workspace-migration');
   const from = entry(source);
   const to = entry(destination);
+  if (readOnly) {
+    if (from && !to && isDirectory(source)) return source;
+    if (from && to && !sharesDirectory(source, destination, from, to)) throw conflict(source, destination);
+    return destination;
+  }
   const checkout = entry(join(home, '.git'));
   if (!entry(journal)) {
     if (!from || (!to && forwardsTo(source, destination, from)) || sharesDirectory(source, destination, from, to)) {
