@@ -21,6 +21,11 @@ export function relatedItem(items, id, source) {
 
 export const sharedDestination = target => Boolean(target?.scope && !target.teamCopy);
 
+export function composerDraftVersion(target, workspace, draft) {
+  if (target && !target.scope) return;
+  return draft ? draft.version : workspace?.version;
+}
+
 export function projectWrite(body, target, workspace) {
   if (sharedDestination(target)) {
     if (!target.shared || target.readOnly || !workspace?.version || workspace.readOnly) {
