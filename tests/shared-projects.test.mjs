@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { projectJournal } from '../panel/project-journal.mjs';
 import { projects as readProjects } from '../panel/projects.mjs';
 import { projectSubmissions, resolveProjectSubmission, submitProject, syncProjectWorkspace } from '../panel/project-sync.mjs';
 import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
@@ -228,6 +229,65 @@ test('submitted operations survive retries, lost acknowledgements and permission
   syncProjectWorkspace(scope, alice.version);
   assert.equal(projectSubmissions().find(({ id }) => id === stale.operation).state, 'blocked');
   assert.doesNotMatch(git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json'), /Before reconnect/);
+});
+
+test('Projects rejects invalid edit values before adding them to the outbox', t => {
+  const { robin, scope, project } = setup(t);
+  const { version, writer } = robin.request().workspaces[scope];
+  const input = { action: 'edit', uuid: guide.uuid, project: project('Books'), team: version, writer };
+  const cli = spawnSync(process.execPath, ['bin/oner.mjs', 'projects', 'edit', '--stdin'], {
+    encoding: 'utf8', input: JSON.stringify({ ...input, action: undefined, operation: randomUUID(),
+      before: { status: 'To do' }, changes: { status: 'Completed' } }),
+  });
+  assert.equal(cli.status, 2, cli.stdout);
+  assert.equal(JSON.parse(cli.stdout).error,
+    'Choose a status: Backlog, To do, In progress, Needs decision, Paused, Done, Canceled, Duplicate.');
+  for (const [field, value] of Object.entries({ status: 'In review', kind: 'epic', bucket: 'other', title: '', unknown: 'value' })) {
+    assert.equal(submitProject({ ...input, operation: randomUUID(), before: { [field]: null }, changes: { [field]: value } }).status, 400, field);
+  }
+  assert.deepEqual(projectSubmissions(), []);
+});
+
+test('Projects hides failed edits only after later confirmations cover every field on the same record', t => {
+  const { a, robin, scope, project } = setup(t);
+  const { version, writer } = robin.request().workspaces[scope];
+  const input = { action: 'edit', uuid: guide.uuid, project: project('Books'), team: version, writer };
+  const journal = projectJournal(robin.home);
+  function failed(changes, overrides = {}) {
+    const operation = randomUUID();
+    const before = Object.fromEntries(Object.keys(changes).map(key => [key, guide[key]]));
+    assert.equal(journal.entry(scope, operation).save({ state: 'blocked', createdAt: 1,
+      body: { ...input, ...overrides, operation, before, changes }, result: { status: 400, error: 'Invalid field.' } }), true);
+    return operation;
+  }
+  const statusOnly = failed({ status: 'Completed' });
+  const twoFields = failed({ status: 'Completed', title: 'Unsent title' });
+  const untouched = failed({ description: 'Unsent description' });
+  const otherRecord = randomUUID();
+  assert.equal(a({ action: 'create', uuid: otherRecord, title: 'Separate task', kind: 'task' }).uuid, otherRecord);
+  const unrelated = failed({ status: 'Completed' }, { uuid: otherRecord });
+  const olderReceipt = randomUUID();
+  assert.equal(journal.entry(scope, olderReceipt).save({ state: 'confirmed', createdAt: 2,
+    body: { ...input, operation: olderReceipt }, result: { uuid: guide.uuid } }), true);
+  const visible = id => projectSubmissions().find(entry => entry.id === id)?.state;
+  syncProjectWorkspace(scope, version);
+  assert.equal(visible(statusOnly), 'blocked');
+  function save(before, changes) {
+    const body = { ...input, operation: randomUUID(), before, changes };
+    assert.equal(submitProject(body).state, 'pending');
+    assert.equal(visible(twoFields), 'blocked');
+    syncProjectWorkspace(scope, version);
+    assert.equal(submitProject(body).state, 'confirmed');
+  }
+  save({ status: 'To do' }, { status: 'Done' });
+  assert.equal(visible(statusOnly), undefined);
+  assert.equal(visible(twoFields), 'blocked');
+  save({ title: guide.title }, { title: 'Saved title' });
+  assert.equal(visible(twoFields), undefined);
+  assert.equal(visible(untouched), 'blocked');
+  assert.equal(visible(unrelated), 'blocked');
+  const item = robin.request().items.find(item => item.uuid === guide.uuid);
+  assert.deepEqual([item.status, item.title, item.description], ['Done', 'Saved title', guide.description]);
 });
 
 test('an offline privacy probe leaves a hosted submission pending', t => {
