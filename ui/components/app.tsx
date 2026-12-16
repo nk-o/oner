@@ -112,7 +112,7 @@ function App() {
   const {data,error,identification} = usePanel();
   return <Context.Provider value={data ? context(data) : null}>
     <Header ready={!!data}/>
-    {settings ? <Settings/> : data ? <><Notices/><Work/></> :
+    {settings ? <>{data && <Notices/>}<Settings/></> : data ? <><Notices/><Work/></> :
       <main>{error ? <>Could not load projects. <a href={location.href}>Retry</a></> : 'Loading projects…'}</main>}
     {identification && <Identify request={identification}/>}
   </Context.Provider>;

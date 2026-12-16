@@ -39,13 +39,14 @@ type Submission = {
   body: Change; result?: {conflicts?: Values; error?: string}; state: 'pending'|'confirmed'|'blocked'|'conflict';
 };
 type Sync = {
+  imageRevision: string;
   workspaces: Record<string, {state?:string; changedAt?:number}>;
   submissions: Submission[];
   damaged: string[];
 };
 type Identification = {name: string; resolve: (name: string) => void};
 type State = {data?: Data; sync: Sync; lost?: boolean; identification?: Identification; error?: boolean};
-let state: State = {sync: {workspaces:{}, submissions:[], damaged:[]}};
+let state: State = {sync: {imageRevision:'', workspaces:{}, submissions:[], damaged:[]}};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
 function publish(update: Partial<State>) {
@@ -111,10 +112,17 @@ const save: Save = async (change, target) => {
     if (workspace && workspace.version === body.team) workspace.writer = body.writer;
   }
   if (body.team) return submitShared(body);
-  const saved = await post('/api/projects', body);
-  void update().catch(() => publish({lost:true}));
+  const image = change.action === 'logo' || change.action === 'avatar';
+  const saved = await post('/api/projects', image ? {...body, operation:crypto.randomUUID()} : body);
+  if (image) {
+    images.postMessage('changed');
+    await update();
+  } else void update().catch(() => publish({lost:true}));
   return saved;
 };
+
+const images = new BroadcastChannel('project-images:' + profile);
+images.onmessage = () => void update().catch(() => publish({lost:true}));
 
 let request = 0;
 async function update() {
@@ -152,7 +160,8 @@ async function poll() {
     // A scheduled workspace has no completed read yet. Its checkout may still be switching revisions.
     const completed = Object.entries(sync.workspaces).some(([scope,job]) =>
       job.changedAt && job.changedAt !== previous.workspaces[scope]?.changedAt);
-    if (state.lost || completed || JSON.stringify(previous.submissions) !== JSON.stringify(sync.submissions)) await update();
+    const imagesChanged = state.data?.imageRevision !== sync.imageRevision;
+    if (state.lost || completed || imagesChanged || JSON.stringify(previous.submissions) !== JSON.stringify(sync.submissions)) await update();
     publish({sync, lost:false});
   } catch {
     publish({lost:true});
@@ -289,15 +298,16 @@ function ChangeNotice({entry}: {entry: Submission}) {
   const target = itemFor(items, entry.uuid, entry.scope);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
+  const image = entry.action === 'logo' || entry.action === 'avatar';
   const active = item && item === target;
   if (!active && entry.state === 'pending' && entry.action !== 'create') return null;
   const title = entry.state === 'conflict' ? 'Review changes' : entry.state === 'blocked' ? 'Change needs attention' : 'Waiting to sync';
   return <details>
-    <Summary>{[title,workspace(entry.scope)?.name,target?.title].filter(Boolean).join(' · ')}</Summary>
+    <Summary>{[title,workspace(entry.scope)?.name,image ? entry.action : target?.title].filter(Boolean).join(' · ')}</Summary>
     {!active && target && <a href={recordPath(target)}>Open record</a>}
     {entry.state === 'conflict' ? <Conflict entry={entry} key={entry.operation}/> : <>
       <p role="alert">{error || entry.result?.error}</p>
-      <textarea readOnly aria-label="Submitted text" value={submittedText(entry.body)}/>
+      {!image && <textarea readOnly aria-label="Submitted text" value={submittedText(entry.body)}/>}
       {entry.state === 'blocked' && <div className="actions">{(['retry','dismiss'] as const).map(action =>
         <button key={action} disabled={busy} onClick={async () => {
           setBusy(true);

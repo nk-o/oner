@@ -4,6 +4,7 @@ import { Switch } from '@base-ui/react/switch';
 import { Picker } from './controls';
 import { compactPattern, staged, stages } from './settings-model.mjs';
 import { BuildResult, PanelUpdate, request } from './settings-api';
+import { Profile } from './images';
 import { LocalSkills } from './settings-local';
 import { Team, Workspace } from './settings-workspace';
 
@@ -298,6 +299,7 @@ function Preferences() {
     return <>
       {!!s.version.behind && <p id="update">{s.version.behind === 1 ? 'An update is' : s.version.behind + ' updates are'} available. Ask your agent to update Oner.</p>}
       <section data-category="general" hidden={current !== 'general'}>
+        <Profile/>
         <h2>Language</h2>
         <Row label={<label htmlFor="language">Reply in</label>} note="Code, commit messages and pull requests stay in English.">
           <input id="language" list="languages" value={d.language} autoComplete="off" spellCheck={false}
