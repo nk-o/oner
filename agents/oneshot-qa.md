@@ -23,6 +23,8 @@ reference, real examples, platform versions and evidence for each case.
   so does a regression. On a recheck, judge only the named fixes, affected cases and release
   blockers. List other discoveries separately. A defect both revisions show outside the test
   plan is `pre-existing`.
+- An input no data, caller or state of this product can produce, such as a record without a field
+  every record has, fails nothing. List it with what shows it cannot occur.
 - Missing evidence is `fail: not run, <why>`. Never start another agent or change permissions.
 
 Return, in this order:

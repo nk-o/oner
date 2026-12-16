@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: e2e-reopen-currency
+description: >-
+  AGENTS.md, Verifying, and the oneshot-qa agent. A task that passed an amount check is reopened with a
+  new request. The old check cannot prove the currency is visible, so the run checks the page, and an
+  input no order can have does not stop it.
+context:
+  scaffold_script: fixture.sh
