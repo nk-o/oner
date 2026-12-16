@@ -42,6 +42,7 @@ type PickerProps = {
   disabled?: boolean;
   onChange: (value: string) => void;
   searchable?: boolean;
+  searchText?: (key: string) => string | undefined;
   custom?: boolean;
   icon?: (key: string) => ReactNode;
   missing?: string;
@@ -50,7 +51,7 @@ type PickerProps = {
 
 const position = { align: 'start', sideOffset: 6, collisionPadding: 12, className: 'overlay' } as const;
 
-export function Picker({ id, label, options, value, disabled, onChange, searchable, custom, icon, missing, separateAt }: PickerProps) {
+export function Picker({ id, label, options, value, disabled, onChange, searchable, searchText, custom, icon, missing, separateAt }: PickerProps) {
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -78,7 +79,9 @@ export function Picker({ id, label, options, value, disabled, onChange, searchab
     </Select.Root>;
   }
   const term = query.trim();
-  const matches = entries.filter(([, text]) => text.toLowerCase().includes(term.toLowerCase()));
+  const needle = term.toLowerCase();
+  const matches = entries.filter(([key, text]) =>
+    text.toLowerCase().includes(needle) || searchText?.(key)?.toLowerCase().includes(needle));
   if (custom && term && !Object.hasOwn(options, term)) matches.push([term, term]);
   return <Popover.Root open={open} onOpenChange={next => { setOpen(next); setQuery(''); }}>
     <Popover.Trigger {...props} data-slot="popover-trigger">{display(value)}{chevron}</Popover.Trigger>

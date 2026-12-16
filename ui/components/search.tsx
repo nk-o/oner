@@ -2,12 +2,12 @@ import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { statusLabel } from './status';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
-import { current, peopleScope, participants, personPath, projectLabel, recordPath, resource, useProjects } from './model';
+import { current, peopleScope, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { Modal } from './controls';
 
 export function Search() {
-  const {items,projects,roster,workspaces,workspace} = useProjects();
+  const {items,projects,roster,workspaces,workspace,personSuffix} = useProjects();
   const [open,setOpen] = useState(false);
   const [query,setQuery] = useState('');
   const [selected,setSelected] = useState('');
@@ -40,11 +40,13 @@ export function Search() {
     else {
       const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,statusLabel(i.status),
         ...participants(i).filter(name => name && roster(peopleScope(i)).includes(name)),...i.comments.map(c => c.body)]));
-      group('Projects',projects.filter(p => matches([projectLabel(p),p.description,...(p.links || []).map(l => l.title)])),
+      group('Projects',projects.filter(p => matches([projectSearchText(p),p.description,...(p.links || []).map(l => l.title)])),
         p => <ProjectRow key={p.id} project={p}/>);
       const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})));
-      group('People',people.filter(({scope,name}) => matches([name,workspace(scope)?.name])),({scope,name}) =>
-        <a className="row" key={personPath(name,scope)} href={personPath(name,scope)}><Initial name={name} scope={scope}/>{name}<small>{workspace(scope)?.name ?? 'Personal'}</small></a>);
+      group('People',people.filter(({scope,name}) => matches([name,workspace(scope)?.name])),({scope,name}) => {
+        const suffix = personSuffix(name, scope);
+        return <a className="row" key={personPath(name,scope)} href={personPath(name,scope)}><Initial name={name} scope={scope}/>{name}{suffix && <small>{suffix}</small>}</a>;
+      });
       group('Current work',found.filter(i => current(i) && !resource(i)),render);
       group('Ideas and documents',found.filter(i => current(i) && resource(i)),render);
       if (term) group('Completed and archived',found.filter(i => !current(i)),render);

@@ -79,7 +79,7 @@ export function Edit({item, fields, label, children}: {
   item: RecordItem; fields: Fields; label: string;
   children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean, busy:boolean) => ReactNode;
 }) {
-  const {save,workspace,drafts} = useProjects();
+  const {save,workspaceLabel,drafts} = useProjects();
   const {sync} = usePanel();
   const {draft,store,recovery,changed} = useDraft(item,label);
   const [busy,setBusy] = useState(false);
@@ -126,7 +126,7 @@ export function Edit({item, fields, label, children}: {
       setFocused(undefined);
       store(null);
       setMessage(!result.state ? 'Saved on this device' : result.state === 'confirmed' ?
-        'Saved in ' + workspace(item.scope)?.name : 'Submitted');
+        'Saved in ' + (workspaceLabel(item.scope) ?? 'the team workspace') : 'Submitted');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }

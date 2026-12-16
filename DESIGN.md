@@ -29,6 +29,9 @@ links, repositories and related projects. Fold provenance and relationships.
 Collapse the pane on small screens. Keep the formatting tools off the page until
 the reader selects text. Focus must not add a stripe or change the text inset.
 
+Use workspace names to distinguish matching project or person names, or to identify
+the workspace involved in an action or group when several are connected.
+
 ## Controls
 
 Use the searchable picker for people and projects and the short select for

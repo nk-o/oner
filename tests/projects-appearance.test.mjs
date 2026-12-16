@@ -120,3 +120,83 @@ test('a pending status edit keeps the imported precondition and submits only can
   ]);
   assert.deepEqual(edits, [['In Progress', 'Paused'], ['Paused', 'In progress']]);
 });
+
+function workspaceLabelsFixture(multiple) {
+  const first = 'a'.repeat(64);
+  const second = 'b'.repeat(64);
+  const project = (scope, workspace, name, key) => ({ id: 'team:' + scope + ':p-' + key.repeat(10), scope, shared: true, workspace, name });
+  const primary = project(first, 'default', 'Studio', 'a');
+  const projects = [primary, project(first, 'default', 'Library', 'c'), { id: 'personal', name: 'Personal' }];
+  const workspace = (name, people) => ({ name, version: 'test', writer: 'Alex', people, avatars: {} });
+  const workspaces = { [first]: workspace('default', ['Alex', 'Sam']) };
+  if (multiple) {
+    projects.push(project(second, 'Field', 'Studio', 'b'));
+    workspaces[second] = workspace('Field', ['Alex']);
+  } else {
+    projects.push({ id: 'local-library', name: 'Library' });
+  }
+  const items = [{ id: 'Q-1', uuid: 'sample', project: primary.id, scope: first, shared: true, title: 'Verify renewal',
+    description: 'Review the receipt.', status: 'In progress', kind: 'task', bucket: 'work', assignee: 'Alex', comments: [] }];
+  return { primary, data: { projects, workspaces, items, people: ['Rae', 'Sam'], projectAliases: {} } };
+}
+
+test('Projects hides the only workspace name while keeping project and person search', chromiumTest, async t => {
+  const { primary, data } = workspaceLabelsFixture(false);
+  const page = await projectsPage(t, data);
+  await page.goto(origin + '?item=sample&scope=' + primary.scope);
+  const crumb = page.locator('.crumbs a');
+  await crumb.waitFor();
+  assert.equal(await crumb.locator('span').last().textContent(), 'Studio');
+  assert.equal(await page.locator('#refresh').getAttribute('aria-label'), 'Refresh team projects');
+  await page.getByText('Share with your team as Alex', { exact: true }).waitFor();
+
+  await page.goto(origin + '?project=' + primary.id);
+  await page.getByRole('button', { name: 'Add logo' }).click();
+  await page.getByText('Shared with your team · Previous images stay in Git history.', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  const picker = page.locator('footer').getByRole('button', { name: 'Project', exact: true });
+  await picker.click();
+  await page.getByRole('textbox', { name: 'Search Project' }).fill('default');
+  const options = page.locator('.menu .option');
+  assert.deepEqual(await options.locator('span:not([aria-hidden])').allTextContents(), ['Studio', 'Library · Team']);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search projects' }).fill('default');
+  const results = page.locator('#results .row');
+  assert.equal(await results.count(), 4);
+  assert.doesNotMatch((await results.allTextContents()).join(' '), /default/);
+
+  await page.getByRole('searchbox', { name: 'Search projects' }).fill('Sam');
+  assert.deepEqual(await results.locator('small').allTextContents(), ['Personal', 'Team']);
+
+  await page.goto(origin + '?view=people');
+  await page.getByRole('heading', { name: 'Team' }).waitFor();
+  await page.getByRole('link', { name: 'Alex', exact: true }).click();
+  await page.getByRole('heading', { name: 'Alex', exact: true }).waitFor();
+});
+
+test('Projects distinguishes matching projects and people across connected workspaces', chromiumTest, async t => {
+  const { primary, data } = workspaceLabelsFixture(true);
+  const page = await projectsPage(t, data);
+  await page.goto(origin + '?item=sample&scope=' + primary.scope);
+  const crumb = page.locator('.crumbs a');
+  await crumb.waitFor();
+  assert.equal(await crumb.locator('span').last().textContent(), 'Studio · default');
+  await page.getByRole('button', { name: 'Refresh default' }).waitFor();
+  await page.getByText('Share with default as Alex', { exact: true }).waitFor();
+
+  await page.goto(origin + '?view=projects');
+  const projects = page.locator('main .row');
+  await projects.first().waitFor();
+  assert.deepEqual(await projects.locator('small').allTextContents(), ['default', 'Field']);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search projects' }).fill('Alex');
+  assert.deepEqual(await page.locator('#results section').filter({ has: page.getByRole('heading', { name: 'People' }) })
+    .locator('.row small').allTextContents(), ['default', 'Field']);
+
+  await page.goto(origin + '?person=Alex&scope=' + primary.scope);
+  await page.getByRole('heading', { name: 'Alex default' }).waitFor();
+  await page.goto(origin + '?view=people');
+  await page.getByRole('heading', { name: 'Field', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'default', exact: true }).waitFor();
+});

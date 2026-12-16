@@ -6,7 +6,7 @@ import { bareLink } from './link';
 import { Picker, Summary } from './controls';
 import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
-import { agents, cap, choices, clean, current, path, peopleScope, projectLabel, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, cap, choices, clean, current, path, peopleScope, recordPath, useProjects, when, type RecordItem } from './model';
 import { External, Initial, Kind, Mark, ProjectPicker, ProjectRow } from './rows';
 
 function TextBlock({text,item}: {text:string; item:RecordItem}) {
@@ -53,7 +53,7 @@ const labels = {status:'Status',assignee:'Assignee',executor:'Executor',project:
 type Key = keyof typeof labels;
 
 export function Properties({item}: {item: RecordItem}) {
-  const {roster,workspace,items,projects,projectFor,originals} = useProjects();
+  const {roster,workspaceLabel,items,projects,projectFor,originals} = useProjects();
   const names = roster(peopleScope(item));
   const scoped = items.filter(i => i.scope === item.scope && current(i));
   const executors = ['Codex','Claude Code','Grok',...scoped.flatMap(i => i.executor || [])];
@@ -65,7 +65,7 @@ export function Properties({item}: {item: RecordItem}) {
   };
   const keys = Object.keys(labels) as Key[];
   const fields = Object.fromEntries(keys.map(key => [key,item[key] ?? '']));
-  const scope = workspace(item.scope)?.name || 'workspace';
+  const teamName = workspaceLabel(item.scope);
   const extra: Record<string,ReactNode> = {Topic:item.groupTitle,Area:item.area,Milestone:item.milestone,Labels:item.labels?.join(', '),
     Creator:item.creator,Updated:when(item.updatedAt),'Import note':item.reason};
   if (item.assignee && !names.includes(item.assignee)) extra['Original assignee'] = item.assignee;
@@ -85,7 +85,8 @@ export function Properties({item}: {item: RecordItem}) {
   const field = (key: Key, node: ReactNode) => <div key={key} className="field"><small>{labels[key]}</small>{node}</div>;
   return <>
     <div className="identity"><Kind item={item} size={42}/><strong>{cap(item.kind)} · {item.id}</strong>
-      <small>{item.readOnly ? scope + ' · Read only' : item.shared ? 'Shared with ' + scope : 'Edits stay on this device'}</small>
+      <small>{item.readOnly ? [teamName, 'Read only'].filter(Boolean).join(' · ') :
+        item.shared ? 'Shared with ' + (teamName ?? 'your team') : 'Edits stay on this device'}</small>
     </div>
     {item.readOnly ? <>
       <div className="quick"><CopyPrompt item={item}/></div>
@@ -143,7 +144,7 @@ function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
 }
 
 export function Article({item}: {item: RecordItem}) {
-  const {projectFor,original} = useProjects();
+  const {projectFor,projectLabel,original} = useProjects();
   const project = projectFor(item.project);
   const discussion = useRef<HTMLDivElement>(null);
   const follow = useRef(location.hash === '#discussion');
