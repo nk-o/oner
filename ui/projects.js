@@ -3,6 +3,7 @@ import {
   relatedItem, sharedDestination, statuses,
 } from './project-model.mjs';
 import { bareLink, markdown, picker } from './project-controls.js';
+import { projectDrafts } from './project-drafts.js';
 
 const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
@@ -20,6 +21,19 @@ const selectedItem = list => {
 const cap = value => value[0].toUpperCase() + value.slice(1);
 const when = date => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 let projects, items, people, me, originals, pilotProject, workspaces;
+let drafts;
+const profile = $('meta[name=draft-profile]').content;
+const knownSubmissions = new Map();
+let syncStates = {};
+let syncLost = false;
+let renderedSync = '';
+let lastSnapshot;
+let newestSnapshot;
+let searchSnapshot;
+let detailComments;
+let detailCleanup;
+let loading;
+let polling;
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -99,6 +113,7 @@ function form(submit, ...children) {
   const error = el('p', { role: 'alert' });
   const node = el('form', {}, ...children, error);
   const initial = new FormData(node);
+  node.initial = initial;
   node.addEventListener('input', () => {
     const dirty = [...new FormData(node)].some(([key, value]) => value !== initial.get(key));
     node.toggleAttribute('data-dirty', dirty);
@@ -125,6 +140,85 @@ function form(submit, ...children) {
   return node;
 }
 
+function formDraft(node, address, initial, readValues, loadValues) {
+  const error = node.querySelector('[role=alert]');
+  const restore = draft => {
+    for (const [key, value] of Object.entries(draft.before ?? {})) initial?.set(key, value);
+    loadValues(draft.values);
+    node.dispatchEvent(new Event('input'));
+  };
+  node.addEventListener('input', () => {
+    try {
+      const values = readValues();
+      const before = initial && Object.fromEntries([...initial].filter(([key]) => Object.hasOwn(values, key)));
+      drafts.save(address, Object.keys(values).length ? { values, before } : null);
+      delete node.dataset.draftError;
+    } catch {
+      node.dataset.draftError = '';
+      error.textContent = 'Could not keep this draft on this device. Copy your text before leaving.';
+    }
+  });
+  const draft = drafts.read(address);
+  if (draft) restore(draft);
+  else {
+    const saved = drafts.others(address);
+    if (saved.length) {
+      const recovery = fold('Recover a draft', ...saved.map(draft => button(
+        new Date(draft.time).toLocaleString(), () => { recovery.remove(); restore(draft); },
+      )));
+      node.append(recovery);
+    }
+  }
+  return () => drafts.save(address, null);
+}
+
+function draftAddress(target, surface) {
+  return [target?.scope ?? null, workspaceFor(target?.scope)?.version ?? null,
+    target?.uuid ?? target?.id ?? params.get('view') ?? 'home', Boolean(target?.teamCopy), surface];
+}
+
+async function post(path, body) {
+  const token = $('meta[name=token]');
+  const send = () => fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token.content },
+    body: JSON.stringify(body),
+  });
+  let response = await send();
+  if (response.status === 403) {
+    const page = await fetch('/projects');
+    const html = new DOMParser().parseFromString(await page.text(), 'text/html');
+    if (!page.ok || html.querySelector('meta[name=draft-profile]')?.content !== profile) {
+      throw new Error('This panel now belongs to another profile. Your draft is still on this device.');
+    }
+    token.content = html.querySelector('meta[name=token]').content;
+    response = await send();
+  }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+const handingOff = new Map();
+async function handOff(change) {
+  if (!handingOff.has(change.operation)) {
+    handingOff.set(change.operation, post('/api/project-sync', { action: 'submit', change })
+      .then(result => {
+        drafts.acknowledged(change.operation);
+        knownSubmissions.set(result.id, result);
+        return result;
+      }).finally(() => handingOff.delete(change.operation)));
+  }
+  return handingOff.get(change.operation);
+}
+
+async function submitShared(body) {
+  const change = { ...body, operation: crypto.randomUUID() };
+  drafts.enqueue(change);
+  const result = await handOff(change).catch(() => ({ state: 'pending' }));
+  showSync();
+  return result;
+}
+
 async function save(body, target) {
   const workspace = workspaceFor(target?.scope);
   body = projectWrite(body, target, workspace);
@@ -134,14 +228,7 @@ async function save(body, target) {
     workspace.writer = (await save({ action: 'identify', name }, target)).writer;
     body.writer = workspace.writer;
   }
-  const response = await fetch('/api/projects', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': $('meta[name=token]').content },
-    body: JSON.stringify(body),
-  });
-  const result = await response.json();
-  if (body.team && response.status === 403) throw new Error('Copy your draft before reloading. The panel restarted.');
-  if (!response.ok) throw new Error(result.error);
-  return result;
+  return body.team && body.action !== 'identify' ? submitShared(body) : post('/api/projects', body);
 }
 
 const choices = values => Object.fromEntries(values.map(value => [value, cap(value)]));
@@ -195,13 +282,15 @@ function composer(project, bucket, item, onComment) {
   let mode = item ? 'comment' : bucket === 'library' ? 'document' : 'task';
   let projectId = project || 'personal';
   const destination = () => item || projectFor(projectId);
+  let version = workspaceFor(destination()?.scope)?.version;
   const audience = muted('');
   function refresh() {
     const target = destination();
     const workspace = workspaceFor(target?.scope);
     const shared = sharedDestination(target);
     audience.hidden = !Object.keys(workspaces).length || mode === 'ask';
-    const unavailable = shared && (!target.shared || target.readOnly || !workspace?.version || workspace.readOnly);
+    const changed = !target || version !== workspace?.version;
+    const unavailable = changed || shared && (!target.shared || target.readOnly || !workspace?.version || workspace.readOnly);
     const name = workspace?.name || 'workspace';
     audience.textContent = unavailable ? 'Refresh ' + name + ' before sharing' :
       shared ? 'Share with ' + name + (workspace.writer ? ' as ' + workspace.writer : '') : 'Only on this device';
@@ -212,25 +301,40 @@ function composer(project, bucket, item, onComment) {
     send.disabled = input.readOnly || !input.value.trim();
   }
   const kind = picker('kind', 'Action', modes, mode, { onChange(value) { panel.replaceChildren(); mode = value; refresh(); } });
-  const target = item ? muted(item.id) : projectPicker(projectId, value => { panel.replaceChildren(); projectId = value; refresh(); });
+  const target = item ? muted(item.id) : projectPicker(projectId, value => {
+    panel.replaceChildren();
+    projectId = value;
+    version = workspaceFor(destination()?.scope)?.version;
+    refresh();
+    entry.dispatchEvent(new Event('input'));
+  });
   const entry = form(async ({ text }) => {
     text = text.trim();
     if (!text) throw new Error('Enter some text.');
+    const target = destination();
+    if (mode !== 'ask' && (!target || version !== workspaceFor(target.scope)?.version)) {
+      throw new Error('The destination changed. Review it before submitting.');
+    }
     if (mode === 'ask') {
       answer(text, item?.project || projectId, item);
     } else if (mode === 'comment') {
-      await save({ action: 'comment', uuid: item.uuid, text, id: uuid }, item);
-      const comment = { author: item.shared ? workspaceFor(item.scope).writer : me, createdAt: new Date(), body: text };
-      item.comments.push(comment);
-      onComment(comment);
+      const saved = await save({ action: 'comment', uuid: item.uuid, text, id: uuid }, item);
+      if (!saved.state) {
+        const comment = { id: uuid, author: me, createdAt: new Date(), body: text };
+        item.comments.push(comment);
+        onComment(comment);
+      }
     } else {
       const [title, ...lines] = text.split('\n');
-      const target = destination();
-      await save({ action: 'create', uuid, project: item?.project || projectId, kind: mode, title, description: lines.join('\n') }, target);
+      const saved = await save({ action: 'create', uuid, project: item?.project || projectId, kind: mode, title, description: lines.join('\n') }, target);
       const href = recordPath({ uuid, scope: target?.shared ? target.scope : undefined });
-      if (!$('main [data-dirty]')) return href;
-      panel.replaceChildren('Created ', link(href, text));
+      if (!saved.state && !$('main [data-dirty]')) {
+        clearDraft();
+        return href;
+      }
+      if (!saved.state) panel.replaceChildren('Created ', link(href, text));
     }
+    clearDraft();
     input.value = '';
     input.style.height = '';
     uuid = crypto.randomUUID();
@@ -248,6 +352,15 @@ function composer(project, bucket, item, onComment) {
       if (!send.disabled) entry.requestSubmit();
     }
   };
+  const clearDraft = formDraft(entry, draftAddress(item ?? projectFor(project), 'composer'), null,
+    () => input.value ? { text: input.value, mode, projectId, version, uuid } : {},
+    saved => {
+      input.value = saved.text;
+      if (!item && saved.projectId !== projectId) target.choose(saved.projectId);
+      kind.choose(saved.mode);
+      version = saved.version;
+      uuid = saved.uuid;
+    });
   refresh();
   $('footer').append(panel, audience, entry);
 }
@@ -470,19 +583,23 @@ function editor(item, fields, label, onSave) {
   confirm.hidden = true;
   const recovery = el('div', { class: 'recovery' });
   const result = el('span', { role: 'status' });
+  const version = workspaceFor(item.scope)?.version;
   const node = form(async (data, initial) => {
     const changes = {}, before = {};
     for (const [key, input] of Object.entries(data)) {
       if (input === initial.get(key)) continue;
       const value = key === 'description' ? input : input.trim() || null;
-      if (value !== (item[key] ?? null)) {
+      const previous = key === 'description' ? initial.get(key) : initial.get(key)?.trim() || null;
+      if (value !== previous) {
         changes[key] = value;
-        before[key] = item[key] ?? null;
+        before[key] = previous;
       }
     }
     if (changes.title === null) throw new Error('Enter a title.');
+    let saved;
     try {
-      if (Object.keys(changes).length) await save({ action: 'edit', uuid: item.uuid, changes, before }, item);
+      if (sharedDestination(item) && version !== workspaceFor(item.scope)?.version) throw new Error('The destination changed. Reopen this record to review it.');
+      if (Object.keys(changes).length) saved = await save({ action: 'edit', uuid: item.uuid, changes, before }, item);
     } catch (error) {
       const copy = button('Copy draft', async () => {
         const text = Object.values(data).join('\n\n');
@@ -501,6 +618,13 @@ function editor(item, fields, label, onSave) {
       throw error;
     }
     recovery.replaceChildren();
+    clearDraft();
+    if (saved?.state) {
+      result.textContent = saved.state === 'confirmed' ? 'Saved in ' + workspaceFor(item.scope).name : 'Submitted';
+      for (const [key, value] of Object.entries(data)) initial.set(key, value);
+      confirm.hidden = true;
+      return;
+    }
     Object.assign(item, changes);
     for (const [key, value] of Object.entries(data)) initial.set(key, value);
     confirm.hidden = true;
@@ -518,6 +642,15 @@ function editor(item, fields, label, onSave) {
       node.requestSubmit();
     }
   };
+  const clearDraft = formDraft(node, draftAddress(item, label), node.initial,
+    () => Object.fromEntries([...new FormData(node)].filter(([key, value]) => value !== node.initial.get(key))),
+    values => {
+      for (const [name, value] of Object.entries(values)) {
+        const input = node.elements.namedItem(name);
+        if (input?.parentElement.classList.contains('picker')) input.parentElement.choose(value);
+        else if (input) input.value = value;
+      }
+    });
   return node;
 }
 
@@ -628,7 +761,18 @@ function detail(item) {
       el('div', { class: 'line' }, initials(comment.author), comment.author, muted(when(comment.createdAt)),
         comment.agentActivity ? muted('Agent') : null), textBlock(comment.body, item)));
   }
+  let visibleComments = item.comments.map(comment => JSON.stringify(comment));
   item.comments.forEach(addComment);
+  detailComments = comments => {
+    const snapshot = comments.map(comment => JSON.stringify(comment));
+    if (visibleComments.every((comment, i) => comment === snapshot[i])) {
+      comments.slice(visibleComments.length).forEach(addComment);
+    } else {
+      discussion.replaceChildren();
+      comments.forEach(addComment);
+    }
+    visibleComments = snapshot;
+  };
   const heading = el('h2', {}, 'Discussion');
   if (!agents && itemFor(originals, item.uuid, item.scope).comments.some(c => c.agentActivity)) {
     heading.append(link(recordPath(item) + '&agents=1', 'Show agent comments'));
@@ -638,7 +782,9 @@ function detail(item) {
   const resolveLink = href => contentLink(href, item);
   if (item.readOnly) {
     edit.replaceWith(el('h1', {}, item.title), body);
-    markdown(body, item.description, () => {}, resolveLink).setEditable(false, false);
+    const model = markdown(body, item.description, () => {}, resolveLink);
+    model.setEditable(false, false);
+    detailCleanup = () => model.destroy();
     $('footer').append(muted('Read only'));
     if (location.hash === '#discussion') discussion.scrollIntoView();
     return;
@@ -654,11 +800,13 @@ function detail(item) {
       body.querySelector('[contenteditable]').focus();
     }
   };
-  new ResizeObserver(resize).observe(edit.querySelector('h1'));
-  markdown(body, item.description, text => {
+  const observer = new ResizeObserver(resize);
+  observer.observe(edit.querySelector('h1'));
+  const model = markdown(body, description.value, text => {
     description.value = text;
     description.dispatchEvent(new Event('input', { bubbles: true }));
   }, resolveLink);
+  detailCleanup = () => { observer.disconnect(); model.destroy(); };
   if (location.hash === '#discussion') discussion.scrollIntoView();
   composer(item.project, item.bucket, item, comment => {
     addComment(comment);
@@ -667,7 +815,11 @@ function detail(item) {
 }
 
 function render() {
+  detailCleanup?.();
+  detailCleanup = detailComments = undefined;
+  for (const host of document.querySelectorAll('main .picker, footer .picker')) host.dispose?.();
   main.replaceChildren();
+  $('footer').replaceChildren();
   const view = params.get('view');
   let pageTitle;
   if (params.has('item')) {
@@ -712,7 +864,9 @@ function render() {
   if (!$('footer').childElementCount) composer();
   document.title = (pageTitle || $('textarea[name=title]')?.value || $('h1')?.textContent || 'Home') + ' · Oner';
 }
-function search() {
+function search(preserve = false) {
+  const cursor = preserve && results.querySelector('.current')?.href;
+  const scroll = preserve ? results.scrollTop : 0;
   const term = query.value.toLowerCase().trim();
   const matches = text => text.toLowerCase().includes(term);
   const found = items.filter(i => matches([i.id, i.title, i.description, i.plan, i.groupTitle, i.area, i.executor, i.status, ...participants(i),
@@ -727,11 +881,11 @@ function search() {
   group('Tasks', found.filter(i => !isDocument(i.kind)), i => itemRow(i, true));
   group('Documents', found.filter(i => isDocument(i.kind)), i => itemRow(i, true));
   if (!results.childElementCount) results.append(el('h2', {}, 'No matches'));
-  results.querySelector('a')?.classList.add('current');
-  results.scrollTop = 0;
+  ([...results.querySelectorAll('a')].find(row => row.href === cursor) ?? results.querySelector('a'))?.classList.add('current');
+  results.scrollTop = scroll;
 }
 
-query.oninput = search;
+query.oninput = () => search();
 query.onkeydown = event => {
   if (event.isComposing) return;
   if (event.key === 'Escape') {
@@ -776,59 +930,135 @@ dialog.onclick = event => {
 window.addEventListener('beforeunload', event => {
   if ($('form[data-dirty]')) event.preventDefault();
 });
-window.addEventListener('pageshow', event => {
-  if (event.persisted && !$('form[data-dirty]')) location.reload();
-});
+
+function activeScope() {
+  return params.get('scope') || selectedItem(originals)?.scope || projectFor(params.get('project'))?.scope;
+}
+
+function askSync(scope) {
+  const version = workspaceFor(scope)?.version;
+  return version ? post('/api/project-sync', { action: 'refresh', scope, version }) : Promise.resolve();
+}
 
 function refreshControl() {
   const button = $('#refresh');
   const chooser = $('#refresh-workspaces');
-  const project = projectFor(params.get('project'));
-  const scope = selectedItem(originals)?.scope ?? project?.scope ?? (params.has('person') && params.get('scope'));
-  const targets = Object.entries(workspaces).flatMap(([key, workspace]) => {
-    const candidates = projects.filter(p => p.scope === key);
-    const target = project?.scope === key && project.shared ? project : candidates.find(p => p.shared) ?? candidates[0];
-    return workspace.version && target ? [{ key, workspace, target }] : [];
-  });
-  if (!targets.length) return;
-  button.hidden = false;
-  const active = targets.find(({ key }) => key === scope);
-  async function refresh({ workspace, target }) {
-    button.disabled = true;
-    const warning = $('#warning');
-    try {
-      await save({ action: 'refresh', team: workspace.version, project: target.id });
-      if (!$('form[data-dirty]')) return location.reload();
-      warning.dataset.state = 'status';
-      warning.setAttribute('role', 'status');
-      warning.textContent = workspace.name + ' updated. Save or copy your draft before reloading.';
-    } catch (error) {
-      delete warning.dataset.state;
-      warning.setAttribute('role', 'alert');
-      warning.textContent = error.message;
-    } finally {
-      button.disabled = false;
-      warning.hidden = false;
-    }
+  const targets = Object.entries(workspaces).filter(([, workspace]) => workspace.version);
+  button.hidden = !targets.length;
+  const scope = activeScope();
+  function refresh(key) {
+    askSync(key).then(poll).catch(() => {
+      syncLost = true;
+      showSync();
+    });
   }
-  if (active) {
-    button.title = 'Refresh ' + active.workspace.name;
-    button.setAttribute('aria-label', button.title);
-    button.onclick = () => refresh(active);
+  if (workspaceFor(scope)) {
+    button.title = 'Refresh ' + workspaceFor(scope).name;
+    button.onclick = () => refresh(scope);
   } else {
-    for (const target of targets) {
-      const option = el('button', { type: 'button', class: 'option' }, target.workspace.name);
+    button.title = 'Refresh team projects';
+    $('#refresh-targets').replaceChildren(...targets.map(([key, workspace]) => (
+      el('button', { type: 'button', class: 'option' }, workspace.name)
+    )).map((option, i) => {
       option.onclick = () => {
         chooser.close();
-        refresh(target);
+        refresh(targets[i][0]);
       };
-      $('#refresh-targets').append(option);
-    }
-    button.onclick = () => chooser.showModal();
+      return option;
+    }));
+    button.onclick = () => targets.length === 1 ? refresh(targets[0][0]) : chooser.showModal();
   }
+  button.setAttribute('aria-label', button.title);
 }
 
-async function load() {
+function conflictEditor(entry) {
+  const { body, result } = entry;
+  const labels = { title: 'Title', description: 'Description', project: 'Project', bucket: 'Filed in', plan: 'Plan',
+    kind: 'Kind', status: 'Status', assignee: 'Assignee', executor: 'Executor' };
+  const display = (key, value) => value === null ? 'Unset' : key === 'project' ? projectName(value) : key === 'bucket' ? buckets[value] : value;
+  const node = form(async data => {
+    const changes = { ...body.changes };
+    const before = { ...body.before };
+    for (const [key, current] of Object.entries(result.conflicts)) {
+      if (data[key] === 'team') {
+        delete changes[key];
+        delete before[key];
+      } else {
+        before[key] = current;
+      }
+    }
+    if (Object.keys(changes).length) {
+      await submitShared({ ...body, changes, before, replace: entry.id });
+    } else {
+      await post('/api/project-sync', { action: 'dismiss', scope: entry.scope, id: entry.id, operation: entry.operation });
+      knownSubmissions.delete(entry.id);
+    }
+    clearDraft();
+    showSync(true);
+  }, ...Object.entries(result.conflicts).map(([key, current]) => el('fieldset', {},
+    el('legend', {}, labels[key] ?? key),
+    ...[['team', 'Team version', current], ['mine', 'Your version', body.changes[key]]].map(([value, name, text]) => (
+      el('label', {}, el('input', { type: 'radio', name: key, value, required: '' }), el('span', {}, name),
+        el('span', { class: 'sync-value' }, display(key, text)))
+    )),
+  )), submit('Apply choices'));
+  const clearDraft = formDraft(node, [entry.scope, entry.id, entry.operation, 'conflict'], node.initial,
+    () => Object.fromEntries(new FormData(node)),
+    values => {
+      for (const radio of node.querySelectorAll('input[type=radio]')) radio.checked = values[radio.name] === radio.value;
+    });
+  return node;
+}
+
+function showSync(force = false) {
+  const panel = $('#sync-status');
+  const outgoing = drafts.submissions();
+  const entries = [...knownSubmissions.values()].filter(entry => entry.state !== 'confirmed');
+  const active = activeScope();
+  const offline = Object.entries(syncStates).filter(([scope, job]) => job.state === 'offline' &&
+    workspaceFor(scope) && (!active || active === scope));
+  const current = selectedItem(items);
+  const signature = JSON.stringify([outgoing, entries, offline.map(([scope]) => scope), syncLost]);
+  if (signature === renderedSync || !force && panel.contains(document.activeElement)) return;
+  renderedSync = signature;
+  panel.replaceChildren();
+  const status = el('p', { role: 'status' });
+  if (syncLost) status.append('Panel unavailable. Changes stay on this device until it reconnects.');
+  else if (offline.length) status.append(offline.map(([scope]) => workspaceFor(scope).name).join(', ') + ' offline. Oner will retry.');
+  panel.append(status);
+  const count = outgoing.length + entries.filter(entry => entry.state === 'pending').length;
+  if (count) panel.append(el('p', { role: 'status' }, count === 1 ? 'One change waiting to sync' : count + ' changes waiting to sync'));
+  for (const entry of entries) {
+    const item = itemFor(items, entry.uuid, entry.scope);
+    const inContext = current && current.uuid === entry.uuid && current.scope === entry.scope;
+    const title = entry.state === 'conflict' ? 'Review changes' : entry.state === 'blocked' ? 'Change needs attention' : 'Waiting to sync';
+    if (entry.state === 'pending' && !inContext && entry.action !== 'create') continue;
+    const detail = fold(item ? title + ' · ' + item.title : title);
+    if (!inContext && item) detail.append(link(recordPath(item), 'Open record'));
+    if (entry.state === 'conflict') detail.append(conflictEditor(entry));
+    else {
+      const error = el('p', { role: 'alert' }, entry.result?.error);
+      const draft = Object.values(entry.body.changes ?? { text: entry.body.text ?? entry.body.title, description: entry.body.description })
+        .filter(value => value != null).join('\n\n');
+      detail.append(error, el('textarea', { readonly: '', 'aria-label': 'Submitted text' }, draft));
+      if (entry.state === 'blocked') {
+        const action = (label, action) => button(label, async () => {
+          try {
+            const result = await post('/api/project-sync', { action, scope: entry.scope, id: entry.id, operation: entry.operation });
+            if (action === 'dismiss') knownSubmissions.delete(entry.id);
+            else knownSubmissions.set(entry.id, result);
+            showSync(true);
+          } catch (e) { error.textContent = e.message; }
+        });
+        detail.append(el('div', { class: 'actions' }, action('Retry', 'retry'), action('Dismiss', 'dismiss')));
+      }
+    }
+    panel.append(detail);
+  }
+  panel.hidden = !status.textContent && !count && !panel.querySelector('details');
+}
+
+function readSnapshot() {
   const activity = agents && params.get('bucket') === 'activity' && params.get('project');
   const url = new URL('/api/projects', location.origin);
   if (activity) url.searchParams.set('activity', activity);
@@ -836,11 +1066,16 @@ async function load() {
     url.searchParams.set('shared', params.get('item'));
     url.searchParams.set('scope', params.get('scope'));
   }
-  const response = await fetch(url);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
-  projects = data.projects;
+  return fetch(url).then(async response => {
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  });
+}
+
+function setProjectData(data) {
   workspaces = data.workspaces;
+  projects = data.projects;
   pilotProject = data.pilotProject;
   const from = params.get('project');
   if (Object.hasOwn(data.projectAliases, from)) params.set('project', data.projectAliases[from]);
@@ -853,7 +1088,78 @@ async function load() {
       comments: i.comments.filter(c => agents || !c.agentActivity),
     }))
     .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+}
+
+function applySnapshot(data) {
+  workspaces = data.workspaces;
+  $('#warning').textContent = data.warning ?? '';
+  $('#warning').hidden = !data.warning;
+  if (lastSnapshot && $('form[data-dirty], form[inert], dialog[open], .menu, :is(main,footer) :focus, .toolbar:not([hidden])')) {
+    const updated = selectedItem(data.items);
+    if (updated) detailComments?.(updated.comments.filter(c => agents || !c.agentActivity));
+    if (dialog.open && searchSnapshot !== data) {
+      searchSnapshot = data;
+      setProjectData(data);
+      search(true);
+    }
+    return;
+  }
+  if (lastSnapshot === data) return;
+  const update = !lastSnapshot || JSON.stringify([data.projects, data.items, data.people, data.workspaces]) !==
+    JSON.stringify([lastSnapshot.projects, lastSnapshot.items, lastSnapshot.people, lastSnapshot.workspaces]);
+  lastSnapshot = data;
+  if (!update) return;
+  setProjectData(data);
   refreshControl();
+  const scroll = [main, $('article'), $('.metadata')].map(node => node?.scrollTop);
+  render();
+  [main, $('article'), $('.metadata')].forEach((node, i) => { if (node) node.scrollTop = scroll[i] ?? 0; });
+  renderedSync = '';
+  showSync();
+}
+
+function updateProjects() {
+  loading ??= readSnapshot().then(data => {
+    newestSnapshot = data;
+    applySnapshot(data);
+  }).finally(() => { loading = undefined; });
+  return loading;
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    await Promise.allSettled(drafts.submissions().map(handOff));
+    const response = await fetch('/api/project-sync');
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    const previous = syncStates;
+    syncStates = data.workspaces;
+    knownSubmissions.clear();
+    for (const entry of data.submissions) knownSubmissions.set(entry.id, entry);
+    if (syncLost || JSON.stringify(previous) !== JSON.stringify(syncStates)) await updateProjects();
+    else if (newestSnapshot && newestSnapshot !== lastSnapshot) applySnapshot(newestSnapshot);
+    syncLost = false;
+  } catch {
+    syncLost = true;
+  } finally {
+    polling = false;
+    showSync();
+  }
+}
+
+async function wake() {
+  if (!lastSnapshot) return;
+  const scope = activeScope();
+  const scopes = scope ? [scope] : Object.keys(workspaces);
+  await Promise.allSettled(scopes.map(askSync));
+  await poll();
+}
+
+async function load() {
+  drafts = await projectDrafts(profile);
+  await updateProjects();
   const toggle = $('#agents');
   const next = new URL(location.href);
   if (agents) {
@@ -869,11 +1175,12 @@ async function load() {
   } else next.searchParams.set('agents', '1');
   toggle.href = next.href;
   toggle.hidden = false;
-  if (data.warning) {
-    $('#warning').textContent = data.warning;
-    $('#warning').hidden = false;
-  }
-  render();
   $('#search').disabled = false;
+  addEventListener('focus', wake);
+  addEventListener('online', wake);
+  addEventListener('pageshow', event => { if (event.persisted) wake(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  setInterval(() => { if (!document.hidden) poll(); }, 1500);
+  await wake();
 }
 load().catch(() => main.replaceChildren('Could not load projects. ', link(location.href, 'Retry')));

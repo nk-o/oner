@@ -17,6 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { EditorError } from '../panel/editor.mjs';
 import { createPanel } from '../panel/index.mjs';
+import { createProjectSync, projectSubmissions, resolveProjectSubmission, syncInterval } from '../panel/project-sync.mjs';
 import { media, projects } from '../panel/projects.mjs';
 import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
 
@@ -39,7 +40,7 @@ const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path));
 const assets = new Map(['/index.html', '/panel.js', '/range.js', '/projects.html', '/projects.js', '/project-model.mjs',
-  '/project-controls.js', '/projects.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
+  '/project-controls.js', '/project-drafts.js', '/projects.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
   .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
 
@@ -144,6 +145,8 @@ function workspaceRequest(path, body) {
   });
 }
 
+const projectSync = createProjectSync((scope, version) => workspaceRequest('project-sync', { scope, version }));
+
 function handler(port, panel) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   return async (req, res) => {
@@ -155,12 +158,30 @@ function handler(port, panel) {
         if (req.headers['x-token'] !== token) return send(res, 403, { error: 'Reload the page and try again.' });
         if (req.method !== 'POST') return send(res, 405, { error: 'Not allowed.' });
       }
+      if (path === '/api/project-sync') {
+        if (req.method === 'GET') {
+          const protocol = { version: 1, interval: syncInterval };
+          if (url.searchParams.get('summary') === '1') return send(res, 200, protocol);
+          return send(res, 200, { ...protocol, workspaces: projectSync.states(), submissions: projectSubmissions() });
+        }
+        const body = await readBody(req, 2 * 1024 * 1024);
+        if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
+        const result = body.action === 'submit' && body.change && typeof body.change === 'object'
+          ? await workspaceRequest('project-submit', body.change)
+          : ['dismiss', 'retry'].includes(body.action) ? resolveProjectSubmission(body)
+          : body.action === 'refresh' ? projectSync.kick(body.scope, body.version)
+          : { status: 400, error: 'Invalid sync request.' };
+        if (result.state === 'pending') projectSync.kick(result.scope, result.team, true);
+        return send(res, result.status ?? (result.state === 'pending' ? 202 : 200), result);
+      }
       if (path === '/api/projects') {
         try {
           const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
           if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
-          const result = body && Object.hasOwn(body, 'team') ? await workspaceRequest(path, body)
-            : projects(body, url.searchParams.get('activity'), url.searchParams.get('shared'), url.searchParams.get('scope'));
+          const result = !body ? await workspaceRequest('project-read', Object.fromEntries(url.searchParams))
+            : !Object.hasOwn(body, 'team') ? projects(body)
+            : body.action === 'identify' ? await workspaceRequest(path, body)
+            : { status: 400, error: 'Submit team changes through workspace sync.' };
           return send(res, result.status ?? 200, result);
         } catch {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
@@ -185,7 +206,8 @@ function handler(port, panel) {
         if (path === '/' || path === '/projects') {
           res.setHeader('Referrer-Policy', 'no-referrer');
           res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
-          return send(res, 200, assets.get('/projects.html').toString().replace('__TOKEN__', token), 'text/html; charset=utf-8');
+          return send(res, 200, assets.get('/projects.html').toString()
+            .replace('__TOKEN__', token).replace('__DRAFT_PROFILE__', panelId), 'text/html; charset=utf-8');
         }
         if (path.startsWith('/project-media/')) {
           if (await media(path.slice('/project-media/'.length), req.headers.range, res).catch(() => res.headersSent)) return;
@@ -297,7 +319,16 @@ function listen(port, tries, panel) {
     console.error(`ui: ${err.message}`);
     process.exit(1);
   });
-  server.listen(port, '127.0.0.1', () => announce(port));
+  server.listen(port, '127.0.0.1', () => {
+    announce(port);
+    try {
+      for (const entry of projectSubmissions()) {
+        if (entry.state === 'pending') projectSync.kick(entry.scope, entry.team);
+      }
+    } catch {
+      console.error('ui: could not read the Projects outbox');
+    }
+  });
 }
 
 // The browser may stay in the foreground, so this waits only for the command to start.

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { onerHome } from '../skills/oneshot/oner-home.mjs';
 import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceNames } from '../skills/oneshot/team.mjs';
 import { taskId, taskStatus } from '../skills/oneshot/team-tasks.mjs';
@@ -73,6 +74,19 @@ export function confirmedHead(root, branch, requireBranch = false) {
 
 export function confirmed(root, branch, requireBranch = false) {
   return Boolean(confirmedHead(root, branch, requireBranch));
+}
+
+export function fetchedHead(repo, { branch, remote }) {
+  const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
+    cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+  try {
+    const url = git('remote', 'get-url', '--all', 'origin');
+    if (url !== remote && (!remote.startsWith('/') || url !== pathToFileURL(remote).href)) return null;
+    return git('rev-parse', '--verify', 'refs/remotes/origin/' + branch);
+  } catch {
+    return null;
+  }
 }
 
 function projectDetails(state, project, root, branch) {

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { projects as readProjects } from '../panel/projects.mjs';
+import { projectSubmissions, resolveProjectSubmission, submitProject, syncProjectWorkspace } from '../panel/project-sync.mjs';
 import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
 import { writerKey } from '../panel/workspace.mjs';
 
@@ -148,15 +149,60 @@ test('failed deliveries keep their scope across offline retries, permission chan
   assert.equal(head(), published);
 });
 
-test('two panels keep conflicting and offline drafts, share work and retry the same comment once', {
+test('submitted operations survive retries, lost acknowledgements and permission changes', t => {
+  const { a, b, robin, scope, project, remote, git } = setup(t);
+  assert.equal(b({ action: 'identify', name: 'Alex' }).writer, 'Alex');
+  const alice = robin.request().workspaces[scope];
+  const input = {
+    action: 'edit', uuid: guide.uuid, before: { title: guide.title }, changes: { title: 'Revised guide' },
+    project: project('Books'), team: alice.version, writer: alice.writer, operation: randomUUID(),
+  };
+  assert.equal(submitProject(input).state, 'pending');
+  assert.equal(submitProject(input).state, 'pending');
+  assert.equal(submitProject({ ...input, changes: { title: 'Different' } }).status, 409);
+
+  renameSync(remote, remote + '.offline');
+  assert.equal(syncProjectWorkspace(scope, alice.version).state, 'offline');
+  assert.equal(projectSubmissions()[0].state, 'pending');
+  renameSync(remote + '.offline', remote);
+  assert.deepEqual(a(input), { uuid: guide.uuid }, 'the remote accepted it before the local acknowledgement');
+  assert.deepEqual(b({ action: 'edit', uuid: guide.uuid, before: { title: 'Revised guide' }, changes: { title: 'Newest guide' } }), { uuid: guide.uuid });
+  robin.request();
+  assert.equal(syncProjectWorkspace(scope, alice.version).state, 'current');
+  assert.equal(projectSubmissions()[0].state, 'confirmed');
+  assert.equal(robin.request().items.find(item => item.uuid === guide.uuid).title, 'Newest guide');
+  assert.equal(submitProject(input).state, 'confirmed');
+
+  const note = { ...input, action: 'comment', id: randomUUID(), operation: randomUUID(), text: 'Private pending note' };
+  assert.equal(submitProject(note).state, 'pending');
+  changeAccess(robin.home, [origin], 'rules', 'default');
+  syncProjectWorkspace(scope, alice.version);
+  assert.equal(projectSubmissions().find(({ id }) => id === note.operation).state, 'blocked');
+  assert.doesNotMatch(git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json'), /Private pending note/);
+  changeAccess(robin.home, [origin], 'team', 'default');
+  assert.equal(resolveProjectSubmission({ action: 'retry', scope, id: note.operation, operation: note.operation }).state, 'pending');
+  syncProjectWorkspace(scope, alice.version);
+  assert.equal(projectSubmissions().find(({ id }) => id === note.operation).state, 'confirmed');
+
+  const stale = { ...note, operation: randomUUID(), id: randomUUID(), text: 'Before reconnect' };
+  assert.equal(submitProject(stale).state, 'pending');
+  const team = createTeam(robin.home, null, 'default');
+  team.connect('--personal');
+  createTeam(robin.home, null, 'default').connect(remote);
+  changeAccess(robin.home, [origin], 'team', 'default');
+  syncProjectWorkspace(scope, alice.version);
+  assert.equal(projectSubmissions().find(({ id }) => id === stale.operation).state, 'blocked');
+  assert.doesNotMatch(git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json'), /Before reconnect/);
+});
+
+test('two panels converge without manual refresh, recover offline work and resolve field conflicts', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   const { robin, alex, scope, remote, git } = setup(t);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   const servers = [];
-  async function open({ home }, width) {
-    const port = 5100 + process.pid % 200 + servers.length;
+  async function start({ home }, port = 5100 + process.pid % 200 + servers.length) {
     const server = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], {
       env: { ...process.env, HOME: home, ONER_WORKSPACE: home, ONER_CONFIG: '' },
     });
@@ -165,40 +211,63 @@ test('two panels keep conflicting and offline drafts, share work and retry the s
       server.once('exit', code => reject(new Error('Panel exited with ' + code)));
       server.stdout.once('data', data => resolve(/Panel: (\S+)/.exec(data)[1]));
     });
-    const page = await browser.newPage({ viewport: { width, height: 800 } });
-    page.setDefaultTimeout(5000);
+    return { server, url };
+  }
+  async function open(url, width) {
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(25_000);
     await page.goto(url + 'projects?item=' + guide.uuid + '&scope=' + scope);
     await page.locator('article').waitFor();
     assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
     return page;
   }
   try {
-    const a = await open(robin, 1280);
-    const b = await open(alex, 390);
+    const first = await start(robin);
+    const second = await start(alex);
+    const a = await open(first.url, 1280);
+    const b = await open(second.url, 390);
     const title = page => page.getByLabel('Title', { exact: true });
     const comment = page => page.locator('footer textarea');
     await title(a).fill('Revised guide');
     await title(b).fill('Unsent title');
+    await title(b).evaluate(node => node.setSelectionRange(2, 5));
     await title(a).press('Control+Enter');
-    await a.locator('article').getByText('Saved in default').waitFor();
+    await a.getByText('One change waiting to sync').waitFor({ state: 'hidden' });
+    await comment(a).fill('Reviewed');
+    await comment(a).press('Control+Enter');
+    await b.locator('.comment').getByText('Reviewed').waitFor();
+    assert.deepEqual(await title(b).evaluate(node => [node.value, node.selectionStart, node.selectionEnd]), ['Unsent title', 2, 5]);
     b.once('dialog', dialog => dialog.accept('Alex'));
     await title(b).press('Control+Enter');
-    await b.getByText('Compare in a new tab').waitFor();
-    assert.equal(await title(b).inputValue(), 'Unsent title');
-    await title(b).fill(guide.title);
-    await b.getByLabel('Refresh default').click();
-    await b.waitForFunction(() => document.querySelector('[name=title]')?.value === 'Revised guide');
+    await b.getByText('Review changes', { exact: false }).first().click();
+    assert.equal(await b.locator('#sync-status .sync-value').allTextContents().then(values => values.join('|')), 'Revised guide|Unsent title');
+    await b.getByRole('radio', { name: /Team version/ }).check();
+    await b.getByRole('button', { name: 'Apply choices' }).click();
+    await b.locator('#sync-status details').waitFor({ state: 'hidden' });
     renameSync(remote, remote + '.offline');
     await comment(b).fill('Read this later');
     await comment(b).press('Control+Enter');
-    await b.locator('footer [role=alert]').waitFor();
-    assert.equal(await comment(b).inputValue(), 'Read this later');
+    await b.getByText('One change waiting to sync').waitFor();
+    await title(b).fill('Private draft after restart');
+    const port = Number(new URL(second.url).port);
+    await new Promise(resolve => {
+      second.server.once('exit', resolve);
+      second.server.kill();
+    });
+    await start(alex, port);
+    b.on('dialog', dialog => dialog.accept());
+    await b.reload();
+    assert.equal(await title(b).inputValue(), 'Private draft after restart');
+    const tab = await b.context().newPage();
+    await tab.goto(b.url());
+    assert.equal(await title(tab).inputValue(), 'Revised guide');
+    await title(tab).fill('Independent tab draft');
+    assert.equal(await title(b).inputValue(), 'Private draft after restart');
+    await tab.close({ runBeforeUnload: false });
     renameSync(remote + '.offline', remote);
-    await comment(a).fill('Reviewed');
-    await Promise.all([comment(b).press('Control+Enter'), comment(a).press('Control+Enter')]);
+    await b.evaluate(() => dispatchEvent(new Event('online')));
     await b.locator('.comment').getByText('Read this later').waitFor();
-    await a.locator('.comment').getByText('Reviewed').waitFor();
-    await a.getByLabel('Refresh default').click();
     await a.locator('.comment').getByText('Read this later').waitFor();
     assert.equal(await a.locator('.comment').count(), 2);
     assert.equal(await a.locator('.comment').filter({ hasText: 'Read this later' }).locator('.line')
@@ -207,13 +276,20 @@ test('two panels keep conflicting and offline drafts, share work and retry the s
     await a.getByRole('option', { name: 'Document', exact: true }).click();
     await comment(a).fill('New reference\nNotes');
     await comment(a).press('Enter');
-    await a.waitForFunction(() => document.querySelector('[name=title]')?.value === 'New reference');
-    await b.getByLabel('Refresh default').click();
-    await b.locator('.comment').getByText('Reviewed').waitFor();
-    await b.goto(new URL(b.url()).origin + new URL(a.url()).pathname + new URL(a.url()).search, { waitUntil: 'load' });
+    await b.getByRole('button', { name: 'Search', exact: true }).click();
+    const search = b.getByRole('searchbox', { name: 'Search projects' });
+    await search.fill('New reference');
+    await b.waitForFunction(async () => (await (await fetch('/api/projects')).json()).items.some(item => item.title === 'New reference'));
+    await search.press('Escape');
+    await title(b).fill('Revised guide');
+    await a.getByRole('button', { name: 'Search', exact: true }).click();
+    await a.getByRole('searchbox', { name: 'Search projects' }).fill('New reference');
+    const reference = await a.getByRole('link', { name: /New reference/ }).getAttribute('href');
+    await b.goto(new URL(reference, b.url()).href);
     assert.equal(await title(b).inputValue(), 'New reference');
     const changes = git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json');
     assert.doesNotMatch(changes, /Unsent title/);
+    assert.doesNotMatch(changes, /Private draft after restart|Independent tab draft/);
     assert.equal(changes.split('Read this later').length, 2);
     const books = robin.request().projects.find(p => p.name === 'Books').id;
     git('pull', '-q', '--ff-only', remote, 'main');

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { constants, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commit } from '../skills/oneshot/state-lock.mjs';
@@ -8,6 +9,12 @@ export const pilot = 'visual-portfolio';
 export const present = value => typeof value === 'string' && value.trim().length > 0;
 export const hasLegacyWork = root => Boolean(lstatSync(join(root, 'products'), { throwIfNoEntry: false }));
 export const emptyChanges = () => ({ version: 1, items: [], edits: [] });
+
+export function submissionDigest(body) {
+  const canonical = JSON.stringify(body, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+  return createHash('sha256').update(canonical).digest('hex');
+}
 
 export function workFolder(root) {
   const projects = join(root, 'projects');
@@ -26,10 +33,23 @@ export function trackedFile(folder, path) {
   return /^100(?:644|755) blob /.test(entry);
 }
 
-export function readChanges(folder, tracked = false) {
-  const raw = read(join(folder, tracked ? 'changes.json' : 'local.json'));
+export function readWork(repo, head) {
+  return file => {
+    const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
+      cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: Infinity,
+    });
+    const path = 'projects/work/' + file;
+    const entry = git('ls-tree', head, '--', path);
+    if (!entry) return null;
+    if (!/^100(?:644|755) blob /.test(entry)) throw new Error('Expected a regular tracked work file.');
+    return git('show', head + ':' + path);
+  };
+}
+
+export function readChanges(folder, tracked = false, snapshot) {
+  const raw = snapshot ? snapshot('changes.json') : read(join(folder, tracked ? 'changes.json' : 'local.json'));
   if (raw === null) return { raw, changes: emptyChanges() };
-  if (tracked && !trackedFile(folder, 'changes.json')) throw new Error('Unconfirmed team changes.');
+  if (tracked && !snapshot && !trackedFile(folder, 'changes.json')) throw new Error('Unconfirmed team changes.');
   const changes = JSON.parse(raw);
   if (changes.version !== 1 || !Array.isArray(changes.items) || !Array.isArray(changes.edits)) throw new Error('Invalid work changes.');
   return { raw, changes };
@@ -74,12 +94,12 @@ export function records(rows, project) {
   return [...items.values()];
 }
 
-export function catalogItems(root, ids, warnings, tracked = false) {
+export function catalogItems(root, ids, warnings, tracked = false, snapshot) {
   const items = [];
   if (ids && !ids.size) return items;
-  const raw = read(join(root, 'catalog.json'));
+  const raw = snapshot ? snapshot('catalog.json') : read(join(root, 'catalog.json'));
   if (raw === null) return items;
-  if (tracked && !trackedFile(root, 'catalog.json')) throw new Error();
+  if (tracked && !snapshot && !trackedFile(root, 'catalog.json')) throw new Error();
   const catalog = JSON.parse(raw);
   if (catalog.version !== 1 || !Array.isArray(catalog.projects)) throw new Error();
   for (const entry of catalog.projects) {

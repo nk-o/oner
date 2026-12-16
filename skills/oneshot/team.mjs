@@ -769,12 +769,13 @@ export function createTeam(store, repo, name) {
   // Bring the local copy to the team's latest version, replay local edits on it, and push.
   // Returns { online, pushed, outcomes, error, busy }.
   // `extra` operations are pushed in this sync or not at all: they never wait in the queue.
-  function sync({ timeout = GIT_TIMEOUT, push = true, extra = [], updateWork } = {}) {
-    if (!canRead()) return { online: false, personal: true };
+  function sync({ timeout = GIT_TIMEOUT, push = true, extra = [], updateWork, readConnection = false } = {}) {
+    const canSync = () => readConnection ? !push && !updateWork && initial?.mode === 'team' && same(config(), initial) : canRead();
+    if (!canSync()) return { online: false, personal: true };
     if (!lock(lockDir)) return { online: false, busy: true };
     let unconfirmed = false;
     try {
-      if (!canRead()) return { online: false, personal: true };
+      if (!canSync()) return { online: false, personal: true };
       if (!matchesDestination(git(clone, ['remote', 'get-url', '--all', 'origin']))) {
         throw new TeamRefusal('The workspace fetch address changed. Reconnect before syncing.');
       }
@@ -787,7 +788,17 @@ export function createTeam(store, repo, name) {
       }
       for (let attempt = 0; attempt < 5; attempt += 1) {
         try {
-          git(clone, ['fetch', '--quiet', '--prune', 'origin'], { timeout });
+          if (readConnection) {
+            const ref = `refs/heads/${branch}`;
+            const [tip] = git(clone, ['ls-remote', '--refs', 'origin', ref], { timeout }).split(/\s/);
+            if (!tip || tip === hasRemoteBranch() && tip === git(clone, ['rev-parse', 'HEAD'], { allowFail: true })) {
+              return { online: true, pushed: false, outcomes: {} };
+            }
+            if (git(clone, ['status', '--porcelain', '--ignored'])) return { online: false };
+            git(clone, ['fetch', '--quiet', '--no-tags', 'origin', `+${ref}:refs/remotes/origin/${branch}`], { timeout });
+          } else {
+            git(clone, ['fetch', '--quiet', '--prune', 'origin'], { timeout });
+          }
         } catch (error) {
           return { online: false, error: error.message };
         }

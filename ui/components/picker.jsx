@@ -101,6 +101,7 @@ export function picker(name, label, options, initial, config = {}) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     config.onChange?.(value);
   };
+  host.dispose = () => root.unmount();
   render();
   return host;
 }
