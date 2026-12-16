@@ -174,8 +174,16 @@ test('native Oner assignment links one shared outcome across agents and keeps te
 });
 
 test('personal edit receipts survive an intervening panel edit, reject key reuse and confirm repeated moves', t => {
-  const { cli, panel } = fixture(t);
+  const { root, cli, panel } = fixture(t);
   const project = 'personal';
+  const destination = 'visual-portfolio';
+  const work = join(root, 'Alex', 'workspace', 'projects', 'work');
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(work, destination + '.json'), JSON.stringify({
+    version: 1, project: { id: destination, name: 'Field guides' },
+    items: [{ uuid: randomUUID(), id: 'TEST-1', title: 'Imported guide', kind: 'task', bucket: 'work',
+      status: 'To do', description: '', comments: [], attachments: [] }],
+  }));
   const uuid = randomUUID();
   cli('create', { project, operation: uuid, title: 'Before' });
   const edit = { project, uuid, operation: randomUUID(), before: { title: 'Before' }, changes: { title: 'After' } };
@@ -185,7 +193,6 @@ test('personal edit receipts survive an intervening panel edit, reject key reuse
   assert.equal(cli('read', { project, uuid }).item.title, 'Before');
   assert.equal(cli('edit', { ...edit, changes: { title: 'Different' } }, 1).state, 'blocked');
   assert.equal(panel({ ...edit, action: 'edit', operation: 'bad' }).status, 400);
-  const destination = cli('list').projects.find(p => p.id !== project).id;
   const move = { project, uuid, operation: randomUUID(), before: { project }, changes: { project: destination } };
   assert.equal(cli('edit', move).state, 'confirmed');
   assert.equal(cli('edit', move).state, 'confirmed');
