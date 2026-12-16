@@ -9,7 +9,7 @@ const html = Object.fromEntries(Object.entries(tags).map(([tag, type]) => [type,
 function inline(value, marks = [], depth = 0) {
   if (depth > 12) return text(value, marks);
   const result = [];
-  const tokens = /<!--[\s\S]*?(?:-->|$)|\\[<\\*_`~[\]()!|#>+.-]|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|(!?)\[((?:\\.|[^\[\]\\])*)\]\([ \t]*(<[^<>\n]+>|(?:[^\s()\\]|\\.|\([^()]*\))+)(?:[ \t]+("[^"]*"|'[^']*'))?[ \t]*\)|<(strong|em|s|u|code)>(.+?)<\/\7>|<br\s*\/?>|(?<![*_/])(\*{1,3}|(?<!\w)_{1,3}|~~)(?!\s)(.+?)(?<!\s)\9(?![*/_])/gi;
+  const tokens = /<!--[\s\S]*?(?:-->|$)|\\[<\\*_`~[\]()!|#>+.-]|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|(!?)\[((?:\\.|[^\[\]\\])*)\]\([ \t]*(<[^<>\n]+>|(?:[^\s()\\]|\\.|\([^()]*\))+)(?:[ \t]+("[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*\)|<(strong|em|s|u|code)>((?:\\.|[^\\])+?)<\/\7>|<br\s*\/?>|(?<![*_/])(\*{1,3}|(?<!\w)_{1,3}|~~)(?!\s)(.+?)(?<!\s)\9(?![*/_])/gi;
   let at = 0;
   for (const match of value.matchAll(tokens)) {
     const [raw, ticks, code, image, label, href, title, tag, body, marker, content] = match;
@@ -23,20 +23,22 @@ function inline(value, marks = [], depth = 0) {
       if (image) result.push({ type: 'media', attrs: { ...attrs, alt: unescape(label) } });
       else result.push(...inline(label || href, [...marks, { type: 'link', attrs }], depth + 1));
     } else if (tag?.toLowerCase() === 'code') {
-      result.push(...text(body.replaceAll('&lt;', '<').replaceAll('&#91;', '[').replaceAll('&#93;', ']').replaceAll('&amp;', '&'), [...marks, mark('code')]));
+      result.push(...text(body.replace(/\\([\\[\]<])/g, '$1').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#91;', '[').replaceAll('&#93;', ']').replaceAll('&amp;', '&'), [...marks, mark('code')]));
     } else if (marker || tag) {
       const types = tag ? [tags[tag.toLowerCase()]] : marker === '~~' ? ['strike'] :
         marker.length === 3 ? ['bold', 'italic'] : [marker.length === 2 ? 'bold' : 'italic'];
       result.push(...inline(body || content, [...marks, ...types.map(mark)], depth + 1));
-    } else if (raw.startsWith('<!--')) result.push({ type: 'comment', attrs: { source: raw } });
-    else if (raw.startsWith('<')) result.push({ type: 'hardBreak' });
+    } else if (raw.startsWith('<!--')) {
+      if (raw.endsWith('-->')) result.push({ type: 'comment', attrs: { source: raw } });
+      else result.push(...text(raw, marks));
+    } else if (raw.startsWith('<')) result.push({ type: 'hardBreak' });
     else result.push(...text(raw.slice(1), marks));
     at = match.index + raw.length;
   }
   return result.concat(text(value.slice(at), marks));
 }
 
-const fenceLine = /^(\s*(?:>\s*)*)(`{3,}|~{3,})(.*)$/;
+const fenceLine = /^(\s*(?:>\s*)*)(`{3,}(?!`)(?!.*`)|~{3,})(.*)$/;
 const closes = (line, marker) => line.startsWith(marker) && !line.replaceAll(marker[0], '');
 const paragraph = value => ({ type: 'paragraph', content: inline(value) });
 const listLine = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/;
@@ -55,7 +57,20 @@ export function parse(source, depth = 0) {
   const parts = source.split(/(\r\n?|\n)/);
   const lines = parts.filter((_, i) => i % 2 === 0);
   const blocks = [];
+  const lastCommentEnd = lines.findLastIndex(line => line.includes('-->'));
   let i = 0;
+  function readText(first, indent = 0) {
+    let line = first;
+    while (i <= lastCommentEnd && line.lastIndexOf('<!--') > line.lastIndexOf('-->')) {
+      let close = i;
+      while (!lines[close].includes('-->')) close++;
+      for (const part of lines.slice(i, close + 1)) {
+        line += '\n' + (part.startsWith(' '.repeat(indent)) ? part.slice(indent) : part);
+      }
+      i = close + 1;
+    }
+    return line;
+  }
   function list(start) {
     const type = listType(start);
     const content = [];
@@ -65,19 +80,20 @@ export function parse(source, depth = 0) {
       const match = listLine.exec(lines[i]);
       if (!match || match[1].length !== indent || listType(match) !== type || !!match[3] !== numbered) break;
       const task = type === 'taskList';
-      const width = indent + (numbered ? match[3].length + 2 : 2);
-      let marker = fenceLine.exec(match[5])?.[2];
-      const children = [paragraph(marker ? '' : match[5])];
-      const continuation = marker ? [match[5]] : [];
+      const fence = fenceLine.test(match[5]);
       i++;
+      const markerWidth = indent + (numbered ? match[3].length + 2 : 2);
+      const children = [paragraph(fence ? '' : readText(match[5], markerWidth))];
+      const continuation = fence ? [match[5]] : [];
+      let width;
       while (i < lines.length) {
-        const space = lines[i].search(/\S/);
-        if (!marker && space <= indent) break;
-        const line = lines[i++].slice(Math.min(width, space < 0 ? width : space));
-        continuation.push(line);
-        const fence = fenceLine.exec(line);
-        if (!marker) marker = fence?.[2];
-        else if (fence && closes(fence[2] + fence[3].trim(), marker)) marker = null;
+        let next = i;
+        while (next < lines.length && !lines[next].trim()) next++;
+        if (next === lines.length || lines[next].search(/\S/) <= indent) break;
+        width ??= Math.min(markerWidth, lines[next].search(/\S/));
+        while (i < next) { continuation.push(''); i++; }
+        const current = lines[i++];
+        continuation.push(current.slice(Math.min(width, current.search(/\S/))));
       }
       if (continuation.length) children.push(...parse(continuation.join('\n'), depth + 1).content);
       content.push({ type: task ? 'taskItem' : 'listItem', attrs: task ? { checked: /x/i.test(match[4]) } : {},
@@ -96,25 +112,23 @@ export function parse(source, depth = 0) {
     if (fence) {
       const [, prefix, marker, info] = fence;
       const quote = prefix.includes('>') ? prefix : '';
+      const levels = quote.split('>').length - 1;
       const body = [];
       i++;
       while (i < lines.length) {
-        if (quote && !/^\s*>/.test(lines[i])) break;
-        const next = lines[i++];
-        const value = quote && next.startsWith(quote) ? next.slice(quote.length) :
-          quote ? next.replace(/^\s*> ?/, '') : next;
+        let value = lines[i];
+        let level = 0;
+        while (level < levels && /^\s*>/.test(value)) {
+          value = value.replace(/^\s*> ?/, '');
+          level++;
+        }
+        if (level < levels) break;
+        i++;
         if (closes(value.trim(), marker)) break;
         body.push(value);
       }
       block = /^linear-(image|embed)$/i.test(info.trim()) ? { type: 'embed' } :
         { type: 'codeBlock', attrs: { info: info.trim(), marker, quote }, content: text(body.join('\n')) };
-    } else if (line.includes('<!--') && inline(line).some(node =>
-      node.type === 'comment' && !node.attrs.source.endsWith('-->'))) {
-      i++;
-      while (i < lines.length) {
-        if (lines[i++].includes('-->')) break;
-      }
-      block = paragraph(parts.slice(start * 2, i * 2 - 1).join(''));
     } else if (item && depth < 24) block = list(item);
     else if (divider && divider.every(cell => /^:?-+:?$/.test(cell)) && divider.length === cells(line).length) {
       const rows = [cells(line)];
@@ -129,11 +143,11 @@ export function parse(source, depth = 0) {
         cell.startsWith(':') ? 'left' : null));
     } else {
       i++;
-      if (heading) block = { type: 'heading', attrs: { level: heading[1].length }, content: inline(heading[2]) };
-      else if (/^>\s?/.test(line)) block = { type: 'quote', content: inline(line.replace(/^>\s?/, '')) };
+      if (heading) block = { type: 'heading', attrs: { level: heading[1].length }, content: inline(readText(heading[2])) };
+      else if (/^>\s?/.test(line)) block = { type: 'quote', content: inline(readText(line.replace(/^>\s?/, ''))) };
       else if (/^\s*\{.*"linear-(image|embed)".*\}\s*$/i.test(line)) block = { type: 'embed' };
       else if (/^(---+|___+|\*\*\*+)\s*$/.test(line)) block = { type: 'rule' };
-      else block = paragraph(line);
+      else block = paragraph(readText(line));
     }
     const raw = parts.slice(start * 2, i * 2 - 1).join('');
     const newline = parts[start * 2 - 1] || parts[1] || '\n';
@@ -176,7 +190,7 @@ function renderInline(nodes) {
     else if (node.type === 'comment') output += node.attrs.source;
     else if (node.type === 'media') output += '![' + node.attrs.alt.replace(/[\\[\]]/g, '\\$&') + ']' + destination(node.attrs);
     else if (node.marks?.some(m => m.type === 'code')) {
-      output += explicit ? node.text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+      output += explicit ? node.text.replaceAll('\\', '\\\\').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
         .replaceAll('[', '&#91;').replaceAll(']', '&#93;') : '`' + node.text + '`';
     } else if (!marks.length && !node.text.includes('\\') && inline(node.text).every(part => part.type === 'text' && !part.marks.length)) output += node.text;
     else output += node.text.replace(/[\\*_`~[\]<]/g, '\\$&');

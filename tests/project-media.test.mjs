@@ -347,12 +347,18 @@ test('comments and fenced examples never publish a draft or hide the next real u
   const link = '/project-media/team/' + published;
   const examples = [
     ['<!--', draft, '-->'],
+    ['<!--', '--> <!--', draft, '-->'],
+    ['- First', '- Second <!--', '  ' + draft, '  -->'],
+    ['- First', '  - ~~~md', '', '    ' + draft, '    ~~~'],
+    ['> > ~~~md', '>> ' + draft, '>> ~~~'],
+    ['- ~~~md', '  Unclosed example'],
+    ['Use <!-- here'],
     ['> ~~~md', '> ' + draft, '> ~~~'],
     ['- ~~~md', '  ' + draft, '  ~~~'],
     ['10. Run', '    ~~~md', '    Example', '', '    ' + draft, '    ~~~', '11. Finish'],
   ];
   for (const lines of examples) {
-    for (const live of [embed(link), '![Map](<' + link + '>)', "![Map]( " + link + " 'title' )"]) {
+    for (const live of [embed(link), '![Map](<' + link + '> (A map))', '![Map](<' + link + '>)', "![Map]( " + link + " 'title' )"]) {
       const description = [...lines, '', live].join('\n');
       assert.deepEqual(projectMediaLinks(description), [{ team: true, scope: undefined, name: published }], description);
     }
