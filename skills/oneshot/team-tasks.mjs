@@ -73,7 +73,7 @@ function containsCycle(graph, start, links) {
 
 export function validateTask(task, state, checkText, refuse) {
   if (!keyPattern.test(task.outcome)) refuse('Use a stable tracker outcome ID.');
-  if (!sharedLink(task.tracker)) refuse('Use an HTTPS tracker link.');
+  if (task.tracker !== `oner:${task.outcome}` && !sharedLink(task.tracker)) refuse('Use an Oner reference or HTTPS tracker link.');
   if (typeof task.goal !== 'string' || !task.goal.trim()) refuse('Give the task a goal.');
   if (task.disposition && !dispositions.includes(task.disposition)) refuse('Use queued or deferred for the task disposition.');
   if (task.result && !sharedLink(task.result)) refuse('Use an HTTPS result link without credentials or a query string.');
@@ -236,6 +236,21 @@ export function taskSummary(task) {
 const executorSections = ['plan', 'checks', 'blockers'];
 const executorFields = ['next', 'result'];
 
+export function addTask(team, state, repo, project, { outcome, tracker, goal }) {
+  const home = tracker.startsWith('oner:') ? 'oner:' : new URL(tracker).host.toLowerCase();
+  const id = `t-${digest(`${home}\0${outcome.toLowerCase()}`).slice(0, 24)}`;
+  const existing = state.get(id);
+  if (existing) {
+    if (existing.project !== project.id || existing.repo.toLowerCase() !== repo.toLowerCase()) {
+      throw team.refusal('This tracker outcome is already registered in another repository.');
+    }
+    return { id };
+  }
+  const created = canonicalTask({ id, project: project.id, repo: team.repoKeyIn(project, repo),
+    outcome, tracker, goal, disposition: 'queued' });
+  return { id, message: team.queue({ op: 'create-task', project: created }) };
+}
+
 export function taskCommand(team, [action, id, section, key, extra], flags, repo, root) {
   const fail = (message) => { throw team.refusal(message); };
   const usage = 'Usage: workspace.mjs task <list|show|refresh|add|set|entry|start|pause|release|finish|archive|reopen> ...';
@@ -327,12 +342,8 @@ export function taskCommand(team, [action, id, section, key, extra], flags, repo
       const outcome = one('outcome');
       const tracker = one('tracker');
       if (!outcome || !tracker || !keyPattern.test(outcome) || !sharedLink(tracker)) fail('Give --outcome <stable tracker ID>, --tracker <HTTPS link> and --goal <one line>.');
-      const identity = `t-${digest(`${new URL(tracker).host.toLowerCase()}\0${outcome.toLowerCase()}`).slice(0, 24)}`;
-      const existing = state.get(identity);
-      if (existing) return `Task ${find(existing).id} already exists.\n`;
-      const created = canonicalTask({ id: identity, project: project.id, repo: team.repoKeyIn(project, repo),
-        outcome, tracker, goal: one('goal'), disposition: 'queued' });
-      return `Task ${identity}. ${team.queue({ op: 'create-task', project: created })}\n`;
+      const { id: identity, message } = addTask(team, state, repo, project, { outcome, tracker, goal: one('goal') });
+      return message ? `Task ${identity}. ${message}\n` : `Task ${identity} already exists.\n`;
     }
     case 'set': {
       if (section || Object.keys(flags).some((flag) => ![...fields, 'depends-on'].includes(flag))) fail(usage);
