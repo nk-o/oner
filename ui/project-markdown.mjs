@@ -3,24 +3,32 @@ const mark = type => ({ type });
 const symbols = { bold: '**', italic: '*', strike: '~~', underline: '<u>' };
 const unescape = value => value.replace(/\\([<\\*_`~[\]()!|#>+.-])/g, '$1');
 
+const tags = { strong: 'bold', em: 'italic', s: 'strike', u: 'underline', code: 'code' };
+const html = Object.fromEntries(Object.entries(tags).map(([tag, type]) => [type, tag]));
+
 function inline(value, marks = [], depth = 0) {
   if (depth > 12) return text(value, marks);
   const result = [];
-  const tokens = /\\[<\\*_`~[\]()!|#>+.-]|(`+)(.+?)\1|(!?)\[((?:\\.|[^\[\]\\])*)\]\(((?:[^\s()\\]|\\.|\([^()]*\))+)(?:\s+"([^"]*)")?\)|<u>(.+?)<\/u>|<br\s*\/?>|(?<![*/_])(\*{1,3}|_{1,3}|~~)(?!\s)(.+?)(?<!\s)\8(?![*/_])/gi;
+  const tokens = /<!--.*?(?:-->|$)|\\[<\\*_`~[\]()!|#>+.-]|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|(!?)\[((?:\\.|[^\[\]\\])*)\]\(((?:[^\s()\\]|\\.|\([^()]*\))+)(?:\s+"([^"]*)")?\)|<(strong|em|s|u|code)>(.+?)<\/\7>|<br\s*\/?>|(?<![*_/])(\*{1,3}|(?<!\w)_{1,3}|~~)(?!\s)(.+?)(?<!\s)\9(?![*/_])/gi;
   let at = 0;
   for (const match of value.matchAll(tokens)) {
-    const [raw, ticks, code, image, label, href, title, underlined, marker, content] = match;
+    const [raw, ticks, code, image, label, href, title, tag, body, marker, content] = match;
     result.push(...text(value.slice(at, match.index), marks));
-    if (ticks) result.push(...text(code, [mark('code')]));
-    else if (href) {
+    if (ticks) {
+      const padded = code.startsWith(' ') && code.endsWith(' ') && code.trim();
+      result.push(...text(padded ? code.slice(1, -1) : code, [...marks, mark('code')]));
+    } else if (href) {
       const attrs = { href: unescape(href), title: title ?? null };
       if (image) result.push({ type: 'media', attrs: { ...attrs, alt: unescape(label) } });
       else result.push(...inline(label || href, [...marks, { type: 'link', attrs }], depth + 1));
-    } else if (marker || underlined) {
-      const types = underlined ? ['underline'] : marker === '~~' ? ['strike'] :
+    } else if (tag?.toLowerCase() === 'code') {
+      result.push(...text(unescape(body), [...marks, mark('code')]));
+    } else if (marker || tag) {
+      const types = tag ? [tags[tag.toLowerCase()]] : marker === '~~' ? ['strike'] :
         marker.length === 3 ? ['bold', 'italic'] : [marker.length === 2 ? 'bold' : 'italic'];
-      result.push(...inline(underlined || content, [...marks, ...types.map(mark)], depth + 1));
-    } else if (raw.startsWith('<')) result.push({ type: 'hardBreak' });
+      result.push(...inline(body || content, [...marks, ...types.map(mark)], depth + 1));
+    } else if (raw.startsWith('<!--')) result.push(...text(raw, marks));
+    else if (raw.startsWith('<')) result.push({ type: 'hardBreak' });
     else result.push(...text(raw.slice(1), marks));
     at = match.index + raw.length;
   }
@@ -29,8 +37,8 @@ function inline(value, marks = [], depth = 0) {
 
 const paragraph = value => ({ type: 'paragraph', content: inline(value) });
 const listLine = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/;
-const listType = match => match[3] ? 'orderedList' : match[4] ? 'taskList' : 'bulletList';
-const cells = line => line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim());
+const listType = match => match[4] ? 'taskList' : match[3] ? 'orderedList' : 'bulletList';
+const cells = line => line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replaceAll('\\|', '|'));
 
 export function table(rows, alignments = []) {
   return { type: 'table', content: rows.map((row, i) => ({
@@ -40,29 +48,32 @@ export function table(rows, alignments = []) {
   })) };
 }
 
-export function parse(source) {
+export function parse(source, depth = 0) {
   const parts = source.split(/(\r\n?|\n)/);
   const lines = parts.filter((_, i) => i % 2 === 0);
   const blocks = [];
   let i = 0;
-  function list(start, depth) {
+  function list(start) {
     const type = listType(start);
     const content = [];
+    const indent = start[1].length;
+    const numbered = !!start[3];
     while (i < lines.length) {
       const match = listLine.exec(lines[i]);
-      if (!match || match[1].length < start[1].length) break;
-      if (match[1].length > start[1].length) {
-        if (depth >= 24) break;
-        content.at(-1).content.push(list(match, depth + 1));
-        continue;
-      }
-      if (listType(match) !== type) break;
+      if (!match || match[1].length !== indent || listType(match) !== type || !!match[3] !== numbered) break;
       const task = type === 'taskList';
-      content.push({ type: task ? 'taskItem' : 'listItem', attrs: task ? { checked: /x/i.test(match[4]) } : {},
-        content: [paragraph(match[5])] });
+      const children = [paragraph(match[5])];
       i++;
+      const continuation = [];
+      while (i < lines.length && lines[i].search(/\S/) > indent) {
+        const line = lines[i++];
+        continuation.push(line.slice(Math.min(indent + 2, line.search(/\S/))));
+      }
+      if (continuation.length) children.push(...parse(continuation.join('\n'), depth + 1).content);
+      content.push({ type: task ? 'taskItem' : 'listItem', attrs: task ? { checked: /x/i.test(match[4]) } : {},
+        content: children });
     }
-    return { type, attrs: start[3] ? { start: Number(start[3]) } : {}, content };
+    return { type, attrs: numbered ? { start: Number(start[3]) } : {}, content };
   }
   while (i < lines.length) {
     const start = i;
@@ -72,7 +83,7 @@ export function parse(source) {
     const item = listLine.exec(line);
     const divider = line.includes('|') && lines[i + 1]?.includes('|') && cells(lines[i + 1]);
     let block;
-    if (item) block = list(item, 0);
+    if (item && depth < 24) block = list(item);
     else if (fence) {
       const [, marker, info] = fence;
       i++;
@@ -113,33 +124,34 @@ function destination({ href, title }) {
 }
 
 function renderInline(nodes) {
+  // Adjacent or overlapping marks and marked spaces have ambiguous Markdown delimiters.
+  const explicit = nodes.some(({ text, marks }, i) => marks?.length &&
+    (/^\s|\s$/.test(text) || nodes[i - 1]?.marks?.length || /[*/_]$/.test(nodes[i - 1]?.text) ||
+     /^[*/_]/.test(nodes[i + 1]?.text) || marks.some(m => m.type === 'code') && text?.includes('`')));
   let output = '';
   const open = [];
   function close(index) {
     while (open.length > index) {
       const { type, attrs } = open.pop();
-      output += type === 'link' ? ']' + destination(attrs) : type === 'underline' ? '</u>' : symbols[type];
+      output += type === 'link' ? ']' + destination(attrs) : explicit || type === 'underline' ? '</' + html[type] + '>' : symbols[type];
     }
   }
   for (const node of nodes) {
-    const marks = (node.marks ?? []).filter(m => m.type !== 'code');
+    const marks = (node.marks ?? []).filter(m => explicit || m.type !== 'code');
     let same = 0;
     while (same < open.length && same < marks.length && open[same].type === marks[same].type &&
       (marks[same].type !== 'link' || destination(open[same].attrs) === destination(marks[same].attrs))) same++;
     close(same);
     for (const m of marks.slice(same)) {
-      output += m.type === 'link' ? '[' : symbols[m.type];
+      output += m.type === 'link' ? '[' : explicit ? '<' + html[m.type] + '>' : symbols[m.type];
       open.push(m);
     }
     if (node.type === 'hardBreak') output += '<br>';
     else if (node.type === 'media') output += '![' + node.attrs.alt.replace(/[\\[\]]/g, '\\$&') + ']' + destination(node.attrs);
     else if (node.marks?.some(m => m.type === 'code')) {
-      let size = 1;
-      for (const [run] of node.text.matchAll(/`+/g)) size = Math.max(size, run.length + 1);
-      const ticks = '`'.repeat(size);
-      output += ticks + node.text + ticks;
+      output += explicit ? node.text.replace(/[\\<\[\]]/g, '\\$&') : '`' + node.text + '`';
     } else if (!marks.length && !node.text.includes('\\') && inline(node.text).every(part => part.type === 'text' && !part.marks.length)) output += node.text;
-    else output += node.text.replace(/[\\*`[\]]|~~|__|<(?=\/?u>|br>)/gi, '\\$&');
+    else output += node.text.replace(/[\\*_`~[\]<]/g, '\\$&');
   }
   close(0);
   return output;
@@ -147,7 +159,7 @@ function renderInline(nodes) {
 
 function serialize({ type, content = [], attrs }) {
   switch (type) {
-    case 'embed': return '';
+    case 'embed': return attrs.original?.raw ?? '';
     case 'rule': return '---';
     case 'codeBlock': {
       const code = content[0]?.text ?? '';
@@ -168,13 +180,16 @@ function serialize({ type, content = [], attrs }) {
     case 'bulletList':
     case 'taskList':
       return content.map((item, index) => {
-        const prefix = type === 'orderedList' ? (attrs.start + index) + '. ' :
-          type === 'taskList' ? item.attrs.checked ? '- [x] ' : '- [ ] ' : '- ';
+        const number = type === 'orderedList' || attrs.start != null;
+        const marker = number ? (attrs.start + index) + '. ' : '- ';
+        const prefix = marker + (type === 'taskList' ? item.attrs.checked ? '[x] ' : '[ ] ' : '');
         return prefix + item.content.map(serialize).join('\n').replaceAll('\n', '\n  ');
       }).join('\n');
     case 'heading': return '#'.repeat(attrs.level) + ' ' + renderInline(content);
     case 'quote': return '> ' + renderInline(content);
-    case 'paragraph': return renderInline(content).replace(/^(#{1,6}|>|[-+]|\d+\.) (?=.)/, '\\$&');
+    case 'paragraph': return renderInline(content)
+      .replace(/^(\s*)(?=~~~|`{3}|---+\s*$|___+\s*$|\*{3,}\s*$|>|(?:#{1,6}|[-+*])\s)/, '$1\\')
+      .replace(/^(\s*\d{1,9})([.)])(?=\s)/, '$1\\$2');
     default: return content.map(serialize).join('\n');
   }
 }

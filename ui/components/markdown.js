@@ -5,7 +5,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { addRowAfter, addRowBefore, addColumnBefore, addColumnAfter, deleteRow, deleteColumn, deleteTable, selectedRect } from '@tiptap/pm/tables';
 import { bareLink } from './link.js';
-import { parse, remember, sourceOf, table } from './markdown-source.js';
+import { parse, remember, sourceOf, table } from '../project-markdown.mjs';
 import { extensions } from './editor-nodes.js';
 
 function bareLinks(doc, resolve) {

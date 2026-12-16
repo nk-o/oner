@@ -82,7 +82,7 @@ const Task = Node.create({
 function list(name, tag, find) {
   return Node.create({
     name, group: 'block list', content: name === 'taskList' ? 'taskItem+' : 'listItem+',
-    addAttributes: attrs(tag === 'ol' ? { start: 1 } : {}),
+    addAttributes: attrs(tag === 'ol' ? { start: 1 } : name === 'taskList' ? { start: null } : {}),
     parseHTML: tags(name === 'taskList' ? 'ul[data-tasks]' : tag),
     renderHTML: ({ node }) => [tag, tag === 'ol' ? { start: node.attrs.start } :
       name === 'taskList' ? { 'data-tasks': '' } : {}, 0],
@@ -142,7 +142,7 @@ export function extensions(resolve) {
       renderHTML: ({ mark }) => ['a', { href: resolve(mark.attrs.href), target: '_blank', rel: 'noreferrer' }, 0],
     }),
     ...Object.entries({ bold: 'strong b', italic: 'em i', strike: 's del', underline: 'u', code: 'code' }).map(([name, names]) =>
-      Mark.create({ name, code: name === 'code', excludes: name === 'code' ? '_' : name,
+      Mark.create({ name, code: name === 'code', excludes: name,
         parseHTML: tags(names), renderHTML: () => [names.split(' ')[0], 0] })),
   ];
 }

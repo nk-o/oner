@@ -155,9 +155,9 @@ export function Article({item}: {item: RecordItem}) {
       item.localCopy ? <a href={recordPath(item,false)}>Open local version</a> : null}
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
       <h1>{item.title}</h1><Description ready={ready} value={item.description} item={item}/></> :
-      <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit) => <>
+      <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit,dirty,busy) => <>
         <Title value={values.title} edit={value => edit('title',value)}/>
-        <Description ready={ready} item={item} value={values.description} onChange={value => edit('description',value)}/>
+        <Description ready={ready} busy={busy} item={item} value={values.description} onChange={value => edit('description',value)}/>
       </>}</Edit>}
     {!!item.attachments?.length && <h2>Materials</h2>}
     {item.attachments?.map(({localFile,url,title,mediaScope},i) => {

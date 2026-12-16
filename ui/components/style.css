@@ -112,6 +112,7 @@ textarea[name=title] { display: block; width: 100%; padding: 0; resize: none; ov
 .body { margin-bottom: 16px; }
 .prose { font-size: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .body .prose { outline: none; min-height: 56px; }
+.body .prose.keyboard-entry:focus-visible { outline: 2px solid #6b54b5; outline-offset: 4px; border-radius: 4px; }
 article textarea[name=title]:focus-visible { outline: 1px solid #d6d5dc; outline-offset: 5px; border-radius: 4px; }
 
 .prose p:empty { height: .85em; }
@@ -276,6 +277,7 @@ main.detail { display: contents; }
 .body .ProseMirror-selectednode { outline: 2px solid #6b54b5; outline-offset: 2px; }
 .body .prose :is(video,img[src]) { display: inline-block; vertical-align: middle; margin-block: 4px; }
 .body .prose .ProseMirror-separator { display: inline; border: 0; margin: 0; width: 0; height: 0; }
+body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 .toolbar { position: fixed; z-index: 8; display: flex; align-items: center; padding: 4px; border: 1px solid #0001; border-radius: 15px; background: white; box-shadow: var(--shadow-lg); }
 .toolbar button { min-width: 34px; min-height: 34px; padding: 4px 8px; justify-content: center; border-radius: 10px; font-size: 15px; gap: 4px; }
 .toolbar button:is([aria-pressed=true],[data-popup-open]) { background: #e8e8ec; }

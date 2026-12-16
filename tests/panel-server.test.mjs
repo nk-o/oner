@@ -435,6 +435,12 @@ test('editor commands preserve focus and selection through links, tables, lists 
   await select();
   await page.keyboard.press('Alt+F10');
   assert.equal(await button('Block type').evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press('Escape');
+  await page.getByRole('toolbar').waitFor({ state: 'hidden' });
+  assert.equal(await body.evaluate(el => el === document.activeElement), true);
+  await body.press('ArrowRight');
+  await select();
+  await page.keyboard.press('Alt+F10');
   await page.keyboard.press('Enter');
   await action('Task list').tap();
   await body.getByRole('checkbox').waitFor();
@@ -542,6 +548,53 @@ test('editor media handles a file once per paste or drop, retries, cancels and u
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   assert.equal((await getProjects()).items.find(i => i.uuid === uuid).description, '![Lake.gif](' + path + ')Notes');
   assert.deepEqual(errors, []);
+});
+
+test('editor round-trips overlapping marks, literal block prefixes, nested lists and code in cells', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const uuid = 'editor-round-trip';
+  const lines = ['One two three', '', 'Next paragraph', 'snake_case_name [`file.ts`](https://example.test/a)',
+    '1. [x] Done', '2. [ ] Next', '', '- First', '  | Command | Result |', '  | --- | --- |', '  | `ls \\| wc` | Output |',
+    '  More text', '- Last'];
+  seed([{ ...sourceItem, uuid, description: lines.join('\n') }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/projects?item=' + uuid));
+  const body = page.getByRole('textbox', { name: 'Description' });
+  await body.focus();
+  await page.keyboard.press('Control+Home');
+  for (const [key, count, reverse] of [['b', 7, false], ['i', 9, true]]) {
+    if (reverse) await body.locator('p').first().click();
+    for (let i = 0; i < count; i++) await page.keyboard.press(reverse ? 'Shift+ArrowLeft' : 'Shift+ArrowRight');
+    await page.keyboard.press('ControlOrMeta+' + key);
+  }
+  await page.keyboard.press('Escape');
+  await body.locator('p').nth(1).click();
+  await page.keyboard.type('~~~');
+  await body.locator('p').nth(3).click({ position: { x: 1, y: 8 } });
+  await page.keyboard.type('Added ');
+  await body.getByRole('checkbox').nth(1).click();
+  await body.locator('td').last().click();
+  await page.keyboard.type(' edited');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
+  await page.reload();
+  const first = body.locator('p').first();
+  assert.equal(await first.innerText(), 'One two three');
+  assert.equal(await first.locator('strong').innerText(), 'One two');
+  assert.equal(await first.locator('em').allTextContents().then(parts => parts.join('')), 'two three');
+  assert.equal(await body.locator('p').nth(1).innerText(), '~~~');
+  assert.equal(await body.locator('p').nth(2).innerText(), 'Next paragraph');
+  assert.equal(await body.locator('p').nth(3).innerText(), 'Added snake_case_name file.ts');
+  assert.equal(await body.locator('a code').innerText(), 'file.ts');
+  assert.equal(await body.locator('input:checked').count(), 2);
+  assert.equal(await body.locator('li table td code').innerText(), 'ls | wc');
+  assert.equal(await body.locator('li table + p, li .table-scroll + p').innerText(), 'More text');
 });
 
 test('touch links, clipboard lines, imported embeds and retired assignees stay editable', {

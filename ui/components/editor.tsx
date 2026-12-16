@@ -40,26 +40,28 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
     const update = () => refresh(i => i + 1);
     const reveal = () => { setDismissed(false); update(); };
     const close = (e: KeyboardEvent) => {
+      editor.view.dom.classList.toggle('keyboard-entry',e.key === 'Tab');
       if (e.isComposing || (e.target as Element).closest('.menu,.dialog')) return;
       if (e.key === 'Escape' && toolbar.current) {
-        setDismissed(true);
         editor.view.focus();
+        setDismissed(true);
       } else if (e.key === 'F10' && e.altKey && toolbar.current && editor.isFocused) {
         e.preventDefault();
         toolbar.current.querySelector('button')?.focus();
       }
     };
     const outside = (e: Event) => {
+      if (e.type === 'pointerdown') editor.view.dom.classList.remove('keyboard-entry');
       const target = e.target as Element;
       if (!target.closest('.body,.toolbar,.editor-menu,.dialog,.overlay')) setDismissed(true);
     };
     editor.on('transaction', update).on('selectionUpdate', reveal).on('focus', reveal);
-    document.addEventListener('keydown',close);
+    document.addEventListener('keydown',close,true);
     document.addEventListener('focusin',outside);
     document.addEventListener('pointerdown',outside);
     return () => {
       editor.off('transaction', update).off('selectionUpdate', reveal).off('focus', reveal);
-      document.removeEventListener('keydown',close);
+      document.removeEventListener('keydown',close,true);
       document.removeEventListener('focusin',outside);
       document.removeEventListener('pointerdown',outside);
     };
@@ -75,7 +77,8 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
       const bounds = host.getBoundingClientRect();
       const viewport = window.visualViewport;
       const top = Math.max(bounds.top, panel.top, viewport?.offsetTop ?? 0);
-      const bottom = Math.min(panel.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+      const footer = document.querySelector('footer')?.getBoundingClientRect();
+      const bottom = Math.min(footer?.top ?? panel.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight);
       bar.hidden = false;
       if (editor.state.selection !== selection) return;
       const start = editor.view.coordsAtPos(selection.from);
@@ -83,11 +86,14 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
       const grid = table ? (editor.view.domAtPos(selection.from).node.parentElement?.closest('table'))?.getBoundingClientRect() : null;
       const above = (grid && grid.top - bar.offsetHeight - 7 >= top ? grid.top : start.top) - bar.offsetHeight - 7;
       const below = (grid && grid.bottom + bar.offsetHeight + 7 <= bottom ? grid.bottom : end.bottom) + 7;
-      const y = above >= top ? above : below + bar.offsetHeight <= bottom ? below : top;
+      const dock = !table && !media && above < top && start.top < bottom - 2 * bar.offsetHeight;
+      bar.toggleAttribute('data-dock', dock);
+      const y = dock ? bottom - bar.offsetHeight - 6 :
+        above >= top ? above : below + bar.offsetHeight <= bottom ? below : top;
       bar.hidden = end.bottom < top || start.top > bottom || bottom - top < bar.offsetHeight;
       if (bar.hidden) return;
       bar.style.top = y + 'px';
-      const center = (start.left + end.right - bar.offsetWidth) / 2;
+      const center = dock ? (bounds.left + bounds.right - bar.offsetWidth) / 2 : (start.left + end.right - bar.offsetWidth) / 2;
       const right = bounds.right - bar.offsetWidth;
       const left = Math.min(bounds.left, panel.right - bar.offsetWidth - 8);
       bar.style.left = (table && selection.empty ? right : Math.max(left, Math.min(right, center))) + 'px';
@@ -184,7 +190,7 @@ function LinkDialog({editor,item,close}: {editor:Editor;item:RecordItem;close:()
   </Modal>;
 }
 
-export function Description({item,value,onChange,ready}: {item:RecordItem; value:string; onChange?:(value:string)=>void; ready:()=>void}) {
+export function Description({item,value,onChange,ready,busy}: {busy?:boolean; item:RecordItem; value:string; onChange?:(value:string)=>void; ready:()=>void}) {
   const host = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [editor,setEditor] = useState<Editor>();
@@ -284,8 +290,8 @@ export function Description({item,value,onChange,ready}: {item:RecordItem; value
     {editor && onChange && <>
       <input hidden ref={picker} type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime"
         onChange={e => { add(editor,[...e.target.files!],editor.state.selection.from); e.target.value=''; }}/>
-      <Tools editor={editor} pick={()=>picker.current?.click()} openLink={()=>setLink(true)}/>
-      {link && <LinkDialog editor={editor} item={item} close={()=>setLink(false)}/>}
+      {!busy && <Tools editor={editor} pick={()=>picker.current?.click()} openLink={()=>setLink(true)}/>}
+      {!busy && link && <LinkDialog editor={editor} item={item} close={()=>setLink(false)}/>}
       {!!uploads.current.size && <div className="uploads">{[...uploads.current].map((upload,i)=><div className="upload" data-dirty="" key={i}>
         <span>{upload.file.name}</span>
         {upload.error ? <><span role="alert">{upload.error}</span>

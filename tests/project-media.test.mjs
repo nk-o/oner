@@ -9,7 +9,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
 
 const projectId = 'p-0ffff00000';
@@ -25,9 +25,14 @@ const embed = href => '![Preview](' + href + ')';
 const git = (root, ...args) => execFileSync('git', ['-C', root, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
 const repo = resolve('.');
 
-function temporary(t) {
+const roots = [];
+after(() => {
+  for (const root of roots) rmSync(root, { force: true, recursive: true });
+});
+
+function temporary() {
   const root = mkdtempSync(join(tmpdir(), 'project-media-'));
-  t.after(() => rmSync(root, { force: true, recursive: true }));
+  roots.push(root);
   return root;
 }
 
@@ -118,8 +123,8 @@ async function client(t, root, remote) {
     const { id: project, scope } = projects.find(p => p.workspace === 'atlas');
     return { project, scope, team: workspaces[scope].version };
   };
-  await start();
   t.after(stop);
+  await start();
   return { get, post, upload, cancelUpload, data, binding, workspace, start, stop, get base() { return base; } };
 }
 
@@ -141,7 +146,7 @@ const submit = (client, binding, uuid, before, description, writer) => client.po
 });
 
 test('personal uploads are authenticated, preserve Markdown and survive a panel restart', async t => {
-  const c = await client(t, temporary(t));
+  const c = await client(t, temporary());
   const binding = { project: 'personal', uuid: first };
   assert.equal((await c.post('/api/projects', { ...binding, action: 'create', kind: 'document', title: 'Guide', description: markdown })).status, 200);
   assert.equal((await c.upload(binding, image, undefined, { 'X-Token': '' })).status, 403);
@@ -165,7 +170,7 @@ test('personal uploads are authenticated, preserve Markdown and survive a panel 
 });
 
 test('team uploads are private until the same record submits a real media link', async t => {
-  const root = temporary(t);
+  const root = temporary();
   const remote = teamRemote(root);
   const a = await client(t, join(root, 'a'), remote);
   const b = await client(t, join(root, 'b'), remote);
@@ -239,7 +244,7 @@ test('team uploads are private until the same record submits a real media link',
 test('two editors keep private selections and resolve an offline description conflict with media', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const root = temporary(t);
+  const root = temporary();
   const remote = teamRemote(root);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
@@ -298,4 +303,39 @@ test('two editors keep private selections and resolve an offline description con
   assert.equal(await box.isChecked(), true);
   assert.deepEqual(await a.panel.data().then(data => data.items[0].description),
     await b.page.inputValue('[name=description]'));
+});
+
+test('media between literal backticks in separate paragraphs is published', async () => {
+  const { projectMediaLinks } = await import('../panel/project-media.mjs');
+  const link = embed('/project-media/team/' + name(image));
+  const description = ['Press the ` key', link, 'Press ` again'].join('\n\n');
+  assert.deepEqual(projectMediaLinks(description), [{ team: true, scope: undefined, name: name(image) }]);
+});
+
+test('a submitted image follows the same record moved between two approved projects', async t => {
+  const root = temporary();
+  const remote = teamRemote(root);
+  const other = 'example.test/studio/research';
+  const id = 'p-1ffff00000';
+  const source = join(root, 'source');
+  writeFileSync(join(source, 'projects', id + '.json'), JSON.stringify({ id, name: 'Research', repos: { [other]: { role: 'app' } } }));
+  git(source, 'add', '.');
+  git(source, 'commit', '-qm', 'Research project');
+  git(source, 'push', '-q', remote, 'main');
+  const a = await client(t, join(root, 'a'), remote);
+  changeAccess(a.workspace, [origin, other], 'team', 'atlas');
+  const data = await a.data();
+  const project = data.projects.find(p => p.name === 'Atlas');
+  const binding = { project: project.id, scope: project.scope, team: data.workspaces[project.scope].version };
+  const writer = 'Ada';
+  await a.post('/api/projects', { ...binding, action: 'identify', name: writer });
+  const image = variant(83);
+  const { href } = await a.upload({ ...binding, uuid: first }, image);
+  const target = data.projects.find(p => p.name === 'Research').id;
+  await a.post('/api/project-sync', { action: 'submit', change: { ...binding, uuid: first, writer,
+    operation: randomUUID(), action: 'edit', before: { project: project.id }, changes: { project: target } } });
+  await until(a.data, data => data.items.find(row => row.uuid === first).project === target);
+  await submit(a, binding, first, markdown, markdown + '\n' + embed(href), writer);
+  await until(() => filesAtHead(remote), paths => paths.includes(filePath(image)));
+  assert.deepEqual(git(remote, 'show', 'HEAD:' + filePath(image)), image);
 });

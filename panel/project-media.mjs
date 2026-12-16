@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parse } from '../ui/project-markdown.mjs';
 import { TeamRefusal } from '../skills/oneshot/team.mjs';
 
 export const mediaTypes = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
@@ -90,27 +91,19 @@ export function previewProjectMedia(root, connection, projects, name) {
   }
 }
 
-// Match editor links and embeds. Code, escaped punctuation and HTML comments are literal text.
-const markdown = /<!--[^]*?(?:-->|$)|\\[^\r\n]|(?<!`)(?<ticks>`+)(?!`)[^]*?(?<!`)\k<ticks>(?!`)|!?\[(?:\\.|[^\[\]\\\r\n])*\]\([ \t]*<?\/project-media\/(?:(?<team>team)\/(?:(?<scope>[a-f0-9]{64})\/)?|personal\/)(?<name>[a-f0-9]{64}\.(?:png|jpg|webp|gif|mp4|webm|mov))(?:[?#][^\s<>()]*)?>?(?:[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'))?[ \t]*\)/g;
-
 export function projectMediaLinks(description) {
-  let fence;
-  const active = [];
-  for (const line of description.split(/\r\n?|\n/)) {
-    const marker = /^(?:[ \t]*>[ \t]*)*[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})([^\r\n]*)$/.exec(line);
-    if (fence) {
-      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
-      continue;
-    }
-    if (marker) fence = marker[1];
-    else active.push(line);
-  }
+  if (!description.includes('/project-media/')) return [];
   const refs = new Map();
-  for (const { groups } of active.join('\n').matchAll(markdown)) {
-    if (!groups.name) continue;
-    const ref = { team: Boolean(groups.team), scope: groups.scope, name: groups.name };
-    refs.set(JSON.stringify(ref), ref);
+  function add(href) {
+    const match = /^\/project-media\/(?:(team)\/(?:([a-f0-9]{64})\/)?|personal\/)([a-f0-9]{64}\.(?:png|jpg|webp|gif|mp4|webm|mov))(?:[?#].*)?$/.exec(href);
+    if (match) refs.set(match[0], { team: Boolean(match[1]), scope: match[2], name: match[3] });
   }
+  function visit(node) {
+    if (node.type === 'media') add(node.attrs.href);
+    for (const mark of node.marks ?? []) if (mark.type === 'link') add(mark.attrs.href);
+    node.content?.forEach(visit);
+  }
+  visit(parse(description));
   return [...refs.values()];
 }
 
@@ -126,9 +119,17 @@ export function* projectMediaFiles(root, binding, description, previous, publish
     const { name } = ref;
     if (names.has(name)) continue;
     names.add(name);
-    const dir = directory(root, [...staged(binding, name), binding.project]);
-    const file = dir && join(dir, hash(binding.uuid));
-    const stat = file && lstatSync(file, { throwIfNoEntry: false });
+    const base = directory(root, staged(binding, name));
+    const record = hash(binding.uuid);
+    let file, stat;
+    for (const id of base ? readdirSync(base) : []) {
+      if (!binding.projects.has(id)) continue;
+      const dir = directory(base, [id]);
+      if (!dir) continue;
+      file = join(dir, record);
+      stat = lstatSync(file, { throwIfNoEntry: false });
+      if (stat) break;
+    }
     if (!stat && published(name)) continue;
     if (!stat?.isFile() || stat.size > maxUpload) {
       throw new TeamRefusal('A file is unavailable for this record. Add it again before sharing.');

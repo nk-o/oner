@@ -76,7 +76,7 @@ export function DraftCopy({item, surface, label, onDiscard, unavailable = false}
 
 export function Edit({item, fields, label, children}: {
   item: RecordItem; fields: Fields; label: string;
-  children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean) => ReactNode;
+  children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean, busy:boolean) => ReactNode;
 }) {
   const {save,workspace,drafts} = useProjects();
   const {sync} = usePanel();
@@ -141,7 +141,7 @@ export function Edit({item, fields, label, children}: {
       }
     }}
     onSubmit={event => { event.preventDefault(); if (draft) void send(draft); }}>
-    {children(values,edit,!!draft)}
+    {children(values,edit,!!draft,busy)}
     <div className="actions">
       {draft && <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
       {message && (message !== 'Submitted' || pending) && <span role="status">{message}</span>}

@@ -244,7 +244,7 @@ function share(workspace, root, body, connections) {
     if (fingerprint) (changes.receipts ??= {})[body.operation] = fingerprint;
     const description = input.action === 'edit' ? input.changes?.description : input.action === 'create' ? input.description : undefined;
     const media = typeof description === 'string' && description !== previous ? projectMediaFiles(root,
-      { scope: connection.scope, team: body.team, project: item?.project ?? source.id, uuid: body.uuid }, description, previous,
+      { scope: connection.scope, team: body.team, projects: repos, uuid: body.uuid }, description, previous,
       name => workMedia(connection.repo, head, name)) : [];
     return { result, next: changes, sources, media };
   };

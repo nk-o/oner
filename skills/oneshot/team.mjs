@@ -74,6 +74,7 @@ function git(cwd, args, { env = {}, allowFail = false, timeout = GIT_TIMEOUT, in
     const detail = (lines.find((line) => /^(fatal|error): /.test(line)) ?? lines[0])?.replace(/^(fatal|error): /, '') ??
       (error.signal ? 'no answer in time' : error.message);
     const failure = new Error(detail);
+    failure.code = error.code;
     failure.stderr = `${error.stderr ?? ''}`;
     throw failure;
   }
@@ -903,6 +904,9 @@ export function createTeam(store, repo, name) {
             git(clone, ['push', '--quiet', `--force-with-lease=${ref}:${head}`, 'origin', `${next}:${ref}`], { timeout });
           } catch (error) {
             if (/rejected|non-fast-forward|fetch first|stale info|cannot lock ref/i.test(error.stderr ?? error.message)) continue;
+            if (error.code === 'ETIMEDOUT' && git(clone, ['diff', '--name-only', head, next, '--', 'projects/work/media'])) {
+              throw new TeamRefusal('The file transfer timed out. Check the connection and retry this change.');
+            }
             return { online: false, error: error.message };
           }
           if (canRestoreProjects(branch)) restoreTeamCopy(branch);
