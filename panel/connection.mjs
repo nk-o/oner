@@ -7,7 +7,10 @@ import { changeConnection, repositoryPermissions, workspaceRoot } from './worksp
 const { path, body } = workerData;
 const projectRead = () => {
   const imageRevision = privateImageRevision(workspaceRoot());
-  return { ...projects(undefined, body.activity, body.shared, body.scope), imageRevision };
+  const data = projects(undefined, body.activity, body.shared, body.scope);
+  const warning = data.warning ?? (!data.items.length && !Object.keys(data.workspaces).length
+    ? 'To see team tasks, connect a workspace in Settings → Team workspace.' : undefined);
+  return { ...data, imageRevision, warning };
 };
 parentPort.postMessage(path === 'project-sync' ? syncProjectWorkspace(body.scope, body.version) :
   path === 'project-submit' ? submitProject(body) :
