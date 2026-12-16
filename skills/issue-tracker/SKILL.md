@@ -8,8 +8,18 @@ description: >-
 
 # Issue tracker
 
-Which issues are in scope, and the permission to write to them, are in **Issue trackers** in
-`AGENTS.md`. This skill is what those writes are.
+**Issue trackers** in `AGENTS.md` gives the permission to write to the issues in scope, and to no
+other. An issue is in scope when:
+
+- the user named it, or the branch name carries its id;
+- the pull request or the spec being built names it with a closing keyword or a partial
+  reference;
+- the search below finds that the task is what it asks for;
+- this skill opens it for work found on the way, or an audit the user asked for lists it;
+- it is an owner issue of a plan the user asked `lead` to write or run.
+
+So are the parent of one of these, for closing, and a related link from one of them to any
+other issue.
 
 ## The home
 
