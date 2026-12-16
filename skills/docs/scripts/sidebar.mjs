@@ -27,6 +27,7 @@ if (!Array.isArray(tree.sections)) {
 const findings = [];
 const places = new Map();
 const words = (text) => (text.toLowerCase().match(/[\p{L}\p{N}'’.]+/gu) ?? []).filter((word) => !['a', 'an', 'the'].includes(word));
+const label = (article) => article.nav_title || article.title || article.slug || '(no title)';
 const articles = (collection) => collection.articles ?? [];
 const children = (collection) => collection.collections ?? [];
 const count = (collection) =>
@@ -42,11 +43,12 @@ function check(collection, where) {
   const name = words(collection.name).join(' ');
   const seen = new Set();
   for (const article of articles(collection)) {
-    const label = article.nav_title || article.title;
-    const text = words(label).join(' ');
-    if (words(label).length > MAX_WORDS) report('label', `"${label}" is ${words(label).length} words, keep it within ${MAX_WORDS}`);
-    if (` ${text} `.includes(` ${name} `)) report('repeat', `"${label}" repeats the collection's name`);
-    if (seen.has(text)) report('same', `"${label}" is there twice`);
+    const entry = label(article);
+    const text = words(entry).join(' ');
+    if (!article.title) report('title', `${entry} has no title`);
+    if (words(entry).length > MAX_WORDS) report('label', `"${entry}" is ${words(entry).length} words, keep it within ${MAX_WORDS}`);
+    if (` ${text} `.includes(` ${name} `)) report('repeat', `"${entry}" repeats the collection's name`);
+    if (seen.has(text)) report('same', `"${entry}" is there twice`);
     seen.add(text);
     if (places.has(article.slug)) report('twice', `${article.slug} is also in ${places.get(article.slug)}`);
     else places.set(article.slug, where);
@@ -58,7 +60,7 @@ for (const section of tree.sections) {
   const top = section.collections ?? [];
   const lines = top.flatMap((collection) => [
     `  ${collection.name}`,
-    ...articles(collection).map((article) => `    ${article.nav_title || article.title}`),
+    ...articles(collection).map((article) => `    ${label(article)}`),
     ...children(collection).map((child) => `    > ${child.name} (closed, ${count(child)})`),
   ]);
   const total = top.reduce((sum, collection) => sum + count(collection), 0);
