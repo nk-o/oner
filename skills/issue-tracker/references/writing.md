@@ -14,7 +14,7 @@ Before the first write, read the issue: its status, checklist, parent, attachmen
 changes the tracker's automation makes on a branch, a pull request, or a merge. Leave a change
 to the automation, then read the issue back and make the change yourself when it did not
 happen. When work starts, keep the current status if the issue is already started, done, or
-canceled.
+canceled. Rework after a review moves it from review back to started.
 
 | Moment | Status | Write |
 | --- | --- | --- |
