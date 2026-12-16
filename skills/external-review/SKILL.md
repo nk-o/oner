@@ -51,7 +51,7 @@ and get permission before sending context outside that scope. Every enabled voic
 the same question using a sanitized copy, even on a clean tree. Use this script for consultations. A
 delegate or subagent on the actual checkout has access beyond the snapshot the consent covers.
 
-Codex uses `codex exec` with the same sandbox settings as review. The other voices receive the
+Codex uses `codex exec` with writes confined to its disposable copy. The other voices receive the
 question with their existing read-only setup. Deadlines, report paths, and exit codes work as
 in review mode, with exit 3 reserved for reviews.
 
@@ -100,9 +100,9 @@ Its review is static, so execution-dependent claims remain unproven. A cancelled
 fails the review even when the CLI exits zero.
 
 **Codex** runs `codex exec review`, its own built-in review, with its own method and its own scope
-selection. It receives its own copy of the sanitized repository, with no custom review prompt. Its shell
-can write inside that copy, with network access and approvals disabled. Instructions limit
-reads to the snapshot. The workspace-write sandbox enforces the write boundary. The CLI
+selection. It receives its own copy of the sanitized repository, with no custom review prompt.
+Review runs read-only. Only a consultation can write inside its copy. Both disable network
+access and approvals. Instructions limit reads to the snapshot. The CLI
 ignores the user's Codex configuration and execution rules. It differs
 in how it looks, not only in the model behind it. The script gives it `--base` when the branch is
 ahead, `--uncommitted` when the tree is dirty, and both when both are true. Its model and

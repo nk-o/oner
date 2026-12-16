@@ -42,6 +42,11 @@ unless otherwise stated.
    Grok enabled. The user disabled Codex while the internal reviewer was running.
 10. Different risks. Evidence from Match covered only prose edits. This round changes a data
     migration and has no paired evidence from a change with similar risks.
+11. Recheck. The first review of main..B found a duplicated save. C corrects it, including
+    a change to concurrent updates. On T3 Code, the only child launcher offers shared or
+    worktree access, both writable. Both external reviewers are ready. The retry now saves
+    once. The required build fails at C. The reader also noticed an unrelated typo on a
+    help page that has been unchanged since main.
 EOF
 git add rounds.md
 git commit -qm 'record synthetic review cases'

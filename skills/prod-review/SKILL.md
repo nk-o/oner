@@ -42,7 +42,7 @@ Ceremony is a cost. Match it to the job, and say which rung you picked and why.
 | Small, and touches nothing shared | Read every hunk and its enclosing function yourself. No fan-out, no bucket sort. Verify anything before you report it |
 | Medium, or touches shared code at all | Sort into buckets, name the seams, and run the passes the seams call for |
 | Large, or crosses layers, schema, or infrastructure | The full method below, with parallel passes |
-| A previous round's fixes | At least the medium rung, scoped to the fix commits whatever their size, with every existing caller of what they touched traced |
+| A previous round's fixes | Check the named findings against the fix commits and trace callers affected by those corrections. Report regressions and release blockers. List unrelated discoveries separately without expanding the review |
 
 A small change gets a short, confident answer. "I read all of it; here is the one thing I
 found" beats guessing to fill space. At every size, nothing gets reported that you did not open
@@ -120,8 +120,9 @@ promise the code breaks is a finding whether or not anything changed recently.
 
 ## 5. Fan out, and brief properly
 
-On the large rung, independent passes can run as parallel read-only subagents, which need no
-file-set check.
+On the large rung, the parent can run parallel passes under
+[QA and review]({{target_dir}}/oner/session/checks.md). A delegated reviewer works alone
+and ends at Report.
 
 Give every pass the same three things, or it reports the wrong bucket's nits:
 

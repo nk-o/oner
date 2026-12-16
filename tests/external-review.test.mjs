@@ -226,7 +226,7 @@ function assertCodexSandbox(args) {
   assert.ok(args.includes('--ignore-user-config'));
   assert.ok(args.includes('--ignore-rules'));
   const config = Object.fromEntries(args.flatMap((arg, index) => arg === '-c' ? [args[index + 1].split('=')] : []));
-  assert.equal(config.sandbox_mode, 'workspace-write');
+  assert.equal(config.sandbox_mode, args.includes('review') ? 'read-only' : 'workspace-write');
   assert.equal(config.approval_policy, 'never');
   assert.equal(config['sandbox_workspace_write.network_access'], 'false');
   assert.equal(config['sandbox_workspace_write.writable_roots'], '[]');

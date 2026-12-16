@@ -1,6 +1,8 @@
 # Review coverage
 
-Keep the full in-session `prod-review` in each round. Start the external script with its
+Run `prod-review` on the round's scope. The first round covers the full change. On a
+recheck, pass the named corrections and their expected results as intent, and only the
+fix commits as the diff. Start the external script with its
 default `all` unless the round can reuse a completed report or has a verified match to defer.
 Take the enabled list and requested models and effort from the installed
 `{{skills_dir}}/external-review/providers.env`. On the review lane pass **Base** to `--base`.
@@ -18,6 +20,8 @@ it out of the launch.
 
 Defer a reviewer only when all of these are true before launch:
 
+- An independent reader runs the internal pass. An inline pass by the author cannot replace
+  an external reader.
 - Both passes use the same pinned base and head. Verify the sanitized snapshot's actual diff
   is covered by the internal assignment and has no local changes. A clean source `git status`
   alone is insufficient because the index can hide edits. Use the default `all` if scope is
