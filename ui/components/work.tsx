@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { current, choices, clean, params, participants, path, peopleScope, personPath, projectLabel, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem } from './model';
+import { ImageButton } from './images';
 import { Picker } from './controls';
 import { External, Initial, ItemRow, List, Mark, ProjectRow, Status } from './rows';
 
@@ -9,7 +10,7 @@ function Stack({id,items}: {id:string; items: RecordItem[]}) {
   const [expanded,setExpanded] = useState(false);
   const project = projectFor(id);
   return <section>
-    <h2><a href={path({project:id})}>{project ? projectLabel(project) : 'Unavailable project'}</a>
+    <h2><a href={path({project:id})}><Mark id={id}/>{project ? projectLabel(project) : 'Unavailable project'}</a>
       {items.length > 2 && <button className="more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? 'Less' : '+' + (items.length - 2)}<span aria-hidden="true">{expanded ? '⌃' : '⌄'}</span>
       </button>}
@@ -56,7 +57,7 @@ function Team({scope,project,heading}: {scope?: string; project?: Project; headi
   function filter(key:string,label:string,options:Record<string,string>) {
     return <Picker label={label} options={options} value={filters[key] ?? ''} searchable
       onChange={value => setFilters({...filters,[key]:value})} icon={key === 'executor' ? undefined :
-        value => value && (key === 'project' ? <Mark id={value}/> : key === 'status' ? <Status value={value}/> : <Initial name={value}/>)}/>;
+        value => value && (key === 'project' ? <Mark id={value}/> : key === 'status' ? <Status value={value}/> : <Initial name={value} scope={scope}/>)}/>;
   }
   return <section className="team">
     {heading && <h2>{workspace(scope)?.name ?? 'Personal'}</h2>}
@@ -71,7 +72,7 @@ function Team({scope,project,heading}: {scope?: string; project?: Project; headi
       const group = groups.get(name);
       if ((!name && !group) || (filters.assignee && filters.assignee !== name)) return null;
       return <div key={name}>
-        <h2>{name ? <a href={personPath(name,scope)}><Initial name={name}/>{name}</a> : 'Unassigned'}<small>{group?.length ?? 0}</small></h2>
+        <h2>{name ? <a href={personPath(name,scope)}><Initial name={name} scope={scope}/>{name}</a> : 'Unassigned'}<small>{group?.length ?? 0}</small></h2>
         {group ? <List items={group} context={!project}/> : <small>No assignments here.</small>}
       </div>;
     })}
@@ -87,7 +88,7 @@ export function People() {
     const completed = params.get('bucket') === 'completed';
     const records = items.filter(i => peopleScope(i) === activeScope && participants(i).includes(name) && current(i) !== completed);
     return <main>
-      <h1><Initial name={name}/>{name}<small>{workspace(activeScope)?.name}</small></h1>
+      <h1><Initial name={name} scope={activeScope}/>{name}<small>{workspace(activeScope)?.name}</small></h1>
       <nav className="buckets">{['Work','Completed'].map(label =>
         <a key={label} href={personPath(name,activeScope) + (label === 'Completed' ? '&bucket=completed' : '')}
           aria-current={completed === (label === 'Completed') ? 'page' : undefined}>{label}</a>)}</nav>
@@ -107,6 +108,7 @@ export function ProjectInfo({project}: {project:Project}) {
     <h2><Mark id={project.id}/>{project.name}</h2>
     <small>{!project.scope ? 'Edits and new records stay on this device.' :
       project.shared && !workspace(project.scope)?.readOnly ? 'Shared with ' + project.workspace : 'Read only'}</small>
+    <ImageButton key={project.id} project={project} action="logo" current={project.logo} name={project.name}/>
     {project.description && <p>{project.description}</p>}
     {!!project.links?.length && <h3>Links and repositories</h3>}
     {project.links?.map(link => <div key={link.url}><External url={link.url} title={link.title}/>{link.role && <small>{link.role}</small>}</div>)}
@@ -127,7 +129,7 @@ function Activity({records,project}: {records: RecordItem[]; project: Project}) 
     <h2>Recently updated<a href={path({project:project.id,bucket:'history'})}>History ›</a></h2>
     {!activity.length && <small>Changes to local records will appear here.</small>}
     {activity.map(({item,date,comment},index) => !comment ? <ItemRow key={recordPath(item)} item={item}/> :
-      <a key={index} className="row" href={recordPath(item) + '#discussion'}><Initial name={comment.author}/>
+      <a key={index} className="row" href={recordPath(item) + '#discussion'}><Initial name={comment.author} scope={item.teamCopy ? comment.authorScope : item.scope}/>
         <span className="name"><small>{comment.author} · {item.title}</small><span>{clean(comment.body).slice(0,180)}</span></span>
         <small>{when(date)}</small>
       </a>)}

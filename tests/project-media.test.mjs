@@ -364,3 +364,92 @@ test('comments and fenced examples never publish a draft or hide the next real u
     }
   }
 });
+
+test('private avatars survive offline and only explicitly shared images reach the second client', async t => {
+  const root = temporary();
+  const remote = teamRemote(root);
+  const a = await client(t, join(root, 'a'), remote);
+  const b = await client(t, join(root, 'b'), remote);
+  const first = await a.binding(), second = await b.binding();
+  const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const save = (action, previous = null, value = image) => ({
+    action, previous, image:value, uuid:randomUUID(), operation:randomUUID(),
+  });
+  const submit = (client, change) => client.post('/api/project-sync', { action:'submit', change });
+  const refresh = (client, binding) => client.post('/api/project-sync', { action:'refresh', scope:binding.scope, version:binding.team });
+  const logo = data => data.projects.find(p => p.id === first.project).logo;
+  const bytes = async (client, path) => Buffer.from(await (await client.get(path)).arrayBuffer()).toString('base64');
+  assert.equal((await a.post('/api/projects', { ...first, action:'identify', name:'Robin' })).writer, 'Robin');
+  assert.equal((await b.post('/api/projects', { ...second, action:'identify', name:'Sam' })).writer, 'Sam');
+  const head = () => git(remote, 'rev-parse', 'HEAD').toString();
+  const initial = head();
+  renameSync(remote, remote + '.offline');
+  assert.equal((await a.post('/api/projects', { ...save('avatar'), project:'personal' })).status, 200);
+  const local = (await a.data()).avatar;
+  assert.equal(await bytes(a, local.src), image);
+  assert.equal((await b.get(local.src)).status, 404);
+  const share = { ...save('logo'), ...first, writer:'Robin' };
+  assert.equal((await submit(a, share)).state, 'pending');
+  await a.stop();
+  renameSync(remote + '.offline', remote);
+  assert.equal(head(), initial);
+  await a.start();
+  assert.equal(await bytes(a, local.src), image);
+  await refresh(a, first);
+  const shared = logo(await until(a.data, data => logo(data)?.src));
+  assert.equal(await bytes(a, shared.src), image);
+  assert.equal((await submit(a, share)).state, 'confirmed');
+  await refresh(b, second);
+  const copy = await until(b.data, data => logo(data)?.src);
+  assert.equal(await bytes(b, logo(copy).src), image);
+  assert.deepEqual(copy.workspaces[second.scope].avatars, {});
+  const avatar = { ...save('avatar'), ...first, writer:'Robin' };
+  assert.equal((await submit(a, avatar)).state, 'pending');
+  await until(a.data, data => data.workspaces[first.scope].avatars.Robin?.src);
+  await refresh(b, second);
+  const portrait = data => data.workspaces[second.scope].avatars.Robin;
+  const peer = portrait(await until(b.data, data => portrait(data)?.src));
+  assert.equal(await bytes(b, peer.src), image);
+  assert.equal((await submit(b, { ...save('logo', shared.revision, null), ...second, writer:'Sam' })).state, 'pending');
+  await until(b.data, data => !logo(data)?.src);
+  assert.equal((await b.get(logo(copy).src)).status, 404);
+  assert.equal(await bytes(b, peer.src), image);
+  const stale = { ...save('logo', shared.revision), ...first, writer:'Robin' };
+  assert.equal((await submit(a, stale)).state, 'pending');
+  await until(() => a.get('/api/project-sync').then(r => r.json()),
+    data => data.submissions.some(entry => entry.operation === stale.operation && entry.state === 'blocked'));
+  changeAccess(b.workspace, [origin], 'rules', 'atlas');
+  assert.equal((await b.get(peer.src)).status, 404);
+});
+
+test('logo preview stays private until saved and another tab cannot replace it from an old dialog', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const c = await client(t, temporary());
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
+  const a = await context.newPage(), b = await context.newPage();
+  const file = { name:'image.png', mimeType:'image/png',
+    buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') };
+  for (const page of [a, b]) {
+    await page.goto(c.base + '/projects?project=personal');
+    await page.locator('.metadata > summary').tap();
+    await page.getByRole('button', { name:'Add logo' }).tap();
+    await page.locator('.image-editor input').setInputFiles(file);
+    await page.locator('canvas').waitFor();
+  }
+  assert.equal((await c.data()).projects[0].logo, null);
+  await a.getByRole('button', { name:'Save image' }).tap();
+  await a.locator('.project-title img').waitFor();
+  await b.getByText('This image or workspace changed.', { exact:false }).waitFor();
+  assert.ok(await b.getByRole('button', { name:'Save image' }).isDisabled());
+  await b.keyboard.press('Escape');
+  await b.locator('.image-editor').waitFor({ state:'hidden' });
+  await b.getByRole('button', { name:'Change logo' }).tap();
+  await b.getByRole('button', { name:'Remove logo' }).tap();
+  await b.getByRole('button', { name:'Confirm removal' }).tap();
+  await a.locator('.project-title .project-mark').waitFor();
+  assert.equal(await a.locator('.project-title .project-mark').innerText(), 'P');
+});

@@ -1,4 +1,5 @@
 import { projectScope, teamConnections, validScope } from './project-catalog.mjs';
+import { decodeImage, imageAction } from './project-images.mjs';
 import { projectJournal, validSubmissionBody } from './project-journal.mjs';
 import { submissionDigest } from './project-storage.mjs';
 import { changed, projects, refreshProjects, requestId, validateSubmission } from './projects.mjs';
@@ -12,7 +13,7 @@ const outdated = { status: 409, error: 'The submitted change already changed. Re
 const sameSubmission = (entry, body) => entry?.digest === submissionDigest(body);
 const publicEntry = ({ scope, id, value: { state, body, result } }) => ({
   scope, id, state, team: body.team, operation: body.operation, uuid: body.uuid, project: body.project, action: body.action,
-  ...(state !== 'confirmed' ? { body, result } : {}),
+  ...(state !== 'confirmed' ? { body: imageAction(body.action) ? { ...body, image: undefined } : body, result } : {}),
 });
 function finished(entry, state, result) {
   const { operation, uuid, project, team, action } = entry.body;
@@ -29,6 +30,8 @@ export function submitProject(input) {
   const scope = projectScope(body.project);
   if (!scope || !validSubmissionBody(body, scope) ||
       replace !== undefined && (!requestId(replace) || !requestId(replacesOperation))) return invalid;
+  if (imageAction(body.action) && (body.scope !== undefined && body.scope !== scope ||
+      body.image !== null && !decodeImage(body.image))) return invalid;
   const entry = projectJournal(workspace).entry(scope, replace ?? body.operation);
   const previous = entry.value;
   if (previous?.body.operation === body.operation) {

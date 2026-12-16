@@ -779,7 +779,7 @@ export function createTeam(store, repo, name) {
     });
   }
 
-  function projectCommit(head, changes, media) {
+  function projectCommit(head, changes, media = [], image) {
     const index = join(dir, 'project-write.index');
     const env = { ...AUTHOR, GIT_INDEX_FILE: index };
     const run = (...args) => git(clone, args, { env });
@@ -793,6 +793,14 @@ export function createTeam(store, repo, name) {
       const input = JSON.stringify(changes, null, 2) + '\n';
       const blob = git(clone, ['hash-object', '-w', '--stdin'], { env, input });
       run('update-index', '--add', '--cacheinfo', '100644,' + blob + ',' + projectChanges);
+      if (image) {
+        if (!/^image-[a-f0-9]{64}$/.test(image.slot)) throw new TeamRefusal('Invalid project image.');
+        const path = 'projects/work/' + image.slot + '.png';
+        if (image.bytes) {
+          const blob = git(clone, ['hash-object', '-w', '--stdin'], { env, input: image.bytes });
+          run('update-index', '--add', '--cacheinfo', '100644,' + blob + ',' + path);
+        } else run('update-index', '--force-remove', '--', path);
+      }
       for (const { name, bytes } of media) {
         if (!/^[a-f0-9]{64}\.(?:png|jpg|webp|gif|mp4|webm|mov)$/.test(name)) {
           throw new TeamRefusal('Invalid project media name.');
@@ -893,7 +901,7 @@ export function createTeam(store, repo, name) {
           const { result } = update;
           if (!update.next) return { online: true, result };
           if (verifyTransfer) throw new TeamRefusal('The file transfer timed out. Check the connection and retry this change.');
-          const next = projectCommit(head, update.next, update.media);
+          const next = projectCommit(head, update.next, update.media, update.image);
           if (next === head) return { online: true, result };
           if (!teamMode() || !(update.sources ?? []).every(allowed) || !same(config(), initial)) {
             throw new TeamRefusal('Workspace approval changed. Changes stayed local.');
@@ -906,7 +914,7 @@ export function createTeam(store, repo, name) {
             git(clone, ['push', '--quiet', `--force-with-lease=${ref}:${head}`, 'origin', `${next}:${ref}`], { timeout });
           } catch (error) {
             if (/rejected|non-fast-forward|fetch first|stale info|cannot lock ref/i.test(error.stderr ?? error.message)) continue;
-            if (error.code === 'ETIMEDOUT' && git(clone, ['diff', '--name-only', head, next, '--', 'projects/work/media'])) {
+            if (error.code === 'ETIMEDOUT' && (update.image || git(clone, ['diff', '--name-only', head, next, '--', 'projects/work/media']))) {
               // The remote may have received the commit before the timeout. Check its receipt on a fresh fetch.
               verifyTransfer = true;
               continue;

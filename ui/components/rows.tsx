@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { contentLink } from '../project-model.mjs';
 import { cap, path, peopleScope, projectLabel, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
@@ -34,14 +35,27 @@ export function Status({value}: {value: string}) {
   </svg>;
 }
 
-export function Initial({name}: {name: string}) {
-  return <span className="initial" aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>;
+export function Portrait({name, logo, src}: {name:string; logo?:boolean; src?:string}) {
+  const [loaded, setLoaded] = useState('');
+  return <>
+    {src && <img key={src} className={logo ? 'logo' : 'initial'} src={src} alt="" hidden={loaded !== src}
+      onLoad={() => setLoaded(src)} onError={() => setLoaded('')}/>}
+    {(!src || loaded !== src) && <span className={logo ? 'project-mark' : 'initial'} aria-hidden="true">
+      {Array.from(name)[0]?.toUpperCase() ?? '?'}
+    </span>}
+  </>;
+}
+
+export function Initial({name,scope}: {name: string; scope?: string}) {
+  const {avatar, me, workspace} = useProjects();
+  const team = workspace(scope);
+  const image = scope ? team && Object.hasOwn(team.avatars,name) && team.avatars[name] : name === me && avatar;
+  return <Portrait name={name} src={image ? image.src : undefined}/>;
 }
 
 export function Mark({id}: {id: string}) {
-  const {pilotProject, projectFor} = useProjects();
-  return id === pilotProject ? <img className="logo" src="/portfolio.webp" alt=""/> :
-    <span className="project-mark" aria-hidden="true">{projectFor(id)?.name[0]?.toUpperCase() ?? '?'}</span>;
+  const project = useProjects().projectFor(id);
+  return <Portrait name={project?.name ?? '?'} logo src={project?.logo?.src}/>;
 }
 
 export function ProjectPicker({value, onChange, item}: {value: string; onChange: (value: string) => void; item?: RecordItem}) {
@@ -71,7 +85,7 @@ export function ItemRow({item, context = false, compact = false}: {item: RecordI
     <Tip label={[item.id, item.status, assignee].filter(Boolean).join(' · ')}>
       <span className="status" data-status={item.status}><Status value={item.status}/><span>{item.status}</span></span>
     </Tip>
-    {!compact && assignee && <Tip label={assignee}><span aria-label={assignee}><Initial name={assignee}/></span></Tip>}
+    {!compact && assignee && <Tip label={assignee}><span aria-label={assignee}><Initial name={assignee} scope={peopleScope(item)}/></span></Tip>}
   </a>;
 }
 

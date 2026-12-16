@@ -41,7 +41,7 @@ export function Search() {
         p => <ProjectRow key={p.id} project={p}/>);
       const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})));
       group('People',people.filter(({scope,name}) => matches([name,workspace(scope)?.name])),({scope,name}) =>
-        <a className="row" key={personPath(name,scope)} href={personPath(name,scope)}><Initial name={name}/>{name}<small>{workspace(scope)?.name ?? 'Personal'}</small></a>);
+        <a className="row" key={personPath(name,scope)} href={personPath(name,scope)}><Initial name={name} scope={scope}/>{name}<small>{workspace(scope)?.name ?? 'Personal'}</small></a>);
       group('Current work',found.filter(i => current(i) && !resource(i)),render);
       group('Ideas and documents',found.filter(i => current(i) && resource(i)),render);
       if (term) group('Completed and archived',found.filter(i => !current(i)),render);

@@ -111,10 +111,17 @@ const save: Save = async (change, target) => {
     if (workspace && workspace.version === body.team) workspace.writer = body.writer;
   }
   if (body.team) return submitShared(body);
-  const saved = await post('/api/projects', body);
-  void update().catch(() => publish({lost:true}));
+  const image = change.action === 'logo' || change.action === 'avatar';
+  const saved = await post('/api/projects', image ? {...body, operation:crypto.randomUUID()} : body);
+  if (image) {
+    images.postMessage('changed');
+    await update();
+  } else void update().catch(() => publish({lost:true}));
   return saved;
 };
+
+const images = new BroadcastChannel('project-images:' + profile);
+images.onmessage = () => void update().catch(() => publish({lost:true}));
 
 let request = 0;
 async function update() {
@@ -289,15 +296,16 @@ function ChangeNotice({entry}: {entry: Submission}) {
   const target = itemFor(items, entry.uuid, entry.scope);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
+  const image = entry.action === 'logo' || entry.action === 'avatar';
   const active = item && item === target;
   if (!active && entry.state === 'pending' && entry.action !== 'create') return null;
   const title = entry.state === 'conflict' ? 'Review changes' : entry.state === 'blocked' ? 'Change needs attention' : 'Waiting to sync';
   return <details>
-    <summary>{[title,workspace(entry.scope)?.name,target?.title].filter(Boolean).join(' · ')}</summary>
+    <summary>{[title,workspace(entry.scope)?.name,image ? entry.action : target?.title].filter(Boolean).join(' · ')}</summary>
     {!active && target && <a href={recordPath(target)}>Open record</a>}
     {entry.state === 'conflict' ? <Conflict entry={entry} key={entry.operation}/> : <>
       <p role="alert">{error || entry.result?.error}</p>
-      <textarea readOnly aria-label="Submitted text" value={submittedText(entry.body)}/>
+      {!image && <textarea readOnly aria-label="Submitted text" value={submittedText(entry.body)}/>}
       {entry.state === 'blocked' && <div className="actions">{(['retry','dismiss'] as const).map(action =>
         <button key={action} disabled={busy} onClick={async () => {
           setBusy(true);

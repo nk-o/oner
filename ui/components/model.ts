@@ -4,12 +4,14 @@ import type { projectDrafts } from '../project-drafts.js';
 
 export type Drafts = Awaited<ReturnType<typeof projectDrafts>>;
 type Target = {scope?: string; shared?: boolean; readOnly?: boolean; teamCopy?: boolean};
+export type ImageRef = { revision: string; src?: string } | null;
 export type Project = Target & {
+  logo?: ImageRef;
   id: string; name: string; workspace?: string; description?: string;
   links?: {title: string; url: string; role?: string}[]; related?: string[];
   tasks?: {title: string; status: string}[];
 };
-export type Comment = {id?: string; author: string; body: string; agentActivity?: boolean; createdAt?: string};
+export type Comment = {id?: string; author: string; authorScope?: string; body: string; agentActivity?: boolean; createdAt?: string};
 export type RecordItem = Target & {
   id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string;
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
@@ -18,13 +20,14 @@ export type RecordItem = Target & {
   groupTitle?: string; area?: string; milestone?: string; reason?: string;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
-export type Workspace = {name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
+export type Workspace = { avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
 export type Snapshot = {
+  avatar: ImageRef;
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];
   pilotProject?: string; projectAliases: Record<string, string>; me: string; warning?: string;
 };
 export type Change = {
-  action: 'create' | 'comment' | 'edit'; uuid: string; id?: string; text?: string;
+  action: 'create' | 'comment' | 'edit' | 'logo' | 'avatar'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
   kind?: string; project?: string; title?: string; description?: string;
   changes?: Values; before?: Values;
 };

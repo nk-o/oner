@@ -17,6 +17,7 @@ import { status } from '../build/status.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { createEditor, EditorError } from '../panel/editor.mjs';
 import { createProjectSync, projectSubmissions, resolveProjectSubmission, syncInterval } from '../panel/project-sync.mjs';
+import { imageAction, projectImage } from '../panel/project-images.mjs';
 import { maxUpload } from '../panel/project-media.mjs';
 import { media, projects } from '../panel/projects.mjs';
 import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
@@ -39,7 +40,7 @@ const panelId = createHash('sha256').update(JSON.stringify([
 const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path));
-const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
+const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
   .replaceAll('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replaceAll('__DRAFT_PROFILE__', panelId);
 
@@ -206,6 +207,9 @@ function handler(port, editor) {
         try {
           const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
           if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
+          if (imageAction(body?.action) && req.headers['x-profile'] !== panelId) {
+            return send(res, 409, { error: 'Reload the original Projects panel before saving an image.' });
+          }
           const result = !body ? await workspaceRequest('project-read', Object.fromEntries(url.searchParams))
             : !Object.hasOwn(body, 'team') ? projects(body)
             : body.action === 'identify' ? await workspaceRequest(path, body)
@@ -234,12 +238,19 @@ function handler(port, editor) {
           res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
           return send(res, 200, page, 'text/html; charset=utf-8');
         }
+        if (path.startsWith('/project-images/')) {
+          const bytes = projectImage(path.slice('/project-images/'.length));
+          if (!bytes) return send(res, 404, { error: 'Image unavailable.' });
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' });
+          return res.end(bytes);
+        }
         if (path.startsWith('/project-media/')) {
           if (await media(path.slice('/project-media/'.length), req.headers.range, res).catch(() => res.headersSent)) return;
           return send(res, 404, { error: 'Media unavailable.' });
         }
         if (!path.endsWith('.html') && assets.has(path)) {
-          const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2', '/portfolio.webp': 'image/webp' }[path];
+          const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2' }[path];
           return send(res, 200, assets.get(path), type ?? 'text/javascript; charset=utf-8');
         }
         if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
