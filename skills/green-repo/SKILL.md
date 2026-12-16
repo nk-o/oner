@@ -1,10 +1,9 @@
 ---
 name: green-repo
 description: >-
-  Makes the repository pass its own gates, the checks in .claude/worktree.json or the
-  package.json scripts, fixing each failure at the right layer until green or blocked. Use when
-  the user wants the project green or the checks passing, before opening a pull request, and as
-  the Green step of a oneshot run.
+  Makes the repository pass its own checks, fixing each failure at the right layer until green or
+  blocked. Use when the user wants the project green, before opening a pull request, and as the
+  Green step of a oneshot run.
 ---
 
 # Green repo

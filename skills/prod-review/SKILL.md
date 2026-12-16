@@ -1,11 +1,9 @@
 ---
 name: prod-review
 description: >-
-  Reviews code by what it will do in production, not by how much of it there is. Sorts what goes
-  live from what stays dormant, ranks by blast radius, and verifies every finding before
-  reporting it. Works on a diff and on code that already shipped. Use when asked to review a
-  change, a branch, a pull request, a diff, or an existing feature, path, or subsystem. Use it
-  again on the fixes from a previous round.
+  Reviews code by what it will do in production: ranks by blast radius and verifies every finding
+  before reporting it. Use when asked to review a change, a branch, a pull request, a diff, or a
+  feature, path, or subsystem that already shipped, and again on the fixes from a previous round.
 argument-hint: "[PR number, branch, path, or feature; defaults to this branch's diff]"
 allowed-tools: Bash(git status*), Bash(git log*), Bash(git diff*), Bash(git show*), Bash(git grep*), Bash(git ls-files*), Bash(git merge-base*), Bash(gh pr view*), Bash(gh pr diff*)
 ---

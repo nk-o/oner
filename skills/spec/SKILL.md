@@ -1,11 +1,9 @@
 ---
 name: spec
 description: >-
-  Turns a settled feature discussion into a staged plan, plus a spec when the size warrants one,
-  drafted outside git by default so nothing has to be cleaned up afterwards. Approval
-  checkpoints are short summaries in chat rather than files to read. Use when the user asks for
-  the spec or the plan, or right after a /brainstorm session ends. If material decisions are
-  still open, run /brainstorm first.
+  Turns a settled feature discussion into a staged plan, plus a spec when the size warrants one.
+  Use when the user asks for the spec or the plan, or right after a /brainstorm session ends. If
+  material decisions are still open, run /brainstorm first.
 argument-hint: "[feature name; defaults to the current discussion]"
 ---
 

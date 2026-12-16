@@ -1,11 +1,10 @@
 ---
 name: brainstorm
 description: >-
-  Analyzes a feature idea against the code that exists, proposes concrete ways to build it and
-  the problems it can already see, then settles every decision that can be settled now. Ends
-  with a decision record ready for /spec, or a staged map when the work outgrows one session.
-  Use when the user describes an idea and wants options, cost, or fit before code or specs
-  exist. Not for changes already fully decided.
+  Analyzes a feature idea against the existing code, proposes concrete ways to build it, and
+  settles the decisions that can be settled now, ending in a decision record for /spec. Use when
+  the user describes an idea and wants options, cost, or fit before code or specs exist. Not for
+  changes already decided.
 argument-hint: "[feature idea or ticket]"
 ---
 

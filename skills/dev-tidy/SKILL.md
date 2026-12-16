@@ -1,9 +1,9 @@
 ---
 name: dev-tidy
 description: >-
-  Analyzes local development disk and memory usage, discovers supported cleanup options,
-  and reclaims proven leftovers. Use for machine cleanup, a full disk, merged worktrees,
-  stale dev servers or ports, and leftover containers or build caches.
+  Analyzes local development disk and memory usage and reclaims proven leftovers. Use for machine
+  cleanup, a full disk, merged worktrees, stale dev servers or ports, and leftover containers or
+  build caches.
 allowed-tools: Bash(*/dev-tidy --capabilities), Bash(*/dev-tidy --kept), Bash(*/dev-tidy --help), Bash(du *), Bash(lsof *), Bash(ps *)
 ---
 

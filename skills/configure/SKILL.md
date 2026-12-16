@@ -1,11 +1,10 @@
 ---
 name: configure
 description: >-
-  Sets up, changes, and updates oner, the shared rules and skills installed into the user's
-  coding agents. Use when the user asks to set up or reconfigure oner, to change the reply
-  language, which agents get it, which external reviewers run, which executors `lead` uses,
-  which skills are off, or the agent settings (Chrome access, attribution, telemetry, the command guard, auto-compact), to
-  update it, or to open its settings page. Also when a session-start note says an update is available.
+  Sets up, changes, and updates oner, the shared rules and skills installed into the user's coding
+  agents. Use to set up, reconfigure or update oner, to change any of its settings, such as the
+  reply language, the agents that get it, external reviewers, executors, disabled skills, or agent
+  settings, to open its settings page, or when a session-start note says an update is available.
 ---
 
 # Configure

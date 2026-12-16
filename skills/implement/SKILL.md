@@ -1,11 +1,10 @@
 ---
 name: implement
 description: >-
-  Executes an approved spec end to end, working through its plan.md task by task until every
-  checkbox is ticked and every acceptance criterion is verified in the running product. Reads
-  working specs from private Oner state and kept ones from specs/. Use when the user asks to implement,
-  build, or continue a spec, or names a spec folder. Needs an approved plan.md; without one, run
-  /spec first.
+  Executes an approved spec task by task until every plan.md checkbox is ticked and every
+  acceptance criterion is verified in the running product. Use when asked to implement, build, or
+  continue a spec, or when the user names a spec folder. Without an approved plan.md, run /spec
+  first.
 argument-hint: "[spec folder; defaults to the only one with unchecked tasks]"
 ---
 

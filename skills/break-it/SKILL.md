@@ -1,14 +1,10 @@
 ---
 name: break-it
 description: >-
-  Runs a change against the worst realistic data and inputs it can meet, and reports what holds
-  and what breaks. For a screen or component, it renders long names, unbreakable emails,
-  one-letter names, missing fields, huge counts, empty lists, and failed requests in the running
-  product. For an endpoint, job, or command, it sends the largest payloads, empty bodies, failed
-  dependencies, retries, and two writers through the real call path. Use before shipping a new
-  or changed screen, endpoint, job, or command, when asked to stress-test one or what happens
-  with a long name, an empty list, or a retried request, and in the Verify step of a oneshot
-  run.
+  Runs a change against the worst realistic data and inputs it can meet, such as long names, empty
+  lists, huge payloads, retries, and failed dependencies, and reports what holds and what breaks.
+  Use before shipping a new or changed screen, endpoint, job, or command, when asked to
+  stress-test one, and in the Verify step of a oneshot run.
 argument-hint: "[screen, route, component, endpoint, job, or command; defaults to what this branch changed]"
 ---
 

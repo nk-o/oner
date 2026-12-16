@@ -1,13 +1,11 @@
 ---
 name: model-check
 description: >-
-  Checks code that has states, timers, or concurrent steps against every sequence of events up
-  to a bound, not only the few a test author thought of, and reports the shortest sequence that
-  breaks a stated property. Use when a change adds or alters a control or flow with states (a
-  confirm or copy button, a carousel, a modal, a wizard, a checkout), timers, retries,
-  webhooks, or two writers to one record, when a bug shows only after some order of clicks,
-  events, or messages, and in the Verify step of a oneshot run. For the data a screen renders,
-  use `break-it`.
+  Checks code that has states, timers, or concurrent steps against every sequence of events up to
+  a bound and reports the shortest one that breaks a stated property. Use when a change adds or
+  alters a control or flow with states (a copy button, a modal, a checkout), timers, retries,
+  webhooks, or two writers to one record, when a bug shows only after some order of events, and in
+  the Verify step of a oneshot run. For the data a screen renders, use `break-it`.
 argument-hint: "[component, flow, or module; defaults to what this branch changed]"
 ---
 

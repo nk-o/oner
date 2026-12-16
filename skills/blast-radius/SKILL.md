@@ -1,11 +1,10 @@
 ---
 name: blast-radius
 description: >-
-  Finds what a change breaks outside its own diff, and proves the one fact it is safe because of
-  by running code instead of writing it up. Reads what grep cannot reach, such as a pinned
-  library's source, a wire format, or a caller three hops downstream. Use for "what could this
-  break", "blast radius of X", a small diff you do not trust, or before merging a change to
-  something shared. For a full review, use `prod-review`.
+  Finds what a change breaks outside its own diff and proves by running code the one fact it is
+  safe because of, reaching what grep cannot: a pinned library's source, a wire format, a caller
+  three hops downstream. Use for "what could this break", or before merging a change to something
+  shared. For a full review, use `prod-review`.
 allowed-tools: Bash(git status*), Bash(git log*), Bash(git diff*), Bash(git show*), Bash(git grep*), Bash(git ls-files*), Bash(git merge-base*), Bash(gh pr view*), Bash(gh pr diff*)
 ---
 

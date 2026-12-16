@@ -1,12 +1,11 @@
 ---
 name: worktree-setup
 description: >-
-  Prepares a repository for parallel worktrees and for verification: a dev port block,
-  .claude/worktree.json, and a verify-<app> skill that drives the running app. Run once per
-  repository. Use when worktree work starts in a repository with no .claude/worktree.json,
-  including a session that begins inside an app-created worktree, when wt.sh reports the file
-  missing or wrong, or when a project has no verify-<app> skill yet. When the file exists, use
-  `worktree`.
+  Prepares a repository for parallel worktrees and verification: a dev port block,
+  .claude/worktree.json, and a verify-<app> skill that drives the running app. Use when worktree
+  work starts in a repository with no .claude/worktree.json, also in an app-created worktree, when
+  wt.sh reports the file missing or wrong, or when a project has no verify-<app> skill. When the
+  file exists, use `worktree`.
 ---
 
 # Worktree setup

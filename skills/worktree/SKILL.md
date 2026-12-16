@@ -1,12 +1,11 @@
 ---
 name: worktree
 description: >-
-  Runs the feature lifecycle on a git worktree. Creates one with its own dev port and env files,
-  then removes the branch, the directory, and the dev server once its pull request has merged.
-  Use when starting a feature in a worktree, when a session begins inside a worktree the app
-  created and the repository has .claude/worktree.json, when checking what worktrees and pull
-  requests are open, when finishing one, and for stale-port complaints. Without that file, use
-  `worktree-setup`. To clean up merged worktrees across the machine, use `dev-tidy`.
+  Runs the feature lifecycle on a git worktree, from creation with its own dev port and env files
+  to removal once its pull request has merged. Use when starting a feature in a worktree, when a
+  session begins in an app-created worktree and .claude/worktree.json exists, when checking open
+  worktrees and pull requests, when finishing one, and for stale-port complaints. To clean up
+  merged worktrees across the machine, use `dev-tidy`.
 allowed-tools: Bash(git worktree list*) Bash(gh pr view*) Bash(*/wt.sh status*)
 ---
 

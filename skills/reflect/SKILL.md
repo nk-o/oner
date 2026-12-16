@@ -1,12 +1,11 @@
 ---
 name: reflect
 description: >-
-  Mines the session just finished for lessons a future run would act on differently, and
-  routes each one to a rule in the project (a type, a lint rule, a check), a skill edit, an
-  AGENTS.md line, or a memory note, applying nothing until the user approves the list. Use
-  after a run that went wrong, took too long, or taught something, when the user says
-  "reflect" or "capture what we learned", and on the Guard lines waiting in the guard ledger. Not after a session that went as its skill
-  describes.
+  Mines the finished session for lessons a future run would act on differently and routes each to
+  a project check, a skill edit, an AGENTS.md line, or a memory note, applying nothing until the
+  user approves. Use after a run that went wrong, took too long, or taught something, when the
+  user says "reflect" or "capture what we learned", and on the Guard lines waiting in the guard
+  ledger.
 ---
 
 # Reflect

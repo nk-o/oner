@@ -1,13 +1,11 @@
 ---
 name: refine
 description: >-
-  Improves a screen, section, or component that already works, in one direction: polish it,
-  make it quieter, make it bolder, distill it to fewer elements, or make its words clearer.
-  Keeps the product's design system, content, and behavior. Use when asked to polish, clean
-  up, tighten, calm down, declutter, simplify, make more confident or louder, or fix the copy
-  of existing UI. A new screen or identity goes to `frontend-design`, several directions to
-  compare go to `prototype`, and a report without edits goes to `design-review`. A request in plain words runs it inside
-  oneshot's refine lane.
+  Improves a screen, section, or component that already works in one direction, keeping its design
+  system, content, and behavior. Use when asked to polish, clean up, tighten, calm down,
+  declutter, simplify, make bolder, or fix the copy of existing UI. A new screen goes to
+  `frontend-design`, several directions to compare to `prototype`, and a report without edits to
+  `design-review`. A request in plain words runs it inside oneshot's refine lane.
 ---
 
 # Refine

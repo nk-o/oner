@@ -1,11 +1,10 @@
 ---
 name: resolve-review
 description: >-
-  Works out which review findings are real, fixes those, and drops the rest with a reason.
-  Every finding is a claim to check, whoever wrote it. Use when review output should be acted
-  on: a previous `prod-review` run, a CI bot, another agent, a review pasted into the chat, or
-  a pull request's unresolved threads and failing checks on GitHub. To wait on a pull request
-  until it is ready, use `pr-wait`.
+  Works out which review findings are real, fixes those, and drops the rest with a reason. Use
+  when review output should be acted on: a `prod-review` run, a CI bot, another agent, a review
+  pasted into the chat, or a pull request's unresolved threads and failing checks. To wait until a
+  pull request is ready, use `pr-wait`.
 allowed-tools: Bash("{{skills_dir_abs}}/resolve-review/context.sh"), Bash(gh pr view*), Bash(gh pr checks*), Bash(gh pr diff*), Bash(gh run view*), Bash(gh run list*), Bash(git status*), Bash(git log*), Bash(git diff*), Bash(git show*), Bash(git grep*)
 ---
 

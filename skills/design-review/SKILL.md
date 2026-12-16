@@ -1,11 +1,9 @@
 ---
 name: design-review
 description: >-
-  Checks a rendered interface, Figma frame, or UI change for hierarchy, consistency,
-  readability, accessibility, responsive behavior, and working states. Use when reviewing
-  design or checking UI before reporting it finished. To change a working screen in one
-  direction, use `refine`. Does not replace general code review or select a visual direction
-  for the user.
+  Checks a rendered interface, Figma frame, or UI change for hierarchy, consistency, readability,
+  accessibility, responsive behavior, and working states. Use when reviewing design or checking UI
+  before reporting it finished. To change a working screen, use `refine`.
 ---
 
 # Design review

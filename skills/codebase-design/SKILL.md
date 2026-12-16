@@ -1,6 +1,9 @@
 ---
 name: codebase-design
-description: Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module's interface, decide where a seam goes, or make code more testable or AI-navigable, and when another skill needs the deep-module vocabulary. To sweep a repository for deepening candidates, the user runs `improve-code`.
+description: >-
+  Vocabulary for designing deep modules. Use to design or improve a module's interface, decide
+  where a seam goes, or make code more testable or AI-navigable, and when another skill needs the
+  vocabulary.
 ---
 
 # Codebase Design
