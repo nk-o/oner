@@ -32,10 +32,10 @@ Copy team and writer from list for team writes. Set a missing writer with identi
 Use a fresh lowercase UUID for operation, reused only for an identical retry.
 Create uses operation as the record uuid. Edit needs previous values in before.
 
-Values a write accepts, spelled exactly. list, search and read return them in allowed.
+Values a write accepts, spelled exactly. list, search and read return these in allowed.
 ${Object.entries(allowed).map(([name, values]) => name + '  ' + values.join(', ')).join('\n')}
-assignee  null or a name from allowed in read
-project  an id from list
+assignee  null or a name from allowed in search or read. Personal without that list takes any name.
+project  the id of a writable project in the same workspace, from list
 title, description, executor and plan take text. null clears executor or plan.
 
 Only confirmed writes exit 0. Check state and error in the JSON response.`;
@@ -65,8 +65,18 @@ function filedIn(item, project, scope) {
 }
 
 function allowedIn(catalog, scope) {
-  const { people } = scope ? catalog.workspaces[scope] : catalog;
-  return { ...allowed, ...(people.length && { assignee: [null, ...people] }) };
+  if (!scope) return { ...allowed, ...(catalog.people.length && { assignee: [null, ...catalog.people] }) };
+  const { team } = teamConnections(workspaceRoot()).get(scope);
+  const shareable = name => {
+    try {
+      team.checkProjectText('Assignee', name);
+      return true;
+    } catch (error) {
+      if (error instanceof TeamRefusal) return false;
+      throw error;
+    }
+  };
+  return { ...allowed, assignee: [null, ...catalog.workspaces[scope].people.filter(shareable)] };
 }
 
 function read(action, data, scope) {

@@ -76,7 +76,7 @@ test('Projects CLI requires exact scope and reads Unicode, closed work and liter
 });
 
 test('Projects CLI shows the values an edit accepts before the edit, and the guide uses the same statuses', t => {
-  const { cli, connect } = fixture(t);
+  const { root, cli, connect, git } = fixture(t);
   const project = 'personal';
   const uuid = randomUUID();
   cli('create', { project, operation: uuid, title: 'Receipts' });
@@ -99,8 +99,23 @@ test('Projects CLI shows the values an edit accepts before the edit, and the gui
   assert.deepEqual([...guide.matchAll(/\| `([^`]+)` \|$/gm)].map(match => match[1]).sort(), [...allowed.status].sort());
 
   const team = connect('east', 'shop');
-  cli('create', { ...team, operation: uuid, title: 'Receipts' });
-  assert.deepEqual(cli('read', { project: team.project, uuid }).allowed, { ...allowed, assignee: [null, 'Alex'] });
+  const seed = join(root, 'seed');
+  git('clone', '-q', join(root, 'east.git'), seed);
+  mkdirSync(join(seed, 'projects/work'), { recursive: true });
+  writeFileSync(join(seed, 'projects/work/catalog.json'), JSON.stringify({ version: 1, projects: [{ id: team.project.split(':')[2],
+    items: [{ uuid, id: 'SHOP-1', title: 'Receipts', description: '', kind: 'task', bucket: 'work', status: 'Completed',
+      creator: 'robin@example.test', assignee: 'Robin', comments: [{ author: 'Robin', body: 'Sent' }], attachments: [] }] }] }));
+  git('-C', seed, 'add', '-A');
+  git('-C', seed, '-c', 'user.name=Robin', '-c', 'user.email=robin@example.invalid', 'commit', '-qm', 'Import');
+  git('-C', seed, 'push', '-q', 'origin', 'main');
+  const shared = cli('read', { project: team.project, uuid, refresh: true });
+  assert.deepEqual(shared.allowed, { ...allowed, assignee: [null, 'Robin', 'Alex'] });
+  const before = { status: 'Completed', assignee: 'Robin' };
+  for (const assignee of ['Alex', 'Robin', null]) {
+    const changes = { status: 'In progress', assignee };
+    assert.equal(cli('edit', { ...team, uuid, operation: randomUUID(), before, changes }).state, 'confirmed', String(assignee));
+    Object.assign(before, changes);
+  }
 });
 
 test('Projects CLI scopes identical records, denies stale or revoked writers, and retries an offline comment once', t => {

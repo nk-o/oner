@@ -29,27 +29,29 @@ JSON
 | --- | --- |
 | search | Optional `query` matches words in the id, title or description. Use `all:true` to include completed and agent history. |
 | read | An exact displayed `id`, stable `uuid` or native `reference` such as `oner:<uuid>`. Returns the record, comments and attachments. |
-| create | `operation`, `title`, optional `description` and `kind` (`task` by default). The operation becomes the record UUID. |
-| edit | `operation`, `uuid`, `before` and `changes`. Supply each changed field's original value, e.g. `"before":{"assignee":null},"changes":{"assignee":"Alex"}`. Take each new value from `allowed`. |
+| create | `operation`, `title`, optional `description` and `kind` (`task` by default). The operation becomes the record UUID. The record starts at `To do`. |
+| edit | `operation`, `uuid`, `before` and `changes`. Supply each changed field's original value, e.g. `"before":{"assignee":null},"changes":{"assignee":"Alex"}`. Take a new `status`, `kind`, `bucket` or `assignee` from `allowed`. |
 | comment | `operation`, `uuid` and `text`. A comment is appended once. |
 | retry | The original team `operation`. Checks its receipt and attempts pending or blocked delivery. |
 | register | Team issue `uuid` and a short `goal` from the owning repository. Links a technical task to `oner:<uuid>` without starting it or changing its human assignee. |
 
 The responses to `list`, `search` and `read` hold `allowed`, the exact values a write accepts for
 `status`, `kind` and `bucket`. Anything else is refused, another letter case included. `search`
-and `read` add `assignee` when the project has a list of people. Without one any name works.
-A record imported from another tracker can still show that tracker's value, such as
-`Completed`. Copy it into `before` unchanged and take the new one from `allowed`.
+and `read` add `assignee`. When Personal has no such list, any name works. The `review` bucket
+is the app's To sort list and has nothing to do with code review. A record imported from
+another tracker can still show that tracker's value, such as `Completed`. Copy it into `before`
+unchanged and take the new one from `allowed`.
 
 For an Oner issue this table sets the status, also where the issue-tracker skill's lifecycle
-names another one. Oner has no review status.
+names another one. Oner has no review status. When only your attempt is dropped and the issue
+still stands, go back to its earlier status, or to the closest one in `allowed`.
 
 | Moment | `status` |
 | --- | --- |
 | Recorded, with no plan to do it yet | `Backlog` |
 | Planned and not started | `To do` |
-| Work started, its pull request is open, or its result is not verified yet | `In progress` |
-| Work waits on someone's decision or action | `Needs decision` |
+| Work started, its pull request is open or in review, or its result is not verified yet | `In progress` |
+| Work cannot go on without someone's decision or action, other than a pull request review | `Needs decision` |
 | Work stopped for now and will resume | `Paused` |
 | Merged or shipped, and verified | `Done` |
 | The issue will not be done | `Canceled` |
