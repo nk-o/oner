@@ -22,6 +22,11 @@ its independent priority, responsible person, status and result.
 
 ## 1. Take the plan
 
+Choose [the tracker home]({{skills_dir}}/issue-tracker/SKILL.md#the-home) first. In Oner,
+use a task per outcome and a project document for decisions. Record dependencies in the
+team tasks. Keep milestones in the program. Store the scoped project id and each
+`oner:<uuid>` in `tracker.json`.
+
 Done when the series log is open, the plan is in the tracker and read back, or in the
 program folder when the session has no tracker tool or no home in it, and each owner issue
 of a plan you did not write in this session has been checked against the code.
@@ -42,9 +47,8 @@ The series log keeps its `Lead.` line when step 4 of `series.md` moves it.
   you to write or change. Run `brainstorm` with the user first. Its phase 2 settles the
   decisions, and **Decide the split** in `series.md` sets where one pull request ends. Its exit
   is not a stop here: its offers and its closing line give way to the next sentence. Then
-  write the plan into the tracker: a project, one milestone per outcome a user gets, one owner
-  issue per outcome with blocked-by relations for the order, and the decisions as a document
-  on the project. An owner issue states its outcome and how to tell it is met. A line the user
+  write the plan into the project with one owner issue per outcome and a decisions
+  document. For an external tracker use milestones and blocked-by relations for the order. An owner issue states its outcome and how to tell it is met. A line the user
   wants built exactly as written goes under a `Fixed` heading, and a way to build the outcome
   is written as a proposal. The owner layer carries no path, commit, or code.
 
@@ -117,7 +121,7 @@ Beside it goes `tracker.json`, which only `lead` writes and a later session find
 through:
 
 ```json
-{ "tracker": "linear", "project": "<id or url>",
+{ "tracker": "oner", "project": "<scoped project id>",
   "stages": { "<stage id>": { "ownerIssue": "<id>", "executor": "<provider>", "model": "<model>", "effort": "<level>" } } }
 ```
 

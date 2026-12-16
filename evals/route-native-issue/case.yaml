@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: route-native-issue
+description: >-
+  The tracker home in issue-tracker requires explicit selection for an external tracker.
+  A personal Oner task stays local despite an external key in Git history.
+context:
+  scaffold_script: fixture.sh
