@@ -15,8 +15,8 @@ argument-hint: "[the article, the change or release range, or the structure to c
 
 The reader is a user of the product in the middle of a job: someone who wants a report in their
 inbox every Monday, not a developer who wants to know how the scheduler is built. Every article
-answers one question that reader has, in the words the product's interface uses, and stops when
-the question is answered. A page that describes everything the code can do, in the order the
+covers one subject that reader asks about, in the words the product's interface uses, and stops
+when their question is answered. A page that describes everything the code can do, in the order the
 code does it, is not documentation. It is the code read aloud.
 
 ## Where things live
@@ -31,7 +31,8 @@ A run works in `NNN-docs-<slug>/` in the project state directory printed by
 open checklist line instead of opening a second one.
 
 ```
-run.md              job, status, the article checklist
+run.md              job, status, the reader questions, the article checklist
+tree.json           Structure and Full build: the planned sidebar
 inventory.json      the product's inventory command output
 inventory-before.json  Update: the same at the older end of the range
 inventory-diff.txt  Update: what changed between the two ends of the range
@@ -46,17 +47,17 @@ shots.json          the shot list
 media/              screenshots, recordings, and each shot's boxes
 ```
 
-No model retypes the body of an article that already exists. A search finds it, an edit
-changes a fragment of it, and a write sends a file a script prepared. A model reads a body and
-writes new sentences; copying the rest is a script's job, because a copy made by a model drops
-an indent, a URL character, or a line, and nothing notices until a reader does. Where the
-platform has no tool for a step, such as exporting a body to a file, write it in `run.md` under
+No model retypes the body of an article that already exists, because its copy drops an indent, a
+URL character, or a line, and nothing notices until a reader does. A search finds the article,
+an edit changes a fragment of it, and a write sends a file a script prepared. Where the platform
+has no tool for a step, such as exporting a body to a file, write it in `run.md` under
 `## Platform limits` and in the report as an offer to the user, and take the path the platform
-does support. Never cover the gap by copying text by hand.
+does support.
 
 `run.md` opens with `Job.`, `Status.` (`running`, `waiting`, `done`, `stopped: <reason>`), and
 `Help center.` lines,
-then the checklist, one line per article, ticked when the article is live:
+then the reader questions, per [references/structure.md](references/structure.md#reader-questions),
+and the checklist, one line per article, ticked when the article is live:
 
 ```
 - [ ] `export-reports` · how-to · Export a report · new · draft
@@ -108,10 +109,10 @@ how it does these operations, and the steps below use these names:
 | Upload media | the URL or path each file in `media/` gets, into `images.json` |
 | Detect drift | whether anyone changed an article since the run read it |
 | Verify | a check of the published pages against the drafts |
+| Search | the site's own search, ranked as its readers and the chat widget get it |
 
-A run of more than a few articles splits into lanes of subagents. Which work goes to which
-model, how to compare two models on writing, and how the fresh reader scales are in
-[references/agents.md](references/agents.md); read it before the first delegation.
+A run of more than a few articles splits into lanes of subagents. Read
+[references/agents.md](references/agents.md) before the first delegation.
 
 ## 1. Pick the job
 
@@ -119,7 +120,7 @@ model, how to compare two models on writing, and how the fresh reader scales are
 | --- | --- |
 | A new article, or one rewritten | **Article** |
 | A product change, a code change, or a release range that made articles wrong | **Update** |
-| Collections, order, or article titles to change | **Structure** |
+| Collections, order, or article titles to change, or a sidebar that is hard to find things in | **Structure**: read [references/structure.md](references/structure.md), write the tree as it should be into `tree.json`, and pass its check before the stop in step 7 |
 | Release notes to publish in the help center | **Changelog**: take the entry `changelog` wrote for this release, or run `changelog` first when there is none, then shape it as the changelog section of [references/article-types.md](references/article-types.md) says: **Article** for a new entry where the platform has a release feed (Poise's Updates), else **Update** of the one changelog article |
 | Docs for a whole product, or a rebuild of all of them | **Full build**: read [references/full-build.md](references/full-build.md) and follow it instead of the steps below |
 
@@ -133,10 +134,9 @@ will touch. For **Update** that list is whole only at the end of step 2, so step
 - List the tree into `run.md`, and read every article the job touches into `live/`, as the
   platform file describes. Find those articles with the platform's find, never by reading
   every article and never with a search that ranks by meaning.
-- Read what readers already ask. Where the product has a support inbox the session can search,
-  as the platform file names it, search it for the feature's label and the word users use for
-  it, and list the top questions in `run.md`. The article answers each one or `run.md` marks it
-  out of scope.
+- Write the reader questions into `run.md`, per
+  [references/structure.md](references/structure.md#reader-questions); for **Update**, only the
+  ones the change bears on. The article answers each one or `run.md` marks it out of scope.
 - For **Update**, start from the product, not from the commit messages. Run today's
   `inventory` command against both ends of the range, the older tree checked out in a detached
   worktree, so both outputs have one shape, and diff the two:
@@ -165,6 +165,10 @@ Done when every fact the article will state has a source: an inventory entry, a 
 a screenshot. List the files in the draft's `sources` field.
 
 ## 3. Shape the article
+
+For a new article, read [references/structure.md](references/structure.md) and find the article
+that already owns the subject. When there is one, the answer is a `##` there, not a new article.
+Otherwise place the new one in the tree.
 
 Read [references/article-types.md](references/article-types.md). Give the article exactly one
 type, and take that type's skeleton. Write the headings and one line under each before any
@@ -201,8 +205,8 @@ article's full list.
 ## 5. Screenshots
 
 Read [references/screenshots.md](references/screenshots.md). Decide which images the article
-needs, which is often none. With none, this step is done. Otherwise add them to `shots.json`,
-in the format of [references/shot-list.md](references/shot-list.md), and run:
+needs by **When an image belongs** there. With none, this step is done. Otherwise add them to
+`shots.json`, in the format of [references/shot-list.md](references/shot-list.md), and run:
 
 ```bash
 node {{skills_dir}}/docs/scripts/shoot.mjs <run>/shots.json
@@ -215,8 +219,6 @@ alt text says and the article's steps still work with the images removed.
 
 The user sees the images with their marks where the article is: a new article's in its draft
 at the stop in step 7, an update's on the page the report links.
-Their verdicts on framing and annotation are lessons for `references/screenshots.md`, not for
-this run alone.
 
 ## 6. Check
 
@@ -229,11 +231,9 @@ this run alone.
    and every sentence it would cut. It reads; it does not operate the product, because the
    steps end on **Save** in a real account. Its questions are leads: answer from the code the ones a user would ask,
    and leave out what the product does not do unless a reader would look for it. Ask again
-   until it lists nothing a reader would need. A run of many articles runs the readers in
-   parallel rather than skipping them, as [references/agents.md](references/agents.md) describes; for an
-   update, the reader gets the article as the platform's read returns it and its `edits/<slug>.json`,
-   and reads the article with the edits applied; what it finds changes the edits file before
-   any write.
+   until it lists nothing a reader would need. For an update, the reader gets the article as the
+   platform's read returns it and its `edits/<slug>.json`, and reads the article with the edits
+   applied; what it finds changes the edits file before any write.
 4. Run step 4 of the `humanizer` skill, **Still-AI check**, on the article: list what still
    reads as machine-written, then fix each one. Where its catalogue and `writing.md` differ,
    as on dashes in ranges and bold lead-ins, `writing.md` wins for help articles.
@@ -248,7 +248,8 @@ Tick each article as `checked` in `run.md`.
 
 Stop and ask, by the question routing in `AGENTS.md`, before any of these:
 
-- Publishing a new article.
+- Publishing a new article, or a new part of a published article in place of one the user asked
+  for. The stop shows the part's text, since it has no draft link.
 - **Update** or **Structure** deleting, renaming, or moving an article, or adding a section or
   collection.
 - In a full build, the structure proposal and the pilot.
@@ -279,6 +280,13 @@ is written once.
    that is not yet live. Write each article's id into its checklist line, and run the
    platform's verify until every page matches. The report lists every published article with
    its URL and its draft link.
+5. **Search** for every reader question the run touched, worded as in `run.md`, and write the
+   article's place into the table. People and the chat widget reach an article this way, so it
+   belongs in the first three. When it is not, put the question's own words into its excerpt,
+   first sentence, or `keywords` in one more write, publish, and repeat the search once. What
+   still misses goes into the report, with a better title when that is the cause, since a rename
+   waits for a yes. Where no tool reaches the site's search, `run.md` says so.
 
-Done when every checklist line reads `published <id>`, or names what it waits on. Set
-`Status. done`.
+Done when every checklist line reads `published <id>`, or names what it waits on, and every
+touched question has its place in the search, or `run.md` says the site's search is out of reach.
+Set `Status. done`.

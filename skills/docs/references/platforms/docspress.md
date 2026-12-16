@@ -27,6 +27,7 @@ run asks for them once.
 | Upload media | the WordPress media library, `/wp-json/wp/v2/media` |
 | Detect drift | the post's `modified_gmt` against the one read |
 | Verify | none yet; open each page |
+| Search | the site's search, in a browser |
 
 ## Links and product references
 

@@ -40,6 +40,20 @@ the rules marked _(lint)_, with the rule id in brackets.
   never a plausible guess into the article. History and plans ("we added", "coming soon")
   stay out too.
 
+## Read out of context
+
+The chat widget and AI agents answer from one part of one article, often without the headings
+around it, and a reader who comes from a search lands the same way.
+
+- The first sentence under a `##` names its subject: "The age gate asks visitors for their date
+  of birth", not "It asks" or "This setting asks".
+- The condition, exception, or limit that changes an answer stands in the same part as the
+  answer, in one sentence, also when another article owns it. An agent that finds a page complete
+  stops there and never opens the link that holds the exception.
+- A heading uses the words of the question: "Refund a customer", not "Refunds and exceptions".
+- A message the product shows is quoted exactly, in the article that explains it, because people
+  paste it into the search.
+
 ## Words
 
 - The interface's words, exactly. When the interface spells a word its own way ("centre"), the
@@ -108,7 +122,9 @@ the rules marked _(lint)_, with the rule id in brackets.
 - Bold is for labels only, never for a lead-in to a paragraph. This overrides `AGENTS.md`,
   which allows a bold lead-in: in a help article a bold word reads as something to click.
 - A table for settings, two or three columns, one setting per row. A list for parallel items a
-  reader compares. Prose for everything else.
+  reader compares. Prose for everything else, in paragraphs of two to four sentences: a page of
+  long paragraphs reads as a wall _(lint: paragraph)_.
+- A how-to or a guide with more than 12 `##` parts holds a second task _(lint: length)_.
 - When the reader picks among three or more layouts, presets, or values, a table with one
   column per option and one row per thing to weigh comes before the details, and marks the
   default or the recommended one when there is one.

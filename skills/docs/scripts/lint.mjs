@@ -6,11 +6,19 @@
 // `file:meta.<name>` for its metadata, and exits 1 when there is any.
 // A line `<!-- lint-ignore rule[,rule] -->` silences those rules on the next line.
 // lint-fixture.md and lint-fixture.edits.json together hold at least one violation of every
-// rule: after changing a rule, run this on both and check that every rule id still appears.
+// rule but `length`, which tests/docs-lint.test.mjs covers: after changing a rule, run this on both
+// and check that every rule id still appears.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 const TYPES = ['how-to', 'reference', 'guide', 'concept', 'troubleshooting', 'changelog'];
+
+// A reader follows these from top to bottom, so their length is one sitting. A reference is looked up.
+const PATHS = ['how-to', 'guide'];
+// Measured on published docs: most guides past 12 parts held a second task,
+// such as a migration or tax setup, and 98 of 100 paragraphs stay within 80 words.
+const MAX_PARTS = 12;
+const MAX_PARAGRAPH = 80;
 
 // Stock words of machine-written prose, plus words docs style guides cut.
 const STOCK_WORDS = [
@@ -77,6 +85,7 @@ function lintArticle(file) {
   if (!meta.id?.value) required.push('seo_title', 'seo_description', 'excerpt');
   checkMeta(meta, new Set(required), report);
   lintBody(lines, body, report);
+  if (PATHS.includes(meta.type?.value)) checkParts(lines, body, report);
   return findings;
 }
 
@@ -142,8 +151,9 @@ function checkMeta(meta, required, report) {
   );
   field('nav_title', length(3, 32));
   const title = meta.title?.value ?? '';
-  if (title.length > 32 && !meta.nav_title?.value)
-    report(meta.title.line, 'meta', `title is ${title.length} characters, add a nav_title within 32 for the sidebar`);
+  const words = title.split(/\s+/).filter((word) => !/^(a|an|the)$/i.test(word)).length;
+  if ((title.length > 32 || words > 4) && !meta.nav_title?.value)
+    report(meta.title.line, 'meta', `title is ${title.length} characters and ${words} words, add a nav_title within 32 and four for the sidebar`);
   field('collection', present);
   field('sources', present);
   field('seo_title', length(20, 60));
@@ -170,12 +180,31 @@ function checkMeta(meta, required, report) {
   }
 }
 
+function checkParts(lines, body, report) {
+  let fenced = false;
+  const parts = [];
+  for (let i = body; i < lines.length; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) fenced = !fenced;
+    else if (!fenced && /^##\s/.test(lines[i])) parts.push(i + 1);
+  }
+  if (parts.length > MAX_PARTS && !lines.some((line) => /<!--\s*lint-ignore\s+(?:[\w-]+,)*length\b/.test(line))) {
+    report(parts[MAX_PARTS], 'length', `has ${parts.length} parts, keep it within ${MAX_PARTS} and move what another reader or a later day needs into its own article`);
+  }
+}
+
 // `fragment` is an edit's newText, whose Frame may sit outside it in the article.
 function lintBody(lines, body, report, fragment = false) {
   let fenced = false;
   let callout = false;
   let frame = null;
+  let paragraph = null;
   let ignore = new Set();
+  const endParagraph = () => {
+    if (paragraph?.words > MAX_PARAGRAPH) {
+      paragraph.report(paragraph.line, 'paragraph', `is ${paragraph.words} words, keep it within ${MAX_PARAGRAPH}: split it, or make a table or a list`);
+    }
+    paragraph = null;
+  };
   for (let i = body; i < lines.length; i++) {
     const raw = lines[i];
     const lineNo = i + 1;
@@ -183,10 +212,12 @@ function lintBody(lines, body, report, fragment = false) {
     ignore = new Set();
     const directive = raw.match(/<!--\s*lint-ignore\s+([\w,-]+)\s*-->/);
     if (directive) {
+      endParagraph();
       ignore = new Set(directive[1].split(','));
       continue;
     }
     if (/^\s*(```|~~~)/.test(raw)) {
+      endParagraph();
       fenced = !fenced;
       continue;
     }
@@ -243,6 +274,12 @@ function lintBody(lines, body, report, fragment = false) {
     // A bold interface label is the product's wording, so the prose rules skip it.
     checkProse(text.replace(/\*\*[^*]+\*\*/g, '**'), lineNo, local);
 
+    // An indented line belongs to a list item, however the item is wrapped.
+    if (/^($|\s|[-*+]\s|\d+\.\s|[|#><])/.test(raw)) endParagraph();
+    else {
+      paragraph ??= { line: lineNo, words: 0, report: local };
+      paragraph.words += text.split(/\s+/).filter(Boolean).length;
+    }
     if (/\*\*[^*]*[.,:;!?]\*\*/.test(text)) local(lineNo, 'bold-punct', 'punctuation goes outside the bold label');
 
     const step = text.match(/^\s*\d+\.\s+(.*)$/);
@@ -256,6 +293,7 @@ function lintBody(lines, body, report, fragment = false) {
       if (actions > 1 || chained) local(lineNo, 'one-action', 'one action per step');
     }
   }
+  endParagraph();
   if (frame) checkFrame(frame);
 }
 

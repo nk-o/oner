@@ -43,6 +43,9 @@ command. An operation the platform lacks names what the run does instead, and th
   there, so a script can check text, images, and links after the publish.
   `scripts/poise/verify.mjs` is the model to copy.
 
+- **Search.** The call that ranks published pages as the site's own search does, for the check
+  of reader questions after a publish.
+
 Then the parts that differ by platform:
 
 - **Links between articles.** Whether a link is a path or a full URL, and when the path exists.
