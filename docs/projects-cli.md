@@ -28,7 +28,7 @@ JSON
 | Command | Fields in addition to the project and any team write fields |
 | --- | --- |
 | search | Optional `query` matches words in the id, title or description. Use `all:true` to include completed and agent history. |
-| read | An exact displayed `id`, stable `uuid` or native team `reference` such as `oner:<uuid>`. Returns the record, comments and attachments. |
+| read | An exact displayed `id`, stable `uuid` or native `reference` such as `oner:<uuid>`. Returns the record, comments and attachments. |
 | create | `operation`, `title`, optional `description` and `kind` (task by default, bug, idea, document or reference). The operation becomes the record UUID. |
 | edit | `operation`, `uuid`, `before` and `changes`. Supply each changed field's original value, e.g. `"before":{"assignee":null},"changes":{"assignee":"Alex"}`. Choose a person from the project roster. |
 | comment | `operation`, `uuid` and `text`. A comment is appended once. |

@@ -60,8 +60,8 @@ function read(action, data, scope) {
   const { project, id, reference, query = '', all } = data;
   if (action === 'read') {
     requireInput([id, data.uuid, reference].filter(value => value !== undefined).length === 1 &&
-      (present(id) || present(data.uuid) || scope && typeof reference === 'string' && /^oner:[\w-]+$/.test(reference)),
-      'Choose one exact id, uuid or team task reference.');
+      (present(id) || present(data.uuid) || typeof reference === 'string' && /^oner:[\w-]+$/.test(reference)),
+      'Choose one exact id, uuid or Oner reference.');
   }
   const uuid = reference ? reference.slice(5) : data.uuid;
   let refreshed;
@@ -85,25 +85,28 @@ function read(action, data, scope) {
     requireInput(typeof query === 'string', 'Use a string for query.');
     const needle = query.trim().toLowerCase();
     const words = needle.split(/\s+/);
-    const exact = rows.some(item => inProject(item) && item.id.toLowerCase() === needle);
-    const items = rows.filter(item => {
+    const visible = rows.filter(item => {
       if (!inProject(item)) return false;
       const closed = ['completed', 'duplicate', 'canceled'].includes(item.statusType) || ['Done', 'Canceled', 'Duplicate'].includes(item.status);
-      if (!all && (item.agentActivity || item.bucket === 'history' || (closed && !isDocument(item.kind)))) return false;
+      return all || !item.agentActivity && item.bucket !== 'history' && (!closed || isDocument(item.kind));
+    });
+    const exact = visible.some(item => item.id.toLowerCase() === needle);
+    const items = visible.filter(item => {
       if (exact) return item.id.toLowerCase() === needle;
       const text = [item.title, item.description].join(' ').toLowerCase();
       return words.every(word => item.id.toLowerCase() === word || text.includes(word));
     }).map(({ id, uuid, title, status, kind, assignee }) => ({ id, uuid, title, status, kind, assignee }));
     return { ...context, items };
   }
-  const records = reference ? rows : rows.filter(inProject);
+  const records = reference && scope ? rows : rows.filter(inProject);
   requireInput(records.length === 1, 'No unique record here. Check the project and uuid.');
-  return { ...context, project: reference ? records[0].project : project, item: records[0] };
+  return { ...context, project: reference && scope ? records[0].project : project, item: records[0] };
 }
 
 function register({ project, team: version, uuid, goal }, scope) {
   requireInput(scope && present(uuid) && present(goal), 'Give a team issue uuid and a one-line goal.');
-  const current = read('read', { project, uuid, refresh: true }, scope);
+  const tracker = 'oner:' + uuid;
+  const current = read('read', { project, reference: tracker, refresh: true }, scope);
   if (!current.item) return current;
   const root = workspaceRoot();
   const connection = teamConnections(root).get(scope);
@@ -115,8 +118,11 @@ function register({ project, team: version, uuid, goal }, scope) {
   if (!team.teamMode() || connection.scoped(owner.id) !== project || !connection.current()) {
     return blocked('Run in a checkout with Team access to this project.');
   }
+  if (current.project !== project && ![...state.values()].some(task =>
+    task.project === owner.id && task.tracker === tracker && task.repo.toLowerCase() === repo.toLowerCase())) {
+    return blocked('Register the issue in its current project.');
+  }
   team.checkProjectText('Task goal', goal);
-  const tracker = 'oner:' + uuid;
   const { id, message } = addTask(team, state, repo, owner, { outcome: uuid, tracker, goal });
   if (!message && team.pending().some(op => op.project?.id === id)) team.sync();
   if (!connection.current() || team.taskSyncNotes(id).length || team.view().get(id)?.tracker !== tracker) {

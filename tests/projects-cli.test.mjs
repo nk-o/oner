@@ -69,6 +69,10 @@ test('Projects CLI requires exact scope and reads Unicode, closed work and liter
   assert.equal(cli('search', { project, all: true }).items[0].status, 'Done');
   assert.equal(cli('edit', { ...edit, operation: randomUUID(), changes: { status: 'Backlog' } }, 1).state, 'conflict');
   assert.equal(cli('read', { project, uuid: item.uuid }).item.status, 'Done');
+  cli('create', { project, operation: randomUUID(), title: 'ON-1 migration' });
+  assert.equal(cli('search', { project, query: 'ON-1' }).items[0].title, 'ON-1 migration');
+  assert.equal(cli('search', { project, query: 'ON-1', all: true }).items[0].uuid, item.uuid);
+  assert.equal(cli('read', { project, reference: 'oner:' + item.uuid }).item.title, 'Café');
 });
 
 test('Projects CLI scopes identical records, denies stale or revoked writers, and retries an offline comment once', t => {
@@ -203,4 +207,31 @@ test('private filings stay in Personal and hyphenated search terms do not match 
   cli('comment', { project, uuid, operation: randomUUID(), text: 'Private' });
   assert.equal(cli('read', { project, uuid }).item.comments[0].body, 'Private');
   assert.deepEqual(cli('search', { project: team.project, all: true }).items, []);
+});
+
+test('registration resumes from the owning repository when a teammate moved the issue while the push was pending', t => {
+  const { root, member, cli, connect } = fixture(t);
+  const a = connect('studio', 'shop');
+  const b = member('Robin', '.claude');
+  const other = b.connect('studio', 'shop', false);
+  b.git('remote', 'set-url', 'origin', 'https://example.test/team/docs.git');
+  b.ws('access', 'team', '--workspace', 'studio');
+  b.ws('project', 'add', '--name', 'Docs', '--purpose', 'Guides');
+  const next = b.cli('list').projects.find(p => p.name === 'Docs').id;
+  const uuid = randomUUID();
+  cli('create', { ...a, operation: uuid, title: 'Summer' });
+  const input = { ...a, uuid, goal: 'Summer' };
+  const hook = join(root, 'studio.git/hooks/pre-receive');
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const queued = cli('register', input, 1);
+  assert.equal(queued.state, 'pending');
+  rmSync(hook);
+  b.cli('read', { project: other.project, uuid, refresh: true });
+  b.cli('edit', { ...other, uuid, operation: randomUUID(), before: { project: other.project }, changes: { project: next } });
+  assert.equal(cli('register', input).task, queued.task);
+  b.git('remote', 'set-url', 'origin', 'https://example.test/team/shop.git');
+  assert.equal(JSON.parse(b.ws('task', 'refresh', queued.task)).tracker, 'oner:' + uuid);
+  const unrelated = randomUUID();
+  b.cli('create', { ...other, project: next, operation: unrelated, title: 'Other' });
+  assert.equal(cli('register', { ...input, uuid: unrelated }, 1).state, 'blocked');
 });
