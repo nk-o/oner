@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { BuildError } from './config.mjs';
 import { convertCodexTrace, evalGlob, gradeCodex, graderScore, readEvalMarkdown } from './eval-codex-graders.mjs';
 import { HOSTS } from './eval-codex-host.mjs';
-import { evalEnvironment, sumMeasurements, writeResult } from './eval.mjs';
+import { evalEnvironment, startupChars, sumMeasurements, writeResult } from './eval.mjs';
 import { renderTarget } from './install.mjs';
 import { walk } from './render.mjs';
 import { PROVIDERS } from './targets.mjs';
@@ -277,6 +277,8 @@ export async function runCodexEval({ casesDir, prepareHome, tmp, output, path, r
     schemaVersion: 1, agent: 'codex', model, startedAt,
     durationSeconds: (Date.now() - startedAt.getTime()) / 1000, partial, cases,
   };
-  writeResult(output, result);
+  const rendered = join(directory, 'startup');
+  prepareHome(rendered);
+  writeResult(output, result, 'codex', { startup: startupChars(rendered) });
   return Number(partial || cases.some(({ aggregates }) => aggregates.score !== null && aggregates.score < 1));
 }

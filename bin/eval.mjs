@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BuildError, validateConfig } from '../build/config.mjs';
-import { compareEvalResults, comparisonTotals, copyEvalCases, evalEnvironment, toolPath, writeEvalPlugin, writeQuickEvalHook, writeResult } from '../build/eval.mjs';
+import { compareEvalResults, comparisonTotals, copyEvalCases, evalEnvironment, startupChars, toolPath, writeEvalPlugin, writeQuickEvalHook, writeResult, writeRunnerHooks } from '../build/eval.mjs';
 import { runCodexEval, writeCodexEvalHome } from '../build/eval-codex.mjs';
 
 import { projectState } from '../skills/oneshot/project-state.mjs';
@@ -103,7 +103,10 @@ if (quick) {
 const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const out = join(projectState(repo, { create: true }), 'evals', stamp);
-const path = [toolPath('git'), toolPath('node'), process.env.PATH].filter(Boolean).join(delimiter);
+const tools = [toolPath('git'), toolPath('node')].filter(Boolean);
+const path = [...tools, process.env.PATH].filter(Boolean).join(delimiter);
+// The sandbox cannot follow a version manager's link such as installs/node/26.
+const sandboxPath = tools.map((dir) => realpathSync(dir)).join(delimiter);
 // The plugin eval sandbox lets the agent read /tmp but not macOS's per-user $TMPDIR, and the
 // agent reads the plugin's skill references by absolute path.
 const tmp = mkdtempSync(join(scratchPath(), 'oner-eval-'));
@@ -122,9 +125,10 @@ async function runEval(dir, output) {
   const child = spawn('claude', [
     'plugin', 'eval', dir,
     '--scaffold', '--trust-plugin', '--no-publish',
-    '--allow-tools', 'Bash', 'Edit', 'Write',
+    // Edit and Write reach only the run's folder, and Oner's state is outside it.
+    '--allow-tools', 'Bash', 'Edit', 'Write', 'Edit(~/.oner/**)', 'Write(~/.oner/**)',
     '--runs', runs,
-    ...(keep ? ['--keep-temp'] : []),
+    '--keep-temp',
     ...forwarded,
     ...(model ? ['--model', model] : []),
     ...(before || against || quick ? [...passThrough, ...resultOptions] : [...resultOptions, ...passThrough]),
@@ -141,10 +145,15 @@ async function runEval(dir, output) {
       child.once('error', (err) => reject(new BuildError(`could not start claude: ${err.message}`)));
       child.once('close', (code, signal) => resolve([code, signal]));
     });
-    if (interrupted || signal) throw new BuildError(`claude interrupted by ${interrupted || signal}`);
-    if ((before || against) && status > 1) throw new BuildError(`${basename(output)} eval exited ${status}`);
+    const failure = interrupted || signal ? `claude interrupted by ${interrupted || signal}`
+      : (before || against) && status > 1 ? `${basename(output)} eval exited ${status}` : null;
     const file = join(output, 'result.json');
-    if (existsSync(file)) writeResult(output, JSON.parse(readFileSync(file, 'utf8')), 'claude');
+    try {
+      if (existsSync(file)) writeResult(output, JSON.parse(readFileSync(file, 'utf8')), 'claude', { startup: startupChars(dir), keep });
+    } catch (error) {
+      if (!failure) throw error;
+    }
+    if (failure) throw new BuildError(failure);
     return status;
   } finally {
     process.off('SIGINT', interrupt);
@@ -186,6 +195,7 @@ async function renderAndRun(source, dir, output) {
     copyEvalCases(join(repo, 'evals'), join(dir, 'evals'), { quick, legacyState });
     if (quick) writeQuickEvalHook(dir, { legacyState });
   }
+  writeRunnerHooks(dir, sandboxPath);
   return runEval(dir, output);
 }
 
@@ -220,6 +230,12 @@ async function main() {
   for (const row of [...rows, comparisonTotals(beforeResult, afterResult)]) {
     console.log([row.name, row.before ?? '—', row.after ?? '—', row.difference ?? '—',
       usd(row.beforeCostUsd), usd(row.afterCostUsd), usd(row.costDifferenceUsd)].join('\t'));
+  }
+  console.log('\nMedian run\tInstruction characters\tInput tokens\tSeconds');
+  const change = (from, to) => from === null || to === null ? '—'
+    : `${Math.round(from)} → ${Math.round(to)} (${from ? `${to < from ? '' : '+'}${((to / from - 1) * 100).toFixed(1)}%` : 'n/a'})`;
+  for (const { name, beforeUse, afterUse } of rows) {
+    console.log([name, ...['instructionChars', 'inputTokens', 'durationSeconds'].map((key) => change(beforeUse[key], afterUse[key]))].join('\t'));
   }
   console.log(`eval: comparison in ${comparison}`);
   return Number(rows.some(({ difference }) => difference < 0));

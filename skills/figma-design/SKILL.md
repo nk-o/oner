@@ -1,9 +1,9 @@
 ---
 name: figma-design
 description: >-
-  Creates and improves editable Figma sections, screens, and variants with auto layout,
-  content sizing, variables, styles, and reusable components. Use before Figma design writes
-  and when checking layout or consistency. Follows the project's DESIGN.md and visual system.
+  Creates and improves editable Figma sections, screens, and variants with auto layout, variables,
+  styles, and reusable components. Use before Figma design writes and when checking layout or
+  consistency.
 ---
 
 # Figma design

@@ -1,9 +1,8 @@
 ---
 name: commit-message
 description: >-
-  Writes the commit message for a staged change in Conventional Commits form. Use before every
-  `git commit`, whether the user asked for the message or the commit is a step in a run, and
-  when asked to write or rewrite a commit message.
+  Writes a Conventional Commits message for a staged change. Use before every `git commit`, also
+  when the commit is a step in a run, and when asked to write or rewrite a commit message.
 allowed-tools: Bash(git rev-parse *) Bash(git diff *) Bash(git log *) Bash(git status *)
 ---
 

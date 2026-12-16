@@ -1,10 +1,10 @@
 ---
 name: humanizer
 description: >-
-  Rewrites long-form copy that ships to a reader, such as a blog post, a landing page, a README,
-  or marketing copy, to remove the signs of AI writing and tighten the prose. Use when the user
-  asks to humanize, de-AI, or edit a piece of writing they name or paste. Never for chat
-  replies, commit messages, PR bodies, code, or comments. For help-center articles, use `docs`.
+  Rewrites long-form copy that ships to a reader, such as a blog post, a landing page, or a
+  README, to remove the signs of AI writing and tighten the prose. Use when asked to humanize,
+  de-AI, or edit a piece of writing. Never for chat replies, commit messages, PR bodies, code, or
+  comments. For help articles, use `docs`.
 metadata:
   version: 3.2.0
   license: MIT

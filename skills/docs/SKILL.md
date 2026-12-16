@@ -1,13 +1,11 @@
 ---
 name: docs
 description: >-
-  Writes and maintains a product's help articles for its users, in a hosted help center or as
-  a docs site kept in the repository: one article, an update after a code change or a release, a
-  change to the tree of collections and articles, a changelog entry published there, and, once
-  per product, the whole set. Use when asked to write, update, review, or restructure help
-  articles or user docs, or to refresh them after a release. For a README or a repository's
-  developer docs, use `humanizer` or edit them directly. For the text of release notes alone,
-  use `changelog`.
+  Writes and maintains a product's help articles for its users, in a hosted help center or a docs
+  site kept in the repository, from one article to the whole set, including changelog entries
+  published there. Use to write, update, review, or restructure help articles or user docs, or to
+  refresh them after a release. For a README or developer docs, use `humanizer`. For release notes
+  alone, use `changelog`.
 argument-hint: "[the article, the change or release range, or the structure to change]"
 ---
 

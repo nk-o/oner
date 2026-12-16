@@ -23,16 +23,15 @@ brief in this checkout. Otherwise, in the owner's Claude Code or T3 Code session
 the next step with its full text, `done "<title>"` ticks it (`--skip "<reason>"` for a step
 you decide not to run), `reopen "<title>"` opens it and every step after it again, `lane`
 switches the lane, and `request`, `decide`, `inbox`, and `status` write the rest. It refuses a
-step out of order and a `done` status with lines still open. Each write saves a revision of the run folder in local history. Both the live files and
-history outlive the checkout; a final `status` archives the run.
+step out of order and a `done` status with lines still open. The run folder and its history
+outlive the checkout; a final `status` archives the run.
 
-In a checkout with workspace rules, `open`, `next`, and `done` first bring in the
-team's projects and rules for this repository and print what changed since the last step. When
-one refuses over a changed mandatory rule or a field with two versions, settle it per [the
-team workspace](references/team.md) before anything else. A run with a `Team task.` line works
-only while its attempt holds the task; when a step refuses because it no longer does, stop the
-run per [Attempts and handoff](references/team.md#attempts-and-handoff). For checkout selection
-and sessions without a start hook, use [workspace context](references/team.md#what-an-agent-reads).
+In a checkout with workspace rules, those commands also print the team's rules that changed
+since the last step. When one refuses over a changed mandatory rule or a field with two
+versions, settle it per [the team workspace](references/team.md) before anything else. When one
+refuses because the run's attempt no longer holds its team task, stop the run per [Attempts and
+handoff](references/team.md#attempts-and-handoff). For checkout selection and sessions without a
+start hook, use [workspace context](references/team.md#what-an-agent-reads).
 
 ## The contract
 
@@ -53,10 +52,9 @@ from a plan the user approved earlier).
 **When a turn ends.** A message with no tool call ends the turn, and the run stands still
 until someone types. After the gate a turn ends only at: the gate's questions, a hard stop, a
 conflict with the spec or a gate decision, what only the user can do, a wait on background
-work this run started or on the pull request's events, and the final Report. A summary that
-names the next step instead of taking it, an offer to continue, a list of decisions none of
-which blocks the rest, and a finished stage or called skill all continue in the same turn,
-with any status note in the message that carries the next tool call. Before a turn that waits
+work this run started or on the pull request's events, and the final Report. Anything else, such
+as a summary, an offer to continue, or a finished stage or called skill, continues in the same
+turn, with any status note in the message that carries the next tool call. Before a turn that waits
 on the user, run `run.mjs status waiting`, and `status running` when the answer arrives. A
 server or watcher this run started in the background is stopped once its step is done.
 
@@ -136,10 +134,9 @@ itself ends the work (the fix cannot reproduce, every perf change is reverted), 
 
 ## Delegating the work
 
-A delegate starts on a clean context and re-reads the codebase, and its diff reaches a reader
-who did not write it. That pays when tasks in one stage write files that do not intersect and
-can run at once. A task that runs alone is usually yours, since the review already gives the
-diff a second reader, unless your context is filling up. Without subagents, write it yourself.
+A delegate re-reads the codebase on a clean context. That pays when tasks in one stage write
+files that do not intersect and can run at once. A task that runs alone is usually yours, unless
+your context is filling up. Without subagents, write it yourself.
 
 **A lane's Split the work step** logs one line: the split and why, or `one worker: <why>`.
 What the rest depends on, such as a migration, a shared type, or a generated file, runs first
@@ -201,17 +198,12 @@ says which steps it skips and why.
 
 The investigation lane writes nothing, so it skips this step.
 
-**Resume before you open.** `run.mjs next` finds an open run on this branch, and restores it
-from the local workspace when this checkout lacks it, such as a fresh clone after the first
-was deleted. When it finds one and the task is that run, take the step it prints. A run on
-another branch, or a finished one to reopen, is in `{{skills_dir}}/oneshot/workspace.mjs list
---all`, and `workspace.mjs resume --task <id>` brings it back into this checkout. A log with a `Program.` line is in its
-**Release** step: continue that program with `--program`. A log with an `Auto.` line finishes
-under [its original unattended terms](references/legacy-auto.md). A log with a `Lead.` line
-belongs to `lead`: take it over per **Taking a series over** in `{{skills_dir}}/lead/SKILL.md`.
-When the hook names an open series and the task is that series, read `## Now` in its series
-log and follow [`lanes/series.md`](lanes/series.md) from step 5. When the task is not the open
-run, `status stopped "superseded"` on it, say so in one line, and open a new one.
+**Resume before you open.** `run.mjs next` finds an open run on this branch. When the task is
+that run, take the step it prints. When it is not, `status stopped "superseded"` on it, say so in
+one line, and open a new one. A finished run on this branch follows **After the report**. A
+stopped run, a run on another branch or without its folder, a log with a `Program.`, `Auto.` or
+`Lead.` line, an open series the hook names, and a task that names an `improve-code` plan follow
+[resuming and taking over](references/resume.md).
 
 **Get off the default branch.** In T3 Code, follow its [checkout
 reference](references/t3-code.md#checkout). Elsewhere, with `.claude/worktree.json`, run
@@ -222,59 +214,40 @@ create the branch there.
 Then `run.mjs open --lane <lane> --slug <slug> --request "<the request, verbatim>"`, one
 `--request` per ask when the task holds several, plus each line of `requests.md` this run
 takes on (delete it there). It prints the absolute path to `NNN-slug/oneshot.md` in the
-project state directory, with the next free number across that directory and kept specs.
-Every later step reuses that folder, `spec` included; a kept
-spec puts `spec.md` and `plan.md` under `specs/NNN-slug/` while the log stays here. Mirror the
-steps in the host's todo tool when it has one.
+project state directory. Every later step reuses that folder, `spec` included; a kept spec puts
+`spec.md` and `plan.md` under `specs/NNN-slug/` while the log stays here. Mirror the steps in the
+host's todo tool when it has one.
 
 The log holds the run: the header lines, **Requests**, **Lane**, **Gate**, **Assumptions**
 (each decision with its evidence: a sha, a `file:line`, a capture, the output that settled it),
 **Checks** (what ran and what it printed), and **Review** (each round's findings and what
 became of them). Each section holds what is true now, so a later run of the same check replaces
 the earlier result unless a step asks for both. Output longer than a screen goes in a file in
-the run folder, named from the line it backs. The hook reminds the session about a run that is
-`running` or `waiting`. For the [Claude Code permission hook](references/claude-code.md#permissions),
-read the client reference.
+the run folder, named from the line it backs. When Claude Code's [permission
+hook](references/claude-code.md#permissions) stops a command, read the client reference.
 
 Fill the `Issue.` line with **Find the issue before the work** in `issue-tracker` before the
 first step. If the issue is in progress elsewhere, recommend waiting and ask before duplicating
 the work; an away run stops there. Move each issue to started once the gate is settled.
 
-**An improve-code plan.** A task that names a folder in the project state directory whose plan.md has a `Source.
-improve-code` line takes the lane its `Lane.` line names. Move its files from that folder into the run folder and delete the source. In the project state directory’s `improve-code.md`, put this branch on each **Planned** line that names the folder, and take
-those lines out if the run ends stopped. Copy the plan's **Decisions** into **Gate**; the gate
-step posts its screen and asks only the stop-list items they leave open. In the feature lane,
-skip **Ground and gate** and **Spec** as `approved improve-code plan <path>` and build the moved
-plan.md. In the fix, refactor, and perf lanes, the lane's own steps build plan.md's tasks, and
-still reproduce, pin, or measure as they always do.
-
 ## Step 2: work the steps
 
 Run `run.mjs next`, do the step it prints, then `run.mjs done "<title>"`, which prints the next
-one. The investigation lane has no log: work its steps from its file and answer. Do the step from the text it prints, not from memory: a compaction keeps the log and drops
-what you read. A step you decide not to run is `done "<title>" --skip "<reason>"` and stays
-visible.
+one. Do the step from the text it prints, not from memory: a compaction keeps the log and drops
+what you read. The investigation lane has no log: work its steps from its file and answer.
 
 ## Report
 
-Run **At the end of the session** in `issue-tracker` on the `Issue.` line first, on every
-ending. Then `run.mjs done "Report"` and `run.mjs status done`, or leave the `stopped` status of
+When the `Issue.` line names an issue or the run found follow-up work, run **At the end of the
+session** in `issue-tracker` first, on every ending. Then `run.mjs done "Report"` and `run.mjs status done`, or leave the `stopped` status of
 a run that ends without a pull request, and send the reply.
 
 The report is the end-of-work reply in **Talking to me** in `AGENTS.md`, written from the log.
-It draws on:
-
-- The outcome with the PR link and each issue's state, and the run log's path only when
-  something below points there.
-- When the change reaches a screen, its captures from `media/`, each Before and its After as
-  one frame with a switch between them, built for this host per
-  [`references/captures.md`](references/captures.md).
-- The `decided:` lines a user could notice, each said as the choice itself, its reason left in
-  the log. A part of the request the run left out is one of these.
-- What waits on the user: a pull request that is not ready and on what, a question, a login, a
-  check that could not run, a tracker update that failed. A skipped step, an **Attention**
-  line, a `LATER` finding, or a kept workaround joins only when it changes what the user should
-  do.
+It names the pull request and each issue's state, the `decided:` lines a user could notice, any
+part of the request the run left out, and what waits on the user: a pull request that is not
+ready and on what, a question, a login, a check that could not run, a tracker update that failed.
+When the change reaches a screen, it shows each Before and its After from `media/` as one frame
+with a switch between them, per [`references/captures.md`](references/captures.md).
 
 **Guard** lines go to the guard ledger per **Mistakes that recur** in `AGENTS.md`, not into the
 reply. A series reports per step 6 of [`lanes/series.md`](lanes/series.md). A review lane adds

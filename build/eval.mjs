@@ -1,4 +1,5 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { renderTarget } from './install.mjs';
 import { TARGETS } from './targets.mjs';
@@ -22,21 +23,39 @@ function delta(before, after) {
   return before === null || after === null ? null : after - before;
 }
 
+function median(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  if (!sorted.length) return null;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function caseUse(result, entry) {
+  const runs = entry?.arms?.with ?? [];
+  const loaded = median(runs.map((run) => run.instructionChars));
+  return {
+    instructionChars: loaded === null || !Number.isFinite(result.startupChars) ? null : result.startupChars + loaded,
+    inputTokens: median(runs.map((run) => run.inputTokens)),
+    durationSeconds: median(runs.map((run) => run.durationSeconds)),
+  };
+}
+
 function caseCost(entry) {
   return entry?.aggregates?.costUsd ?? sumMeasurements((entry?.arms?.with ?? []).map((run) => run.costUsd));
 }
 
-export function compareEvalResults(before, after) {
+export function compareEvalResults(beforeResult, afterResult) {
   const index = (result) => new Map(result.cases.map((entry) => [entry.name, entry]));
-  const prior = index(before);
-  const current = index(after);
+  const prior = index(beforeResult);
+  const current = index(afterResult);
   return [...new Set([...prior.keys(), ...current.keys()])].map((name) => {
     const before = prior.get(name)?.aggregates.score ?? null;
     const after = current.get(name)?.aggregates.score ?? null;
     const beforeCostUsd = caseCost(prior.get(name));
     const afterCostUsd = caseCost(current.get(name));
     return { name, before, after, difference: delta(before, after), beforeCostUsd, afterCostUsd,
-      costDifferenceUsd: delta(beforeCostUsd, afterCostUsd) };
+      costDifferenceUsd: delta(beforeCostUsd, afterCostUsd),
+      beforeUse: caseUse(beforeResult, prior.get(name)), afterUse: caseUse(afterResult, current.get(name)) };
   });
 }
 
@@ -54,29 +73,92 @@ export function comparisonTotals(beforeResult, afterResult) {
     costDifferenceUsd: delta(beforeCostUsd, afterCostUsd) };
 }
 
-function claudeUsage(run) {
-  if (!run.tracePath || !existsSync(run.tracePath)) return { inputTokens: null, outputTokens: null };
-  const lines = readFileSync(run.tracePath, 'utf8').trimEnd().split('\n');
-  for (const line of lines.reverse()) {
-    if (!line.includes('"result"')) continue;
-    const { type, usage } = JSON.parse(line);
-    if (type !== 'result') continue;
-    return {
-      inputTokens: usage?.input_tokens == null ? null
-        : usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
-      outputTokens: usage?.output_tokens ?? null,
-    };
-  }
-  return { inputTokens: null, outputTokens: null };
+export function startupChars(dir) {
+  const context = join(dir, 'context');
+  const rules = existsSync(context) ? readdirSync(context).map((name) => join(context, name)) : [join(dir, 'AGENTS.md')];
+  const skills = join(dir, 'skills');
+  const descriptions = readdirSync(skills).map((name) => {
+    const [, head = ''] = /^---\n([\s\S]*?)\n---/.exec(readFileSync(join(skills, name, 'SKILL.md'), 'utf8')) ?? [];
+    const policy = join(skills, name, 'agents', 'openai.yaml');
+    if (/^disable-model-invocation: true$/m.test(head)
+      || (existsSync(policy) && /allow_implicit_invocation: false/.test(readFileSync(policy, 'utf8')))) return 0;
+    return /^description:(.*(?:\n .*)*)/m.exec(head)?.[1].replace(/^ *>-/, '').replace(/\s+/g, ' ').trim().length ?? 0;
+  });
+  return sumMeasurements([...rules.map((file) => readFileSync(file, 'utf8').length), ...descriptions]);
 }
 
-export function writeResult(output, result, agent = 'codex') {
+// A killed run can end mid-line.
+function traceEntries(trace) {
+  return trace.split('\n').flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+const INSTRUCTION = /\/(?:skills\/[^\s"']+|agents\/[\w-]+|oner\/session\/[\w-]+)\.(?:md|toml)\b|\/oneshot\/run\.mjs\b/;
+
+export function instructionChars(trace) {
+  const calls = new Map();
+  let total = 0;
+  for (const entry of traceEntries(trace)) {
+    for (const item of [].concat(entry.message?.content ?? [])) {
+      if (item.type === 'tool_use') {
+        // One Codex command that reads several files is several calls, id, id.1 and so on, with one result.
+        const id = item.id.replace(/\.\d+$/, '');
+        calls.set(id, (calls.get(id) ?? '') + JSON.stringify(item.input ?? {}));
+      }
+      const text = item.type === 'tool_result' ? item.content : item.text ?? item;
+      if (entry.type !== 'user' || text === undefined) continue;
+      const body = typeof text === 'string' ? text : [].concat(text).map((part) => part.text ?? '').join('');
+      if (item.type === 'tool_result' ? INSTRUCTION.test(calls.get(item.tool_use_id) ?? '')
+        : body.startsWith('Base directory for this skill:')) total += body.length;
+    }
+  }
+  return total;
+}
+
+function claudeUsage(run) {
+  const trace = run.tracePath && existsSync(run.tracePath) ? readFileSync(run.tracePath, 'utf8') : '';
+  const usage = traceEntries(trace).findLast(({ type }) => type === 'result')?.usage;
+  return {
+    inputTokens: usage?.input_tokens == null ? null
+      : usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+    outputTokens: usage?.output_tokens ?? null,
+  };
+}
+
+// The runner keeps each run's folder so its trace can be read. Only the trace outlives the eval.
+function keepClaudeTrace(run, directory, keep) {
+  if (!run.tracePath || !existsSync(run.tracePath)) return;
+  const scaffold = dirname(dirname(run.tracePath));
+  const destination = join(directory, 'trace.jsonl');
+  mkdirSync(dirname(destination), { recursive: true });
+  cpSync(run.tracePath, destination);
+  if (!keep && /^e-\w+$/.test(basename(scaffold))) {
+    // The runner locks part of the folder while the agent works.
+    execFileSync('chmod', ['-R', 'u+rwX', scaffold]);
+    rmSync(scaffold, { recursive: true, force: true });
+  }
+  run.tracePath = destination;
+}
+
+export function writeResult(output, result, agent = 'codex', { startup, keep = true } = {}) {
   result.agent ??= agent;
+  if (startup !== undefined) result.startupChars = startup;
   for (const entry of result.cases ?? []) {
     if (agent === 'claude') {
-      for (const runs of Object.values(entry.arms ?? {})) {
-        for (const run of runs) Object.assign(run, claudeUsage(run));
+      for (const [arm, runs] of Object.entries(entry.arms ?? {})) {
+        for (const [index, run] of runs.entries()) {
+          Object.assign(run, claudeUsage(run));
+          keepClaudeTrace(run, join(output, entry.name ?? '', ...(arm === 'with' ? [] : [arm]), String(index + 1)), keep);
+        }
       }
+    }
+    for (const run of Object.values(entry.arms ?? {}).flat()) {
+      if (run.tracePath && existsSync(run.tracePath)) run.instructionChars = instructionChars(readFileSync(run.tracePath, 'utf8'));
     }
     const runs = entry.arms?.with ?? [];
     for (const key of ['inputTokens', 'outputTokens', 'costUsd', 'durationSeconds']) {
@@ -152,6 +234,20 @@ export function copyEvalCases(source, destination, { quick = false, legacyState 
     const script = readFileSync(fixtureState, 'utf8');
     write(fixtureState, 'ONER_EVAL_LEGACY_STATE=1\n' + script);
   }
+}
+
+// The Claude runner needs these whatever revision's rules the plugin carries.
+export function writeRunnerHooks(dir, path) {
+  const hookFile = join(dir, 'hooks', 'hooks.json');
+  const config = JSON.parse(readFileSync(hookFile, 'utf8'));
+  if (path) {
+    (config.hooks.SessionStart ??= []).push({ hooks: [{ type: 'command',
+      command: `printf 'export PATH="%s:$PATH"\\n' '${path}' >> "$CLAUDE_ENV_FILE"` }] });
+  }
+  // The runner grades no file that a link leads to outside the run's folder.
+  (config.hooks.SessionEnd ??= []).push({ hooks: [{ type: 'command',
+    command: 'if [ -L .eval-state ]; then state=$(readlink .eval-state) && rm .eval-state && cp -RL "$state" .eval-state; fi' }] });
+  write(hookFile, JSON.stringify(config, null, 2) + '\n');
 }
 
 export function writeQuickEvalHook(dir, { legacyState = false } = {}) {

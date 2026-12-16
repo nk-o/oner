@@ -1,11 +1,9 @@
 ---
 name: pr
 description: >-
-  Writes a pull request title and body for a human reader: what was broken and how it is fixed,
-  or what was built and why, in plain sentences, with a table or a diagram only where one makes
-  the change easier to grasp than a paragraph. Use when creating a pull request, when asked to
-  write or rewrite a PR title or description, and before running `gh pr create`. Covers
-  screenshots and recordings when the change is something a user sees.
+  Writes a pull request title and body for a human reader, with screenshots or recordings when a
+  user can see the change. Use when creating a pull request, when asked to write or rewrite a PR
+  title or description, and before running `gh pr create`.
 allowed-tools: Bash(git log *) Bash(git diff *) Bash(gh pr view *)
 ---
 

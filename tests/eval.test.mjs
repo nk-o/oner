@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { validateConfig } from '../build/config.mjs';
-import { CHUNK_LIMIT, chunkInstructions, compareEvalResults, comparisonTotals, toolPath, writeEvalPlugin, writeResult } from '../build/eval.mjs';
+import { CHUNK_LIMIT, chunkInstructions, compareEvalResults, comparisonTotals, instructionChars, startupChars, toolPath, writeEvalPlugin, writeResult, writeRunnerHooks } from '../build/eval.mjs';
 import { addEvalHost, codexUsage } from '../build/eval-codex.mjs';
 import { convertCodexTrace, gradeCodex, graderScore, readEvalMarkdown } from '../build/eval-codex-graders.mjs';
 import { walk } from '../build/render.mjs';
@@ -39,7 +39,8 @@ test('comparison reports drops, gains, ties, and cases missing from either arm',
   });
   const before = result({ drop: 1, gain: 0, tie: 0.5, removed: 1 }, { drop: [0.125, 0.125], gain: [0], tie: [0], removed: [0.125] });
   const after = result({ drop: 0, gain: 1, tie: 0.5, added: 0 }, { drop: [0.5], gain: [0], tie: [0], added: [0.125] });
-  assert.deepEqual(compareEvalResults(before, after), [
+  const scores = compareEvalResults(before, after).map(({ beforeUse, afterUse, ...row }) => row);
+  assert.deepEqual(scores, [
     { name: 'drop', before: 1, after: 0, difference: -1, beforeCostUsd: 0.25, afterCostUsd: 0.5, costDifferenceUsd: 0.25 },
     { name: 'gain', before: 0, after: 1, difference: 1, beforeCostUsd: 0, afterCostUsd: 0, costDifferenceUsd: 0 },
     { name: 'tie', before: 0.5, after: 0.5, difference: 0, beforeCostUsd: 0, afterCostUsd: 0, costDifferenceUsd: 0 },
@@ -50,6 +51,13 @@ test('comparison reports drops, gains, ties, and cases missing from either arm',
     name: 'Total', before: 0.625, after: 0.375, difference: -0.25,
     beforeCostUsd: 0.375, afterCostUsd: 0.625, costDifferenceUsd: 0.25,
   });
+  const measured = (startupChars, runs) => ({ startupChars, cases: [{ name: 'fix', aggregates: { score: 1 }, arms: { with: runs } }] });
+  const [row] = compareEvalResults(
+    measured(100, [{ instructionChars: 50, inputTokens: 900, durationSeconds: 30 }]),
+    measured(80, [10, 20, 90].map((value) => ({ instructionChars: value, inputTokens: value, durationSeconds: value }))),
+  );
+  assert.deepEqual(row.beforeUse, { instructionChars: 150, inputTokens: 900, durationSeconds: 30 });
+  assert.deepEqual(row.afterUse, { instructionChars: 100, inputTokens: 20, durationSeconds: 20 });
   after.cases[0].arms.with[0].costUsd = null;
   assert.equal(comparisonTotals(before, after).afterCostUsd, 0.125);
 });
@@ -117,6 +125,55 @@ test('Claude metrics retain reported dollars and include cache tokens from the r
   writeResult(output, { cases: [{ arms: { with: [{ costUsd: 0.2827533, durationSeconds: 50, tracePath }] } }] }, 'claude');
   const { aggregates } = JSON.parse(readFileSync(join(output, 'result.json'), 'utf8')).cases[0];
   assert.deepEqual(aggregates, { inputTokens: 623097, outputTokens: 3306, costUsd: 0.2827533, durationSeconds: 50 });
+  writeFileSync(tracePath, '{"type":"result","usage":{"input_tok');
+  writeResult(output, { cases: [{ arms: { with: [{ tracePath }] } }] }, 'claude');
+  assert.equal(JSON.parse(readFileSync(join(output, 'result.json'), 'utf8')).cases[0].aggregates.inputTokens, null);
+});
+
+test('a run counts the rules, skills and lane steps it read, not the project files', () => {
+  const call = (id, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, input }] } });
+  const reply = (id, content) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+  const trace = [
+    { type: 'user', message: { content: 'Fix the total.' } },
+    call('skill', { skill: 'oner:oneshot' }), reply('skill', 'Launching skill'),
+    { type: 'user', message: { content: [{ type: 'text', text: 'Base directory for this skill: /x' }] } },
+    call('lane', { file_path: '/plugin/skills/oneshot/lanes/fix.md' }), reply('lane', [{ type: 'text', text: '12345' }]),
+    call('step', { command: 'node "/plugin/skills/oneshot/run.mjs" next' }), reply('step', '1234567'),
+    call('code', { file_path: '/work/src/total.mjs' }), reply('code', 'not an instruction'),
+  ].map((entry) => JSON.stringify(entry)).join('\n');
+  assert.equal(instructionChars(trace), 'Base directory for this skill: /x'.length + 5 + 7);
+
+  const { trace: compound } = convertCodexTrace([{ type: 'item.completed', item: { id: 'item_1', type: 'command_execution',
+    command: 'cat notes.md /home/skills/oneshot/SKILL.md', aggregated_output: 'notes and skill' } }], '/case');
+  assert.equal(instructionChars(compound), 'notes and skill'.length, 'a skill read after another file counts');
+  assert.equal(instructionChars(compound + '\n{"type":"user","mess'), 'notes and skill'.length, 'a killed run ends mid-line');
+});
+
+test('each arm of a baseline run keeps its own trace', () => {
+  const output = join(root, 'baseline-traces');
+  const arm = (name, text) => {
+    const tracePath = join(output, `source-${name}`, 'out', 'trace.jsonl');
+    mkdirSync(join(output, `source-${name}`, 'out'), { recursive: true });
+    writeFileSync(tracePath, JSON.stringify({ type: 'user', message: { content: `Base directory for this skill: ${text}` } }));
+    return [{ tracePath }];
+  };
+  writeResult(output, { cases: [{ name: 'fix', arms: { with: arm('with', 'long path'), without: arm('without', '') } }] }, 'claude');
+  const { with: [run], without: [bare] } = JSON.parse(readFileSync(join(output, 'result.json'), 'utf8')).cases[0].arms;
+  assert.notEqual(run.tracePath, bare.tracePath);
+  assert.equal(run.instructionChars - bare.instructionChars, 'long path'.length);
+});
+
+test('startup counts the rules and the descriptions an agent may act on', () => {
+  const dir = join(root, 'startup');
+  const skill = (name, head) => {
+    mkdirSync(join(dir, 'skills', name), { recursive: true });
+    writeFileSync(join(dir, 'skills', name, 'SKILL.md'), `---\nname: ${name}\n${head}\n---\nBody`);
+  };
+  skill('folded', 'description: >-\n  ab\n  cd');
+  skill('inline', 'description: xyz');
+  skill('typed-only', 'description: not counted\ndisable-model-invocation: true');
+  writeFileSync(join(dir, 'AGENTS.md'), '0123456789');
+  assert.equal(startupChars(dir), 10 + 'ab cd'.length + 'xyz'.length);
 });
 
 test('--before renders committed rules, grades current cases, and removes its detached worktree', () => {
@@ -148,10 +205,14 @@ test('--before renders committed rules, grades current cases, and removes its de
 
   writeFileSync(join(executables, 'claude'), `#!/usr/bin/env node
 const { join } = require('node:path');
-const { readdirSync, readFileSync, mkdirSync, writeFileSync } = require('node:fs');
+const { readdirSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 const plugin = args[2];
 const option = (name) => args[args.indexOf(name) + 1];
+const scaffold = mkdtempSync('/tmp/e-');
+mkdirSync(join(scaffold, 'out'));
+const tracePath = join(scaffold, 'out', 'trace.jsonl');
+writeFileSync(tracePath, JSON.stringify({ type: 'result', usage: { input_tokens: 5, output_tokens: 1 } }));
 const instructionDir = join(plugin, 'context');
 const instructions = readdirSync(instructionDir).map((file) => readFileSync(join(instructionDir, file), 'utf8')).join('');
 const files = readdirSync(join(plugin, 'evals'));
@@ -162,12 +223,13 @@ mkdirSync(output, { recursive: true });
 writeFileSync(join(output, 'observed.json'), JSON.stringify({
   instructions, files, plugin: manifest.name, options: args.slice(3).filter((arg) => !arg.startsWith(output)),
   quickHook: readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8').includes('quick.cjs'),
+  stateHooks: JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')).hooks.SessionEnd?.length,
   configOverride: process.env.ONER_CONFIG,
   workspaceOverride: process.env.ONER_WORKSPACE,
 }));
 writeFileSync(option('--json'), JSON.stringify({
   partial: false,
-  cases: [{ name: 'synthetic', aggregates: { score }, arms: { with: [{ error: null }] } }],
+  cases: [{ name: 'synthetic', aggregates: { score }, arms: { with: [{ error: null, tracePath, scaffold }] } }],
 }));
 process.exitCode = score ? 0 : 1;
 `, { mode: 0o755 });
@@ -192,13 +254,21 @@ process.exitCode = score ? 0 : 1;
   const outputs = join(stateFor(fixture, { ...process.env, ONER_WORKSPACE: fixture + '-workspace' }), 'evals');
   const output = join(outputs, readdirSync(outputs)[0]);
   const read = (...parts) => JSON.parse(readFileSync(join(output, ...parts), 'utf8'));
-  assert.deepEqual(read('compare.json'), [{ name: 'synthetic', before: 1, after: 0, difference: -1,
-    beforeCostUsd: null, afterCostUsd: null, costDifferenceUsd: null }]);
+  const [{ beforeUse, afterUse, ...row }] = read('compare.json');
+  assert.deepEqual(row, { name: 'synthetic', before: 1, after: 0, difference: -1,
+    beforeCostUsd: null, afterCostUsd: null, costDifferenceUsd: null });
+  assert.equal(beforeUse.inputTokens, 5);
+  assert.ok(afterUse.instructionChars > 0);
+  const [{ arms: { with: [kept] } }] = read('after', 'result.json').cases;
+  assert.equal(kept.tracePath, join(output, 'after', 'synthetic', '1', 'trace.jsonl'));
+  assert.equal(existsSync(kept.tracePath), true, 'the trace outlives the run');
+  assert.equal(existsSync(kept.scaffold), false, 'the run folder is removed');
   const before = read('before', 'observed.json');
   const after = read('after', 'observed.json');
   assert.match(before.instructions, /Committed revision instructions/);
   assert.match(after.instructions, /Working tree instructions/);
   for (const observed of [before, after]) {
+    assert.equal(observed.stateHooks, 1, 'both arms run under the same runner hooks');
     assert.match(observed.instructions, /Reply in English\./);
     assert.doesNotMatch(observed.instructions, /Personal overlay canary/);
     assert.equal(observed.configOverride, undefined);
@@ -210,8 +280,8 @@ process.exitCode = score ? 0 : 1;
   assert.deepEqual(after.files, ['current.txt']);
   assert.deepEqual(before.options, after.options);
   assert.deepEqual(before.options, [
-    '--scaffold', '--trust-plugin', '--no-publish', '--allow-tools', 'Bash', 'Edit', 'Write',
-    '--runs', '2', '--case', 'synthetic', '--tag', 'test', '--model', 'haiku',
+    '--scaffold', '--trust-plugin', '--no-publish', '--allow-tools', 'Bash', 'Edit', 'Write', 'Edit(~/.oner/**)', 'Write(~/.oner/**)',
+    '--runs', '2', '--keep-temp', '--case', 'synthetic', '--tag', 'test', '--model', 'haiku',
     '--ablation', 'none', '--output-dir', '--report', '--json',
   ]);
   assert.equal(git('worktree', 'list', '--porcelain'), originalWorktrees);
@@ -228,7 +298,7 @@ process.exitCode = score ? 0 : 1;
   for (const arm of ['before', 'after']) {
     const observed = JSON.parse(readFileSync(join(latest, arm, 'observed.json'), 'utf8'));
     assert.equal(observed.quickHook, true);
-    assert.match(observed.options.join(' '), /--runs 3 --tag quick -j 4 --ablation none/);
+    assert.match(observed.options.join(' '), /--runs 3 --keep-temp --tag quick -j 4 --ablation none/);
   }
   const custom = run('--quick', '--', '--concurrency=2');
   assert.equal(custom.status, 1, custom.stderr);
@@ -359,6 +429,7 @@ test('quick eval keeps shared graders and stops at edits outside the run bookkee
 test('the eval plugin carries skills, the instructions as hooks, and the cases', () => {
   const dir = join(root, 'plugin');
   writeEvalPlugin(repo, validateConfig({ skills: { disabled: ['oneshot'] } }, repo), dir);
+  writeRunnerHooks(dir, '/opt/my tools');
 
   const hooks = JSON.parse(readFileSync(join(dir, 'hooks', 'hooks.json'), 'utf8')).hooks;
   const commands = (event) => hooks[event].flatMap((e) => e.hooks.map((h) => h.command));
@@ -371,6 +442,17 @@ test('the eval plugin carries skills, the instructions as hooks, and the cases',
     assert.ok(commands(event).includes('"${CLAUDE_PLUGIN_ROOT}/skills/oneshot/hook.sh"'), `${event} runs the oneshot hook`);
   }
   assert.ok(!Object.values(hooks).flat().some((e) => e.hooks.some((h) => /build\.mjs|update-check|devservers/.test(h.command))));
+  const envFile = join(dir, 'env');
+  execFileSync('sh', ['-c', hooks.SessionStart.at(-1).hooks[0].command], { env: { ...process.env, CLAUDE_ENV_FILE: envFile } });
+  assert.match(execFileSync('sh', ['-c', `. '${envFile}'; echo "$PATH"`], { encoding: 'utf8' }), /^\/opt\/my tools:/);
+  const run = join(dir, 'run');
+  const state = join(dir, 'state');
+  mkdirSync(run);
+  mkdirSync(state);
+  writeFileSync(join(state, 'board.md'), 'row');
+  symlinkSync(state, join(run, '.eval-state'));
+  execFileSync('sh', ['-c', hooks.SessionEnd.at(-1).hooks[0].command], { cwd: run });
+  assert.equal(realpathSync(join(run, '.eval-state', 'board.md')), join(realpathSync(run), '.eval-state', 'board.md'));
   const parts = context.map((f) => readFileSync(join(dir, 'context', f), 'utf8'));
   parts.forEach((p, i) => assert.ok(p.startsWith(`Part ${i + 1} of ${parts.length} of the session rules.`)));
   const instructions = parts.join('');

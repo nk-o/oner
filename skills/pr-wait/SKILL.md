@@ -1,10 +1,9 @@
 ---
 name: pr-wait
 description: >-
-  Watch a pull request through CI and review and handle failures or feedback. Use after opening
-  a PR, when asked to watch or babysit one, on a watcher event, or
-  when verifying readiness, merging, or checking the deployment. For one pass over feedback
-  without waiting, use resolve-review.
+  Watches a pull request through CI and review and handles failures or feedback. Use after opening
+  a PR, when asked to watch or babysit one, on a watcher event, or when verifying readiness,
+  merging, or checking the deployment. For one pass over feedback, use `resolve-review`.
 argument-hint: "[pull request number or URL]"
 ---
 

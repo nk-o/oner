@@ -17,7 +17,7 @@ const block = '# oner: start (written by bin/build.mjs)\n["analytics"]\nenabled 
 
 test('every target ships the session references linked from its installed rules even with skills disabled', () => {
   const repo = resolve('.');
-  const config = validateConfig({ skills: { disabled: ['oneshot', 'pr-wait'] } }, repo);
+  const config = validateConfig({ skills: { disabled: ['oneshot', 'pr-wait', 'worktree'] } }, repo);
   for (const [name, spec] of Object.entries(TARGETS)) {
     const dir = join(tmpdir(), 'oner-session-test', name);
     const files = renderTarget(repo, config, name, dir, { absolute: true });
@@ -32,6 +32,7 @@ test('every target ships the session references linked from its installed rules 
     assert.equal(files.has(join(spec.skills, 'oneshot/SKILL.md')), false, name);
     if (!spec.sharesSkillsWith || !config.targets[spec.sharesSkillsWith].enabled) {
       assert.ok(files.has(join(spec.skills, 'oneshot/project-state.mjs')), name);
+      assert.ok(files.has(join(spec.skills, 'worktree/references/wordpress-plugins.md')), name);
     }
   }
 });

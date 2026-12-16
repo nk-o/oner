@@ -7,6 +7,9 @@ if [ "${ONER_EVAL_LEGACY_STATE:-0}" = 1 ]; then
 else
   project_key="$(printf '%s' "$project" | shasum -a 256 | cut -d' ' -f1)"
   project_state="$HOME/.oner/workspace/projects/$project_key"
+  # The Claude runner sets XDG_DATA_HOME, which moves the workspace to this path.
+  mkdir -p "$HOME/.local/share/oner"
+  ln -s "$HOME/.oner/workspace" "$HOME/.local/share/oner/workspace"
 fi
 mkdir -p -m 700 "$project_state"
 printf '%s' "$project" > "$project_state/.project"

@@ -1,11 +1,11 @@
 ---
 name: diagnose
 description: >-
-  Finds the cause of a bug, a flaky failure, or a regression by first building one command that
-  fails on it, then ruling out ranked hypotheses until one mechanism and its file:line remain,
-  then fixing it at that layer. Use when the user says debug, diagnose, or "why does this
-  happen", reports something broken, throwing, failing, flaky, or slower than before, and in
-  the fix lane of an oneshot run. Not for a change whose cause is already known.
+  Finds the cause of a bug, flaky failure, or regression: builds one command that fails on it,
+  rules out ranked hypotheses until one mechanism and its file:line remain, then fixes it there.
+  Use when the user says debug, diagnose, or "why does this happen", reports something broken,
+  failing, flaky, or slower than before, and in the fix lane of an oneshot run. Not for a change
+  whose cause is known.
 ---
 
 # Diagnose

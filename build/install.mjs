@@ -305,7 +305,9 @@ function renderOutputs(ctx, spec, dir, config, writes) {
     }
   }
   // These modules are also entry points for installed skills that use private state.
-  const runtime = new Set(['oneshot/project-state.mjs', 'oneshot/oner-home.mjs', 'oneshot/state-lock.mjs']);
+  const runtime = new Set(['oneshot/project-state.mjs', 'oneshot/oner-home.mjs', 'oneshot/state-lock.mjs',
+    // AGENTS.md links to it.
+    'worktree/references/wordpress-plugins.md']);
   if (!disabled.has('dev-tidy')) runtime.add('worktree/wt.sh');
   const own = !skillsOwner(spec, config);
   for (const f of own ? [...core, ...local] : []) {

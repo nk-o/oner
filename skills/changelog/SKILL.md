@@ -2,8 +2,8 @@
 name: changelog
 description: >-
   Writes a changelog entry from commit history, keeping only what a user of the product would
-  notice. Use when asked for a changelog, release notes, or a version entry, or when an entry
-  that already exists reads too technical. To publish entries in a help center, use `docs`.
+  notice. Use for a changelog, release notes, or a version entry, or when an existing entry reads
+  too technical. To publish entries in a help center, use `docs`.
 argument-hint: "[version or tag range, and the file to write, when the project does not make it obvious]"
 ---
 

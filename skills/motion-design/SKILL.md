@@ -1,10 +1,9 @@
 ---
 name: motion-design
 description: >-
-  Designs and checks UI animation, transitions, and gestures: drag, swipe, momentum after
-  release, overscroll. Use when adding, changing, or reviewing motion or how a gesture feels,
-  including animated prototypes. Chooses purpose, frequency, interruption, easing, duration,
-  reduced motion, and the simplest fitting tool.
+  Designs and checks UI animation, transitions, and gestures such as drag, swipe, and overscroll.
+  Use when adding, changing, or reviewing motion or how a gesture feels, including animated
+  prototypes.
 ---
 
 # Motion design
