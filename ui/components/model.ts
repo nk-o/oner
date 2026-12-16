@@ -1,3 +1,4 @@
+import { statusLabel } from './status';
 import { createContext, useContext } from 'react';
 import { itemFor, recordParams, sharedDestination } from '../project-model.mjs';
 import type { projectDrafts } from '../project-drafts.js';
@@ -46,11 +47,13 @@ export const personPath = (person: string, scope?: string) => path({ person, ...
 export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 export const choices = (values: string[]) => Object.fromEntries(values.map(value => [value, cap(value)]));
 export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+export const projectSuffix = (project: Project, projects: Project[]) =>
+  projects.some(p => p.id !== project.id && p.name === project.name) ? project.workspace ?? 'Local' : undefined;
 export const projectLabel = (p: Project) => [p.name, p.workspace].filter(Boolean).join(' · ');
 export const peopleScope = (item: RecordItem) => item.teamCopy ? undefined : item.scope;
 export const participants = (item: RecordItem) => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(Boolean);
 export const closed = (item: RecordItem) =>
-  ['completed','duplicate','canceled'].includes(item.statusType ?? '') || ['Done','Canceled','Duplicate'].includes(item.status);
+  ['completed','duplicate','canceled'].includes(item.statusType ?? '') || ['Done','Canceled','Duplicate'].includes(statusLabel(item.status));
 export const resource = (item: RecordItem) => ['document', 'reference', 'idea'].includes(item.kind);
 export const current = (item: RecordItem) => !closed(item) && item.bucket !== 'history';
 export const clean = (text: string) => text.replace(/~~~linear-(?:image|embed)[\s\S]*?~~~/gi, '')

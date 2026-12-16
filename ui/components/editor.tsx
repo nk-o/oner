@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Check, ChevronDown, Code, Plus } from 'lucide-react';
+import { Icon } from './icons';
 import { Menu } from '@base-ui/react/menu';
 import { contentLink, sharedDestination } from '../project-model.mjs';
 import { renewToken } from './sync';
@@ -18,15 +20,15 @@ function Actions({label, children, actions, editor}: {
     <Menu.Portal><Menu.Positioner className="overlay" sideOffset={6} collisionPadding={10}>
       <Menu.Popup className="menu editor-menu" aria-label={label} finalFocus={() => document.querySelector('[role=dialog]') ? false : editor.view.dom}>
         {actions.map(action => <Menu.Item className="option" key={action.label} disabled={action.disabled}
-          onClick={() => { action.run(); editor.view.focus(); }}>{action.label}{action.active && <span aria-hidden="true">✓</span>}</Menu.Item>)}
+          onClick={() => { action.run(); editor.view.focus(); }}>{action.label}{action.active && <Check size={16}/>}</Menu.Item>)}
       </Menu.Popup>
     </Menu.Positioner></Menu.Portal>
   </Menu.Root>;
 }
 
 const marks = [
-  ['bold','Bold','B'], ['italic','Italic','I'], ['underline','Underline','U'], ['strike','Strikethrough','S'], ['code','Code','‹›'],
-];
+  ['bold','Bold'], ['italic','Italic'], ['underline','Underline'], ['strike','Strikethrough'], ['code','Code'],
+] as const;
 
 function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; openLink: () => void}) {
   const toolbar = useRef<HTMLDivElement>(null);
@@ -130,9 +132,7 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
   const anchor = editor.view.dom.closest('article')!.querySelector('.editor-actions')!;
   return <>
     {createPortal(<Actions label="Edit description" editor={editor} actions={[...buttons,...history]}>
-      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-        <path d="M10 4v12M4 10h12"/>
-      </svg>Insert
+      <Plus size={18}/>Insert
     </Actions>,anchor)}
     {show && createPortal(<div ref={toolbar} className="toolbar" role="toolbar" aria-label="Format selection"
       onMouseDown={event => event.preventDefault()}>
@@ -141,16 +141,16 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
         <button type="button" onClick={() => editor.chain().focus().deleteSelection().run()}>Remove</button>
       </> : <>
         <Actions label={table ? 'Table actions' : 'Block type'} editor={editor} actions={buttons}>
-          {table ? 'Table' : 'Aa'} <span aria-hidden="true">⌄</span>
+          {table ? 'Table' : 'Aa'}<ChevronDown size={14}/>
         </Actions>
-        {!selection.empty && <>{marks.map(([name,label,glyph]) => <Tip key={name} label={label}>
-          <button type="button" aria-label={label} className={'mark-' + name} disabled={!editor.can().toggleMark(name)}
-            aria-pressed={editor.isActive(name)} onClick={() => editor.chain().focus().toggleMark(name).run()}>{glyph}</button>
+        {!selection.empty && <>{marks.map(([name,label]) => <Tip key={name} label={label}>
+          <button type="button" aria-label={label} disabled={!editor.can().toggleMark(name)}
+            aria-pressed={editor.isActive(name)} onClick={() => editor.chain().focus().toggleMark(name).run()}>
+            {name === 'code' ? <Code size={18}/> : <Icon name={name}/>}
+          </button>
         </Tip>)}
         <Tip label="Link"><button type="button" aria-label="Link" aria-pressed={editor.isActive('link')} onClick={openLink}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-            <path d="m9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2"/>
-          </svg>
+          <Icon name="link"/>
         </button></Tip></>}
       </>}
     </div>,document.body)}

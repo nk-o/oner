@@ -18,7 +18,7 @@ shared controls in `controls.tsx` for work, settings and skills.
   sides. Hover, focus, selection and a visible scrollbar never move the text.
   Use transparent tracks and show thumbs only on hovered scrollable panes.
 - Match T3 Codex elevation. Use `--shadow-sm` on controls, `--shadow-md` on a
-  raised pane and `--shadow-lg` on menus and dialogs. Keep resting lists flat.
+  raised pane, `--shadow-menu` on menus and `--shadow-lg` on dialogs. Keep resting lists flat.
 
 ## Projects
 
@@ -36,3 +36,22 @@ fixed choices. Use Base UI portals for floating controls, short delayed tooltips
 and named actions. Keep a visible keyboard focus, a touch path for each action
 and Escape scoped to the innermost open control. Long menus scroll within the
 viewport. Keep the submit action visible above the software keyboard.
+
+## Project rows and actions
+
+Use a 560px Home column with 22px between stacks. Give project links and
+expansion counts neutral 36px pills with a 5px gap before the chevron. Rotate
+the expansion chevron when the list opens. Use 31px type artwork and 17px
+titles in 50px Home rows, 21px artwork and 15px titles in 48px project rows.
+Keep a 14px gap and a 10px hover extension on both sides. On narrow screens
+reduce the artwork and gap before reducing the touch target.
+
+Work type leads. A 21px status icon ends the row. Keep its name available
+on hover, keyboard focus and to screen readers. Use text alongside the icon
+in pickers and details. A plan or date never substitutes for status. Keep the
+original spelling for writes when presenting an imported status.
+
+Use Hugeicons for actions and Lucide for arrows, chevrons and angular symbols.
+Center vectors with the text and adjacent tools, including the block picker
+in the editor. Keep the composer round with a 28px radius, 7px inset and a
+39px send button. Its shadow stays lighter than a floating menu.

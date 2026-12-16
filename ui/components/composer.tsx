@@ -1,5 +1,8 @@
+import { ArrowUp } from 'lucide-react';
+import { Icon } from './icons';
+import { statusLabel } from './status';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { kinds, sharedDestination } from '../project-model.mjs';
+import { composerDraftVersion, kinds, sharedDestination } from '../project-model.mjs';
 import { Picker } from './controls';
 import { DraftCopy, useDraft } from './forms';
 import { ProjectPicker } from './rows';
@@ -12,11 +15,11 @@ function Answers({text,project,close}: {text:string; project:string; close:()=>v
   const rows = item ? [item] : items.filter(i => i.project === project);
   const exact = rows.filter(i => i.id.toLowerCase() === text.toLowerCase());
   const hits = (exact.length ? exact : rows).flatMap(i => {
-    const facts = [i.id, i.status, i.assignee && roster(peopleScope(i)).includes(i.assignee) && i.assignee, i.executor, i.plan, i.groupTitle].filter(Boolean).join(' · ');
+    const facts = [i.id, statusLabel(i.status), i.assignee && roster(peopleScope(i)).includes(i.assignee) && i.assignee, i.executor, i.plan, i.groupTitle].filter(Boolean).join(' · ');
     const lines = [i.title,facts,...[i.description,...i.comments.map(c => c.body)].flatMap(t => clean(t).split('\n'))];
     let best = {line:i.title,score:0};
     for (const line of lines) {
-      const lower = line.toLowerCase();
+      const lower = (line === facts ? facts + ' ' + i.status : line).toLowerCase();
       const score = terms.filter(w => lower.includes(w)).length;
       if (score > best.score) best = {line,score};
     }
@@ -49,7 +52,7 @@ export function Composer() {
   const moved = item && projectId !== item.project;
   const target = item ?? projectFor(projectId);
   const team = workspace(target?.scope);
-  const version = draft ? draft.values.version : team?.version;
+  const version = composerDraftVersion(target,team,draft?.values);
   const shared = sharedDestination(target);
   const unavailable = moved || !target || changed || team?.version !== version ||
     (shared && (!target.shared || target.readOnly || !team?.version || team.readOnly));
@@ -79,7 +82,7 @@ export function Composer() {
     article.scrollTop = article.scrollHeight;
     setPosted('');
   },[posted,item?.comments]);
-  function edit(next: string, mode = action, id = projectId, connection = version) {
+  function edit(next: string, mode = action, id = projectId, connection: string | null | undefined = version) {
     setCreated('');
     setMode(mode);
     setSelection(id);
@@ -124,7 +127,7 @@ export function Composer() {
       finally { setBusy(false); }
     }}>
       {item ? <small>{item.id}</small> : <ProjectPicker value={projectId} onChange={id => {
-        setAnswer(''); edit(text,action,id,workspace(projectFor(id)?.scope)?.version);
+        setAnswer(''); edit(text,action,id,workspace(projectFor(id)?.scope)?.version ?? null);
       }}/>}
       <textarea name="text" rows={1} ref={input} aria-label={item ? 'Comment' : 'Quick input'} readOnly={unavailable && !ask && !moved}
         value={text} placeholder={placeholder} onChange={event => edit(event.target.value)} onKeyDown={event => {
@@ -136,9 +139,7 @@ export function Composer() {
       <Picker label="Action" options={modes} value={action} onChange={value => { setAnswer(''); edit(text,value); }}/>
       <button className="primary" type="submit" aria-label={ask ? 'Ask' : comment ? 'Comment' : 'Create'}
         disabled={busy || !text.trim() || unavailable && !ask}>
-        {busy ? <span aria-hidden="true">…</span> : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" aria-hidden="true">
-          <path d="M12 20V4m-7 7 7-7 7 7"/>
-        </svg>}
+        {busy ? <Icon name="busy"/> : <ArrowUp size={22}/>}
       </button>
       {error && <p role="alert">{error}</p>}
     </form>
