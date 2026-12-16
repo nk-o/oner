@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The oner panel: today's work, stats, local skills, and settings. Serves ui/ on
+// The oner panel: projects, local skills, and settings. Serves ui/ on
 // 127.0.0.1 and saves into config.json and local/, then builds. Local only: the server
 // binds to loopback, checks the Host header against DNS rebinding, and a write must
 // carry the token the page was served with, so another site open in the browser cannot post.
@@ -15,8 +15,7 @@ import { assertCheckoutLocation, BuildError, configSchema, loadConfig, readConfi
 import { build } from '../build/install.mjs';
 import { status } from '../build/status.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
-import { EditorError } from '../panel/editor.mjs';
-import { createPanel } from '../panel/index.mjs';
+import { createEditor, EditorError } from '../panel/editor.mjs';
 import { createProjectSync, projectSubmissions, resolveProjectSubmission, syncInterval } from '../panel/project-sync.mjs';
 import { media, projects } from '../panel/projects.mjs';
 import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
@@ -39,10 +38,9 @@ const panelId = createHash('sha256').update(JSON.stringify([
 const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path));
-const assets = new Map(['/index.html', '/panel.js', '/range.js', '/projects.html', '/projects.js', '/project-model.mjs',
-  '/project-controls.js', '/project-drafts.js', '/projects.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
+const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2', '/portfolio.webp'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
-  .replace('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replace('__PANEL_ID__', panelId);
+  .replaceAll('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replaceAll('__DRAFT_PROFILE__', panelId);
 
 function outdated() {
   try {
@@ -147,7 +145,7 @@ function workspaceRequest(path, body) {
 
 const projectSync = createProjectSync((scope, version) => workspaceRequest('project-sync', { scope, version }));
 
-function handler(port, panel) {
+function handler(port, editor) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   return async (req, res) => {
     if (!hosts.has(req.headers.host)) return send(res, 403, { error: 'Unknown host.' });
@@ -204,29 +202,24 @@ function handler(port, panel) {
         }
       }
       if (req.method === 'GET') {
-        // Settings tabs opened before the home change fetch / to recover their write token after a restart.
-        const refresh = req.headers['sec-fetch-dest'] === 'empty' && req.headers.referer?.includes('/?view=');
-        if (path === '/' && (refresh || ['view', 'range', 'from', 'to'].some(key => url.searchParams.has(key)))) {
-          return send(res, 200, page, 'text/html; charset=utf-8');
-        }
         if (path === '/' || path === '/projects') {
+          if (['today', 'machine'].includes(url.searchParams.get('view')) || url.searchParams.has('range')) {
+            return send(res, 404, { error: 'Not found.' });
+          }
           res.setHeader('Referrer-Policy', 'no-referrer');
-          res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
-          return send(res, 200, assets.get('/projects.html').toString()
-            .replace('__TOKEN__', token).replace('__DRAFT_PROFILE__', panelId), 'text/html; charset=utf-8');
+          res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+          return send(res, 200, page, 'text/html; charset=utf-8');
         }
         if (path.startsWith('/project-media/')) {
           if (await media(path.slice('/project-media/'.length), req.headers.range, res).catch(() => res.headersSent)) return;
           return send(res, 404, { error: 'Media unavailable.' });
         }
         if (!path.endsWith('.html') && assets.has(path)) {
-          const type = { '/projects.css': 'text/css', '/geist.woff2': 'font/woff2', '/portfolio.webp': 'image/webp' }[path];
+          const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2', '/portfolio.webp': 'image/webp' }[path];
           return send(res, 200, assets.get(path), type ?? 'text/javascript; charset=utf-8');
         }
         if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
         if (path === '/api/state') return send(res, 200, status(repo));
-        if (path === '/api/today') return send(res, 200, panel.today({ check: url.searchParams.get('check') }));
-        if (path === '/api/machine') return send(res, 200, panel.machine());
         if (path === '/api/workspace') {
           try {
             const data = workspace(url.searchParams.get('project'), url.searchParams.get('name') ?? 'default', url.searchParams.get('version'));
@@ -235,18 +228,17 @@ function handler(port, panel) {
             return send(res, 500, { error: 'Could not read the local workspace.' });
           }
         }
-        if (path === '/api/stats') return send(res, 200, panel.stats({ check: url.searchParams.get('check'), from: url.searchParams.get('from') }));
-        if (path === '/api/local') return send(res, 200, panel.editor.list());
-        if (path === '/api/local/file') return send(res, 200, panel.editor.read(url.searchParams.get('path')));
-        if (path === '/api/local/versions') return send(res, 200, panel.editor.versions(url.searchParams.get('path')));
-        if (path === '/api/local/version') return send(res, 200, panel.editor.version(url.searchParams.get('path'), url.searchParams.get('id')));
+        if (path === '/api/local') return send(res, 200, editor.list());
+        if (path === '/api/local/file') return send(res, 200, editor.read(url.searchParams.get('path')));
+        if (path === '/api/local/versions') return send(res, 200, editor.versions(url.searchParams.get('path')));
+        if (path === '/api/local/version') return send(res, 200, editor.version(url.searchParams.get('path'), url.searchParams.get('id')));
         return send(res, 404, { error: 'Not found.' });
       }
       const action = /^\/api\/local\/(save|create|delete|restore)$/.exec(path)?.[1];
       if (action) {
         const body = await readBody(req, 2 * 1024 * 1024);
         if (!body) return send(res, 413, { error: 'Too large.' });
-        return send(res, 200, panel.editor[action](body));
+        return send(res, 200, editor[action](body));
       }
       if (path === '/api/config') {
         const body = await readBody(req, 100000);
@@ -313,15 +305,15 @@ function announce(port) {
   console.log(`Settings: http://127.0.0.1:${port}/?view=settings`);
 }
 
-function listen(port, tries, panel) {
-  const server = createServer(handler(port, panel));
+function listen(port, tries, editor) {
+  const server = createServer(handler(port, editor));
   server.once('error', async (err) => {
     // Two starts at once: the one that lost the port leaves the winner to serve.
     if (err.code === 'EADDRINUSE' && (await ours(port))) {
       announce(port);
       process.exit(0);
     }
-    if (err.code === 'EADDRINUSE' && tries > 0) return listen(port + 1, tries - 1, panel);
+    if (err.code === 'EADDRINUSE' && tries > 0) return listen(port + 1, tries - 1, editor);
     console.error(`ui: ${err.message}`);
     process.exit(1);
   });
@@ -389,18 +381,5 @@ if (openBrowser) {
     announce(running);
     process.exit(0);
   }
-  // A config.json with a mistake still serves the panel, so the settings can report it.
-  let config = null;
-  try {
-    config = loadConfig(repo);
-  } catch (err) {
-    if (!(err instanceof BuildError)) throw err;
-  }
-  listen(first, PORT_TRIES, createPanel({
-    repo,
-    claudeDir: config?.targets.claude.dir ?? join(homedir(), '.claude'),
-    codexDir: config?.targets.codex.dir ?? join(homedir(), '.codex'),
-    grokDir: config?.targets.grok.dir ?? join(homedir(), '.grok'),
-    rebuild,
-  }));
+  listen(first, PORT_TRIES, createEditor({ repo, rebuild }));
 }

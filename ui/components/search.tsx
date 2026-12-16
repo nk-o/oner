@@ -1,0 +1,89 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { current, peopleScope, participants, personPath, projectLabel, recordPath, resource, useProjects } from './model';
+import { Initial, ItemRow, ProjectRow } from './rows';
+import { Modal } from './controls';
+
+export function Search() {
+  const {items,projects,roster,workspaces,workspace} = useProjects();
+  const [open,setOpen] = useState(false);
+  const [query,setQuery] = useState('');
+  const [selected,setSelected] = useState('');
+  const [list, setList] = useState<HTMLDivElement | null>(null);
+  function show() {
+    setQuery('');
+    setSelected('');
+    setOpen(true);
+  }
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      if (open) document.querySelector<HTMLInputElement>('.dialog input')?.select();
+      else if (!document.querySelector('[role=dialog],.menu')) show();
+    };
+    document.addEventListener('keydown',shortcut);
+    return () => document.removeEventListener('keydown',shortcut);
+  },[open]);
+  const term = query.toLowerCase().trim();
+  const groups: ReactNode[] = [];
+  const matches = (values:unknown[]) => values.join(' ').toLowerCase().includes(term);
+  function group<T>(title:string, records:T[], render:(row:T) => ReactNode) {
+    if (records.length) groups.push(<section key={title}><h2>{title}</h2>{(term ? records : records.slice(0,5)).map(render)}</section>);
+  }
+  if (open) {
+    const render = (i:typeof items[number]) => <ItemRow key={recordPath(i)} item={i} context/>;
+    const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
+    if (exact && exact.length) group('Records',exact,render);
+    else {
+      const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
+        ...participants(i).filter(name => name && roster(peopleScope(i)).includes(name)),...i.comments.map(c => c.body)]));
+      group('Projects',projects.filter(p => matches([projectLabel(p),p.description,...(p.links || []).map(l => l.title)])),
+        p => <ProjectRow key={p.id} project={p}/>);
+      const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})));
+      group('People',people.filter(({scope,name}) => matches([name,workspace(scope)?.name])),({scope,name}) =>
+        <a className="row" key={personPath(name,scope)} href={personPath(name,scope)}><Initial name={name}/>{name}<small>{workspace(scope)?.name ?? 'Personal'}</small></a>);
+      group('Current work',found.filter(i => current(i) && !resource(i)),render);
+      group('Ideas and documents',found.filter(i => current(i) && resource(i)),render);
+      if (term) group('Completed and archived',found.filter(i => !current(i)),render);
+    }
+  }
+  useEffect(() => {
+    const rows = [...(list?.querySelectorAll('a') ?? [])];
+    const active = rows.find(row => row.href === selected) ?? rows[0];
+    for (const row of rows) row.classList.toggle('current',row === active);
+    if (selected) active?.scrollIntoView({block:'nearest'});
+  },[list,selected,query,open,items]);
+  return <>
+    <button id="search" aria-label="Search" onClick={show}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+      </svg><kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
+    </button>
+    <Modal title="Search projects" open={open} onClose={() => setOpen(false)}>
+      <div className="flex items-center">
+        <input type="search" placeholder="Search all projects…" aria-label="Search projects" autoComplete="off"
+          value={query} onChange={event => {
+            setQuery(event.target.value); setSelected('');
+            if (list) list.scrollTop = 0;
+          }} onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape') { event.preventDefault(); setOpen(false); return; }
+            const rows = [...list!.querySelectorAll('a')];
+            if (!rows.length) return;
+            const index = Math.max(0,rows.findIndex(row => row.href === selected));
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              if (event.ctrlKey || event.metaKey) window.open(rows[index].href,'_blank','noopener');
+              else rows[index].click();
+            }
+            if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
+            event.preventDefault();
+            setSelected(rows[(index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].href);
+          }}/>
+        <button aria-label="Close search" onClick={() => setOpen(false)}>×</button>
+      </div>
+      <div id="results" ref={setList}>{groups.length ? groups : <h2>No matches</h2>}</div>
+      <small className="tips">↑ ↓ Navigate · Enter Open · ⌘ / Ctrl Enter New tab · Esc Close</small>
+    </Modal>
+  </>;
+}

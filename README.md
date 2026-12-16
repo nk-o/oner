@@ -84,10 +84,12 @@ CLI `gh`.
 
 - **Projects.** Run `oner` to open your work. Use Cmd or Ctrl + K to find a project, task,
   document or teammate. Copy prompt gives you a message to paste into an agent session.
-  A connected workspace can supply project records and attachments. New records, edits and
-  comments stay on this computer.
-- **Settings and tools.** Open the panel from the top bar to see agent activity and pull
-  requests, manage workspace access, or change skills and settings.
+  Home shows current work. Open a project's Completed tab for closed tasks, or search for
+  an exact ID. Library keeps documents, ideas and references readable after work ends.
+  The composer shows where a new record will go. Drafts stay on this device. Submitted
+  team edits sync with the selected workspace and you can review conflicts in place.
+- **Settings and tools.** Use the sliders in the top bar to change agent preferences,
+  manage workspace access, edit personal skills or show agent activity.
 - **Updates.** The agent offers a new version once a day. Nothing changes until you agree.
 - **Your own rules and skills.** Put them in `local/`. They are added to the shared ones and
   stay out of git.

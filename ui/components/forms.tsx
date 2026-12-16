@@ -1,0 +1,160 @@
+import { useRef, useState, type ReactNode } from 'react';
+import { Modal } from './controls';
+import { usePanel } from './sync';
+import { useProjects, type Destination, type DraftTarget, type RecordItem, type Values } from './model';
+
+type Fields = Record<string, string>;
+type Draft = {values: Fields; before?: Fields; time?: number; previousConnection?: boolean};
+
+export function useDraft(target: Destination | undefined, surface: string) {
+  const {address, drafts} = useProjects();
+  const current = address(target, surface);
+  const [key,setKey] = useState(current);
+  const [draft,setDraft] = useState<Draft | null>(() => drafts.read(key) ?? null);
+  const changed = current.some((part,index) => part !== key[index]);
+  if (!draft && changed) {
+    setKey(current);
+    setDraft(drafts.read(current) ?? null);
+  }
+  const others: Draft[] = draft ? [] : drafts.recover(key);
+  const [error,setError] = useState('');
+  function store(next: Draft | null) {
+    setDraft(next);
+    try {
+      drafts.save(key, next);
+      setError('');
+    } catch { setError('Could not keep this draft on this device. Copy your text before leaving.'); }
+  }
+  const recovery = <>
+    {error && <p role="alert">{error}</p>}
+    {!draft && !!others.length && <details className="recovery"><summary>Recover a draft</summary>
+      {others.map((saved,index) => {
+        const time = new Date(saved.time!).toLocaleString();
+        return saved.previousConnection ? <details key={index}><summary>{time} · Previous connection</summary>
+          <textarea readOnly aria-label="Draft from the previous connection" value={saved.values.text ?? Object.values(saved.values).join('\n\n')}/>
+        </details> : <button key={index} type="button" onClick={() => store(saved)}>{time}</button>;
+      })}
+    </details>}
+  </>;
+  return {draft,store,recovery,changed};
+}
+
+export function DraftCopy({item, surface, label, onDiscard, unavailable = false}: {
+  item: DraftTarget; surface: string; label: string; onDiscard?: () => void; unavailable?: boolean;
+}) {
+  const {drafts,address} = useProjects();
+  const [confirm,setConfirm] = useState(false);
+  const [error,setError] = useState('');
+  const key = address(item,surface);
+  const matches = drafts.recover(key,{includeOwn:true, unavailable});
+  const own = matches.find(entry => entry.ownedAddress);
+  const saved: Draft[] = own ? [own] : matches;
+  if (!saved.length) return null;
+  return <section className="recovery" data-dirty={own ? '' : undefined}>
+    <p>Access changed. Copy your unsaved text before leaving.</p>
+    {saved.map(({values},i) => <textarea key={i} readOnly aria-label={i ? label + ' ' + (i+1) : label}
+      value={values.text ?? Object.values(values).join('\n\n')}/>)}
+    {own && <button type="button" onClick={() => setConfirm(true)}>Discard {label.toLowerCase()}</button>}
+    {error && <p role="alert">{error}</p>}
+    <Modal title="Discard this draft?" open={confirm} onClose={() => setConfirm(false)}>
+      <div className="add-file">
+        <p>Discard the draft from this tab? Other tabs keep their own text.</p>
+        <div className="actions">
+          <button type="button" onClick={() => setConfirm(false)}>Cancel</button>
+          <button type="button" className="primary" onClick={() => {
+            try {
+              drafts.save(own.ownedAddress,null);
+              onDiscard?.();
+            } catch { setError('Could not discard the draft on this device.'); }
+            setConfirm(false);
+          }}>Discard</button>
+        </div>
+      </div>
+    </Modal>
+  </section>;
+}
+
+export function Edit({item, fields, label, children}: {
+  item: RecordItem; fields: Fields; label: string;
+  children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean) => ReactNode;
+}) {
+  const {save,workspace,drafts} = useProjects();
+  const {sync} = usePanel();
+  const {draft,store,recovery,changed} = useDraft(item,label);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const [message,setMessage] = useState('');
+  const [manual,setManual] = useState('');
+  const [submitted,setSubmitted] = useState<{item:RecordItem; operation?:string; fields:Fields}>();
+  const [focused,setFocused] = useState<Fields>();
+  const pending = submitted?.operation && (
+    drafts.submissions().some(change => change.operation === submitted.operation && !change.error) ||
+    sync.submissions.some(entry => entry.operation === submitted.operation && entry.scope === item.scope && entry.state === 'pending')
+  );
+  const initial = submitted && (submitted.operation ? pending : submitted.item === item)
+    ? {...fields,...submitted.fields} : fields;
+  const values = {...(focused ?? initial), ...draft?.values};
+  const form = useRef<HTMLFormElement>(null);
+  function edit(key:string,value:string,submit = false) {
+    const next = {...draft?.values,[key]:value};
+    const before = {...draft?.before,[key]:draft?.before?.[key] ?? (focused ?? initial)[key]};
+    if (before[key] === value) { delete next[key]; delete before[key]; }
+    const patch = Object.keys(next).length ? {values:next,before} : null;
+    store(patch);
+    setMessage('');
+    setManual('');
+    if (submit && patch) void send(patch);
+  }
+  async function send(patch: Draft) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (changed) throw new Error('The destination changed. Reopen this record to review it.');
+      const changes: Values = {}, before: Values = {};
+      for (const [key,input] of Object.entries(patch.values)) {
+        const format = (text:string) => key === 'description' ? text : text.trim() || null;
+        const previous = format(patch.before?.[key] ?? initial[key]);
+        const value = format(input);
+        if (previous !== value) { changes[key] = value; before[key] = previous; }
+      }
+      if (changes.title === null) throw new Error('Enter a title.');
+      const result = Object.keys(changes).length ? await save({action:'edit',uuid:item.uuid,changes,before},item) : {};
+      setSubmitted({item,operation:result.operation,fields:patch.values});
+      setFocused(undefined);
+      store(null);
+      setMessage(!result.state ? 'Saved on this device' : result.state === 'confirmed' ?
+        'Saved in ' + workspace(item.scope)?.name : 'Submitted');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <form ref={form} inert={busy} data-dirty={draft ? '' : undefined}
+    onFocus={() => setFocused(previous => previous ?? initial)}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}
+    onKeyDown={event => {
+      if (!event.currentTarget.contains(event.target as Node)) return;
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && draft) {
+        event.preventDefault();
+        form.current?.requestSubmit();
+      }
+    }}
+    onSubmit={event => { event.preventDefault(); if (draft) void send(draft); }}>
+    {children(values,edit,!!draft)}
+    <div className="actions">
+      {draft && <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
+      {message && (message !== 'Submitted' || pending) && <span role="status">{message}</span>}
+    </div>
+    {error && <>
+      <p role="alert">{error}</p>
+      <div className="recovery flex items-center gap-2">
+        <button type="button" onClick={async () => {
+          const text = Object.values(values).join('\n\n');
+          try { await navigator.clipboard.writeText(text); setMessage('Copied'); } catch { setManual(text); }
+        }}>Copy draft</button>
+        <a href={location.href} target="_blank" rel="noopener">Compare in a new tab</a>
+      </div>
+      {manual && <textarea readOnly value={manual} aria-label="Your draft" onFocus={e => e.currentTarget.select()}/>}
+    </>}
+    {recovery}
+  </form>;
+}

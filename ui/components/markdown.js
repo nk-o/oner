@@ -1,3 +1,4 @@
+import { bareLink } from './link.js';
 import { Editor, Node } from '@tiptap/core';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
@@ -68,21 +69,6 @@ function sourceOf(doc) {
   return text;
 }
 
-export function bareLink(raw) {
-  let length = raw.length;
-  const extra = {
-    ')': raw.split(')').length - raw.split('(').length,
-    ']': raw.split(']').length - raw.split('[').length,
-  };
-  while (length) {
-    const last = raw[length - 1];
-    if (extra[last] > 0) extra[last]--;
-    else if (!'.,!?:;'.includes(last)) break;
-    length--;
-  }
-  return raw.slice(0, length);
-}
-
 // Keep the original Markdown as the editable document. Decorations never become stored HTML.
 function decorations(doc, resolveLink) {
   const spans = [];
@@ -135,7 +121,7 @@ function decorations(doc, resolveLink) {
           }, { key: JSON.stringify([destination, label]) }));
           continue;
         }
-        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', title: 'Open link', href: destination };
+        const link = { nodeName: 'a', target: '_blank', rel: 'noreferrer', href: destination };
         if (href && label) {
           const left = at + raw.indexOf('[') + 1;
           syntax(at, left);
@@ -183,7 +169,7 @@ export function markdown(host, source, onChange, resolveLink) {
     },
     onUpdate: ({ editor }) => onChange(sourceOf(editor.state.doc)),
   });
-  editor.setSource = value => editor.commands.setContent({ type: 'doc', content: lines(value) }, { emitUpdate: false });
+  const setSource = value => editor.commands.setContent({ type: 'doc', content: lines(value) }, { emitUpdate: false });
   const toolbar = document.createElement('div');
   const lifecycle = new AbortController();
   toolbar.className = 'toolbar';
@@ -234,7 +220,11 @@ export function markdown(host, source, onChange, resolveLink) {
     const rect = editor.view.coordsAtPos(from);
     const panel = host.closest('article').getBoundingClientRect();
     toolbar.hidden = rect.bottom < panel.top || rect.top > panel.bottom;
-    toolbar.style.top = (rect.top < 56 ? rect.bottom + 5 : rect.top - 47) + 'px';
+    const above = rect.top - toolbar.offsetHeight - 6;
+    const firstLine = host.getBoundingClientRect().top;
+    const below = editor.view.coordsAtPos(editor.state.selection.to).bottom + 6;
+    const fitsBelow = below + toolbar.offsetHeight <= panel.bottom;
+    toolbar.style.top = (fitsBelow && above < Math.max(panel.top, firstLine) ? below : Math.max(panel.top, above)) + 'px';
     toolbar.style.left = Math.max(8, Math.min(innerWidth - toolbar.offsetWidth - 8, rect.left - 20)) + 'px';
   }
   editor.on('selectionUpdate', position);
@@ -252,6 +242,6 @@ export function markdown(host, source, onChange, resolveLink) {
       e.preventDefault();
       format(e.key === 'b' ? '**' : '*');
     }
-  });
-  return editor;
+  }, { signal: lifecycle.signal });
+  return Object.assign(editor, {setSource});
 }

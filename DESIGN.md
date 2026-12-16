@@ -1,55 +1,38 @@
-# oner panel design
+# Oner panel design
 
-The panel (`ui/`) follows the visual system of [reuse.sh](https://reuse.sh), whose rules live in its
-repository's `DESIGN.md`. Tokens are on `:root` in `ui/index.html`.
+The application lives in `ui/components/`. Use the tokens in `style.css` and the
+shared controls in `controls.tsx` for work, settings and skills.
 
 ## Direction
 
-- One light theme: `--bg` #fcfcfc, white surfaces, `--ink` #111. There is no accent color. Color marks
-  only chart series and danger.
-- Geist for all text at 15/24, titles included (20/28, weight 600), Geist Mono for paths and code. No
-  display or serif face: the panel is a tool, not a landing page. Fonts come from Google Fonts and fall
-  back to system faces offline.
-- One content column of 840px on every page, and a reserved scrollbar gutter, so content never shifts
-  when switching pages.
-- Cards are the double ring in `--shadow-card` with a 22px radius, used for the list a person works
-  through and for charts. Running agents and other secondary lists sit in open space.
-- Controls use `--shadow-control` and `--hover` for quiet hovers. The range control's highlight slides.
-
-## Start screen
-
-- Order: one row of chart cards first (two per row on narrow screens), then not checked notices,
-  what waits, what runs, finished (folded). The list stays visible on a laptop without scrolling.
-- The heading above the list states the answer: how many things wait on the person.
-- A source that fails shows a danger notice with a retry. Nothing appears for a source that is fine,
-  except one quiet "Updated" line.
-- A page has no text that restates its heading. Worktrees and dev servers live on Machine.
-
-## Charts
-
-- Thin bars with no gridlines, a value and a one-line label above, first and last date below.
-- The row holds Sessions, Merged pull requests, and one token card per agent. An agent whose history
-  holds no tokens, or that is not on the machine, has no card and no column anywhere.
-- Identity: Claude `--series-1`, Codex `--series-2`, Grok `--series-3`, anything without an agent
-  `--series-0`. Every pair was checked with the dataviz palette validator on white.
-- The tooltip is a dark pill below and to the right of the pointer. A table in Details holds every
-  value for touch and screen readers.
-- Tokens from different agents are never added together. A token card counts processed tokens, the
-  same sum for every agent: input, cache reads, cache writes, and output.
-- Days up to two months, weeks up to about a year, months beyond.
+- Keep one light surface, local Geist at 15px with a 1.5 line height, and system
+  monospace for paths and code. Use dark ink, quiet secondary text, thin neutral
+  borders and an open reading column. Reserve color for identity, work kind,
+  status, danger and focus.
+- Keep the header visible and align the reading column and bottom input. Home
+  uses the narrower Stacks layout with two rows per project and an explicit
+  expansion control. Lead with the kind, then the title, then the status.
+  Project marks, round person initials and status icons have separate meanings.
+- Use the same row for the same record in search, lists and filtered views.
+  Row content aligns with its heading. Extend the hover fill equally on both
+  sides. Hover, focus, selection and a visible scrollbar never move the text.
+  Use transparent tracks and show thumbs only on hovered scrollable panes.
+- Match T3 Codex elevation. Use `--shadow-sm` on controls, `--shadow-md` on a
+  raised pane and `--shadow-lg` on menus and dialogs. Keep resting lists flat.
 
 ## Projects
 
-Projects uses the local Geist face and the wider workspace layout in `ui/projects.css`.
-Keep the reading column and the bottom input on the same axis. Home uses compact
-two-row project groups. Use the same colored shapes for a work kind in lists, search
-and details. Project logos and round person initials identify different things.
+Open records on their own pages. Put the editable title, description, materials
+and discussion in the reading column. Keep status and ownership in a collapsible
+right inspector with aligned values. Use the same pane for a project's purpose,
+links, repositories and related projects. Fold provenance and relationships.
+Collapse the pane on small screens. Keep the formatting tools off the page until
+the reader selects text. Focus must not add a stripe or change the text inset.
 
-Open records on their own pages. Put the editable title, description and discussion
-in the reading column. Keep status and ownership in a quiet right panel with aligned
-values. Fold provenance and relationships, and collapse the panel on small screens.
-Keep the formatting tools off the page until the reader selects text.
+## Controls
 
-Use the shared searchable picker for people and projects, and the short select for
-fixed choices. Keep focus visible, give a hovered row symmetric padding, and reserve
-scrollbar space before hover. Only the hovered scrollable pane shows a thumb.
+Use the searchable picker for people and projects and the short select for
+fixed choices. Use Base UI portals for floating controls, short delayed tooltips
+and named actions. Keep a visible keyboard focus, a touch path for each action
+and Escape scoped to the innermost open control. Long menus scroll within the
+viewport. Keep the submit action visible above the software keyboard.

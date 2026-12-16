@@ -42,15 +42,17 @@ export async function projectDrafts(profile) {
   }).filter(entry => entry.value);
   return {
     read: address => list(keyFor(address))[0]?.value,
-    others(address) {
+    recover(address, { includeOwn = false, unavailable = false } = {}) {
       const base = prefix + 'draft:';
       return list(base).flatMap(({ key, value }) => {
-        if (key === keyFor(address)) return [];
+        if (!includeOwn && key === keyFor(address)) return [];
         try {
           const owner = JSON.parse(key.slice(base.length, key.lastIndexOf(':')));
-          if (owner.length !== address.length ||
-              owner.some((part, i) => i !== 1 && !(i === 3 && value.privateCopy) && part !== address[i])) return [];
-          return [{ ...value, previousConnection: owner[1] !== address[1] }];
+          if (owner.length !== address.length || owner[0] !== address[0] || owner[4] !== address[4]) return [];
+          if (owner[2] !== address[2] && !(unavailable && value.values.bookmark === address[2])) return [];
+          if (owner[3] !== address[3] && !unavailable && !value.privateCopy) return [];
+          const own = includeOwn && key === keyFor(owner);
+          return [{ ...value, previousConnection: owner[1] !== address[1], ...(own && { ownedAddress: owner }) }];
         } catch { return []; }
       }).sort((a, b) => b.time - a.time);
     },
