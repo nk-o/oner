@@ -24,7 +24,7 @@ async function panel(t, { submissions = [], workspaces = {}, damaged = [], conne
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: size[0], height: size[1] } });
   page.setDefaultTimeout(5000);
-  const state = { submissions, workspaces, damaged, posts: [], stopped: false };
+  const state = { submissions, workspaces, damaged, posts: [], stopped: false, refusing: false };
   const data = {
     projects: [{ id: 'personal', name: 'Personal' }, ...connected.map(scope => ({ id: projectId(scope), name: 'Atlas ' + scopes[scope].length, scope, shared: true }))],
     items: connected.map(scope => ({ id: 'Q-1', uuid: 'record', project: projectId(scope), scope, shared: true, title: 'Verify renewal',
@@ -43,6 +43,7 @@ async function panel(t, { submissions = [], workspaces = {}, damaged = [], conne
     if (!body) return route.fulfill({ json: { imageRevision: '', workspaces: state.workspaces, submissions: state.submissions, damaged: state.damaged } });
     if (body.action !== 'refresh') state.posts.push(body);
     if (body.action === 'submit') {
+      if (state.refusing) return route.fulfill({ status: 500, json: { error: 'Could not save.' } });
       const { replace, replacesOperation, ...change } = body.change;
       const saved = { ...entry('pending', change), id: replace ?? change.operation };
       state.submissions = [...state.submissions.filter(e => e.id !== saved.id), saved];
@@ -188,6 +189,50 @@ test('editing again reopens the text and keeps the draft it replaces', chromiumT
   assert.ok((await drafts(page)).some(draft => draft.privateCopy && draft.values.text === 'Words in progress'));
 });
 
+test('editing again keeps a copy when the reader stays on the page', chromiumTest, async t => {
+  const { page, line, list } = await panel(t, { submissions: [
+    entry('blocked', { changes: { description: 'Refused words' }, before: { description: 'Team text' } }, { status: 400, reason: 'invalid', error: 'This change may contain credentials.' })] });
+  await page.goto(home + '?item=record&scope=' + first);
+  await page.getByRole('textbox', { name: 'Comment' }).fill('Not sent yet');
+  await line.click();
+  const asked = page.waitForEvent('dialog');
+  await list.getByRole('button', { name: 'Edit again' }).click();
+  await (await asked).dismiss();
+  await page.keyboard.press('Escape');
+  await page.getByRole('textbox', { name: 'Title' }).fill('Another title');
+  assert.ok((await drafts(page)).some(draft => draft.values.description === 'Refused words'));
+});
+
+test('a refused new record follows its project through a merge', chromiumTest, async t => {
+  const old = 'team:' + first + ':p-0000000000';
+  const { page, data, line, list } = await panel(t, { submissions: [
+    entry('blocked', { action: 'create', uuid: 'new', project: old, kind: 'task', title: 'Number the pages' }, { status: 409, reason: 'access', error: 'Changed.' })] });
+  data.projectAliases[old] = projectId(first);
+  await page.clock.install();
+  await page.goto(home);
+  await line.click();
+  await list.getByRole('button', { name: 'Retry' }).waitFor();
+  await list.getByRole('button', { name: 'Discard' }).click();
+  await page.clock.runFor(7_000);
+  await page.waitForFunction(() => !document.querySelector('.unsaved-list li'));
+  await page.goto(home + '?project=' + projectId(first));
+  await page.getByText('Recover a draft').waitFor();
+});
+
+test('edits the panel cannot take are named without calling the panel stopped', chromiumTest, async t => {
+  const { page, state, line, list } = await panel(t);
+  state.refusing = true;
+  await page.goto(home + '?item=record&scope=' + first);
+  await page.getByRole('textbox', { name: 'Comment' }).fill('Held here');
+  await page.getByRole('button', { name: 'Comment' }).click();
+  await page.getByRole('button', { name: 'Edits aren’t sending' }).click();
+  assert.match(await list.innerText(), /1 edit is kept on this device[^]*Held here/);
+  state.refusing = false;
+  await page.waitForFunction(() => document.querySelector('.unsaved')?.getAttribute('aria-label') === 'Sending…');
+  state.submissions = [];
+  await line.waitFor({ state: 'detached' });
+});
+
 test('choosing the team version keeps the writer’s version as a draft', chromiumTest, async t => {
   const { page, state, line, list } = await panel(t, { submissions: [entry('conflict',
     { changes: { status: 'Done', description: 'My text' }, before: { status: 'Backlog', description: 'Older' } },
@@ -235,6 +280,9 @@ test('held edits and workspace problems are named once, with workspace names onl
   state.workspaces = { [first]: { state: 'offline', changedAt: 1 }, [second]: { state: 'offline', changedAt: 1 } };
   await page.getByRole('button', { name: 'Offline · 2 waiting' }).click();
   assert.match(await list.innerText(), /You’re offline/);
+  assert.match(await list.innerText(), /Verify renewal\s+Field/);
+  state.workspaces = { [first]: { state: 'offline', changedAt: 2 }, [second]: { state: 'current', changedAt: 2 } };
+  await page.getByRole('button', { name: 'Offline · 1 waiting' }).waitFor();
   state.workspaces = { [first]: { state: 'current', changedAt: 2 }, [second]: { state: 'blocked', changedAt: 2 } };
   await list.getByText('The Field workspace stopped syncing').waitFor();
   assert.equal(await line.getAttribute('aria-label'), 'Sync stopped');

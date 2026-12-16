@@ -503,14 +503,9 @@ test('two panels converge without manual refresh, recover offline work and resol
     assert.equal(await b.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true);
     assert.match(await b.getByLabel('Unsaved record text', {exact:true}).inputValue(), /Independent tab draft/);
     changeAccess(alex.home, [origin, other], 'team', 'default');
+    await b.evaluate(() => dispatchEvent(new Event('online')));
     await line.click();
-    const retry = list.getByRole('listitem').filter({ hasText: 'Read this later' }).getByRole('button', { name: 'Retry' });
-    // The panel skips a refresh that follows another within a second.
-    await b.waitForFunction(() => {
-      dispatchEvent(new Event('online'));
-      return [...document.querySelectorAll('.unsaved-list li')].some(li => /Read this later[^]*Retry/.test(li.innerText));
-    }, null, { polling: 1500, ...automatic });
-    await retry.click();
+    await list.getByRole('listitem').filter({ hasText: 'Read this later' }).getByRole('button', { name: 'Retry' }).click(automatic);
     await b.locator('.comment').getByText('Read this later').waitFor(automatic);
     await a.locator('.comment').getByText('Read this later').waitFor(automatic);
     assert.equal(await a.locator('.comment').count(), 2);
@@ -522,11 +517,14 @@ test('two panels converge without manual refresh, recover offline work and resol
       }
       return route.continue();
     });
-    for (const [value, message] of [['First offline title', '1 waiting'], ['Second offline title', '2 waiting']]) {
+    for (const value of ['First offline title', 'Second offline title']) {
       await title(a).fill(value);
       await title(a).press('Control+Enter');
-      await a.getByRole('button', { name: 'Oner isn’t running · ' + message }).waitFor();
+      await a.locator('.metadata, article').getByText('Submitted', { exact: true }).waitFor();
     }
+    await a.getByRole('button', { name: 'Edits aren’t sending' }).click();
+    await a.locator('.unsaved-list').getByText(/^2 edits are kept on this device/).waitFor();
+    await a.keyboard.press('Escape');
     await a.unroute('**/api/project-sync');
     await a.evaluate(() => dispatchEvent(new Event('online')));
     await b.waitForFunction(async uuid => (await (await fetch('/api/projects')).json()).items
@@ -637,7 +635,7 @@ test('a damaged sibling import and unreadable shared edits leave healthy records
 });
 
 test('a refused edit keeps the reason the panel acts on', t => {
-  const { robin, scope, project } = setup(t);
+  const { a, robin, scope, project } = setup(t);
   const team = robin.request().workspaces[scope].version;
   const refused = change => {
     const operation = randomUUID();
@@ -649,6 +647,11 @@ test('a refused edit keeps the reason the panel acts on', t => {
   assert.equal(refused({ action: 'comment', id: randomUUID(), text: 'password: synthetic' }), 'invalid');
   assert.equal(refused({ action: 'comment', id: randomUUID(), uuid: randomUUID(), text: 'No such record' }), 'missing');
   assert.equal(refused({ action: 'comment', id: randomUUID(), writer: 'Sam', text: 'Another writer' }), 'access');
+  const books = project('Books'), notes = project('Notes');
+  const move = { action: 'edit', before: { project: books }, changes: { project: notes } };
+  assert.equal(refused({ ...move, changes: { project: books.slice(0, -10) + 'cccccccccc' } }), 'invalid');
+  assert.deepEqual(a({ ...move, uuid: guide.uuid }), { uuid: guide.uuid });
+  assert.equal(refused({ ...move, before: { ...move.before, status: 'To do' }, changes: { project: notes, status: 'Done' } }), 'moved');
 });
 
 test('pending projects can refresh and a damaged local identity never hides shared work', t => {

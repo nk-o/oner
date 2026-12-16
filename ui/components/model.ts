@@ -77,8 +77,8 @@ export function projectData(data: Snapshot) {
     return scope ? workspaceLabel(scope) ?? 'Team' : 'Personal';
   };
   const projectFor = (id: string) => data.projects.find(p => p.id === id);
-  const from = params.get('project') ?? '';
-  const project = projectFor(Object.hasOwn(data.projectAliases, from) ? data.projectAliases[from] : from);
+  const resolveProject = (id: string) => Object.hasOwn(data.projectAliases, id) ? data.projectAliases[id] : id;
+  const project = projectFor(resolveProject(params.get('project') ?? ''));
   const scope = params.get('scope') || undefined;
   const originals = data.items;
   const items = originals.filter(i => agents || !i.agentActivity).map(i => ({ ...i,
@@ -94,7 +94,7 @@ export function projectData(data: Snapshot) {
     target && 'uuid' in target ? target.uuid : target?.id ?? view ?? 'home', Boolean(target?.teamCopy), surface,
   ];
   return { ...data, items, originals, original: select(originals), item, workspace, workspaceLabel, roster, personSuffix,
-    projectFor, projectSuffix, projectLabel, project, activeScope, address };
+    projectFor, resolveProject, projectSuffix, projectLabel, project, activeScope, address };
 }
 
 export type Data = ReturnType<typeof projectData>;

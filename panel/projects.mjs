@@ -16,6 +16,8 @@ export const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-
 const conflict = { status: 409, error: 'Changed in another tab. Copy your draft and reload to compare.' };
 export const unavailable = { status: 503, error: 'Could not confirm the team update. Check your connection and retry.' };
 export const changed = { status: 409, reason: 'access', error: 'Workspace or access changed. Check the project before sharing.' };
+const moved = { status: 409, reason: 'moved', error: 'This record moved to another project first. Check it before moving it again.' };
+const closedProject = { status: 409, reason: 'invalid', error: 'The chosen project is unavailable for sharing. Choose another one.' };
 const migrationRequired = { status: 409, error: 'Saved work needs migration before you can save in Projects.' };
 const missing = { status: 404, reason: 'missing', error: 'Item unavailable. Reload the page.' };
 const recordKey = ({ uuid, scope }) => `${scope ?? ''}:${uuid}`;
@@ -168,8 +170,8 @@ export function validateSubmission(workspace, connection, body) {
     }
   }
   if (!connection?.current() || connection.version !== body.team || !targetFor(connection, body, true).repo ||
-      hasLegacyWork(workspace) || hasLegacyWork(connection.repo) ||
       !body.writer || identity(workFolder(workspace), connection.writerKey, connection.team) !== body.writer) return changed;
+  if (hasLegacyWork(workspace) || hasLegacyWork(connection.repo)) return migrationRequired;
   if (!requestId(body.operation) || !present(body.uuid) || !imageAction(body.action) && !['create', 'edit', 'comment'].includes(body.action)) {
     return { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
   }
@@ -232,7 +234,8 @@ function share(workspace, root, body, connections) {
     const sources = [repos.get(source.id)];
     if (body.action === 'edit' && Object.hasOwn(body.changes ?? {}, 'project')) {
       const target = entries.find(p => scoped(p.id) === body.changes.project);
-      if (!target || !repos.has(target.id) || body.before?.project !== body.project) return { result: changed };
+      if (!target || !repos.has(target.id)) return { result: closedProject };
+      if (body.before?.project !== body.project) return { result: moved };
       input.changes = { ...body.changes, project: target.id };
       input.before = { ...body.before, project: source.id };
       sources.push(repos.get(target.id));
@@ -250,11 +253,12 @@ function share(workspace, root, body, connections) {
     }
     if (body.action !== 'create' && item?.project !== source.id) {
       if (!item) return { result: missing };
-      const moved = input.changes?.project === item.project &&
+      const arrived = input.changes?.project === item.project &&
         Object.entries(input.changes).every(([key, value]) => item[key] === value);
-      if (moved) return { result: { uuid: item.uuid } };
+      if (arrived) return { result: { uuid: item.uuid } };
       const currentRepo = repos.get(item.project);
-      if (!body.operation || !currentRepo || Object.hasOwn(input.changes ?? {}, 'project')) return { result: changed };
+      if (!body.operation || !currentRepo) return { result: changed };
+      if (Object.hasOwn(input.changes ?? {}, 'project')) return { result: moved };
       sources.push(currentRepo);
     }
     try {

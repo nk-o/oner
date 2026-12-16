@@ -160,7 +160,7 @@ export function createProjectSync(run) {
       if (!validScope.test(scope ?? '') || !validScope.test(version ?? '')) return invalid;
       const job = jobs.get(scope);
       if (!job) jobs.set(scope, { version, due: 0, failures: 0 });
-      else if (job.version !== version || submit || !job.changedAt || Date.now() - job.changedAt >= 1000) {
+      else if (job.version !== version || submit || job.state === 'blocked' || !job.changedAt || Date.now() - job.changedAt >= 1000) {
         job.version = version;
         job.due = 0;
         if (submit && job.running) job.interrupted = true;

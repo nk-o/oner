@@ -13,9 +13,9 @@ import { discard, forget, resend, resolve, retryWorkspace, submitShared, undoDis
 type Fix = 'status' | 'assignee' | 'edit' | 'retry' | 'image' | 'connect';
 type Edit = {
   key: string; state: 'failed' | 'conflict' | 'waiting'; scope: string; body: Shared; entry?: Submission;
-  item?: RecordItem; title: string; href: string; what: string; why: string; fix?: Fix; text?: string;
+  item?: RecordItem; project: string; title: string; place?: string; href: string; what: string; why: string; fix?: Fix; text?: string;
 };
-type Issue = {key: string; icon: IconName; label: string; title: string; text: string; scope?: string; retry?: boolean; connect?: boolean};
+type Issue = {key: string; icon: IconName; label: string; title: string; text: string; scope?: string; held?: number; retry?: boolean; connect?: boolean};
 
 const labels: Record<string,string> = {title:'Title', description:'Description', project:'Project', bucket:'Filed in',
   plan:'Plan', kind:'Kind', status:'Status', assignee:'Assignee', executor:'Executor'};
@@ -37,6 +37,7 @@ const explanations: Record<string,string> = {
   file: 'An attached file changed before it was sent. Add the file again.',
   access: 'The workspace connection changed while it was sending.',
   missing: 'It is no longer in the workspace.',
+  moved: 'It moved to another project first.',
 };
 const explain = (reason: string, error = '') =>
   explanations[reason] ?? (error === 'Invalid field.' ? 'One of its values isn’t accepted.' : error);
@@ -45,7 +46,8 @@ function remedy(data: Data, body: Shared, refusal: Refusal, item?: RecordItem): 
   const reason = refusalReason(refusal, body.changes);
   const workspace = data.workspace(body.project.split(':')[1]);
   const why = explain(reason, refusal.error);
-  if (!workspace || workspace.readOnly || !data.projectFor(body.project)?.shared) {
+  const places = [data.resolveProject(body.project), item && !item.teamCopy ? item.project : undefined];
+  if (!workspace || workspace.readOnly || places.some(id => id && !data.projectFor(id)?.shared)) {
     return ['This device can’t save to its workspace now.', 'connect'];
   }
   if (reason === 'missing' || !item && ['edit','comment'].includes(body.action)) return [explanations.missing];
@@ -59,7 +61,8 @@ function remedy(data: Data, body: Shared, refusal: Refusal, item?: RecordItem): 
 function readEdit(data: Data, body: Shared, state: Edit['state'], refusal: Refusal, entry?: Submission): Edit {
   const scope = body.project.split(':')[1];
   const item = itemFor(data.originals, body.uuid, scope) as RecordItem | undefined;
-  const project = data.projectFor(body.project);
+  const projectId = data.resolveProject(body.project);
+  const project = data.projectFor(projectId);
   const changes = body.changes ?? {};
   const keys = Object.keys(changes);
   const fields = keys.map((key,i) => (i ? labels[key]?.toLowerCase() : labels[key]) + (long(key) ? '' : ' “' + display(data,key,changes[key]) + '”'));
@@ -67,15 +70,16 @@ function readEdit(data: Data, body: Shared, state: Edit['state'], refusal: Refus
   const [why, fix] = state === 'failed' ? remedy(data, body, refusal, item) : ['', undefined];
   return {
     key: entry ? scope + entry.id : body.operation, state, scope, body, entry, item, why, fix,
+    project: body.action === 'comment' ? item?.project ?? projectId : projectId,
     title: created ? body.title! : body.action === 'avatar' ? body.writer : item?.title ?? (image && project?.name || 'Unavailable record'),
-    href: body.action === 'avatar' ? '/?view=settings' : created || image ? path({project: body.project}) :
+    href: body.action === 'avatar' ? '/?view=settings' : created || image ? path({project: projectId}) :
       recordPath(item ?? {uuid: body.uuid, scope}, item?.teamCopy || item?.localCopy),
     what: created ? 'New ' + body.kind : nouns[body.action] ?? [fields.slice(0,-1).join(', '), fields.at(-1)].filter(Boolean).join(' and '),
     text: created ? body.description : body.text ?? keys.filter(long).map(key => changes[key]).join('\n\n'),
   };
 }
 
-function readIssues(data: Data, sync: Sync, lost: boolean | undefined, waiting: Edit[]) {
+function readIssues(data: Data, sync: Sync, lost: boolean | undefined, refusing: boolean | undefined, waiting: Edit[]) {
   const held = (edits: Edit[]) => edits.length ? count(edits.length) + (edits.length === 1 ? ' is' : ' are') + ' kept on this device and will send' :
     'New edits are kept on this device and will send';
   const issues: Issue[] = [];
@@ -93,12 +97,14 @@ function readIssues(data: Data, sync: Sync, lost: boolean | undefined, waiting: 
     title:stranded.length === 1 ? 'An edit has no connected workspace' : 'Some edits have no connected workspace',
     text:held(stranded) + ' when its workspace is connected again.'});
   if (lost) {
-    stopped.push({key:'lost', icon:'stopped', label:'Oner isn’t running', title:'Oner isn’t running',
+    stopped.push({key:'lost', held:waiting.length, icon:'stopped', label:'Oner isn’t running', title:'Oner isn’t running',
       text:held(waiting) + ' when you start it again. Run oner in a terminal.'});
     return {issues, stopped};
   }
+  if (refusing) issues.push({key:'refusing', icon:'alert', label:'Edits aren’t sending', title:'Oner can’t take new edits now',
+    text:held(waiting.filter(edit => !edit.entry)) + ' when it can. If this stays, restart Oner.'});
   const offline = scopes.filter(scope => sync.workspaces[scope]?.state === 'offline');
-  const unreachable = (key: string, title: string, edits: Edit[]) => stopped.push({key, icon:'offline', label:'Offline', title,
+  const unreachable = (key: string, title: string, edits: Edit[]) => stopped.push({key, icon:'offline', label:'Offline', title, held:edits.length,
     text:held(edits) + ' when the connection is back.'});
   if (offline.length && offline.length === scopes.length) unreachable('offline', 'You’re offline', waiting);
   else for (const scope of offline) unreachable('offline' + scope, data.workspaceLabel(scope) + ' is offline', waiting.filter(edit => edit.scope === scope));
@@ -112,17 +118,17 @@ function readIssues(data: Data, sync: Sync, lost: boolean | undefined, waiting: 
   return {issues, stopped};
 }
 
-function summary(open: Edit[], issues: Issue[], stopped: Issue[], waiting: Edit[]) {
+function summary(open: Edit[], issues: Issue[], stopped: Issue[], held: number) {
   if (open.length && issues.length) return open.length + issues.length + ' sync problems';
   if (open.some(edit => edit.state !== 'conflict')) return count(open.length) + ' didn’t save';
   if (open.length) return count(open.length) + (open.length === 1 ? ' needs' : ' need') + ' your choice';
   if (issues.length) return issues.length === 1 ? issues[0].label : issues.length + ' sync problems';
-  return stopped.length ? stopped[0].label + (waiting.length ? ' · ' + waiting.length + ' waiting' : '') : '';
+  return stopped.length ? stopped[0].label + (held ? ' · ' + held + ' waiting' : '') : '';
 }
 
 function useUnsaved() {
   const data = useProjects();
-  const {sync, lost, discards} = usePanel();
+  const {sync, lost, refusing, discards} = usePanel();
   const outgoing: (Shared & Refusal & {replace?: string})[] = data.drafts.submissions();
   const replaced = new Set(outgoing.map(change => !change.error && change.replace));
   const edits = [
@@ -130,27 +136,33 @@ function useUnsaved() {
       entry.state === 'conflict' ? 'conflict' : entry.state === 'blocked' ? 'failed' : 'waiting', entry.result ?? {}, entry)),
     ...outgoing.map(({error, reason, ...body}) => readEdit(data, body, error ? 'failed' : 'waiting', {error, reason})),
   ];
+  for (const edit of edits) {
+    if (edits.some(other => other.title === edit.title && other.scope !== edit.scope)) edit.place = data.workspaceLabel(edit.scope);
+  }
   const failed = edits.filter(edit => edit.state !== 'waiting')
     .sort((a,b) => Number(b.state === 'conflict') - Number(a.state === 'conflict'));
   const waiting = edits.filter(edit => edit.state === 'waiting');
   const open = failed.filter(edit => !discards[edit.key] || discards[edit.key].state === 'failed');
-  const {issues, stopped} = readIssues(data, sync, lost, waiting);
-  return {failed, waiting, open, issues, stopped, label:summary(open, issues, stopped, waiting)};
+  const {issues, stopped} = readIssues(data, sync, lost, refusing, waiting);
+  const held = stopped.reduce((sum,issue) => sum + (issue.held ?? 0), 0);
+  return {failed, waiting, open, issues, stopped, held, label:summary(open, issues, stopped, held)};
 }
 
 // The shapes the record editor and the composer read back.
-function draftsOf({body}: Edit, keys?: string[]): {surface: string; target: string; values: Record<string,string>; before?: Record<string,string>}[] {
+function draftsOf({body, project, item}: Edit, keys?: string[]): {surface: string; target: string; values: Record<string,string>; before?: Record<string,string>}[] {
   if (body.action === 'create' || body.action === 'comment') {
     const create = body.action === 'create';
     const text = create ? [body.title, body.description].filter(Boolean).join('\n') : body.text!;
-    return [{surface:'composer', target:create ? body.project : body.uuid,
-      values:{text, mode:create ? body.kind! : 'comment', projectId:body.project, uuid:crypto.randomUUID()}}];
+    return [{surface:'composer', target:create ? project : body.uuid,
+      values:{text, mode:create ? body.kind! : 'comment', projectId:project, uuid:crypto.randomUUID()}}];
   }
   if (body.action !== 'edit') return [];
   return ['Save changes','Save details'].flatMap(surface => {
     const own = Object.keys(body.changes!).filter(key => long(key) === (surface === 'Save changes') && (!keys || keys.includes(key)));
     const pick = (from: Values = {}) => Object.fromEntries(own.map(key => [key, from[key] ?? '']));
-    return own.length ? [{surface, target:body.uuid, values:pick(body.changes), before:pick(body.before)}] : [];
+    return own.length ? [{surface, target:body.uuid, values:pick(body.changes),
+      // A move starts from where the record is now. Other fields keep the text the writer saw.
+      before:pick({...body.before, ...(item && body.before?.project && {project:item.project})})}] : [];
   });
 }
 
@@ -168,13 +180,12 @@ async function drop({entry, body}: Edit) {
 }
 
 function reopen(drafts: Drafts, edit: Edit, version: string) {
+  // The reader can refuse to leave a page with a draft, and its form then overwrites the reopened text.
+  if (document.querySelector('[data-dirty]')) keepCopy(drafts, edit);
   for (const {surface, target, values, before} of draftsOf(edit)) {
     const address = [edit.scope, version, target, false, surface];
     const current = drafts.read(address);
-    if (current) {
-      drafts.saveCopy(address, crypto.randomUUID(), current);
-      keepCopy(drafts, edit);
-    }
+    if (current) drafts.saveCopy(address, crypto.randomUUID(), current);
     drafts.save(address, {values:{...values, ...(surface === 'composer' && {version})}, before});
   }
 }
@@ -287,17 +298,15 @@ function EditEntry({edit}: {edit: Edit}) {
     <span className="art">{record ? <Kind item={record} size={21}/> : body.action === 'avatar' ? <Portrait name={body.writer}/> :
       imageEdit(body) ? <Mark id={body.project}/> : <Icon name="unknown" size={20}/>}</span>
     <div ref={actions}>
-      <a className="name" href={edit.href}>{edit.title}</a>
+      <a className="name" href={edit.href}>{edit.title}{edit.place && <small>{edit.place}</small>}</a>
       {discarded ? <p className="undo" role="status">Discarded
         {discarding.state === 'waiting' && <button type="button" onClick={() => undoDiscard(edit.key)}>Undo</button>}</p> : <>
         {state === 'conflict' ? <p>The team changed this {item?.kind ?? 'record'} while you were editing it. Choose what to keep.</p> :
           <p><b>{edit.what}</b> {state === 'waiting' ? 'is waiting to send.' : 'didn’t save. ' + edit.why}</p>}
         {discarding && <p role="alert">Could not discard it. The edit is still here.</p>}
         {state === 'conflict' && <Conflict edit={edit} key={body.operation}/>}
-        {state === 'failed' && <>
-          {edit.text && <div className="text" tabIndex={0} role="group" aria-label={edit.what}>{edit.text}</div>}
-          <Remedies edit={edit}/>
-        </>}
+        {state !== 'conflict' && edit.text && <div className="text" tabIndex={0} role="group" aria-label={edit.what}>{edit.text}</div>}
+        {state === 'failed' && <Remedies edit={edit}/>}
       </>}
     </div>
   </li>;
@@ -323,7 +332,7 @@ function IssueEntry({issue}: {issue: Issue}) {
 }
 
 export function Unsaved() {
-  const {failed, waiting, open, issues, stopped, label:problem} = useUnsaved();
+  const {failed, waiting, open, issues, stopped, held, label:problem} = useUnsaved();
   const [active,setActive] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   const discarding = failed.length > open.length;
@@ -350,7 +359,7 @@ export function Unsaved() {
       <Popover.Trigger className="unsaved" data-danger={total ? '' : undefined} aria-label={label}>
         {problem ? <Icon name={open.length ? 'alert' : (issues[0] ?? stopped[0]).icon} size={17}/> : <Check size={16}/>}
         <span className="label">{label}</span>
-        <span className="count" aria-hidden="true">{problem && (total || waiting.length || '')}</span>
+        <span className="count" aria-hidden="true">{problem && (total || held || '')}</span>
         <ChevronDown size={14}/>
       </Popover.Trigger>
       <Popover.Portal><Popover.Positioner className="overlay" sideOffset={8} collisionPadding={12}>

@@ -49,7 +49,7 @@ export type Sync = {
 type Identification = {name: string; resolve: (name: string) => void};
 // Undo works while a discard waits. After that it is finishing, or it failed and the edit stays.
 export type Discard = {state: 'waiting'; timer: number} | {state: 'finishing'} | {state: 'failed'};
-type State = {data?: Data; sync: Sync; lost?: boolean; identification?: Identification; error?: boolean; discards: Record<string,Discard>};
+type State = {data?: Data; sync: Sync; lost?: boolean; refusing?: boolean; identification?: Identification; error?: boolean; discards: Record<string,Discard>};
 let state: State = {sync: {imageRevision:'', workspaces:{}, submissions:[], damaged:[]}, discards: {}};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
@@ -163,18 +163,19 @@ async function poll() {
   try {
     const scopes = new Set<string>(drafts.submissions().filter(change => !change.error).map(submissionScope));
     const handed = await Promise.allSettled([...scopes].map(scope => handOff(scope)));
-    const lost = handed.some(result => result.status === 'rejected');
+    const refusing = handed.some(result => result.status === 'rejected');
     const previous = state.sync;
     const response = await fetch(endpoint, {headers});
     if (!response.ok) throw new Error();
     const sync: Sync = await response.json();
-    if (previous !== state.sync || Boolean(state.lost) === lost && JSON.stringify(previous) === JSON.stringify(sync)) return;
+    if (refusing !== Boolean(state.refusing)) publish({refusing});
+    if (previous !== state.sync || !state.lost && JSON.stringify(previous) === JSON.stringify(sync)) return;
     // A scheduled workspace has no completed read yet. Its checkout may still be switching revisions.
     const completed = Object.entries(sync.workspaces).some(([scope,job]) =>
       job.changedAt && job.changedAt !== previous.workspaces[scope]?.changedAt);
     const imagesChanged = state.data?.imageRevision !== sync.imageRevision;
     if (state.lost || completed || imagesChanged || JSON.stringify(previous.submissions) !== JSON.stringify(sync.submissions)) await update();
-    publish({sync, lost});
+    publish({sync, lost:false});
   } catch {
     publish({lost:true});
   } finally {
