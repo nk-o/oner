@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { projects as readProjects } from '../panel/projects.mjs';
+
+const pilot = 'visual-portfolio';
+
+function fixture(t) {
+  const previous = process.env.ONER_WORKSPACE;
+  const root = mkdtempSync(join(tmpdir(), 'project-catalog-'));
+  process.env.ONER_WORKSPACE = root;
+  t.after(() => {
+    if (previous === undefined) delete process.env.ONER_WORKSPACE;
+    else process.env.ONER_WORKSPACE = previous;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const put = (path, data) => {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  return { put, root };
+}
+
+const importedItem = () => ({
+  uuid: randomUUID(), id: 'TEST-1', title: 'Field guide', kind: 'task', bucket: 'work', status: 'To do', description: '',
+  groupTitle: 'Documentation', agentActivity: true, assignee: 'Imported assignee', creator: 'Imported creator',
+  comments: [{ author: 'Imported author', body: 'Original note', agentActivity: true }], attachments: [],
+});
+
+function seed(put, item, project = {}) {
+  return put(`projects/work/${pilot}.json`, { version: 1, project: { id: pilot, ...project }, items: [item] });
+}
+
+test('roster controls people, local authors and new assignments while keeping older edits', t => {
+  const { put } = fixture(t);
+  const item = importedItem();
+  seed(put, item);
+  assert.deepEqual(readProjects().people, []);
+  assert.equal(readProjects().me, 'Me');
+  const assign = (before, assignee) => readProjects({ action: 'edit', uuid: item.uuid, before: { assignee: before }, changes: { assignee } });
+  assert.deepEqual(assign(item.assignee, 'Legacy name'), { uuid: item.uuid });
+  const roster = { version: 1, me: 'Alex', people: ['Robin', 'Robin', 'Alex'] };
+  const file = put('projects/work/roster.json', roster);
+  const original = readFileSync(file, 'utf8');
+  assert.deepEqual(readProjects().people, ['Robin', 'Alex']);
+  assert.equal(readProjects().me, 'Alex');
+  assert.equal(readProjects().items[0].assignee, 'Legacy name');
+  assert.deepEqual(assign('Legacy name', 'Legacy name'), { uuid: item.uuid });
+  assert.equal(assign('Legacy name', 'Imported author').status, 400);
+  assert.deepEqual(assign('Legacy name', 'Robin'), { uuid: item.uuid });
+  assert.deepEqual(assign('Robin', null), { uuid: item.uuid });
+  const create = { action: 'create', uuid: randomUUID(), project: 'personal', kind: 'task', title: 'Make notes' };
+  assert.deepEqual(readProjects(create), { uuid: create.uuid });
+  assert.deepEqual(readProjects({ action: 'edit', uuid: create.uuid, before: { title: create.title }, changes: { title: 'Notebook' } }), { uuid: create.uuid });
+  assert.deepEqual(readProjects(create), { uuid: create.uuid });
+  const comment = { action: 'comment', uuid: create.uuid, id: randomUUID(), text: 'Field notes' };
+  assert.deepEqual(readProjects(comment), { uuid: create.uuid });
+  assert.deepEqual(readProjects(comment), { uuid: create.uuid });
+  const saved = readProjects().items.find(i => i.uuid === create.uuid);
+  assert.equal(saved.creator, 'Alex');
+  assert.deepEqual(saved.comments.map(c => [c.author, c.body]), [['Alex', 'Field notes']]);
+  assert.equal(readFileSync(file, 'utf8'), original);
+  put('projects/work/roster.json', { ...roster, people: null });
+  assert.match(readProjects().warning, /roster/i);
+  assert.deepEqual(readProjects().people, []);
+});
+
+test('two tabs can retry or arrive out of order without undoing a newer title', t => {
+  const { put } = fixture(t);
+  const item = importedItem();
+  const updates = [
+    { before: 'Field guide', after: 'First edit' },
+    { before: 'Field guide', after: 'Second tab' },
+    { before: 'First edit', after: 'Final draft' },
+  ];
+  for (const a of updates) for (const b of updates) for (const c of updates) {
+    item.uuid = randomUUID();
+    seed(put, item);
+    let expected = 'Field guide';
+    for (const { before, after } of [a, b, c]) {
+      const result = readProjects({ action: 'edit', uuid: item.uuid, before: { title: before }, changes: { title: after } });
+      if (before === expected || after === expected) {
+        assert.deepEqual(result, { uuid: item.uuid });
+        expected = after;
+      } else assert.equal(result.status, 409);
+      assert.equal(readProjects().items[0].title, expected);
+    }
+  }
+});

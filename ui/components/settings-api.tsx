@@ -4,7 +4,7 @@ const meta = (name: string, root = document) => root.querySelector<HTMLMetaEleme
 const profile = meta('draft-profile');
 const pid = Number(meta('panel-pid'));
 let token = meta('token');
-export const restart = 'Run oner in a terminal to start the updated panel.';
+const restart = 'Run oner in a terminal to start the updated panel.';
 
 export async function request<T>(path: string, body?: object): Promise<T> {
   const post = (key: string) => fetch('/api/' + path, {
@@ -22,7 +22,6 @@ export async function request<T>(path: string, body?: object): Promise<T> {
       response = await post(fresh);
     }
   }
-  if (path === 'permissions' && response.status === 404) throw new Error(restart);
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.error), data, { status: response.status });
   return data;

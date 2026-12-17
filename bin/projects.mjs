@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { projectScope } from '../panel/project-catalog.mjs';
 import { readChanges, workFolder, present } from '../panel/project-storage.mjs';
 import { projects, requestId } from '../panel/projects.mjs';
 import { workspaceRoot } from '../panel/workspace.mjs';
@@ -144,8 +143,8 @@ function personalRead(action, data) {
   requireInput(catalog.projects.some(p => p.id === project), 'Unknown project. Check oner projects list.');
   const context = { freshness: 'local', project, warning: catalog.warning,
     allowed: { ...allowed, ...(catalog.people.length && { assignee: [null, ...catalog.people] }) } };
-  const inProject = item => !item.scope && (item.project === project || project === 'personal' && projectScope(item.project));
-  const rows = catalog.items.filter(item => !item.scope && (action === 'search' || (uuid ? item.uuid === uuid : item.id === id)));
+  const inProject = item => item.project === project;
+  const rows = catalog.items.filter(item => action === 'search' || (uuid ? item.uuid === uuid : item.id === id));
   if (action === 'search') {
     requireInput(typeof query === 'string', 'Use a string for query.');
     const needle = query.trim().toLowerCase();
@@ -167,7 +166,7 @@ function personalRead(action, data) {
 function personalWrite(action, data) {
   const { project, operation, uuid } = data;
   const catalog = projects();
-  requireInput(catalog.projects.some(p => p.id === project && !p.scope), 'Check the project in oner projects list.');
+  requireInput(catalog.projects.some(p => p.id === project), 'Check the project in oner projects list.');
   requireInput(action !== 'register', 'Technical tasks belong to team projects. Sign in with oner login.');
   requireInput(requestId(operation), 'Use a lowercase UUID for operation.');
   if (action !== 'create') requireInput(present(uuid), 'Read the item first and supply its uuid.');
@@ -184,10 +183,10 @@ function personalWrite(action, data) {
     requireInput(object(data.before) && object(data.changes) && Object.keys(data.changes).length &&
       Object.keys(data.changes).every(key => Object.hasOwn(data.before, key)), 'Supply before and changes for each edited field.');
     if (Object.hasOwn(data.changes, 'project')) {
-      requireInput(catalog.projects.some(p => p.id === data.changes.project && !p.scope), 'Move records only between personal projects.');
+      requireInput(catalog.projects.some(p => p.id === data.changes.project), 'Move records only between personal projects.');
     }
   }
-  if (action !== 'create' && !catalog.items.some(item => item.uuid === uuid && !item.scope && (item.project === project || project === 'personal' && projectScope(item.project)))) {
+  if (action !== 'create' && !catalog.items.some(item => item.uuid === uuid && item.project === project)) {
     requireInput(readChanges(workFolder(workspaceRoot())).changes.receipts?.[operation] !== undefined, 'No matching record in this project.');
   }
   const result = projects(body);
@@ -197,7 +196,7 @@ function personalWrite(action, data) {
 
 function list() {
   const catalog = projects();
-  const out = { warning: catalog.warning, allowed, projects: catalog.projects.filter(p => !p.scope && !projectScope(p.id)) };
+  const out = { warning: catalog.warning, allowed, projects: catalog.projects };
   if (signedIn()) {
     try {
       out.projects.push(...get('/api/projects').projects.map(project => ({ ...project, shared: true, cloud: true })));

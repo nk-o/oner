@@ -61,16 +61,30 @@ function writeSession(session) {
 export const signedIn = () => Boolean(readSession());
 export const signedInMember = () => readSession()?.member ?? null;
 
+// `signed_out`, `expired` (sign in again) or `signed_in`, read from the file alone.
+export function sessionStatus() {
+  let session;
+  try {
+    session = readSession();
+  } catch {
+    return 'expired';
+  }
+  if (!session) return 'signed_out';
+  return session.expired || !session.accessToken || session.baseUrl !== cloudUrl() ? 'expired' : 'signed_in';
+}
+
 const signInAgain = () => new CloudRefusal('Your Oner Cloud session expired. Run `oner login` to sign in again.', { code: 'session_expired' });
 
+const unreachable = (error) => new CloudRefusal(`Oner Cloud is not reachable (${error.cause?.code ?? error.message}). Team data needs a connection.`, { code: 'offline' });
+
 async function send(url, init, timeoutMs = REQUEST_MS) {
-  let response;
+  let response, text;
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    text = await response.text();
   } catch (error) {
-    throw new CloudRefusal(`Oner Cloud is not reachable (${error.cause?.code ?? error.message}). Team data needs a connection.`, { code: 'offline' });
+    throw unreachable(error);
   }
-  const text = await response.text();
   let body = null;
   try {
     body = text ? JSON.parse(text) : null;
@@ -174,6 +188,35 @@ export async function api(method, path, { query, body, timeoutMs } = {}) {
   }
 }
 
+// A file request as the signed-in member, such as an upload or a download under /files. The
+// response comes back unread. With `stream`, the timeout ends once the headers arrive, so a
+// download runs as long as it takes; otherwise it also covers reading the body.
+export async function fileRequest(method, path, { headers = {}, body, timeoutMs = REQUEST_MS, stream = false } = {}) {
+  for (let retry = 0; ; retry += 1) {
+    const session = await usable();
+    const abort = new AbortController();
+    const timer = stream && setTimeout(() => abort.abort(new Error('timed out')), timeoutMs);
+    let response;
+    try {
+      response = await fetch(cloudUrl() + path, {
+        method, body, headers: { ...headers, authorization: `Bearer ${session.accessToken}` },
+        signal: stream ? abort.signal : AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      throw unreachable(error);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (response.status !== 401) return response;
+    const data = await response.json().catch(() => null);
+    if (data?.error?.code === 'invalid_token' && retry === 0) {
+      await refreshed(session);
+      continue;
+    }
+    throw signInAgain();
+  }
+}
+
 // The same call for code that cannot await: a child process carries it.
 export function callSync(method, path, options = {}) {
   const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--request'], {
@@ -254,13 +297,10 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
     const issued = await tokens(meta.token_endpoint, {
       grant_type: 'authorization_code', code, code_verifier: verifier, client_id: body.client_id, redirect_uri: redirectUri,
     });
-    writeSession({ baseUrl: cloudUrl(), clientId: body.client_id, ...issued });
-    const me = await api('GET', '/api/me');
-    writeSession({ ...readSession(), member: { id: me.id, name: me.name, email: me.email } });
+    const { response: answer, body: me } = await send(`${cloudUrl()}/api/me`, { headers: { authorization: `Bearer ${issued.accessToken}` } });
+    if (!answer.ok || !me?.id) throw new CloudRefusal(me?.error?.message ?? `Oner Cloud answered ${answer.status}.`, { status: answer.status, code: me?.error?.code });
+    writeSession({ baseUrl: cloudUrl(), clientId: body.client_id, ...issued, member: { id: me.id, name: me.name, email: me.email } });
     return me;
-  } catch (error) {
-    if (!readSession()?.member) rmSync(sessionFile(), { force: true });
-    throw error;
   } finally {
     server.close();
     server.closeAllConnections?.();

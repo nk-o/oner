@@ -36,7 +36,6 @@ export async function projectDrafts(profile) {
       });
     }
   });
-  const outgoing = prefix + 'submit:';
   const list = start => Object.keys(localStorage).filter(key => key.startsWith(start)).map(key => {
     try { return { key, value: JSON.parse(localStorage.getItem(key)) }; } catch { return {}; }
   }).filter(entry => entry.value);
@@ -69,19 +68,6 @@ export async function projectDrafts(profile) {
     },
     saveCopy(address, id, value) {
       localStorage.setItem(keyFor(address, 'copy-' + id), JSON.stringify({ ...value, privateCopy: true, time: Date.now() }));
-    },
-    enqueue(change) {
-      const order = Math.max(Date.now(), ...list(outgoing).map(({ value }) => value.order + 1));
-      localStorage.setItem(outgoing + change.operation, JSON.stringify({ change, order }));
-    },
-    reject(change, { error, reason }) {
-      const key = outgoing + change.operation;
-      const raw = localStorage.getItem(key);
-      if (raw !== null) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(raw), error, reason }));
-    },
-    acknowledged: operation => localStorage.removeItem(outgoing + operation),
-    submissions: () => list(outgoing).sort((a, b) => a.value.order - b.value.order)
-      .map(({ value }) => ({ ...value.change, ...(value.error && { error: value.error, reason: value.reason }) })),
-    sequence: (scope, submit) => navigator.locks ? navigator.locks.request(outgoing + scope, submit) : submit(),
+    }
   };
 }

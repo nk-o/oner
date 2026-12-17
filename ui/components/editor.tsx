@@ -4,7 +4,7 @@ import { Check, ChevronDown, Code, Plus } from 'lucide-react';
 import { Icon } from './icons';
 import { Menu } from '@base-ui/react/menu';
 import { contentLink, sharedDestination } from '../project-model.mjs';
-import { renewToken } from './sync';
+import { renewToken } from './store';
 import { Modal, Tip } from './controls';
 import { useProjects, type RecordItem } from './model';
 

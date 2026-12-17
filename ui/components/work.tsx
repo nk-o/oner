@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Status } from './status';
 import { useState } from 'react';
-import { archived, completed, current, choices, clean, params, participants, path, peopleScope, personPath, projectSearchText, recordPath,
+import { archived, completed, current, choices, clean, params, participants, path, personPath, projectSearchText, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem } from './model';
 import { ImageButton } from './images';
 import { Picker } from './controls';
@@ -63,7 +63,7 @@ function ArchiveLink({records,href}: {records: RecordItem[]; href: string}) {
 function Team({scope,project,heading}: {scope?: string; project?: Project; heading:boolean}) {
   const {items,projects,projectFor,projectLabel,roster,workspaceLabel} = useProjects();
   const [filters,setFilters] = useState<Record<string,string>>({});
-  const records = items.filter(i => current(i) && peopleScope(i) === scope && (!project || i.project === project.id));
+  const records = items.filter(i => current(i) && i.scope === scope && (!project || i.project === project.id));
   const names = roster(scope);
   const filed = new Set(records.map(i => i.project));
   const available = projects.filter(p => filed.has(p.id));
@@ -106,7 +106,7 @@ export function People() {
     const bucket = params.get('bucket');
     const shown = bucket === 'archive' ? archived : bucket === 'completed' ? completed : (i: RecordItem) => !completed(i) && !archived(i);
     const finished = bucket === 'archive' || bucket === 'completed';
-    const records = items.filter(i => peopleScope(i) === activeScope && participants(i).includes(name));
+    const records = items.filter(i => i.scope === activeScope && participants(i).includes(name));
     const visible = records.filter(shown);
     const page = (bucket: string) => personPath(name,activeScope) + '&bucket=' + bucket;
     const suffix = personSuffix(name, activeScope);
@@ -153,7 +153,7 @@ function Activity({records,project}: {records: RecordItem[]; project: Project}) 
     <h2>Recently updated</h2>
     {!activity.length && <small>Changes to local records will appear here.</small>}
     {activity.map(({item,date,comment},index) => !comment ? <ItemRow key={recordPath(item)} item={item} activity/> :
-      <a key={index} className="row" href={recordPath(item) + '#discussion'}><Initial name={comment.author} scope={item.teamCopy ? comment.authorScope : item.scope}/>
+      <a key={index} className="row" href={recordPath(item) + '#discussion'}><Initial name={comment.author} scope={item.scope}/>
         <span className="name"><small>{comment.author} · {item.title}</small><span>{clean(comment.body).slice(0,180)}</span></span>
         <small>{when(date)}</small>
       </a>)}
@@ -169,7 +169,7 @@ export function ProjectPage({project}: {project: Project}) {
   const bucket = params.get('bucket') || 'work';
   const finished = ['completed','archive'].includes(bucket);
   const page = (bucket:string,extra = {}) => path({project:project.id,bucket,...extra});
-  const personal = !!project.scope && active.some(i => !peopleScope(i));
+  const personal = !!project.scope && active.some(i => !i.scope);
   const plan = params.get('plan');
   const visible = records.filter(i => {
     if (bucket === 'archive') return archived(i);

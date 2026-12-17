@@ -6,7 +6,7 @@ import { compactPattern, staged, stages } from './settings-model.mjs';
 import { BuildResult, PanelUpdate, request } from './settings-api';
 import { Profile } from './images';
 import { LocalSkills } from './settings-local';
-import { Team, Workspace } from './settings-workspace';
+import { Cloud, Workspace } from './settings-workspace';
 
 type Named = { name: string; label: string };
 type Choice = { model?: string; effort?: string };
@@ -75,7 +75,7 @@ const categories = [
   ['workflow', 'Workflow', 'M6 9v6m12-6v3q0 6-6 6H9M3 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0'],
   ['skills', 'Skills', 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'],
   ['personal', 'Personal files', 'M3 5h7l2 3h9v11H3z'],
-  ['team', 'Team workspace', 'M2 20v-2q0-5 7-5t7 5v2M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M16 4q6 3 0 6m2 4q4 1 4 6'],
+  ['cloud', 'Oner Cloud', 'M2 20v-2q0-5 7-5t7 5v2M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M16 4q6 3 0 6m2 4q4 1 4 6'],
 ];
 const labels = Object.fromEntries(categories.map(([key, label]) => [key, label]));
 const category = () => {
@@ -228,8 +228,6 @@ function Preferences() {
   const [result, setResult] = useState<{ message: string; error?: boolean; lines?: string[] }>();
   const [saving, setSaving] = useState(false);
   const [current, setCurrent] = useState(category);
-  const [teamVisited, setTeamVisited] = useState(current === 'team');
-  const [teamDraft, setTeamDraft] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
 
   function load(state: Setup) {
@@ -240,7 +238,6 @@ function Preferences() {
     request<Setup>('state').then(load, err => setFailure(err.message));
     function back() {
       setCurrent(category());
-      if (category() === 'team') setTeamVisited(true);
       scroller.current?.scrollTo(0, 0);
     }
     window.addEventListener('popstate', back);
@@ -250,7 +247,6 @@ function Preferences() {
     const url = new URL(location.href);
     url.searchParams.set('section', key);
     history.pushState(null, '', url);
-    if (key === 'team') setTeamVisited(true);
     setCurrent(key);
     scroller.current?.scrollTo(0, 0);
   }
@@ -263,7 +259,7 @@ function Preferences() {
   }
   async function save() {
     if (!d || saving) return;
-    const invalid = document.querySelector<HTMLInputElement>('#settings [data-category]:not([data-category=team]) input:invalid');
+    const invalid = document.querySelector<HTMLInputElement>('#settings [data-category]:not([data-category=cloud]) input:invalid');
     if (invalid) {
       const key = invalid.closest<HTMLElement>('[data-category]')!.dataset.category!;
       if (key !== current) flushSync(() => navigate(key));
@@ -381,14 +377,14 @@ function Preferences() {
         </label>
         <a href="/?view=skills">Edit personal rules and skills</a>
       </section>
-      <footer hidden={current === 'team'}>
+      <footer hidden={current === 'cloud'}>
         <div id="settings-location">Saved on this computer in <code id="config-path">{tilde(s.configPath)}</code></div>
         {s.version.commit && <div id="version">Version {s.version.commit} from {s.version.date}, branch {s.version.branch}.</div>}
       </footer>
     </>;
   }
   return <main className="settings-page" id="view-settings">
-    <PanelUpdate editing={saving || dirty || teamDraft}/>
+    <PanelUpdate editing={saving || dirty}/>
     <div className="settings-scroll" ref={scroller}>
       <div id="settings" inert={saving}>
         <div className="settings-side">
@@ -407,8 +403,8 @@ function Preferences() {
         </div>
         <div className="settings-content">
           {failure ? <p id="settings-status" role="alert">Could not read your setup. {failure} Check that Oner is running, then reload.</p> :
-            setup && d ? forms(setup, d) : current !== 'team' && <p>Reading settings…</p>}
-          {teamVisited && <section data-category="team" hidden={current !== 'team'}><Team active={current === 'team'} onDraft={setTeamDraft}/></section>}
+            setup && d ? forms(setup, d) : current !== 'cloud' && <p>Reading settings…</p>}
+          {current === 'cloud' && <section data-category="cloud"><Cloud/></section>}
           {result && <BuildResult id="result" {...result}/>}
         </div>
       </div>

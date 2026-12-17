@@ -10,17 +10,16 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Worker } from 'node:worker_threads';
 import { assertCheckoutLocation, BuildError, configSchema, loadConfig, readConfig, saveConfig, validateConfig } from '../build/config.mjs';
 import { build } from '../build/install.mjs';
 import { status } from '../build/status.mjs';
 import { EXECUTOR_TIERS, EXECUTORS, PROVIDERS, TARGETS } from '../build/targets.mjs';
 import { createEditor, EditorError } from '../panel/editor.mjs';
-import { createProjectSync, projectSubmissions, resolveProjectSubmission, syncInterval } from '../panel/project-sync.mjs';
+import { cloudAction, cloudFile, cloudProjects, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from '../panel/cloud-projects.mjs';
 import { imageAction, privateImageRevision, projectImage } from '../panel/project-images.mjs';
 import { maxUpload } from '../panel/project-media.mjs';
-import { media, projects } from '../panel/projects.mjs';
-import { connection, workspace, workspaceOverride } from '../panel/workspace.mjs';
+import { media, projects, uploadProjectMedia } from '../panel/projects.mjs';
+import { workspace, workspaceOverride } from '../panel/workspace.mjs';
 
 const PORT_TRIES = 20;
 const args = process.argv.slice(2);
@@ -142,16 +141,18 @@ async function readBody(req, limit) {
 
 const rebuild = () => build(repo, loadConfig(repo), { auto: false });
 
-function workspaceRequest(path, body) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('../panel/connection.mjs', import.meta.url), { workerData: { path, body } });
-    worker.once('message', resolve);
-    worker.once('error', reject);
-    worker.once('exit', reject);
-  });
+// Personal data from this computer and team data from Oner Cloud, in one snapshot for the page.
+async function snapshot(params) {
+  const personal = projects();
+  const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
+  const cloud = await cloudProjects({ item: shared, activity: params.get('activity') });
+  const items = [...personal.items, ...(cloud.items ?? [])];
+  const hint = cloud.status === 'signed_out' && !items.length ? 'To see team projects, sign in to Oner Cloud in Settings.' : undefined;
+  return {
+    ...personal, imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], items, projectAliases: {},
+    workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning, hint].filter(Boolean).join(' ') || undefined,
+  };
 }
-
-const projectSync = createProjectSync((scope, version) => workspaceRequest('project-sync', { scope, version }));
 
 function handler(port, editor) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
@@ -160,7 +161,7 @@ function handler(port, editor) {
     try {
       const url = new URL(req.url, `http://${req.headers.host}`);
       const path = url.pathname;
-      if (['/api/projects', '/api/project-sync'].includes(path) &&
+      if (path === '/api/projects' &&
           req.headers['x-profile'] !== undefined && req.headers['x-profile'] !== panelId) {
         return send(res, 409, { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' });
       }
@@ -176,58 +177,35 @@ function handler(port, editor) {
           return send(res, 413, { error: 'File exceeds 50 MiB.' });
         }
         if (!req.complete) return;
+        const binding = Object.fromEntries(url.searchParams);
+        const type = req.headers['content-type'];
         try {
-          const { status, ...result } = await workspaceRequest('project-media', {
-            binding: Object.fromEntries(url.searchParams), type: req.headers['content-type'], bytes,
-          });
+          const { status, ...result } = binding.team ? await cloudUpload(type, bytes, binding.team) : uploadProjectMedia(binding, type, bytes);
           return send(res, status ?? 200, result);
         } catch {
           return send(res, 500, { error: 'Could not save your file locally. Check the files and retry.' });
         }
       }
-      if (path === '/api/project-sync') {
-        if (req.method === 'GET') {
-          const protocol = { version: 1, interval: syncInterval };
-          if (url.searchParams.get('summary') === '1') return send(res, 200, protocol);
-          const damaged = new Set();
-          const submissions = projectSubmissions(damaged).filter(entry => entry.state !== 'confirmed');
-          return send(res, 200, { ...protocol, imageRevision: privateImageRevision(), workspaces: projectSync.states(), submissions, damaged: [...damaged] });
-        }
-        const body = await readBody(req, 2 * 1024 * 1024);
-        if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
-        const result = body.action === 'submit' && body.change && typeof body.change === 'object'
-          ? await workspaceRequest('project-submit', body.change)
-          : ['dismiss', 'retry'].includes(body.action) ? resolveProjectSubmission(body)
-          : body.action === 'refresh' ? projectSync.kick(body.scope, body.version)
-          : { status: 400, error: 'Invalid sync request.' };
-        if (result.state === 'pending') projectSync.kick(result.scope, result.team, true);
-        return send(res, result.status ?? (result.state === 'pending' ? 202 : 200), result);
-      }
       if (path === '/api/projects') {
+        const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
+        if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
+        if (imageAction(body?.action) && req.headers['x-profile'] !== panelId) {
+          return send(res, 409, { error: 'Reload the original Projects panel before saving an image.' });
+        }
+        let result;
         try {
-          const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
-          if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
-          if (imageAction(body?.action) && req.headers['x-profile'] !== panelId) {
-            return send(res, 409, { error: 'Reload the original Projects panel before saving an image.' });
-          }
-          const result = !body ? await workspaceRequest('project-read', Object.fromEntries(url.searchParams))
-            : !Object.hasOwn(body, 'team') ? projects(body)
-            : body.action === 'identify' ? await workspaceRequest(path, body)
-            : { status: 400, error: 'Submit team changes through workspace sync.' };
-          return send(res, result.status ?? 200, result);
+          result = !body ? url.searchParams.has('images') ? { imageRevision: privateImageRevision() } : await snapshot(url.searchParams) : Object.hasOwn(body, 'team') ? await cloudWrite(body) : projects(body);
         } catch {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
         }
+        return send(res, result.status ?? 200, result);
       }
-      if (path === '/api/connection' || path === '/api/permissions') {
-        try {
-          if (req.method === 'GET' && path === '/api/connection') return send(res, 200, connection(url.searchParams.get('name') ?? 'default'));
-          const body = req.method === 'GET' ? {} : await readBody(req, path === '/api/permissions' ? 128 * 1024 : 4096);
-          const result = await workspaceRequest(path, body);
-          return send(res, result.error ? 400 : 200, result);
-        } catch {
-          return send(res, 400, { error: 'Could not read the workspace. Check the local files and reload.' });
-        }
+      if (path === '/api/cloud') {
+        if (req.method === 'GET') return send(res, 200, cloudStatus());
+        const body = await readBody(req, 4096);
+        if (body === null) return send(res, 413, { error: 'Too large.' });
+        const result = await cloudAction(body);
+        return send(res, result.error ? 400 : 200, result);
       }
       if (req.method === 'GET') {
         if (path === '/' || path === '/projects') {
@@ -239,17 +217,18 @@ function handler(port, editor) {
           return send(res, 200, page, 'text/html; charset=utf-8');
         }
         if (path.startsWith('/project-images/')) {
-          const imagePath = path.slice('/project-images/'.length);
-          const teamImage = /^[a-f0-9]{64}\/[a-f0-9]{64}\/image-[a-f0-9]{64}\/[a-f0-9-]{36}$/.test(imagePath);
-          const bytes = imagePath.startsWith('personal/') ? projectImage(imagePath) :
-            teamImage ? await workspaceRequest('project-image', { path: imagePath }) : undefined;
+          const bytes = projectImage(path.slice('/project-images/'.length));
           if (!bytes) return send(res, 404, { error: 'Image unavailable.' });
           res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store',
             'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' });
           return res.end(bytes);
         }
-        if (path.startsWith('/project-media/')) {
-          if (await media(path.slice('/project-media/'.length), req.headers.range, res).catch(() => res.headersSent)) return;
+        const personal = /^\/project-media\/personal\/([^/]+)$/.exec(path)?.[1];
+        const team = /^\/project-media\/team\/([a-f0-9]{64})\/([^/]+)$/.exec(path);
+        const cloud = /^\/cloud-files\/([^/]+)$/.exec(path)?.[1] ?? (team?.[1] === cloudScope() ? team[2] : undefined);
+        if (personal || cloud || path.startsWith('/project-media/')) {
+          const served = personal ? media(personal, req.headers.range, res) : cloud ? cloudFile(cloud, req.headers.range, res) : false;
+          if (await Promise.resolve(served).catch(() => res.headersSent)) return;
           return send(res, 404, { error: 'Media unavailable.' });
         }
         if (!path.endsWith('.html') && assets.has(path)) {
@@ -260,8 +239,12 @@ function handler(port, editor) {
         if (path === '/api/state') return send(res, 200, status(repo));
         if (path === '/api/workspace') {
           try {
-            const data = workspace(url.searchParams.get('project'), url.searchParams.get('name') ?? 'default', url.searchParams.get('version'));
-            return data ? send(res, 200, data) : send(res, 404, { error: 'Project unavailable.' });
+            const project = url.searchParams.get('project');
+            if (project) {
+              const details = await cloudWorkspace(project);
+              return details && !details.error ? send(res, 200, details) : send(res, 404, { error: 'Project unavailable.' });
+            }
+            return send(res, 200, { ...workspace(), cloud: cloudStatus().status, team: await cloudWorkspace() });
           } catch {
             return send(res, 500, { error: 'Could not read the local workspace.' });
           }
@@ -355,16 +338,7 @@ function listen(port, tries, editor) {
     console.error(`ui: ${err.message}`);
     process.exit(1);
   });
-  server.listen(port, '127.0.0.1', () => {
-    announce(port);
-    try {
-      for (const entry of projectSubmissions()) {
-        if (entry.state === 'pending') projectSync.kick(entry.scope, entry.team);
-      }
-    } catch {
-      console.error('ui: could not read the Projects outbox');
-    }
-  });
+  server.listen(port, '127.0.0.1', () => announce(port));
 }
 
 // The browser may stay in the foreground, so this waits only for the command to start.

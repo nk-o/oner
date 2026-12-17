@@ -17,7 +17,6 @@ async function projectsPage(t, data) {
     if (path === '/projects') return route.fulfill({ path: 'ui/index.html', contentType: 'text/html' });
     if (['/app.js','/app.css','/markdown.js','/geist.woff2'].includes(path)) return route.fulfill({ path: 'ui' + path });
     if (path === '/api/projects') return route.fulfill({ json: data });
-    if (path === '/api/project-sync') return route.fulfill({ json: { workspaces: {}, submissions: [], damaged: [] } });
     return route.abort();
   });
   return page;
@@ -117,22 +116,23 @@ test('work that waits on a person leads its project and keeps its own icon', chr
   assert.ok(await page.locator('.menu .options').evaluate(list => list.scrollHeight <= list.clientHeight));
 });
 
-test('a pending status edit keeps its precondition', chromiumTest, async t => {
+test('a saved team status is the precondition of the next edit', chromiumTest, async t => {
   const scope = 'a'.repeat(64);
   const project = 'team:' + scope + ':p-aaaaaaaaaa';
-  const page = await projectsPage(t, {
+  const data = {
     items: [{ id: 'Q-1', uuid: 'sample', project, scope, shared: true, title: 'Verify renewal',
       description: '', status: 'In progress', kind: 'task', bucket: 'work', comments: [] }],
     projects: [{ id: project, scope, shared: true, name: 'Studio' }], projectAliases: {}, people: [],
     workspaces: { [scope]: { name: 'Studio', version: 'test', writer: 'Alex', people: ['Alex'], avatars: {} } },
-  });
+  };
+  const page = await projectsPage(t, data);
   const edits = [];
-  await page.route('**/api/project-sync', route => {
-    const change = route.request().postDataJSON()?.change;
-    if (!change) return route.fallback();
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const change = route.request().postDataJSON();
     edits.push([change.before.status, change.changes.status]);
-    return route.fulfill({ json: { body: change, id: change.operation, operation: change.operation,
-      scope, state: 'pending', action: 'edit', uuid: 'sample' } });
+    data.items[0].status = change.changes.status;
+    return route.fulfill({ json: { uuid: 'sample', state: 'confirmed' } });
   });
   await page.goto(origin + '?item=sample&scope=' + scope);
   const picker = page.getByRole('combobox', { name: 'Status' });
@@ -145,12 +145,10 @@ test('a pending status edit keeps its precondition', chromiumTest, async t => {
   await select('In progress');
   assert.equal(await save.count(), 0);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByText('Submitted', { exact: true }).waitFor();
+  await page.getByText('Saved in Oner Cloud', { exact: true }).waitFor();
   await select('In progress');
-  await Promise.all([
-    page.waitForResponse(response => response.url().endsWith('/api/project-sync') && response.request().postDataJSON()?.change),
-    save.click(),
-  ]);
+  await save.click();
+  await page.getByText('Saved in Oner Cloud', { exact: true }).waitFor();
   assert.deepEqual(edits, [['In progress', 'Paused'], ['Paused', 'In progress']]);
 });
 
@@ -185,7 +183,7 @@ test('Projects hides the only workspace name while keeping project and person se
 
   await page.goto(origin + '?project=' + primary.id);
   await page.getByRole('button', { name: 'Add logo' }).click();
-  await page.getByText('Shared with your team · Previous images stay in Git history.', { exact: true }).waitFor();
+  await page.getByText('Shared with default', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
   const picker = page.locator('footer').getByRole('button', { name: 'Project', exact: true });
   await picker.click();
@@ -207,11 +205,6 @@ test('Projects hides the only workspace name while keeping project and person se
   await page.getByRole('link', { name: 'Alex', exact: true }).click();
   await page.getByRole('heading', { name: 'Alex', exact: true }).waitFor();
 
-  delete data.workspaces[primary.scope].writer;
-  await page.goto(origin + '?project=' + primary.id);
-  await page.getByRole('textbox', { name: 'Quick input' }).fill('Review the receipt');
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByLabel('What name should your team see on your edits and comments?').waitFor();
 });
 
 test('Projects distinguishes matching projects and people across connected workspaces', chromiumTest, async t => {
@@ -221,7 +214,7 @@ test('Projects distinguishes matching projects and people across connected works
   const crumb = page.locator('.crumbs a');
   await crumb.waitFor();
   assert.equal(await crumb.locator('span').last().textContent(), 'Studio · default');
-  await page.getByRole('button', { name: 'Refresh default' }).waitFor();
+  await page.getByRole('button', { name: 'Refresh team projects' }).waitFor();
   await page.getByText('Share with default as Alex', { exact: true }).waitFor();
 
   await page.goto(origin + '?view=projects');
