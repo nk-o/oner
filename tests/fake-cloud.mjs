@@ -66,7 +66,7 @@ function api(method, url, body) {
     return { body: rec };
   }
   if (path === '/api/tasks' && method === 'GET') {
-    return { body: { tasks: Object.values(state.tasks).filter((t) => (!q.project || t.project === q.project) && (!q.record || lower(t.outcome) === lower(q.record))) } };
+    return { body: { tasks: Object.values(state.tasks).filter((t) => !t.archivedAt && (!q.project || t.project === q.project) && (!q.record || lower(t.outcome) === lower(q.record))) } };
   }
   if (path === '/api/tasks' && method === 'POST') {
     // The cloud's recipe: the same outcome and tracker host always give the same id.

@@ -3,7 +3,7 @@
 // cloud API as the signed-in member (cloud.mjs). Signed out, nothing here touches the network
 // and the checkout works locally.
 import { spawnSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -90,6 +90,7 @@ export function context(repo, { hook = false, task } = {}) {
     project = projectFor(repo, hook ? { timeoutMs: HOOK_MS } : {});
   } catch (error) {
     if (!hook) throw error;
+    if (error.code === 'session_expired') return `Team context is unavailable: ${error.message} Do not use old copies of team data.`;
     return `Team context is unavailable: ${error.message} Work from local data only until it is back.`;
   }
   if (!project) return `Oner Cloud: this repository (${repo}) is in no project, so work here is personal. Only on request, add it with \`workspace.mjs project add --name <name> --purpose "<one line>" [--role <role>]\`.`;
@@ -106,7 +107,8 @@ export function groupContext({ checkouts, limited }) {
       try {
         const project = projectFor(repo, { timeoutMs: HOOK_MS });
         label = project ? `${clip(project.name, 80)} (${project.id})` : 'No team project';
-      } catch {
+      } catch (error) {
+        if (error.code === 'session_expired') throw error;
         label = 'Project unchecked';
       }
     }
@@ -228,18 +230,32 @@ export function checkHeld(repo, id, attempt) {
   fail(`Attempt ${attempt} no longer holds team task ${id}; ${taskStatus(task)}. Continue where the task is held, or start it again.`);
 }
 
-// A task the import or an earlier start made for this outcome is found, never created twice.
-// Imported ids come from the same recipe the cloud uses to create one, so a create for an
-// Oner issue that already has a task lands on it; external-tracker outcomes are found by key.
+// The cloud names a task from its outcome and tracker with the recipe the import used, so an
+// outcome that already has a task, archived or not, comes back as that task and never a second.
+const taskIdFor = (outcome, tracker) => `t-${createHash('sha256')
+  .update(`${tracker.startsWith('oner:') ? 'oner:' : new URL(tracker).host.toLowerCase()}\0${lower(outcome)}`).digest('hex').slice(0, 24)}`;
+
 export function ensureTask(project, repo, { outcome, uuid, tracker, goal }) {
   const key = repoKeyIn(project, repo);
-  const wanted = [outcome, uuid].filter(Boolean).map(lower);
-  const existing = get('/api/tasks', { project: project.id }).tasks
-    .find((task) => task.outcome && wanted.includes(lower(task.outcome)) && sameRepo(task.repo, key));
-  if (existing) return { id: existing.id, created: false };
-  if (!uuid) fail('Tasks are created for Oner issues. Give --outcome as an Oner issue id or uuid.');
-  const created = post('/api/tasks', { operation: randomUUID(), project: project.id, repo: key, goal, outcome: uuid, tracker: tracker ?? `oner:${uuid}` });
-  return { id: created.id, created: true };
+  const wanted = tracker ?? `oner:${uuid ?? outcome}`;
+  if (uuid) {
+    const before = tryTask(taskIdFor(uuid, wanted));
+    const task = post('/api/tasks', { operation: randomUUID(), project: project.id, repo: key, goal, outcome: uuid, tracker: wanted });
+    return { id: task.id, created: !before };
+  }
+  // The cloud takes only a uuid as an outcome, so a key from an external tracker finds its imported task by id.
+  const found = tryTask(taskIdFor(outcome, wanted));
+  if (found && found.project === project.id && sameRepo(found.repo, key)) return { id: found.id, created: false };
+  return fail('No task exists for this outcome, and Oner Cloud creates tasks only for Oner issues. Give an Oner issue id or uuid.');
+}
+
+function tryTask(id) {
+  try {
+    return get(`/api/tasks/${id}`);
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
 }
 
 function tryRecord(id) {

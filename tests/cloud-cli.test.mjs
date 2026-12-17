@@ -97,9 +97,13 @@ test('an agent finds an imported technical task instead of creating a second one
     disposition: 'queued', result: null, executor: null, depends: [], plan: {}, requests: {}, checks: {}, decisions: {}, blockers: {}, closed: null, attempt: null });
   const external = importedId('tracker.example.test', 'ENG-12');
   const native = importedId('oner:', uuid);
+  const archivedUuid = randomUUID();
+  const archived = importedId('oner:', archivedUuid);
   const f = await fixture(t, {
-    records: { [uuid]: { uuid, id: 'ONER-27', project: 'p-0123456789', title: 'Issue', status: 'To do', comments: [] } },
-    tasks: { [external]: imported(external, 'ENG-12', 'https://tracker.example.test/work/12'), [native]: imported(native, uuid, `oner:${uuid}`) },
+    records: { [archivedUuid]: { uuid: archivedUuid, id: 'ONER-30', project: 'p-0123456789', title: 'Old', status: 'Done', comments: [] },
+      [uuid]: { uuid, id: 'ONER-27', project: 'p-0123456789', title: 'Issue', status: 'To do', comments: [] } },
+    tasks: { [external]: imported(external, 'ENG-12', 'https://tracker.example.test/work/12'), [native]: imported(native, uuid, `oner:${uuid}`),
+      [archived]: { ...imported(archived, archivedUuid, `oner:${archivedUuid}`), archivedAt: '2026-01-01T00:00:00.000Z' } },
   });
   await f.signIn();
   assert.match(f.ws('task', 'add', '--outcome', 'ONER-27', '--goal', 'Again'), new RegExp(`Task ${native} already exists`));
@@ -107,7 +111,10 @@ test('an agent finds an imported technical task instead of creating a second one
   assert.match(f.ws('task', 'add', '--outcome', 'ENG-12', '--tracker', 'https://tracker.example.test/work/12', '--goal', 'Again'), new RegExp(`Task ${external} already exists`));
   const register = f.cli('register', { project: 'p-0123456789', uuid, goal: 'Again' });
   assert.equal(register.task, native);
-  assert.equal((await f.state()).created, undefined);
+  assert.equal((await f.state()).created ?? 0, 0);
+  // An archived imported task is still the task for its outcome.
+  assert.match(f.ws('task', 'add', '--outcome', archivedUuid, '--goal', 'Again'), new RegExp(`Task ${archived} already exists`));
+  assert.equal((await f.state()).created ?? 0, 0);
   // A new Oner issue gets exactly one task, however often it is added.
   const fresh = randomUUID();
   f.cli('create', { project: 'p-0123456789', operation: fresh, title: 'Fresh' });
@@ -207,4 +214,12 @@ test('an expired session asks to sign in again and never reads local copies of t
   // Personal work goes on.
   const personal = randomUUID();
   assert.equal(f.cli('create', { project: 'personal', operation: personal, title: 'Mine' }).state, 'confirmed');
+});
+
+test('a session is never sent to another cloud address than the one it was made for', async (t) => {
+  const f = await fixture(t);
+  await f.signIn();
+  const moved = spawnSync(process.execPath, [workspace, 'context'], { cwd: f.checkout, env: { ...f.env, ONER_CLOUD_URL: 'http://127.0.0.1:9' }, encoding: 'utf8' });
+  assert.equal(moved.status, 2);
+  assert.match(moved.stderr, /belongs to .*oner login/);
 });

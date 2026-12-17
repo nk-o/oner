@@ -35,10 +35,17 @@ export const cloudUrl = () => (process.env.ONER_CLOUD_URL || 'https://app.oner.s
 const authUrl = () => (process.env.ONER_CLOUD_AUTH_URL || cloudUrl().replace('//app.', '//mcp.')).replace(/\/+$/, '');
 
 function readSession() {
+  let text;
   try {
-    return JSON.parse(readFileSync(sessionFile(), 'utf8'));
+    text = readFileSync(sessionFile(), 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  try {
+    return JSON.parse(text);
   } catch {
-    return null;
+    throw new CloudRefusal('The Oner Cloud session file is unreadable. Run `oner login` to sign in again.', { code: 'session_expired' });
   }
 }
 
@@ -105,7 +112,7 @@ async function refreshed(stale) {
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 30_000) rmSync(lock, { recursive: true, force: true });
+      if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 120_000) rmSync(lock, { recursive: true, force: true });
       else await new Promise((done) => setTimeout(done, 100));
       const now = readSession();
       if (now && now.accessToken !== stale.accessToken) return now;
@@ -137,6 +144,7 @@ async function usable() {
   let session = readSession();
   if (!session) throw new CloudRefusal('Sign in to Oner Cloud with `oner login` to use team data.', { code: 'signed_out' });
   if (session.expired || !session.accessToken) throw signInAgain();
+  if (session.baseUrl !== cloudUrl()) throw new CloudRefusal(`This session belongs to ${session.baseUrl}. Run \`oner login\` for ${cloudUrl()}.`, { code: 'session_expired' });
   if (Date.parse(session.expiresAt) - Date.now() < 60_000) session = await refreshed(session);
   return session;
 }
@@ -171,7 +179,7 @@ export function callSync(method, path, options = {}) {
   const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--request'], {
     input: JSON.stringify({ method, path, ...options }),
     encoding: 'utf8',
-    timeout: (options.timeoutMs ?? REQUEST_MS) * 3 + 2000,
+    timeout: REQUEST_MS * 8,
     maxBuffer: 64 * 1024 * 1024,
   });
   if (run.error) throw new CloudRefusal(`Could not reach Oner Cloud: ${run.error.message}`, { code: 'offline' });
@@ -250,6 +258,9 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
     const me = await api('GET', '/api/me');
     writeSession({ ...readSession(), member: { id: me.id, name: me.name, email: me.email } });
     return me;
+  } catch (error) {
+    if (!readSession()?.member) rmSync(sessionFile(), { force: true });
+    throw error;
   } finally {
     server.close();
     server.closeAllConnections?.();
@@ -279,7 +290,8 @@ export async function cli(command) {
       console.log(logout() ? 'Signed out of Oner Cloud. Team data is no longer read; personal data stays on this computer.' : 'Not signed in.');
     } else if (command === 'status') {
       const member = signedInMember();
-      console.log(member ? `Signed in to Oner Cloud as ${member.name} (${member.email}).` : 'Not signed in. Oner works on local data only.');
+      if (member && readSession().expired) console.log('Your Oner Cloud session expired. Run `oner login` to sign in again.');
+      else console.log(member ? `Signed in to Oner Cloud as ${member.name} (${member.email}).` : 'Not signed in. Oner works on local data only.');
     } else {
       console.error('Usage: oner login | oner logout');
       process.exitCode = 2;
