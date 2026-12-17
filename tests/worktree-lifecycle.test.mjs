@@ -705,6 +705,24 @@ test('T3 custom checkouts keep open, running and connected tasks in both cleanup
   }
 });
 
+test('a checkout inside a T3 task folder follows the state of that task', () => {
+  for (const place of ['worktrees/project/task', 'scratch/task']) {
+    const f = fixture(); const original = f.worktree('feature');
+    const task = join(realpathSync(f.root), 't3', place); const dir = join(task, 'checkout');
+    mkdirSync(task, { recursive: true }); f.runGit('worktree', 'move', original, dir);
+    const args = ['--yes', '--kept', '--root', f.repo, '--skip-docker', '--skip-wp-env', '--skip-turbo'];
+    for (const state of [{ settled: false }, { running: true }, { session: true }]) {
+      t3State(f, task, state);
+      assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(dir), `${place} ${JSON.stringify(state)}`);
+    }
+    t3State(f, task); writeFileSync(join(dir, 'draft'), 'uncommitted work');
+    assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(join(dir, 'draft')), place);
+    rmSync(join(dir, 'draft'));
+    const applied = f.run(tidy, args);
+    assert.equal(applied.status, 0, applied.stderr); assert.equal(existsSync(dir), false, place);
+  }
+});
+
 test('unreadable T3 state preserves its checkout, launch settings and branch', () => {
   const f = fixture(); const dir = f.worktree('feature'); f.launch(dir); t3State(f, dir);
   writeFileSync(join(f.env.DEV_TIDY_T3_HOME, 'userdata/statev2.sqlite'), 'invalid database');
