@@ -90,7 +90,9 @@ function apply(body, items, local, available, resolveProject, roster) {
     return { status: 400, reason: 'invalid', error: 'Check the title or comment and try again.' };
   }
   if (!Object.keys(patch).length) return { uuid };
-  if (patch.status && item.archivedAt) patch.bucket ??= closed(patch) ? 'archive' : homeBucket(item.kind);
+  if (patch.status && item.archivedAt) {
+    patch.bucket ??= closed(patch) && item.bucket === 'archive' ? 'archive' : homeBucket(item.kind);
+  }
   if (!edit) {
     edit = { uuid, comments: [] };
     local.edits.push(edit);

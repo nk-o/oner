@@ -11,11 +11,11 @@ const closingDate = item => item.closedAt ?? item.completedAt ?? item.canceledAt
 
 export function archiveState(item, edit, mark) {
   // A comment or a title edit on a private copy says nothing about when the team closed the record.
-  if (!edit.status && !edit.bucket) return { closedAt: closingDate(item) };
+  if (!edit.status && !edit.bucket) return { closedAt: closingDate(item) ?? mark?.closedAt };
   return {
     closedAt: edit.status ? mark?.closedAt ?? edit.updatedAt : closingDate(item),
     archivedAt: edit.bucket === 'history' ? edit.updatedAt : null,
-    restored: mark?.restored,
+    restored: mark ? mark.restored : item.restored,
   };
 }
 
@@ -27,8 +27,10 @@ export function archiveMark(item, patch, at) {
 }
 
 export function fileRecords(items, now = Date.now()) {
-  const parents = new Set(items.filter(item => item.parentId && !closed(item))
-    .map(item => relatedItem(items, item.parentId, item)));
+  const parents = new Set();
+  for (let item of items.filter(item => !closed(item))) {
+    while ((item = item.parentId && relatedItem(items, item.parentId, item)) && !parents.has(item)) parents.add(item);
+  }
   return items.map(item => {
     const closedAt = closed(item) ? closingDate(item) : undefined;
     const openSubtasks = parents.has(item) || undefined;

@@ -45,9 +45,13 @@ test('finished work is archived 30 days after it closed, and imported filing dec
     { uuid: 'parent', status: 'Done', completedAt: date(-60), bucket: 'history' },
     { uuid: 'child', parentId: 'SHOP-7' },
     { uuid: 'finished-child', parentId: 'SHOP-4', status: 'Done', completedAt: date(-60) },
+    { uuid: 'nested-parent', parentId: 'SHOP-4', status: 'Done', completedAt: date(-60) },
+    { uuid: 'middle', parentId: 'SHOP-10', status: 'Done', completedAt: date(-60) },
+    { uuid: 'nested-child', parentId: 'SHOP-11' },
   ]);
   assert.deepEqual(filed(), { recent: 'work', old: 'archive', canceled: 'archive', undated: 'archive', open: 'work', guide: 'library',
-    imported: 'archive', parent: 'work', child: 'work', 'finished-child': 'archive' });
+    imported: 'archive', parent: 'work', child: 'work', 'finished-child': 'archive',
+    'nested-parent': 'work', middle: 'work', 'nested-child': 'work' });
   assert.equal(find('old').status, 'Done');
   assert.equal(find('old').completedAt, date(-30));
 });
@@ -95,12 +99,25 @@ test('closing an archived record or changing how it closed keeps it in the archi
   assert.deepEqual(filed(), { 'set-aside': 'archive', closed: 'archive' });
 });
 
+test('finishing an archived main task that its open subtask keeps in Work starts its 30 days', t => {
+  const { edit, filed, go } = fixture(t, [
+    { uuid: 'main', status: 'Backlog', archivedAt: date(-5), bucket: 'history' }, { uuid: 'part', parentId: 'SHOP-0' }]);
+  assert.equal(filed().main, 'work');
+  for (const uuid of ['main', 'part']) edit(uuid, { status: 'Done' });
+  assert.equal(filed().main, 'work');
+  go(30);
+  assert.equal(filed().main, 'archive');
+});
+
 test('any record is archived by hand except a main task with open subtasks', t => {
   const { edit, filed, folder } = fixture(t, [{ uuid: 'guide', kind: 'document', bucket: 'library' }, { uuid: 'main' }, { uuid: 'part', parentId: 'SHOP-1' }]);
   edit('guide', { bucket: 'archive' });
   assert.match(edit('main', { bucket: 'archive' }).error, /open subtasks/);
   assert.deepEqual(filed(), { guide: 'archive', main: 'work', part: 'work' });
-  edit('part', { status: 'Canceled', bucket: 'archive' });
+  edit('part', { bucket: 'archive' });
+  assert.equal(filed().part, 'archive');
+  assert.match(edit('main', { bucket: 'archive' }).error, /open subtasks/);
+  edit('part', { status: 'Canceled' });
   assert.deepEqual(edit('main', { bucket: 'archive' }), { uuid: 'main' });
   edit('guide', { bucket: 'library' });
   assert.deepEqual(filed(), { guide: 'library', main: 'archive', part: 'archive' });
