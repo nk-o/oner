@@ -162,7 +162,7 @@ test('Oner Cloud signs in through the browser, shows a refused sign-in and signs
   await page.getByRole('button', { name: 'Waiting for the browser…' }).waitFor();
   assert.equal(await page.getAttribute('a:has-text("Open the sign-in page")', 'href'), 'https://cloud.example.test/oauth/authorize?state=x');
   state = { ...state, signing: { error: 'Sign-in was declined in the browser.' } };
-  await page.getByText('Sign-in did not finish. Sign-in was declined in the browser.').waitFor();
+  await page.getByText('Sign-in was declined in the browser.').waitFor();
   assert.equal(await page.isEnabled('#cloud-sign-in'), true);
   state = { ...state, status: 'signed_in', signing: undefined, member: { name: 'Alex Member', email: 'alex@example.test' } };
   await page.click('#cloud-sign-in');

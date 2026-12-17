@@ -84,25 +84,29 @@ test('sign-in from Settings, then team projects, records and comments come from 
   assert.equal(record.description, 'Totals round down.');
   assert.deepEqual(record.comments.map(c => c.body), ['Seen on mobile too.']);
 
+  const version = data.workspaces[scope].version;
+  const otherAccount = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'From an old tab.', project: team, team: 'v' });
+  assert.equal(otherAccount.status, 409);
+  assert.equal((await state()).records[recordSeed.uuid].comments.length, 1);
   const created = randomUUID();
-  const create = { action: 'create', uuid: created, project: team, kind: 'bug', title: 'Coupon field overflows', description: '', team: data.workspaces[scope].version };
+  const create = { action: 'create', uuid: created, project: team, kind: 'bug', title: 'Coupon field overflows', description: '', team: version };
   assert.equal((await post('/api/projects', create)).status, 200);
   assert.equal((await post('/api/projects', create)).status, 200);
   assert.equal(Object.values((await state()).records).filter(r => r.title === 'Coupon field overflows').length, 1);
 
-  const comment = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'Fixed in staging.', project: team, team: 'v' });
+  const comment = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'Fixed in staging.', project: team, team: version });
   assert.equal(comment.status, 200);
   assert.equal((await state()).records[recordSeed.uuid].comments.at(-1).author, 'Alex Member');
 
-  const stale = await post('/api/projects', { action: 'edit', uuid: recordSeed.uuid, project: team, team: 'v', before: { status: 'Backlog' }, changes: { status: 'Done' } });
+  const stale = await post('/api/projects', { action: 'edit', uuid: recordSeed.uuid, project: team, team: version, before: { status: 'Backlog' }, changes: { status: 'Done' } });
   assert.equal(stale.status, 409);
   assert.deepEqual(stale.body.conflicts, { status: 'To do' });
   assert.equal((await state()).records[recordSeed.uuid].status, 'To do');
-  const edit = await post('/api/projects', { action: 'edit', uuid: recordSeed.uuid, project: team, team: 'v', before: { status: 'To do' }, changes: { status: 'In progress' } });
+  const edit = await post('/api/projects', { action: 'edit', uuid: recordSeed.uuid, project: team, team: version, before: { status: 'To do' }, changes: { status: 'In progress' } });
   assert.deepEqual([edit.status, (await state()).records[recordSeed.uuid].status], [200, 'In progress']);
 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-  const upload = await fetch(url(`/api/project-media?uuid=${recordSeed.uuid}&project=${team}&scope=${scope}&team=v`), {
+  const upload = await fetch(url(`/api/project-media?uuid=${recordSeed.uuid}&project=${team}&scope=${scope}&team=${version}`), {
     method: 'POST', headers: { 'X-Token': token, 'X-Profile': JSON.parse(await (await fetch(url('/api/panel'))).text()).panelId, 'Content-Type': 'image/png' }, body: png,
   });
   const { href } = await upload.json();

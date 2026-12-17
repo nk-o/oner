@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Status } from './status';
 import { contentLink, isDocument } from '../project-model.mjs';
-import { cap, path, peopleScope, projectSearchText, recordPath, useProjects, when, type Project, type RecordItem } from './model';
+import { cap, path, projectSearchText, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
 
 const paints = ['#8060e9', '#0cad80', '#ef8b24', '#eb5372', '#4184ed', '#747780'];
@@ -63,7 +63,7 @@ export function Mark({id}: {id: string}) {
 export function ProjectPicker({value, onChange, item}: {value: string; onChange: (value: string) => void; item?: RecordItem}) {
   const {projects, projectFor, projectLabel} = useProjects();
   const available = projects.filter(p => !item?.scope ||
-    (p.scope === item.scope && (!item.shared || p.shared)) || (!p.scope && item.teamCopy));
+    (p.scope === item.scope && (!item.shared || p.shared)));
   const options = Object.fromEntries(available.map(p => [p.id, projectLabel(p, available)]));
   const selected = projectFor(value);
   if (!Object.hasOwn(options, value)) options[value] = selected ? projectLabel(selected) : 'Unavailable project';
@@ -80,16 +80,16 @@ export function ProjectRow({project}: {project: Project}) {
 export function ItemRow({item, context = false, compact = false, activity = false}: {item: RecordItem; context?: boolean; compact?: boolean; activity?: boolean}) {
   const {projectFor, projectLabel, workspaceLabel, roster} = useProjects();
   const project = projectFor(item.project);
-  const scope = item.teamCopy ? 'Local version' : project?.scope === item.scope ? null :
+  const scope = project?.scope === item.scope ? null :
     item.scope ? workspaceLabel(item.scope) ?? 'Oner Cloud' : 'Local';
   const meta = [context ? project && projectLabel(project) : !compact && item.executor, scope, item.agentActivity && 'Agent',
     activity && when(item.updatedAt)].filter(Boolean).join(' · ');
-  const assignee = item.assignee && roster(peopleScope(item)).includes(item.assignee) && item.assignee;
+  const assignee = item.assignee && roster(item.scope).includes(item.assignee) && item.assignee;
   const status = !isDocument(item.kind) && item.status;
   const row = <a className="row" href={recordPath(item)}>
     <Kind item={item} size={compact ? 31 : 21}/>
     <span className="name flex-1 min-w-0"><span>{item.title}</span>{meta && <small>{meta}</small>}</span>
-    {!compact && assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee} scope={peopleScope(item)}/></span>}
+    {!compact && assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee} scope={item.scope}/></span>}
     {status && <Status value={status} standalone/>}
   </a>;
   return <Tip label={[status, item.id, assignee].filter(Boolean).join(' · ')}>{row}</Tip>;

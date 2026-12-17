@@ -112,8 +112,8 @@ function readLocal(root, warnings, local) {
   }
   const projects = [{ id: 'personal', name: 'Personal' }];
   const items = new Map();
-  for (const item of source.items) items.set(item.uuid, item);
-  // A catalog staged for a team workspace was a copy of team data, which Oner Cloud holds now.
+  // An import or catalog staged for a team workspace was a copy of team data, which Oner Cloud holds now.
+  if (!imports?.pilotProject) for (const item of source.items) items.set(item.uuid, item);
   if (!imports?.catalog) {
     try {
       for (const { relatedProjects, ...item } of catalogItems(root, warnings)) {
@@ -125,8 +125,9 @@ function readLocal(root, warnings, local) {
   }
   const filed = local.items.some(item => item.project === pilot) || local.edits.some(edit => edit.project === pilot);
   const project = { id: pilot, name: source.project?.name || 'Visual Portfolio' };
-  if (!source.items.length && !filed) project.logo = privateLogo(root, pilot, warnings);
-  if (source.items.length || filed || project.logo?.src) projects.push(project);
+  const shown = !imports?.pilotProject && source.items.length;
+  if (!shown && !filed) project.logo = privateLogo(root, pilot, warnings);
+  if (shown || filed || project.logo?.src) projects.push(project);
   return { projects, items, roster };
 }
 

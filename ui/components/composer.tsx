@@ -5,7 +5,7 @@ import { composerDraftVersion, kinds, sharedDestination } from '../project-model
 import { Picker } from './controls';
 import { DraftCopy, useDraft } from './forms';
 import { ProjectPicker } from './rows';
-import { choices, clean, current, params, peopleScope, recordPath, useProjects } from './model';
+import { choices, clean, current, params, recordPath, useProjects } from './model';
 
 function Answers({text,project,close}: {text:string; project:string; close:()=>void}) {
   const {item,items,roster,projectFor} = useProjects();
@@ -14,7 +14,7 @@ function Answers({text,project,close}: {text:string; project:string; close:()=>v
   const rows = item ? [item] : items.filter(i => i.project === project);
   const exact = rows.filter(i => i.id.toLowerCase() === text.toLowerCase());
   const hits = (exact.length ? exact : rows).flatMap(i => {
-    const facts = [i.id, i.status, i.assignee && roster(peopleScope(i)).includes(i.assignee) && i.assignee, i.executor, i.plan, i.groupTitle].filter(Boolean).join(' · ');
+    const facts = [i.id, i.status, i.assignee && roster(i.scope).includes(i.assignee) && i.assignee, i.executor, i.plan, i.groupTitle].filter(Boolean).join(' · ');
     const lines = [i.title,facts,...[i.description,...i.comments.map(c => c.body)].flatMap(t => clean(t).split('\n'))];
     let best = {line:i.title,score:0};
     for (const line of lines) {

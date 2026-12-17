@@ -7,8 +7,8 @@ export const closed = item =>
   ['completed', 'duplicate', 'canceled'].includes(item.statusType) || ['Done', 'Canceled', 'Duplicate'].includes(item.status);
 export const isMedia = name => typeof name === 'string' && /^[a-f0-9]{64}\.(png|jpg|webp|gif|mp4|webm|mov)$/.test(name);
 
-export function recordParams(item, shared = item.localCopy) {
-  return { item: item.uuid, ...(item.scope && { scope: item.scope }), ...(shared && { shared: '1' }) };
+export function recordParams(item) {
+  return { item: item.uuid, ...(item.scope && { scope: item.scope }) };
 }
 
 export function itemFor(items, uuid, scope) {
@@ -22,7 +22,7 @@ export function relatedItem(items, id, source) {
   return project.length === 1 ? project[0] : undefined;
 }
 
-export const sharedDestination = target => Boolean(target?.scope && !target.teamCopy);
+export const sharedDestination = target => Boolean(target?.scope);
 
 export function composerDraftVersion(target, workspace, draft) {
   if (target && !target.scope) return;

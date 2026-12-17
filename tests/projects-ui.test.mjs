@@ -7,14 +7,13 @@ import {
 const alpha = 'a'.repeat(64);
 const beta = 'b'.repeat(64);
 const item = { uuid: '10000000-0000-4000-8000-000000000001', id: 'ON-1', project: 'personal' };
-const first = { ...item, scope: alpha, project: 'team:' + alpha + ':notes', teamCopy: true };
+const first = { ...item, scope: alpha, project: 'team:' + alpha + ':notes' };
 const second = { ...item, scope: beta, project: 'team:' + beta + ':notes', shared: true };
 
 test('record navigation addresses each copy of an overlapping UUID', () => {
   const items = [first, second, item];
   assert.deepEqual(recordParams(item), { item: item.uuid });
   assert.deepEqual(recordParams(first), { item: item.uuid, scope: alpha });
-  assert.deepEqual(recordParams({ ...first, localCopy: true }), { item: item.uuid, scope: alpha, shared: '1' });
   assert.equal(itemFor(items, item.uuid, null), item);
   assert.equal(itemFor(items, item.uuid, beta), second);
   assert.equal(itemFor(items, item.uuid, 'missing'), undefined);

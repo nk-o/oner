@@ -6,7 +6,7 @@ import { bareLink } from './link';
 import { Picker, Summary } from './controls';
 import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
-import { agents, archived, cap, choices, clean, completed, current, path, peopleScope, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, archived, cap, choices, clean, completed, current, path, recordPath, useProjects, when, type RecordItem } from './model';
 import { External, Initial, Kind, Mark, ProjectPicker, ProjectRow } from './rows';
 
 function TextBlock({text,item}: {text:string; item:RecordItem}) {
@@ -56,7 +56,7 @@ const {archive,...openBuckets} = buckets;
 
 export function Properties({item}: {item: RecordItem}) {
   const {roster,workspaceLabel,items,projects,projectFor,originals} = useProjects();
-  const names = roster(peopleScope(item));
+  const names = roster(item.scope);
   const scoped = items.filter(i => i.scope === item.scope && current(i));
   const executors = ['Codex','Claude Code','Grok',...scoped.flatMap(i => i.executor || [])];
   const plans = scoped.flatMap(i => i.project === item.project && i.plan || []);
@@ -113,7 +113,7 @@ export function Properties({item}: {item: RecordItem}) {
           onChange={value => edit(key,value)}
           searchable={['assignee','executor','plan'].includes(key)} custom={['executor','plan'].includes(key)}
           missing={key === 'assignee' ? 'Outside team' : undefined}
-          icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name} scope={peopleScope(item)}/> :
+          icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name} scope={item.scope}/> :
             key === 'status' ? value => <Status value={value}/> : undefined}/>))}</div>
     </>}</Edit>}
     {Object.values(extra).some(Boolean) && <details><Summary>Source and details</Summary>
@@ -160,8 +160,6 @@ export function Article({item}: {item: RecordItem}) {
     <div className="crumbs"><a href={path({project:item.project,bucket:completed(item) ? 'completed' : item.bucket})}><Mark id={item.project}/>
       <span>{project ? projectLabel(project) : 'Unavailable project'}</span></a>
       <ChevronRight size={14}/><span>{item.id}{item.agentActivity && ' · Agent record'}{archived(item) && ' · Archived'}</span><div className="editor-actions"/></div>
-    {item.teamCopy ? <a href={recordPath(item,true)}>Open team version</a> :
-      item.localCopy ? <a href={recordPath(item,false)}>Open local version</a> : null}
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
       <h1>{item.title}</h1><Description ready={ready} value={item.description} item={item}/></> :
       <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit,dirty,busy) => <>
@@ -180,7 +178,7 @@ export function Article({item}: {item: RecordItem}) {
     <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
       <a href={recordPath(item) + '&agents=1'}>Show agent comments</a>}</h2>
     <div className="discussion" id="discussion" ref={discussion}>{item.comments.map((comment,i) => <section key={i} className="comment">
-      <div className="line"><Initial name={comment.author} scope={item.teamCopy ? comment.authorScope : item.scope}/>{comment.author}<small>{when(comment.createdAt)}</small>
+      <div className="line"><Initial name={comment.author} scope={item.scope}/>{comment.author}<small>{when(comment.createdAt)}</small>
         {comment.agentActivity && <small>Agent</small>}</div>
       <TextBlock text={comment.body} item={item}/>
     </section>)}</div>

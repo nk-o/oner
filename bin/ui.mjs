@@ -150,7 +150,7 @@ async function snapshot(params) {
   const hint = cloud.status === 'signed_out' && !items.length ? 'To see team projects, sign in to Oner Cloud in Settings.' : undefined;
   return {
     ...personal, imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], items, projectAliases: {},
-    workspaces: cloud.workspaces ?? {}, cloud: cloud.status, warning: [personal.warning, cloud.warning, hint].filter(Boolean).join(' ') || undefined,
+    workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning, hint].filter(Boolean).join(' ') || undefined,
   };
 }
 
@@ -180,7 +180,7 @@ function handler(port, editor) {
         const binding = Object.fromEntries(url.searchParams);
         const type = req.headers['content-type'];
         try {
-          const { status, ...result } = binding.team ? await cloudUpload(type, bytes) : uploadProjectMedia(binding, type, bytes);
+          const { status, ...result } = binding.team ? await cloudUpload(type, bytes, binding.team) : uploadProjectMedia(binding, type, bytes);
           return send(res, status ?? 200, result);
         } catch {
           return send(res, 500, { error: 'Could not save your file locally. Check the files and retry.' });

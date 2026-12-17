@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
-import { archived, completed, current, peopleScope, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
+import { archived, completed, current, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { Modal } from './controls';
 
@@ -38,7 +38,7 @@ export function Search() {
     if (exact && exact.length) { group('Records',exact.filter(i => !archived(i)),render); group('Archive',exact.filter(archived),render); }
     else {
       const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
-        ...participants(i).filter(name => name && roster(peopleScope(i)).includes(name)),...i.comments.map(c => c.body)]));
+        ...participants(i).filter(name => name && roster(i.scope).includes(name)),...i.comments.map(c => c.body)]));
       group('Projects',projects.filter(p => matches([projectSearchText(p),p.description,...(p.links || []).map(l => l.title)])),
         p => <ProjectRow key={p.id} project={p}/>);
       const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})));

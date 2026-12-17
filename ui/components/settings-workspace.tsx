@@ -130,6 +130,6 @@ export function Cloud() {
           {waiting ? 'Waiting for the browser…' : 'Sign in'}</button>}
       {waiting && state.signing?.url && <a href={state.signing.url} target="_blank" rel="noopener">Open the sign-in page</a>}
     </div>}
-    {(failure || state?.signing?.error) && <p id="cloud-error" role="alert">{failure || 'Sign-in did not finish. ' + state!.signing!.error}</p>}
+    {(failure || state?.signing?.error) && <p id="cloud-error" role="alert">{failure || state!.signing!.error}</p>}
   </>;
 }

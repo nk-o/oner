@@ -78,13 +78,13 @@ const signInAgain = () => new CloudRefusal('Your Oner Cloud session expired. Run
 const unreachable = (error) => new CloudRefusal(`Oner Cloud is not reachable (${error.cause?.code ?? error.message}). Team data needs a connection.`, { code: 'offline' });
 
 async function send(url, init, timeoutMs = REQUEST_MS) {
-  let response;
+  let response, text;
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    text = await response.text();
   } catch (error) {
     throw unreachable(error);
   }
-  const text = await response.text();
   let body = null;
   try {
     body = text ? JSON.parse(text) : null;
@@ -189,17 +189,21 @@ export async function api(method, path, { query, body, timeoutMs } = {}) {
 }
 
 // A file request as the signed-in member, such as an upload or a download under /files. The
-// response comes back unread, so a download streams.
+// response comes back unread, so a download streams; the timeout ends once the headers arrive.
 export async function fileRequest(method, path, { headers = {}, body, timeoutMs = REQUEST_MS } = {}) {
   for (let retry = 0; ; retry += 1) {
     const session = await usable();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(new Error('timed out')), timeoutMs);
     let response;
     try {
       response = await fetch(cloudUrl() + path, {
-        method, body, headers: { ...headers, authorization: `Bearer ${session.accessToken}` }, signal: AbortSignal.timeout(timeoutMs),
+        method, body, headers: { ...headers, authorization: `Bearer ${session.accessToken}` }, signal: abort.signal,
       });
     } catch (error) {
       throw unreachable(error);
+    } finally {
+      clearTimeout(timer);
     }
     if (response.status !== 401) return response;
     const data = await response.json().catch(() => null);

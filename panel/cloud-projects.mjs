@@ -21,6 +21,9 @@ const fileKey = /^[a-f0-9]{64}(?:\.[a-z0-9]{1,8})?$/;
 const expired = 'Your Oner Cloud session expired. Sign in again in Settings → Oner Cloud to see team projects.';
 const signIn = { status: 401, reason: 'session', error: 'Sign in to Oner Cloud in Settings → Oner Cloud to save team changes.' };
 const invalid = { status: 400, reason: 'invalid', error: 'Invalid field.' };
+// Names the account a page was loaded for, so its writes never go out as another account.
+const accountVersion = id => sha(JSON.stringify([cloudScope(), id]));
+const otherAccount = { status: 409, reason: 'workspace', error: 'Another Oner Cloud account signed in meanwhile. Reload to save as that account.' };
 
 function repositoryLink(title, role) {
   if (!/^[\w.-]+(?::\d+)?(?:\/[\w.+-]+)+$/.test(title) || title.split('/').some(part => part === '.' || part === '..')) return [];
@@ -77,12 +80,13 @@ export async function cloudProjects({ item, activity } = {}) {
       projects.find(p => p.id === activity).tasks = tasks.filter(task => !task.closed && present(task.goal))
         .map(task => ({ title: task.goal, status: taskStatus(task).split(',')[0] }));
     }
-    const workspace = { name: 'Oner Cloud', version: sha(JSON.stringify([scope, me.id])), people: members.map(m => m.name), writer: me.name, avatars: {} };
+    const workspace = { name: 'Oner Cloud', version: accountVersion(me.id), people: members.map(m => m.name), writer: me.name, avatars: {} };
     return { status, projects, items: fileRecords(records.map(record => recordItem(record, scope))), workspaces: { [scope]: workspace } };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
-    return { status, warning: `Could not load team projects from Oner Cloud: ${error.message}` };
+    // The page keeps showing what it last loaded from the cloud until a read succeeds.
+    return { status, unavailable: true, warning: `Could not load team projects from Oner Cloud: ${error.message}` };
   }
 }
 
@@ -96,6 +100,7 @@ const refusal = error => {
 // One team write from the app. It reaches Oner Cloud or comes back refused; nothing waits here.
 export async function cloudWrite(body) {
   if (sessionStatus() !== 'signed_in') return signIn;
+  if (body.team !== accountVersion(signedInMember()?.id)) return otherAccount;
   const project = cloudId(body.project);
   const record = encodeURIComponent(body.uuid ?? '');
   if (!project || !present(body.uuid)) return invalid;
@@ -118,7 +123,7 @@ export async function cloudWrite(body) {
         if (!current) throw error;
         const conflicts = Object.fromEntries(Object.entries(current).map(([key, value]) => [key, key === 'project' && value ? teamId(value) : value]));
         return { status: 409, reason: 'conflict', conflicts,
-          error: `Someone changed ${Object.keys(conflicts).join(', ')} meanwhile. Check the current values, then save again to keep yours.` };
+          error: `Someone changed ${Object.entries(conflicts).map(([key, value]) => `${key} to “${value ?? 'none'}”`).join(', ')} meanwhile. Save again to replace it with yours.` };
       }
       return { uuid: body.uuid, state: 'confirmed' };
     }
@@ -126,7 +131,7 @@ export async function cloudWrite(body) {
       if (body.image === null) return { status: 400, reason: 'image', error: 'Oner Cloud keeps a team logo until another one replaces it.' };
       const bytes = decodeImage(body.image);
       if (!bytes) return { status: 400, reason: 'image', error: 'Choose a PNG up to 1 MiB and 2048 pixels per side.' };
-      const response = await fileRequest('POST', `/api/projects/${project}/logo?name=logo.png`, { headers: { 'content-type': 'image/png' }, body: bytes });
+      const response = await fileRequest('POST', `/api/projects/${encodeURIComponent(project)}/logo?name=logo.png`, { headers: { 'content-type': 'image/png' }, body: bytes });
       if (!response.ok) return { status: response.status, reason: 'image', error: (await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the logo.' };
       return { uuid: body.uuid, state: 'confirmed' };
     }
@@ -137,10 +142,11 @@ export async function cloudWrite(body) {
 }
 
 // A file added to a team record's text: uploaded to Oner Cloud at once and linked by its key.
-export async function cloudUpload(type, bytes) {
+export async function cloudUpload(type, bytes, team) {
   const ext = mediaExtension(type, bytes);
   if (!ext) return unsupported;
   if (sessionStatus() !== 'signed_in') return signIn;
+  if (team !== accountVersion(signedInMember()?.id)) return otherAccount;
   try {
     const response = await fileRequest('POST', `/api/files?name=upload.${ext}`, { headers: { 'content-type': type }, body: bytes, timeoutMs: 120_000 });
     const result = await response.json().catch(() => null);
@@ -162,9 +168,15 @@ export async function cloudFile(key, range, res) {
     throw error;
   }
   if (![200, 206].includes(response.status) || !response.body) return false;
-  const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' };
+  // A teammate's file must never run as a page of this panel, which can change this computer.
+  const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
+    'Content-Security-Policy': "sandbox; default-src 'none'" };
   for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'content-disposition']) {
     if (response.headers.has(name)) headers[name] = response.headers.get(name);
+  }
+  if (!/^(image\/(png|jpeg|gif|webp|avif)|video\/(mp4|webm|quicktime))(;|$)/.test(headers['content-type'] ?? '')) {
+    headers['content-type'] = 'application/octet-stream';
+    headers['content-disposition'] = 'attachment';
   }
   res.writeHead(response.status, headers);
   await pipeline(Readable.fromWeb(response.body), res);

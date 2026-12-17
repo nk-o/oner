@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
-import { agents, params, projectData, type Data, type Drafts, type Save, type Values } from './model';
+import { agents, params, projectData, type Data, type Drafts, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -64,6 +64,9 @@ const images = new BroadcastChannel('project-images:' + profile);
 images.onmessage = () => void wake();
 
 let request = 0;
+let pending = false;
+// What the page last read from Oner Cloud: a read that fails while signed in keeps it on screen.
+let team: Pick<Snapshot, 'projects'|'items'|'workspaces'> | undefined;
 async function update() {
   const id = ++request;
   const activity = agents && params.get('bucket') === 'activity' && params.get('project');
@@ -73,10 +76,22 @@ async function update() {
     url.searchParams.set('item', params.get('item')!);
     url.searchParams.set('scope', params.get('scope')!);
   }
-  const response = await fetch(url, {headers});
-  if (!response.ok) throw new Error('Could not load projects.');
-  const result = await response.json();
-  if (request === id) publish({data: projectData(result), lost: false});
+  pending = true;
+  try {
+    const response = await fetch(url, {headers});
+    if (!response.ok) throw new Error('Could not load projects.');
+    const result: Snapshot = await response.json();
+    if (request !== id) return;
+    if (result.cloud !== 'signed_in') team = undefined;
+    else if (!result.cloudUnavailable) {
+      team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces};
+    } else if (team) {
+      Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces});
+    }
+    publish({data: projectData(result), lost: false});
+  } finally {
+    if (request === id) pending = false;
+  }
 }
 
 export async function wake() {
@@ -96,7 +111,7 @@ export async function load() {
   addEventListener('online', resume);
   addEventListener('pageshow', event => { if (event.persisted) resume(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
-  setInterval(() => { if (!document.hidden) resume(); }, 15000);
+  setInterval(() => { if (!document.hidden && !pending) resume(); }, 15000);
   // Another panel on this workspace can change a personal image; checking its revision is cheap.
   setInterval(async () => {
     if (document.hidden) return;
