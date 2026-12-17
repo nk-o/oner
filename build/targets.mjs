@@ -11,6 +11,8 @@
 //   notOwn        entries in this agent's directory that do not show it is installed, because
 //                 another agent or the build itself writes them
 //   settings      the JSON file the build merges its own hooks and keys into, and its template
+//   files         files the build renders into the agent's directory whole, by path there,
+//                 from a template in this repository; an option can add more
 //   links         paths an older checkout symlinked into the repo, taken over on migration
 //   legacy        hook commands the old wiring registered, dropped on migration
 //   vendor        the external-review provider this agent already is
@@ -171,6 +173,25 @@ export const TARGETS = {
     links: [],
     legacy: [],
     vendor: 'grok',
+  },
+  // Amp reads ~/.config/amp/skills before ~/.claude/skills, so its own copy masks the
+  // Claude-shaped one instead of listing every skill twice. Amp has no file subagents and
+  // no hook settings; its plugins carry the session context and the guard.
+  amp: {
+    label: 'Amp',
+    cli: 'amp',
+    defaultDir: '~/.config/amp',
+    instructions: 'AGENTS.md',
+    skills: 'skills',
+    agents: false,
+    files: { 'plugins/oner.ts': 'targets/amp/oner.ts' },
+    links: [],
+    legacy: [],
+    vendor: 'amp',
+    options: {
+      browser: () => ({ rules: browserRule('Amp') }),
+      guard: () => ({ files: { 'plugins/oner-guard.ts': 'targets/amp/oner-guard.ts' } }),
+    },
   },
 };
 

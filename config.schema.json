@@ -703,6 +703,21 @@
               "default": "~/.grok"
             }
           }
+        },
+        "amp": {
+          "description": "Amp: the CLI, the desktop apps, and threads on a runner on this computer. On by default when its dir exists.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "dir": {
+              "type": "string",
+              "minLength": 1,
+              "default": "~/.config/amp"
+            }
+          }
         }
       }
     }
