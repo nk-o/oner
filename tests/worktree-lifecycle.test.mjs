@@ -723,7 +723,7 @@ test('a checkout inside a T3 task folder follows the state of that task', async 
     const shell = spawn('bash', ['-c', 'read -r line'], { cwd: task, stdio: ['pipe', 'ignore', 'ignore'] }); children.push(shell);
     const live = await server(dir);
     assert.equal(f.run(tidy, [...args, '--root', disk]).status, 0); assert.ok(existsSync(dir), `${place} terminal in the task folder`);
-    assert.equal(live.child.exitCode ?? live.child.signalCode, null, `${place} server in a kept checkout`);
+    assert.equal((await fetch(`http://127.0.0.1:${live.port}`)).status, 200, `${place} server in a kept checkout`);
     const ended = new Promise(resolvePromise => live.child.once('exit', resolvePromise)); live.child.kill(); await ended;
     const closed = new Promise(resolvePromise => shell.once('exit', resolvePromise)); shell.kill('SIGKILL'); await closed;
     const sessions = join(f.env.DEV_TIDY_CODEX_HOME, 'sessions'); mkdirSync(sessions, { recursive: true });
