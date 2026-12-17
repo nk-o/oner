@@ -126,7 +126,7 @@ it, one independent review left nothing open, and the pull request is ready or r
   the captures included. When the branch already has a pull request, push to it, follow the same client's linking
   instructions, and edit the description only if the change made it wrong. A run log with a
   `Team task.` line reads the task and its issue again first, and finishes the task only per
-  **Attempts and handoff** in [the team workspace](../references/team.md#attempts-and-handoff). When the
+  **Attempts and handoff** in [Oner Cloud for agents](../references/team.md#attempts-and-handoff). When the
   run log names an issue, update it for the open pull request per the `issue-tracker` skill. Do
   not merge, and do not run `wt finish`. If no independent review completed and none is
   running, leave the pull request open. Return the blocker to the parent or user with the

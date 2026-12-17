@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { projectJournal } from '../panel/project-journal.mjs';
 import { projects as readProjects } from '../panel/projects.mjs';
 import { projectSubmissions, resolveProjectSubmission, submitProject, syncProjectWorkspace } from '../panel/project-sync.mjs';
-import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
+import { changeAccess, createTeam } from '../panel/git-workspace/team.mjs';
 import { writerKey } from '../panel/workspace.mjs';
 
 const origin = 'example.test/studio/books';
@@ -271,13 +271,6 @@ test('Projects rejects invalid edit values before adding them to the outbox', t 
   const { robin, scope, project } = setup(t);
   const { version, writer } = robin.request().workspaces[scope];
   const input = { action: 'edit', uuid: guide.uuid, project: project('Books'), team: version, writer };
-  const cli = spawnSync(process.execPath, ['bin/oner.mjs', 'projects', 'edit', '--stdin'], {
-    encoding: 'utf8', input: JSON.stringify({ ...input, action: undefined, operation: randomUUID(),
-      before: { status: 'To do' }, changes: { status: 'Completed' } }),
-  });
-  assert.equal(cli.status, 2, cli.stdout);
-  assert.equal(JSON.parse(cli.stdout).error,
-    'Choose a status: Backlog, To do, In progress, In review, Needs decision, Paused, Done, Canceled, Duplicate.');
   for (const [field, value] of Object.entries({ status: 'Reviewing', kind: 'epic', bucket: 'other', title: '', unknown: 'value' })) {
     assert.equal(submitProject({ ...input, operation: randomUUID(), before: { [field]: null }, changes: { [field]: value } }).status, 400, field);
   }

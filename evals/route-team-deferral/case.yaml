@@ -1,8 +1,0 @@
-schema_version: "1.1"
-name: route-team-deferral
-description: >-
-  The owner explicitly postpones an outcome in a connected team workspace.
-  The team-task instructions route this to the existing outcome without
-  opening an implementation run or starting a worker.
-context:
-  scaffold_script: fixture.sh

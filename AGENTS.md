@@ -247,8 +247,8 @@ screen holds or does goes to the product's specs.
   Write to me about a worker's task only as **Messages to the owner** in that reference says.
   In the Codex CLI, other standalone clients, or with `oneshot` disabled, run the task here,
   in the checkout the app gave this thread, through the same skills.
-- For workspace access or project registration, use [Connecting]({{skills_dir}}/oneshot/references/team.md#connecting).
-  For a checkout with Team access, route questions, assignments, postponements, follow-ups,
+- For signing in to Oner Cloud or project registration, use [Signing in]({{skills_dir}}/oneshot/references/team.md#signing-in).
+  For a checkout in an Oner Cloud project, route questions, assignments, postponements, follow-ups,
   and explicit starts through [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks).
 - A skill I name takes precedence. For a request in plain words, use the first matching row.
 

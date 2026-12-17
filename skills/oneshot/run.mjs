@@ -2,13 +2,13 @@
 // Open a oneshot run, track its steps and requests, and record decisions and status.
 // Switch lanes, reopen steps, or read unread messages from the run's inbox.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createTeam } from './team.mjs';
+import { checkHeld, startAttempt } from './team.mjs';
 import { workspacePath } from './oner-home.mjs';
 import { hasTask, resumeBranch, save, store, taskId, tasks, repoKey, teamRepoKey } from './workspace.mjs';
 
@@ -201,7 +201,6 @@ function openRun(root, branch, args) {
   });
   if (kept) throw new Refusal(`A run for this branch is open in the local workspace: ${kept.id}. Run \`run.mjs next\` to restore it, then \`status stopped "<reason>"\` on it to start over.`);
 
-  const team = teamBoundary(root, teamTask, Boolean(teamTask));
   const steps = laneSteps(lane);
   const base = git('rev-parse', 'HEAD');
   const folder = projectState(root, { create: true });
@@ -215,7 +214,7 @@ function openRun(root, branch, args) {
   if (number === 999) throw new Refusal('No three-digit run numbers are available.');
   const directory = join(folder, `${String(number + 1).padStart(3, '0')}-${slug}`);
   const path = join(directory, 'oneshot.md');
-  const { attempt, summary } = teamTask ? claim(root, teamTask, executor, path) : {};
+  const { attempt, summary } = teamTask ? claim(root, teamTask, executor) : {};
   const lines = [
     `# ${slug}`, '', `Lane. ${lane}`, `Branch. ${branch}`, `Base. ${base}`, 'Issue. pending', 'Status. running',
     ...(teamTask ? [`Team task. ${teamTask}`, `Team attempt. ${attempt}`] : []),
@@ -232,8 +231,7 @@ function openRun(root, branch, args) {
   mkdirSync(directory, { mode: 0o700 });
   writeAtomic(path, lines.join('\n'));
   saveCopy(path, root);
-  if (teamTask) createTeam(store(), teamRepoKey(root)).bindRun(teamTask, attempt, path);
-  return `${summary ?? team}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in team Git.\n` : ''}${path}\n${output}`;
+  return `${summary ?? ''}${teamTask ? `Team task ${teamTask} runs as attempt ${attempt}, confirmed in Oner Cloud.\n` : ''}${path}\n${output}`;
 }
 
 const finishNotice = 'Finish: required work only.\n';
@@ -487,24 +485,21 @@ function main([command, ...args]) {
   const attempt = attemptAt === -1 ? undefined : lines[attemptAt].slice('Team attempt. '.length);
   const step = ['next', 'done'].includes(command);
   const completion = command === 'status' && args[0] === 'done';
-  const held = {};
-  let team = step || (teamTask && completion) ? teamBoundary(root, teamTask, Boolean(teamTask && completion), attempt, held) : '';
-  if (teamTask && step && !attempt) {
-    // A run linked before attempts existed starts its attempt at its next step.
-    const { attempt: claimed, summary } = claim(root, teamTask, undefined, path);
-    team = summary;
-    lines.splice(lines.findIndex((line) => line.startsWith('Team task. ')) + 1, 0, `Team attempt. ${claimed}`);
-    createTeam(store(), teamRepoKey(root)).bindRun(teamTask, claimed, path);
-  } else if (held.attempt && held.attempt !== attempt) {
-    const workspaceTeam = createTeam(store(), teamRepoKey(root));
-    const local = workspaceTeam.launched(teamTask);
-    const bound = local?.run && relocatedPath(local.run);
-    if (bound && bound !== path && active(bound, local.at)) {
-      throw new Refusal(`Attempt ${held.attempt} of team task ${teamTask} belongs to the run in ${bound}. Continue there; this run's attempt ${attempt} no longer holds the task.`);
+  let team = '';
+  if (teamTask && (step || completion)) {
+    if (attempt) {
+      try {
+        checkHeld(teamRepoKey(root), teamTask, attempt);
+      } catch (error) {
+        throw new Refusal(error.message);
+      }
     }
-    holdsHandoff(root, workspaceTeam, teamTask);
-    lines[attemptAt] = `Team attempt. ${held.attempt}`;
-    workspaceTeam.bindRun(teamTask, held.attempt, path);
+    else if (step) {
+      // A run linked before attempts existed starts its attempt at its next step.
+      const { attempt: claimed, summary } = claim(root, teamTask, undefined);
+      team = summary;
+      lines.splice(lines.findIndex((line) => line.startsWith('Team task. ')) + 1, 0, `Team attempt. ${claimed}`);
+    }
   }
   const output = updateRun(command, args, lines);
   const after = lines.join('\n');
@@ -515,61 +510,15 @@ function main([command, ...args]) {
   return team + (step || command === 'inbox' ? finishStatus(lines) : '') + output;
 }
 
-// A run starts and moves between steps on the team's latest projects and rules. A changed
-// mandatory rule or a field with two versions holds the run until someone settles it.
-function teamBoundary(root, task, confirm = false, attempt = undefined, held = {}) {
-  let result;
+// Work on a team task starts only under an attempt Oner Cloud confirmed. One attempt holds a
+// task at a time, so a second run on it is refused by the cloud, naming the holder.
+function claim(root, task, executor) {
   try {
-    const repo = teamRepoKey(root);
-    result = createTeam(store(), repo).boundary(repo, { gate: true, task, confirm, attempt });
-  } catch (error) {
-    if (task) throw new Refusal(error.message);
-    process.stderr.write(`The team workspace was not checked: ${error.message.trim()}\n`);
-    return '';
-  }
-  if (result.blocked) throw new Refusal(result.text);
-  held.attempt = result.attempt;
-  return result.text ? `${result.text}\n` : '';
-}
-
-// Work on a team task starts only under an attempt team Git confirmed, and one task has one
-// run on this computer.
-// A bound run counts as active while its log says so. A missing log is a run another process
-// is still opening only right after its claim; openRun writes the log within that minute.
-const OPENING = 60_000;
-const active = (log, since) => {
-  if (!statSync(log, { throwIfNoEntry: false })?.isFile()) return Date.now() - Date.parse(since ?? 0) < OPENING;
-  return /^Status\. (running|waiting)$/m.test(readFileSync(log, 'utf8'));
-};
-
-// A run starts from the work its attempt was handed, not from an older copy of the branch.
-function holdsHandoff(root, team, task) {
-  const handoff = team.handedTo(task);
-  if (handoff && spawnSync('git', ['-C', root, 'merge-base', '--is-ancestor', handoff.commit, 'HEAD']).status !== 0) {
-    throw new Refusal(`This checkout does not hold the handed-over commit ${handoff.commit}. Run \`git fetch origin ${handoff.branch}\` and switch to a branch at that commit, then retry.`);
-  }
-}
-
-function claim(root, task, executor, path) {
-  const repo = teamRepoKey(root);
-  const team = createTeam(store(), repo);
-  let started;
-  try {
-    started = team.start(repo, task, { executor, root, here: true, run: path });
+    const started = startAttempt(teamRepoKey(root), root, task, executor);
+    return { attempt: started.attempt, summary: `${started.context}\n` };
   } catch (error) {
     throw new Refusal(error.message);
   }
-  const other = started.already && started.run && relocatedPath(started.run);
-  if (other && other !== path && active(other, started.at)) {
-    throw new Refusal(statSync(other, { throwIfNoEntry: false })
-      ? `Team task ${task} already runs on this computer in ${other}. Continue that run, or pause the task before opening another.`
-      : `Another open of team task ${task} on this computer may still be writing ${other}. Retry in a minute.`);
-  }
-  // Only the attempt's first run starts from the handoff; later runs may have rewritten it.
-  if (!started.run) holdsHandoff(root, team, task);
-  const context = team.taskBoundary(team.view(), repo, task);
-  if (context.blocked) throw new Refusal(context.text);
-  return { attempt: started.attempt, summary: `${context.text}\n` };
 }
 
 function saveCopy(path, root) {

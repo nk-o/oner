@@ -1140,8 +1140,6 @@ test('a new or compacted session hears the open asks in .oner/requests.md, and o
   rmSync(f.program, { recursive: true });
   const transcript = join(f.root, 'transcript.jsonl');
   writeFileSync(transcript, '');
-  // The first session on a computer also hears the one-time offer of a team repository.
-  assert.match(runHook(f.repo, 'SessionStart', transcript), /^Oner keeps runs on this computer[^\n]*Do not repeat it\.\n$/);
   assert.equal(runHook(f.repo, 'SessionStart', transcript), '');
   writeFileSync(join(stateFor(f.repo), 'requests.md'), '- Compare the two tooltip offsets\n');
   assert.match(runHook(f.repo, 'SessionStart', transcript), /Asks still open[^\n]*\n- Compare the two tooltip offsets/);

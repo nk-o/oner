@@ -79,15 +79,13 @@ If your host manages the sandbox, authorize Oner's state directories through tha
 or approve individual commands it restricts. Keep the existing sandbox for the rest
 of your files. In Codex, review the updated hooks with `/hooks` after rebuilding.
 
-A team can share its projects and their rules through a private Git repository, empty at first.
-Connect with `node skills/oneshot/workspace.mjs connect <url>`. An exact repository match in one
-workspace applies its project rules automatically. Ask your agent to [select repositories or
-register a project](skills/oneshot/references/team.md#connecting). Personal choices stay local.
-Organization grants no longer enable sharing. Select exact repositories for Team access.
-Existing connections remain available, but edits queued by
-older clients lack a source checkout and stay on disk. Sync approved edits before upgrading
-or review and re-enter them afterwards. Team members can read the entire workspace history.
-Use separate private repositories for teams with different access.
+A team shares its projects, rules, records, technical tasks and attempts through Oner Cloud
+(app.oner.so). Run `oner login` once to sign in through the browser; `oner logout` signs out.
+A signed-in member gets a checkout's project and rules when its origin is a repository of a
+cloud project, and [an agent can register a
+project](skills/oneshot/references/team.md#registering-a-project). Without a sign-in Oner works
+on local data only and makes no network call. Team data is no longer stored in a Git workspace;
+the repository that held it is archived.
 
 ## 2. Check the machine, without asking
 

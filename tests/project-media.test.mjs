@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { after, test } from 'node:test';
-import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
+import { changeAccess, createTeam } from '../panel/git-workspace/team.mjs';
 import { projectJournal } from '../panel/project-journal.mjs';
 
 const projectId = 'p-0ffff00000';

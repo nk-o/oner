@@ -54,9 +54,11 @@ too, because the issue stays open until production verifies its last stage.
 
 ## Team tasks
 
-Register the shared task with `task add --outcome <stable tracker ID> --tracker <issue URL> --goal
-"<one line>"`. The human assignee, priority, workflow status and links stay in the tracker: make
-a requested assignment there and read it back.
+`task add --outcome <stable tracker ID> --tracker <issue URL> --goal "<one line>"` finds the
+task the import made for that outcome. Oner Cloud creates tasks only for Oner issues, so
+without a match the command refuses: say so and keep the work local. The human assignee,
+priority, workflow status and links stay in the tracker: make a requested assignment there and
+read it back.
 
 ## Initiatives
 

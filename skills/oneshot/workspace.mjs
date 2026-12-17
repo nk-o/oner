@@ -11,16 +11,12 @@
 //   workspace.mjs show <id>
 //   workspace.mjs cleanup <id> [--confirm <preview-token>]
 //   workspace.mjs where
-//   workspace.mjs connect <private Git URL> [--workspace name] [--full] | connect --personal
-//   workspace.mjs access [list|status|personal|rules|team] [--origin host/owner/repo ...] [--workspace name]
-//   workspace.mjs context [--hook]
-//   workspace.mjs sync [--full]
+//   workspace.mjs context [--hook] [--task <id>]
 //   workspace.mjs project <list|show|add|repo|set|use> ...
 //   workspace.mjs rule <show|add|set|remove> <project> ...
-//   workspace.mjs rules --ack [--task <id> --revision <revision>]
-//   workspace.mjs task <list|show|refresh|add|set|entry|start|pause|release|finish|archive|reopen> ...
+//   workspace.mjs task <list|show|refresh|add|set|entry|start|pause|release|finish> ...
 //
-// The team commands are in team.mjs.
+// The team commands read and write Oner Cloud as the signed-in member (team.mjs).
 //
 // A task's files are stored by content hash and task.json names the current set, so a save
 // cut off anywhere leaves the previous set whole. Each checkout remembers the version it last
@@ -670,9 +666,9 @@ function main([command, ...args]) {
     }
     default: {
       const root = checkoutRoot();
-      const out = teamCommand(store(), command, args, { repo: root ? teamRepoKey(root) : null, normalize: normalizeRemote, root });
+      const out = teamCommand(command, args, { repo: root ? teamRepoKey(root) : null, normalize: normalizeRemote, root });
       if (out !== null) return out;
-      throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|cleanup|where|connect|access|context|sync|project|rule|rules|task> [arguments]');
+      throw new Refusal('Usage: workspace.mjs <save|import|resume|list|show|cleanup|where|context|project|rule|task> [arguments]');
     }
   }
 }
