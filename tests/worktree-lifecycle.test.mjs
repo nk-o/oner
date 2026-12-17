@@ -708,7 +708,9 @@ test('T3 custom checkouts keep open, running and connected tasks in both cleanup
 test('a checkout inside a T3 task folder follows the state of that task', async () => {
   for (const place of ['worktrees/project/task', 'scratch/task']) {
     const f = fixture(); const original = f.worktree('feature');
-    const task = join(realpathSync(f.root), 't3', place); const dir = join(task, 'checkout');
+    const kind = place.split('/')[0]; const disk = join(realpathSync(f.root), 'disk', kind);
+    mkdirSync(disk, { recursive: true }); mkdirSync(f.env.DEV_TIDY_T3_HOME); symlinkSync(disk, join(f.env.DEV_TIDY_T3_HOME, kind));
+    const task = join(disk, place.slice(kind.length + 1)); const dir = join(task, 'checkout');
     mkdirSync(task, { recursive: true }); f.runGit('worktree', 'move', original, dir);
     const args = ['--yes', '--kept', '--root', f.repo, '--skip-docker', '--skip-wp-env', '--skip-turbo'];
     for (const state of [{ settled: false }, { running: true }, { session: true }]) {
@@ -718,8 +720,11 @@ test('a checkout inside a T3 task folder follows the state of that task', async 
     t3State(f, task); writeFileSync(join(dir, 'draft'), 'uncommitted work');
     assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(join(dir, 'draft')), place);
     rmSync(join(dir, 'draft'));
-    const shell = spawn('bash', ['-c', 'sleep 60; :'], { cwd: task, stdio: 'ignore' }); children.push(shell);
-    assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(dir), `${place} terminal in the task folder`);
+    const shell = spawn('bash', ['-c', 'read -r line'], { cwd: task, stdio: ['pipe', 'ignore', 'ignore'] }); children.push(shell);
+    const live = await server(dir);
+    assert.equal(f.run(tidy, [...args, '--root', disk]).status, 0); assert.ok(existsSync(dir), `${place} terminal in the task folder`);
+    assert.equal(live.child.exitCode ?? live.child.signalCode, null, `${place} server in a kept checkout`);
+    const ended = new Promise(resolvePromise => live.child.once('exit', resolvePromise)); live.child.kill(); await ended;
     const closed = new Promise(resolvePromise => shell.once('exit', resolvePromise)); shell.kill('SIGKILL'); await closed;
     const sessions = join(f.env.DEV_TIDY_CODEX_HOME, 'sessions'); mkdirSync(sessions, { recursive: true });
     writeFileSync(join(sessions, 'inner.jsonl'), JSON.stringify({ type: 'session_meta', payload: { cwd: dir } }) + '\n');

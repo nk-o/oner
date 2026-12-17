@@ -12,7 +12,7 @@ FINISHED = {"completed", "interrupted", "failed", "cancelled", "rolled_back"}
 
 
 def managed_roots():
-    roots = [HOME / "worktrees"]
+    roots = [(HOME / "worktrees").resolve()]
     settings = HOME / "userdata/settings.json"
     if settings.exists():
         data = json.loads(settings.read_text())
