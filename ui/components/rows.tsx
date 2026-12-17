@@ -81,7 +81,7 @@ export function ItemRow({item, context = false, compact = false, activity = fals
   const {projectFor, projectLabel, workspaceLabel, roster} = useProjects();
   const project = projectFor(item.project);
   const scope = item.teamCopy ? 'Local version' : project?.scope === item.scope ? null :
-    item.scope ? workspaceLabel(item.scope) ?? 'Team workspace' : 'Local';
+    item.scope ? workspaceLabel(item.scope) ?? 'Oner Cloud' : 'Local';
   const meta = [context ? project && projectLabel(project) : !compact && item.executor, scope, item.agentActivity && 'Agent',
     activity && when(item.updatedAt)].filter(Boolean).join(' · ');
   const assignee = item.assignee && roster(peopleScope(item)).includes(item.assignee) && item.assignee;

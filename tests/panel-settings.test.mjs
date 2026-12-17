@@ -143,33 +143,31 @@ test('filtering skills keeps the group count and a keyboard change edits only th
   assert.equal(await page.textContent('#skills-count'), '3 of 3 on');
 });
 
-test('adding a workspace keeps the selected name through settings navigation and a delayed connection', chromiumTest, async t => {
-  const { page, open } = await settingsPage(t, 'settings&section=team&name=studio');
-  let finish;
-  const connected = new Promise(resolve => { finish = resolve; });
-  await page.route('**/api/connection?*', async route => {
-    const name = new URL(route.request().url()).searchParams.get('name');
-    if (route.request().method() === 'POST') await connected;
-    await route.fulfill({ json: { name, version: name, repository: 'example.test/' + name,
-      connections: [{ name: 'studio' }, { name: 'new-team' }] } });
+test('Oner Cloud signs in through the browser, shows a refused sign-in and signs out', chromiumTest, async t => {
+  const { page, open } = await settingsPage(t, 'settings&section=cloud');
+  let state = { status: 'signed_out', address: 'https://cloud.example.test', member: null };
+  const posts = [];
+  await page.route('**/api/cloud', route => {
+    const body = route.request().postDataJSON();
+    if (body) {
+      posts.push(body.action);
+      state = body.action === 'logout' ? { ...state, status: 'signed_out', member: null, signing: undefined }
+        : { ...state, signing: { url: 'https://cloud.example.test/oauth/authorize?state=x' } };
+    }
+    return route.fulfill({ json: state });
   });
-  await page.route('**/api/permissions', route => route.fulfill({ json: { workspaces: [], repositories: [] } }));
   await open();
-  await page.click('#connection-name');
-  await page.getByRole('option', { name: 'Add workspace…' }).click();
-  await page.fill('#workspace-name', 'new-team');
-  await page.fill('#team-url', 'https://example.test/new-team');
-  const switchSection = async () => {
-    await page.click('#settings-nav [data-section=general]');
-    await page.click('#settings-nav [data-section=team]');
-  };
-  await switchSection();
-  assert.equal(new URL(page.url()).searchParams.get('name'), 'studio');
-  await page.click('#connect');
-  await page.waitForSelector('#connection-message:has-text("Switching workspace")');
-  await switchSection();
-  finish();
-  await page.waitForSelector('#connection-message:has-text("Workspace updated")');
-  assert.equal(new URL(page.url()).searchParams.get('name'), 'new-team');
-  assert.match(await page.textContent('#connection-name'), /^new-team ·/);
+  await page.getByText('Not signed in. Projects show what is on this computer.').waitFor();
+  await page.click('#cloud-sign-in');
+  await page.getByRole('button', { name: 'Waiting for the browser…' }).waitFor();
+  assert.equal(await page.getAttribute('a:has-text("Open the sign-in page")', 'href'), 'https://cloud.example.test/oauth/authorize?state=x');
+  state = { ...state, signing: { error: 'Sign-in was declined in the browser.' } };
+  await page.getByText('Sign-in did not finish. Sign-in was declined in the browser.').waitFor();
+  assert.equal(await page.isEnabled('#cloud-sign-in'), true);
+  state = { ...state, status: 'signed_in', signing: undefined, member: { name: 'Alex Member', email: 'alex@example.test' } };
+  await page.click('#cloud-sign-in');
+  await page.getByText('Signed in as Alex Member').waitFor();
+  await page.click('#cloud-sign-out');
+  await page.getByText('Not signed in.', { exact: false }).waitFor();
+  assert.deepEqual(posts, ['login', 'login', 'logout']);
 });

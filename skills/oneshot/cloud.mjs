@@ -61,14 +61,28 @@ function writeSession(session) {
 export const signedIn = () => Boolean(readSession());
 export const signedInMember = () => readSession()?.member ?? null;
 
+// `signed_out`, `expired` (sign in again) or `signed_in`, read from the file alone.
+export function sessionStatus() {
+  let session;
+  try {
+    session = readSession();
+  } catch {
+    return 'expired';
+  }
+  if (!session) return 'signed_out';
+  return session.expired || !session.accessToken || session.baseUrl !== cloudUrl() ? 'expired' : 'signed_in';
+}
+
 const signInAgain = () => new CloudRefusal('Your Oner Cloud session expired. Run `oner login` to sign in again.', { code: 'session_expired' });
+
+const unreachable = (error) => new CloudRefusal(`Oner Cloud is not reachable (${error.cause?.code ?? error.message}). Team data needs a connection.`, { code: 'offline' });
 
 async function send(url, init, timeoutMs = REQUEST_MS) {
   let response;
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
-    throw new CloudRefusal(`Oner Cloud is not reachable (${error.cause?.code ?? error.message}). Team data needs a connection.`, { code: 'offline' });
+    throw unreachable(error);
   }
   const text = await response.text();
   let body = null;
@@ -171,6 +185,29 @@ export async function api(method, path, { query, body, timeoutMs } = {}) {
       throw new CloudRefusal(error.message ?? `Oner Cloud answered ${response.status}.`, { status: response.status, code: error.code, details: error.details });
     }
     return data;
+  }
+}
+
+// A file request as the signed-in member, such as an upload or a download under /files. The
+// response comes back unread, so a download streams.
+export async function fileRequest(method, path, { headers = {}, body, timeoutMs = REQUEST_MS } = {}) {
+  for (let retry = 0; ; retry += 1) {
+    const session = await usable();
+    let response;
+    try {
+      response = await fetch(cloudUrl() + path, {
+        method, body, headers: { ...headers, authorization: `Bearer ${session.accessToken}` }, signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      throw unreachable(error);
+    }
+    if (response.status !== 401) return response;
+    const data = await response.json().catch(() => null);
+    if (data?.error?.code === 'invalid_token' && retry === 0) {
+      await refreshed(session);
+      continue;
+    }
+    throw signInAgain();
   }
 }
 

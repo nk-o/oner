@@ -32,9 +32,6 @@ directories already exist, Oner stops and keeps both. Run the upgrade while agen
 directory, followed by `$XDG_DATA_HOME/oner/workspace` when XDG_DATA_HOME is set. Linked source
 worktrees use their own `config.json` unless `ONER_CONFIG` is set.
 
-When upgrading a workspace that already contains saved work, follow the
-[Projects migration guide](docs/projects-migration.md) before reopening the panel.
-
 ### Move older working files
 
 Pause sessions that can write Oner state before upgrading. From the updated Oner checkout,
@@ -81,6 +78,7 @@ of your files. In Codex, review the updated hooks with `/hooks` after rebuilding
 
 A team shares its projects, rules, records, technical tasks and attempts through Oner Cloud
 (app.oner.so). Run `oner login` once to sign in through the browser; `oner logout` signs out.
+Settings → Oner Cloud in the Oner app signs in and out the same way.
 A signed-in member gets a checkout's project and rules when its origin is a repository of a
 cloud project, and [an agent can register a
 project](skills/oneshot/references/team.md#registering-a-project). Without a sign-in Oner works

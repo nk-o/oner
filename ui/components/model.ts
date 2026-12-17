@@ -23,7 +23,8 @@ export type RecordItem = Target & {
 export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
 export type Snapshot = {
   avatar: ImageRef;
-  imageRevision?: string;
+  cloud: 'signed_in' | 'signed_out' | 'expired';
+  imageRevision: string;
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];
   pilotProject?: string; projectAliases: Record<string, string>; me: string; warning?: string;
 };
@@ -35,7 +36,7 @@ export type Change = {
 export type Values = Record<string, string | null>;
 export type Destination = Project | RecordItem;
 export type DraftTarget = Pick<Project, 'id'|'scope'|'teamCopy'> | Pick<RecordItem, 'uuid'|'scope'|'teamCopy'>;
-export type Save = (change: Change, target: Destination) => Promise<{state?: string; operation?: string}>;
+export type Save = (change: Change, target: Destination) => Promise<{state?: string}>;
 export const params = new URLSearchParams(location.search);
 export const agents = params.get('agents') === '1';
 export const view = params.get('view');

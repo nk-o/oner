@@ -2,9 +2,9 @@ import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Menu } from '@base-ui/react/menu';
-import { Modal, Tip, Summary } from './controls';
+import { Tip, Summary } from './controls';
 import { agents, Context, params, path, useProjects, view } from './model';
-import { context, Identify, load, usePanel, wake } from './sync';
+import { context, load, usePanel, wake } from './store';
 import { DraftCopy } from './forms';
 import { Composer } from './composer';
 import { Article, Properties } from './detail';
@@ -20,31 +20,18 @@ else toggle.searchParams.set('agents','1');
 const agentLabel = agents ? 'Hide agent activity' : 'Show agent activity';
 
 function Refresh() {
-  const {workspaces,activeScope,workspaceLabel} = useProjects();
+  const {workspaces} = useProjects();
   const [busy,setBusy] = useState(false);
-  const [open,setOpen] = useState(false);
-  const targets = Object.entries(workspaces).filter(([,workspace]) => workspace.version);
-  if (!targets.length) return null;
-  const scope = targets.find(([key]) => key === activeScope)?.[0] ?? (targets.length === 1 ? targets[0][0] : null);
-  const name = scope && workspaceLabel(scope);
-  const label = name ? 'Refresh ' + name : 'Refresh team projects';
-  async function run(key:string) {
-    setOpen(false);
-    setBusy(true);
-    try { await wake(key); } finally { setBusy(false); }
-  }
-  return <>
-    <Tip label={label}>
-      <button id="refresh" aria-label={label} disabled={busy} onClick={() => scope ? run(scope) : setOpen(true)}>
-        <Icon name="refresh" size={18}/>
-      </button>
-    </Tip>
-    <Modal title="Refresh workspace" open={open} onClose={() => setOpen(false)}>
-      <h2>Refresh workspace</h2>
-      {targets.map(([key,w]) => <button className="option" key={key} onClick={() => run(key)}>{w.name}</button>)}
-      <button onClick={() => setOpen(false)}>Cancel</button>
-    </Modal>
-  </>;
+  if (!Object.keys(workspaces).length) return null;
+  const label = 'Refresh team projects';
+  return <Tip label={label}>
+    <button id="refresh" aria-label={label} disabled={busy} onClick={async () => {
+      setBusy(true);
+      try { await wake(); } finally { setBusy(false); }
+    }}>
+      <Icon name="refresh" size={18}/>
+    </button>
+  </Tip>;
 }
 
 function Header({ready}: {ready:boolean}) {
@@ -112,12 +99,11 @@ function Work() {
 }
 
 function App() {
-  const {data,error,identification} = usePanel();
+  const {data,error} = usePanel();
   return <Context.Provider value={data ? context(data) : null}>
     <Header ready={!!data}/>
     {settings ? <Settings/> : data ? <Work/> :
       <main>{error ? <>Could not load projects. <a href={location.href}>Retry</a></> : 'Loading projects…'}</main>}
-    {identification && <Identify request={identification}/>}
   </Context.Provider>;
 }
 

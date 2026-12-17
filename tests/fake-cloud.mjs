@@ -3,13 +3,13 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
-const state = { projects: {}, records: {}, tasks: {}, comments: [], operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
+const state = { projects: {}, records: {}, tasks: {}, comments: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
 const me = { id: 'm-1', name: 'Alex Member', email: 'alex@example.test' };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
 const lower = (value) => String(value).toLowerCase();
 const key = (repo) => lower(repo).replace(/^([^/]+):(?:22|80|443)\//, '$1/');
-const detail = (p) => ({ ...p, logoUrl: null, recordPrefix: null });
+const detail = (p) => ({ logoUrl: null, ...p, recordPrefix: null });
 const taskOut = (task) => ({ ...task, history: [] });
 
 const seed = JSON.parse(process.argv[2] ?? '{}');
@@ -17,17 +17,28 @@ Object.assign(state.projects, seed.projects ?? {});
 Object.assign(state.tasks, seed.tasks ?? {});
 Object.assign(state.records, seed.records ?? {});
 
-function api(method, url, body) {
+function api(method, url, body, bytes, type) {
   const path = url.pathname;
   const q = Object.fromEntries(url.searchParams);
   let m;
   if (path === '/api/me') return { body: { ...me, client: 'Oner' } };
   if (path === '/api/members') return { body: { members: [me, { id: 'm-2', name: 'Robin Member', email: 'robin@example.test' }] } };
+  if (path === '/api/files' && method === 'POST') {
+    const key = `${createHash('sha256').update(bytes).digest('hex')}.${url.searchParams.get('name').split('.').at(-1)}`;
+    state.files[key] = { type, data: bytes.toString('base64') };
+    return { body: { key, url: `/files/${key}`, name: url.searchParams.get('name'), contentType: type, size: bytes.length } };
+  }
+  if ((m = /^\/api\/projects\/([^/]+)\/logo$/.exec(path))) {
+    const key = `${createHash('sha256').update(bytes).digest('hex')}.png`;
+    state.files[key] = { type, data: bytes.toString('base64') };
+    state.projects[m[1]].logoUrl = `/files/${key}`;
+    return { body: { logoUrl: `/files/${key}` } };
+  }
   if (path === '/api/projects/by-repository') {
     const found = Object.values(state.projects).find((p) => Object.keys(p.repos).some((r) => key(r) === key(q.repository)));
     return found ? { body: detail(found) } : refuse(404, 'not_found', 'No project has this repository');
   }
-  if (path === '/api/projects' && method === 'GET') return { body: { projects: Object.values(state.projects).map(({ id, name, purpose }) => ({ id, name, purpose, logoUrl: null })) } };
+  if (path === '/api/projects' && method === 'GET') return { body: { projects: Object.values(state.projects).map(({ id, name, purpose, logoUrl = null }) => ({ id, name, purpose, logoUrl })) } };
   if (path === '/api/projects' && method === 'POST') {
     const id = `p-${body.operation.replaceAll('-', '')}`;
     state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: {} };
@@ -53,7 +64,7 @@ function api(method, url, body) {
     const rec = Object.values(state.records).find((r) => r.uuid === lower(m[1]) || r.id === m[1]);
     if (!rec) return refuse(404, 'not_found', 'No such record');
     if (m[2]) {
-      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, body: body.text });
+      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, client: 'Oner', body: body.text, agentActivity: false, createdAt: new Date().toISOString() });
       return { body: rec.comments.find((c) => c.id === body.operation) };
     }
     if (method === 'PATCH') {
@@ -108,7 +119,8 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
-  const raw = Buffer.concat(chunks).toString();
+  const bytes = Buffer.concat(chunks);
+  const raw = bytes.toString();
   const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
   if (url.pathname === '/__state') return send(200, { ...state, operations: [...state.operations], tokens: undefined, codes: undefined, refreshes: undefined });
   if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
@@ -143,11 +155,18 @@ const server = createServer(async (req, res) => {
     state.refreshCount = (state.refreshCount ?? 0) + 1;
     return send(200, issue());
   }
-  if (url.pathname.startsWith('/api/')) {
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/files/')) {
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token || !state.tokens.has(token)) return send(401, refuse(401, 'invalid_token', 'The access token is invalid or expired. Sign in again.').body);
     state.calls.push(`${req.method} ${url.pathname}`);
-    const result = api(req.method, url, raw ? JSON.parse(raw) : undefined);
+    if (url.pathname.startsWith('/files/')) {
+      const file = state.files[url.pathname.slice(7)];
+      if (!file) return send(404, refuse(404, 'not_found', 'No such file').body);
+      res.writeHead(200, { 'content-type': file.type });
+      return res.end(Buffer.from(file.data, 'base64'));
+    }
+    const json = req.headers['content-type'] === 'application/json';
+    const result = api(req.method, url, json && raw ? JSON.parse(raw) : undefined, bytes, req.headers['content-type']);
     return send(result.status ?? 200, result.body);
   }
   send(404, {});

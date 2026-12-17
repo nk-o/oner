@@ -801,7 +801,7 @@ test('a forged Host is refused, and a write needs the token', async () => {
     child.on('exit', () => done(out));
   });
   assert.equal(forged, '403');
-  for (const path of ['/api/projects', '/api/local/save', '/api/connection', '/api/permissions', '/api/config', '/api/state']) {
+  for (const path of ['/api/projects', '/api/local/save', '/api/cloud', '/api/config', '/api/state']) {
     assert.equal((await fetch(url(path), { method: 'POST', body: '{}' })).status, 403, path);
   }
   assert.equal((await fetch(url('/api/state'), { method: 'DELETE', headers: { 'X-Token': token } })).status, 405);
@@ -928,233 +928,6 @@ test('saving a personal repository downloads files and clearing it keeps the che
   assert.equal(JSON.parse(readFileSync(config, 'utf8')).local.repository, null);
 });
 
-test('team connection stages real Git clones and protects work when switching', async (t) => {
-  const wrapper = join(home, 'bin', 'git');
-  const actual = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  const git = (...args) => execFileSync(actual, args, { env });
-  const dir = join(env.ONER_WORKSPACE, 'team');
-  const remote = 'https://example.test/';
-  const change = (body) => post('/api/connection', body);
-  const read = async () => (await fetch(url('/api/connection'))).json();
-  for (const name of ['first', 'second', 'broken']) git('init', '-q', '-b', 'main', join(home, name));
-  const broken = join(home, 'broken');
-  writeFileSync(join(broken, 'oner.json'), '{"format":1}');
-  mkdirSync(join(broken, 'projects'));
-  writeFileSync(join(broken, 'projects', 'bad.json'), '{');
-  git('-C', broken, 'add', '.');
-  git('-C', broken, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', 'commit', '-qm', 'Malformed project');
-  // Simulate the anonymous Git host only. Signed-in Git reads the local fixtures.
-  writeFileSync(wrapper, `#!/bin/sh
-if [ "$GIT_CONFIG_GLOBAL" = /dev/null ]; then echo "Authentication failed" >&2; exit 1; fi
-exec "${actual}" -c "url.${home}/.insteadOf=${remote}" "$@"
-`, { mode: 0o755 });
-  t.after(() => rmSync(wrapper));
-  const initial = await read();
-  const first = await change({ version: initial.version, url: remote + 'first' });
-  assert.equal(first.body.repository, 'example.test/first');
-  assert.equal(existsSync(join(env.ONER_WORKSPACE, 'access')), false);
-  const { version } = first.body;
-  assert.equal((await change({ version: initial.version, personal: true })).status, 400);
-  for (const name of ['broken', 'missing']) {
-    const refused = await change({ version, url: remote + name });
-    assert.equal(refused.status, 400);
-    assert.doesNotMatch(refused.body.error, /example.test|broken|missing/);
-    assert.deepEqual(await read(), first.body);
-    assert.equal(git('-C', join(dir, 'repo'), 'config', 'remote.origin.url').toString().trim(), remote + 'first');
-  }
-  const named = await change({ name: 'studio', create: true, url: remote + 'second' });
-  assert.equal(named.body.repository, 'example.test/second');
-  assert.equal((await change({ name: 'studio', create: true, url: remote + 'first' })).status, 400);
-  const permissions = () => post('/api/permissions', {});
-  const initialAccess = (await permissions()).body;
-  assert.equal('terminal' in initialAccess, false);
-  assert.equal('workspacePath' in initialAccess, false);
-  assert.deepEqual(initialAccess.workspaces.map(item => item.name), ['default', 'studio']);
-  assert.equal((await read()).repository, 'example.test/first');
-  const studio = join(env.ONER_WORKSPACE, 'teams', 'studio');
-  const project = 'p-aaaaaaaaaa';
-  const origins = Array.from({ length: 51 }, (_, index) => 'example.test/group/repository-' + index);
-  const projectFile = join(studio, 'repo', 'projects', project + '.json');
-  mkdirSync(join(studio, 'repo', 'projects'));
-  writeFileSync(projectFile, JSON.stringify({
-    id: project, name: 'Studio', purpose: 'A shared project',
-    repos: Object.fromEntries(origins.map(origin => [origin, { role: 'app' }])),
-  }));
-  const detail = await fetch(url('/api/workspace?name=studio&project=' + project));
-  assert.equal((await detail.json()).repos.length, 51);
-  assert.equal((await fetch(url('/api/workspace?project=' + project))).status, 404);
-  assert.equal((await (await fetch(url('/api/workspace?name='))).json()).team, null);
-  const batch = { name: 'studio', origins, mode: 'personal', version: initialAccess.version };
-  assert.equal((await post('/api/permissions', batch)).status, 400);
-  assert.equal(existsSync(join(env.ONER_WORKSPACE, 'access')), false);
-  const current = (await permissions()).body;
-  assert.equal(current.repositories.filter(row => row.mode === 'unclassified').length, 51);
-  const attempts = await Promise.all([0, 1].map(() => post('/api/permissions', { ...batch, version: current.version })));
-  assert.deepEqual(attempts.map(result => result.status).sort(), [200, 400]);
-  const updated = attempts.find(result => result.status === 200);
-  assert.equal(updated.body.repositories.filter(row => row.mode === 'personal').length, 51);
-  assert.equal((await post('/api/permissions', { ...batch, version: current.version })).status, 400);
-  const disconnect = { name: 'studio', version: named.body.version, personal: true };
-  assert.equal((await change(disconnect)).status, 400);
-  if (process.env.PLAYWRIGHT_CORE) {
-    const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
-    const page = await browser.newPage({ hasTouch: true });
-    page.setDefaultTimeout(5000);
-    await page.route('https://**', route => route.abort());
-    await page.goto(url('/?view=settings&section=team'));
-    await choose(page, '#connection-name', /^studio ·/);
-    await page.waitForSelector('#permission-list .project');
-    assert.match(await page.textContent('#connection-name'), /studio.*example.test\/second/i);
-    assert.equal(await page.isVisible('#team-url'), false);
-    await page.locator('#permission-list .project input').first().press('Space');
-    assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
-    await page.click('#settings-nav [data-section=general]');
-    await page.click('#settings-nav [data-section=team]');
-    assert.equal(await page.textContent('#connection-message'), '');
-    assert.equal(await page.textContent('#selection-count'), '51 of 51 selected');
-    await page.fill('#permission-search', 'repository-50');
-    assert.equal(await page.textContent('#selection-count'), '0 of 1 selected');
-    await page.setViewportSize({ width: 360, height: 720 });
-    await page.tap('#select-visible');
-    assert.equal(await page.textContent('#selection-count'), '1 of 1 selected');
-    assert.equal(await page.textContent('#apply-access'), 'Save permissions');
-    assert.equal(await page.locator('#access-command').count(), 0);
-    await choose(page, '#permission-mode', 'Team');
-    assert.equal(await page.isEnabled('#apply-access'), true);
-    await choose(page, '#permission-mode', 'Personal');
-    await page.tap('#apply-access');
-    await page.waitForSelector('#permission-message:has-text("Updated 1 repository.")');
-    assert.equal(await page.textContent('#selection-count'), '0 of 1 selected');
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
-    await page.reload();
-    await page.waitForSelector('#permission-list .project');
-    assert.match(await page.textContent('#connection-name'), /^studio ·/);
-    assert.equal(await page.textContent('#selection-count'), '0 of 51 selected');
-    await page.goto(url('/?view=workspace&name=studio'));
-    await page.waitForSelector('#workspace details');
-    assert.match(await page.textContent('#workspace-view'), /studio.*example.test\/second/i);
-    assert.doesNotMatch(await page.textContent('#workspace'), /null/);
-    await page.route('**/api/workspace*', route => route.fulfill({ status: 500, json: { error: 'Unavailable' } }), { times: 1 });
-    await page.click('#workspace-refresh');
-    await page.waitForSelector('#workspace .notice');
-    assert.equal(await page.isVisible('#workspace-view'), true);
-    await choose(page, '#workspace-view', 'Personal runs only');
-    await page.waitForSelector('#workspace details', { state: 'detached' });
-    await choose(page, '#workspace-view', /^studio ·/);
-    await page.waitForSelector('#workspace details');
-    await page.tap('#view-workspace a[data-view-link=settings]');
-    await page.waitForSelector('#permission-list .project');
-    assert.match(await page.textContent('#connection-name'), /^studio ·/);
-    assert.equal((await permissions()).body.version, updated.body.version);
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.click('#settings-nav [data-section=general]');
-    await page.click('#settings-nav [data-section=team]');
-    await choose(page, '#connection-name', /^Default ·/i);
-    await page.waitForSelector('#connection-name:enabled');
-    await page.goBack();
-    await page.goBack();
-    await page.waitForSelector('#permission-list .project');
-    assert.equal(new URL(page.url()).searchParams.get('name'), 'studio');
-    assert.match(await page.textContent('#connection-name'), /^studio ·/);
-    await page.click('#settings-nav [data-section=general]');
-    await page.click('#settings-nav [data-section=team]');
-    await choose(page, '#connection-name', /^Default ·/i);
-    await page.goBack();
-    await page.click('#settings-nav [data-section=team]');
-    await page.waitForSelector('#permission-list .project');
-    assert.equal(new URL(page.url()).searchParams.get('name'), 'studio');
-    assert.match(await page.textContent('#connection-name'), /^studio ·/);
-  }
-  rmSync(projectFile);
-  mkdirSync(join(studio, 'launch'));
-  writeFileSync(join(studio, 'launch', 'run.json'), '{"state":"running"}');
-  assert.match((await change(disconnect)).body.error, /active team tasks/);
-  rmSync(join(studio, 'launch', 'run.json'));
-  assert.equal((await change(disconnect)).body.repository, null);
-  assert.equal((await read()).repository, 'example.test/first');
-  for (const [file, text] of [
-    ['launch/run.json', '{"state":"running"}'],
-    ['launch/run.json', '{"state":"claiming"}'],
-    ['pending/edit.json', JSON.stringify({ team: remote + 'first' })],
-    ['repo/unshared', 'draft'],
-  ]) {
-    mkdirSync(join(dir, file.split('/')[0]), { recursive: true });
-    writeFileSync(join(dir, file), text);
-    const blocked = await change({ version, personal: true });
-    assert.equal(blocked.status, 400);
-    if (text.includes('claiming')) assert.match(blocked.body.error, /Retry unconfirmed/);
-    assert.equal((await change({ version, url: remote + 'second' })).status, 400);
-    assert.equal(readFileSync(join(dir, file), 'utf8'), text);
-    rmSync(join(dir, file));
-  }
-  mkdirSync(join(dir, 'launch', 'stale.lock'));
-  writeFileSync(join(dir, 'launch', 'stale.lock', 'pid'), '2147483647');
-  const second = await change({ version, url: remote + 'second' });
-  assert.equal(second.body.repository, 'example.test/second');
-  assert.equal((await change({ version: second.body.version, personal: true })).body.repository, null);
-});
-
-test('published projects route rules and a single save resolves overlapping workspaces', {
-  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
-}, async (t) => {
-  const origin = 'example.test/demo/shop';
-  const checkout = join(home, 'shop');
-  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { env });
-  mkdirSync(checkout);
-  git(checkout, 'init', '-q');
-  git(checkout, 'remote', 'add', 'origin', 'https://' + origin);
-  const workspace = (...args) => execFileSync(process.execPath, [join(repo, 'skills/oneshot/workspace.mjs'), ...args],
-    { cwd: checkout, env, encoding: 'utf8' });
-  function publish(name) {
-    const dir = join(env.ONER_WORKSPACE, 'teams', name);
-    const clone = join(dir, 'repo');
-    mkdirSync(join(clone, 'projects'), { recursive: true });
-    t.after(() => rmSync(dir, { recursive: true }));
-    const remote = join(home, name + '.git');
-    writeFileSync(join(dir, 'config.json'), JSON.stringify({ mode: 'team', remote, branch: 'main' }));
-    const id = 'p-bbbbbbbbbb';
-    writeFileSync(join(clone, 'projects', id + '.json'), JSON.stringify({
-      id, name: 'Shop', purpose: 'Demo', repos: { [origin]: { role: 'app' } }, rules: { demo: { text: 'Follow ' + name } },
-    }));
-    git(clone, 'init', '-q', '-b', 'main');
-    git(clone, 'add', '.');
-    git(clone, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', 'commit', '-qm', 'Publish shop');
-    git(clone, 'init', '--bare', '-q', '-b', 'main', remote);
-    git(clone, 'remote', 'add', 'origin', remote);
-    git(clone, 'push', '-q', 'origin', 'main');
-  }
-  publish('east');
-  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 360, height: 720 } });
-  page.setDefaultTimeout(5000);
-  await page.route('https://**', route => route.abort());
-  await page.goto(url('/?view=settings&section=team&name=east'));
-  const status = page.locator('#permission-list .mode');
-  assert.equal(await status.textContent(), 'Rules only');
-  assert.match(workspace('context'), /Follow east/);
-  publish('west');
-  await page.reload();
-  assert.equal(await status.textContent(), 'Choose workspace · east, west');
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0);
-  for (const [mode, label] of [['rules', 'Rules only'], ['team', 'Team'], ['personal', 'Personal']]) {
-    await page.check('#permission-list input');
-    await choose(page, '#permission-mode', label);
-    await page.click('#apply-access');
-    await page.waitForSelector('#selection-count:has-text("0 of 1 selected")');
-    assert.equal(await status.textContent(), label);
-    assert.match(workspace('access'), mode === 'personal' ? /personal/ : new RegExp(mode + ' east'));
-    if (mode === 'rules') {
-      const context = workspace('context');
-      assert.match(context, /Follow east/);
-      assert.doesNotMatch(context, /Follow west/);
-    }
-  }
-});
-
 test('settings preserve drafts through keyboard navigation, history, validation and mobile saves', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async (t) => {
@@ -1180,7 +953,7 @@ test('settings preserve drafts through keyboard navigation, history, validation 
   assert.equal(await page.inputValue('#parallel'), '');
   assert.equal(await page.locator('#parallel').evaluate((field) => field.validity.valid), true);
   await page.setViewportSize({ width: 360, height: 720 });
-  const categories = { general: 'General', agents: 'Agents', team: 'Team workspace', personal: 'Personal files',
+  const categories = { general: 'General', agents: 'Agents', cloud: 'Oner Cloud', personal: 'Personal files',
     skills: 'Skills', reviews: 'Reviews', delegation: 'Delegation', workflow: 'Workflow' };
   for (const key of Object.keys(categories)) {
     await choose(page, '#category', categories[key]);
@@ -1201,26 +974,6 @@ test('settings preserve drafts through keyboard navigation, history, validation 
   assert.equal(saved.oneshot.release, 'production');
   assert.equal(saved.executors.codex.enabled, !enabled);
   assert.deepEqual(saved.executors.assign, assign);
-  await page.click('[aria-label="Settings and tools"]');
-  await page.click('[href="/?view=workspace"]');
-  await page.click('#view-workspace a[data-view-link=settings]');
-  await page.fill('#team-url', 'https://reader:password@example.test/repo');
-  await page.click('#connect');
-  await page.waitForSelector('#connection-message.error');
-  assert.doesNotMatch(await page.textContent('#connection-message'), /password@example/);
-  assert.doesNotMatch(page.url(), /reader/);
-});
-
-test('one broken workspace leaves the other workspace choices available', async (t) => {
-  const dir = join(env.ONER_WORKSPACE, 'teams', 'broken');
-  mkdirSync(dir, { recursive: true });
-  t.after(() => rmSync(dir, { recursive: true }));
-  writeFileSync(join(dir, 'config.json'), '{');
-  const data = await (await fetch(url('/api/workspace?name=broken'))).json();
-  assert.equal(data.team.error, true);
-  assert.ok(data.connections.some(item => item.name === 'default'));
-  assert.equal(data.connections.find(item => item.name === 'broken').error, true);
-  assert.equal((await (await fetch(url('/api/workspace?name='))).json()).team, null);
 });
 
 test('a failed revision read does not report an update', async () => {
@@ -1231,38 +984,6 @@ test('a failed revision read does not report an update', async () => {
   } finally {
     renameSync(head + '.saved', head);
   }
-});
-
-test('a legacy server shows recovery instructions instead of empty workspace controls', {
-  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
-}, async (t) => {
-  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
-  await page.route('https://**', route => route.abort());
-  await page.route('**/api/panel', route => route.fulfill({ json: { app: 'oner-panel', pid: 1 } }));
-  await page.route('**/api/workspace*', route => route.fulfill({ json: { runs: [], path: 'local' } }));
-  await page.route('**/api/connection*', route => route.fulfill({ json: { repository: null } }));
-  await page.goto(url('/?view=workspace'));
-  await page.waitForSelector('#workspace > :not(.loading)');
-  assert.match(await page.textContent('#panel-update'), /oner.*terminal/i);
-  assert.equal(await page.isVisible('#workspace-view'), false);
-  assert.match(await page.textContent('#workspace'), /oner.*terminal/i);
-  await page.click('#view-workspace a[data-view-link=settings]');
-  await page.waitForSelector('#connection-message.error');
-  assert.equal(await page.isVisible('#connection-name'), false);
-  assert.match(await page.textContent('#connection-message'), /oner.*terminal/i);
-  await page.unroute('**/api/connection*');
-  await page.click('#retry-connection');
-  await page.waitForSelector('#connection-name:enabled');
-  assert.match(await page.textContent('#connection-name'), /default/i);
-  await page.goto(url('/?view=settings&section=team&name=missing'));
-  await page.waitForSelector('#connection-message.error');
-  assert.equal(await page.textContent('#connection-name'), 'Choose a workspace');
-  await choose(page, '#connection-name', /^Default ·/i);
-  await page.waitForSelector('#team-url:enabled');
 });
 
 test('a server left from before an update of this checkout is replaced', async (t) => {
@@ -1379,63 +1100,4 @@ test('a config.json with a mistake still serves the panel', async () => {
     child.kill();
     rmSync(config);
   }
-});
-
-test('Projects links the same workspace project from search, settings, plans and imported records', {
-  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
-}, async t => {
-  const profile = join(home, 'directory');
-  const root = join(profile, 'oner/workspace');
-  const put = (folder, file, value) => {
-    mkdirSync(join(root, folder), { recursive: true });
-    writeFileSync(join(root, folder, file), JSON.stringify(value));
-  };
-  const id = 'p-aaaaaaaaaa';
-  const name = 'Visual Portfolio';
-  put('team', 'config.json', { mode: 'team', remote: 'https://example.test/team/work.git', branch: 'main' });
-  put('team/repo/projects', id + '.json', { id, name, repos: { 'example.test/studio/gallery': { role: 'app' } } });
-  const scope = createHash('sha256').update(JSON.stringify(['default', 'example.test/team/work'])).digest('hex');
-  put('projects/work', 'imports.json', { catalog: scope, pilotProject: `team:${scope}:${id}` });
-  const document = { ...sourceItem, plan: 'Spring release' };
-  put('projects/work', 'visual-portfolio.json', { version: 1, project: { id: 'visual-portfolio', name }, items: [document] });
-  const task = { ...sourceItem, kind: 'task', bucket: 'work', plan: null, uuid: 'independent', id: 'TEST-1', title: 'Review captions' };
-  put('projects/work', 'catalog.json', { version: 1, projects: [{ id, name: 'Spring release', items: [document, task] }] });
-  const panel = await openProfile({ XDG_DATA_HOME: profile });
-  t.after(() => process.kill(panel.pid));
-  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
-  await page.route('https://**', route => route.abort());
-  await page.goto(panel.address + '/projects?view=projects');
-  const matches = page.locator('main a.row', { hasText: name });
-  await matches.first().waitFor();
-  assert.equal(await matches.count(), 1);
-  assert.equal(await page.locator('main a.row', { hasText: 'Spring release' }).count(), 0);
-  const href = await matches.getAttribute('href');
-  assert.equal(new URL(href, panel.address).searchParams.get('project').endsWith(':' + id), true);
-  await page.keyboard.press('Control+k');
-  const search = page.locator('[role=dialog] input');
-  assert.equal(await search.getAttribute('aria-label'), 'Search projects');
-  await search.fill(name);
-  assert.deepEqual(await page.locator('#results a').evaluateAll(rows => rows.map(a => a.getAttribute('href'))), [href]);
-  await search.press('Enter');
-  await page.locator('main a.row', { hasText: 'Review captions' }).waitFor();
-  assert.equal(page.url(), panel.address + href);
-  assert.equal(await page.title(), name + ' · Oner');
-  await page.goto(panel.address + href + '&bucket=plans');
-  await page.getByText('Spring release', { exact: false }).first().waitFor();
-  assert.equal(await page.locator('main .list .row').count(), 1);
-  await page.locator('main .list .row').click();
-  await page.locator('article').waitFor();
-  assert.equal(page.url(), panel.address + '/projects?item=sample-uuid');
-  assert.equal(await page.locator('.crumbs a').getAttribute('href'), href + '&bucket=library');
-  await page.goto(panel.address + '/projects?project=personal');
-  await page.locator('main h1').waitFor();
-  assert.equal(await page.title(), 'Personal · Oner');
-  await page.goto(panel.address + '/?view=workspace');
-  assert.equal(await page.locator('#view-workspace a[href="/projects?view=projects"]').textContent(), 'Projects');
-  await page.locator('#workspace summary').first().click();
-  assert.equal(await page.getByRole('link', { name: 'Open project' }).getAttribute('href'), href);
 });

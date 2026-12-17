@@ -28,15 +28,12 @@ test('record relationships stay with their source even after filing in another p
   assert.equal(relatedItem([other], sibling.id, overlay), undefined);
 });
 
-test('personal writes stay personal and team overlays keep their source scope', () => {
+test('personal writes stay personal and team writes name their cloud project', () => {
   const change = { action: 'edit', uuid: item.uuid, changes: { title: 'Updated' } };
-  assert.deepEqual(projectWrite(change, { ...item, project: second.project }), change);
-  assert.deepEqual(projectWrite(change, first), { ...change, scope: alpha });
+  assert.deepEqual(projectWrite(change, item), change);
   assert.throws(() => projectWrite(change, second), /Refresh/);
   assert.throws(() => projectWrite(change, second, { version: 'rev-b', readOnly: true }), /Refresh/);
-  assert.deepEqual(projectWrite(change, second, { version: 'rev-b', writer: 'Rae' }), {
-    ...change, team: 'rev-b', project: second.project, writer: 'Rae',
-  });
+  assert.deepEqual(projectWrite(change, second, { version: 'rev-b', writer: 'Rae' }), { ...change, team: 'rev-b', project: second.project });
 });
 
 test('composer ignores a previous team connection for a Personal draft', () => {
@@ -70,6 +67,7 @@ test('team Markdown uses this connection without changing stored links', () => {
   assert.equal(contentLink(reference, item), reference);
   assert.equal(contentLink(media, first), '/project-media/team/' + alpha + '/' + 'c'.repeat(64) + '.png');
   assert.equal(contentLink(media, item), undefined);
+  assert.equal(contentLink('/files/' + 'c'.repeat(64) + '.png', second), '/cloud-files/' + 'c'.repeat(64) + '.png');
 });
 
 test('migrated home, video timestamps and team-relative projects stay navigable', () => {

@@ -1,0 +1,113 @@
+import { useSyncExternalStore } from 'react';
+import { projectWrite } from '../project-model.mjs';
+import { projectDrafts } from '../project-drafts.js';
+import { agents, params, projectData, type Data, type Drafts, type Save, type Values } from './model';
+
+const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
+const headers = { 'X-Profile': profile };
+const token = document.querySelector<HTMLMetaElement>('meta[name=token]')!;
+
+export async function renewToken() {
+  const page = await fetch('/projects');
+  const html = new DOMParser().parseFromString(await page.text(), 'text/html');
+  if (!page.ok || html.querySelector<HTMLMetaElement>('meta[name=draft-profile]')?.content !== profile) {
+    throw new Error('Waiting for the original Projects panel to reconnect.');
+  }
+  token.content = html.querySelector<HTMLMetaElement>('meta[name=token]')!.content;
+}
+
+export type Refusal = Error & {status?: number; reason?: string; conflicts?: Values};
+
+async function post(path: string, body: object) {
+  const send = () => fetch(path, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
+    body: JSON.stringify(body),
+  });
+  let response = await send();
+  if (response.status === 403) {
+    await renewToken();
+    response = await send();
+  }
+  const result = await response.json();
+  if (result.profileChanged) throw new Error(result.error);
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status, reason: result.reason, conflicts: result.conflicts });
+  return result;
+}
+
+type State = {data?: Data; lost?: boolean; error?: boolean};
+let state: State = {};
+let drafts: Drafts;
+const listeners = new Set<() => void>();
+function publish(update: Partial<State>) {
+  state = { ...state, ...update };
+  listeners.forEach(listener => listener());
+}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+export const usePanel = () => useSyncExternalStore(subscribe, () => state);
+
+// A team change goes to Oner Cloud through the panel and is confirmed or refused there.
+const save: Save = async (change, target) => {
+  const body = projectWrite(change, target, state.data!.workspace(target.scope));
+  const image = change.action === 'logo' || change.action === 'avatar';
+  const saved = await post('/api/projects', image && !body.team ? {...body, operation:crypto.randomUUID()} : body);
+  if (image) {
+    images.postMessage('changed');
+    await update();
+  } else void wake();
+  return saved;
+};
+
+const images = new BroadcastChannel('project-images:' + profile);
+images.onmessage = () => void wake();
+
+let request = 0;
+async function update() {
+  const id = ++request;
+  const activity = agents && params.get('bucket') === 'activity' && params.get('project');
+  const url = new URL('/api/projects', location.origin);
+  if (activity) url.searchParams.set('activity', activity);
+  if (params.has('item') && params.has('scope')) {
+    url.searchParams.set('item', params.get('item')!);
+    url.searchParams.set('scope', params.get('scope')!);
+  }
+  const response = await fetch(url, {headers});
+  if (!response.ok) throw new Error('Could not load projects.');
+  const result = await response.json();
+  if (request === id) publish({data: projectData(result), lost: false});
+}
+
+export async function wake() {
+  try { await update(); } catch { publish({lost:true}); }
+}
+
+export async function load() {
+  try {
+    drafts = await projectDrafts(profile);
+    await update();
+  } catch {
+    publish({error:true});
+    return;
+  }
+  const resume = () => void wake();
+  addEventListener('focus', resume);
+  addEventListener('online', resume);
+  addEventListener('pageshow', event => { if (event.persisted) resume(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+  setInterval(() => { if (!document.hidden) resume(); }, 15000);
+  // Another panel on this workspace can change a personal image; checking its revision is cheap.
+  setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const {imageRevision} = await (await fetch('/api/projects?images=1', {headers})).json();
+      if (imageRevision !== state.data?.imageRevision) await update();
+    } catch { publish({lost:true}); }
+  }, 1500);
+  addEventListener('beforeunload', event => {
+    if (document.querySelector('[data-dirty]')) event.preventDefault();
+  });
+}
+
+export const context = (data: Data) => ({...data, drafts, save});

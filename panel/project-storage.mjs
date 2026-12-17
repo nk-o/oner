@@ -1,4 +1,3 @@
-import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,7 +7,6 @@ import { isStoredBucket } from './project-archive.mjs';
 
 export const pilot = 'visual-portfolio';
 export const present = value => typeof value === 'string' && value.trim().length > 0;
-export const hasLegacyWork = root => Boolean(lstatSync(join(root, 'products'), { throwIfNoEntry: false }));
 export const emptyChanges = () => ({ version: 1, items: [], edits: [], archive: {} });
 
 export function submissionDigest(body) {
@@ -27,65 +25,9 @@ export function workFolder(root) {
   return folder;
 }
 
-export function trackedFile(folder, path) {
-  const entry = execFileSync('git', ['--no-optional-locks', 'ls-tree', 'HEAD', '--', path], {
-    cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  return /^100(?:644|755) blob /.test(entry);
-}
-
-function gitWork(repo, ...args) {
-  return execFileSync('git', ['--no-optional-locks', ...args], {
-    cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: Infinity,
-  });
-}
-
-function workBlob(repo, head, file) {
-  const entry = gitWork(repo, 'ls-tree', head, '--', 'projects/work/' + file);
-  if (!entry) return null;
-  const match = /^100(?:644|755) blob ([a-f0-9]+)\t/.exec(entry);
-  if (!match) throw new Error('Expected a regular tracked work file.');
-  return match[1];
-}
-
-export function readWork(repo, head) {
-  return file => {
-    const blob = workBlob(repo, head, file);
-    return blob === null ? null : gitWork(repo, 'cat-file', 'blob', blob);
-  };
-}
-
-export function workImage(repo, head, file) {
-  const blob = workBlob(repo, head, file);
-  if (blob) return execFileSync('git', ['cat-file', 'blob', blob], { cwd: repo, maxBuffer: 1048576, stdio: ['ignore', 'pipe', 'ignore'] });
-}
-
-export function workMedia(repo, head, file) {
-  const blob = workBlob(repo, head, 'media/' + file);
-  if (!blob) return null;
-  return {
-    size: Number(gitWork(repo, 'cat-file', '-s', blob)),
-    async *stream(start, end) {
-      const child = spawn('git', ['cat-file', 'blob', blob], { cwd: repo, stdio: ['ignore', 'pipe', 'ignore'] });
-      child.once('error', error => child.stdout.destroy(error));
-      try {
-        let offset = 0;
-        for await (const chunk of child.stdout) {
-          if (offset + chunk.length > start) yield chunk.subarray(Math.max(0, start - offset), end - offset + 1);
-          offset += chunk.length;
-          if (offset > end) break;
-        }
-      } finally {
-        child.kill();
-      }
-    },
-  };
-}
-
-export function readChanges(folder, tracked = false, snapshot) {
-  const raw = snapshot ? snapshot('changes.json') : read(join(folder, tracked ? 'changes.json' : 'local.json'));
+export function readChanges(folder) {
+  const raw = read(join(folder, 'local.json'));
   if (raw === null) return { raw, changes: emptyChanges() };
-  if (tracked && !snapshot && !trackedFile(folder, 'changes.json')) throw new Error('Unconfirmed team changes.');
   const changes = JSON.parse(raw);
   if (changes.version !== 1 || !Array.isArray(changes.items) || !Array.isArray(changes.edits)) throw new Error('Invalid work changes.');
   changes.archive ??= {};
@@ -131,20 +73,16 @@ export function records(rows, project) {
   return [...items.values()];
 }
 
-export function catalogItems(root, ids, warnings, tracked = false, snapshot) {
+export function catalogItems(root, warnings) {
   const items = [];
-  if (ids && !ids.size) return items;
-  const raw = snapshot ? snapshot('catalog.json') : read(join(root, 'catalog.json'));
+  const raw = read(join(root, 'catalog.json'));
   if (raw === null) return items;
-  if (tracked && !snapshot && !trackedFile(root, 'catalog.json')) throw new Error();
   const catalog = JSON.parse(raw);
   if (catalog.version !== 1 || !Array.isArray(catalog.projects)) throw new Error();
   for (const entry of catalog.projects) {
-    const project = ids ? ids.get(entry?.id) : 'personal';
-    if (!project) continue;
     try {
       if (!Array.isArray(entry.items)) throw new Error();
-      for (const item of records(entry.items, project)) {
+      for (const item of records(entry.items, 'personal')) {
         items.push(item);
       }
     } catch {

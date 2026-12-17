@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Modal, Summary } from './controls';
-import { usePanel } from './sync';
+import type { Refusal } from './store';
 import { useProjects, type Destination, type DraftTarget, type RecordItem, type Values } from './model';
 
 type Fields = Record<string, string>;
@@ -78,21 +78,15 @@ export function Edit({item, fields, label, children}: {
   item: RecordItem; fields: Fields; label: string;
   children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean, busy:boolean) => ReactNode;
 }) {
-  const {save,workspaceLabel,drafts} = useProjects();
-  const {sync} = usePanel();
+  const {save,workspaceLabel} = useProjects();
   const {draft,store,recovery,changed} = useDraft(item,label);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
   const [manual,setManual] = useState('');
-  const [submitted,setSubmitted] = useState<{item:RecordItem; operation?:string; fields:Fields}>();
+  const [submitted,setSubmitted] = useState<{item:RecordItem; fields:Fields}>();
   const [focused,setFocused] = useState<Fields>();
-  const pending = submitted?.operation && (
-    drafts.submissions().some(change => change.operation === submitted.operation && !change.error) ||
-    sync.submissions.some(entry => entry.operation === submitted.operation && entry.scope === item.scope && entry.state === 'pending')
-  );
-  const initial = submitted && (submitted.operation ? pending : submitted.item === item)
-    ? {...fields,...submitted.fields} : fields;
+  const initial = submitted?.item === item ? {...fields,...submitted.fields} : fields;
   const values = {...(focused ?? initial), ...draft?.values};
   const form = useRef<HTMLFormElement>(null);
   function edit(key:string,value:string,submit = false) {
@@ -121,12 +115,16 @@ export function Edit({item, fields, label, children}: {
       }
       if (changes.title === null) throw new Error('Enter a title.');
       const result = Object.keys(changes).length ? await save({action:'edit',uuid:item.uuid,changes,before},item) : {};
-      setSubmitted({item,operation:result.operation,fields:patch.values});
+      setSubmitted({item,fields:patch.values});
       setFocused(undefined);
       store(null);
-      setMessage(!result.state ? 'Saved on this device' : result.state === 'confirmed' ?
-        'Saved in ' + (workspaceLabel(item.scope) ?? 'the team workspace') : 'Submitted');
-    } catch (e) { setError((e as Error).message); }
+      setMessage(result.state ? 'Saved in ' + (workspaceLabel(item.scope) ?? 'Oner Cloud') : 'Saved on this device');
+    } catch (e) {
+      // The team changed these fields meanwhile: the next save starts from their current values.
+      const {conflicts} = e as Refusal;
+      if (conflicts) store({values:patch.values, before:{...patch.before, ...Object.fromEntries(Object.entries(conflicts).map(([key,value]) => [key, value ?? '']))}});
+      setError((e as Error).message);
+    }
     finally { setBusy(false); }
   }
   return <form ref={form} inert={busy} data-dirty={draft ? '' : undefined}
@@ -144,7 +142,7 @@ export function Edit({item, fields, label, children}: {
     {children(values,edit,!!draft,busy)}
     <div className="actions">
       {draft && <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
-      {message && (message !== 'Submitted' || pending) && <span role="status">{message}</span>}
+      {message && <span role="status">{message}</span>}
     </div>
     {error && <>
       <p role="alert">{error}</p>
