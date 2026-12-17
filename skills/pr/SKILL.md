@@ -51,8 +51,9 @@ Keep what they cannot: the cause, why this approach over the obvious alternative
 costs, the limits of the fix, scope you cut on purpose, how to check it, a screenshot or a
 recording of a change a user can see, risk from a migration or a flag or a rollback, a link to the task.
 
-When the work is for a tracker issue, the body ends with its closing keyword or its reference
-per the `issue-tracker` skill. A pull request to a branch other than the default one
+When the work is for an issue in an external tracker, the body ends with its closing keyword or
+its reference per [external trackers](../issue-tracker/references/external.md#the-pull-request).
+An Oner task's id stays out of it. A pull request to a branch other than the default one
 closes nothing on GitHub.
 
 Cut what they can: which files changed, which functions were added, signatures, prop lists,

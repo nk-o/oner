@@ -1,7 +1,8 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
+import { projectKeys } from '../skills/oneshot/repo-context.mjs';
 import { createTeam, teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
-import { confirmedHead, fetchedHead, projectKeys, revision, workspace, writerKey } from './workspace.mjs';
+import { confirmedHead, fetchedHead, revision, workspace, writerKey } from './workspace.mjs';
 import { present, workFolder } from './project-storage.mjs';
 
 const scopedProject = /^team:([a-f0-9]{64}):p-[a-f0-9]{10}$/;

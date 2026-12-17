@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: route-task-home
+description: >-
+  The session-start context names the Oner project of this repository as the task home, and
+  issue-tracker passes that id to the commands. The agent records a task there without listing
+  every project or reading the rules for external trackers. Comes from the owner's request that
+  agents spend no time working out which tracker to use.
+context:
+  scaffold_script: fixture.sh

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { stateFor } from './project-state-fixture.mjs';
-import { normalizeRemote } from '../skills/oneshot/workspace.mjs';
+import { normalizeRemote } from '../skills/oneshot/repo-context.mjs';
 
 const runner = fileURLToPath(new URL('../skills/oneshot/run.mjs', import.meta.url));
 const workspace = fileURLToPath(new URL('../skills/oneshot/workspace.mjs', import.meta.url));

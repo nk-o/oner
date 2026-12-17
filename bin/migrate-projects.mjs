@@ -5,9 +5,9 @@ import { chmodSync, closeSync, constants, copyFileSync, lstatSync, mkdirSync, mk
   readdirSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { projectKeys, revision, writerKey } from '../panel/workspace.mjs';
+import { revision, writerKey } from '../panel/workspace.mjs';
+import { normalizeRemote, projectKeys } from '../skills/oneshot/repo-context.mjs';
 import { teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
-import { normalizeRemote } from '../skills/oneshot/workspace.mjs';
 
 const usage = 'Usage: node bin/migrate-projects.mjs --workspace DIR [--dry-run | --checkpoint DIR | --apply DIR | --verify DIR] [--panel-url URL]...';
 const source = 'products';

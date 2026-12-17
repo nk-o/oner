@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { media, projects } from '../panel/projects.mjs';
-import { projectKeys } from '../panel/workspace.mjs';
+import { projectKeys } from '../skills/oneshot/repo-context.mjs';
 import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
 
 const projectId = 'p-0ffff00000';

@@ -77,6 +77,23 @@ test('Projects CLI requires exact scope and reads Unicode, closed work and liter
   assert.equal(cli('read', { project, reference: 'oner:' + item.uuid }).item.title, 'Café');
 });
 
+test('session context names the task home, and a search there returns what a write needs', t => {
+  const { cli, ws, connect } = fixture(t);
+  const team = connect('east', 'shop');
+  for (const context of [ws('context'), ws('context', '--hook')]) {
+    assert.ok(context.split('\n').includes(`Task home: Oner project ${team.project}`), context);
+  }
+  const found = cli('search', { project: team.project });
+  assert.deepEqual({ project: found.project, team: found.team, writer: found.writer }, team);
+  const operation = randomUUID();
+  assert.equal(cli('create', { ...team, operation, title: 'Receipt totals' }).state, 'confirmed');
+  const read = cli('read', { project: team.project, uuid: operation });
+  assert.deepEqual({ project: read.project, team: read.team, writer: read.writer }, team);
+
+  ws('access', 'rules', '--workspace', 'east');
+  assert.doesNotMatch(ws('context'), /Task home/);
+});
+
 test('Projects CLI shows the values an edit accepts before the edit, and the guide uses the same statuses', t => {
   const { root, cli, connect, git } = fixture(t);
   const project = 'personal';
@@ -97,8 +114,9 @@ test('Projects CLI shows the values an edit accepts before the edit, and the gui
 
   const help = execFileSync(process.execPath, [launcher, 'projects', '--help'], { encoding: 'utf8' });
   for (const [field, values] of Object.entries(allowed)) assert.ok(help.includes(`\n${field}  ${values.join(', ')}\n`), field);
-  const guide = readFileSync('docs/projects-cli.md', 'utf8').split('| Moment | `status` |')[1].split('\n\n')[0];
-  assert.deepEqual([...guide.matchAll(/\| `([^`]+)` \|$/gm)].map(match => match[1]).sort(), [...allowed.status].sort());
+  const guide = readFileSync('skills/issue-tracker/references/writing.md', 'utf8').split('| Moment | Status | Write |')[1].split('\n\n')[0];
+  const named = guide.split('\n').flatMap(row => [...(row.split('|')[2] ?? '').matchAll(/`([^`]+)`/g)].map(match => match[1]));
+  assert.deepEqual([...new Set(named)].sort(), [...allowed.status].sort());
 
   const team = connect('east', 'shop');
   const seed = join(root, 'seed');
