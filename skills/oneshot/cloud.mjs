@@ -189,16 +189,18 @@ export async function api(method, path, { query, body, timeoutMs } = {}) {
 }
 
 // A file request as the signed-in member, such as an upload or a download under /files. The
-// response comes back unread, so a download streams; the timeout ends once the headers arrive.
-export async function fileRequest(method, path, { headers = {}, body, timeoutMs = REQUEST_MS } = {}) {
+// response comes back unread. With `stream`, the timeout ends once the headers arrive, so a
+// download runs as long as it takes; otherwise it also covers reading the body.
+export async function fileRequest(method, path, { headers = {}, body, timeoutMs = REQUEST_MS, stream = false } = {}) {
   for (let retry = 0; ; retry += 1) {
     const session = await usable();
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(new Error('timed out')), timeoutMs);
+    const timer = stream && setTimeout(() => abort.abort(new Error('timed out')), timeoutMs);
     let response;
     try {
       response = await fetch(cloudUrl() + path, {
-        method, body, headers: { ...headers, authorization: `Bearer ${session.accessToken}` }, signal: abort.signal,
+        method, body, headers: { ...headers, authorization: `Bearer ${session.accessToken}` },
+        signal: stream ? abort.signal : AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       throw unreachable(error);

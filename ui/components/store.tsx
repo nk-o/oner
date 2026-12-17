@@ -65,7 +65,7 @@ images.onmessage = () => void wake();
 
 let request = 0;
 let pending = false;
-// What the page last read from Oner Cloud: a read that fails while signed in keeps it on screen.
+// What the page last read from Oner Cloud: an outage under the same account keeps it on screen.
 let team: Pick<Snapshot, 'projects'|'items'|'workspaces'> | undefined;
 async function update() {
   const id = ++request;
@@ -85,7 +85,7 @@ async function update() {
     if (result.cloud !== 'signed_in') team = undefined;
     else if (!result.cloudUnavailable) {
       team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces};
-    } else if (team) {
+    } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
       Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces});
     }
     publish({data: projectData(result), lost: false});
