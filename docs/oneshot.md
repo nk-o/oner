@@ -154,9 +154,8 @@ the dispatcher. Codex inside T3 Code uses T3 Code's background worker.
 `lead` runs an initiative of several pull requests from the tracker, and the route table starts
 it for dependent pull requests or a named tracker initiative. Independent changes get separate workers. Given a project,
 milestone, or issue to run, it takes the plan written there as approved. Otherwise it
-brainstorms with you and writes the plan into the tracker: a project, a milestone per outcome a
-user gets, one owner issue per outcome with blocked-by relations for the order, and the
-decisions as a document. It builds nothing until you approve the plan in the chat. With the release setting at
+brainstorms with you and writes the plan into the tracker: one owner issue per outcome a user
+gets, and the decisions as a document. It builds nothing until you approve the plan in the chat. With the release setting at
 `production` that approval also authorizes the release, unless you ask it to stop at a pull
 request; otherwise it asks for the release authorization at the same stop.
 

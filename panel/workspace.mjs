@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { onerHome } from '../skills/oneshot/oner-home.mjs';
+import { normalizeRemote, projectKeys } from '../skills/oneshot/repo-context.mjs';
 import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceNames } from '../skills/oneshot/team.mjs';
 import { taskId, taskStatus } from '../skills/oneshot/team-tasks.mjs';
-import { normalizeRemote, store } from '../skills/oneshot/workspace.mjs';
+import { store } from '../skills/oneshot/workspace.mjs';
 
 export function workspaceOverride() {
   if (process.env.ONER_WORKSPACE !== undefined || process.env.XDG_DATA_HOME) return store();
@@ -104,34 +105,6 @@ function projectDetails(state, project, root, branch) {
       repo: repository(task.repo), goal: task.goal, next: task.next, status: taskStatus(task).split(',')[0],
     })),
   };
-}
-
-function workspacePathWhileOffline(path) {
-  const suffix = [];
-  const visited = new Set();
-  for (let entry = path; !visited.has(entry);) {
-    visited.add(entry);
-    try { return join(realpathSync(entry), ...suffix); } catch (error) {
-      if (error.code !== 'ENOENT') return path;
-    }
-    const parent = dirname(entry);
-    if (parent === entry) break;
-    if (lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      entry = resolve(parent, readlinkSync(entry));
-    } else {
-      suffix.unshift(basename(entry));
-      entry = parent;
-    }
-  }
-  return path;
-}
-
-export function projectKeys(name, url) {
-  const address = url.split(/[?#]/)[0];
-  const path = address.replace(/^file:\/\//i, '');
-  const remote = normalizeRemote(isAbsolute(path) ? workspacePathWhileOffline(path) : address);
-  const scope = createHash('sha256').update(JSON.stringify([name, remote])).digest('hex');
-  return id => `team:${scope}:${id}`;
 }
 
 function teamView(root, id, name, version, byLog) {

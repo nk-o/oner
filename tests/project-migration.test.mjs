@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { projectKeys, revision, writerKey } from '../panel/workspace.mjs';
+import { revision, writerKey } from '../panel/workspace.mjs';
+import { projectKeys } from '../skills/oneshot/repo-context.mjs';
 
 const converter = fileURLToPath(new URL('../bin/migrate-projects.mjs', import.meta.url));
 const uuid = 'ae115844-cba2-45fc-8c00-8fa9ce1a0486';

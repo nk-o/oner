@@ -5,11 +5,12 @@ with the app closed. Run `oner projects --help` for the fields and values each c
 command is outside PATH, run the installed `~/.local/bin/oner` or the checkout's
 `node bin/oner.mjs`.
 
-Run `oner projects list`. Match the workspace name, project and repository link. Use its
-full `id` as `project`, even when a short name looks unique. Team ids include the destination.
-Copy `team` and `writer` from the same entry for writes. If the team has no writer, use
-`identify` with project, team and the person's chosen display name, then list again.
-A read-only project needs Team access. Only change access on request.
+A checkout's session-start context and `workspace.mjs context` name its project in full after
+`Task home: Oner project`. Use that id as `project`. `search` and `read` return it with the `team`
+and `writer` to copy into a team write. For a project of another repository, take the three from
+`oner projects list`, matched by repository link. When `writer` is null or missing, use `identify`
+with project, team and the person's chosen display name. A read-only project needs Team access. Only
+change access on request.
 
 All other commands take one JSON object on standard input and return JSON. Use a quoted
 here-document or send JSON directly from a process. Do not put task content in arguments.
@@ -47,23 +48,13 @@ out, and so do documents and references. Edit `bucket` to `archive` to archive a
 from `archive` to another bucket to restore it. A restored task stays out. Setting an open status
 also restores the record.
 
-For an Oner issue this table sets the status. When only your attempt is dropped and the issue
-still stands, go back to its earlier status, or to the closest one in `allowed`.
-
-| Moment | `status` |
-| --- | --- |
-| Recorded, with no plan to do it yet | `Backlog` |
-| Planned and not started | `To do` |
-| Work started, its open pull request covers only part of the issue, or a review sent it back for rework | `In progress` |
-| The author's work on the whole issue is done and waits for a review, a merge or a check of the result. For code, once the pull request that closes the issue opens | `In review` |
-| Work is not done and cannot go on without someone's answer or action | `Needs decision` |
-| Work stopped for now and will resume | `Paused` |
-| Merged or shipped, and verified | `Done` |
-| The issue will not be done | `Canceled` |
-| Another issue covers it | `Duplicate` |
+[The lifecycle](../skills/issue-tracker/references/writing.md#the-lifecycle) says which status
+each moment of the work takes.
 
 Reads use the local copy. Add `"refresh":true` to search or read to fetch team changes first.
-A failed refresh, warning or uncertain match is insufficient evidence to create a new issue.
+Refresh before deciding whether an issue matches or is already in progress. Before creating one,
+search with `all` too. A failed refresh, warning or uncertain match is insufficient evidence to
+create one.
 Use the UUID after lookup. The same displayed id can exist in several projects.
 A team task's `reference` follows a moved issue within that workspace and returns its
 current project id. Check the destination before editing. The technical task stays in
@@ -79,7 +70,8 @@ writes exit 1.
 * `pending` means the submission is saved locally. Retry in the same workspace after reconnecting.
   For a pending registration repeat `register`, then refresh the returned team task.
 * `blocked` means check the error, connection, permissions and writer before retrying.
-  Never send the text to a different project or tracker to work around a refusal.
+  Never create a replacement or send the text to another project or tracker to work around a
+  refusal.
 * `conflict` identifies fields changed by another writer. Read the current record and review
   both versions. To resolve a team edit, send a new edit with fresh before values, a new
   operation, and the returned `replace` and `replacesOperation`. Personal edits need only

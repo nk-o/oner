@@ -23,13 +23,13 @@ const allowed = { status: statuses, kind: kinds, bucket: Object.keys(buckets) };
 const usage = `oner projects list
 oner projects <command> --stdin
 
-Send one JSON object with project (the exact id from list) and the fields below.
+Send one JSON object with project (the exact id from the session context or list) and the fields below.
 ${Object.entries(commands).map(([name, keys]) => name + '  ' + keys.join(', ')).join('\n')}
 
 Reads use the local snapshot unless refresh is true. Read by id or uuid.
 Search current work by default, or set all to true to include completed and archived records.
 Finished work is in the archive bucket after 30 days. Edit bucket to archive or restore a record.
-Copy team and writer from list for team writes. Set a missing writer with identify.
+Copy team and writer from search, read or list for team writes. Set a missing writer with identify.
 Use a fresh lowercase UUID for operation, reused only for an identical retry.
 Create uses operation as the record uuid. Edit needs previous values in before.
 
@@ -97,7 +97,8 @@ function read(action, data, scope) {
   }
   const catalog = projects();
   requireInput(catalog.projects.some(p => p.id === project), 'Unknown project. Check oner projects list.');
-  const context = { freshness: refreshed ? 'current' : 'local', project, warning: catalog.warning, allowed: allowedIn(catalog, scope) };
+  const { version: team, writer = scope && null } = catalog.workspaces[scope] ?? {};
+  const context = { freshness: refreshed ? 'current' : 'local', project, team, writer, warning: catalog.warning, allowed: allowedIn(catalog, scope) };
   const shared = item => item.teamCopy
     ? projects(undefined, undefined, item.uuid, scope).items.find(row => row.uuid === item.uuid && row.scope === scope)
     : item;

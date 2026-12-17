@@ -64,22 +64,20 @@ redo what it breaks, then run the acknowledgement command shown and repeat the r
 
 Use the [checkout context](#what-an-agent-reads), the current local run or board entry, and
 `task list` to match a request to an existing task. Read the match with `task show <id>` and
-check its linked issue through [the tracker home]({{skills_dir}}/issue-tracker/SKILL.md#the-home).
-Read `oner:<uuid>` as a `reference` from the owning project. A moved issue returns its
-current project within the same workspace. Keep the existing execution task in its repository. If the tracker is unavailable, leave that
-work pending and pause, publish, or finish no team task until the issue can be read. A question gets an answer through the active client. Append a
+check its linked issue in [the task home]({{skills_dir}}/issue-tracker/SKILL.md#the-task-home).
+If the issue cannot be read, leave that work pending, and pause, publish, or finish no team
+task until it can. A question gets an answer through the active client. Append a
 follow-up to the existing result. Create or reuse one tracker issue for a result that can
 independently be assigned, deferred, or canceled. A request to create, assign, or defer a
 task ends with the stored assignment or deferral. It needs a separate instruction to start
-implementation. If the tracker search or create result is unknown, stop creation and check
-the outcome before retrying.
+implementation.
 
-- For an Oner issue, use a Projects edit for a requested human assignment. From the owning
-  checkout, use `oner projects register --stdin` with the confirmed project, team, writer,
-  issue uuid and a one-line goal. Keep the returned task ID for execution. Check
+- Set a requested human assignee on the issue with `oner projects edit`. From the owning
+  checkout, link the issue with `oner projects register`, per [the CLI
+  guide]({{repo_dir}}/docs/projects-cli.md). Keep the returned task ID for execution. Check
   `task refresh <id>` before continuing. A retry reuses this task without launching it.
-- Only for an explicitly selected external tracker, use `task add --outcome <stable tracker ID>
-  --tracker <issue URL> --goal "<one line>"` and read the human assignment back there.
+- An issue in an external tracker is registered per [external
+  trackers]({{skills_dir}}/issue-tracker/references/external.md#team-tasks).
 - Record the actual agent with `task set <id> --executor <name>` and a postponement with
   `task set <id> --disposition deferred`. Record the next action with `--next`, other team
   task dependencies with repeated `--depends-on`, and an accessible outcome with
@@ -99,7 +97,7 @@ the outcome before retrying.
   rules. At a new request read the task again before appending. A rule change needs
   `rules --ack --task <id> --revision <revision>` after reviewing the diff for that task.
 - Before a handoff, publication, or completion, use `task refresh <id>` and re-read the
-  actual issue through the tracker tools. A pull request for a linked run counts as
+  actual issue. A pull request for a linked run counts as
   publication. Resolve discrepancies, account for open requests
   and required checks, record the accessible result, and read both systems back after
   writing. A failed refresh or unshared edit leaves the outcome unconfirmed. Assignment

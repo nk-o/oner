@@ -36,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 
 import { checkMigrationConflict, projectRoot, projectState, relocatedPath, stateProject } from './project-state.mjs';
 import { workspacePath as store } from './oner-home.mjs';
+import { normalizeRemote } from './repo-context.mjs';
 import { commit, runLocked } from './state-lock.mjs';
 import { TeamRefusal, teamCommand } from './team.mjs';
 
@@ -57,20 +58,6 @@ function gitq(cwd, ...args) {
   } catch {
     return '';
   }
-}
-
-export function normalizeRemote(url) {
-  const trim = (text) => text.replace(/\/+$/, '').replace(/\.git$/, '');
-  const text = url.trim();
-  const scp = /^[^/@:]+@([^/:]+):(.+)$/.exec(text);
-  if (scp) return `${scp[1].toLowerCase()}/${trim(scp[2])}`;
-  const web = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+(?::\d+)?)\/(.+)$/i.exec(text);
-  if (web && !/^file:/i.test(text)) return `${web[1].toLowerCase()}/${trim(web[2])}`;
-  let path = text.replace(/^file:\/\//i, '');
-  try {
-    path = realpathSync(path);
-  } catch {}
-  return `file:${trim(path)}`;
 }
 
 // The same repository in any clone, whatever its folder is called.

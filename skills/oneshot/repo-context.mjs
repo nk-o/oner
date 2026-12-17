@@ -1,5 +1,48 @@
-import { lstatSync, opendirSync, realpathSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { lstatSync, opendirSync, readlinkSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+export function normalizeRemote(url) {
+  const trim = (text) => text.replace(/\/+$/, '').replace(/\.git$/, '');
+  const text = url.trim();
+  const scp = /^[^/@:]+@([^/:]+):(.+)$/.exec(text);
+  if (scp) return `${scp[1].toLowerCase()}/${trim(scp[2])}`;
+  const web = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+(?::\d+)?)\/(.+)$/i.exec(text);
+  if (web && !/^file:/i.test(text)) return `${web[1].toLowerCase()}/${trim(web[2])}`;
+  let path = text.replace(/^file:\/\//i, '');
+  try {
+    path = realpathSync(path);
+  } catch {}
+  return `file:${trim(path)}`;
+}
+
+function workspacePathWhileOffline(path) {
+  const suffix = [];
+  const visited = new Set();
+  for (let entry = path; !visited.has(entry);) {
+    visited.add(entry);
+    try { return join(realpathSync(entry), ...suffix); } catch (error) {
+      if (error.code !== 'ENOENT') return path;
+    }
+    const parent = dirname(entry);
+    if (parent === entry) break;
+    if (lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      entry = resolve(parent, readlinkSync(entry));
+    } else {
+      suffix.unshift(basename(entry));
+      entry = parent;
+    }
+  }
+  return path;
+}
+
+export function projectKeys(name, url) {
+  const address = url.split(/[?#]/)[0];
+  const path = address.replace(/^file:\/\//i, '');
+  const remote = normalizeRemote(isAbsolute(path) ? workspacePathWhileOffline(path) : address);
+  const scope = createHash('sha256').update(JSON.stringify([name, remote])).digest('hex');
+  return id => `team:${scope}:${id}`;
+}
 
 const dependency = (name) => name === 'node_modules' || name === 'vendor';
 const MAX_ENTRIES = 512;

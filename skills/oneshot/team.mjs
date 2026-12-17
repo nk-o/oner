@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { repositoryRoots } from './repo-context.mjs';
+import { projectKeys, repositoryRoots } from './repo-context.mjs';
 import { applyLifecycle, canonicalTask, entryHash, lifecycleOps, taskCommand, taskId, taskStatus, taskSummary, validateTask } from './team-tasks.mjs';
 
 export class TeamRefusal extends Error {}
@@ -1262,7 +1262,7 @@ export function createTeam(store, repo, name) {
     const role = roleIn(record, repo);
     const lines = [`Team project ${record.name} (${record.id})${compact ? '' : `: ${clip(record.purpose, 200)}`}`, `This repository: ${repo}${role ? `, role ${role}` : ''}`];
     const readOnly = !teamMode();
-    if (readOnly) lines.push('Rules only. Keep tasks and edits local.');
+    lines.push(readOnly ? 'Rules only. Keep tasks and edits local.' : `Task home: Oner project ${projectKeys(name, destination)(record.id)}`);
     const uses = record.uses.slice(0, 10).map((id) => {
       const used = state.get(resolveId(state, id));
       return used ? `${used.name} (${used.id}): ${clip(used.purpose, 100)}` : `${id} (missing)`;

@@ -307,8 +307,9 @@ screen holds or does goes to the product's specs.
 
 ## Issue trackers
 
-- When the work is for an issue in a tracker (Linear, GitHub Issues, Jira, any other), keep
-  that issue current through the `issue-tracker` skill. This is my standing permission to write
-  to the issues that skill puts in scope, and to no other issue.
+- When the work is for an issue, keep it current through the `issue-tracker` skill. Tasks live
+  in the Oner project the session context names as the task home, unless I or the project's
+  instructions select another tracker. This is my standing permission to write to the issues
+  that skill puts in scope, and to no other issue.
 - `lead` may also create what a plan I asked it to write needs: the project, milestones, owner
   issues and the decisions document.

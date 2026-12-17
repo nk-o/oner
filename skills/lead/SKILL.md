@@ -13,8 +13,9 @@ program, hands each stage to an executor, and keeps its owner issues current. Ea
 stage is an oneshot stage run, and `{{skills_dir}}/oneshot/series.mjs` holds the program's
 state. In the owner's dispatcher session, follow **From the dispatcher** before running the program.
 Read `{{skills_dir}}/oneshot/lanes/series.md` before step 2. The steps below name its
-steps and add only what the tracker and the executors change. **Initiatives** in the
-`issue-tracker` skill says what each tracker write holds.
+steps and add only what the tracker and the executors change.
+[Initiatives]({{skills_dir}}/issue-tracker/references/initiatives.md) says what each tracker
+write holds.
 
 In a checkout with Team access, apply [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks)
 when routing outcomes. Keep nested work and requests under the outcome; use the tracker for
@@ -22,14 +23,15 @@ its independent priority, responsible person, status and result.
 
 ## 1. Take the plan
 
-Choose [the tracker home]({{skills_dir}}/issue-tracker/SKILL.md#the-home) first. In Oner,
-use a task per outcome and a project document for decisions. Record dependencies in the
-team tasks. Keep milestones in the program. Store the scoped project id and each
-`oner:<uuid>` in `tracker.json`.
+The plan lives in [the task home]({{skills_dir}}/issue-tracker/SKILL.md#the-task-home): a task
+per outcome and a project document for decisions. Record dependencies in the team tasks. Keep
+milestones in the program. Store the scoped project id and each `oner:<uuid>` in
+`tracker.json`. With no home, the plan stays in the program folder, and the rest runs as an
+oneshot series with no tracker writes and no `tracker.json`.
 
-Done when the series log is open, the plan is in the tracker and read back, or in the
-program folder when the session has no tracker tool or no home in it, and each owner issue
-of a plan you did not write in this session has been checked against the code.
+Done when the series log is open, the plan is in the home and read back, or in the program
+folder when there is none, and each owner issue of a plan you did not write in this session has
+been checked against the code.
 
 Outside a **Dry run**, open the series log before anything else: the run log of `oneshot` step
 1, with `Lane. series`, a `Lead.` line, **Requests**, and a **Lane** holding this skill's steps,
@@ -39,7 +41,7 @@ The series log keeps its `Lead.` line when step 4 of `series.md` moves it.
 
 - **The user asks you to run a tracker project, milestone, or issue.** That request approves
   the plan's outcomes, their order, and its `Fixed` lines, not every step it proposes. Read
-  the owner issues, their blocked-by relations, and the decisions document, then check each
+  the owner issues, their order, and the decisions document, then check each
   owner issue against the code per **Decisions** in `AGENTS.md`. A finding the rules there
   settle goes under **Assumptions** in the series log with its source. Record user-visible reversible choices as
   `decided:` and continue. Only an outstanding stop-list item goes to step 3.
@@ -48,7 +50,7 @@ The series log keeps its `Lead.` line when step 4 of `series.md` moves it.
   decisions, and **Decide the split** in `series.md` sets where one pull request ends. Its exit
   is not a stop here: its offers and its closing line give way to the next sentence. Then
   write the plan into the project with one owner issue per outcome and a decisions
-  document. For an external tracker use milestones and blocked-by relations for the order. An owner issue states its outcome and how to tell it is met. A line the user
+  document. An owner issue states its outcome and how to tell it is met. A line the user
   wants built exactly as written goes under a `Fixed` heading, and a way to build the outcome
   is written as a proposal. The owner layer carries no path, commit, or code.
 
@@ -56,12 +58,6 @@ A view from another provider on the plan or its decisions goes through
 `{{skills_dir}}/external-review/ext-review.sh --ask <question file>`, which answers on a
 sanitized snapshot, never through a delegate on the real checkout. The question file follows
 that skill's rule on what context it may carry.
-
-With no tracker tool in the session, the plan stays in the program folder, and the rest runs
-as an oneshot series with no tracker writes and no `tracker.json`. A tracker tool that works
-but has no team or project for this repository is a question at the stop, with creating one
-as the recommendation when the user's other repositories use that tracker, and the plan waits
-in the program folder until it is answered.
 
 ## 2. Draft the stage map and executors
 
@@ -94,7 +90,7 @@ Bring unsupported choices and available alternatives to the stop.
 Done when the plan has approval and the log records any outstanding release consent.
 
 Show the stage map, executors and release facts. Ask once for any missing plan approval,
-unsettled tracker home, stop-list consent or release authorization per **The authorization**
+unsettled task home, stop-list consent or release authorization per **The authorization**
 in `series.md`. A request to run an approved plan supplies plan approval. Record a request
 to stop at the PR as `Outcome. pull request only`. With nothing left to ask, continue in the
 same turn. Build nothing before the plan is approved. Without the authorization, stage one
