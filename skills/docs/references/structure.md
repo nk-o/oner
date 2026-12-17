@@ -41,7 +41,11 @@ step 7 of `SKILL.md` fill the last two columns.
 - Order them as a new user meets them: the first result, the everyday jobs, the account and
   billing, then problems and contact. Name each after what the reader wants to get done or a
   noun they already use, never after an admin screen or an article type ("How-to guides").
-- Aim for five to eight in a section. A collection of one article joins its neighbor.
+- Good product docs run eight to 14 in a section and 60 to 85 rows. Fewer is better only while a
+  name still says what is inside, so never join two collections to reach a number: a feature
+  people know by name, with a workflow of its own, keeps its collection even with three articles.
+  A collection of one article joins its neighbor.
+- A name is one or two words, and a list of two nouns only when neither covers the other.
 - A family's articles go into a subcollection. Most sites keep it closed until the reader opens
   it, so thirty field types cost the sidebar a few rows. What most readers need stays out of it.
 - A section, or a tab where the platform calls it that, separates readers, not topics:
@@ -50,8 +54,12 @@ step 7 of `SKILL.md` fill the last two columns.
 
 ## Sidebar labels
 
-- One to four words, a, an and the aside, the one that sets the entry apart first. The article's title stays as long
-  as it needs to be, and `nav_title` carries the label.
+- One or two words, three when two would mislead, a, an and the aside. On Mintlify, Vercel, Amp,
+  Linear and six more docs sites, 82 percent of the labels have one or two. The article's title
+  stays as long as it needs to be, and `nav_title` carries the label.
+- The noun for the feature, never a list of what the page holds: "Pagination", not "Load More and
+  pages". The collection above it supplies the context, and the title and the search carry the
+  rest of the words.
 - A label never repeats its collection: under **Proofing**, "Settings" and "Invite clients". An
   article that would carry the collection's own name is labeled "Overview".
 - Neighbors share one form, all verbs or all nouns, where their types allow it.
@@ -82,6 +90,9 @@ Write the planned tree, the articles that stay included, into `tree.json`:
    would open first for each. When it picks a closed subcollection, show it the labels inside and
    ask again. Write its answers into **First pick**. A wrong pick means a label
    or a collection in the reader's way: rename or move it, and ask a new subagent.
+3. For a whole section redone, give two subagents the article list with each article's headings,
+   the questions, and these rules, but not your tree, and have each design the sidebar. Where
+   both differ from you in the same way, change the tree or write in `run.md` why not.
 
-Done when every question's first pick is its article, and the script prints no finding `run.md`
-does not explain.
+Done when every question's first pick is its article or `run.md` says why the pick also answers
+it, and the script prints no finding `run.md` does not explain.
