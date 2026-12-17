@@ -51,4 +51,4 @@ write plan.md only after approval.
 - Each stage ends with **Verify**: exact commands, and what to open and click for UI.
 
 Checkpoint: the stages as a numbered list, one line each with what proves it, and one line on
-the riskiest stage. Then stop; the build runs under `done` when the user says to start.
+the riskiest stage. Then stop; `implement` builds it when the user says to start.

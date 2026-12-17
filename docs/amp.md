@@ -43,9 +43,23 @@ repository has CI, from a release job that runs it with an Amp service account's
 
 ## Where WordPress work runs
 
-wp-env needs Docker. In an orb on the `nikita-macbook` provider dockerd does not start as the
-provider runs today: the container needs `--cap-add ALL`, a writable `/proc/sys`, the
-`cgroupfs` driver instead of systemd in `/etc/docker/daemon.json`, and the Compose plugin.
-With those four, `wp-env start` reached a working site in 2.5 minutes. Until the provider's
-`dispatch.sh` grants them, the `worktree` skill's WordPress reference sends wp-env work to a
-runner.
+wp-env needs Docker. The orb image ships dockerd but expects systemd to start it, and the
+`nikita-macbook` provider runs orbs in Apple `container` with `sleep` as PID 1. The provider's
+`~/.amp-orbs/dispatch.sh` therefore:
+
+- starts each orb with `--cap-add ALL`;
+- on every spawn, as root: remounts `/proc/sys` writable, sets `native.cgroupdriver=cgroupfs` in
+  `/etc/docker/daemon.json`, installs the Compose plugin once, and starts dockerd;
+- before pause and delete, stops Docker's containers and dockerd and removes its cgroups,
+  because `container stop` cannot kill Docker's nested cgroup.
+
+A proof orb thread cloned Redirect TXT, ran `wp-env start` (2m57s with a cold image pull),
+PHPUnit (`OK (44 tests, 177 assertions)`), a redirect over HTTP, and the admin screen in the
+orb's browser, then stopped wp-env. So WordPress work runs in orbs; a runner is the fallback when
+`docker info` fails.
+
+Security trade-off: `--cap-add ALL` and a writable `/proc/sys` let code in the orb act as root
+over its own VM's kernel (sysctls, mounts, devices). Apple `container` gives every orb its own
+lightweight VM, so this does not reach the Mac or other orbs, but an orb is no longer confined
+inside that VM. Code from a repository an orb clones runs with that power. Providers that share
+one kernel between orbs, such as Docker on Linux, should not copy these flags.

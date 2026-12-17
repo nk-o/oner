@@ -26,8 +26,9 @@ reviewers. That consent covers this skill's script and the review threads below,
 
    It makes a sanitized copy of the change under `.amp/in/`, runs the reviewer on that copy, and
    prints the path of the report. Read the report in full. Exit `4` means the CLI is not logged
-   in, `127` that it is not installed; then use the review thread below. A `timeout` report is
-   incomplete, never clean.
+   in, `127` that it is not installed; then use the review thread below. Each reviewer stops
+   after 10 minutes (`--timeout <minutes>` changes it), so a slow one cannot stall the run. A
+   `timeout` report is incomplete, never clean: rule on what it found and go on.
 
    In an orb, or where the CLI is missing: push the branch, then `create_thread` with
    `intent: "independent-review"`, `model` set to that provider's model (`openai/gpt-6.2-sol`,

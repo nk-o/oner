@@ -1,10 +1,8 @@
 # WordPress plugin checks
 
-wp-env needs Docker. An orb on the `nikita-macbook` provider cannot start Docker as that
-provider runs today (the container lacks the capabilities, writable `/proc/sys`, and cgroup
-driver dockerd needs), so run WordPress work that needs wp-env, PHPUnit, or Playwright on a
-runner. In an orb, run `docker info` first; if it fails, do the code and static checks there
-and say the wp-env checks need a runner.
+WordPress work normally runs in an orb, which has its own Docker (see `done`). On a runner,
+each worktree's wp-env gets its own ports from the worktree's port block, and heavy commands wait
+for the memory gate.
 
 - Read the project's scripts and the installed `@nk-crew/plugin-toolkit` version first. With
   0.7.0 or later, iterate with the focused PHPUnit or Playwright checks the project supports and

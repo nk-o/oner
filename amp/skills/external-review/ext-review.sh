@@ -21,13 +21,11 @@ claude_model="${CLAUDE_MODEL:-opus}"
 claude_effort="${CLAUDE_EFFORT:-high}"
 antigravity_model="${ANTIGRAVITY_MODEL:-gemini-4-neon}"
 antigravity_effort="${ANTIGRAVITY_EFFORT:-high}"
-# Seconds each voice may run before it is stopped. Grok reviews took a median of 16
-# minutes and up to 37 on this machine, and 16% of them never wrote more than a header.
-cursor_timeout="${CURSOR_TIMEOUT:-900}"
-grok_timeout="${GROK_TIMEOUT:-1800}"
-codex_timeout="${CODEX_TIMEOUT:-900}"
-claude_timeout="${CLAUDE_TIMEOUT:-900}"
-antigravity_timeout="${ANTIGRAVITY_TIMEOUT:-900}"
+# Seconds each voice may run before it is stopped, so one slow reviewer cannot stall a run.
+# Codex and Claude finished in 2 to 4 minutes on the Redirect TXT run; Grok ran past 15
+# without a report, and earlier Grok reviews took a median of 16 minutes. A stopped voice
+# keeps its partial findings in its file.
+review_timeout="${EXT_REVIEW_TIMEOUT:-600}"
 base=""
 intent=""
 mode=review
@@ -48,6 +46,8 @@ Usage: ext-review.sh [--provider cursor|grok|codex|claude|antigravity|all]
                whether the code achieves it, not whether it is the right goal.
   --ask        Answer a question from a file instead of reviewing a diff. The file
                must be readable and non-empty. A clean tree is accepted.
+  --timeout    Minutes each voice may run, login check included. Default: 10,
+               or EXT_REVIEW_TIMEOUT in seconds.
 
 No diff is assembled here. Each provider is told what to review and reads the
 repository through its own harness, because two agents that go looking differently
@@ -56,9 +56,9 @@ find different defects. That is the whole reason to run more than one.
 The voices run at the same time, and each one writes its own file. stdout carries
 the paths and nothing else, so a truncated stream can no longer eat a report.
 
-Each voice has a deadline including its login check, 20 minutes for Grok and 15 for the others,
-unless config.json sets externalReview.<voice>.timeoutMinutes. A voice past it is stopped with everything it
-started, its partial output stays in its file, and it is listed as `timeout`.
+Each voice has its own deadline including its login check, 10 minutes unless --timeout
+says otherwise. A voice past it is stopped with everything it started, its partial output
+stays in its file, and it is listed as `timeout`. The others keep running.
 
 Exit 0 when every voice that started finished, 1 when a provider or snapshot failed
 or a voice ran past its deadline, 2 on a bad argument or base ref, 3 when there is
@@ -82,6 +82,10 @@ while [ $# -gt 0 ]; do
     --model) need_value "$1" $#; model="$2"; shift 2 ;;
     --intent) need_value "$1" $#; intent="$2"; shift 2 ;;
     --ask) need_value "$1" $#; mode=consult; question_file="$2"; shift 2 ;;
+    --timeout)
+      need_value "$1" $#
+      case "$2" in ''|*[!0-9]*|0) echo 'ext-review: --timeout needs whole minutes above 0' >&2; exit 2 ;; esac
+      review_timeout=$(( $2 * 60 )); shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ext-review: unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -549,7 +553,7 @@ while [ -n "${pending// /}" ]; do
   overdue=""
   for voice in $pending; do
     pid="${voice}_pid"; pid="${!pid}"
-    limit="${voice}_timeout"; limit="${!limit}"
+    limit="$review_timeout"
     # The second look at .rc closes the race with a voice that wrote it and exited
     # between the first look and kill -0. A voice gone with no .rc was killed from outside.
     if [ -f "$outdir/$voice.rc" ] || ! kill -0 "$pid" 2>/dev/null; then
@@ -569,7 +573,7 @@ while [ -n "${pending// /}" ]; do
     stop_groups $leaders
     for voice in $overdue; do
       file="$outdir/$voice.md"
-      limit="${voice}_timeout"; limit="${!limit}"
+      limit="$review_timeout"
       if [ -f "$outdir/$voice.jsonl" ]; then stream_text "$voice" "$outdir/$voice.jsonl" >>"$file" 2>/dev/null || true; fi
       printf '\n===== %s: stopped at its %s-second deadline, this %s is incomplete =====\n' "$voice" "$limit" "$mode" >>"$file"
       if [ "$voice" = codex ] && [ -f "$outdir/codex.log" ]; then printf 'Its transcript so far is in %s.\n' "$outdir/codex.log" >>"$file"; fi

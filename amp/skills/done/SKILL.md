@@ -69,15 +69,21 @@ Re-run step 4 on what the fixes touch.
 - A separate thread only for independent work with a clear result: another repository, a long
   run, a production check. Tell it to report back with `send_thread_message`.
 - A large initiative of several independent threads lives in a Space.
-- Multi-stage work goes stage by stage in this thread, or one thread per stage when stages are
+- Multi-stage work gets a plan from `spec` and is built with `implement`, stage by stage in this thread, or one thread per stage when stages are
   independent. Never split work that shares files or ports.
 
 ## Where it runs
 
 In an orb, the repository is a fresh copy with its own network and Chrome: use the project's
 default ports and the orb's browser. On a runner (a shared machine), use `worktree` for ports
-and the memory gate, and the user's browser only through `bsk` when they ask. WordPress work
-that needs wp-env runs on a runner unless `docker info` works in the orb.
+and the memory gate, and the user's browser only through `bsk` when they ask.
+
+WordPress work runs in the orb like any other: the orb has Docker, so `wp-env start`, PHPUnit,
+and Playwright work there. wp-env mounts the plugin under the checkout's directory name, so
+`--env-cwd` is `wp-content/plugins/<that name>`. When the repository's `npm ci` runs `composer
+install` and the orb has no Composer, use `npm ci --ignore-scripts` and run Composer inside
+wp-env. Stop wp-env when the checks end. Only when `docker info` fails in the orb, do the code and
+static checks there and run the wp-env checks on a runner.
 
 ## Tracker
 
