@@ -684,7 +684,8 @@ test('current work stays separate from closed work and exact search opens an arc
     kind: ['task', 'task', 'task', 'bug', 'document', 'reference', 'idea'][i],
     status: ['To do', 'Done', 'Canceled', 'Duplicate', 'Done', 'Done', 'Done'][i],
     bucket: i === 4 ? 'library' : i >= 5 ? 'history' : 'work',
-    updatedAt: '2026-03-0' + (i + 1) + 'T09:00:00Z',
+    updatedAt: new Date(Date.now() - (9 - i) * 86400000).toISOString(),
+    ...(i >= 5 && { completedAt: '2026-01-01T09:00:00Z', archivedAt: i === 5 ? '2026-01-02T09:00:00Z' : null }),
   }));
   seed(records);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
@@ -700,12 +701,18 @@ test('current work stays separate from closed work and exact search opens an arc
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     return page.locator('main a[href*="item=record-"]').evaluateAll(rows => rows.map(a => new URL(a.href).searchParams.get('item')));
   };
-  for (const path of ['/', '/projects?view=people', '/projects?person=Robin', project,
+  for (const path of ['/', '/projects?view=people', project,
     ...['plans', 'people', 'activity'].map(bucket => project + '&bucket=' + bucket)]) {
     assert.deepEqual(await visible(path), ['record-0'], path);
   }
-  assert.deepEqual(await visible(project + '&bucket=library'), ['record-6', 'record-5', 'record-4']);
-  assert.deepEqual(await visible(project + '&bucket=completed'), ['record-6', 'record-5', 'record-4', 'record-3', 'record-2', 'record-1']);
+  assert.deepEqual(await visible(project + '&bucket=library'), ['record-4']);
+  assert.deepEqual(await visible('/projects?person=Robin'), ['record-4', 'record-0']);
+  for (const path of [project, '/projects?person=Robin']) {
+    assert.deepEqual(await visible(path + '&bucket=completed'), ['record-3', 'record-2', 'record-1']);
+    await page.getByRole('link', { name: 'Archive 2' }).tap();
+    await page.locator('main a[href*="item=record-6"]').waitFor();
+    assert.deepEqual(await visible(path + '&bucket=archive'), ['record-6', 'record-5']);
+  }
   await page.getByRole('button', { name: 'Search', exact: true }).tap();
   const search = page.getByRole('searchbox', { name: 'Search projects' });
   await search.waitFor();
@@ -714,7 +721,7 @@ test('current work stays separate from closed work and exact search opens an arc
   await search.fill('gallery');
   assert.equal(await hits.count(), 7);
   assert.equal(await hits.first().getAttribute('href'), '/projects?item=record-0');
-  const order = ['record-0', 'record-6', 'record-5', 'record-4', 'record-3', 'record-2', 'record-1'];
+  const order = ['record-0', 'record-4', 'record-3', 'record-2', 'record-1', 'record-6', 'record-5'];
   const keys = ['ArrowUp', 'ArrowDown', 'Control+k'];
   for (const first of keys) {
     for (const second of keys) {
@@ -734,7 +741,11 @@ test('current work stays separate from closed work and exact search opens an arc
   await search.press('Enter');
   await page.waitForSelector('article');
   assert.equal(await page.inputValue('[name=title]'), 'Archived gallery');
+  assert.equal(await page.locator('.crumbs > span').innerText(), 'TEST-15 · Archived');
   await page.locator('.metadata > summary').tap();
+  await page.getByRole('button', { name: 'Restore', exact: true }).tap();
+  await page.locator('.crumbs > span').getByText('TEST-15', { exact: true }).waitFor();
+  assert.equal((await getProjects()).items.find(i => i.uuid === 'record-5').bucket, 'library');
   const picker = page.getByRole('button', { name: 'Assignee', exact: true });
   await picker.tap();
   await page.getByLabel('Search Assignee').press('Escape');

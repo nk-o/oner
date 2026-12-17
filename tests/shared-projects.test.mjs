@@ -114,6 +114,42 @@ test('two clients share imported edits, new work, comments and moves without pub
   assert.equal(git('--git-dir', remote, 'show', 'HEAD:projects/work/catalog.json'), readFileSync(join(remote, '../projects/work/catalog.json'), 'utf8'));
 });
 
+test('teammates share an archived record in a file that versions without an archive can read', t => {
+  const { a, b, alex, git, remote } = setup(t);
+  const bucket = () => alex.request().items.find(i => i.uuid === guide.uuid).bucket;
+  assert.deepEqual(a({ action: 'edit', uuid: guide.uuid, before: { bucket: 'work', status: 'To do' },
+    changes: { bucket: 'archive', status: 'Done' } }), { uuid: guide.uuid });
+  b({ action: 'refresh' });
+  assert.equal(bucket(), 'archive');
+  const { edits: [edit], archive } = JSON.parse(git('--git-dir', remote, 'show', 'HEAD:projects/work/changes.json'));
+  assert.deepEqual(edit, { uuid: guide.uuid, comments: [], bucket: 'history', status: 'Done', updatedAt: edit.updatedAt, updatedBy: 'Robin' });
+  assert.deepEqual(archive, { [guide.uuid]: { closedAt: edit.updatedAt } });
+  assert.equal(b({ action: 'identify', name: 'Alex' }).writer, 'Alex');
+  assert.deepEqual(b({ action: 'edit', uuid: guide.uuid, before: { status: 'Done' }, changes: { status: 'To do' } }), { uuid: guide.uuid });
+  assert.equal(bucket(), 'work');
+});
+
+test('a private copy with only text edits follows the team in and out of the archive', t => {
+  const { a, alex, b, scope } = setup(t);
+  const copy = () => alex.request().items.find(i => i.uuid === guide.uuid);
+  const write = (before, changes) => {
+    assert.deepEqual(a({ action: 'edit', uuid: guide.uuid, before, changes }), { uuid: guide.uuid });
+    assert.equal(b({ action: 'refresh' }).error, undefined);
+  };
+  write({ status: 'To do', bucket: 'work' }, { status: 'Done', bucket: 'archive' });
+  alex.request({ action: 'comment', uuid: guide.uuid, scope, id: randomUUID(), text: 'Private note' });
+  assert.equal(copy().teamCopy, true);
+  assert.equal(copy().bucket, 'archive');
+  const { closedAt } = copy();
+  write({ bucket: 'archive' }, { bucket: 'work' });
+  assert.equal(copy().bucket, 'work');
+  assert.equal(copy().restored, true);
+  write({ status: 'Done' }, { status: 'To do' });
+  write({ status: 'To do' }, { status: 'Done' });
+  assert.notEqual(copy().closedAt, closedAt);
+  assert.equal(copy().restored, undefined);
+});
+
 test('failed deliveries keep their scope across offline retries, permission changes and reconnects', t => {
   const { a, robin, project, remote, git } = setup(t);
   const create = { action: 'create', uuid: randomUUID(), title: 'Retry once', kind: 'task' };

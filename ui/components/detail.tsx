@@ -1,12 +1,12 @@
 import { ChevronRight } from 'lucide-react';
 import { Status, statusOptions } from './status';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { buckets, contentLink, isDocument, kinds, mediaPath, relatedItem } from '../project-model.mjs';
+import { buckets, contentLink, homeBucket, isDocument, kinds, mediaPath, relatedItem } from '../project-model.mjs';
 import { bareLink } from './link';
 import { Picker, Summary } from './controls';
 import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
-import { agents, cap, choices, clean, current, path, peopleScope, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, archived, cap, choices, clean, completed, current, path, peopleScope, recordPath, useProjects, when, type RecordItem } from './model';
 import { External, Initial, Kind, Mark, ProjectPicker, ProjectRow } from './rows';
 
 function TextBlock({text,item}: {text:string; item:RecordItem}) {
@@ -51,6 +51,8 @@ function CopyPrompt({item}: {item: RecordItem}) {
 
 const labels = {status:'Status',assignee:'Assignee',executor:'Executor',project:'Project',bucket:'Filed in',kind:'Kind',plan:'Plan'};
 type Key = keyof typeof labels;
+// An archived main task would take its open subtasks out of sight.
+const {archive,...openBuckets} = buckets;
 
 export function Properties({item}: {item: RecordItem}) {
   const {roster,workspaceLabel,items,projects,projectFor,originals} = useProjects();
@@ -60,7 +62,7 @@ export function Properties({item}: {item: RecordItem}) {
   const plans = scoped.flatMap(i => i.project === item.project && i.plan || []);
   const options = {
     status:statusOptions(item.status),assignee:{'':'Unassigned',...Object.fromEntries(names.map(name => [name,name]))},
-    executor:{'':'None',...choices(executors)},bucket:buckets,kind:choices(kinds),plan:{'':'None',...choices(plans)},
+    executor:{'':'None',...choices(executors)},bucket:item.openSubtasks ? openBuckets : buckets,kind:choices(kinds),plan:{'':'None',...choices(plans)},
   };
   const keys = Object.keys(labels) as Key[];
   const fields = Object.fromEntries(keys.map(key => [key,item[key] ?? '']));
@@ -100,6 +102,8 @@ export function Properties({item}: {item: RecordItem}) {
           onClick={() => edit('status',values.status === 'Paused' ? 'In progress' : 'Paused',true)}>
           {values.status === 'Paused' ? 'Continue' : 'Pause'}
         </button>}
+        {archived(item) && values.bucket === 'archive' && <button type="button" disabled={dirty}
+          onClick={() => edit('bucket',homeBucket(item.kind),true)}>Restore</button>}
         <CopyPrompt item={item}/>
       </div>
       <div className="sheet">{keys.map(key => field(key, key === 'project' ?
@@ -153,9 +157,9 @@ export function Article({item}: {item: RecordItem}) {
   return <article onScroll={event => {
     if (discussion.current) follow.current = discussion.current.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().bottom;
   }}>
-    <div className="crumbs"><a href={path({project:item.project,bucket:item.bucket})}><Mark id={item.project}/>
+    <div className="crumbs"><a href={path({project:item.project,bucket:completed(item) ? 'completed' : item.bucket})}><Mark id={item.project}/>
       <span>{project ? projectLabel(project) : 'Unavailable project'}</span></a>
-      <ChevronRight size={14}/><span>{item.id}{item.agentActivity && ' · Agent record'}</span><div className="editor-actions"/></div>
+      <ChevronRight size={14}/><span>{item.id}{item.agentActivity && ' · Agent record'}{archived(item) && ' · Archived'}</span><div className="editor-actions"/></div>
     {item.teamCopy ? <a href={recordPath(item,true)}>Open team version</a> :
       item.localCopy ? <a href={recordPath(item,false)}>Open local version</a> : null}
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>

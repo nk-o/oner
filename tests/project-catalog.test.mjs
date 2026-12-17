@@ -125,7 +125,7 @@ test('pilot binding preserves provenance, local edits and filing through retries
   const { projects, items } = readProjects();
   const companion = projects.find(p => p.name === 'Companion').id;
   assert.equal(projects.some(p => p.id === pilot), false);
-  assert.deepEqual(items[0], { ...item, title: 'Edited guide', project: matched, updatedAt: items[0].updatedAt, statusType: undefined });
+  assert.deepEqual(JSON.parse(JSON.stringify(items[0])), { ...item, title: 'Edited guide', project: matched, updatedAt: items[0].updatedAt });
   assert.equal(edit({ project: matched }, { project: 'unknown' }).status, 400);
   assert.deepEqual(edit({ project: matched }, { project: companion }), { uuid: item.uuid });
   const localFile = join(root, 'projects/work/local.json');

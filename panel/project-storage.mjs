@@ -3,12 +3,13 @@ import { createHash } from 'node:crypto';
 import { constants, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commit } from '../skills/oneshot/state-lock.mjs';
-import { buckets, isMedia, kinds } from '../ui/project-model.mjs';
+import { isMedia, kinds } from '../ui/project-model.mjs';
+import { isStoredBucket } from './project-archive.mjs';
 
 export const pilot = 'visual-portfolio';
 export const present = value => typeof value === 'string' && value.trim().length > 0;
 export const hasLegacyWork = root => Boolean(lstatSync(join(root, 'products'), { throwIfNoEntry: false }));
-export const emptyChanges = () => ({ version: 1, items: [], edits: [] });
+export const emptyChanges = () => ({ version: 1, items: [], edits: [], archive: {} });
 
 export function submissionDigest(body) {
   const canonical = JSON.stringify(body, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -87,6 +88,7 @@ export function readChanges(folder, tracked = false, snapshot) {
   if (tracked && !snapshot && !trackedFile(folder, 'changes.json')) throw new Error('Unconfirmed team changes.');
   const changes = JSON.parse(raw);
   if (changes.version !== 1 || !Array.isArray(changes.items) || !Array.isArray(changes.edits)) throw new Error('Invalid work changes.');
+  changes.archive ??= {};
   return { raw, changes };
 }
 
@@ -118,7 +120,7 @@ export function records(rows, project) {
   const items = new Map();
   for (const item of rows) {
     if (!present(item.uuid) || !present(item.id) || !present(item.title) || !present(item.status) ||
-        !kinds.includes(item.kind) || !Object.hasOwn(buckets, item.bucket) || typeof item.description !== 'string' ||
+        !kinds.includes(item.kind) || !isStoredBucket(item.bucket) || typeof item.description !== 'string' ||
         ![item.creator, item.assignee, item.plan].every(v => v == null || typeof v === 'string') ||
         ![item.labels, item.related, item.relatedProjects].every(v => v == null || Array.isArray(v) && v.every(present)) ||
         !Array.isArray(item.comments) || !item.comments.every(c => typeof c?.body === 'string') ||

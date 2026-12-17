@@ -69,6 +69,8 @@ test('Projects CLI requires exact scope and reads Unicode, closed work and liter
   assert.equal(cli('search', { project, all: true }).items[0].status, 'Done');
   assert.equal(cli('edit', { ...edit, operation: randomUUID(), changes: { status: 'Backlog' } }, 1).state, 'conflict');
   assert.equal(cli('read', { project, uuid: item.uuid }).item.status, 'Done');
+  assert.equal(cli('edit', { ...edit, operation: randomUUID(), before: { bucket: 'work' }, changes: { bucket: 'archive' } }).state, 'confirmed');
+  assert.equal(cli('search', { project, all: true }).items[0].bucket, 'archive');
   cli('create', { project, operation: randomUUID(), title: 'ON-1 migration' });
   assert.equal(cli('search', { project, query: 'ON-1' }).items[0].title, 'ON-1 migration');
   assert.equal(cli('search', { project, query: 'ON-1', all: true }).items[0].uuid, item.uuid);
