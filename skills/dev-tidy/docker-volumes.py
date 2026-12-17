@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 import tempfile
+LIBRARY = Path.home().resolve() / "Library"
+
 
 def docker(*args):
     return subprocess.run(["docker", *args], capture_output=True, text=True, check=True).stdout
@@ -16,10 +18,11 @@ def docker(*args):
 # wp-env names a stack <folder>-<first 8 of md5 of its config path>, so an existing folder
 # that hashes to a volume's project can still start that stack.
 def owned(hashes, places):
+    private = [".git", "node_modules", ".Trash*", ".Spotlight-V100", ".DocumentRevisions-V100", ".TemporaryItems", ".fseventsd"]
+    skipped = [part for name in private for part in ("-name", name, "-o")]
     result = subprocess.run(
-        ["find", *map(str, places), "(", "-name", "node_modules", "-o", "-name", ".git", "-o", "-name", ".Trash",
-         "-o", "-path", str(Path.home() / "Library"), ")",
-         "-prune", "-o", "(", "-type", "d", "-o", "-name", ".wp-env*.json", ")", "-print0"], capture_output=True)
+        ["find", *map(str, places), "(", *skipped, "-path", str(LIBRARY), ")", "-prune",
+         "-o", "(", "-type", "d", "-o", "-name", ".wp-env*.json", ")", "-print0"], capture_output=True)
     # macOS privacy controls answer "Operation not permitted" for folders the user does own.
     unread = [line for line in result.stderr.decode(errors="replace").splitlines()
               if not line.endswith(("Permission denied", "No such file or directory"))]
@@ -29,7 +32,7 @@ def owned(hashes, places):
     for path in filter(None, result.stdout.split(b"\0")):
         config = path if path.endswith(b".json") else path + b"/.wp-env.json"
         # macOS reaches /tmp and /var through /private, and wp-env hashes the spelling it was given.
-        for spelling in {config, config.removeprefix(b"/private")}:
+        for spelling in {config, config[len(b"/private"):] if config.startswith(b"/private/") else config}:
             found.add(hashlib.md5(spelling).hexdigest()[:8])
     return hashes & found
 
@@ -58,9 +61,10 @@ def main():
     stacks = {key: value for key, value in stacks.items() if key[0] not in runtimes}
     if stacks:
         linked = [path for path in Path.home().iterdir() if path.is_symlink()]
-        disks = [disk for mount in (Path("/Volumes"), Path("/mnt"), Path("/media")) if mount.is_dir() for disk in mount.iterdir()]
+        disks = [disk for pattern in ("Volumes/*", "mnt/*", "media/*", "run/media/*/*") for disk in Path("/").glob(pattern)]
         places = {path.resolve() for path in [Path.home(), Path(tempfile.gettempdir()), Path("/tmp"), *linked, *disks, *args.root] if path.is_dir()} - {Path("/")}
-        places = [path for path in places if not any(other in path.parents for other in places)]
+        # The walk over the home folder skips ~/Library, so a place inside it needs its own.
+        places = [path for path in places if LIBRARY in path.parents or not any(other in path.parents for other in places)]
         try:
             live = owned({digest for _, digest in stacks}, places)
         except OSError as error:

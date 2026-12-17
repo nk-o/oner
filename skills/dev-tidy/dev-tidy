@@ -1407,14 +1407,6 @@ wp_env_idle() {
 
 is_doomed() { printf '%s' "$doomed_dirs" | grep -qxF "$1"; }
 
-# A missing checkout proves nothing while the disk it was on may be unplugged.
-may_be_unmounted() {
-  local path="$1"
-  case "$path" in /Volumes/*|/mnt/*|/media/*|/run/media/*) return 0 ;; esac
-  while [ ! -e "$path" ] && [ ! -L "$path" ]; do path="$(dirname "$path")"; done
-  [ ! -d "$path" ]
-}
-
 tidy_wp_env() {
   local home="$1" dir project src ids id runtime held keep
   [ -d "$home" ] || return 0
@@ -1464,7 +1456,7 @@ tidy_wp_env() {
       continue
     fi
 
-    if ! is_doomed "$src" && may_be_unmounted "$src"; then
+    if ! is_doomed "$src" && ! python3 "$(dirname "$SELF")/project_gone.py" "$src" 2>/dev/null; then
       kept "wp-env   $project" "checkout ${src/#$HOME/~} may be on an unmounted disk"
       continue
     fi

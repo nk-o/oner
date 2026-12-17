@@ -80,6 +80,22 @@ test('Supabase cleanup finishes a stack that an earlier run left half removed', 
   assert.equal(f.run('--yes', ...onlySupabase).status, 0); assert.equal(existsSync(dir), false);
 });
 
+test('a folder deleted from a disk counts as gone only while that disk is mounted', () => {
+  const result = python(`import sys
+sys.dont_write_bytecode=True;sys.path.insert(0,'skills/dev-tidy')
+import os,project_gone as m
+from pathlib import Path
+base=Path(sys.argv[1]);m.MOUNTS=[base/'Volumes'];(base/'Volumes/Disk').mkdir(parents=True)
+def ask(path):
+ try: return m.project_gone(path)
+ except ValueError: return 'kept'
+app=base/'Volumes/Disk/app';real=os.path.ismount
+print(ask(app), ask(base/'Volumes/Absent/app'), ask(Path('/tidy-fixture-absent/app')))
+os.path.ismount=lambda p: Path(p)==base/'Volumes/Disk' or real(p)
+print(ask(app), ask(base/'Volumes/Absent/app'))`, fixture().home);
+  assert.equal(result, 'kept kept kept\nTrue kept\n');
+});
+
 function docker(f, volumes) {
   const state = join(f.home, 'docker.json'); writeFileSync(state, JSON.stringify(volumes));
   writeFileSync(join(f.home, 'bin/docker'), `#!${process.execPath}
@@ -100,6 +116,9 @@ test('Docker cleanup removes unattached volumes nothing can use and keeps the re
   const project = join(f.home, 'work/plugin'); mkdirSync(project);
   const live = `wp-env-plugin-${hash(join(project, '.wp-env.json'))}`;
   const gone = `wp-env-plugin-${hash(join(f.home, 'work/deleted/.wp-env.json'))}`;
+  const cloud = join(f.home, 'Library/CloudStorage/Drive'); mkdirSync(join(cloud, 'shop'), { recursive: true });
+  symlinkSync(cloud, join(f.home, 'Drive'));
+  const linked = `wp-env-shop-${hash(join(cloud, 'shop/.wp-env.json'))}`;
   const runtime = `wp-env-other-${hash(join(f.home, 'work/other/.wp-env.json'))}`;
   mkdirSync(join(f.home, '.wp-env-second', runtime), { recursive: true });
   const read = docker(f, [
@@ -109,6 +128,7 @@ test('Docker cleanup removes unattached volumes nothing can use and keeps the re
     { Name: 'c'.repeat(64), Labels: compose('shop') },
     { Name: 'shop_database', Labels: null },
     { Name: `${live}_mysql`, Labels: compose(live) },
+    { Name: `${linked}_mysql`, Labels: compose(linked) },
     { Name: `${gone}_mysql`, Labels: compose(gone) },
     { Name: `${runtime}_mysql`, Labels: compose(runtime) },
   ]);
@@ -117,7 +137,7 @@ test('Docker cleanup removes unattached volumes nothing can use and keeps the re
   const normal = f.run('--yes', '--skip-git', '--skip-turbo', '--skip-supabase'); assert.equal(normal.status, 0, normal.stderr); assert.deepEqual(read(), before);
   const stop = f.run('--yes', '--stop-wp-env', ...onlyVolumes); assert.equal(stop.status, 1); assert.deepEqual(read(), before);
   const applied = f.run('--yes', ...onlyVolumes); assert.equal(applied.status, 0, applied.stderr + applied.stdout);
-  assert.deepEqual(read(), ['b'.repeat(64), 'c'.repeat(64), 'd'.repeat(64), 'shop_database', `${live}_mysql`, `${runtime}_mysql`].sort());
+  assert.deepEqual(read(), ['b'.repeat(64), 'c'.repeat(64), 'd'.repeat(64), 'shop_database', `${live}_mysql`, `${linked}_mysql`, `${runtime}_mysql`].sort());
 });
 
 test('Docker cleanup keeps wp-env volumes when the project search is refused', () => {
