@@ -23,10 +23,11 @@ So is the parent of one of these, for closing.
 ## The task home
 
 The session-start context names it: `Task home: Oner project <id>`. Pass that id as `project`
-to the commands in [the CLI guide]({{repo_dir}}/docs/projects-cli.md). Without a start hook, run
-`{{skills_dir}}/oneshot/workspace.mjs context` in the checkout, which prints the same line. The
-`personal` project is only for explicitly personal work. With no such line the project has no
-home, and the issue line reads `none (no tracker home)`.
+to the commands in [the CLI guide]({{repo_dir}}/docs/projects-cli.md). When that context has no
+such line, run `{{skills_dir}}/oneshot/workspace.mjs context` in the checkout the work is in. If it
+asks which of several projects owns the repository, ask the user. If it prints no line either, the
+project has no home, and the issue line reads `none (no tracker home)`. The `personal` project is
+only for explicitly personal work.
 
 Only the user, the linked task or the project's instructions can select an external tracker,
 such as GitHub Issues or Jira. An imported issue key, an old commit or an installed connector
@@ -37,8 +38,8 @@ When the home cannot be reached, keep the update pending and write it nowhere el
 
 ## Find the issue before the work
 
-Done when the run log's `Issue.` line names each issue the task belongs to, with the project id
-and `oner:<uuid>`, or reads `none (searched: <terms>)` or `none (no tracker home)`.
+Done when the run log's `Issue.` line names each issue the task belongs to, an Oner one by its
+project id and `oner:<uuid>`, or reads `none (searched: <terms>)` or `none (no tracker home)`.
 
 First take the issues the task already names: the brief, the branch name, the pull request,
 the spec. A stage of a series takes its series log's `Issue.` line, and a `lead` stage the

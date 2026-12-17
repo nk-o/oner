@@ -8,8 +8,8 @@ command is outside PATH, run the installed `~/.local/bin/oner` or the checkout's
 A checkout's session-start context and `workspace.mjs context` name its project in full after
 `Task home: Oner project`. Use that id as `project`. `search` and `read` return it with the `team`
 and `writer` to copy into a team write. For a project of another repository, take the three from
-`oner projects list`, matched by repository link. If the team has no writer, use `identify` with
-project, team and the person's chosen display name. A read-only project needs Team access. Only
+`oner projects list`, matched by repository link. When `writer` is null or missing, use `identify`
+with project, team and the person's chosen display name. A read-only project needs Team access. Only
 change access on request.
 
 All other commands take one JSON object on standard input and return JSON. Use a quoted

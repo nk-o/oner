@@ -78,8 +78,13 @@ test('Projects CLI requires exact scope and reads Unicode, closed work and liter
 });
 
 test('session context names the task home, and a search there returns what a write needs', t => {
-  const { cli, ws, connect } = fixture(t);
+  const { root, member, cli, ws, connect } = fixture(t);
   const team = connect('east', 'shop');
+  const newcomer = member('Robin', '.claude');
+  newcomer.git('remote', 'set-url', 'origin', 'https://example.test/team/shop.git');
+  newcomer.ws('connect', join(root, 'east.git'), '--workspace', 'east');
+  newcomer.ws('access', 'team', '--workspace', 'east');
+  assert.equal(newcomer.cli('search', { project: team.project }).writer, null);
   for (const context of [ws('context'), ws('context', '--hook')]) {
     assert.ok(context.split('\n').includes(`Task home: Oner project ${team.project}`), context);
   }

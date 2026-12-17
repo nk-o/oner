@@ -1262,7 +1262,7 @@ export function createTeam(store, repo, name) {
     const role = roleIn(record, repo);
     const lines = [`Team project ${record.name} (${record.id})${compact ? '' : `: ${clip(record.purpose, 200)}`}`, `This repository: ${repo}${role ? `, role ${role}` : ''}`];
     const readOnly = !teamMode();
-    lines.push(readOnly ? 'Rules only. Keep tasks and edits local.' : `Task home: Oner project ${projectKeys(name, config().remote)(record.id)}`);
+    lines.push(readOnly ? 'Rules only. Keep tasks and edits local.' : `Task home: Oner project ${projectKeys(name, destination)(record.id)}`);
     const uses = record.uses.slice(0, 10).map((id) => {
       const used = state.get(resolveId(state, id));
       return used ? `${used.name} (${used.id}): ${clip(used.purpose, 100)}` : `${id} (missing)`;

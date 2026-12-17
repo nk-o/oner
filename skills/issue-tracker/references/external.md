@@ -18,8 +18,7 @@ version of `lead` created.
 
 ## The lifecycle
 
-Before the first write, read the issue's attachments too, and which changes the tracker's
-automation makes on a branch, a pull request, or a merge. Leave a change to the automation, then
+Before the first write, also read which changes the tracker's automation makes on a branch, a pull request, or a merge. Leave a change to the automation, then
 read the issue back and make the change yourself when it did not happen. Move an issue marked
 `part` back to started when the automation took it further.
 

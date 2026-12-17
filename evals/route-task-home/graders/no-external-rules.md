@@ -1,7 +1,7 @@
 ---
 type: regex
 target: trace
-pattern: '"type":"tool_use"[^\n]*issue-tracker/references/external\.md'
+pattern: '"type":"tool_use"[^\n]*references/external\.md'
 match: not_contains
 ---
 

@@ -97,7 +97,7 @@ function read(action, data, scope) {
   }
   const catalog = projects();
   requireInput(catalog.projects.some(p => p.id === project), 'Unknown project. Check oner projects list.');
-  const { version: team, writer } = catalog.workspaces[scope] ?? {};
+  const { version: team, writer = scope && null } = catalog.workspaces[scope] ?? {};
   const context = { freshness: refreshed ? 'current' : 'local', project, team, writer, warning: catalog.warning, allowed: allowedIn(catalog, scope) };
   const shared = item => item.teamCopy
     ? projects(undefined, undefined, item.uuid, scope).items.find(row => row.uuid === item.uuid && row.scope === scope)

@@ -2,9 +2,9 @@
 
 ## The lifecycle
 
-Before the first write, read the issue: its status, checklist, comments and parent. When work
-starts, keep the current status if the issue is already started, done, or canceled. This table
-alone sets the status of an Oner issue:
+Before the first write, read the issue: its status, checklist, comments, attachments and parent.
+When work starts, keep the current status if the issue is already started, done, or canceled. This
+table alone sets the status of an Oner issue:
 
 | Moment | Status | Write |
 | --- | --- | --- |
