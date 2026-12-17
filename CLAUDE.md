@@ -46,3 +46,9 @@ after the app syncs the branch, because no edit hook fires when git brings the c
 - A one-line frontmatter value with `: `, ` #`, or a leading `[` goes in quotes. An unquoted
   `[a, b]` parses as a YAML list, and a host skips a skill whose frontmatter does not parse.
   The build refuses these shapes, and a `name` that differs from the skill's directory.
+
+## The Amp set
+
+`amp/` holds the set Amp receives, copied as it is, without the build: see `docs/amp.md`.
+After editing `amp/skills/`, `amp/AGENTS.md`, or `local/amp/`, run `node bin/amp-skills.mjs
+check`; publishing to Amp is `node bin/amp-skills.mjs publish`.

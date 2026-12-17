@@ -9,3 +9,4 @@ local/
 .update-check.json
 .panel-stats*
 /ui/components/node_modules/
+/.amp-skills/
