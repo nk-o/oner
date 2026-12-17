@@ -18,7 +18,7 @@ def docker(*args):
 # wp-env names a stack <folder>-<first 8 of md5 of its config path>, so an existing folder
 # that hashes to a volume's project can still start that stack.
 def owned(hashes, places):
-    private = [".git", "node_modules", ".Trash*", ".Spotlight-V100", ".DocumentRevisions-V100", ".TemporaryItems", ".fseventsd"]
+    private = [".git", "node_modules", ".Trash", ".Trashes", ".Spotlight-V100", ".DocumentRevisions-V100", ".TemporaryItems", ".fseventsd"]
     skipped = [part for name in private for part in ("-name", name, "-o")]
     result = subprocess.run(
         ["find", *map(str, places), "(", *skipped, "-path", str(LIBRARY), ")", "-prune",
@@ -60,12 +60,13 @@ def main():
     runtimes = {entry.name.lower() for home in args.home if home.is_dir() for entry in home.iterdir()}
     stacks = {key: value for key, value in stacks.items() if key[0] not in runtimes}
     if stacks:
-        linked = [path for path in Path.home().iterdir() if path.is_symlink()]
-        disks = [disk for pattern in ("Volumes/*", "mnt/*", "media/*", "run/media/*/*") for disk in Path("/").glob(pattern)]
-        places = {path.resolve() for path in [Path.home(), Path(tempfile.gettempdir()), Path("/tmp"), *linked, *disks, *args.root] if path.is_dir()} - {Path("/")}
-        # The walk over the home folder skips ~/Library, so a place inside it needs its own.
-        places = [path for path in places if LIBRARY in path.parents or not any(other in path.parents for other in places)]
         try:
+            linked = [path for path in Path.home().iterdir() if path.is_symlink()]
+            mounts = [path for path in map(Path, ("/Volumes", "/mnt", "/media", "/run/media")) if path.is_dir()]
+            disks = [disk for mount in mounts for disk in mount.iterdir()]
+            places = {path.resolve() for path in [Path.home(), Path(tempfile.gettempdir()), Path("/tmp"), *linked, *disks, *args.root] if path.is_dir()} - {Path("/")}
+            # The walk over the home folder skips ~/Library, so a place inside it needs its own.
+            places = [path for path in places if LIBRARY in path.parents or not any(other in path.parents for other in places)]
             live = owned({digest for _, digest in stacks}, places)
         except OSError as error:
             print(f"    ! could not search for wp-env projects, volumes kept: {error}")

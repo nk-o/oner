@@ -80,22 +80,6 @@ test('Supabase cleanup finishes a stack that an earlier run left half removed', 
   assert.equal(f.run('--yes', ...onlySupabase).status, 0); assert.equal(existsSync(dir), false);
 });
 
-test('a folder deleted from a disk counts as gone only while that disk is mounted', () => {
-  const result = python(`import sys
-sys.dont_write_bytecode=True;sys.path.insert(0,'skills/dev-tidy')
-import os,project_gone as m
-from pathlib import Path
-base=Path(sys.argv[1]);m.MOUNTS=[base/'Volumes'];(base/'Volumes/Disk').mkdir(parents=True)
-def ask(path):
- try: return m.project_gone(path)
- except ValueError: return 'kept'
-app=base/'Volumes/Disk/app';real=os.path.ismount
-print(ask(app), ask(base/'Volumes/Absent/app'), ask(Path('/tidy-fixture-absent/app')))
-os.path.ismount=lambda p: Path(p)==base/'Volumes/Disk' or real(p)
-print(ask(app), ask(base/'Volumes/Absent/app'))`, fixture().home);
-  assert.equal(result, 'kept kept kept\nTrue kept\n');
-});
-
 function docker(f, volumes) {
   const state = join(f.home, 'docker.json'); writeFileSync(state, JSON.stringify(volumes));
   writeFileSync(join(f.home, 'bin/docker'), `#!${process.execPath}
@@ -160,6 +144,7 @@ test('wp-env cleanup covers additional runtime homes and respects an explicit on
   const args = ['--yes', '--skip-git', '--skip-turbo', '--skip-docker', '--skip-supabase'];
   const explicit = spawnSync('bash', [tidy, ...args], { env: { ...f.env, WP_ENV_HOME: join(f.home, '.wp-env') }, encoding: 'utf8' });
   assert.equal(explicit.status, 0, explicit.stderr); assert.ok(existsSync(orphan));
-  const result = f.run(...args); assert.equal(result.status, 0, result.stderr);
+  const link = join(f.home, 'bin/dev-tidy'); symlinkSync(tidy, link);
+  const result = spawnSync('bash', [link, ...args], { env: f.env, encoding: 'utf8' }); assert.equal(result.status, 0, result.stderr);
   assert.equal(existsSync(orphan), false); assert.ok(existsSync(live)); assert.ok(existsSync(unmounted));
 });

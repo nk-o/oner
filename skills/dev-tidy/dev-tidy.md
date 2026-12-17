@@ -289,8 +289,9 @@ whose checkout still exists; their next start rebuilds them.
 The Supabase CLI keeps each local stack, its database included, under `~/.supabase/stacks` and
 records the project folder in the stack's `state.json`. A stack goes when that folder is gone and
 nothing runs from it. Its port reservations go too, because the CLI has no command that releases
-them. A stack stays when its project is there, was on a disk that may be unmounted, or cannot
-be read. A network share mounted inside the home folder looks like any other folder, so pass its
+them. A stack stays when its project is there, was on an external disk, or cannot be read. A
+missing folder there says nothing about whether the disk is only unplugged, so wp-env stacks follow
+the same rule. A network share mounted inside the home folder looks like any other folder, so pass its
 stack folder to `--keep` while the share is offline. `--skip-supabase`, `--stop-wp-env` and `--ports-only` leave every stack alone.
 
 ### Reading what was left

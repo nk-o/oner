@@ -121,7 +121,12 @@ if [ "${1:-}" = "--fetch-index" ]; then
   exit 0
 fi
 
-SELF="$(cd "$(dirname "$0")" 2>/dev/null && /bin/pwd -P)/$(basename "$0")"
+SELF="$0"
+while [ -L "$SELF" ]; do
+  link="$(readlink "$SELF")"
+  case "$link" in /*) SELF="$link" ;; *) SELF="$(dirname "$SELF")/$link" ;; esac
+done
+SELF="$(cd "$(dirname "$SELF")" 2>/dev/null && /bin/pwd -P)/$(basename "$SELF")"
 if [ "${1:-}" = --reclaim-docker-images ]; then
   shift
   helper="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().with_name("docker-images.py"))' "$0")" || exit 1
@@ -1456,9 +1461,13 @@ tidy_wp_env() {
       continue
     fi
 
-    if ! is_doomed "$src" && ! python3 "$(dirname "$SELF")/project_gone.py" "$src" 2>/dev/null; then
-      kept "wp-env   $project" "checkout ${src/#$HOME/~} may be on an unmounted disk"
-      continue
+    if ! is_doomed "$src"; then
+      python3 "$(dirname "$SELF")/project_gone.py" "$src"
+      case $? in
+        0) ;;
+        3) kept "wp-env   $project" "checkout ${src/#$HOME/~} may be on an unmounted disk"; continue ;;
+        *) changed "    ! could not check the checkout of $project; Python 3 is required"; had_errors=1; continue ;;
+      esac
     fi
 
     if [ "$stop_wp_env" = true ]; then
