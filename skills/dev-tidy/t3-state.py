@@ -71,7 +71,7 @@ def load_state():
 
 def is_task_folder(path):
     """A task over several repositories is a plain folder, and T3 records only the folder."""
-    return any(root in path.parents for root in [*managed_roots(), HOME / "scratch"]) and path.is_dir() and not (path / ".git").exists()
+    return any(root in path.parents for root in [*managed_roots(), (HOME / "scratch").resolve()]) and path.is_dir() and not (path / ".git").exists()
 
 
 def path_state(path, state=None):

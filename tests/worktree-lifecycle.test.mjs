@@ -705,7 +705,7 @@ test('T3 custom checkouts keep open, running and connected tasks in both cleanup
   }
 });
 
-test('a checkout inside a T3 task folder follows the state of that task', () => {
+test('a checkout inside a T3 task folder follows the state of that task', async () => {
   for (const place of ['worktrees/project/task', 'scratch/task']) {
     const f = fixture(); const original = f.worktree('feature');
     const task = join(realpathSync(f.root), 't3', place); const dir = join(task, 'checkout');
@@ -718,6 +718,13 @@ test('a checkout inside a T3 task folder follows the state of that task', () => 
     t3State(f, task); writeFileSync(join(dir, 'draft'), 'uncommitted work');
     assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(join(dir, 'draft')), place);
     rmSync(join(dir, 'draft'));
+    const shell = spawn('bash', ['-c', 'sleep 60; :'], { cwd: task, stdio: 'ignore' }); children.push(shell);
+    assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(dir), `${place} terminal in the task folder`);
+    const closed = new Promise(resolvePromise => shell.once('exit', resolvePromise)); shell.kill('SIGKILL'); await closed;
+    const sessions = join(f.env.DEV_TIDY_CODEX_HOME, 'sessions'); mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, 'inner.jsonl'), JSON.stringify({ type: 'session_meta', payload: { cwd: dir } }) + '\n');
+    assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(dir), `${place} session in the checkout`);
+    rmSync(sessions, { recursive: true });
     const applied = f.run(tidy, args);
     assert.equal(applied.status, 0, applied.stderr); assert.equal(existsSync(dir), false, place);
   }

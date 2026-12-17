@@ -756,6 +756,13 @@ release_ports() {
   changed "  ports     $dir (launch configuration saved in Oner)"
 }
 
+# The folder T3 records for a checkout: itself, or the task folder around it.
+t3_owner() {
+  local owner
+  owner="$(t3_query checkout "$1")"
+  case "$owner" in /*) printf '%s\n' "$owner" ;; *) printf '%s\n' "$1" ;; esac
+}
+
 t3_terminal_under() {
   local pid cwd
   while IFS="$(printf '\t')" read -r pid cwd; do
@@ -818,7 +825,7 @@ tidy_repo() {
     why=""
     case "$t3" in
       none) ;;
-      settled) t3_terminal_under "$dir" && why="T3 Code terminal or agent still open" ;;
+      settled) t3_terminal_under "$(t3_owner "$dir")" && why="T3 Code terminal or agent still open" ;;
       busy) why="T3 Code task running or has pending work" ;;
       open) why="T3 Code task not settled" ;;
       mismatch) why="T3 Code branch differs from checkout" ;;
@@ -877,7 +884,8 @@ tidy_repo() {
     # directory is called stops mattering once the commits in it are shown to be
     # in the default branch.
     sessions="$(session_state cwd "$dir")"
-    [ "$t3" = settled ] && sessions=""
+    # T3 answers for the sessions in the folder it records, not for one opened in a checkout inside.
+    [ "$t3" = settled ] && [ "$(t3_owner "$dir")" = "$dir" ] && sessions=""
     if [ -n "$why" ]; then
       :
     elif [ "$sessions" = open ]; then
@@ -1118,7 +1126,7 @@ drop_target() {
       none|settled) ;;
       *) echo "Refusing to drop $wt: T3 Code task active or state unavailable." >&2; exit 1 ;;
     esac
-    if [ "$t3" = settled ] && t3_terminal_under "$wt"; then
+    if [ "$t3" = settled ] && t3_terminal_under "$(t3_owner "$wt")"; then
       echo "Refusing to drop $wt: T3 Code terminal or agent still open." >&2; exit 1
     fi
     if busy_under "$wt"; then
