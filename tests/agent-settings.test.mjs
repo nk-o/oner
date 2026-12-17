@@ -27,7 +27,7 @@ test('every target ships the session references linked from its installed rules 
     const index = files.get('oner/session/index.md')?.data.toString();
     assert.ok(index, name);
     const links = [...index.matchAll(/\]\(([^)]+\.md)\)/g)].map((match) => match[1]);
-    assert.deepEqual(links, ['claude-code.md', 'codex.md', 'cursor.md', 't3-code.md'], name);
+    assert.deepEqual(links, ['claude-code.md', 'codex.md', 'cursor.md', 't3-code.md', 'amp.md'], name);
     for (const link of links) assert.ok(files.get(join('oner/session', link))?.data.length, `${name}: ${link}`);
     assert.equal(files.has(join(spec.skills, 'oneshot/SKILL.md')), false, name);
     if (!spec.sharesSkillsWith || !config.targets[spec.sharesSkillsWith].enabled) {
@@ -35,6 +35,19 @@ test('every target ships the session references linked from its installed rules 
       assert.ok(files.has(join(spec.skills, 'worktree/references/wordpress-plugins.md')), name);
     }
   }
+});
+
+test('amp gets its plugins with this checkout\'s absolute paths, and the guard plugin only while guard is on', () => {
+  const repo = resolve('.');
+  const dir = join(tmpdir(), 'oner-amp-test');
+  const on = renderTarget(repo, validateConfig({}, repo), 'amp', dir, { absolute: true });
+  const context = on.get('plugins/oner.ts').data.toString();
+  assert.ok(context.includes(`'${join(repo, 'bin/session-start.mjs')}'`));
+  assert.ok(context.includes(`'${join(dir, 'skills')}'`));
+  assert.ok(on.get('plugins/oner-guard.ts').data.toString().includes(`'${join(repo, 'bin/guard.mjs')}'`));
+  const off = renderTarget(repo, validateConfig({ guard: { enabled: false } }, repo), 'amp', dir, { absolute: true });
+  assert.ok(off.has('plugins/oner.ts'));
+  assert.equal(off.has('plugins/oner-guard.ts'), false);
 });
 
 test('native client calls belong in client reference files', () => {
