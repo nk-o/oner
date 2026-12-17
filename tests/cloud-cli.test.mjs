@@ -133,9 +133,8 @@ test('attempts hold a task for one run, and a run follows its attempt', async (t
   await f.signIn();
   const id = /t-[a-f0-9]{24}/.exec(f.ws('task', 'add', '--outcome', uuid, '--goal', 'Improve forms'))[0];
   assert.match(f.ws('task', 'start', id, '--executor', 'Codex'), /Started task .* as attempt a-[a-f0-9]{24}; Oner Cloud confirms it/);
-  const second = f.run(workspace, ['task', 'start', id]);
-  assert.equal(second.status, 2);
-  assert.match(second.stderr, /Alex Member holds this task/);
+  const attemptId = JSON.parse(f.ws('task', 'show', id)).attempt.id;
+  assert.match(f.ws('task', 'start', id), new RegExp(attemptId));
   assert.match(f.ws('context', '--task', id), new RegExp(`Team task ${id}: Improve forms[\\s\\S]*Status: running`));
   f.ws('task', 'entry', id, 'checks', 'unit', '--text', 'Tests pass', '--state', 'done');
   f.ws('task', 'set', id, '--next', 'Ship it');
@@ -222,4 +221,26 @@ test('a session is never sent to another cloud address than the one it was made 
   const moved = spawnSync(process.execPath, [workspace, 'context'], { cwd: f.checkout, env: { ...f.env, ONER_CLOUD_URL: 'http://127.0.0.1:9' }, encoding: 'utf8' });
   assert.equal(moved.status, 2);
   assert.match(moved.stderr, /belongs to .*oner login/);
+});
+
+test('after a pause and a restart the linked run follows the new attempt, and an own running attempt is reused', async (t) => {
+  const uuid = randomUUID();
+  const f = await fixture(t, { records: { [uuid]: { uuid, id: 'ONER-1', project: 'p-0123456789', title: 'Issue', status: 'To do', comments: [] } } });
+  await f.signIn();
+  const id = /t-[a-f0-9]{24}/.exec(f.ws('task', 'add', '--outcome', uuid, '--goal', 'Improve forms'))[0];
+  assert.equal(f.run(runner, ['open', '--lane', 'fix', '--slug', 'forms', '--team-task', id]).status, 0);
+  const first = JSON.parse(f.ws('task', 'show', id)).attempt.id;
+  f.ws('task', 'pause', id, '--no-code');
+  f.ws('task', 'start', id);
+  const second = JSON.parse(f.ws('task', 'show', id)).attempt.id;
+  assert.notEqual(first, second);
+  assert.equal(f.run(runner, ['next']).status, 0);
+  assert.match(f.ws('task', 'start', id), new RegExp(second));
+  // A commit origin does not hold is no handoff.
+  f.ws('task', 'pause', id, '--no-code');
+  f.ws('task', 'start', id);
+  const unpushed = f.run(workspace, ['task', 'pause', id, '--branch', 'feature/work', '--commit', 'a'.repeat(40)]);
+  assert.equal(unpushed.status, 2);
+  assert.match(unpushed.stderr, /Push feature\/work first/);
+  assert.equal(JSON.parse(f.ws('task', 'show', id)).attempt.state, 'running');
 });

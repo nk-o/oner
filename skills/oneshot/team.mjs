@@ -7,7 +7,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import { CloudRefusal, get, onerCloudDir, patch, post, signedIn } from './cloud.mjs';
+import { CloudRefusal, get, onerCloudDir, patch, post, signedIn, signedInMember } from './cloud.mjs';
 import { repositoryRoots } from './repo-context.mjs';
 
 export const TeamRefusal = CloudRefusal;
@@ -31,7 +31,8 @@ const sharedLink = (value) => {
 
 // The project that holds this repository, or null when none does or nobody is signed in.
 export function projectFor(repo, { timeoutMs } = {}) {
-  if (!signedIn()) return null;
+  // A path or commit key names this computer, not a repository the cloud could hold.
+  if (!signedIn() || /^(file|path|commit):/.test(repo)) return null;
   try {
     return get('/api/projects/by-repository', { repository: repo }, { timeoutMs });
   } catch (error) {
@@ -209,6 +210,9 @@ export function holdsHandoff(root, task) {
 export function startAttempt(repo, root, id, executor) {
   const project = needProject(repo);
   const task = readTask(project, repo, id);
+  // This member already holds the task (a start whose answer was lost, or one made by `task start`): that attempt is the one.
+  const own = task.attempt?.state === 'running' && task.attempt.holder === signedInMember()?.name ? task.attempt : null;
+  if (own) return { attempt: own.id, task, context: `${projectContext(project, repo, { compact: true })}\n${taskSummary(task).join('\n')}` };
   holdsHandoff(root, task);
   let started;
   try {
@@ -225,8 +229,10 @@ export function startAttempt(repo, root, id, executor) {
 export function checkHeld(repo, id, attempt) {
   const task = get(`/api/tasks/${encodeURIComponent(id)}`);
   const current = task.attempt;
-  if (current?.id === attempt && current.state === 'running') return task;
-  if (task.closed?.attempt === attempt) return task;
+  if (current?.id === attempt && current.state === 'running') return attempt;
+  if (task.closed?.attempt === attempt) return attempt;
+  // The same member started a newer attempt after a pause: the run goes on under it.
+  if (current?.state === 'running' && current.holder === signedInMember()?.name) return current.id;
   fail(`Attempt ${attempt} no longer holds team task ${id}; ${taskStatus(task)}. Continue where the task is held, or start it again.`);
 }
 
@@ -292,6 +298,10 @@ function taskCommand([action, id, section, key, extra], flags, repo, root) {
       const commit = one('commit');
       if (flags['no-code'] ? branch || commit : !/^[a-f0-9]{40}$/.test(commit ?? '') || !/^[\w./-]{1,200}$/.test(branch ?? '')) {
         fail('Pause with --branch <pushed branch> --commit <full commit ID>, or with --no-code when nothing is handed over.');
+      }
+      if (!flags['no-code']) {
+        const pushed = spawnSync('git', ['-C', root, 'ls-remote', 'origin', `refs/heads/${branch}`], { encoding: 'utf8' });
+        if (!pushed.stdout?.startsWith(commit)) fail(`Push ${branch} first: origin does not hold ${commit}. The attempt stays held.`);
       }
       if (one('next')) update(task, { next: one('next') });
       const paused = write(() => post(`/api/tasks/${task.id}/attempts/pause`, flags['no-code'] ? {} : { handoff: { branch, commit } }));

@@ -75,7 +75,8 @@ function cloudRead(action, data) {
     const needle = query.trim().toLowerCase();
     const words = needle.split(/\s+/).filter(Boolean);
     const found = words.length ? words.map(word => get('/api/records', { project, query: word, all: 'true' }).records) : [get('/api/records', { project, all: 'true' }).records];
-    const first = found[0].filter(item => found.every(rows => rows.some(row => row.uuid === item.uuid)));
+    const first = found[0].filter(item => found.every(rows => rows.some(row => row.uuid === item.uuid)))
+      .filter(item => words.every(word => !/^[a-z]+-\d+$/.test(word) || item.id.toLowerCase() === word || item.title.toLowerCase().includes(word)));
     const rows = first.filter(item => all || visible(item));
     const exact = rows.filter(item => item.id.toLowerCase() === needle);
     return { ...context, items: (exact.length ? exact : rows).map(summary) };
@@ -99,6 +100,7 @@ function register({ project, uuid, goal }) {
   const owner = get('/api/projects/by-repository', { repository: repo });
   requireInput(owner.id === project, 'Run in a checkout whose repository belongs to this project.');
   const record = get(`/api/records/${encodeURIComponent(uuid)}`);
+  requireInput(record.project === project, 'Register the issue in its current project.');
   const { id } = ensureTask(owner, repo, { uuid: record.uuid, goal });
   return { state: 'confirmed', task: id, tracker: 'oner:' + record.uuid };
 }
@@ -113,6 +115,8 @@ function cloudWrite(action, data) {
     const created = post('/api/records', { operation, project, title: data.title, description: data.description, kind: data.kind ?? 'task' });
     return { state: 'confirmed', uuid: created.uuid, operation };
   }
+  const current = get(`/api/records/${encodeURIComponent(uuid)}`);
+  requireInput(current.project === project, 'No unique record here. Check the project and uuid.');
   if (action === 'comment') {
     requireInput(present(data.text), 'Give the comment some text.');
     post(`/api/records/${encodeURIComponent(uuid)}/comments`, { operation, text: data.text });
@@ -120,6 +124,10 @@ function cloudWrite(action, data) {
   }
   requireInput(object(data.before) && object(data.changes) && Object.keys(data.changes).length &&
     Object.keys(data.changes).every(key => Object.hasOwn(data.before, key)), 'Supply before and changes for each edited field.');
+  for (const [key, values] of Object.entries(allowed)) {
+    const value = data.changes[key];
+    requireInput(value === undefined || values.includes(value), `Choose a ${key}: ${values.join(', ')}.`);
+  }
   patch(`/api/records/${encodeURIComponent(uuid)}`, { operation, before: data.before, changes: data.changes });
   return { state: 'confirmed', uuid, operation };
 }

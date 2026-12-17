@@ -53,8 +53,8 @@ function api(method, url, body) {
     const rec = Object.values(state.records).find((r) => r.uuid === lower(m[1]) || r.id === m[1]);
     if (!rec) return refuse(404, 'not_found', 'No such record');
     if (m[2]) {
-      rec.comments.push({ id: body.operation, author: me.name, body: body.text });
-      return { body: rec.comments.at(-1) };
+      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, body: body.text });
+      return { body: rec.comments.find((c) => c.id === body.operation) };
     }
     if (method === 'PATCH') {
       if (state.operations.has(body.operation)) return { body: rec };

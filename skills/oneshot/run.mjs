@@ -489,7 +489,8 @@ function main([command, ...args]) {
   if (teamTask && (step || completion)) {
     if (attempt) {
       try {
-        checkHeld(teamRepoKey(root), teamTask, attempt);
+        const holding = checkHeld(teamRepoKey(root), teamTask, attempt);
+        if (holding !== attempt) lines[attemptAt] = `Team attempt. ${holding}`;
       } catch (error) {
         throw new Refusal(error.message);
       }

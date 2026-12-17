@@ -84,7 +84,8 @@ A team shares its projects, rules, records, technical tasks and attempts through
 A signed-in member gets a checkout's project and rules when its origin is a repository of a
 cloud project, and [an agent can register a
 project](skills/oneshot/references/team.md#registering-a-project). Without a sign-in Oner works
-on local data only and makes no network call. Team data is no longer stored in a Git workspace;
+on local data only and makes no network call. Signed in, a session start sends the checkout's
+Git origin to Oner Cloud to find its project. Team data is no longer stored in a Git workspace;
 the repository that held it is archived.
 
 ## 2. Check the machine, without asking
