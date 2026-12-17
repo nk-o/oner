@@ -374,6 +374,9 @@ function renderOutputs(ctx, spec, dir, config, writes) {
   const consent = savedConsent(config);
   if (consent) instructions += '\n## Saved consent\n\n' + consent + '\n';
   for (const [rel, part] of instructionFiles(spec, instructions)) out.set(rel, { data: Buffer.from(part), mode: 0o644 });
+  for (const [rel, template] of Object.entries({ ...spec.files, ...writes.files })) {
+    out.set(rel, { data: render(join(ctx.repo, template), rel), mode: 0o644 });
+  }
   return out;
 }
 
@@ -398,7 +401,7 @@ function instructionFiles(spec, text) {
 // What the agent settings in config.json write into this agent: keys by JSON
 // file, config.toml keys and tables, and sections for its instructions.
 function optionWrites(spec, config) {
-  const out = { json: {}, toml: { keys: {}, tables: {} }, rules: [] };
+  const out = { json: {}, toml: { keys: {}, tables: {} }, rules: [], files: {} };
   for (const [name, applies] of Object.entries(OPTIONS)) {
     if (!spec.options?.[name] || !applies(config)) continue;
     const write = spec.options[name](config);
@@ -406,6 +409,7 @@ function optionWrites(spec, config) {
     Object.assign(out.toml.keys, write.toml?.keys);
     for (const [table, keys] of Object.entries(write.toml?.tables ?? {})) out.toml.tables[table] = { ...out.toml.tables[table], ...keys };
     if (write.rules) out.rules.push(write.rules);
+    Object.assign(out.files, write.files);
   }
   return out;
 }

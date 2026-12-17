@@ -108,6 +108,7 @@ skill twice.
 | GitHub Copilot CLI | `~/.copilot/skills` | `~/.copilot/copilot-instructions.md` | `agents/*.agent.md` | none |
 | OpenCode | the Claude Code copy while that target is on | `~/.config/opencode/AGENTS.md` | `agents/*.md` | none |
 | Grok Build | the Claude Code copy while that target is on | `~/.grok/AGENTS.md` | none | `hooks/agent-config.json` |
+| Amp | `~/.config/amp/skills` | `~/.config/amp/AGENTS.md` | none | plugins in `~/.config/amp/plugins` |
 
 An agent is on by default when its directory exists. Antigravity keeps its files inside
 `~/.gemini`, so that folder turns the Gemini CLI on only when the Gemini CLI itself left something there. The hook
@@ -115,6 +116,14 @@ that keeps an unattended `/oneshot` run going works in Claude Code and Codex. Th
 Copilot, OpenCode, and Grok targets follow each tool's documentation and have not been run against
 the tool itself. For Antigravity, `agy plugin validate` accepts the rendered skills, rules,
 subagents, and hook, and no session has run with them yet.
+
+### Amp
+
+Amp reads `~/.config/amp/skills` before `~/.claude/skills`, so its own copy masks the Claude
+Code one and every skill is listed once. The `oner` plugin runs the session-start context on
+each thread's first turn, and with `guard` on, the `oner-guard` plugin refuses the same
+commands the Claude Code hook does. Both load in the Amp CLI and in threads on a runner on
+this computer. Threads in an orb run elsewhere and get none of these files.
 
 ### Antigravity
 

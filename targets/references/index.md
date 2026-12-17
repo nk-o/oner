@@ -9,5 +9,6 @@ the reference for the running provider as well when it runs inside another clien
 | Codex | [Codex](codex.md) |
 | Cursor | [Cursor](cursor.md) |
 | T3 Code | [T3 Code](t3-code.md) |
+| Amp | [Amp](amp.md) |
 
 For other sessions, use the host's supported mechanisms and the shared rules in `AGENTS.md`.
