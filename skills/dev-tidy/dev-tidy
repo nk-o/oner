@@ -4,7 +4,7 @@
 # machine. Not tied to any repository — point it at a root and it walks the
 # git checkouts it finds.
 #
-# Four kinds of leftovers, in the order they cost the most:
+# The leftovers, in the order they cost the most:
 #
 #   worktrees  git worktrees whose pull request is already merged or closed,
 #              including the detached ones the editor creates. Each keeps a
@@ -16,13 +16,17 @@
 #   branches   local branches whose pull request is merged or closed.
 #   wp-env     WordPress stacks whose plugin checkout is gone. Each one keeps six
 #              containers, four volumes, four images, and its own WordPress
-#              install under ~/.wp-env.
+#              install under ~/.wp-env or a ~/.wp-env-* home.
+#   supabase   Local Supabase stacks whose project folder is gone, with their
+#              databases and port reservations.
 #   turbo      Turborepo cache entries older than a week, in every checkout and
 #              worktree. All worktrees of a repository write into the primary
 #              checkout's cache, which grows by gigabytes a day.
 #   docker     untagged images, stale build cache, and superseded versions of
 #              images a dev CLI re-pulls on every upgrade (local database and
-#              service stacks keep every version ever pulled).
+#              service stacks keep every version ever pulled), and volumes no
+#              container references: unnamed ones, and those of wp-env projects
+#              that no longer exist.
 #
 # A worktree or branch is removed on any of three proofs. Its tip is exactly
 # the commit the pull request carried. Or it has commits of its own and every
@@ -54,9 +58,11 @@
 #   --jobs N         Pull request indexes to fetch at once. Default: 8.
 #   --skip-docker    Leave Docker images and build cache alone.
 #   --skip-wp-env    Leave wp-env stacks alone.
+#   --skip-supabase  Leave local Supabase stacks alone.
 #   --skip-git       Leave worktrees, servers, and branches alone.
 #   --skip-turbo     Leave Turborepo caches alone.
-#   --reclaim-caches PLAN  Preview ignored node_modules and .next in idle T3 worktrees.
+#   --reclaim-caches PLAN  Preview ignored node_modules and .next in idle T3 worktrees,
+#                    and in the repositories inside settled T3 task folders.
 #                    Apply with --yes and the approved plan.
 #                    Keep code and task history. Dependencies must be reinstalled.
 #   --stop-wp-env    Stop idle wp-env containers, preserving databases and uploads.
@@ -140,6 +146,7 @@ quiet=false
 show_kept=false
 skip_docker=false
 skip_wp_env=false
+skip_supabase=false
 skip_git=false
 skip_turbo=false
 reclaim_caches=false
@@ -169,17 +176,18 @@ while [ $# -gt 0 ]; do
     --capabilities) capabilities=true; shift ;;
     --chrome-clones) chrome_clones=true; shift ;;
     --yes) apply=true; shift ;;
-    --ports-only) ports_only=true; skip_docker=true; skip_wp_env=true; skip_turbo=true; shift ;;
+    --ports-only) ports_only=true; skip_docker=true; skip_wp_env=true; skip_supabase=true; skip_turbo=true; shift ;;
     --quiet) quiet=true; shift ;;
     --kept) show_kept=true; shift ;;
     --skip-docker) skip_docker=true; shift ;;
     --skip-wp-env) skip_wp_env=true; shift ;;
+    --skip-supabase) skip_supabase=true; shift ;;
     --skip-git) skip_git=true; shift ;;
     --skip-turbo) skip_turbo=true; shift ;;
     --reclaim-caches)
       [ -n "${2:-}" ] && [[ "$2" != -* ]] || { echo "--reclaim-caches requires a plan file." >&2; exit 1; }
       reclaim_caches=true; cache_plan="$2"; shift 2 ;;
-    --stop-wp-env) stop_wp_env=true; shift ;;
+    --stop-wp-env) stop_wp_env=true; skip_supabase=true; shift ;;
     --purge-wp-env) purge_wp_env=true; shift ;;
     --root)
       [ -n "${2:-}" ] || { echo "--root requires a path." >&2; exit 1; }
@@ -1235,6 +1243,38 @@ cache_reclaimable() {
   python3 -c 'import os,sys; sys.exit(os.stat(sys.argv[1]).st_dev != os.lstat(sys.argv[2]).st_dev)' "$dir" "$cache"
 }
 
+# A checkout T3 records itself only has to be idle. One inside a task folder needs the task settled.
+cache_idle() {
+  resource_idle "$2" idle || return 1
+  [ "$1" != "$2" ] || return 0
+  [ "$(t3_query idle "$1")" != busy ] && [ "$(t3_query path "$2")" = settled ] && ! open_run_in "$1"
+}
+
+collect_caches() {
+  local dir="$1" task="$2" caches cache kb
+  printf '%s' "$keep_dirs" | grep -qxF -e "$dir" -e "$task" && return 0
+  [ ${#cache_dirs[@]} -eq 0 ] || ! printf '%s\n' "${cache_dirs[@]}" | grep -qxF "$dir" || return 0
+  # The activity checks below cost seconds per checkout, so one without caches never reaches them.
+  caches="$(find "$dir" -xdev -name .git -prune -o -type d \( -name node_modules -o -name .next \) -print -prune 2>/dev/null)"
+  [ -n "$caches" ] || return 0
+  [ "$dir" != "$task" ] || [ "$(t3_query idle "$dir")" = idle ] || return 0
+  cache_idle "$dir" "$task" || { kept "caches $dir" "task, process, or oneshot run still active or unknown"; return 0; }
+  while IFS= read -r cache; do
+    case "$cache" in */node_modules|*/.next) ;; *) continue ;; esac
+    cache_reclaimable "$dir" "$cache" || continue
+    kb="$(du -sk "$cache" 2>/dev/null | cut -f1)"
+    [ -n "$kb" ] && [ "$kb" -gt 0 ] || continue
+    if [ "$apply" = true ] && ! printf '%s\n' "$approved_caches" | grep -qxF -- "$cache"; then
+      echo "Cache not in the approved cache plan: $cache. Run a new preview." >&2
+      exit 1
+    fi
+    cache_paths+=("$cache")
+    cache_dirs+=("$dir")
+    cache_tasks+=("$task")
+    cache_sizes+=("$kb")
+  done < <(printf '%s\n' "$caches")
+}
+
 if [ "$reclaim_caches" = true ] && [ "$ports_only" = false ]; then
   cache_plan_header='dev-tidy cache plan 1'
   if [ "$apply" = true ]; then
@@ -1246,40 +1286,28 @@ if [ "$reclaim_caches" = true ] && [ "$ports_only" = false ]; then
     fi
   fi
   load_procs
-  seen_caches=""
   cache_paths=()
   cache_dirs=()
+  cache_tasks=()
   cache_sizes=()
   cache_rm_args=(-rf --one-file-system)
   [ "$(uname)" != Darwin ] || cache_rm_args=(-rfx)
-  for root in "${roots[@]}"; do
-    cache_gitdirs="$(find "$root" -maxdepth "$depth" -name .git -prune -print 2>/dev/null)"
+  # Every worktree lists all of its siblings, so the list is made unique before anything is checked.
+  while IFS= read -r dir; do
+    [ ! -f "$dir/.git" ] || collect_caches "$dir" "$dir"
+  done < <(for root in "${roots[@]}"; do
+    find "$root" -maxdepth "$depth" -name .git -prune -print 2>/dev/null | while IFS= read -r gitdir; do
+      git -C "$(dirname "$gitdir")" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0, 10)}'
+    done
+  done | sort -u)
+  # A T3 task over several repositories is a plain folder with the checkouts inside, and T3
+  # has no record for the checkouts themselves.
+  while IFS= read -r task; do
+    case "$task" in /*) ;; *) continue ;; esac
     while IFS= read -r gitdir; do
-      while IFS= read -r dir; do
-        [ -f "$dir/.git" ] || continue
-        printf '%s' "$seen_caches" | grep -qxF "$dir" && continue
-        seen_caches="${seen_caches}${dir}
-"
-        [ "$(t3_query idle "$dir")" = idle ] || continue
-        printf '%s' "$keep_dirs" | grep -qxF "$dir" && continue
-        resource_idle "$dir" idle || { kept "caches $dir" "task, process, or oneshot run still active or unknown"; continue; }
-        caches="$(find "$dir" -xdev -name .git -prune -o -type d \( -name node_modules -o -name .next \) -print -prune 2>/dev/null)"
-        while IFS= read -r cache; do
-          case "$cache" in */node_modules|*/.next) ;; *) continue ;; esac
-          cache_reclaimable "$dir" "$cache" || continue
-          kb="$(du -sk "$cache" 2>/dev/null | cut -f1)"
-          [ -n "$kb" ] && [ "$kb" -gt 0 ] || continue
-          if [ "$apply" = true ] && ! printf '%s\n' "$approved_caches" | grep -qxF -- "$cache"; then
-            echo "Cache not in the approved cache plan: $cache. Run a new preview." >&2
-            exit 1
-          fi
-          cache_paths+=("$cache")
-          cache_dirs+=("$dir")
-          cache_sizes+=("$kb")
-        done < <(printf '%s\n' "$caches")
-      done < <(git -C "$(dirname "$gitdir")" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0, 10)}')
-    done < <(printf '%s\n' "$cache_gitdirs")
-  done
+      [ -n "$gitdir" ] && collect_caches "$(dirname "$gitdir")" "$task"
+    done < <(find "$task" -xdev \( -name node_modules -o -name .next \) -prune -o -name .git -prune -print 2>/dev/null)
+  done < <(t3_query folders)
   if [ "$apply" = false ]; then
     {
       printf '%s\n' "$cache_plan_header"
@@ -1300,7 +1328,7 @@ except OSError as error:
     kb="${cache_sizes[i]}"
     if [ "$apply" = true ]; then
       cache_reclaimable "$dir" "$cache" || continue
-      resource_idle "$dir" idle || { kept "cache $cache" "activity changed since measurement"; continue; }
+      cache_idle "$dir" "${cache_tasks[i]}" || { kept "cache $cache" "activity changed since measurement"; continue; }
       if ! rm "${cache_rm_args[@]}" "$cache"; then
         had_errors=1
         continue
@@ -1320,7 +1348,8 @@ fi
 # started in. That mount is the only link back to the checkout, and it is enough:
 # once the checkout is gone the stack can never be started again, so its database
 # is unreachable whatever we do with it.
-WP_ENV_HOME="${WP_ENV_HOME:-$HOME/.wp-env}"
+wp_env_homes=("${WP_ENV_HOME:-$HOME/.wp-env}")
+[ -n "${WP_ENV_HOME:-}" ] || wp_env_homes+=("$HOME"/.wp-env-*)
 
 # The generator folds a long mount onto its own line and quotes a short one, so
 # strip the list marker and the quotes before looking for the mount point.
@@ -1372,9 +1401,9 @@ wp_env_idle() {
 is_doomed() { printf '%s' "$doomed_dirs" | grep -qxF "$1"; }
 
 tidy_wp_env() {
-  [ -d "$WP_ENV_HOME" ] || return 0
-  local dir project src ids id runtime held keep
-  for dir in "$WP_ENV_HOME"/*/; do
+  local home="$1" dir project src ids id runtime held keep
+  [ -d "$home" ] || return 0
+  for dir in "$home"/*/; do
     [ -d "$dir" ] || continue
     dir="${dir%/}"
     project="$(basename "$dir")"
@@ -1463,9 +1492,25 @@ if [ "$skip_wp_env" = false ] && command -v docker >/dev/null 2>&1; then
     [ "$stop_wp_env" = false ] || load_procs
     say
     say "wp-env"
-    tidy_wp_env
+    for home in "${wp_env_homes[@]}"; do tidy_wp_env "$home"; done
   else
     say "Docker not running — wp-env skipped."
+  fi
+fi
+
+# --- supabase -------------------------------------------------------------
+
+if [ "$skip_supabase" = false ] && [ -d "$HOME/.supabase/stacks" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    say
+    say "Supabase"
+    supabase_args=()
+    [ "$apply" = false ] || supabase_args+=(--yes)
+    [ "$show_kept" = false ] || supabase_args+=(--kept)
+    while IFS= read -r keep; do [ -z "$keep" ] || supabase_args+=(--keep "$keep"); done < <(printf '%s' "$keep_dirs")
+    python3 "$(dirname "$SELF")/supabase-stacks.py" ${supabase_args[@]+"${supabase_args[@]}"} || had_errors=1
+  else
+    say "Python 3 not found — Supabase stacks skipped."
   fi
 fi
 
@@ -1561,6 +1606,15 @@ if [ "$skip_docker" = false ] && command -v docker >/dev/null 2>&1; then
     if [ "$dangling" -gt 0 ]; then
       changed "  images    $dangling untagged"
       [ "$apply" = true ] && docker image prune -f >/dev/null 2>&1
+    fi
+
+    if command -v python3 >/dev/null 2>&1; then
+      volume_args=()
+      [ "$apply" = false ] || volume_args+=(--yes)
+      [ "$show_kept" = false ] || volume_args+=(--kept)
+      for home in "${wp_env_homes[@]}"; do volume_args+=(--home "$home"); done
+      for root in ${roots[@]+"${roots[@]}"}; do volume_args+=(--root "$root"); done
+      python3 "$(dirname "$SELF")/docker-volumes.py" "${volume_args[@]}" || had_errors=1
     fi
 
     cache="$(docker system df --format '{{.Type}} {{.Size}}' 2>/dev/null |

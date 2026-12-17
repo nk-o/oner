@@ -46,8 +46,9 @@ Always worth reading the report first. The list is usually longer than expected.
 | `--jobs N` | Pull request indexes to fetch at once. Default `8`. |
 | `--skip-docker` | Leave Docker images and build cache alone. |
 | `--skip-wp-env` | Leave wp-env stacks alone. |
+| `--skip-supabase` | Leave local Supabase stacks alone. |
 | `--skip-git` | Leave worktrees, servers, and branches alone. |
-| `--reclaim-caches PLAN` | Preview ignored `node_modules` and `.next` directories in idle T3 worktrees and apply the approved plan with `--yes`. |
+| `--reclaim-caches PLAN` | Preview ignored `node_modules` and `.next` directories in idle T3 worktrees and in repositories inside settled T3 task folders, and apply the approved plan with `--yes`. |
 | `--stop-wp-env` | Stop idle wp-env containers whose plugin sources are within the roots. Preserve databases and uploads. |
 | `--purge-wp-env` | Standalone removal of all wp-env containers, volumes, image references and runtime directories after explicit consent to discard databases and uploads. |
 | `--kept` | Also print what was left alone, and the reason. |
@@ -241,9 +242,9 @@ run's to stop.
 ### wp-env
 
 Each wp-env project keeps a full WordPress install, a compose file, and four
-built images under `~/.wp-env/<project>`, and mounts the plugin from the checkout
-it was started in. That mount is written into its `docker-compose.yml`, and it is
-the only link back. Once the checkout is gone the stack can never be started
+built images under `~/.wp-env/<project>`, or in a `~/.wp-env-*` home a tool chose,
+and mounts the plugin from the checkout it was started in. That mount is written into
+its `docker-compose.yml`, and it is the only link back. Once the checkout is gone the stack can never be started
 again, so its database is unreachable whatever happens to it.
 
 A stack goes when its checkout has disappeared, or when it is a worktree this run
@@ -281,6 +282,14 @@ Normal scheduled cleanup never enables purge mode.
 `--skip-wp-env` and `--ports-only` skip this operation. Stopped containers continue to protect
 their images. The Docker pass removes unused wp-env build tags without force, including builds
 whose checkout still exists; their next start rebuilds them.
+
+### Supabase
+
+The Supabase CLI keeps each local stack, its database included, under `~/.supabase/stacks` and
+records the project folder in the stack's `state.json`. A stack goes when that folder is gone and
+nothing runs from it. Its port reservations go too, because the CLI has no command that releases
+them. A stack stays when its project is there, sits on a volume that may be unmounted, or cannot
+be read. `--skip-supabase`, `--stop-wp-env` and `--ports-only` leave every stack alone.
 
 ### Reading what was left
 

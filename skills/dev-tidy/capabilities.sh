@@ -75,6 +75,13 @@ report_capabilities() {
     unknown) printf 'wp-env\tunknown\tDocker resources could not be inspected\n' ;;
     absent) printf 'wp-env\tabsent\tNo WordPress runtime directory or recognizable Docker resources\n' ;;
   esac
+  if [ ! -d "$HOME/.supabase/stacks" ]; then
+    printf 'supabase\tabsent\tNo local Supabase stacks\n'
+  elif command -v python3 >/dev/null 2>&1; then
+    printf 'supabase\tavailable\tLocal Supabase stacks detected; preview checks their project folders\n'
+  else
+    printf 'supabase\tblocked\tLocal Supabase stacks detected; Python 3 required\n'
+  fi
   if [ "$(uname -s)" = Darwin ]; then
     if command -v python3 >/dev/null 2>&1; then
       printf 'chrome-clones\tavailable\tmacOS and Python 3 detected; preview validates native references and clones\n'

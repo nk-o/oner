@@ -5,7 +5,7 @@ wp-env command need not be installed. Existing checkout paths preserve data in n
 Docker images and build cache are covered by [Docker](docker.md).
 
 To reduce memory without deleting databases or uploads, preview
-`dev-tidy --stop-wp-env --skip-git --skip-turbo --skip-docker --kept`.
+`dev-tidy --stop-wp-env --skip-git --skip-turbo --skip-docker --kept`. It leaves Supabase stacks alone.
 Stop mode requires project roots for bind ownership; use --root for projects elsewhere.
 It checks every bind mount, activity, open runs and --keep again before each stop. Runtime
 WordPress/PHPUnit Git clones are not source project roots. Orphan stacks stay in stop mode.

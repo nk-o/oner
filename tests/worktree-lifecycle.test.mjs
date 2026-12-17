@@ -135,6 +135,7 @@ if (a[0] === 'stop') {
   if (s.busyAt === 'stop') busy();
 }
 if (a[0] === 'rmi') s.images = s.images.filter(i => i.tag !== a[1]);
+if (a[0] === 'volume' && a[1] === 'ls') process.exit(0);
 if (['rm', 'volume'].includes(a[0])) { console.error('data deletion forbidden'); process.exit(1); }
 fs.writeFileSync(path, JSON.stringify(s));
 `, { mode: 0o755 });
@@ -911,6 +912,39 @@ test('cache reclamation respects open oneshot runs in the enclosing T3 task', ()
   const result = f.run(tidy, ['--yes', ...cacheArgs(f)]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(existsSync(cache), false);
+});
+
+test('cache reclamation reaches repositories inside a settled T3 task folder only', async () => {
+  const f = fixture();
+  const task = join(realpathSync(f.root), 't3/worktrees/project/task');
+  const clone = join(task, 'nested/clone'); const dir = join(task, 'checkout');
+  mkdirSync(clone, { recursive: true });
+  f.runGit('worktree', 'add', '-qb', 'feature', dir);
+  f.runGit('-C', clone, 'init', '-qb', 'main'); f.runGit('-C', clone, 'commit', '--allow-empty', '-qm', 'Clone');
+  const caches = [clone, dir].map(repo => {
+    f.runGit('-C', repo, 'config', 'core.excludesFile', join(f.root, 'excludes'));
+    mkdirSync(join(repo, 'node_modules')); writeFileSync(join(repo, 'node_modules/package'), 'rebuildable');
+    writeFileSync(join(repo, 'draft'), 'uncommitted work');
+    return join(repo, 'node_modules');
+  });
+  writeFileSync(join(f.root, 'excludes'), 'node_modules/\n.oner/\n');
+  mkdirSync(join(task, 'node_modules')); writeFileSync(join(task, 'node_modules/package'), 'outside any repository');
+  t3State(f, task); previewCaches(f);
+  const apply = (...args) => { const result = f.run(tidy, ['--yes', ...args, ...cacheArgs(f)]); assert.equal(result.status, 0, result.stderr); };
+  for (const state of [{ settled: false }, { running: true }, { session: true }, { shared: true }]) {
+    t3State(f, task, state); apply();
+    for (const cache of caches) assert.ok(existsSync(cache), JSON.stringify(state));
+  }
+  t3State(f, task); apply('--keep', task);
+  const live = await server(clone); apply();
+  for (const cache of caches) assert.ok(existsSync(cache));
+  const stopped = new Promise(resolvePromise => live.child.once('exit', resolvePromise)); live.child.kill(); await stopped;
+  const log = join(clone, '.oner/001/oneshot.md'); mkdirSync(join(log, '..'), { recursive: true });
+  writeFileSync(log, 'Status. waiting\n'); apply();
+  assert.ok(existsSync(caches[0])); assert.equal(existsSync(caches[1]), false);
+  writeFileSync(log, 'Status. done\n'); apply();
+  assert.equal(existsSync(caches[0]), false); assert.ok(existsSync(join(task, 'node_modules/package')));
+  for (const repo of [clone, dir]) assert.equal(readFileSync(join(repo, 'draft'), 'utf8'), 'uncommitted work');
 });
 
 test('wp-env stop preserves data and unused image cleanup preserves referenced images', () => {

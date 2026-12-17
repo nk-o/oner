@@ -69,9 +69,9 @@ def load_state():
         connection.close()
 
 
-def path_state(path):
+def path_state(path, state=None):
     roots = managed_roots()
-    state = load_state()
+    state = state or load_state()
     managed = any(inside(path, root) for root in roots)
     if state is None:
         return "unknown" if managed else "none"
@@ -134,6 +134,16 @@ def idle_state(path):
     return "busy" if busy.intersection(group) else "idle"
 
 
+def settled_folders():
+    """Settled tasks whose folder holds repositories instead of being one."""
+    state = load_state()
+    if state is None:
+        return []
+    roots = [*managed_roots(), HOME / "scratch"]
+    paths = {Path(t["worktreePath"]).resolve() for t in state[0] if t["worktreePath"]}
+    return sorted(path for path in paths if any(root in path.parents for root in roots) and path.is_dir() and not (path / ".git").exists() and path_state(path, state) == "settled")
+
+
 def checkout_path(cwd):
     state = load_state()
     if state is not None:
@@ -149,6 +159,9 @@ def main():
     if mode == "roots":
         for root in managed_roots():
             print(root)
+    elif mode == "folders":
+        for path in settled_folders():
+            print(path)
     elif mode == "capability":
         print("available" if load_state() is not None else "unknown")
     elif mode == "path":

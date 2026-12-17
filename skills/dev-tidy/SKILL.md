@@ -21,9 +21,10 @@ Read only the guidance relevant to the request and the detected modules:
 | Disk or memory complaint, macOS Chrome clones | [Storage investigation](references/storage.md) |
 | Git worktrees, branches, ports or dev servers | [Git and ports](references/git.md) |
 | T3 records or retained worktree caches | [T3](references/t3.md) |
-| Docker images or build cache | [Docker](references/docker.md) |
+| Docker images, volumes or build cache | [Docker](references/docker.md) |
 | WordPress runtime or Docker resources | [WordPress](references/wordpress.md) |
 | Turborepo cache | [The Turborepo rules](dev-tidy.md) |
+| Local Supabase stacks | [The Supabase rules](dev-tidy.md#supabase) |
 
 Git, T3, Docker, WordPress and macOS are optional. Do not infer their presence from this skill.
 Use --root for projects outside the discovered folders. Read --help for flags and the relevant
@@ -31,15 +32,17 @@ section of [the command reference](dev-tidy.md) for implementation details or sc
 
 ## How to clean up
 
-1. Measure the problem, then choose only the applicable modules. A capability report is not a
-   cleanup preview. Scope actual previews with the flags in the selected guidance.
+1. For a request to clean everything, preview one run that covers every module:
+   `dev-tidy --reclaim-caches PLAN --kept`, with PLAN a new file. For a narrower request, measure
+   the problem and scope the preview with the flags in the selected guidance. A capability report
+   is not a cleanup preview.
 2. Run the scoped command without --yes. Inspect retained work when its ownership or completion
    is uncertain. Completion follows PR content and task records, never age or SHA alone.
 3. Report what will be removed and apply the same scope with --yes when authorized. Existing
    authorization carries forward. If apply adds an unpreviewed item, stop and report the drift.
 4. Compare free space and repeat the preview. If it reports nothing reclaimable, measure the
-   largest remaining directories and separately check ignored dependency caches in nested
-   repositories of finished T3 tasks. Report what changed, what remains and why.
+   largest remaining directories. Report what changed, what remains and why. A class of leftovers
+   the script missed becomes a pass in the script, so the next run needs no analysis.
 
 Use the shipped scripts for cleanup. Do not reconstruct Git, Docker or process deletion by hand.
 One apply runs at a time. Active work, source files, histories, unknown ownership and --keep
