@@ -7,7 +7,7 @@ import { workspaceRoot } from '../panel/workspace.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
 import { addTask } from '../skills/oneshot/team-tasks.mjs';
 import { teamRepoKey } from '../skills/oneshot/workspace.mjs';
-import { buckets, isDocument, kinds, projectWrite, statuses } from '../ui/project-model.mjs';
+import { buckets, closed, isDocument, kinds, projectWrite, statuses } from '../ui/project-model.mjs';
 
 const commands = {
   search: ['query', 'all', 'refresh'],
@@ -27,7 +27,8 @@ Send one JSON object with project (the exact id from list) and the fields below.
 ${Object.entries(commands).map(([name, keys]) => name + '  ' + keys.join(', ')).join('\n')}
 
 Reads use the local snapshot unless refresh is true. Read by id or uuid.
-Search current work by default, or set all to true to include history.
+Search current work by default, or set all to true to include completed and archived records.
+Finished work is in the archive bucket after 30 days. Edit bucket to archive or restore a record.
 Copy team and writer from list for team writes. Set a missing writer with identify.
 Use a fresh lowercase UUID for operation, reused only for an identical retry.
 Create uses operation as the record uuid. Edit needs previous values in before.
@@ -110,15 +111,14 @@ function read(action, data, scope) {
     const words = needle.split(/\s+/);
     const visible = rows.filter(item => {
       if (!inProject(item)) return false;
-      const closed = ['completed', 'duplicate', 'canceled'].includes(item.statusType) || ['Done', 'Canceled', 'Duplicate'].includes(item.status);
-      return all || !item.agentActivity && item.bucket !== 'history' && (!closed || isDocument(item.kind));
+      return all || !item.agentActivity && item.bucket !== 'archive' && (!closed(item) || isDocument(item.kind));
     });
     const exact = visible.some(item => item.id.toLowerCase() === needle);
     const items = visible.filter(item => {
       if (exact) return item.id.toLowerCase() === needle;
       const text = [item.title, item.description].join(' ').toLowerCase();
       return words.every(word => item.id.toLowerCase() === word || text.includes(word));
-    }).map(({ id, uuid, title, status, kind, assignee }) => ({ id, uuid, title, status, kind, assignee }));
+    }).map(({ id, uuid, title, status, kind, bucket, assignee }) => ({ id, uuid, title, status, kind, bucket, assignee }));
     return { ...context, items };
   }
   const records = reference && scope ? rows : rows.filter(inProject);

@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
-import { current, peopleScope, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
+import { archived, current, peopleScope, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { Modal } from './controls';
 
@@ -35,7 +35,7 @@ export function Search() {
   if (open) {
     const render = (i:typeof items[number]) => <ItemRow key={recordPath(i)} item={i} context/>;
     const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
-    if (exact && exact.length) group('Records',exact,render);
+    if (exact && exact.length) { group('Records',exact.filter(i => !archived(i)),render); group('Archive',exact.filter(archived),render); }
     else {
       const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
         ...participants(i).filter(name => name && roster(peopleScope(i)).includes(name)),...i.comments.map(c => c.body)]));
@@ -48,7 +48,10 @@ export function Search() {
       });
       group('Current work',found.filter(i => current(i) && !resource(i)),render);
       group('Ideas and documents',found.filter(i => current(i) && resource(i)),render);
-      if (term) group('Completed and archived',found.filter(i => !current(i)),render);
+      if (term) {
+        group('Completed',found.filter(i => !current(i) && !archived(i)),render);
+        group('Archive',found.filter(archived),render);
+      }
     }
   }
   useEffect(() => {

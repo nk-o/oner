@@ -27,7 +27,7 @@ JSON
 
 | Command | Fields in addition to the project and any team write fields |
 | --- | --- |
-| search | Optional `query` matches words in the id, title or description. Use `all:true` to include completed and agent history. |
+| search | Optional `query` matches words in the id, title or description. Use `all:true` to include completed, archived and agent records. |
 | read | An exact displayed `id`, stable `uuid` or native `reference` such as `oner:<uuid>`. Returns the record, comments and attachments. |
 | create | `operation`, `title`, optional `description` and `kind` (`task` by default). The operation becomes the record UUID. The record starts at `To do`. |
 | edit | `operation`, `uuid`, `before` and `changes`. Supply each changed field's original value, e.g. `"before":{"assignee":null},"changes":{"assignee":"Alex"}`. Take a new `status`, `kind`, `bucket` or `assignee` from `allowed`. |
@@ -40,6 +40,12 @@ The responses to `list`, `search` and `read` hold `allowed`, the exact values a 
 and `read` add `assignee`. When Personal has no such list, any name works. The `review` bucket
 is the app's To sort list. Work that waits for a review gets the `In review` status and stays in
 its bucket.
+
+A record in the `archive` bucket is archived. A task, bug or idea moves there 30 days after its
+`closedAt`, with its status, dates and comments unchanged. A main task with open subtasks stays
+out, and so do documents and references. Edit `bucket` to `archive` to archive a record sooner, or
+from `archive` to another bucket to restore it. A restored task stays out. Setting an open status
+also restores the record.
 
 For an Oner issue this table sets the status. When only your attempt is dropped and the issue
 still stands, go back to its earlier status, or to the closest one in `allowed`.

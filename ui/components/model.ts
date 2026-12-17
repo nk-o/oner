@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { itemFor, recordParams, sharedDestination } from '../project-model.mjs';
+import { closed, isDocument, itemFor, recordParams, sharedDestination } from '../project-model.mjs';
 import type { projectDrafts } from '../project-drafts.js';
 
 export type Drafts = Awaited<ReturnType<typeof projectDrafts>>;
@@ -17,7 +17,7 @@ export type RecordItem = Target & {
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
   agentActivity?: boolean; localCopy?: boolean; comments: Comment[]; updatedAt?: string; createdAt?: string;
   parentId?: string; related?: string[]; relatedProjects?: string[]; labels?: string[]; url?: string;
-  groupTitle?: string; area?: string; milestone?: string; reason?: string;
+  groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
 export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
@@ -50,10 +50,10 @@ export const projectSearchText = (project: Project) => [project.name, project.wo
 const displayName = (name: string) => name.trim().replace(/\s+/g, ' ');
 export const peopleScope = (item: RecordItem) => item.teamCopy ? undefined : item.scope;
 export const participants = (item: RecordItem) => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(Boolean);
-export const closed = (item: RecordItem) =>
-  ['completed','duplicate','canceled'].includes(item.statusType ?? '') || ['Done','Canceled','Duplicate'].includes(item.status);
 export const resource = (item: RecordItem) => ['document', 'reference', 'idea'].includes(item.kind);
-export const current = (item: RecordItem) => !closed(item) && item.bucket !== 'history';
+export const archived = (item: RecordItem) => item.bucket === 'archive';
+export const current = (item: RecordItem) => !closed(item) && !archived(item);
+export const completed = (item: RecordItem) => closed(item) && !archived(item) && !isDocument(item.kind);
 export const clean = (text: string) => text.replace(/~~~linear-(?:image|embed)[\s\S]*?~~~/gi, '')
   .replace(/\x60{3}linear-(?:image|embed)[\s\S]*?\x60{3}/gi, '')
   .replace(/^\s*\{.*"linear-(image|embed)".*\}\s*$/gim, '').trim();

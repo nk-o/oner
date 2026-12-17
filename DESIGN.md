@@ -29,6 +29,10 @@ links, repositories and related projects. Fold provenance and relationships.
 Collapse the pane on small screens. Keep the formatting tools off the page until
 the reader selects text. Focus must not add a stripe or change the text inset.
 
+Finished work leaves Completed for the archive 30 days after it closed. Keep the archive
+one quiet link with a count beside Completed's first heading. Offer Restore on an archived
+record and archive through Filed in. Search lists the archive last.
+
 Use workspace names to distinguish matching project or person names, or to identify
 the workspace involved in an action or group when several are connected.
 

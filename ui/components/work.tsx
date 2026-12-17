@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Status } from './status';
 import { useState } from 'react';
-import { current, choices, clean, params, participants, path, peopleScope, personPath, projectSearchText, recordPath,
+import { archived, completed, current, choices, clean, params, participants, path, peopleScope, personPath, projectSearchText, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem } from './model';
 import { ImageButton } from './images';
 import { Picker } from './controls';
@@ -52,6 +52,14 @@ export function Directory() {
   </main>;
 }
 
+function ArchiveLink({records,href}: {records: RecordItem[]; href: string}) {
+  const count = records.filter(archived).length;
+  const open = params.get('bucket') === 'archive';
+  return (count > 0 || open) && <a className="archive" href={href} aria-current={open ? 'page' : undefined}>
+    Archive<small>{count}</small>{!open && <ChevronRight size={14}/>}
+  </a>;
+}
+
 function Team({scope,project,heading}: {scope?: string; project?: Project; heading:boolean}) {
   const {items,projects,projectFor,projectLabel,roster,workspaceLabel} = useProjects();
   const [filters,setFilters] = useState<Record<string,string>>({});
@@ -95,15 +103,19 @@ export function People() {
   const name = params.get('person');
   if (name) {
     if (!roster(activeScope).includes(name)) return <main><h1>Person unavailable</h1></main>;
-    const completed = params.get('bucket') === 'completed';
-    const records = items.filter(i => peopleScope(i) === activeScope && participants(i).includes(name) && current(i) !== completed);
+    const bucket = params.get('bucket');
+    const shown = bucket === 'archive' ? archived : bucket === 'completed' ? completed : current;
+    const records = items.filter(i => peopleScope(i) === activeScope && participants(i).includes(name));
+    const visible = records.filter(shown);
+    const page = (bucket: string) => personPath(name,activeScope) + '&bucket=' + bucket;
     const suffix = personSuffix(name, activeScope);
     return <main>
       <h1><Initial name={name} scope={activeScope}/>{name}{suffix && <small>{suffix}</small>}</h1>
       <nav className="buckets">{['Work','Completed'].map(label =>
-        <a key={label} href={personPath(name,activeScope) + (label === 'Completed' ? '&bucket=completed' : '')}
-          aria-current={completed === (label === 'Completed') ? 'page' : undefined}>{label}</a>)}</nav>
-      {records.length ? <List items={records} context/> : <small>No work or discussions here.</small>}
+        <a key={label} href={label === 'Completed' ? page('completed') : personPath(name,activeScope)}
+          aria-current={(shown !== current) === (label === 'Completed') ? 'page' : undefined}>{label}</a>)}</nav>
+      {shown !== current && <ArchiveLink records={records} href={page('archive')}/>}
+      {visible.length ? <List items={visible} context/> : <small>No work or discussions here.</small>}
     </main>;
   }
   const scopes = Object.keys(workspaces);
@@ -130,14 +142,14 @@ export function ProjectInfo({project}: {project:Project}) {
 
 const tabs = {work:'Work',people:'People',library:'Library',plans:'Plans',activity:'Activity',review:'To sort',completed:'Completed'};
 const empty: Record<string,string> = {work:'No work yet. Add a task below.', plans:'Choose a plan in a task’s details to group work here.',
-  review:'Everything has been sorted.',library:'Add a document below to start the library.',history:'No archived records.',completed:'No completed work.'};
+  review:'Everything has been sorted.',library:'Add a document below to start the library.',archive:'No archived records.',completed:'Nothing finished recently.'};
 
 function Activity({records,project}: {records: RecordItem[]; project: Project}) {
   const activity = records.flatMap(item => [{item,date:item.updatedAt || item.createdAt,comment:undefined},
     ...item.comments.map(comment => ({item,date:comment.createdAt,comment}))])
     .sort((a,b) => (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0));
   return <>
-    <h2>Recently updated<a href={path({project:project.id,bucket:'history'})}>History<ChevronRight size={14}/></a></h2>
+    <h2>Recently updated</h2>
     {!activity.length && <small>Changes to local records will appear here.</small>}
     {activity.map(({item,date,comment},index) => !comment ? <ItemRow key={recordPath(item)} item={item} activity/> :
       <a key={index} className="row" href={recordPath(item) + '#discussion'}><Initial name={comment.author} scope={item.teamCopy ? comment.authorScope : item.scope}/>
@@ -154,14 +166,16 @@ export function ProjectPage({project}: {project: Project}) {
   const records = items.filter(item => item.project === project.id);
   const active = records.filter(current);
   const bucket = params.get('bucket') || 'work';
+  const finished = ['completed','archive'].includes(bucket);
   const page = (bucket:string,extra = {}) => path({project:project.id,bucket,...extra});
   const personal = !!project.scope && active.some(i => !peopleScope(i));
   const plan = params.get('plan');
   const visible = records.filter(i => {
-    if (bucket === 'completed') return !current(i);
-    if (bucket === 'library') return (i.bucket === 'library' && current(i)) || resource(i);
+    if (bucket === 'archive') return archived(i);
+    if (bucket === 'completed') return completed(i);
+    if (bucket === 'library') return !archived(i) && (i.bucket === 'library' && current(i) || resource(i));
     if (bucket === 'plans') return current(i) && i.plan && (!plan || plan === i.plan);
-    return i.bucket === bucket && (bucket === 'history' || current(i));
+    return i.bucket === bucket && current(i);
   }).sort(prioritize);
   const groups = Map.groupBy(visible,i => {
     if (bucket === 'work' && waiting.includes(i.status)) return i.status;
@@ -171,16 +185,17 @@ export function ProjectPage({project}: {project: Project}) {
   return <main>
     <h1 className="project-title"><Mark id={project.id}/><span>{project.name}</span><small>{projectSuffix(project)}</small></h1>
     <nav className="buckets" aria-label="Project views">
-      {Object.entries(tabs).map(([key,name]) => <a key={key} href={page(key)} aria-current={key === bucket ? 'page' : undefined}>
+      {Object.entries(tabs).map(([key,name]) => <a key={key} href={page(key)} aria-current={key === (finished ? 'completed' : bucket) ? 'page' : undefined}>
         {name}{key === 'review' && <small>{active.filter(i => i.bucket === key).length}</small>}
       </a>)}
     </nav>
+    {finished && <ArchiveLink records={records} href={page('archive')}/>}
     {bucket === 'people' ? <><Team scope={project.scope} project={project} heading={personal}/>
       {personal && <Team project={project} heading/>}</> :
       bucket === 'activity' ? <Activity records={active} project={project}/> :
       !visible.length ? <small>{empty[bucket] ?? 'No records.'}</small> :
       [...groups].map(([name,group]) => <section className="group" key={name}>
-        <h2>{group.every(i => i.plan === name) && !plan && bucket !== 'completed' && group.every(current)
+        <h2>{group.every(i => i.plan === name) && !plan && !finished && group.every(current)
           ? <a href={page('plans',{plan:name})}>{name}<ChevronRight size={14}/></a> : name}<small>{group.length}</small></h2>
         <List items={group}/>
       </section>)}

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { commit } from '../skills/oneshot/state-lock.mjs';
 import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
-import { buckets, isDocument, isMedia, kinds, statuses } from '../ui/project-model.mjs';
+import { buckets, closed, homeBucket, isMedia, kinds, statuses } from '../ui/project-model.mjs';
+import { archiveMark, archiveState, fileRecords, isStoredBucket, storedBucket } from './project-archive.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';
 import { pilotCopiesInTeam } from './project-imports.mjs';
 import { changeImage, imageAction, privateImages, privateLogo, teamAvatars, teamImages } from './project-images.mjs';
@@ -20,7 +21,7 @@ const moved = { status: 409, reason: 'moved', error: 'This record moved to anoth
 const closedProject = { status: 409, reason: 'invalid', error: 'The chosen project is unavailable for sharing. Choose another one.' };
 const migrationRequired = { status: 409, error: 'Saved work needs migration before you can save in Projects.' };
 const missing = { status: 404, reason: 'missing', error: 'Item unavailable. Reload the page.' };
-const recordKey = ({ uuid, scope }) => `${scope ?? ''}:${uuid}`;
+const recordKey = ({ uuid, scope }) => scope ? `${scope}:${uuid}` : uuid;
 
 const fields = {
   project: present,
@@ -54,7 +55,7 @@ function apply(body, items, local, available, resolveProject, roster) {
     local.items.push({
       uuid, project, id: 'ON-' + (roster?.shared ? uuid.slice(0, 8).toUpperCase() : local.items.length + 1),
       title, kind, description,
-      bucket: isDocument(kind) ? 'library' : 'work', status: 'To do', creator: roster?.me ?? 'Me',
+      bucket: homeBucket(kind), status: 'To do', creator: roster?.me ?? 'Me',
       assignee: null, executor: null, plan: null, comments: [], createdAt: updatedAt, updatedAt,
     });
     return { uuid };
@@ -77,6 +78,9 @@ function apply(body, items, local, available, resolveProject, roster) {
       if (key === 'assignee' && value !== null && roster && !roster.people.includes(value)) {
         return { status: 400, reason: 'assignee', error: 'Choose an assignee from People.' };
       }
+      if (key === 'bucket' && value === 'archive' && item.openSubtasks) {
+        return { status: 400, reason: 'invalid', error: 'Finish its open subtasks before archiving this record.' };
+      }
       const before = key === 'project' ? resolveProject(body.before[key]) : body.before[key];
       if ((item[key] ?? null) !== before) conflicts[key] = item[key] ?? null;
       else patch[key] = value;
@@ -86,11 +90,15 @@ function apply(body, items, local, available, resolveProject, roster) {
     return { status: 400, reason: 'invalid', error: 'Check the title or comment and try again.' };
   }
   if (!Object.keys(patch).length) return { uuid };
+  if (patch.status && !closed(patch) && item.archivedAt) patch.bucket ??= homeBucket(item.kind);
   if (!edit) {
     edit = { uuid, comments: [] };
     local.edits.push(edit);
   }
-  Object.assign(edit, patch, { updatedAt });
+  const mark = archiveMark(item, patch, updatedAt);
+  if (mark) local.archive[recordKey(item)] = mark;
+  else delete local.archive[recordKey(item)];
+  Object.assign(edit, patch, { updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
   if (roster?.shared) edit.updatedBy = roster.me;
   return { uuid };
 }
@@ -107,7 +115,8 @@ function sharedWork(folder, ids, imported, snapshot) {
     for (const [key, value] of Object.entries(edit)) {
       if (['uuid', 'comments', 'updatedBy', 'updatedAt'].includes(key)) continue;
       // A teammate's newer copy can store a status this one does not know. Only writes check the name.
-      if (key === 'status' ? !present(value) : !Object.hasOwn(fields, key) || !fields[key](value)) throw new Error();
+      const valid = key === 'status' ? present : key === 'bucket' ? isStoredBucket : Object.hasOwn(fields, key) && fields[key];
+      if (!valid || !valid(value)) throw new Error();
     }
   }
   const edits = new Map(changes.edits.map(edit => [edit.uuid, edit]));
@@ -117,14 +126,14 @@ function sharedWork(folder, ids, imported, snapshot) {
   for (const item of [...imported, ...created]) {
     if (!source.has(item.uuid)) source.set(item.uuid, item);
   }
-  const items = [...source.values()].flatMap(item => {
+  const items = fileRecords([...source.values()].flatMap(item => {
     const edit = edits.get(item.uuid);
     if (!edit) return [item];
     const project = edit.project ? ids.get(edit.project) : item.project;
     if (!project) return [];
-    return [{ ...item, ...edit, project, statusType: edit.status ? null : item.statusType,
-      comments: [...item.comments, ...edit.comments] }];
-  });
+    return [{ ...item, ...edit, ...archiveState(item, edit, changes.archive[item.uuid]), project,
+      statusType: edit.status ? null : item.statusType, comments: [...item.comments, ...edit.comments] }];
+  }));
   const people = new Set(items.flatMap(item => [item.creator, item.assignee, ...item.comments.map(comment => comment.author)])
     .filter(name => present(name) && name !== 'Unknown'));
   for (const item of items) {
@@ -435,10 +444,11 @@ export function projects(body, activity, sharedUuid, scope) {
     const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
     const { sourceProject, scope: editScope, ...changes } = edit;
     const comments = item.scope ? item.comments.map(comment => ({ ...comment, authorScope: item.scope })) : item.comments;
-    return { ...item, ...changes, project, ...(item.scope && { shared: false, teamCopy: true, teamProject: originalProject }), updatedAt,
+    return { ...item, ...changes, ...archiveState(item, edit, local.archive[recordKey(item)]), project, updatedAt,
+      ...(item.scope && { shared: false, teamCopy: true, teamProject: originalProject }),
       statusType: edit.status ? null : item.statusType, comments: [...comments, ...edit.comments] };
   };
-  const items = originals.map(merge);
+  const items = fileRecords(originals.map(merge));
   if (!body) return {
     projects, avatar, pilotProject, projectAliases: Object.fromEntries(aliases), people: roster?.people ?? [],
     me: roster?.me ?? 'Me', workspaces, items, warning: warnings.join(' ') || undefined,

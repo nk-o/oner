@@ -97,6 +97,9 @@ main:not(.home) .list .row + .row::before { content: ''; position: absolute; ins
 .buckets a:last-child { margin-left: auto; }
 .buckets a:hover, .buckets [aria-current] { color: #18181a; }
 .buckets [aria-current] { box-shadow: 0 1.5px currentColor; }
+.archive { float: right; display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 26px; margin: -8px 0; padding: 8px 0; color: var(--quiet); }
+.archive + .list { clear: right; padding-top: 12px; }
+.archive:hover, .archive[aria-current] { color: #18181a; }
 .group + .group { margin-top: 36px; }
 main .group h2 { margin: 0 0 12px; font-size: 18px; font-weight: 590; line-height: 26px; letter-spacing: -.03em; justify-content: flex-start; gap: 9px; }
 .group h2 a { gap: 4px; }
