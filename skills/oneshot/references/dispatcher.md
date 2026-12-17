@@ -118,7 +118,9 @@ updated to the top-level thread](../../pr/references/t3-code.md#link-a-delegated
 returned open pull request goes to [the PR watcher](../../pr-wait/references/t3-code.md) in T3
 Code: failed checks or actionable feedback restart the task with them in its inbox, and a ready
 pull request whose run log meets [the tail's **Release** conditions](../lanes/tail.md) restarts
-it with `resume Release`. Then start the `queued` rows that now fit.
+it with `resume Release`. In Amp the dispatcher watches it the same way, per **Pull requests**
+in the [session reference]({{target_dir}}/oner/session/amp.md). Then start the `queued` rows
+that now fit.
 
 After a compaction or in a new session, read the board and ask the host about each `working`
 row's worker. One the host shows running keeps its row. One it shows ended is handled as a
@@ -154,7 +156,8 @@ inbox. A resumed agent can drop chat directives silently.
   instruction or other follow-up separately. Read back each entry. Keep tasks `working`.
   Reach active descendants too, including those below a waiting parent. Each reads the root
   directly per **Finish check** in `oneshot`. For a live agent without that check, use the
-  host's live steering where available ([T3 Code](t3.md)). Pass only the finish limit
+  host's live steering where available ([T3 Code](t3.md),
+  [Amp]({{target_dir}}/oner/session/amp.md#workers)). Pass only the finish limit
   and ask it to relay to its children. Leave unreachable agents unconfirmed.
   Report a written request as queued. Confirm receipt only for agents that acknowledged it
   or returned evidence of applying it. Report completion from results.

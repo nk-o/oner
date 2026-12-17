@@ -175,15 +175,16 @@ export const TARGETS = {
     vendor: 'grok',
   },
   // Amp reads ~/.config/amp/skills before ~/.claude/skills, so its own copy masks the
-  // Claude-shaped one instead of listing every skill twice. Amp has no file subagents and
-  // no hook settings; its plugins carry the session context and the guard.
+  // Claude-shaped one instead of listing every skill twice. Amp loads no file subagents: the
+  // agents are written for the dispatcher to put in a worker thread's prompt. Amp has no hook
+  // settings; its plugins carry the session context and the guard.
   amp: {
     label: 'Amp',
     cli: 'amp',
     defaultDir: '~/.config/amp',
     instructions: 'AGENTS.md',
     skills: 'skills',
-    agents: false,
+    agents: { dir: 'agents', format: 'md-plain' },
     files: { 'plugins/oner.ts': 'targets/amp/oner.ts' },
     links: [],
     legacy: [],

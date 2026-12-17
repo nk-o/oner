@@ -58,9 +58,10 @@ test('native client calls belong in client reference files', () => {
     'watch_pull_request|unwatch_pull_request|link_pull_requests?|pull_request_(?:read|create|update|merge)',
     'ci_(?:logs|rerun)|html_(?:preview|render)',
     'EnterWorktree|ExitWorktree|workspaceStrategy|CLAUDE_SESSION_ID',
+    'create_thread|send_thread_message|get_thread_status|create_github_subscription|list_agent_modes|list_runners',
   ];
   const nativeTool = new RegExp(`\\b(?:${nativeToolNames.join('|')})\\b`);
-  const clientReference = /(?:^|\/)references\/(?:t3(?:-code)?|claude-(?:code|desktop)|codex|cursor)\.md$/;
+  const clientReference = /(?:^|\/)references\/(?:t3(?:-code)?|claude-(?:code|desktop)|codex|cursor|amp)\.md$/;
   const shared = ['AGENTS.md', 'INSTALL.md', 'CLAUDE.md'].map((rel) => ({ abs: resolve(rel), rel }));
   shared.push(...walk(resolve('skills')).filter(({ rel }) => rel.endsWith('.md') && !clientReference.test(rel)));
   shared.push(...walk(resolve('agents')).filter(({ rel }) => rel.endsWith('.md')));

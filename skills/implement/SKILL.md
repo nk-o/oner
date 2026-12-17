@@ -56,8 +56,9 @@ command in each brief. Use `install` from `.claude/worktree.json` when set, othe
 lockfile's package manager. Apply each returned diff with
 `git -C <worktree> diff --cached | git apply` before the stage's Verify step. A host that cannot
 give each its own worktree runs them one after another. Each starts per **Delegating** in
-`AGENTS.md` as the `oneshot-worker` definition. In [T3 Code](references/t3-code.md) or
-[Claude Code](references/claude-code.md), follow the client reference when starting it.
+`AGENTS.md` as the `oneshot-worker` definition. In [T3 Code](references/t3-code.md),
+[Claude Code](references/claude-code.md) or [Amp](../oneshot/references/amp.md#delegation),
+follow the client reference when starting it.
 
 ## Deviations
 
