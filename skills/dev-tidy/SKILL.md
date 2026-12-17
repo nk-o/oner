@@ -33,7 +33,7 @@ section of [the command reference](dev-tidy.md) for implementation details or sc
 ## How to clean up
 
 1. For a request to clean everything, preview one run that covers every module:
-   `dev-tidy --reclaim-caches PLAN --kept`, with PLAN a new file. For a narrower request, measure
+   `dev-tidy --reclaim-caches PLAN --reclaim-volumes --kept`, with PLAN a new file. For a narrower request, measure
    the problem and scope the preview with the flags in the selected guidance. A capability report
    is not a cleanup preview.
 2. Run the scoped command without --yes. Inspect retained work when its ownership or completion

@@ -17,7 +17,8 @@ def docker(*args):
 # that hashes to a volume's project can still start that stack.
 def owned(hashes, places):
     result = subprocess.run(
-        ["find", *map(str, places), "(", "-name", "node_modules", "-o", "-name", ".git", "-o", "-path", str(Path.home() / "Library"), ")",
+        ["find", *map(str, places), "(", "-name", "node_modules", "-o", "-name", ".git", "-o", "-name", ".Trash",
+         "-o", "-path", str(Path.home() / "Library"), ")",
          "-prune", "-o", "(", "-type", "d", "-o", "-name", ".wp-env*.json", ")", "-print0"], capture_output=True)
     # macOS privacy controls answer "Operation not permitted" for folders the user does own.
     unread = [line for line in result.stderr.decode(errors="replace").splitlines()
@@ -27,7 +28,9 @@ def owned(hashes, places):
     found = set()
     for path in filter(None, result.stdout.split(b"\0")):
         config = path if path.endswith(b".json") else path + b"/.wp-env.json"
-        found.add(hashlib.md5(config).hexdigest()[:8])
+        # macOS reaches /tmp and /var through /private, and wp-env hashes the spelling it was given.
+        for spelling in {config, config.removeprefix(b"/private")}:
+            found.add(hashlib.md5(spelling).hexdigest()[:8])
     return hashes & found
 
 
@@ -48,13 +51,15 @@ def main():
         match = re.fullmatch(r"wp-env-.+-([0-9a-f]{8})", project)
         if match:
             stacks.setdefault((project, match[1]), []).append(volume["Name"])
-        elif re.fullmatch(r"[0-9a-f]{64}", volume["Name"]) and set(labels) <= {"com.docker.volume.anonymous"}:
+        elif re.fullmatch(r"[0-9a-f]{64}", volume["Name"]) and set(labels) == {"com.docker.volume.anonymous"}:
             anonymous.append(volume["Name"])
 
     runtimes = {entry.name.lower() for home in args.home if home.is_dir() for entry in home.iterdir()}
     stacks = {key: value for key, value in stacks.items() if key[0] not in runtimes}
     if stacks:
-        places = {path.resolve() for path in [Path.home(), Path(tempfile.gettempdir()), Path("/tmp"), *args.root] if path.is_dir()}
+        linked = [path for path in Path.home().iterdir() if path.is_symlink()]
+        disks = [disk for mount in (Path("/Volumes"), Path("/mnt"), Path("/media")) if mount.is_dir() for disk in mount.iterdir()]
+        places = {path.resolve() for path in [Path.home(), Path(tempfile.gettempdir()), Path("/tmp"), *linked, *disks, *args.root] if path.is_dir()} - {Path("/")}
         places = [path for path in places if not any(other in path.parents for other in places)]
         try:
             live = owned({digest for _, digest in stacks}, places)

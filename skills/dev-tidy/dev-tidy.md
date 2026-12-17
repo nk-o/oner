@@ -49,6 +49,7 @@ Always worth reading the report first. The list is usually longer than expected.
 | `--skip-supabase` | Leave local Supabase stacks alone. |
 | `--skip-git` | Leave worktrees, servers, and branches alone. |
 | `--reclaim-caches PLAN` | Preview ignored `node_modules` and `.next` directories in idle T3 worktrees and in repositories inside settled T3 task folders, and apply the approved plan with `--yes`. |
+| `--reclaim-volumes` | Also remove unattached Docker volumes: unnamed ones, and those of wp-env projects found nowhere on disk. See [Docker](references/docker.md). |
 | `--stop-wp-env` | Stop idle wp-env containers whose plugin sources are within the roots. Preserve databases and uploads. |
 | `--purge-wp-env` | Standalone removal of all wp-env containers, volumes, image references and runtime directories after explicit consent to discard databases and uploads. |
 | `--kept` | Also print what was left alone, and the reason. |
@@ -288,8 +289,9 @@ whose checkout still exists; their next start rebuilds them.
 The Supabase CLI keeps each local stack, its database included, under `~/.supabase/stacks` and
 records the project folder in the stack's `state.json`. A stack goes when that folder is gone and
 nothing runs from it. Its port reservations go too, because the CLI has no command that releases
-them. A stack stays when its project is there, sits on a volume that may be unmounted, or cannot
-be read. `--skip-supabase`, `--stop-wp-env` and `--ports-only` leave every stack alone.
+them. A stack stays when its project is there, was on a disk that may be unmounted, or cannot
+be read. A network share mounted inside the home folder looks like any other folder, so pass its
+stack folder to `--keep` while the share is offline. `--skip-supabase`, `--stop-wp-env` and `--ports-only` leave every stack alone.
 
 ### Reading what was left
 

@@ -24,9 +24,7 @@
 #              checkout's cache, which grows by gigabytes a day.
 #   docker     untagged images, stale build cache, and superseded versions of
 #              images a dev CLI re-pulls on every upgrade (local database and
-#              service stacks keep every version ever pulled), and volumes no
-#              container references: unnamed ones, and those of wp-env projects
-#              that no longer exist.
+#              service stacks keep every version ever pulled).
 #
 # A worktree or branch is removed on any of three proofs. Its tip is exactly
 # the commit the pull request carried. Or it has commits of its own and every
@@ -65,6 +63,8 @@
 #                    and in the repositories inside settled T3 task folders.
 #                    Apply with --yes and the approved plan.
 #                    Keep code and task history. Dependencies must be reinstalled.
+#   --reclaim-volumes  Also remove Docker volumes no container references: unnamed
+#                    ones, and those of wp-env projects found nowhere on disk.
 #   --stop-wp-env    Stop idle wp-env containers, preserving databases and uploads.
 #   --purge-wp-env   Remove all wp-env containers, volumes, images and runtime files.
 #                    Requires explicit authorization to discard databases and uploads.
@@ -151,6 +151,7 @@ skip_git=false
 skip_turbo=false
 reclaim_caches=false
 cache_plan=""
+reclaim_volumes=false
 stop_wp_env=false
 purge_wp_env=false
 cache_kb=0
@@ -187,6 +188,7 @@ while [ $# -gt 0 ]; do
     --reclaim-caches)
       [ -n "${2:-}" ] && [[ "$2" != -* ]] || { echo "--reclaim-caches requires a plan file." >&2; exit 1; }
       reclaim_caches=true; cache_plan="$2"; shift 2 ;;
+    --reclaim-volumes) reclaim_volumes=true; shift ;;
     --stop-wp-env) stop_wp_env=true; skip_supabase=true; shift ;;
     --purge-wp-env) purge_wp_env=true; shift ;;
     --root)
@@ -229,7 +231,7 @@ discover_roots() {
 }
 
 if [ "$capabilities" = true ] || [ "$chrome_clones" = true ]; then
-  if [ "$ports_only" = true ] || [ "$purge_wp_env" = true ] || [ "$reclaim_caches" = true ] || [ "$stop_wp_env" = true ] || [ -n "$keep_dirs$mode$against" ] || { [ "$capabilities" = true ] && { [ "$chrome_clones" = true ] || [ "$apply" = true ]; }; }; then
+  if [ "$ports_only" = true ] || [ "$purge_wp_env" = true ] || [ "$reclaim_caches$reclaim_volumes" != falsefalse ] || [ "$stop_wp_env" = true ] || [ -n "$keep_dirs$mode$against" ] || { [ "$capabilities" = true ] && { [ "$chrome_clones" = true ] || [ "$apply" = true ]; }; }; then
     echo "Capability and Chrome modes are standalone; capability reporting cannot apply cleanup." >&2
     exit 1
   fi
@@ -246,13 +248,18 @@ if [ "$capabilities" = true ] || [ "$chrome_clones" = true ]; then
 fi
 
 if [ "$purge_wp_env" = true ]; then
-  if [ "$ports_only" = true ] || [ "$stop_wp_env" = true ] || [ "$skip_wp_env" = true ] || [ "$reclaim_caches" = true ] || [ -n "$keep_dirs$mode" ]; then
-    echo "--purge-wp-env cannot be combined with port, stop, keep, inspect, drop, skip-wp-env, or cache reclamation modes." >&2
+  if [ "$ports_only" = true ] || [ "$stop_wp_env" = true ] || [ "$skip_wp_env" = true ] || [ "$reclaim_caches$reclaim_volumes" != falsefalse ] || [ -n "$keep_dirs$mode" ]; then
+    echo "--purge-wp-env cannot be combined with port, stop, keep, inspect, drop, skip-wp-env, or reclaim modes." >&2
     exit 1
   fi
   purge_args=(python3 "$(dirname "$SELF")/wp-env.py" "${WP_ENV_HOME:-$HOME/.wp-env}")
   [ "$apply" = false ] || purge_args+=(--yes)
   exec "${purge_args[@]}"
+fi
+
+if [ "$reclaim_volumes" = true ] && { [ "$stop_wp_env" = true ] || [ "$skip_docker" = true ] || [ -n "$mode" ]; }; then
+  echo "--reclaim-volumes cannot be combined with stop, port, skip-docker, inspect or drop modes." >&2
+  exit 1
 fi
 
 discover_roots
@@ -1400,6 +1407,14 @@ wp_env_idle() {
 
 is_doomed() { printf '%s' "$doomed_dirs" | grep -qxF "$1"; }
 
+# A missing checkout proves nothing while the disk it was on may be unplugged.
+may_be_unmounted() {
+  local path="$1"
+  case "$path" in /Volumes/*|/mnt/*|/media/*|/run/media/*) return 0 ;; esac
+  while [ ! -e "$path" ] && [ ! -L "$path" ]; do path="$(dirname "$path")"; done
+  [ ! -d "$path" ]
+}
+
 tidy_wp_env() {
   local home="$1" dir project src ids id runtime held keep
   [ -d "$home" ] || return 0
@@ -1446,6 +1461,11 @@ tidy_wp_env() {
       else
         kept "wp-env   $project" "checkout ${src/#$HOME/~} is still there"
       fi
+      continue
+    fi
+
+    if ! is_doomed "$src" && may_be_unmounted "$src"; then
+      kept "wp-env   $project" "checkout ${src/#$HOME/~} may be on an unmounted disk"
       continue
     fi
 
@@ -1608,7 +1628,7 @@ if [ "$skip_docker" = false ] && command -v docker >/dev/null 2>&1; then
       [ "$apply" = true ] && docker image prune -f >/dev/null 2>&1
     fi
 
-    if command -v python3 >/dev/null 2>&1; then
+    if [ "$reclaim_volumes" = true ]; then
       volume_args=()
       [ "$apply" = false ] || volume_args+=(--yes)
       [ "$show_kept" = false ] || volume_args+=(--kept)
