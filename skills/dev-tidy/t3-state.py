@@ -69,6 +69,11 @@ def load_state():
         connection.close()
 
 
+def is_task_folder(path):
+    """A task over several repositories is a plain folder, and T3 records only the folder."""
+    return any(root in path.parents for root in [*managed_roots(), HOME / "scratch"]) and path.is_dir() and not (path / ".git").exists()
+
+
 def path_state(path, state=None):
     roots = managed_roots()
     state = state or load_state()
@@ -78,6 +83,10 @@ def path_state(path, state=None):
     threads, _, busy, sessions = state
     group = {t["id"]: t for t in threads if t["worktreePath"] and Path(t["worktreePath"]).resolve() == path}
     if not group:
+        tasks = {Path(t["worktreePath"]).resolve() for t in threads if t["worktreePath"]}
+        task = next((parent for parent in path.parents if parent in tasks), None)
+        if task and is_task_folder(task):
+            return path_state(task, state)
         return "unknown" if managed else "none"
     if busy.intersection(group) or any(inside(cwd, path) for cwd in sessions):
         return "busy"
@@ -135,13 +144,11 @@ def idle_state(path):
 
 
 def settled_folders():
-    """Settled tasks whose folder holds repositories instead of being one."""
     state = load_state()
     if state is None:
         return []
-    roots = [*managed_roots(), HOME / "scratch"]
     paths = {Path(t["worktreePath"]).resolve() for t in state[0] if t["worktreePath"]}
-    return sorted(path for path in paths if any(root in path.parents for root in roots) and path.is_dir() and not (path / ".git").exists() and path_state(path, state) == "settled")
+    return sorted(path for path in paths if is_task_folder(path) and path_state(path, state) == "settled")
 
 
 def checkout_path(cwd):
