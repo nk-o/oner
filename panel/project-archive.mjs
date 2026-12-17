@@ -10,10 +10,12 @@ export const storedBucket = bucket => bucket === 'archive' ? 'history' : bucket;
 const closingDate = item => item.closedAt ?? item.completedAt ?? item.canceledAt ?? item.updatedAt;
 
 export function archiveState(item, edit, mark) {
+  // A comment or a title edit on a private copy says nothing about when the team closed the record.
+  if (!edit.status && !edit.bucket) return { closedAt: closingDate(item) };
   return {
-    closedAt: mark?.closedAt ?? (edit.status ? edit.updatedAt : closingDate(item)),
-    archivedAt: edit.bucket === 'history' ? edit.updatedAt : edit.bucket || edit.status ? null : item.archivedAt,
-    restored: mark ? mark.restored : item.restored,
+    closedAt: edit.status ? mark?.closedAt ?? edit.updatedAt : closingDate(item),
+    archivedAt: edit.bucket === 'history' ? edit.updatedAt : null,
+    restored: mark?.restored,
   };
 }
 
@@ -25,7 +27,7 @@ export function archiveMark(item, patch, at) {
 }
 
 export function fileRecords(items, now = Date.now()) {
-  const parents = new Set(items.filter(item => item.parentId && !closed(item) && !item.archivedAt)
+  const parents = new Set(items.filter(item => item.parentId && !closed(item))
     .map(item => relatedItem(items, item.parentId, item)));
   return items.map(item => {
     const closedAt = closed(item) ? closingDate(item) : undefined;

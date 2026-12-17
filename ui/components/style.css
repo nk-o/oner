@@ -238,6 +238,7 @@ main.detail { display: contents; }
   .home .row { padding-block: 6px; min-height: 46px; }
   .home .badge { width: 26px; height: 26px; }
   .home section + section { margin-top: 12px; }
+  .crumbs { gap: 6px; }
   .buckets { gap: 0 16px; margin-bottom: 20px; font-size: 14px; }
   .buckets a { min-height: 42px; white-space: nowrap; }
   .buckets a:last-child { margin-left: 0; }

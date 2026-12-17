@@ -86,12 +86,21 @@ test('reopening an imported task needs no second step, and a comment does not br
   assert.deepEqual(filed(), { reopened: 'work', discussed: 'archive', 'closed-here': 'archive' });
 });
 
+test('closing an archived record or changing how it closed keeps it in the archive', t => {
+  const { edit, filed } = fixture(t, [
+    { uuid: 'set-aside', status: 'Backlog', archivedAt: date(-5), bucket: 'history' },
+    { uuid: 'closed', status: 'Done', completedAt: date(-10), archivedAt: date(-5), bucket: 'history' },
+  ]);
+  for (const uuid of ['set-aside', 'closed']) edit(uuid, { status: 'Canceled' });
+  assert.deepEqual(filed(), { 'set-aside': 'archive', closed: 'archive' });
+});
+
 test('any record is archived by hand except a main task with open subtasks', t => {
   const { edit, filed, folder } = fixture(t, [{ uuid: 'guide', kind: 'document', bucket: 'library' }, { uuid: 'main' }, { uuid: 'part', parentId: 'SHOP-1' }]);
   edit('guide', { bucket: 'archive' });
   assert.match(edit('main', { bucket: 'archive' }).error, /open subtasks/);
   assert.deepEqual(filed(), { guide: 'archive', main: 'work', part: 'work' });
-  edit('part', { bucket: 'archive' });
+  edit('part', { status: 'Canceled', bucket: 'archive' });
   assert.deepEqual(edit('main', { bucket: 'archive' }), { uuid: 'main' });
   edit('guide', { bucket: 'library' });
   assert.deepEqual(filed(), { guide: 'library', main: 'archive', part: 'archive' });

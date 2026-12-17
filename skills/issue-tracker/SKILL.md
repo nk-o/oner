@@ -36,8 +36,8 @@ but unavailable issue pending.
 If `oner` is outside PATH, run `node {{repo_dir}}/bin/oner.mjs`.
 For Oner read [the CLI guide]({{repo_dir}}/docs/projects-cli.md). Use `oner projects read --stdin`
 with `reference` for `oner:<uuid>` or exact `id` for a displayed key. Keep the project
-and UUID together in the run log. Refresh team data before deciding, include history before
-creating, and read back each confirmed write. On pending, blocked or conflicting delivery,
+and UUID together in the run log. Refresh team data before deciding, include completed and archived
+records before creating, and read back each confirmed write. On pending, blocked or conflicting delivery,
 keep the operation and report what remains unconfirmed. Never create a replacement.
 
 ## Find the issue before the work

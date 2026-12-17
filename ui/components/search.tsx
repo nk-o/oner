@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
-import { archived, current, peopleScope, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
+import { archived, completed, current, peopleScope, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { Modal } from './controls';
 
@@ -47,9 +47,9 @@ export function Search() {
         return <a className="row" key={personPath(name,scope)} href={personPath(name,scope)}><Initial name={name} scope={scope}/>{name}{suffix && <small>{suffix}</small>}</a>;
       });
       group('Current work',found.filter(i => current(i) && !resource(i)),render);
-      group('Ideas and documents',found.filter(i => current(i) && resource(i)),render);
+      group('Ideas and documents',found.filter(i => current(i) ? resource(i) : term && !completed(i) && !archived(i)),render);
       if (term) {
-        group('Completed',found.filter(i => !current(i) && !archived(i)),render);
+        group('Completed',found.filter(completed),render);
         group('Archive',found.filter(archived),render);
       }
     }

@@ -104,7 +104,8 @@ export function People() {
   if (name) {
     if (!roster(activeScope).includes(name)) return <main><h1>Person unavailable</h1></main>;
     const bucket = params.get('bucket');
-    const shown = bucket === 'archive' ? archived : bucket === 'completed' ? completed : current;
+    const shown = bucket === 'archive' ? archived : bucket === 'completed' ? completed : (i: RecordItem) => !completed(i) && !archived(i);
+    const finished = bucket === 'archive' || bucket === 'completed';
     const records = items.filter(i => peopleScope(i) === activeScope && participants(i).includes(name));
     const visible = records.filter(shown);
     const page = (bucket: string) => personPath(name,activeScope) + '&bucket=' + bucket;
@@ -113,8 +114,8 @@ export function People() {
       <h1><Initial name={name} scope={activeScope}/>{name}{suffix && <small>{suffix}</small>}</h1>
       <nav className="buckets">{['Work','Completed'].map(label =>
         <a key={label} href={label === 'Completed' ? page('completed') : personPath(name,activeScope)}
-          aria-current={(shown !== current) === (label === 'Completed') ? 'page' : undefined}>{label}</a>)}</nav>
-      {shown !== current && <ArchiveLink records={records} href={page('archive')}/>}
+          aria-current={finished === (label === 'Completed') ? 'page' : undefined}>{label}</a>)}</nav>
+      {finished && <ArchiveLink records={records} href={page('archive')}/>}
       {visible.length ? <List items={visible} context/> : <small>No work or discussions here.</small>}
     </main>;
   }

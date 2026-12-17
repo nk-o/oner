@@ -701,11 +701,12 @@ test('current work stays separate from closed work and exact search opens an arc
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     return page.locator('main a[href*="item=record-"]').evaluateAll(rows => rows.map(a => new URL(a.href).searchParams.get('item')));
   };
-  for (const path of ['/', '/projects?view=people', '/projects?person=Robin', project,
+  for (const path of ['/', '/projects?view=people', project,
     ...['plans', 'people', 'activity'].map(bucket => project + '&bucket=' + bucket)]) {
     assert.deepEqual(await visible(path), ['record-0'], path);
   }
   assert.deepEqual(await visible(project + '&bucket=library'), ['record-4']);
+  assert.deepEqual(await visible('/projects?person=Robin'), ['record-4', 'record-0']);
   for (const path of [project, '/projects?person=Robin']) {
     assert.deepEqual(await visible(path + '&bucket=completed'), ['record-3', 'record-2', 'record-1']);
     await page.getByRole('link', { name: 'Archive 2' }).tap();
