@@ -13,6 +13,7 @@ git init -q --bare -b main "$team"
 node "$workspace" connect "$team" >/dev/null
 node "$workspace" access team >/dev/null
 node "$workspace" project add --name Shop --purpose 'Sample shop' >/dev/null
+: > "$project_state/on-team.txt"
 cat > "$team/hooks/post-receive" <<HOOK
 #!/bin/sh
 git grep -h -i currency refs/heads/main -- projects/work > "$project_state/on-team.txt" || true
