@@ -13,9 +13,8 @@ this repository is a question for the user, with creating one as the recommendat
 user's other repositories use that tracker. `lead` asks it at its stop, and the plan waits in
 the program folder until it is answered.
 
-An issue is also in scope when the pull request or the spec names it with a closing keyword or a
-partial reference. An issue is also in progress elsewhere when it has an open `agent` sub-issue,
-which an older version of `lead` created.
+An issue is also in progress elsewhere when it has an open `agent` sub-issue, which an older
+version of `lead` created.
 
 ## The lifecycle
 
@@ -24,20 +23,24 @@ automation makes on a branch, a pull request, or a merge. Leave a change to the 
 read the issue back and make the change yourself when it did not happen. Move an issue marked
 `part` back to started when the automation took it further.
 
-The moments and comments in the table of **The lifecycle** stay. The statuses are the tracker's
-own:
+The comments in the table of **The lifecycle** stay. Set only these statuses, in the tracker's own
+terms, and leave the rest to its workflow, where it puts a new issue included:
 
-- started is its first started status;
-- `In review` is its review status;
-- work that waits on someone, or stopped for now, leaves the status unchanged;
-- the others are its closest equivalents.
+- work that starts, or goes back for rework, takes the first started status;
+- `In review` is the review status;
+- merged or shipped, and verified, is done;
+- dropped work goes back to the status it had.
 
 When the pull request opens, attach it to the issue as a link if the tracker did not. A result
 comment can be edited where the tracker supports it.
 
 After a merge by hand, only the tracker's own automation closes the parent.
 
-## Related issues
+## New and related issues
+
+Before creating an issue, search the open and closed ones and read each close match. When the
+result of a search or a create is unknown, create nothing until the tracker's history shows what
+happened.
 
 A related issue from the start's search, a follow-up this session creates, and a match found for
 one get a related link to the in-scope issue, and no comment. That link is the one write allowed
@@ -54,8 +57,7 @@ too, because the issue stays open until production verifies its last stage.
 
 Register the shared task with `task add --outcome <stable tracker ID> --tracker <issue URL> --goal
 "<one line>"`. The human assignee, priority, workflow status and links stay in the tracker: make
-a requested assignment there and read it back. When the create response is missing, read the
-tracker's history before retrying.
+a requested assignment there and read it back.
 
 ## Initiatives
 

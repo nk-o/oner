@@ -116,7 +116,7 @@ test('Projects CLI shows the values an edit accepts before the edit, and the gui
   for (const [field, values] of Object.entries(allowed)) assert.ok(help.includes(`\n${field}  ${values.join(', ')}\n`), field);
   const guide = readFileSync('skills/issue-tracker/references/writing.md', 'utf8').split('| Moment | Status | Write |')[1].split('\n\n')[0];
   const named = guide.split('\n').flatMap(row => [...(row.split('|')[2] ?? '').matchAll(/`([^`]+)`/g)].map(match => match[1]));
-  assert.deepEqual([...new Set(named)].sort(), [...allowed.status].sort());
+  assert.deepEqual(named.sort(), [...allowed.status].sort());
 
   const team = connect('east', 'shop');
   const seed = join(root, 'seed');

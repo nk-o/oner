@@ -62,3 +62,4 @@ The person reading an issue wants its state in a glance, and every comment notif
   needs stays in the run log and the pull request.
 - One result per issue. Oner comments are append-only, so check the existing ones before posting.
 - An Oner id or reference stays in the private run log and team task, out of the pull request.
+  The team task keeps the pull request's link until the result comment carries it.

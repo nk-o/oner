@@ -52,8 +52,9 @@ also restores the record.
 each moment of the work takes.
 
 Reads use the local copy. Add `"refresh":true` to search or read to fetch team changes first.
-Before creating an issue, search with `refresh` and `all`. A failed refresh, warning or uncertain
-match is insufficient evidence to create one.
+Refresh before deciding whether an issue matches or is already in progress. Before creating one,
+search with `all` too. A failed refresh, warning or uncertain match is insufficient evidence to
+create one.
 Use the UUID after lookup. The same displayed id can exist in several projects.
 A team task's `reference` follows a moved issue within that workspace and returns its
 current project id. Check the destination before editing. The technical task stays in

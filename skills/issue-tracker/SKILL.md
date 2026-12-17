@@ -12,7 +12,8 @@ description: >-
 other. An issue is in scope when:
 
 - the user named it, or the branch name carries its id;
-- the pull request or the spec being built names it;
+- the pull request or the spec being built names it with a closing keyword or a partial
+  reference;
 - the search below finds that the task is what it asks for;
 - this skill opens it for work found on the way, or an audit the user asked for lists it;
 - it is an owner issue of a plan the user asked `lead` to write or run.
