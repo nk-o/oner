@@ -151,9 +151,12 @@ function checkMeta(meta, required, report) {
   );
   field('nav_title', length(3, 32));
   const title = meta.title?.value ?? '';
-  const words = title.split(/\s+/).filter((word) => !/^(a|an|the)$/i.test(word)).length;
-  if ((title.length > 32 || words > 4) && !meta.nav_title?.value)
-    report(meta.title.line, 'meta', `title is ${title.length} characters and ${words} words, add a nav_title within 32 and four for the sidebar`);
+  const label = meta.nav_title?.value;
+  const count = (text) => text.split(/\s+/).filter((word) => !/^(a|an|the)$/i.test(word)).length;
+  if (!label && (title.length > 32 || count(title) > 2))
+    report(meta.title.line, 'meta', `title is ${title.length} characters and ${count(title)} words, add a nav_title of one or two words for the sidebar`);
+  if (label && count(label) > 3)
+    report(meta.nav_title.line, 'meta', `nav_title is ${count(label)} words, keep it to one or two, three at most`);
   field('collection', present);
   field('sources', present);
   field('seo_title', length(20, 60));
