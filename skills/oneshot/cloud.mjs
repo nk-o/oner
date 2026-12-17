@@ -297,13 +297,10 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
     const issued = await tokens(meta.token_endpoint, {
       grant_type: 'authorization_code', code, code_verifier: verifier, client_id: body.client_id, redirect_uri: redirectUri,
     });
-    writeSession({ baseUrl: cloudUrl(), clientId: body.client_id, ...issued });
-    const me = await api('GET', '/api/me');
-    writeSession({ ...readSession(), member: { id: me.id, name: me.name, email: me.email } });
+    const { response: answer, body: me } = await send(`${cloudUrl()}/api/me`, { headers: { authorization: `Bearer ${issued.accessToken}` } });
+    if (!answer.ok || !me?.id) throw new CloudRefusal(me?.error?.message ?? `Oner Cloud answered ${answer.status}.`, { status: answer.status, code: me?.error?.code });
+    writeSession({ baseUrl: cloudUrl(), clientId: body.client_id, ...issued, member: { id: me.id, name: me.name, email: me.email } });
     return me;
-  } catch (error) {
-    if (!readSession()?.member) rmSync(sessionFile(), { force: true });
-    throw error;
   } finally {
     server.close();
     server.closeAllConnections?.();
