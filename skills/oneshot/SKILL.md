@@ -153,10 +153,10 @@ delegate finished goes to a fresh delegate with the whole scope.
 
 The roles are `oneshot-worker` for a task, `oneshot-reviewer` for the tail's review, and
 `oneshot-qa` for its QA pass, on the executor **Delegating** in `AGENTS.md` picks. Read the
-oneshot reference for [Claude Code](references/claude-code.md#delegation) or
-[T3 Code](references/t3-code.md#delegation) when it applies. Parallel writers get separate
-checkouts and follow `implement`'s install step. Run `status waiting` before ending a turn on
-outstanding work.
+oneshot reference for [Claude Code](references/claude-code.md#delegation),
+[T3 Code](references/t3-code.md#delegation) or [Amp](references/amp.md#delegation) when it
+applies. Parallel writers get separate checkouts and follow `implement`'s install step. Run
+`status waiting` before ending a turn on outstanding work.
 
 ## Reaching the other skills
 
@@ -206,10 +206,11 @@ stopped run, a run on another branch or without its folder, a log with a `Progra
 [resuming and taking over](references/resume.md).
 
 **Get off the default branch.** In T3 Code, follow its [checkout
-reference](references/t3-code.md#checkout). Elsewhere, with `.claude/worktree.json`, run
-`{{skills_dir}}/worktree/wt.sh new <slug>` and continue in the directory it prints. Without
-it, `git switch -c <slug>`. A worktree the app created counts: adopt it per `AGENTS.md` and
-create the branch there.
+reference](references/t3-code.md#checkout). A worker the Amp dispatcher started is already on
+its branch in its own worktree, [per Amp](references/amp.md#checkout). Elsewhere, with
+`.claude/worktree.json`, run `{{skills_dir}}/worktree/wt.sh new <slug>` and continue in the
+directory it prints. Without it, `git switch -c <slug>`. A worktree the app created counts:
+adopt it per `AGENTS.md` and create the branch there.
 
 Then `run.mjs open --lane <lane> --slug <slug> --request "<the request, verbatim>"`, one
 `--request` per ask when the task holds several, plus each line of `requests.md` this run

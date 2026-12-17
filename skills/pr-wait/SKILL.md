@@ -13,6 +13,8 @@ Pick one watcher from the tools available in this session. Handle existing failu
 feedback before waiting.
 
 - In T3 Code, read [the PR watcher](references/t3-code.md).
+- In Amp, read **Pull requests** in the [session reference]({{target_dir}}/oner/session/amp.md),
+  then apply the rules below on each event.
 - In Claude Code Desktop, read [Auto-fix](references/claude-desktop.md).
 - With Claude Code's Monitor, read [the CLI watcher](references/claude-code.md).
 - Otherwise, run `{{skills_dir}}/pr-wait/pr-wait.mjs <pr>` in the foreground with the

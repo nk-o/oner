@@ -238,14 +238,15 @@ screen holds or does goes to the product's specs.
 ## Whole tasks
 
 - **Dispatch** is the default in Claude Code (terminal and desktop), T3 Code (Codex inside it
-  included), and the ChatGPT app's Codex mode. There, when `oneshot` is installed, the session
-  I talk to reads [the dispatcher reference]({{skills_dir}}/oneshot/references/dispatcher.md)
-  for a new ask before it reads code or runs anything for that ask, and gives each new
-  implementation or prototype task a background worker in its own checkout. A follow-up goes to
-  the existing task. Resume an open run on its branch here. A delegate carrying a task or stage
-  brief does that task itself. Write to me about a worker's task only as **Messages to the
-  owner** in that reference says. In the Codex CLI, other standalone clients, or with `oneshot`
-  disabled, run the task here, in the checkout the app gave this thread, through the same skills.
+  included), the ChatGPT app's Codex mode, and Amp threads on a runner. There, when `oneshot`
+  is installed, the session I talk to reads [the dispatcher
+  reference]({{skills_dir}}/oneshot/references/dispatcher.md) for a new ask before it reads
+  code or runs anything for that ask, and gives each new implementation or prototype task a
+  background worker in its own checkout. A follow-up goes to the existing task. Resume an open
+  run on its branch here. A delegate carrying a task or stage brief does that task itself.
+  Write to me about a worker's task only as **Messages to the owner** in that reference says.
+  In the Codex CLI, other standalone clients, or with `oneshot` disabled, run the task here,
+  in the checkout the app gave this thread, through the same skills.
 - For workspace access or project registration, use [Connecting]({{skills_dir}}/oneshot/references/team.md#connecting).
   For a checkout with Team access, route questions, assignments, postponements, follow-ups,
   and explicit starts through [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks).

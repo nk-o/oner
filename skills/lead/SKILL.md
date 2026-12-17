@@ -134,7 +134,8 @@ Work step 5 of `series.md` as the coordinator, with these rules on top of its ac
 - **The delegate.** Each stage run goes to a fresh background delegate on the executor,
   model and effort recorded for the stage, started per **Delegating** in `AGENTS.md`. Where the host
   starts other providers' delegates, map the row's provider, model, and effort to the ids the
-  host lists. In T3 Code, use the [executor reference](references/t3-code.md). Other hosts use
+  host lists. In T3 Code, use the [executor reference](references/t3-code.md). In Amp, start
+  it per **Workers** in the [session reference]({{target_dir}}/oner/session/amp.md). Other hosts use
   the providers they support.
 - **`start`.** The first stage of an owner issue to start moves that issue to started, with
   no comment. A `start` printed again after a restart finds it started and writes nothing. The stage's brief names the owner issue, and the stage run writes nothing to
