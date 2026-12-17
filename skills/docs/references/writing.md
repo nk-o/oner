@@ -53,6 +53,10 @@ around it, and a reader who comes from a search lands the same way.
 - A heading uses the words of the question: "Refund a customer", not "Refunds and exceptions".
 - A message the product shows is quoted exactly, in the article that explains it, because people
   paste it into the search.
+- When an old and a new version of a feature are both documented, the new one's article has the
+  word readers type in its title or a heading, also when only the old interface used it. Without
+  it, an agent asked how to "make a slider" answers from the old Slider and never finds the new
+  Carousel. The old one's title says that it is the old one.
 
 ## Words
 

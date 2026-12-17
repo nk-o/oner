@@ -38,16 +38,17 @@ test('a clean tree prints as the sidebar opens, with a family of articles closed
 
 test('an overloaded tree names each thing in the way', t => {
   const result = sidebar(t, [
-    { name: 'Export', articles: [article('a', 'Export settings'), article('b', 'Send a report to the whole team'), article('c', 'Dates'), article('d', 'Dates'), article('e', 'Two-factor sign-in codes'), article('f', 'Exports in CSV')] },
+    { name: 'Export', articles: [article('a', 'Export settings'), article('b', 'Send a report to the whole team'), article('c', 'Dates'), article('d', 'Dates'), article('e', 'Two-factor sign-in'), article('f', 'Exports in CSV')] },
     { name: 'Support', articles: [article('a', 'Contact us')] },
     { name: 'Fields', articles: many('Part', 11) },
-    ...Array.from({ length: 10 }, (_, i) => ({ name: `Group ${i}`, articles: many(`Item ${i}`, 7) })),
+    ...Array.from({ length: 12 }, (_, i) => ({ name: `Group ${i}`, articles: many(`Item ${i}`, 6) })),
   ]);
   assert.deepEqual(result.stdout.split('\n').filter(line => line.startsWith('Docs') && !line.includes('articles,')), [
-    'Docs: rows the sidebar opens with 101, keep it within 80',
-    'Docs: top 13 collections, keep it within 12',
+    'Docs: words 74 of 90 labels are longer than 2 words, keep it within one in five',
+    'Docs: rows the sidebar opens with 105, keep it within 95',
+    'Docs: top 15 collections, keep it within 14',
     'Docs / Export: repeat "Export settings" repeats the collection\'s name',
-    'Docs / Export: label "Send a report to the whole team" is 5 words, keep it within 4',
+    'Docs / Export: label "Send a report to the whole team" is 5 words, keep it within 3',
     'Docs / Export: same "Dates" is there twice',
     'Docs / Export: repeat "Exports in CSV" repeats the collection\'s name',
     'Docs / Support: small holds 1 article, join it to a neighbor',

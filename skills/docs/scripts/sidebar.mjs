@@ -5,13 +5,16 @@
 // `<section> / <collection>: <rule> <message>`, and any finding exits 1.
 import { readFileSync } from 'node:fs';
 
-// Measured on published docs with a 900 px window: a sidebar of 81 rows was about three screens
-// and still easy to scan, one of 115 rows took four.
-const MAX_ROWS = 80;
-// The same easy sidebar had 12 groups, the longest of 10 entries.
-const MAX_TOP = 12;
+// Measured in a 900 px window. Vercel's docs open with 85 rows, 3.4 screens, and a help center
+// of 115 rows took four. Help center rows are lower, so 95 of them fill the same 3.4 screens.
+const MAX_ROWS = 95;
+// Amp's manual has 14 groups, the longest of 10 entries.
+const MAX_TOP = 14;
 const MAX_IN_COLLECTION = 10;
-const MAX_WORDS = 4;
+const MAX_WORDS = 3;
+// On ten product docs sites 82 percent of 619 labels had one or two words.
+const SHORT_WORDS = 2;
+const SHORT_SHARE = 0.8;
 
 const [path] = process.argv.slice(2);
 if (!path) {
@@ -35,8 +38,8 @@ const key = (text) => ` ${words(text).map((word) => word.replace(/s$/, '')).join
 const label = (article) => article.nav_title || article.title || article.slug || '(no title)';
 const articles = (collection) => collection.articles ?? [];
 const children = (collection) => collection.collections ?? [];
-const count = (collection) =>
-  articles(collection).length + children(collection).reduce((sum, child) => sum + count(child), 0);
+const entries = (collection) => [...articles(collection), ...children(collection).flatMap(entries)];
+const count = (collection) => entries(collection).length;
 
 function check(collection, where) {
   const report = (rule, message) => findings.push(`${where}: ${rule} ${message}`);
@@ -70,6 +73,9 @@ for (const section of tree.sections) {
   const total = top.reduce((sum, collection) => sum + count(collection), 0);
   console.log(`${section.name}: ${total} articles, ${lines.length} rows`);
   console.log(lines.join('\n'), '\n');
+  const labels = top.flatMap(entries).map((article) => words(label(article)).length);
+  const long = labels.filter((length) => length > SHORT_WORDS).length;
+  if (long > labels.length * (1 - SHORT_SHARE)) findings.push(`${section.name}: words ${long} of ${labels.length} labels are longer than ${SHORT_WORDS} words, keep it within one in five`);
   if (lines.length > MAX_ROWS) findings.push(`${section.name}: rows the sidebar opens with ${lines.length}, keep it within ${MAX_ROWS}`);
   if (top.length > MAX_TOP) findings.push(`${section.name}: top ${top.length} collections, keep it within ${MAX_TOP}`);
   for (const collection of top) check(collection, `${section.name} / ${collection.name}`);

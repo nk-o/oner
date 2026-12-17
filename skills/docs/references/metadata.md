@@ -29,7 +29,7 @@ would search for it there, no "How to", no "Guide to", no colon subtitles.
 ## nav_title
 
 Optional. The article's name in the help center's sidebar, where titles sit in a narrow column
-next to each other, at most 32 characters. Write one when the title is longer than four words
+next to each other, at most 32 characters. Write one when the title is longer than two words
 or repeats its collection, by **Sidebar labels** in [structure.md](structure.md#sidebar-labels),
 which also says when it is "Overview": under **Reports**, "Send a report to your team every week"
 is "Weekly email". It names the same thing as the title, never something else.

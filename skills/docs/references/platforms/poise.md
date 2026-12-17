@@ -24,7 +24,7 @@ skill: stop.
 | Upload media | `add_article_media` and the upload tools |
 | Detect drift | `get_article` with `ifNoneMatch` |
 | Verify | `scripts/poise/verify.mjs`, until it prints `all … pages match` |
-| Search | `search_articles`, which ranks published articles as the public site does |
+| Search | `search_articles`, which ranks published articles as the public site does, and `search_knowledge` with the widget's `channel`, the passages the chat widget answers from |
 | What readers ask | `search_tickets` |
 
 ## Reading
