@@ -512,13 +512,10 @@ orphan_checkout() {
   local dir="$1" root
   root="$(t3_query checkout "$dir")"
   case "$root" in
-    /*)
-      [ -e "$root/.git" ] && return 1
-      printf '%s' "$root"
-      return 0
-      ;;
+    /*) dir="" ;;
   esac
   case "$dir" in
+    "") ;;
     */.codex/worktrees/*/*)
       root="${dir%%/.codex/worktrees/*}/.codex/worktrees/"
       dir="${dir#"$root"}"
@@ -756,6 +753,13 @@ release_ports() {
   changed "  ports     $dir (launch configuration saved in Oner)"
 }
 
+# The folder T3 records for a checkout: itself, or the task folder around it. Fails when unknown.
+t3_owner() {
+  local owner
+  owner="$(t3_query checkout "$1")"
+  case "$owner" in /*) printf '%s\n' "$owner" ;; *) return 1 ;; esac
+}
+
 t3_terminal_under() {
   local pid cwd
   while IFS="$(printf '\t')" read -r pid cwd; do
@@ -790,7 +794,7 @@ tidy_repo() {
   # Worktrees first: a branch cannot be deleted while a worktree is on it.
   while IFS= read -r dir; do
     [ "$dir" = "$primary" ] && continue
-    local name branch sha head label gitdir held why marker sessions t3
+    local name branch sha head label gitdir held why marker sessions t3 owner
     # Worktrees nest, so the basename alone is ambiguous — show the path below
     # the checkout instead.
     name="${dir#"$primary"/.claude/worktrees/}"
@@ -818,7 +822,9 @@ tidy_repo() {
     why=""
     case "$t3" in
       none) ;;
-      settled) t3_terminal_under "$dir" && why="T3 Code terminal or agent still open" ;;
+      settled)
+        if ! owner="$(t3_owner "$dir")"; then why="T3 Code state unavailable or worktree unrecognized"
+        elif t3_terminal_under "$owner"; then why="T3 Code terminal or agent still open"; fi ;;
       busy) why="T3 Code task running or has pending work" ;;
       open) why="T3 Code task not settled" ;;
       mismatch) why="T3 Code branch differs from checkout" ;;
@@ -877,7 +883,8 @@ tidy_repo() {
     # directory is called stops mattering once the commits in it are shown to be
     # in the default branch.
     sessions="$(session_state cwd "$dir")"
-    [ "$t3" = settled ] && sessions=""
+    # T3 answers for the sessions in the folder it records, not for one opened in a checkout inside.
+    [ "$t3" = settled ] && [ "$owner" = "$dir" ] && sessions=""
     if [ -n "$why" ]; then
       :
     elif [ "$sessions" = open ]; then
@@ -1106,7 +1113,7 @@ inspect_target() {
 }
 
 drop_target() {
-  local t3
+  local t3 owner
   if [ -n "$branch" ]; then
     { [ "$branch" = "$default_branch" ] || is_protected "$branch"; } &&
       { echo "Refusing to drop $branch: it is a long-lived branch." >&2; exit 1; }
@@ -1118,7 +1125,7 @@ drop_target() {
       none|settled) ;;
       *) echo "Refusing to drop $wt: T3 Code task active or state unavailable." >&2; exit 1 ;;
     esac
-    if [ "$t3" = settled ] && t3_terminal_under "$wt"; then
+    if [ "$t3" = settled ] && { ! owner="$(t3_owner "$wt")" || t3_terminal_under "$owner"; }; then
       echo "Refusing to drop $wt: T3 Code terminal or agent still open." >&2; exit 1
     fi
     if busy_under "$wt"; then

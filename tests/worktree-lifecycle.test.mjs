@@ -705,6 +705,36 @@ test('T3 custom checkouts keep open, running and connected tasks in both cleanup
   }
 });
 
+test('a checkout inside a T3 task folder follows the state of that task', async () => {
+  for (const place of ['worktrees/project/task', 'scratch/task']) {
+    const f = fixture(); const original = f.worktree('feature');
+    const kind = place.split('/')[0]; const disk = join(realpathSync(f.root), 'disk', kind);
+    mkdirSync(disk, { recursive: true }); mkdirSync(f.env.DEV_TIDY_T3_HOME); symlinkSync(disk, join(f.env.DEV_TIDY_T3_HOME, kind));
+    const task = join(disk, place.slice(kind.length + 1)); const dir = join(task, 'checkout');
+    mkdirSync(task, { recursive: true }); f.runGit('worktree', 'move', original, dir);
+    const args = ['--yes', '--kept', '--root', f.repo, '--skip-docker', '--skip-wp-env', '--skip-turbo'];
+    for (const state of [{ settled: false }, { running: true }, { session: true }]) {
+      t3State(f, task, state);
+      assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(dir), `${place} ${JSON.stringify(state)}`);
+    }
+    t3State(f, task); writeFileSync(join(dir, 'draft'), 'uncommitted work');
+    assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(join(dir, 'draft')), place);
+    rmSync(join(dir, 'draft'));
+    const shell = spawn('bash', ['-c', 'read -r line'], { cwd: task, stdio: ['pipe', 'ignore', 'ignore'] }); children.push(shell);
+    const live = await server(dir);
+    assert.equal(f.run(tidy, [...args, '--root', disk]).status, 0); assert.ok(existsSync(dir), `${place} terminal in the task folder`);
+    assert.equal((await fetch(`http://127.0.0.1:${live.port}`)).status, 200, `${place} server in a kept checkout`);
+    const ended = new Promise(resolvePromise => live.child.once('exit', resolvePromise)); live.child.kill(); await ended;
+    const closed = new Promise(resolvePromise => shell.once('exit', resolvePromise)); shell.kill('SIGKILL'); await closed;
+    const sessions = join(f.env.DEV_TIDY_CODEX_HOME, 'sessions'); mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, 'inner.jsonl'), JSON.stringify({ type: 'session_meta', payload: { cwd: dir } }) + '\n');
+    assert.equal(f.run(tidy, args).status, 0); assert.ok(existsSync(dir), `${place} session in the checkout`);
+    rmSync(sessions, { recursive: true });
+    const applied = f.run(tidy, args);
+    assert.equal(applied.status, 0, applied.stderr); assert.equal(existsSync(dir), false, place);
+  }
+});
+
 test('unreadable T3 state preserves its checkout, launch settings and branch', () => {
   const f = fixture(); const dir = f.worktree('feature'); f.launch(dir); t3State(f, dir);
   writeFileSync(join(f.env.DEV_TIDY_T3_HOME, 'userdata/statev2.sqlite'), 'invalid database');
