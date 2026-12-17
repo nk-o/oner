@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../skills/docs/scripts/lint.mjs', import.meta.url));
 
-function lint(t, type, body) {
+function lint(t, type, body, title = 'title: Export a report') {
   const dir = mkdtempSync(join(tmpdir(), 'oner-docs-lint-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'export.md');
-  writeFileSync(file, `---\ntitle: Export a report\nid: a1\ntype: ${type}\nslug: export-report\ncollection: Reports\nsources: src/export.ts\n---\n${body}\n`);
+  writeFileSync(file, `---\n${title}\nid: a1\ntype: ${type}\nslug: export-report\ncollection: Reports\nsources: src/export.ts\n---\n${body}\n`);
   const { stdout } = spawnSync(process.execPath, [script, file], { encoding: 'utf8' });
   return stdout.replaceAll(`${file}:`, '').trim();
 }
@@ -37,4 +37,11 @@ test('a paragraph stays within 80 words, a table row does not count', t => {
   assert.equal(lint(t, 'how-to', `${words(41)}\n\n${words(40)}`), '');
   assert.equal(lint(t, 'how-to', `| ${words(81)} |`), '');
   assert.equal(lint(t, 'how-to', `- ${words(41)}\n  ${words(41)}\n  ${words(40)}`), '');
+});
+
+test('a sidebar label longer than three words, or a long title without one, is reported', t => {
+  assert.equal(lint(t, 'how-to', 'Text.', 'title: Send a report to the team\nnav_title: Weekly email'), '');
+  assert.equal(lint(t, 'how-to', 'Text.', 'title: Send a report to the team\nnav_title: Password and age'), '');
+  assert.match(lint(t, 'how-to', 'Text.', 'title: Send a report\nnav_title: Buttons, captions and color'), /^3 meta nav_title is 4 words/);
+  assert.match(lint(t, 'how-to', 'Text.', 'title: Send reports weekly'), /^2 meta title is 19 characters and 3 words, add a nav_title/);
 });
