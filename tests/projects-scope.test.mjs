@@ -8,7 +8,7 @@ import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { media, projects } from '../panel/projects.mjs';
 import { projectKeys } from '../skills/oneshot/repo-context.mjs';
-import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
+import { changeAccess, createTeam } from '../panel/git-workspace/team.mjs';
 
 const projectId = 'p-0ffff00000';
 const uuid = '92d9434e-c523-40d1-b01a-1d3dfe157ae1';

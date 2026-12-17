@@ -17,7 +17,7 @@ steps and add only what the tracker and the executors change.
 [Initiatives]({{skills_dir}}/issue-tracker/references/initiatives.md) says what each tracker
 write holds.
 
-In a checkout with Team access, apply [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks)
+In a checkout in an Oner Cloud project, apply [Team tasks]({{skills_dir}}/oneshot/references/team.md#team-tasks)
 when routing outcomes. Keep nested work and requests under the outcome; use the tracker for
 its independent priority, responsible person, status and result.
 

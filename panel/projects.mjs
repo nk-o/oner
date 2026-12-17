@@ -3,7 +3,7 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { commit } from '../skills/oneshot/state-lock.mjs';
-import { createTeam, TeamRefusal } from '../skills/oneshot/team.mjs';
+import { createTeam, TeamRefusal } from './git-workspace/team.mjs';
 import { buckets, closed, homeBucket, isMedia, kinds, statuses } from '../ui/project-model.mjs';
 import { archiveMark, archiveState, fileRecords, isStoredBucket, storedBucket } from './project-archive.mjs';
 import { projectScope, teamConnections, teamProjects, validScope } from './project-catalog.mjs';

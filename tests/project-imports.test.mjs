@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { projects } from '../panel/projects.mjs';
-import { changeAccess, createTeam } from '../skills/oneshot/team.mjs';
+import { changeAccess, createTeam } from '../panel/git-workspace/team.mjs';
 
 const pilot = 'visual-portfolio';
 const projectId = 'p-aaaaaaaaaa';

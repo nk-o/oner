@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { onerHome } from '../skills/oneshot/oner-home.mjs';
 import { normalizeRemote, projectKeys } from '../skills/oneshot/repo-context.mjs';
-import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceNames } from '../skills/oneshot/team.mjs';
-import { taskId, taskStatus } from '../skills/oneshot/team-tasks.mjs';
+import { changeAccess, createTeam, permissions, teamDir, TeamRefusal, workspaceNames } from './git-workspace/team.mjs';
+import { taskId, taskStatus } from './git-workspace/team-tasks.mjs';
 import { store } from '../skills/oneshot/workspace.mjs';
 
 export function workspaceOverride() {

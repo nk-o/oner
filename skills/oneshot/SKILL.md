@@ -26,11 +26,9 @@ switches the lane, and `request`, `decide`, `inbox`, and `status` write the rest
 step out of order and a `done` status with lines still open. The run folder and its history
 outlive the checkout; a final `status` archives the run.
 
-In a checkout with workspace rules, those commands also print the team's rules that changed
-since the last step. When one refuses over a changed mandatory rule or a field with two
-versions, settle it per [the team workspace](references/team.md) before anything else. When one
-refuses because the run's attempt no longer holds its team task, stop the run per [Attempts and
-handoff](references/team.md#attempts-and-handoff). For checkout selection and sessions without a
+When one refuses because the run's attempt no longer holds its team task, stop the run per
+[Attempts and handoff](references/team.md#attempts-and-handoff). When one says the Oner Cloud
+session expired, ask the user to run `oner login`. For checkout selection and sessions without a
 start hook, use [workspace context](references/team.md#what-an-agent-reads).
 
 ## The contract

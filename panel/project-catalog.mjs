@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { projectKeys } from '../skills/oneshot/repo-context.mjs';
-import { createTeam, teamDir, workspaceNames } from '../skills/oneshot/team.mjs';
+import { createTeam, teamDir, workspaceNames } from './git-workspace/team.mjs';
 import { confirmedHead, fetchedHead, revision, workspace, writerKey } from './workspace.mjs';
 import { present, workFolder } from './project-storage.mjs';
 

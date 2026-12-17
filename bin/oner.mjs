@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 if (process.argv[2] === 'projects') {
   await import('./projects.mjs');
+} else if (['login', 'logout'].includes(process.argv[2]) && process.argv.length === 3) {
+  const { cli } = await import('../skills/oneshot/cloud.mjs');
+  await cli(process.argv[2]);
 } else if (process.argv.length > 2) {
-  console.error('Usage: oner | oner projects --help');
+  console.error('Usage: oner | oner login | oner logout | oner projects --help');
   process.exitCode = 2;
 } else {
   const ui = join(dirname(fileURLToPath(import.meta.url)), 'ui.mjs');

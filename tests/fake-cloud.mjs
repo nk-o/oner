@@ -1,0 +1,155 @@
+// A fake Oner Cloud for tests: OAuth with PKCE, Bearer tokens and the operations agents use.
+// Runs as its own process; prints {"port":N} and keeps its state in memory (GET /__state).
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+
+const state = { projects: {}, records: {}, tasks: {}, comments: [], operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
+const me = { id: 'm-1', name: 'Alex Member', email: 'alex@example.test' };
+const sha = (text) => createHash('sha256').update(text).digest('hex');
+const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
+const lower = (value) => String(value).toLowerCase();
+const key = (repo) => lower(repo).replace(/^([^/]+):(?:22|80|443)\//, '$1/');
+const detail = (p) => ({ ...p, logoUrl: null, recordPrefix: null });
+const taskOut = (task) => ({ ...task, history: [] });
+
+const seed = JSON.parse(process.argv[2] ?? '{}');
+Object.assign(state.projects, seed.projects ?? {});
+Object.assign(state.tasks, seed.tasks ?? {});
+Object.assign(state.records, seed.records ?? {});
+
+function api(method, url, body) {
+  const path = url.pathname;
+  const q = Object.fromEntries(url.searchParams);
+  let m;
+  if (path === '/api/me') return { body: { ...me, client: 'Oner' } };
+  if (path === '/api/members') return { body: { members: [me, { id: 'm-2', name: 'Robin Member', email: 'robin@example.test' }] } };
+  if (path === '/api/projects/by-repository') {
+    const found = Object.values(state.projects).find((p) => Object.keys(p.repos).some((r) => key(r) === key(q.repository)));
+    return found ? { body: detail(found) } : refuse(404, 'not_found', 'No project has this repository');
+  }
+  if (path === '/api/projects' && method === 'GET') return { body: { projects: Object.values(state.projects).map(({ id, name, purpose }) => ({ id, name, purpose, logoUrl: null })) } };
+  if (path === '/api/projects' && method === 'POST') {
+    const id = `p-${body.operation.replaceAll('-', '')}`;
+    state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: {} };
+    return { body: detail(state.projects[id]) };
+  }
+  if ((m = /^\/api\/projects\/([^/]+)$/.exec(path))) {
+    const project = state.projects[m[1]];
+    if (!project) return refuse(404, 'not_found', 'No such project');
+    if (method === 'PATCH') Object.assign(project, body);
+    return { body: detail(project) };
+  }
+  if (path === '/api/records' && method === 'GET') {
+    let rows = Object.values(state.records).filter((r) => r.project === q.project);
+    if (q.query) rows = rows.filter((r) => `${r.id} ${r.title}`.toLowerCase().includes(lower(q.query)));
+    if (q.all !== 'true') rows = rows.filter((r) => !['Done', 'Canceled'].includes(r.status));
+    return { body: { records: rows } };
+  }
+  if (path === '/api/records' && method === 'POST') {
+    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null };
+    return { body: state.records[body.operation] };
+  }
+  if ((m = /^\/api\/records\/([^/]+)(\/comments)?$/.exec(path))) {
+    const rec = Object.values(state.records).find((r) => r.uuid === lower(m[1]) || r.id === m[1]);
+    if (!rec) return refuse(404, 'not_found', 'No such record');
+    if (m[2]) {
+      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, body: body.text });
+      return { body: rec.comments.find((c) => c.id === body.operation) };
+    }
+    if (method === 'PATCH') {
+      if (state.operations.has(body.operation)) return { body: rec };
+      const stale = Object.keys(body.changes).filter((k) => (rec[k] ?? null) !== (body.before[k] ?? null));
+      if (stale.length) return refuse(409, 'conflict', 'Someone changed this record.', { current: Object.fromEntries(stale.map((k) => [k, rec[k] ?? null])) });
+      state.operations.add(body.operation);
+      Object.assign(rec, body.changes);
+    }
+    return { body: rec };
+  }
+  if (path === '/api/tasks' && method === 'GET') {
+    return { body: { tasks: Object.values(state.tasks).filter((t) => !t.archivedAt && (!q.project || t.project === q.project) && (!q.record || lower(t.outcome) === lower(q.record))) } };
+  }
+  if (path === '/api/tasks' && method === 'POST') {
+    // The cloud's recipe: the same outcome and tracker host always give the same id.
+    const home = body.tracker?.startsWith('oner:') ? 'oner:' : body.tracker && URL.canParse(body.tracker) ? new URL(body.tracker).host.toLowerCase() : body.tracker;
+    const id = `t-${sha(body.outcome && body.tracker ? `${home}\0${lower(body.outcome)}` : lower(body.operation)).slice(0, 24)}`;
+    state.created = (state.created ?? 0) + (state.tasks[id] ? 0 : 1);
+    state.tasks[id] ??= { id, project: body.project, repo: body.repo, outcome: body.outcome ?? null, tracker: body.tracker ?? null, goal: body.goal, next: null, disposition: 'queued', result: null, executor: null, depends: [], plan: {}, requests: {}, checks: {}, decisions: {}, blockers: {}, closed: null, attempt: null };
+    return { body: taskOut(state.tasks[id]) };
+  }
+  if ((m = /^\/api\/tasks\/([^/]+)(?:\/attempts(?:\/(pause|release|finish))?)?$/.exec(path))) {
+    const task = state.tasks[m[1]];
+    if (!task) return refuse(404, 'not_found', 'No such technical task');
+    const tail = path.endsWith('/attempts') ? 'start' : m[2];
+    if (method === 'GET') return { body: taskOut(task) };
+    if (!tail) {
+      const keys = ['goal', 'next', 'result', 'disposition', 'executor'].filter((k) => body[k] !== undefined);
+      const stale = keys.filter((k) => (task[k] ?? null) !== (body.before?.[k] ?? null));
+      if (stale.length) return refuse(409, 'conflict', 'Someone changed this task.', { current: Object.fromEntries(stale.map((k) => [k, task[k] ?? null])) });
+      for (const k of keys) task[k] = body[k];
+      for (const s of ['plan', 'requests', 'checks', 'decisions', 'blockers']) for (const [k, v] of Object.entries(body[s] ?? {})) task[s][k] = v === null ? undefined : { ...task[s][k], ...v };
+      return { body: taskOut(task) };
+    }
+    if (tail === 'start') {
+      const id = `a-${body.operation.replaceAll('-', '').slice(0, 24)}`;
+      if (task.attempt?.state === 'running') return task.attempt.id === id ? { body: taskOut(task) } : refuse(409, 'held', `${task.attempt.holder} holds this task since ${task.attempt.since}`, { holder: task.attempt.holder });
+      task.attempt = { id, state: 'running', since: new Date().toISOString(), executor: body.executor ?? 'Oner', holder: me.name, handoff: null };
+      return { body: taskOut(task) };
+    }
+    if (task.attempt?.state !== 'running') return refuse(409, 'not_running', 'No attempt is running on this task');
+    if (tail === 'pause') task.attempt = { ...task.attempt, state: 'paused', handoff: body.handoff ?? null };
+    if (tail === 'release') task.attempt = { ...task.attempt, state: 'paused' };
+    if (tail === 'finish') { task.closed = { at: new Date().toISOString(), result: body.result ?? task.result, attempt: task.attempt.id }; task.attempt = { ...task.attempt, state: 'done' }; }
+    return { body: taskOut(task) };
+  }
+  return refuse(404, 'not_found', 'Not found');
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString();
+  const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+  if (url.pathname === '/__state') return send(200, { ...state, operations: [...state.operations], tokens: undefined, codes: undefined, refreshes: undefined });
+  if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register` });
+  if (url.pathname === '/register') return send(201, { client_id: 'client-1', ...JSON.parse(raw) });
+  if (url.pathname === '/oauth/authorize') {
+    // The browser step: approve at once and send the browser back to the loopback address.
+    const code = `code-${++state.seq}`;
+    state.codes.set(code, url.searchParams.get('code_challenge'));
+    const back = new URL(url.searchParams.get('redirect_uri'));
+    back.searchParams.set('code', code);
+    back.searchParams.set('state', url.searchParams.get('state'));
+    return send(200, { redirect: back.toString() });
+  }
+  if (url.pathname === '/token') {
+    const form = new URLSearchParams(raw);
+    const issue = () => {
+      const access = `acc-${++state.seq}`;
+      const refresh = `ref-${++state.seq}`;
+      state.tokens.set(access, true);
+      state.refreshes.set(refresh, true);
+      return { access_token: access, token_type: 'Bearer', expires_in: state.expiresIn ?? 3600, refresh_token: refresh };
+    };
+    if (form.get('grant_type') === 'authorization_code') {
+      const challenge = state.codes.get(form.get('code'));
+      if (!challenge || sha === undefined || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== challenge) return send(400, { error: 'invalid_grant', error_description: 'bad code' });
+      state.codes.delete(form.get('code'));
+      return send(200, issue());
+    }
+    if (!state.refreshes.delete(form.get('refresh_token'))) return send(400, { error: 'invalid_grant', error_description: 'The refresh token is used or expired' });
+    state.refreshCount = (state.refreshCount ?? 0) + 1;
+    return send(200, issue());
+  }
+  if (url.pathname.startsWith('/api/')) {
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    if (!token || !state.tokens.has(token)) return send(401, refuse(401, 'invalid_token', 'The access token is invalid or expired. Sign in again.').body);
+    state.calls.push(`${req.method} ${url.pathname}`);
+    const result = api(req.method, url, raw ? JSON.parse(raw) : undefined);
+    return send(result.status ?? 200, result.body);
+  }
+  send(404, {});
+});
+server.listen(0, '127.0.0.1', () => console.log(JSON.stringify({ port: server.address().port })));
