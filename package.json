@@ -1,0 +1,78 @@
+{
+  "name": "oner",
+  "productName": "Oner",
+  "version": "0.1.0",
+  "description": "Projects and tasks for people and their agents, on your computer or shared through Oner Cloud.",
+  "license": "MIT",
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "bin": {
+    "oner": "bin/oner.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bin/oner.mjs",
+    "desktop": "electron .",
+    "dist": "electron-builder",
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "so.oner.app",
+    "productName": "Oner",
+    "copyright": "Copyright © Oner contributors",
+    "directories": {
+      "output": "dist",
+      "buildResources": "desktop"
+    },
+    "files": [
+      "package.json",
+      "LICENSE",
+      "bin/oner.mjs",
+      "bin/ui.mjs",
+      "bin/projects.mjs",
+      "desktop/main.mjs",
+      "panel/**",
+      "ui/index.html",
+      "ui/app.js",
+      "ui/app.css",
+      "ui/markdown.js",
+      "ui/geist.woff2",
+      "ui/Geist-OFL.txt",
+      "ui/project-model.mjs",
+      "ui/components/NOTICES.txt"
+    ],
+    "asar": false,
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "desktop/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Office",
+      "icon": "desktop/icon.png"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "desktop/icon.png"
+    }
+  },
+  "allowScripts": {
+    "electron@45.8.2": true,
+    "electron-winstaller": false
+  }
+}

@@ -82,7 +82,7 @@ function EditProject({project}: {project: Project}) {
   const [name,setName] = useState(project.name);
   const [description,setDescription] = useState(project.description ?? '');
   const [error,setError] = useState('');
-  if (!open) return <button className="edit-project" onClick={() => { setName(project.name); setDescription(project.description ?? ''); setOpen(true); }}>Edit project</button>;
+  if (!open) return <button className="edit-project image-action" onClick={() => { setName(project.name); setDescription(project.description ?? ''); setOpen(true); }}>Edit project</button>;
   return <form className="edit-project" onSubmit={async event => {
     event.preventDefault();
     setError('');

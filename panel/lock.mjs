@@ -19,7 +19,8 @@ function runLocked(args, locks, input) {
   const command = process.platform === 'darwin' ? ['lockf', '-k', '-t', '10'] : ['flock', '-w', '10'];
   for (const lock of locks) mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
   const [cmd, ...argv] = [...locks.flatMap((lock) => [...command, lock]), process.execPath, ...args];
-  return spawnSync(cmd, argv, { input, encoding: 'utf8' });
+  // In the desktop app process.execPath is Electron, which runs a script only as Node.
+  return spawnSync(cmd, argv, { input, encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
 }
 
 // False when another writer changed a file first.
