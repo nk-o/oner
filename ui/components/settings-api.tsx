@@ -71,13 +71,3 @@ export function PanelUpdate({ editing }: { editing: boolean }) {
   }, []);
   return notice ? <p id="panel-update" role="alert">{notice}</p> : null;
 }
-
-export function BuildResult({ message, error, lines, id }: {
-  message: string; error?: boolean; lines?: string[]; id?: string;
-}) {
-  const visible = lines?.filter(line => !/: off \(/.test(line));
-  return <div id={id} role={error ? 'alert' : 'status'} className={error ? 'result error' : 'result'}>
-    {message}
-    {!!visible?.length && <details><summary>Build details</summary><pre>{visible.join('\n')}</pre></details>}
-  </div>;
-}

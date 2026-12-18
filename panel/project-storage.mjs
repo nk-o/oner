@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { commit } from '../skills/oneshot/state-lock.mjs';
+import { commit } from './lock.mjs';
 import { isMedia, kinds } from '../ui/project-model.mjs';
 import { isStoredBucket } from './project-archive.mjs';
 

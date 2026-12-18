@@ -11,7 +11,6 @@ const source = resolve('.');
 const PORT = 4890 + (process.pid % 50);
 let home;
 let repo;
-let config;
 let server;
 let env;
 let openLog;
@@ -29,7 +28,6 @@ function exec(args, environment = env) {
 before(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'panel-home-')));
   repo = join(home, 'oner');
-  config = join(home, '.oner', 'config.json');
   cpSync(source, repo, {
     recursive: true,
     filter: (p) => !/^\/workspace(\/|$)/.test(p.slice(source.length)) &&
@@ -67,7 +65,7 @@ async function post(path, body) {
 test('any number of --open runs leave one server and open the browser each time', async () => {
   const runs = await Promise.all([exec(['--open']), exec(['--open']), exec(['--open'])]);
   for (const run of runs) assert.equal(run.code, 0, run.out);
-  const ports = new Set(runs.map((r) => /Panel: http:\/\/127\.0\.0\.1:(\d+)/.exec(r.out)?.[1]));
+  const ports = new Set(runs.map((r) => /Oner: http:\/\/127\.0\.0\.1:(\d+)/.exec(r.out)?.[1]));
   assert.deepEqual([...ports], [String(PORT)]);
   const again = await exec([]);
   assert.equal(again.code, 0);
@@ -171,7 +169,7 @@ test('local project media supports video seeking and ignores non-media and symli
   for (const ext of ['.jpg', '.html', '.mp4.bak']) assert.equal((await load(ext)).status, 404);
 });
 
-test('one application links project work, settings and personal skills', {
+test('one application links project work and settings', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
@@ -184,13 +182,10 @@ test('one application links project work, settings and personal skills', {
   await page.goto(url('/'));
   await page.getByRole('button', { name: 'Settings and tools' }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await page.waitForSelector('#language');
+  await page.waitForSelector('#settings-location');
   assert.equal(await page.locator('meta[name=draft-profile]').getAttribute('content'), (await (await fetch(url('/api/panel'))).json()).panelId);
-  await page.getByRole('button', { name: 'Settings and tools' }).click();
-  await page.getByRole('menuitem', { name: 'Personal skills' }).click();
-  await page.waitForSelector('#view-skills');
   await page.reload();
-  await page.waitForSelector('#view-skills');
+  await page.waitForSelector('#settings-location');
   await page.getByRole('link', { name: 'Oner home' }).click();
   await page.waitForSelector('footer textarea');
   assert.equal(page.url(), url('/'));
@@ -820,162 +815,6 @@ test('retired dashboards, collectors and assets are unavailable', async () => {
   }
 });
 
-test('the editor saves through the real build, and a build refusal restores the file', async () => {
-  const created = await post('/api/local/create', { name: 'panel-made', description: 'Made from the panel' });
-  assert.equal(created.status, 200, JSON.stringify(created.body));
-  const installed = join(home, '.claude', 'skills', 'panel-made', 'SKILL.md');
-  assert.equal(existsSync(installed), true);
-
-  const file = (await (await fetch(url(`/api/local/file?path=${encodeURIComponent(created.body.path)}`))).json());
-  const good = file.text.replace('# panel-made', '# panel-made\n\nEdited.');
-  const saved = await post('/api/local/save', { path: file.path, text: good, baseHash: file.hash });
-  assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  assert.match(readFileSync(installed, 'utf8'), /Edited\./);
-
-  const refused = await post('/api/local/save', { path: file.path, text: 'no frontmatter at all', baseHash: saved.body.hash });
-  assert.equal(refused.status, 400);
-  assert.match(refused.body.error, /frontmatter/);
-  assert.equal(readFileSync(join(repo, 'local', file.path), 'utf8'), good);
-  assert.match(readFileSync(installed, 'utf8'), /Edited\./);
-
-  const multibyte = `${good}\nUTF-8 crosses chunk boundaries.\n${'🌐€'.repeat(80000)}\n`;
-  const long = await post('/api/local/save', { path: file.path, text: multibyte, baseHash: saved.body.hash });
-  assert.equal(long.status, 200, JSON.stringify(long.body));
-  assert.equal(readFileSync(join(repo, 'local', file.path), 'utf8'), multibyte);
-  const back = await post('/api/local/save', { path: file.path, text: good, baseHash: long.body.hash });
-  assert.equal(back.status, 200);
-
-  const stale = await post('/api/local/save', { path: file.path, text: 'x', baseHash: file.hash });
-  assert.equal(stale.status, 409);
-  assert.equal(stale.body.disk, good);
-
-  const removed = await post('/api/local/delete', { name: 'panel-made' });
-  assert.equal(removed.status, 200, JSON.stringify(removed.body));
-  assert.equal(existsSync(installed), false);
-  const restored = await post('/api/local/restore', { id: removed.body.id, name: 'panel-made' });
-  assert.equal(restored.status, 200);
-  assert.equal(existsSync(installed), true);
-});
-
-test('saving work recommendations writes config and executors.md, and a refused list leaves both', async () => {
-  const assign = [{ work: 'code and API', executor: 'codex' }, { work: 'screens and copy', executor: 'claude', model: 'sonnet', effort: 'high' }];
-  const saved = await post('/api/config', { assign });
-  assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  assert.deepEqual(saved.body.state.assignments, assign);
-  assert.equal(saved.body.state.configPath, config);
-  assert.equal(existsSync(join(repo, 'config.json')), false);
-  assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')).executors.assign, assign);
-  const table = join(home, '.claude', 'oner', 'session', 'executors.md');
-  assert.match(readFileSync(table, 'utf8'), /\| code and API \| codex \| by tier \| by tier \|\n\| screens and copy \| claude \| sonnet \| high \|/);
-  assert.deepEqual(saved.body.state.executors.find((e) => e.name === 'cursor').efforts, []);
-  assert.deepEqual(saved.body.state.executors.find((e) => e.name === 'codex').efforts, ['low', 'medium', 'high']);
-  assert.deepEqual((await post('/api/config', { language: 'English' })).body.state.assignments, assign);
-  const invalid = await post('/api/config', { assign: [{ ...assign[0], effort: 'max' }] });
-  assert.equal(invalid.status, 400);
-  assert.match(readFileSync(table, 'utf8'), /screens and copy \| claude \| sonnet \| high/);
-  const refused = await post('/api/config', { assign: [...assign, { work: 'code and API', executor: 'claude' }] });
-  assert.equal(refused.status, 400);
-  assert.match(refused.body.error, /executors\.assign\.2\.work: repeats an earlier entry/);
-  assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')).executors.assign, assign);
-  const cleared = await post('/api/config', { assign: [] });
-  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
-  assert.doesNotMatch(readFileSync(table, 'utf8'), /Recommendations/);
-});
-
-test('tier edits preserve pins and disabled providers, reject invalid effort and restore defaults', async () => {
-  const assign = [{ work: 'All code', executor: 'codex', model: 'pinned' }];
-  const saved = await post('/api/config', { assign, executors: { codex: false }, tiers: {
-    claude: { build: { model: 'sonnet' } }, codex: { light: { effort: 'low' } },
-  } });
-  assert.equal(saved.status, 200);
-  const claude = saved.body.state.executors.find((e) => e.name === 'claude');
-  assert.deepEqual(claude.tiers.build, { model: 'sonnet', effort: 'medium' });
-  assert.deepEqual(claude.overrides.build, { model: 'sonnet' });
-  const table = () => readFileSync(join(home, '.claude', 'oner', 'session', 'executors.md'), 'utf8');
-  assert.match(table(), /claude \| build \| sonnet \| medium/);
-  assert.match(table(), /All code \| codex \(off\) \| pinned/);
-  const invalid = await post('/api/config', { tiers: { codex: { light: { effort: 'max' } } } });
-  assert.equal(invalid.status, 400);
-  const reset = await post('/api/config', { tiers: { claude: { build: { model: null } } } });
-  assert.equal(reset.status, 200);
-  assert.match(table(), /claude \| build \| opus \| medium/);
-  const { executors } = JSON.parse(readFileSync(config, 'utf8'));
-  assert.deepEqual(executors.codex, { enabled: false, light: { effort: 'low' } });
-  assert.deepEqual(executors.assign, assign);
-  assert.equal(executors.claude.build, undefined);
-  await post('/api/config', { assign: [], executors: { codex: true }, tiers: { codex: { light: { effort: null } } } });
-});
-
-test('saving a personal repository downloads files and clearing it keeps the checkout', async () => {
-  const remote = join(home, 'personal-remote');
-  mkdirSync(remote);
-  execFileSync('git', ['-C', remote, 'init', '-q', '-b', 'main']);
-  writeFileSync(join(remote, 'downloaded.md'), 'Personal repository download.\n');
-  execFileSync('git', ['-C', remote, 'add', '--all']);
-  execFileSync('git', ['-C', remote, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'personal files']);
-  const saved = await post('/api/config', { localRepository: remote });
-  assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  assert.equal(saved.body.state.localRepository, remote);
-  assert.equal(readFileSync(join(repo, 'local', 'downloaded.md'), 'utf8'), 'Personal repository download.\n');
-  assert.equal(JSON.parse(readFileSync(config, 'utf8')).local.repository, remote);
-  const cleared = await post('/api/config', { localRepository: null });
-  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
-  assert.equal(cleared.body.state.localRepository, null);
-  assert.equal(existsSync(join(repo, 'local', '.git')), true);
-  assert.equal(readFileSync(join(repo, 'local', 'downloaded.md'), 'utf8'), 'Personal repository download.\n');
-  const refused = await post('/api/config', { localRepository: 'ext::unsafe' });
-  assert.equal(refused.status, 400);
-  assert.equal(JSON.parse(readFileSync(config, 'utf8')).local.repository, null);
-});
-
-test('settings preserve drafts through keyboard navigation, history, validation and mobile saves', {
-  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
-}, async (t) => {
-  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const assign = [{ work: 'Design', executor: 'codex', model: 'demo', effort: 'high' }];
-  assert.equal((await post('/api/config', { assign })).status, 200);
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
-  await page.route('https://**', (route) => route.abort());
-  await page.goto(url('/?view=settings&section=workflow'));
-  await page.fill('#parallel', '999999999999999999999');
-  await page.locator('#settings-nav [data-section=general]').press('Enter');
-  await page.fill('#language', 'German');
-  await page.goBack();
-  assert.equal(await page.inputValue('#parallel'), '999999999999999999999');
-  await page.goForward();
-  assert.equal(await page.inputValue('#language'), 'German');
-  await page.click('#save');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'parallel');
-  await page.click('#discard');
-  assert.equal(await page.inputValue('#parallel'), '');
-  assert.equal(await page.locator('#parallel').evaluate((field) => field.validity.valid), true);
-  await page.setViewportSize({ width: 360, height: 720 });
-  const categories = { general: 'General', agents: 'Agents', cloud: 'Oner Cloud', personal: 'Personal files',
-    skills: 'Skills', reviews: 'Reviews', delegation: 'Delegation', workflow: 'Workflow' };
-  for (const key of Object.keys(categories)) {
-    await choose(page, '#category', categories[key]);
-    assert.equal(await page.locator('[data-category]:visible').first().getAttribute('data-category'), key);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.body.clientWidth), 0, key);
-  }
-  await page.fill('#parallel', '3');
-  await choose(page, '#release', 'Merge automatically');
-  await choose(page, '#category', 'Delegation');
-  const provider = page.locator('#delegate-codex');
-  const enabled = await provider.isChecked();
-  await provider.click();
-  await page.click('#save');
-  await page.waitForSelector('#result');
-  assert.match(await page.textContent('#result'), /Saved and rebuilt/);
-  const saved = JSON.parse(readFileSync(config));
-  assert.equal(saved.orchestration.parallel, 3);
-  assert.equal(saved.oneshot.release, 'production');
-  assert.equal(saved.executors.codex.enabled, !enabled);
-  assert.deepEqual(saved.executors.assign, assign);
-});
-
 test('a failed revision read does not report an update', async () => {
   const head = join(repo, '.git', 'HEAD');
   renameSync(head, head + '.saved');
@@ -987,20 +826,15 @@ test('a failed revision read does not report an update', async () => {
 });
 
 test('a server left from before an update of this checkout is replaced', async (t) => {
-  let clean, draft;
+  let clean;
   if (process.env.PLAYWRIGHT_CORE) {
     const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
     const browser = await chromium.launch();
     t.after(() => browser.close());
     clean = await browser.newPage();
-    draft = await browser.newPage();
-    for (const page of [clean, draft]) {
-      page.setDefaultTimeout(5000);
-      await page.route('https://**', route => route.abort());
-    }
+    clean.setDefaultTimeout(5000);
+    await clean.route('https://**', route => route.abort());
     await clean.goto(url('/?view=workspace'));
-    await draft.goto(url('/?view=settings'));
-    await draft.fill('#language', 'Italian');
   }
   const before = await (await fetch(url('/api/panel'))).json();
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'update']);
@@ -1021,20 +855,6 @@ test('a server left from before an update of this checkout is replaced', async (
   if (clean) {
     await Promise.all([clean.waitForEvent('load'), clean.evaluate(() => window.dispatchEvent(new Event('focus')))]);
     assert.equal(await clean.isVisible('#panel-update'), false);
-    await draft.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await draft.waitForSelector('#panel-update');
-    assert.equal(await draft.inputValue('#language'), 'Italian');
-    await draft.route(url('/?view=settings'), async route => {
-      const response = await route.fetch();
-      const body = (await response.text()).replace(/name="draft-profile" content="[^"]+"/, 'name="draft-profile" content="other"');
-      await route.fulfill({ response, body });
-    }, { times: 1 });
-    await draft.click('#save');
-    await draft.waitForSelector('#result.error');
-    assert.notEqual(JSON.parse(readFileSync(config)).language, 'Italian');
-    await draft.click('#save');
-    await draft.waitForSelector('#result[role=status]');
-    assert.equal(JSON.parse(readFileSync(config)).language, 'Italian');
   }
 });
 
@@ -1050,7 +870,7 @@ test('launching after a local script edit serves the changed script without a co
 async function openProfile(environment) {
   const run = await exec(['--open'], { ...env, ONER_WORKSPACE: undefined, XDG_DATA_HOME: undefined, ...environment });
   assert.equal(run.code, 0, run.out);
-  const address = /Panel: (http:\/\/127\.0\.0\.1:\d+)/.exec(run.out)[1];
+  const address = /Oner: (http:\/\/127\.0\.0\.1:\d+)/.exec(run.out)[1];
   assert.notEqual(address, url(''));
   return { address, ...await (await fetch(address + '/api/panel')).json() };
 }
@@ -1074,30 +894,3 @@ test('different XDG workspace directories open separate panels on the same revis
   }
 });
 
-test('moving the default workspace keeps the open panel identity', async (t) => {
-  const profile = { HOME: join(home, 'moving'), ONER_WORKSPACE: undefined, XDG_DATA_HOME: undefined };
-  mkdirSync(join(profile.HOME, '.local/share/oner/workspace'), { recursive: true });
-  const before = await openProfile(profile);
-  t.after(() => process.kill(before.pid));
-  execFileSync(process.execPath, [join(repo, 'skills/oneshot/workspace.mjs'), 'where'], { cwd: repo, env: { ...env, ...profile } });
-  assert.ok(existsSync(join(profile.HOME, '.oner/workspace')));
-  const after = await openProfile(profile);
-  if (before.pid !== after.pid) t.after(() => process.kill(after.pid));
-  assert.equal(after.panelId, before.panelId);
-});
-
-test('a config.json with a mistake still serves the panel', async () => {
-  writeFileSync(config, '{ "language": 5 }');
-  const port = PORT + 30;
-  const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], { cwd: repo, env, stdio: ['ignore', 'pipe', 'inherit'] });
-  try {
-    await new Promise((done) => child.stdout.once('data', done));
-    assert.equal((await fetch(`http://127.0.0.1:${port}/projects`)).status, 200);
-    const state = await fetch(`http://127.0.0.1:${port}/api/state`);
-    assert.equal(state.status, 400);
-    assert.match((await state.json()).error, /language/);
-  } finally {
-    child.kill();
-    rmSync(config);
-  }
-});

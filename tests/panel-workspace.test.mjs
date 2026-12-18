@@ -1,73 +1,48 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { workspace } from '../panel/workspace.mjs';
 
-function fixture(t) {
-  const previous = process.env.ONER_WORKSPACE;
+const read = (env) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+  "import { workspace, workspaceRoot } from './panel/workspace.mjs'; console.log(JSON.stringify({ ...workspace(), root: workspaceRoot() }))"], { env }));
+
+function home(t) {
   const root = mkdtempSync(join(tmpdir(), 'panel-workspace-'));
-  process.env.ONER_WORKSPACE = root;
-  t.after(() => {
-    if (previous === undefined) delete process.env.ONER_WORKSPACE;
-    else process.env.ONER_WORKSPACE = previous;
-    rmSync(root, { recursive: true, force: true });
-  });
-  return (path, record) => {
-    const file = join(root, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(record));
-    return file;
-  };
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: root };
+  delete env.ONER_WORKSPACE;
+  delete env.XDG_DATA_HOME;
+  return { root, env };
 }
 
-test('open runs show without their logs or history', (t) => {
-  const put = fixture(t);
-  for (const status of ['running', 'waiting', 'done']) {
-    put('tasks/' + status + '/task.json', {
-      state: status === 'done' ? 'archived' : 'open', status, repo: 'file:/private/source',
-      branch: 'fix/' + status, goal: 'Personal request', attempts: [{ checkout: '/private/source' }],
-    });
-  }
-  const result = workspace();
-  assert.deepEqual(result.runs.map((r) => r.branch).sort(), ['fix/running', 'fix/waiting']);
-  assert.doesNotMatch(JSON.stringify(result), /private\/source|Personal request/);
+test('personal data lives in ~/.oner/workspace by default', (t) => {
+  const { root, env } = home(t);
+  const result = read(env);
+  assert.equal(result.path, '~/.oner/workspace');
+  assert.equal(result.root, join(root, '.oner/workspace'));
 });
 
-test('one damaged record keeps readable runs visible and marks the list incomplete', (t) => {
-  const put = fixture(t);
-  put('tasks/local/task.json', { state: 'open', status: 'waiting', branch: 'notes' });
-  writeFileSync(put('tasks/broken/task.json', {}), '{');
-  const result = workspace();
-  assert.equal(result.runs?.[0].branch, 'notes');
-  assert.equal(result.incomplete, true);
+test('a legacy workspace is read where it is and never moved', (t) => {
+  const { root, env } = home(t);
+  mkdirSync(join(root, '.local/share/oner/workspace'), { recursive: true });
+  assert.equal(read(env).path, '~/.local/share/oner/workspace');
+  assert.equal(existsSync(join(root, '.oner/workspace')), false);
 });
 
-test('a file in place of the run directory is a read error', (t) => {
-  const put = fixture(t);
-  put('tasks', {});
-  assert.equal(workspace().incomplete, true);
+test('two different workspaces at both locations are refused, a link between them is one', (t) => {
+  const { root, env } = home(t);
+  mkdirSync(join(root, '.local/share/oner/workspace'), { recursive: true });
+  mkdirSync(join(root, '.oner/workspace'), { recursive: true });
+  assert.throws(() => read(env));
+  rmSync(join(root, '.local/share/oner/workspace'), { recursive: true });
+  symlinkSync(join(root, '.oner/workspace'), join(root, '.local/share/oner/workspace'), 'dir');
+  assert.equal(read(env).path, '~/.oner/workspace');
 });
 
-test('a disconnected workspace volume is unavailable, not empty', (t) => {
-  fixture(t);
-  const link = join(process.env.ONER_WORKSPACE, 'offline');
-  symlinkSync('missing-volume', link, 'dir');
-  process.env.ONER_WORKSPACE = link;
-  assert.throws(() => workspace(), /ENOENT/);
-});
-
-test('reading a legacy workspace leaves it in place until the CLI upgrades it', (t) => {
-  const put = fixture(t);
-  const old = '.local/share/oner/workspace';
-  put(old + '/tasks/run/task.json', { state: 'open', status: 'running', branch: 'notes' });
-  const env = { ...process.env, HOME: process.env.ONER_WORKSPACE, XDG_DATA_HOME: '' };
-  delete env.ONER_WORKSPACE;
-  const script = "import { workspace } from './panel/workspace.mjs'; console.log(JSON.stringify(workspace()))";
-  const result = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env }));
-  assert.equal(result.runs[0].branch, 'notes');
-  assert.equal(result.path, '~/' + old);
-  assert.equal(existsSync(join(env.HOME, '.oner/workspace')), false);
+test('ONER_WORKSPACE and XDG_DATA_HOME choose the workspace', (t) => {
+  const { root, env } = home(t);
+  assert.equal(read({ ...env, XDG_DATA_HOME: join(root, 'data') }).root, join(root, 'data/oner/workspace'));
+  assert.equal(read({ ...env, XDG_DATA_HOME: join(root, 'data'), ONER_WORKSPACE: join(root, 'w') }).root, join(root, 'w'));
 });

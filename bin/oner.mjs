@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 if (process.argv[2] === 'projects') {
   await import('./projects.mjs');
 } else if (['login', 'logout'].includes(process.argv[2]) && process.argv.length === 3) {
-  const { cli } = await import('../skills/oneshot/cloud.mjs');
+  const { cli } = await import('../panel/cloud.mjs');
   await cli(process.argv[2]);
 } else if (process.argv.length > 2) {
   console.error('Usage: oner | oner login | oner logout | oner projects --help');

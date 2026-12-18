@@ -13,7 +13,7 @@ import { Search } from './search';
 import { Settings } from './settings';
 import { Unsaved } from './unsaved';
 
-const settings = ['settings','workspace','skills'].includes(view ?? '');
+const settings = ['settings','workspace'].includes(view ?? '');
 const toggle = new URL(location.href);
 if (agents) toggle.searchParams.delete('agents');
 else toggle.searchParams.set('agents','1');
@@ -53,7 +53,7 @@ function Header({ready}: {ready:boolean}) {
         </Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}>
           <Menu.Popup data-slot="dropdown-menu-content" className="menu">
-            {Object.entries({settings:'Settings',skills:'Personal skills',workspace:'Workspace'}).map(([key,title]) =>
+            {Object.entries({settings:'Settings',workspace:'Workspace'}).map(([key,title]) =>
               <Menu.LinkItem key={key} href={'/?view=' + key} className="option">{title}</Menu.LinkItem>)}
             {!settings && <Menu.LinkItem href={toggle.href} className="option">{agentLabel}</Menu.LinkItem>}
           </Menu.Popup>

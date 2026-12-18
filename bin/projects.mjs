@@ -2,15 +2,12 @@ import { readFileSync } from 'node:fs';
 import { readChanges, workFolder, present } from '../panel/project-storage.mjs';
 import { projects, requestId } from '../panel/projects.mjs';
 import { workspaceRoot } from '../panel/workspace.mjs';
-import { get, patch, post, signedIn } from '../skills/oneshot/cloud.mjs';
-import { ensureTask, TeamRefusal } from '../skills/oneshot/team.mjs';
-import { teamRepoKey } from '../skills/oneshot/workspace.mjs';
+import { CloudRefusal as TeamRefusal, get, patch, post, signedIn } from '../panel/cloud.mjs';
 import { buckets, closed, isDocument, kinds, statuses } from '../ui/project-model.mjs';
 
 const commands = {
   search: ['query', 'all'],
   read: ['id', 'uuid', 'reference'],
-  register: ['uuid', 'goal'],
   create: ['operation', 'title', 'kind', 'description'],
   edit: ['operation', 'uuid', 'before', 'changes', 'replace', 'replacesOperation'],
   comment: ['operation', 'uuid', 'text'],
@@ -93,20 +90,8 @@ function cloudRead(action, data) {
   return { ...context, project: item.project, item };
 }
 
-function register({ project, uuid, goal }) {
-  requireInput(present(uuid) && present(goal), 'Give an issue uuid and a one-line goal.');
-  const repo = teamRepoKey(process.cwd());
-  const owner = get('/api/projects/by-repository', { repository: repo });
-  requireInput(owner.id === project, 'Run in a checkout whose repository belongs to this project.');
-  const record = get(`/api/records/${encodeURIComponent(uuid)}`);
-  requireInput(record.project === project, 'Register the issue in its current project.');
-  const { id } = ensureTask(owner, repo, { uuid: record.uuid, goal });
-  return { state: 'confirmed', task: id, tracker: 'oner:' + record.uuid };
-}
-
 function cloudWrite(action, data) {
   const { project, operation, uuid } = data;
-  if (action === 'register') return register(data);
   requireInput(requestId(operation), 'Use a lowercase UUID for operation.');
   if (action !== 'create') requireInput(present(uuid), 'Read the item first and supply its uuid.');
   if (action === 'create') {
@@ -167,7 +152,6 @@ function personalWrite(action, data) {
   const { project, operation, uuid } = data;
   const catalog = projects();
   requireInput(catalog.projects.some(p => p.id === project), 'Check the project in oner projects list.');
-  requireInput(action !== 'register', 'Technical tasks belong to team projects. Sign in with oner login.');
   requireInput(requestId(operation), 'Use a lowercase UUID for operation.');
   if (action !== 'create') requireInput(present(uuid), 'Read the item first and supply its uuid.');
   const body = { action, ...data };
