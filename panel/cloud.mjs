@@ -5,7 +5,7 @@
 // Callers that cannot await use `callSync`, which runs the request in a child process.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -217,6 +217,7 @@ export async function fileRequest(method, path, { headers = {}, body, timeoutMs 
 // The same call for code that cannot await: a child process carries it.
 export function callSync(method, path, options = {}) {
   const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--request'], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
     input: JSON.stringify({ method, path, ...options }),
     encoding: 'utf8',
     timeout: REQUEST_MS * 8,
@@ -339,4 +340,4 @@ export async function cli(command) {
   }
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await cli(process.argv[2]);
+if (process.argv[1] === fileURLToPath(import.meta.url)) await cli(process.argv[2]);

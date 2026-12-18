@@ -10,3 +10,5 @@ local/
 .panel-stats*
 /ui/components/node_modules/
 /.amp-skills/
+/node_modules/
+/dist/

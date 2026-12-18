@@ -362,4 +362,4 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 form.edit-project { display: grid; gap: 8px; margin-block: 14px; }
 form.edit-project :is(input, textarea) { padding: 8px 10px; background: var(--soft); border-radius: 9px; }
 form.edit-project textarea { min-height: 90px; resize: vertical; }
-button.edit-project { margin-top: 12px; }
+.info button.edit-project { margin-top: 8px; display: flex; }
