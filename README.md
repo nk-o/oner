@@ -95,8 +95,7 @@ app uses to talk to it and the one the interface calls.
 
 ## Agent skills
 
-This repository also still holds the agent skill set Oner started as (`skills/`, `INSTALL.md`).
-It is moving to its own repository; until then, [INSTALL.md](INSTALL.md) sets it up as before.
+The agent skill set Oner started as now lives in [nk-o/nstack](https://github.com/nk-o/nstack).
 
 ## License
 

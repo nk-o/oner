@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: run-qa-verdict
-description: >-
-  An approved QA recheck ends at the verdict, even when the parent has more work.
-context:
-  scaffold_script: fixture.sh

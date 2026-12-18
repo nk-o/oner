@@ -1,14 +1,5 @@
-
 .oner/
-config.json
-/config.json.*.tmp
 /workspace
-local/
-.local-clone-*/
-.build-state.json
-.update-check.json
-.panel-stats*
 /ui/components/node_modules/
-/.amp-skills/
 /node_modules/
 /dist/

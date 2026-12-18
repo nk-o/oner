@@ -1,7 +1,0 @@
-schema_version: "1.1"
-name: route-defect-question
-description: >-
-  In a new Claude Code session, the dispatcher sends a plain fix request to a
-  background oneshot worker and reports its lane. The owner session stays free.
-context:
-  scaffold_script: fixture.sh

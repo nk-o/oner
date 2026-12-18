@@ -7,7 +7,6 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 const launcher = resolve('bin/oner.mjs');
-const workspace = resolve('skills/oneshot/workspace.mjs');
 
 function fixture(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'oner-agents-')));
@@ -17,13 +16,10 @@ function fixture(t) {
     mkdirSync(home);
     const options = { cwd: home, encoding: 'utf8', env: { ...process.env, HOME: home,
       ONER_WORKSPACE: join(home, 'workspace'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: 'file' } };
-    const installed = process.env.ONER_TEST_INSTALL;
     const run = (command, ...args) => execFileSync(command, args, options).trim();
     const git = (...args) => run('git', ...args);
-    const ws = (...args) => run(process.execPath, installed ? join(installed, client, 'skills/oneshot/workspace.mjs') : workspace, ...args);
     const cli = (verb, data, status = 0) => {
-      const file = installed ? join(installed, '.local/bin/oner') : launcher;
-      const result = spawnSync(process.execPath, [file, 'projects', verb, ...(data === undefined ? [] : ['--stdin'])],
+      const result = spawnSync(process.execPath, [launcher, 'projects', verb, ...(data === undefined ? [] : ['--stdin'])],
         { ...options, input: typeof data === 'string' ? data : JSON.stringify(data), maxBuffer: 8 * 1024 * 1024 });
       assert.equal(result.status, status, verb + ': ' + (result.stderr || result.stdout).slice(0, 400));
       return JSON.parse(result.stdout);
@@ -66,7 +62,7 @@ test('Projects CLI requires exact scope and reads Unicode, closed work and liter
   assert.equal(cli('read', { project, reference: 'oner:' + item.uuid }).item.title, 'Café');
 });
 
-test('Projects CLI shows the values an edit accepts before the edit, and the guide uses the same statuses', t => {
+test('Projects CLI shows the values an edit accepts before the edit', t => {
   const { cli } = fixture(t);
   const project = 'personal';
   const uuid = randomUUID();
@@ -86,9 +82,6 @@ test('Projects CLI shows the values an edit accepts before the edit, and the gui
 
   const help = execFileSync(process.execPath, [launcher, 'projects', '--help'], { encoding: 'utf8' });
   for (const [field, values] of Object.entries(allowed)) assert.ok(help.includes(`\n${field}  ${values.join(', ')}\n`), field);
-  const guide = readFileSync('skills/issue-tracker/references/writing.md', 'utf8').split('| Moment | Status | Write |')[1].split('\n\n')[0];
-  const named = guide.split('\n').flatMap(row => [...(row.split('|')[2] ?? '').matchAll(/`([^`]+)`/g)].map(match => match[1]));
-  assert.deepEqual(named.sort(), [...allowed.status].sort());
 
 });
 
