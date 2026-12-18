@@ -113,7 +113,7 @@ function readLocal(root, warnings, local) {
   const projects = [{ id: 'personal', name: 'Personal' }, ...(local.projects ?? []).map(({ id, name, description }) => ({ id, name, description }))];
   if (local.people || local.me) {
     const me = local.me ?? roster?.me ?? 'Me';
-    roster = { me, people: [...new Set([...(roster?.people ?? []), ...(local.people ?? []), me])] };
+    roster = { me, people: [...new Set([...(local.people ?? roster?.people ?? []), me])] };
   }
   const items = new Map();
   // An import or catalog staged for a team workspace was a copy of team data, which Oner Cloud holds now.

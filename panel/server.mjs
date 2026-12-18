@@ -4,7 +4,7 @@
 // site open in the browser cannot post. The CLI (bin/ui.mjs) and the desktop app both start it.
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -25,7 +25,10 @@ const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/
 const page = assets.get('/index.html').toString()
   .replaceAll('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replaceAll('__DRAFT_PROFILE__', panelId);
 
+// The packaged desktop app is no checkout, and on macOS without developer tools git opens an install dialog.
+const checkout = existsSync(join(repo, '.git'));
 function revision() {
+  if (!checkout) return null;
   try {
     const env = { ...process.env };
     for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[key];

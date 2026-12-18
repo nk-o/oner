@@ -120,3 +120,11 @@ test('local projects and people are created once, renamed only from what was rea
   assert.deepEqual([state.me, state.people], ['Robin', ['Robin', 'Sam']]);
   assert.deepEqual(state.items.map(i => [i.project, i.creator, i.assignee]), [[id, 'Robin', 'Sam']]);
 });
+
+test('a person removed in local mode stays removed even when roster.json lists them', t => {
+  const { put } = fixture(t);
+  put('projects/work/roster.json', { version: 1, me: 'Alice', people: ['Bob', 'Carol'] });
+  assert.deepEqual(readProjects().people, ['Bob', 'Carol', 'Alice']);
+  assert.deepEqual(readProjects({ action: 'person', operation: randomUUID(), name: 'Bob', remove: true }), { name: 'Bob' });
+  assert.deepEqual(readProjects().people.sort(), ['Alice', 'Carol']);
+});

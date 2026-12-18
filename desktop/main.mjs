@@ -2,7 +2,8 @@
 // opens in a window. Data stays where the CLI keeps it, in ~/.oner, so both see the same projects.
 import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
 
-if (!app.requestSingleInstanceLock()) app.quit();
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
 
 let origin;
 const windows = new Set();
@@ -69,7 +70,7 @@ app.on('activate', () => { if (origin && !windows.size) open(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
 // A top-level await on whenReady would hold the module, and Electron fires ready after it loads.
-app.whenReady().then(async () => {
+if (primary) app.whenReady().then(async () => {
   try {
     const { serve } = await import('../panel/server.mjs');
     const { port } = await serve(4739, 40);

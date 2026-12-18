@@ -2,7 +2,7 @@
 
 This file is for the coding agent that sets oner up. The user asked you to install or set up
 oner. Do everything that needs no decision yourself, ask the user only what follows, and
-finish with a working install and a link to the settings page.
+finish with a working install.
 
 ## 1. Get the checkout
 
@@ -172,12 +172,11 @@ skill twice.
 
 - When the build printed a line asking to trust Codex hooks, tell the user to run `/hooks` in
   Codex once. Codex skips a new or changed hook until then.
-- Start the settings page in the background with `node bin/ui.mjs` and give the user the `Settings:`
-  address it prints. Say that it runs until that process stops, and that asking an agent to "open
-  oner settings" starts it again.
+- Tell the user that settings live in `config.json` and that asking an agent to "change oner
+  settings" edits it and rebuilds.
 - Tell the user to start a new session in each agent, because the rules load at startup.
 
 Report in a few lines: which agents got oner and where, the language, the reviewers, the
-settings page address, and anything left for the user to do.
+the config path, and anything left for the user to do.
 
-After this, the `configure` skill handles changes, updates, and the settings page.
+After this, the `configure` skill handles changes and updates.
