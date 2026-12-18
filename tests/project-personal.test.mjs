@@ -92,3 +92,31 @@ test('two tabs can retry or arrive out of order without undoing a newer title', 
     }
   }
 });
+
+test('local projects and people are created once, renamed only from what was read, and hold work', t => {
+  fixture(t);
+  const operation = randomUUID();
+  const create = { action: 'project', operation, name: ' Garden ' };
+  const { id } = readProjects(create);
+  assert.match(id, /^l-[a-f0-9]{12}$/);
+  assert.deepEqual(readProjects(create), { id });
+  assert.equal(readProjects({ ...create, name: 'Other' }).status, 409);
+  const rename = { action: 'project', operation: randomUUID(), id, name: 'Home garden', description: 'Greenhouse', before: { name: 'Garden' } };
+  assert.deepEqual(readProjects(rename), { id });
+  assert.equal(readProjects({ ...rename, operation: randomUUID(), name: 'Stale', before: { name: 'Garden' } }).status, 409);
+  assert.equal(readProjects({ action: 'project', operation: randomUUID(), name: ' ' }).status, 400);
+
+  assert.deepEqual(readProjects({ action: 'me', operation: randomUUID(), name: 'Robin' }), { name: 'Robin' });
+  readProjects({ action: 'person', operation: randomUUID(), name: 'Sam' });
+  readProjects({ action: 'person', operation: randomUUID(), name: 'Alex' });
+  readProjects({ action: 'person', operation: randomUUID(), name: 'Alex', remove: true });
+
+  const uuid = randomUUID();
+  assert.deepEqual(readProjects({ action: 'create', uuid, project: id, title: 'Plant tomatoes', kind: 'task' }), { uuid });
+  assert.equal(readProjects({ action: 'edit', uuid, before: { assignee: null }, changes: { assignee: 'Alex' } }).reason, 'assignee');
+  assert.deepEqual(readProjects({ action: 'edit', uuid, before: { assignee: null }, changes: { assignee: 'Sam' } }), { uuid });
+  const state = readProjects();
+  assert.deepEqual(state.projects.map(p => [p.id, p.name, p.description]), [['personal', 'Personal', undefined], [id, 'Home garden', 'Greenhouse']]);
+  assert.deepEqual([state.me, state.people], ['Robin', ['Robin', 'Sam']]);
+  assert.deepEqual(state.items.map(i => [i.project, i.creator, i.assignee]), [[id, 'Robin', 'Sam']]);
+});

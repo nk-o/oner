@@ -355,3 +355,11 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
   .unsaved { animation: none; }
   .unsaved-list { transition: none; }
 }
+.new-project, .name-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; }
+.name-form { margin-top: 10px; }
+.new-project input, .name-form input { flex: 1; min-width: 0; padding: 10px 12px; background: var(--soft); border-radius: 11px; }
+.new-project [role=alert], .name-form [role=alert] { flex-basis: 100%; }
+form.edit-project { display: grid; gap: 8px; margin-block: 14px; }
+form.edit-project :is(input, textarea) { padding: 8px 10px; background: var(--soft); border-radius: 9px; }
+form.edit-project textarea { min-height: 90px; resize: vertical; }
+button.edit-project { margin-top: 12px; }

@@ -125,4 +125,11 @@ export async function load() {
   });
 }
 
+// Local mode's projects and people: one change, applied once however often it is retried.
+export async function organize(change: {action: 'project' | 'person' | 'me'; [key: string]: unknown}) {
+  const result = await post('/api/projects', {...change, operation: crypto.randomUUID()});
+  await update();
+  return result as {id?: string; name?: string};
+}
+
 export const context = (data: Data) => ({...data, drafts, save});
