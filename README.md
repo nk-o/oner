@@ -16,104 +16,88 @@ touch because a space between them would put the hidden picture on a line of its
 
 <div align="center">
 
-**Oneshot every task, from a quick fix to a big feature or a whole product.**
+**Projects and tasks for you and your agents, on your computer or shared with your team.**
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-127a68?style=flat-square)](LICENSE) [![Runs on macOS, Linux, and WSL](https://img.shields.io/badge/os-macOS%20%7C%20Linux%20%7C%20WSL-3563c9?style=flat-square)](#install) [![Needs Node 20 or newer](https://img.shields.io/badge/node-20%2B-8f5d07?style=flat-square)](#install)
-
-<p>
-<picture><source
-  media="(max-width: 1100px)" srcset="docs/assets/empty.svg"><source
-  media="(prefers-color-scheme: dark)" srcset="docs/assets/agents-dark.svg"><img
-  src="docs/assets/agents-light.svg" alt="Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Grok Build"></picture><picture><source
-  media="(min-width: 1100.02px)" srcset="docs/assets/empty.svg"><source
-  media="(prefers-color-scheme: dark)" srcset="docs/assets/agents-phone-dark.svg"><img
-  src="docs/assets/agents-phone-light.svg" alt=""></picture>
-</p>
+[![License: MIT](https://img.shields.io/badge/license-MIT-127a68?style=flat-square)](LICENSE) [![macOS and Linux](https://img.shields.io/badge/os-macOS%20%7C%20Linux-3563c9?style=flat-square)](#install) [![Needs Node 20 or newer](https://img.shields.io/badge/node-20%2B-8f5d07?style=flat-square)](#install)
 
 </div>
 
-## How it works
+Oner is a tracker for people who work with coding agents. You keep projects, tasks, ideas and
+documents in one place, and your agents read and update the same records: they take a task,
+write down what they decided, and bring back the result. It is fast, works from the keyboard,
+and runs on your computer without an account.
 
-oner is an autopilot for your coding agents. Write tasks the way you would tell a colleague:
-"the checkout button does nothing on mobile", "add CSV export to the reports page". The agents
-plan the work, build it, test it in the running app, get it reviewed, and ship it, while you do
-something else.
+## What you get
 
-<p align="center">
-<picture><source
-  media="(max-width: 1100px)" srcset="docs/assets/empty.svg"><source
-  media="(prefers-color-scheme: dark)" srcset="docs/assets/map-dark.svg"><img
-  src="docs/assets/map-light.svg" alt="Route map of four tasks. You write tasks in plain words, and the main agent gives every task its own agent. The tasks are: The checkout button does nothing on mobile, Add CSV export to the reports page, Make the dashboard load faster, Rewrite the signup page copy. They move side by side, each with an agent at work on it, through the same stops. Plan splits the work into steps. Build has an agent for each step. Check runs the tests, then the running app. Second opinion comes from models from other vendors, and the agent fixes what they find. Every task ends at a pull request, ready for you to merge. One setting lets it merge, deploy, and check production on its own."></picture><picture><source
-  media="(min-width: 1100.02px)" srcset="docs/assets/empty.svg"><source
-  media="(prefers-color-scheme: dark)" srcset="docs/assets/map-phone-dark.svg"><img
-  src="docs/assets/map-phone-light.svg" alt=""></picture>
-</p>
-
-The main agent gives every task its own agent, so many tasks move at once and your chat stays
-free. That agent plans the work and hands the steps of the plan to agents of its own. When the
-code is ready, it runs the tests, opens the app and checks the result there, and asks
-models from other vendors for a second opinion. It fixes what they find, then merges, deploys,
-and checks that production works.
-
-Out of the box it stops one step earlier, at a pull request ready to merge. One setting lets it
-ship on its own.
-
-## When it asks you
-
-Rarely. It stops only for things that are hard to undo or are not its call: deleting data,
-anything with payments, who gets access, a new paid service. Until you answer, nothing merges.
-Everything else it decides on its own and lists in the report, so you can overturn a choice
-later.
-
-Tell it you are away, and it keeps going with the permissions you already gave.
+- **Projects and records.** Tasks, bugs, ideas, documents and references, sorted into Work, To
+  sort and Library, with statuses, assignees, plans, comments, images and video.
+- **Search everything.** Press ⌘ K or Ctrl K to find a project, a person or a record, and open it
+  with the arrow keys and Enter.
+- **Local mode.** Create as many projects as you like and keep a list of the people you assign
+  work to. Everything stays in `~/.oner/workspace`, works offline, and needs no sign-in.
+- **Agents included.** `oner mcp` gives agents on your computer the same MCP tools Oner Cloud
+  gives agents everywhere, and `oner projects` does the same from a shell.
+- **Oner Cloud, when you share.** Sign in to see your team's projects next to your own. Team
+  data lives in Oner Cloud; personal projects never leave your computer.
 
 ## Install
 
-Ask your coding agent:
+**Desktop app.** Download Oner for macOS or Linux from the
+[latest release](https://github.com/nk-o/oner/releases/latest). The macOS build is not signed
+yet, so the first time, right-click Oner and choose Open.
 
-> Set up oner: clone https://github.com/nk-o/oner and follow its INSTALL.md.
+**From source.** With Node 20 or newer and git:
 
-It asks you four short questions and sets up every agent on your machine with the same rules and
-skills: Claude Code, Codex, Cursor, Gemini CLI, Antigravity, GitHub Copilot CLI, OpenCode, Grok
-Build, and Amp. They stay in sync from then on.
+```sh
+git clone https://github.com/nk-o/oner
+cd oner
+ln -s "$PWD/bin/oner.mjs" ~/.local/bin/oner   # puts the oner command on your PATH
+oner                                          # opens Oner in your browser
+```
 
-Runs on macOS and Linux, and on Windows inside WSL. Needs Node 20 or newer, git, and the GitHub
-CLI `gh`.
+`npm install && npm run desktop` runs the desktop app from the checkout.
 
-## Day to day
+## Commands
 
-- **Projects.** Run `oner` to open your work. Use Cmd or Ctrl + K to find a project, task,
-  document or teammate. Copy prompt gives you a message to paste into an agent session.
-  Home shows current work. Open a project's Completed tab for closed tasks, or search for
-  an exact ID. Library keeps documents, ideas and references readable after work ends.
-  The composer shows where a new record will go. Drafts stay on this device. Submitted
-  team edits sync with the selected workspace. The top bar says when one did not save and
-  lets you fix, retry or discard it.
-- **Settings and tools.** Use the sliders in the top bar to change agent preferences,
-  manage workspace access, edit personal skills or show agent activity.
-- **Updates.** The agent offers a new version once a day. Nothing changes until you agree.
-- **Your own rules and skills.** Put them in `local/`. They are added to the shared ones and
-  stay out of git.
+| Command | What it does |
+| --- | --- |
+| `oner` | Starts Oner and opens it in the browser. |
+| `oner login`, `oner logout` | Signs this computer in to Oner Cloud, or out. |
+| `oner projects list` | Lists projects. `oner projects --help` shows the rest; see [the CLI guide](docs/projects-cli.md). |
+| `oner mcp` | Runs the MCP server for local projects over stdio. |
 
-## Good to know
+To give an agent your local projects, add an MCP server that runs `oner mcp`. For Claude Code:
 
-This is the set our team uses every day, published as it is. It changes whenever an agent
-handles a real task worse than it should, so an update can change how things work. Take what
-helps.
+```sh
+claude mcp add oner -- oner mcp
+```
 
-## Learn more
+The desktop app, the browser and `oner mcp` all read the same `~/.oner/workspace`, so a task an
+agent creates shows up in the app right away.
 
-- [How it works inside](docs/how-it-works.md): the build, where files go for each agent, and
-  what outside reviewers receive.
-- [All skills](docs/skills.md), and how to run the steps by hand.
-- [Releases](docs/oneshot.md): when a task stops at a pull request and when it deploys.
-- [Credits](docs/credits.md): where each skill came from.
+## Oner Cloud
 
-oner started from the skills by [Lauren Tan](https://github.com/cursor/plugins/tree/main/pstack)
-and [Matt Pocock](https://github.com/mattpocock/skills), and many of ours are still based on
-theirs.
+Oner Cloud is the hosted service for teams: shared projects, access, sign-in and an MCP server
+at mcp.oner.so. Its web app at app.oner.so serves the same interface as this repository, from a
+tagged release. Its backend is closed source; [docs/api.md](docs/api.md) describes the API this
+app uses to talk to it and the one the interface calls.
+
+## Development
+
+- `ui/components` holds the interface (React, Tiptap, Base UI). Run `npm ci && npm run build`
+  there after editing it and commit the built `ui/app.js`, `ui/app.css` and `ui/markdown.js`.
+- `panel/` is the local server and storage. `panel/server.mjs` serves the API from
+  [docs/api.md](docs/api.md), and `panel/cloud.mjs` is the Oner Cloud client.
+- `desktop/main.mjs` is the Electron app. `npx electron-builder` packages it into `dist/`.
+- `node --test tests/` runs the tests. Browser tests need `PLAYWRIGHT_CORE` pointing at an
+  installed `playwright-core`.
+- A `v*` tag publishes a release: the interface for Oner Cloud and the desktop packages.
+
+## Agent skills
+
+This repository also still holds the agent skill set Oner started as (`skills/`, `INSTALL.md`).
+It is moving to its own repository; until then, [INSTALL.md](INSTALL.md) sets it up as before.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Parts adapted from other projects keep their own licenses, listed
-with their copyright in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MIT. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
