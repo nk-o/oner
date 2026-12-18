@@ -17,7 +17,7 @@ const usage = `oner login | oner logout
 oner projects list
 oner projects <command> --stdin
 
-Send one JSON object with project (the exact id from the session context or list) and the fields below.
+Send one JSON object with project (the exact id from oner projects list) and the fields below.
 ${Object.entries(commands).map(([name, keys]) => name + '  ' + keys.join(', ')).join('\n')}
 
 Search current work by default, or set all to true to include completed and archived records.

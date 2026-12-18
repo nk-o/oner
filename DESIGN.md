@@ -1,7 +1,7 @@
-# Oner panel design
+# Oner design
 
 The application lives in `ui/components/`. Use the tokens in `style.css` and the
-shared controls in `controls.tsx` for work, settings and skills.
+shared controls in `controls.tsx` for work and settings.
 
 ## Direction
 

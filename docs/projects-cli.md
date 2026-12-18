@@ -5,10 +5,9 @@ with the app closed. Run `oner projects --help` for the fields and values each c
 command is outside PATH, run the installed `~/.local/bin/oner` or the checkout's
 `node bin/oner.mjs`.
 
-A checkout's session-start context and `workspace.mjs context` name its project in full after
-`Task home: Oner project`. Use that id as `project`. For a project of another repository, take it
-from `oner projects list`, matched by repository link. Team projects (ids such as `p-0123456789`)
-live in Oner Cloud and need `oner login`; without it only Personal works, offline. When a command
+Take a project's id from `oner projects list` and pass it as `project`. Local projects, such as
+`personal`, stay on this computer. Team projects (ids such as `p-0123456789`)
+live in Oner Cloud and need `oner login`; without it only local projects work, offline. When a command
 says the session expired, run `oner login` again.
 
 All other commands take one JSON object on standard input and return JSON. Use a quoted
@@ -45,9 +44,6 @@ out, and so do documents and references. Edit `bucket` to `archive` to archive a
 from `archive` to another bucket to restore it. A restored task stays out. Setting an open status
 also restores the record.
 
-[The lifecycle](https://github.com/nk-o/nstack/blob/main/skills/issue-tracker/SKILL.md#the-lifecycle) says which status
-each moment of the work takes.
-
 Team reads come from Oner Cloud, Personal reads from this computer. Before creating an issue,
 search with `all` too. A failed read, warning or uncertain match is insufficient evidence to
 create one.
@@ -56,7 +52,7 @@ A team task's `reference` (`oner:<uuid>`) follows a moved issue and returns its 
 id. Check the destination before editing. The technical task stays in its original repository.
 Access a private record filed under a team project through `personal`. It stays local.
 
-Use a new lowercase UUID per change. Keep the input and operation in private run state until
+Use a new lowercase UUID per change. Keep the input and operation until the write is
 confirmed. Repeat an interrupted request with identical input. A successful write exits 0
 with `state: confirmed`. Read back the result. Invalid input exits 2. Other unconfirmed
 writes exit 1.
@@ -65,6 +61,3 @@ writes exit 1.
   replacement or send the text to another project or tracker to work around a refusal.
 * `conflict` identifies fields another member changed. Read the current record and review both
   versions, then send a new edit with fresh `before` values and a new operation.
-
-Use the workspace task commands for agent assignments, checks, attempts and handoffs.
-Only the human outcome, its status and result belong in Projects.
