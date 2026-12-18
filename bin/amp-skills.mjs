@@ -1,24 +1,26 @@
 #!/usr/bin/env node
-// Publishes the Amp skill set (amp/skills, plus local/amp/skills from the personal repository)
-// to an Amp-hosted skills repository. Amp loads that repository in every thread, orb, runner,
+// Publishes the Amp skill set to Amp-hosted skills repositories: amp/skills to the workspace,
+// local/amp/skills (the personal repository's) to the user's own. Amp loads that repository in every thread, orb, runner,
 // and Puck, so a push here is how a change in Oner reaches Amp.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkSkillFrontmatter } from '../build/skills.mjs';
 
 const USAGE = `Usage: node bin/amp-skills.mjs check
-       node bin/amp-skills.mjs publish --scope personal|workspace [--push]
-       node bin/amp-skills.mjs guidance --scope personal|workspace
+       node bin/amp-skills.mjs publish --scope personal|workspace [--with-shared] [--push]
+       node bin/amp-skills.mjs guidance --scope personal|workspace [--with-shared]
 
 check    Refuses a skill Amp would skip or that reaches outside the checkout.
 publish  Clones the hosted repository into .amp-skills/<scope>, replaces the skills Oner
          published there before, commits, and pushes with --push. Skills added in Amp
-         settings are kept.
-guidance Prints the Global AGENTS.md text for the scope: amp/AGENTS.md for the workspace, with
-         local/amp/AGENTS.md added for personal. An agent sets it with manage_amp, settings
-         update, key global_agent_guidance (personal) or workspace_global_agent_guidance.`;
+         settings are kept. The workspace gets amp/skills, personal gets local/amp/skills;
+         --with-shared adds amp/skills to personal, to try a change before the workspace.
+guidance Prints the Global AGENTS.md text for the scope: amp/AGENTS.md for the workspace,
+         local/amp/AGENTS.md for personal (--with-shared adds amp/AGENTS.md). An agent sets it
+         with manage_amp, settings update, key global_agent_guidance (personal) or
+         workspace_global_agent_guidance.`;
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCES = [join(repo, 'amp', 'skills'), join(repo, 'local', 'amp', 'skills')];
@@ -85,18 +87,32 @@ function git(cwd, ...args) {
   return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 }
 
-function publish(scope, push) {
-  const { skills, problems } = check();
+function publish(scope, push, withShared) {
+  const { skills: all, problems } = check();
   if (problems.length) throw new Error(`check failed:\n${problems.join('\n')}`);
+  const roots = scope === 'workspace' ? [SOURCES[0]] : withShared ? SOURCES : [SOURCES[1]];
+  const skills = all.filter((s) => roots.includes(dirname(s.dir)));
   const short = { personal: 'user-skills', workspace: 'workspace-skills' }[scope];
   if (!short) throw new Error('--scope must be personal or workspace');
   const target = join(repo, '.amp-skills', scope);
   if (existsSync(join(target, '.git'))) {
     if (git(target, 'status', '--porcelain')) throw new Error(`${target} has uncommitted changes; commit or discard them first`);
-    git(target, 'pull', '--ff-only', '--quiet');
+    // A copy whose first push has not happened yet has no upstream to pull from.
+    if (spawnSync('git', ['-C', target, 'rev-parse', '--verify', '-q', '@{upstream}']).status === 0) git(target, 'pull', '--ff-only', '--quiet');
   } else {
     mkdirSync(dirname(target), { recursive: true });
-    execFileSync('amp', ['clone', short, target], { stdio: 'inherit' });
+    const hosted = JSON.parse(execFileSync('amp', ['skills', 'repositories', '--json'], { encoding: 'utf8' }));
+    const entry = hosted.find((r) => r.scope === { personal: 'user', workspace: 'workspace' }[scope]);
+    if (entry && !entry.exists) {
+      // Amp creates the repository on its first push and cannot clone it before that, so set
+      // up the credential helper `amp clone` would have set up.
+      execFileSync('amp', ['git-setup'], { stdio: 'inherit' });
+      mkdirSync(target);
+      git(target, 'init', '-q', '-b', 'main');
+      git(target, 'remote', 'add', 'origin', entry.cloneURL);
+    } else {
+      execFileSync('amp', ['clone', short, target], { stdio: 'inherit' });
+    }
   }
   const manifestPath = join(target, MANIFEST);
   const before = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : [];
@@ -111,16 +127,18 @@ function publish(scope, push) {
     const head = git(repo, 'rev-parse', '--short', 'HEAD');
     git(target, 'commit', '-q', '-m', `chore: sync ${names.length} skills from oner ${head}`);
   }
-  if (!git(target, 'rev-list', '@{upstream}..HEAD')) return `${scope}: already current (${names.length} skills)`;
+  const tracked = spawnSync('git', ['-C', target, 'rev-parse', '--verify', '-q', '@{upstream}']).status === 0;
+  if (tracked && !git(target, 'rev-list', '@{upstream}..HEAD')) return `${scope}: already current (${names.length} skills)`;
   if (!push) return `${scope}: committed in ${target}; run again with --push to publish`;
-  git(target, 'push', '--quiet');
+  git(target, 'push', '--quiet', '-u', 'origin', 'HEAD');
   return `${scope}: published ${names.length} skills; new threads load them, existing ones after Reload Configuration`;
 }
 
-export function guidance(scope) {
-  const parts = [join(repo, 'amp', 'AGENTS.md')];
+export function guidance(scope, withShared) {
+  if (scope !== 'personal' && scope !== 'workspace') throw new Error('--scope must be personal or workspace');
+  const parts = [];
+  if (scope === 'workspace' || withShared) parts.push(join(repo, 'amp', 'AGENTS.md'));
   if (scope === 'personal') parts.push(join(repo, 'local', 'amp', 'AGENTS.md'));
-  else if (scope !== 'workspace') throw new Error('--scope must be personal or workspace');
   const text = parts.filter(existsSync).map((p) => readFileSync(p, 'utf8').trim()).join('\n\n') + '\n';
   if (text.length > GUIDANCE_LIMIT) throw new Error(`guidance is ${text.length} characters; Amp keeps at most ${GUIDANCE_LIMIT}`);
   return text;
@@ -136,10 +154,10 @@ try {
     }
     console.log(`${skills.length} skills, ${(bytes / 1024).toFixed(0)} KiB, within Amp's limits`);
   } else if (command === 'guidance') {
-    process.stdout.write(guidance(rest[rest.indexOf('--scope') + 1]));
+    process.stdout.write(guidance(rest[rest.indexOf('--scope') + 1], rest.includes('--with-shared')));
   } else if (command === 'publish') {
     const scope = rest[rest.indexOf('--scope') + 1];
-    console.log(publish(rest.includes('--scope') ? scope : '', rest.includes('--push')));
+    console.log(publish(rest.includes('--scope') ? scope : '', rest.includes('--push'), rest.includes('--with-shared')));
   } else {
     console.log(USAGE);
     process.exit(command ? 2 : 0);

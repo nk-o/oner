@@ -13,19 +13,22 @@ Amp loads personal and workspace skills from Git repositories it hosts, in every
 runner, and Puck. Publishing is a push there:
 
 ```
-node bin/amp-skills.mjs publish --scope personal --push    # Nikita's personal skills
-node bin/amp-skills.mjs publish --scope workspace --push   # every member of the workspace
+node bin/amp-skills.mjs publish --scope workspace --push   # amp/skills, for every member
+node bin/amp-skills.mjs publish --scope personal --push    # local/amp/skills, Nikita's own
 ```
 
-The command clones the hosted repository with `amp clone` into `.amp-skills/<scope>/` (ignored
-by Git), replaces the skills Oner published there before (listed in `.oner-managed.json` in that
+`--with-shared` adds `amp/skills` to the personal scope, to try a change there before the
+workspace gets it; publish personal again without it once the workspace has the change, so the
+two repositories do not hold the same skill. The command clones the hosted repository with
+`amp clone` into `.amp-skills/<scope>/` (ignored by Git; a repository that does not exist yet is
+created by the first push, after `amp git-setup`), replaces the skills Oner published there before (listed in `.oner-managed.json` in that
 repository), keeps skills someone added in Amp settings, refuses a same-named skill it did not
 publish, commits, and pushes. New threads load the push; an open thread loads it after Reload
 Configuration. Without `--push` it commits and stops, for a look at the diff first.
 
 The rules go to Amp's Global AGENTS.md setting, which only an Amp tool can write.
-`node bin/amp-skills.mjs guidance --scope personal` prints the text (shared rules plus the
-personal ones, at most 8,000 characters); an agent sets it with `manage_amp`, settings update,
+`node bin/amp-skills.mjs guidance --scope workspace` prints the shared rules and `--scope
+personal` the personal ones (`--with-shared` adds the shared rules, at most 8,000 characters); an agent sets it with `manage_amp`, settings update,
 key `global_agent_guidance`, or `workspace_global_agent_guidance` for `--scope workspace`.
 
 An update in Oner reaches Amp when someone runs the publish command after pulling, or, once the
