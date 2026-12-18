@@ -78,6 +78,12 @@ In an orb, the repository is a fresh copy with its own network and Chrome: use t
 default ports and the orb's browser. On a runner (a shared machine), use `worktree` for ports
 and the memory gate, and the user's browser only through `bsk` when they ask.
 
+On a page that lists customers, orders, or other people's records, read only what the check
+needs: hrefs or a URL pattern with the ids masked, a field through its exact selector, or a
+boolean when the check only asks whether a field is filled. Treat accessible names, titles, and
+other row attributes as personal data. A brief that sends a browser check to a subagent repeats
+this paragraph, because subagents do not get the workspace rules.
+
 WordPress work runs in the orb like any other: the orb has Docker, so `wp-env start`, PHPUnit,
 and Playwright work there. wp-env mounts the plugin under the checkout's directory name, so
 `--env-cwd` is `wp-content/plugins/<that name>`. When the repository's `npm ci` runs `composer

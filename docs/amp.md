@@ -1,38 +1,58 @@
 # Oner in Amp
 
-Amp gets its own, smaller set: `amp/skills/` (shared) and `local/amp/skills/` (personal, from
-the `local.repository` checkout), plus the rules in `amp/AGENTS.md` and `local/amp/AGENTS.md`.
-The build does not render them; they are copied to Amp as they are, so they carry no `{{...}}`
-tokens and reach nothing outside the checkout except through Amp tools and MCP servers.
-`node bin/amp-skills.mjs check` enforces that and Amp's hosted repository limits, and
+Amp gets its own, smaller set, copied as it is without the build, so it carries no `{{...}}`
+tokens and reaches nothing outside the checkout except through Amp tools and MCP servers.
+`node bin/amp-skills.mjs check --offline` enforces that and Amp's limits, and
 `tests/amp-skills.test.mjs` runs it.
 
-## How Oner installs and updates skills in Amp
+## Three layers
 
-Amp loads personal and workspace skills from Git repositories it hosts, in every thread, orb,
-runner, and Puck. Publishing is a push there:
+| Layer | Lives in | Reaches Amp as |
+| --- | --- | --- |
+| Oner | `amp/AGENTS.md` and `amp/skills/` in this repository: rules and skills that fit any team | Workspace Global AGENTS.md, first part; workspace skills |
+| Team | The directory `amp.overlay` names in Oner's config: its `AGENTS.md` and `skills/` | Workspace Global AGENTS.md, after Oner's rules, winning where they differ; workspace skills |
+| Personal | Amp itself, no repository | Personal Global AGENTS.md and personal skills, edited in Amp settings |
+
+A team keeps its overlay in its own private repository. Pointing `local.repository` at it makes
+the build clone it into `local/`, and `"amp": { "overlay": "local/amp" }` then names its `amp/`
+directory. Without `amp.overlay`, the workspace gets Oner's layer alone. The Oner layer holds no
+reply language, product, or customer specifics; those belong to the team layer.
+
+Personal skills live in the Amp-hosted personal skills repository and nowhere else: edit them in
+Amp settings, or `amp clone user-skills <dir>`, commit, and push. Oner does not publish there.
+
+## Updating rules and skills
+
+After pulling Oner or the team repository:
 
 ```
-node bin/amp-skills.mjs publish --scope workspace --push   # amp/skills, for every member
-node bin/amp-skills.mjs publish --scope personal --push    # local/amp/skills, Nikita's own
+node bin/amp-skills.mjs publish --push      # workspace skills: amp/skills plus the overlay's skills
+node bin/amp-skills.mjs check               # compares the hosted skills with the sources
 ```
 
-`--with-shared` adds `amp/skills` to the personal scope, to try a change there before the
-workspace gets it; publish personal again without it once the workspace has the change, so the
-two repositories do not hold the same skill. The command clones the hosted repository with
-`amp clone` into `.amp-skills/<scope>/` (ignored by Git; a repository that does not exist yet is
-created by the first push, after `amp git-setup`), replaces the skills Oner published there before (listed in `.oner-managed.json` in that
-repository), keeps skills someone added in Amp settings, refuses a same-named skill it did not
-publish, commits, and pushes. New threads load the push; an open thread loads it after Reload
-Configuration. Without `--push` it commits and stops, for a look at the diff first.
+`publish` clones the workspace skills repository with `amp clone` into `.amp-skills/workspace/`
+(ignored by Git; a repository that does not exist yet is created by the first push, after
+`amp git-setup`), replaces the skills Oner published there before (listed in
+`.oner-managed.json`), keeps skills someone added in Amp settings, refuses a same-named skill it
+did not publish, commits, and pushes. Without `--push` it commits and stops, for a look at the
+diff first. New threads load the push; an open thread loads it after Reload Configuration.
 
-The rules go to Amp's Global AGENTS.md setting, which only an Amp tool can write.
-`node bin/amp-skills.mjs guidance --scope workspace` prints the shared rules and `--scope
-personal` the personal ones (`--with-shared` adds the shared rules, at most 8,000 characters); an agent sets it with `manage_amp`, settings update,
-key `global_agent_guidance`, or `workspace_global_agent_guidance` for `--scope workspace`.
+Amp has no command or public API that writes Global AGENTS.md, so `publish` also writes the
+composed workspace text (Oner's rules, then the overlay's) to `.amp-skills/workspace-guidance.md`
+and stops there. Setting it is one request to an Amp thread, which has `manage_amp`:
 
-An update in Oner reaches Amp when someone runs the publish command after pulling, or, once the
-repository has CI, from a release job that runs it with an Amp service account's token.
+> Set the workspace Global AGENTS.md from .amp-skills/workspace-guidance.md, then run
+> `node bin/amp-skills.mjs check --guidance` with the current setting saved to a file.
+
+`node bin/amp-skills.mjs guidance` prints the same text. Amp keeps at most 8,000 characters, and
+`check` refuses a longer composition.
+
+`check` without `--offline` also clones both hosted repositories and reports drift: a skill that
+is missing, extra, or differs from its source, a personal skill that hides a workspace skill of
+the same name, and, with `--guidance <file>` holding the current setting, workspace guidance that
+differs from the composed text. Workspace guidance does not reach Task subagents, so a rule a
+subagent must follow, such as how to read pages with customer data, also lives in the skill it
+uses.
 
 ## Why a hosted skills repository
 

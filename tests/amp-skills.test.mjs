@@ -8,8 +8,27 @@ import { test } from 'node:test';
 // The Amp set is copied to Amp as it is, so a build token, a path into the old machinery, or a
 // write outside the checkout would reach every thread unrendered.
 test('the Amp skill set passes its own check', () => {
-  const r = spawnSync(process.execPath, ['bin/amp-skills.mjs', 'check'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['bin/amp-skills.mjs', 'check', '--offline'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
+});
+
+// A team's overlay follows Oner's rules, so its rules win where they differ, and it cannot
+// replace an Oner skill by publishing one under the same name.
+test('the overlay from config composes after Oner and cannot shadow its skills', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'overlay-'));
+  const config = join(dir, 'config.json');
+  writeFileSync(config, JSON.stringify({ amp: { overlay: join(dir, 'team') } }));
+  mkdirSync(join(dir, 'team', 'skills', 'done'), { recursive: true });
+  writeFileSync(join(dir, 'team', 'AGENTS.md'), '# Team rules\n\nReply in Esperanto.\n');
+  const run = (...args) => spawnSync(process.execPath, ['bin/amp-skills.mjs', ...args], { encoding: 'utf8', env: { ...process.env, ONER_CONFIG: config } });
+  const text = run('guidance').stdout;
+  writeFileSync(join(dir, 'team', 'skills', 'done', 'SKILL.md'), '---\nname: done\ndescription: Team copy.\n---\n');
+  const checked = run('check', '--offline');
+  rmSync(dir, { recursive: true, force: true });
+  assert.match(text, /^# Team agent rules\n/);
+  assert.ok(text.endsWith('\n\n# Team rules\n\nReply in Esperanto.\n'));
+  assert.equal(checked.status, 1);
+  assert.match(checked.stderr, /^done: in both .*amp\/skills\/done and .*team\/skills\/done$/m);
 });
 
 // One slow reviewer stalled a whole run for 15 minutes; each one now has its own deadline.

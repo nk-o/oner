@@ -101,7 +101,10 @@ worktrees, and **Seed**, which is how to put extreme data in front of the surfac
 `break-it` (no data, the most data, a record at the longest accepted values). It also holds
 these rules. A change that adds, moves, or removes something a user reaches updates
 `features.json` in the same diff. A command the CLI lacks is added to the CLI, not written as a
-one-off script. When `list --affected` prints `unmapped` files, run `check --all`. The three
+one-off script. When `list --affected` prints `unmapped` files, run `check --all`. On a page that
+lists customers, orders, or other people's records, a proof and the agent read only hrefs or a
+URL pattern with the ids masked, a field through its exact selector, or a boolean, and treat
+accessible names, titles, and other row attributes as personal data. The three
 files pass the project's formatter and linter when those cover `.claude/`.
 
 Prove it before you report it, with the output pasted: `start`, `doctor`, `map`,

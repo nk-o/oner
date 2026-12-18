@@ -26,6 +26,18 @@
         }
       }
     },
+    "amp": {
+      "description": "The Amp set Oner publishes (node bin/amp-skills.mjs).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "overlay": {
+          "description": "A team's addendum to Oner's Amp set: a directory with AGENTS.md, appended after amp/AGENTS.md and winning on conflict, and skills/, published beside amp/skills. ~ or a path relative to the Oner checkout, such as local/amp. Unset publishes Oner's set alone.",
+          "type": ["string", "null"],
+          "default": null
+        }
+      }
+    },
     "skills": {
       "type": "object",
       "additionalProperties": false,

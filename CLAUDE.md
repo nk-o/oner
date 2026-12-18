@@ -50,5 +50,6 @@ after the app syncs the branch, because no edit hook fires when git brings the c
 ## The Amp set
 
 `amp/` holds the set Amp receives, copied as it is, without the build: see `docs/amp.md`.
-After editing `amp/skills/`, `amp/AGENTS.md`, or `local/amp/`, run `node bin/amp-skills.mjs
-check`; publishing to Amp is `node bin/amp-skills.mjs publish`.
+After editing `amp/skills/`, `amp/AGENTS.md`, or the overlay `amp.overlay` names, run
+`node bin/amp-skills.mjs check --offline`; publishing to Amp is `node bin/amp-skills.mjs
+publish`. The Oner layer stays generic: no reply language, product, or customer specifics.

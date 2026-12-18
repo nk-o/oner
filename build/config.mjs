@@ -135,7 +135,7 @@ export function loadConfig(repoDir) {
 export function validateConfig(raw, repoDir) {
   const at = (path, msg) => new BuildError(`config.json ${path}: ${msg}`);
   if (!isObject(raw)) throw at('', 'must be an object');
-  onlyKeys(raw, ['$schema', 'language', 'local', 'skills', 'effort', 'externalReview', 'reviewBots', 'browser', 'attribution', 'telemetry', 'guard', 'autoCompact', 'oneshot', 'orchestration', 'executors', 'targets'], '', at);
+  onlyKeys(raw, ['$schema', 'language', 'local', 'amp', 'skills', 'effort', 'externalReview', 'reviewBots', 'browser', 'attribution', 'telemetry', 'guard', 'autoCompact', 'oneshot', 'orchestration', 'executors', 'targets'], '', at);
 
   if (raw.language !== undefined && (typeof raw.language !== 'string' || !raw.language.trim())) {
     throw at('language', 'must be a language name, such as "English"');
@@ -162,6 +162,13 @@ export function validateConfig(raw, repoDir) {
       localRepository = value;
     }
   }
+
+  const amp = objectAt(raw.amp, 'amp', at);
+  onlyKeys(amp, ['overlay'], 'amp', at);
+  if (amp.overlay !== undefined && amp.overlay !== null && (typeof amp.overlay !== 'string' || !amp.overlay.trim())) {
+    throw at('amp.overlay', 'must be a directory path');
+  }
+  const ampOverlay = amp.overlay ? expandHome(amp.overlay, repoDir) : null;
 
   const skills = objectAt(raw.skills, 'skills', at);
   onlyKeys(skills, ['disabled'], 'skills', at);
@@ -301,7 +308,7 @@ export function validateConfig(raw, repoDir) {
     targets[name] = { enabled: t.enabled ?? (spec.alwaysOn || agentDirExists(spec, dir)), explicit: t.enabled !== undefined, dir };
   }
 
-  return { language: raw.language?.trim() ?? 'English', localRepository, disabledSkills: disabled, effort, reviewers, reviewBots, ...switches, autoCompact: compact.tokens ?? null, oneshotRelease: oneshot.release ?? 'pr', parallel: orchestration.parallel ?? 'auto', executors, assignments, targets };
+  return { language: raw.language?.trim() ?? 'English', localRepository, ampOverlay, disabledSkills: disabled, effort, reviewers, reviewBots, ...switches, autoCompact: compact.tokens ?? null, oneshotRelease: oneshot.release ?? 'pr', parallel: orchestration.parallel ?? 'auto', executors, assignments, targets };
 }
 
 export function listSkills(repoDir) {
