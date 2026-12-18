@@ -47,8 +47,10 @@ own worktree:
 return, `error` carries the error. After a compaction or in a new session, ask it for each
 `working` row. `send_thread_message` to a running worker reaches it at its next step, which
 serves as live steering; the inbox stays the record. To stop a worker the owner asked to stop,
-`update_thread` with `archived: true` and `stop_running_turn: true`. Leave finished workers'
-threads unarchived unless the owner asks; they sit under this thread in the sidebar.
+`update_thread` with `archived: true` and `stop_running_turn: true`. Once a worker's task is
+over, its pull request merged or closed and its result recorded here, archive its thread with
+`update_thread` and `archived: true`, so finished workers leave the sidebar; a worker still
+waiting on checks or a review stays.
 
 ## Subagents
 

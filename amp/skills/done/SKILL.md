@@ -66,8 +66,10 @@ Re-run step 4 on what the fixes touch.
 
 - Noisy work, such as a code search, a browser check, or a review, goes to a `Task` subagent so
   its output stays out of this thread. Subagents that run at once write different files.
-- A separate thread only for independent work with a clear result: another repository, a long
-  run, a production check. Tell it to report back with `send_thread_message`.
+- A separate thread only for what a subagent cannot do: its own branch and pull request, another
+  repository, a run that outlives this turn, a production check. Tell it to report back with
+  `send_thread_message`. Once its work is over, its pull request merged or closed and its result
+  taken in here, archive it with `update_thread`; one still waiting on checks or a review stays.
 - A large initiative of several independent threads lives in a Space.
 - Multi-stage work gets a plan from `spec` and is built with `implement`, stage by stage in this thread, or one thread per stage when stages are
   independent. Never split work that shares files or ports.

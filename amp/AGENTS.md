@@ -62,12 +62,16 @@ memory gate.
 
 ## Delegation
 
-Noisy work, such as a code search, a browser check, or a review, goes to a `Task` subagent.
-Subagents that run at once write different files. A subagent does not get these rules, so the
-brief for a browser check repeats the data rule in `done`. A separate thread only for independent work
-with a clear result: another repository, a long run, a production check, an independent review;
-it reports back with `send_thread_message`. A large initiative of several independent threads
-lives in a Space. Models and effort are the user's choice in Amp; skills do not pick them.
+Noisy work, such as a code search, a browser check, or a review, goes to a `Task` subagent: its
+result returns within this turn and adds nothing to the sidebar. Subagents that run at once write
+different files. A subagent does not get these rules, so the brief for a browser check repeats
+the data rule in `done`. Start a separate thread only for what a subagent cannot do: work that
+needs its own branch and pull request, another repository, a run that outlives this turn, a
+production check, an independent review; it reports back with `send_thread_message`. Parts of
+one change stay in this thread. A large initiative of several independent threads lives in a
+Space. Once a child thread's work is over, its pull request merged or closed and its result taken
+in here, archive it with `update_thread`; one still waiting on checks or a review stays. Models
+and effort are the user's choice in Amp; skills do not pick them.
 
 ## Commits and pull requests
 
