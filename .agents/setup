@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Prepares an orb for Oner and the additional oner-cloud repository. Amp snapshots the result and
+# runs this again on top of an older snapshot, so every step skips work that is already done.
+set -euo pipefail
+
+repo=$(pwd)
+cloud=$(cd "$repo/../repos/oner-cloud" 2>/dev/null && pwd || true)
+playwright_version=1.66.1
+playwright_dir=$HOME/.cache/oner-playwright
+playwright_core=$playwright_dir/node_modules/playwright-core
+
+step() {
+	local name=$1 start=$SECONDS
+	shift
+	echo "==> $name"
+	"$@" 2>&1 | sed "s/^/[$name] /"
+	echo "<== $name ($((SECONDS - start))s)"
+}
+
+# npm ci deletes node_modules first, so run it only when the lockfile or Node changed.
+npm_ci() {
+	local dir=$1 marker=$1/node_modules/.oner-setup
+	local want
+	want="$(node -v) $(sha256sum "$dir/package-lock.json" | cut -d' ' -f1)"
+	if [ "$(cat "$marker" 2>/dev/null)" = "$want" ]; then
+		echo "dependencies are current"
+		return
+	fi
+	(cd "$dir" && npm ci --no-audit --no-fund)
+	echo "$want" >"$marker"
+}
+
+app_deps() {
+	npm_ci "$repo"
+	# Electron downloads its binary on first use, which would happen inside the desktop test.
+	[ -f "$repo/node_modules/electron/path.txt" ] || node "$repo/node_modules/electron/install.js"
+}
+
+playwright() {
+	if [ "$(node -p "require('$playwright_core/package.json').version" 2>/dev/null)" != "$playwright_version" ]; then
+		npm install --prefix "$playwright_dir" --no-audit --no-fund --no-save "playwright-core@$playwright_version"
+	fi
+	node "$playwright_core/cli.js" install chromium-headless-shell
+}
+
+oner_cloud() {
+	cd "$cloud"
+	# The first pnpm call downloads the version pinned in packageManager, which can take minutes.
+	timeout 600 pnpm --version </dev/null
+	pnpm install --frozen-lockfile </dev/null
+}
+
+pids=()
+step "app deps" app_deps & pids+=($!)
+step "ui deps" npm_ci "$repo/ui/components" & pids+=($!)
+step "playwright" playwright & pids+=($!)
+if [ -n "$cloud" ]; then
+	step "oner-cloud deps" oner_cloud & pids+=($!)
+fi
+status=0
+for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+[ "$status" = 0 ] || { echo "setup failed" >&2; exit 1; }
+
+notes=$HOME/.config/amp/AGENTS.md
+marker="# Oner in an orb"
+if ! grep -Fqx "$marker" "$notes" 2>/dev/null; then
+	mkdir -p "$(dirname "$notes")"
+	cat >>"$notes" <<EOF
+
+$marker
+
+- \`.agents/setup\` installed the dependencies of Oner, \`ui/components\` and \`../repos/oner-cloud\`.
+- Run every test, browser tests included, with
+  \`PLAYWRIGHT_CORE=$playwright_core node --test tests/\`.
+EOF
+fi
