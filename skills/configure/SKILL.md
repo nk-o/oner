@@ -132,9 +132,9 @@ agrees, or asks to update:
 
 ## Open the settings page
 
-Start `node {{repo_dir}}/bin/ui.mjs` in the background and give the user the `Settings:` address it
-prints. It runs until that process stops, and a second start finds the running one. The page changes
-the same `config.json` and rebuilds on save.
+The Oner app no longer has a page for agent settings. Make the change in `config.json` as above,
+run `node {{repo_dir}}/bin/build.mjs`, and report what the build printed. `node
+{{repo_dir}}/bin/ui.mjs` opens the Oner app for projects and tasks, not these settings.
 
 ## What to tell the user after a change
 

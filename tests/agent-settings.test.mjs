@@ -9,7 +9,6 @@ import { listSkills, validateConfig } from '../build/config.mjs';
 import { checkSkillPaths } from '../build/skills.mjs';
 import { build, executorsTable, mergeSettings, renderTarget } from '../build/install.mjs';
 import { TARGETS } from '../build/targets.mjs';
-import { staged } from '../ui/components/settings-model.mjs';
 import { renderFile, renderText, tokenValues, walk } from '../build/render.mjs';
 
 const personal = 'model = "gpt"\n\n[mcp_servers.node_repl]\ncommand = "node_repl"\n';
@@ -320,10 +319,6 @@ test('the Antigravity build keeps the hooks the user has and takes only its own 
   writeFileSync(hooks, JSON.stringify(built));
   run(false);
   assert.deepEqual(JSON.parse(readFileSync(hooks, 'utf8')), mine);
-});
-
-test('the settings page puts every skill under a stage, so none falls into Other', () => {
-  assert.deepEqual(listSkills(resolve('.')).filter((name) => !staged.has(name)), []);
 });
 
 test('no text names an agent file by extension, since each agent host stores it differently', () => {
