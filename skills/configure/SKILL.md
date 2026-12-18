@@ -4,7 +4,7 @@ description: >-
   Sets up, changes, and updates oner, the shared rules and skills installed into the user's coding
   agents. Use to set up, reconfigure or update oner, to change any of its settings, such as the
   reply language, the agents that get it, external reviewers, executors, disabled skills, or agent
-  settings, to open its settings page, or when a session-start note says an update is available.
+  settings, or when a session-start note says an update is available.
 ---
 
 # Configure
@@ -130,11 +130,11 @@ agrees, or asks to update:
 3. Run `git -C {{repo_dir}} pull --ff-only`, then `node {{repo_dir}}/bin/build.mjs`, and report
    what the build printed.
 
-## Open the settings page
+## When asked for the settings page
 
-The Oner app no longer has a page for agent settings. Make the change in `config.json` as above,
-run `node {{repo_dir}}/bin/build.mjs`, and report what the build printed. `node
-{{repo_dir}}/bin/ui.mjs` opens the Oner app for projects and tasks, not these settings.
+The Oner app no longer has a page for agent settings. Ask what the user wants to change and do it
+per **Change a setting** above. `node {{repo_dir}}/bin/ui.mjs` opens the Oner app for projects
+and tasks, not these settings.
 
 ## What to tell the user after a change
 
