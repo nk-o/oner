@@ -55,7 +55,7 @@ async function client(t, root, workspacePath) {
       server.once('error', reject);
       server.once('exit', () => reject(new Error('Panel exited: ' + log)));
       server.stdout.on('data', chunk => {
-        const match = /Panel: (http:\/\/127\.0\.0\.1:\d+)\//.exec(chunk.toString());
+        const match = /Oner: (http:\/\/127\.0\.0\.1:\d+)\//.exec(chunk.toString());
         if (match) resolve(match[1]);
       });
     });

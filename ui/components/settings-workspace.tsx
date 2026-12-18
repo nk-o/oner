@@ -3,9 +3,8 @@ import { PanelUpdate, request } from './settings-api';
 
 type Project = { id: string; name: string; key: string };
 type Overview = {
-  path: string; incomplete: boolean; cloud: CloudState['status'];
+  path: string; cloud: CloudState['status'];
   team: null | { error?: string; projects?: Project[] };
-  runs: { branch: string; repo: string; status: string; updated?: string }[];
 };
 type Details = {
   purpose: string; repos: { repo: string; role: string }[];
@@ -82,16 +81,10 @@ export function Workspace() {
               team.projects?.length ? team.projects.map(p => <ProjectRow key={p.id} project={p}/>) :
               <p>No team projects yet. Ask your agent to add a project.</p>}
           </section>
-          <section>
-            <h2>Personal runs</h2>
-            <p>Runs stay on this computer in <code>{data.path}</code>.</p>
-            {data.incomplete && <p role="alert">Could not read all saved runs. Check the local files and refresh.</p>}
-            {data.runs.map((r, i) => <div className="setting-row" key={i}><div>
-              {r.branch}
-              <small>{[r.status, r.repo, r.updated && 'Saved ' + new Date(r.updated).toLocaleString()].filter(Boolean).join(' · ')}</small>
-            </div></div>)}
-            {!data.runs.length && !data.incomplete && <p>No open runs on this computer.</p>}
-          </section>
+          {data.path && <section>
+            <h2>Personal projects</h2>
+            <p>Personal projects stay on this computer in <code>{data.path}</code>.</p>
+          </section>}
         </>}
       </div>
     </div></div>

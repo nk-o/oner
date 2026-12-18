@@ -56,11 +56,10 @@ task ends with the stored assignment or deferral. It needs a separate instructio
 implementation.
 
 - Set a requested human assignee on the issue with `oner projects edit`. From the owning
-  checkout, link the issue with `oner projects register`, per [the CLI
-  guide]({{repo_dir}}/docs/projects-cli.md), or with `task add --outcome <Oner issue id or uuid>
-  --goal "<one line>"`. Both find the task the import or an earlier call made for that issue
-  and create one only when none exists, so a repeat never makes a second. Keep the returned
-  task ID for execution.
+  checkout, link the issue with `task add --outcome <Oner issue id or uuid> --goal "<one
+  line>"`. It finds the task the import or an earlier call made for that issue and creates one
+  only when none exists, so a repeat never makes a second. Keep the returned task ID for
+  execution.
 - An issue in an external tracker is registered per [external
   trackers]({{skills_dir}}/issue-tracker/references/external.md#team-tasks).
 - Record the actual agent with `task set <id> --executor <name>` and a postponement with

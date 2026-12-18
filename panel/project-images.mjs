@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { commit } from '../skills/oneshot/state-lock.mjs';
+import { commit } from './lock.mjs';
 import { read, workFolder } from './project-storage.mjs';
 import { workspaceRoot } from './workspace.mjs';
 

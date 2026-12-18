@@ -109,8 +109,6 @@ test('an agent finds an imported technical task instead of creating a second one
   assert.match(f.ws('task', 'add', '--outcome', 'ONER-27', '--goal', 'Again'), new RegExp(`Task ${native} already exists`));
   assert.match(f.ws('task', 'add', '--outcome', uuid.toUpperCase(), '--goal', 'Again'), /already exists/);
   assert.match(f.ws('task', 'add', '--outcome', 'ENG-12', '--tracker', 'https://tracker.example.test/work/12', '--goal', 'Again'), new RegExp(`Task ${external} already exists`));
-  const register = f.cli('register', { project: 'p-0123456789', uuid, goal: 'Again' });
-  assert.equal(register.task, native);
   assert.equal((await f.state()).created ?? 0, 0);
   // An archived imported task is still the task for its outcome.
   assert.match(f.ws('task', 'add', '--outcome', archivedUuid, '--goal', 'Again'), new RegExp(`Task ${archived} already exists`));

@@ -32,7 +32,6 @@ JSON
 | create | `operation`, `title`, optional `description` and `kind` (`task` by default). The operation becomes the record UUID. The record starts at `To do`. |
 | edit | `operation`, `uuid`, `before` and `changes`. Supply each changed field's original value, e.g. `"before":{"assignee":null},"changes":{"assignee":"Alex"}`. Take a new `status`, `kind`, `bucket` or `assignee` from `allowed`. |
 | comment | `operation`, `uuid` and `text`. A comment is appended once. |
-| register | Team issue `uuid` and a short `goal` from the owning repository. Finds the technical task already made for that issue, or creates one, without starting it or changing its human assignee. |
 
 The responses to `list`, `search` and `read` hold `allowed`, the exact values a write accepts for
 `status`, `kind` and `bucket`. Anything else is refused, another letter case included. `search`

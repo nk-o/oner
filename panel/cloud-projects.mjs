@@ -4,8 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { api, CloudRefusal, cloudUrl, fileRequest, login, logout, sessionStatus, signedInMember } from '../skills/oneshot/cloud.mjs';
-import { taskStatus } from '../skills/oneshot/team.mjs';
+import { api, CloudRefusal, cloudUrl, fileRequest, login, logout, sessionStatus, signedInMember } from './cloud.mjs';
 import { isMedia } from '../ui/project-model.mjs';
 import { fileRecords } from './project-archive.mjs';
 import { decodeImage } from './project-images.mjs';
@@ -24,6 +23,19 @@ const invalid = { status: 400, reason: 'invalid', error: 'Invalid field.' };
 // Names the account a page was loaded for, so its writes never go out as another account.
 const accountVersion = id => sha(JSON.stringify([cloudScope(), id]));
 const otherAccount = { status: 409, reason: 'workspace', error: 'Another Oner Cloud account signed in meanwhile. Reload to save as that account.' };
+
+// A technical task's state in one line, as Oner Cloud's own page words it.
+function taskStatus({ attempt, closed, disposition }) {
+  if (closed) return `done${closed.attempt ? '' : ' without a recorded attempt'}`;
+  if (!attempt || attempt.state === 'done') return disposition ?? 'queued';
+  const who = attempt.executor ? ` by ${attempt.executor}` : '';
+  if (attempt.state === 'running') return `running, attempt ${attempt.id}${who}${attempt.holder ? ` (${attempt.holder})` : ''} since ${attempt.since}`;
+  if (attempt.state === 'paused') {
+    const { handoff } = attempt;
+    return `paused, attempt ${attempt.id}${who}${handoff ? `, handed over at ${handoff.commit.slice(0, 12)} on ${handoff.branch}` : ', no code handed over'}`;
+  }
+  return `${attempt.state}, attempt ${attempt.id}${who}`;
+}
 
 function repositoryLink(title, role) {
   if (!/^[\w.-]+(?::\d+)?(?:\/[\w.+-]+)+$/.test(title) || title.split('/').some(part => part === '.' || part === '..')) return [];
