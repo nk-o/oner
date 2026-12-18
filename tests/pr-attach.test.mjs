@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const store = process.env.FAKE_GH_STORE;
 const args = process.argv.slice(2);
 fs.appendFileSync(store + '.calls', JSON.stringify({ args, cwd: process.cwd() }) + '\\n');
+if (args[0] === 'auth' && args[1] === 'token') { console.log(process.env.FAKE_GH_TOKEN ?? 'gho_test'); process.exit(0); }
 if (args[1] === 'edit' && args[2] === '--help') { console.log(process.env.FAKE_GH_HELP ?? '--attach file'); process.exit(0); }
 if (args[1] === 'edit') {
   let body = fs.readFileSync(args[args.indexOf('--body-file') + 1], 'utf8');
@@ -94,4 +95,16 @@ test('a gh without --attach fails and says where the captures are', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /captures stay in .*media/);
   assert.equal(r.remote, '');
+});
+
+test('a GitHub App token fails before any upload and says to publish the captures', () => {
+  const r = run(BODY, ['before.png', 'after.png'], [], { FAKE_GH_TOKEN: 'ghu_test' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /GitHub App token; publish \.\/before\.png, \.\/after\.png at public URLs/);
+  assert.equal(r.remote, '');
+});
+
+test('a body already on public URLs passes with an App token', () => {
+  const r = run('Fix.\n\n![new](https://ampcode.com/user-content/artifacts/a.png)\n', [], [], { FAKE_GH_TOKEN: 'ghu_test' });
+  assert.equal(r.status, 0, r.stderr);
 });

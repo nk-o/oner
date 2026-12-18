@@ -133,10 +133,22 @@ browser does, replaces the body with one that points at the uploaded files, and 
 recording on its own line at the end. It exits non-zero when a file is missing from the
 folder, an upload failed, or the body on GitHub still points at a local path. Fix what it
 names and run it again, which is safe. Run it after every body change on a pull request that
-shows captures too. This step is the only one that puts media in, whichever tool opened the
-pull request. Images are png, jpg, gif, webp, or svg, up to 10 MB. Video is mp4, mov, or webm.
+shows captures too. Outside an Amp orb, this step is the only one that puts media in, whichever
+tool opened the pull request. Images are png, jpg, gif, webp, or svg, up to 10 MB. Video is mp4, mov, or webm.
 When the script says this `gh` has no `--attach`, the pull request stays without media: say
 where the files are.
+
+In an Amp orb, `gh` signs in with Amp's GitHub App token, and GitHub refuses media uploads from
+that kind of token whatever the repository permission: a known GitHub limit, not a permission to
+fix, and its error reads "attaching files requires write access to the repository". The script
+says so before it tries. There, publish the media with Amp instead, before the script: call
+`thread_file_url` (module `amp`, through `tool_search` and `code_exec`) with `public: true` and
+the files' paths, put each returned URL in the body in place of its `./` path, and update the
+body with `gh pr edit <PR URL> --body-file body.md`. GitHub plays a video only from its own
+uploads, so for a recording publish an animated GIF of it made with ffmpeg, embed the GIF, and
+link the video under it. Then run the script with the body and no recordings: it uploads
+nothing and checks that no local path is left. A public URL is open to anyone with the link, so
+the secrets check below applies to each file before it is published.
 
 Keep bullets to one level and bold the one thing the reviewer must not miss. No emoji headers,
 no checklists you ticked yourself.
