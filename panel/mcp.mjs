@@ -1,0 +1,173 @@
+// The local MCP server: agents on this computer read and write local projects in ~/.oner with the
+// tool names and fields of Oner Cloud's MCP server, so a skill works the same in both modes.
+// It speaks JSON-RPC over stdio, one message per line, and never touches the network.
+import { randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline';
+import { buckets, closed, isDocument, kinds, statuses } from '../ui/project-model.mjs';
+import { projects as local } from './projects.mjs';
+
+const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const string = (description, extra = {}) => ({ type: 'string', description, ...extra });
+const fields = {
+  title: string('Title'), description: string('Markdown text'), kind: string('Kind', { enum: kinds }),
+  bucket: string('Bucket', { enum: Object.keys(buckets) }), status: string('Status', { enum: statuses }),
+  assignee: { type: ['string', 'null'], description: 'A name from people, or null' }, project: string('Project id, to move the record'),
+  executor: { type: ['string', 'null'] }, plan: { type: ['string', 'null'] },
+};
+const operation = string('Optional. Send the same UUID again to retry a write that applies once');
+const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+
+class Refusal extends Error {}
+const refuse = message => { throw new Refusal(message); };
+const summary = ({ id, uuid, title, status, kind, bucket, assignee, project }) => ({ id, uuid, title, status, kind, bucket, assignee, project });
+const current = item => !item.agentActivity && item.bucket !== 'archive' && (!closed(item) || isDocument(item.kind));
+
+function project(state, id) {
+  return state.projects.find(p => p.id === id) ?? refuse(`No local project ${id}. Use list_projects.`);
+}
+
+function record(state, id) {
+  const found = state.items.filter(item => item.uuid === id || item.id === id);
+  if (found.length !== 1) refuse(found.length ? `${id} names several records. Use the uuid.` : `No local record ${id}.`);
+  return found[0];
+}
+
+// A write's answer from projects(): a refusal becomes the tool's error.
+function written(result) {
+  if (result.error) refuse(result.conflicts ? `${result.error} Current: ${JSON.stringify(result.conflicts)}` : result.error);
+  return result;
+}
+
+const tools = {
+  list_projects: {
+    summary: "List the projects on this computer",
+    input: object({}),
+    run: () => ({ projects: local().projects.map(({ id, name, description }) => ({ id, name, purpose: description ?? null })) }),
+  },
+  read_project: {
+    summary: 'Read a project with its people and open record count',
+    input: object({ id: string('Project id') }, ['id']),
+    run: ({ id }) => {
+      const state = local();
+      const { name, description } = project(state, id);
+      return { id, name, purpose: description ?? null, people: state.people, me: state.me,
+        open: state.items.filter(item => item.project === id && current(item)).length };
+    },
+  },
+  create_project: {
+    summary: 'Create a project on this computer',
+    input: object({ operation, name: string('Name'), purpose: string('What the project is for') }, ['name']),
+    run: ({ operation: op = randomUUID(), name, purpose = '' }) =>
+      written(local({ action: 'project', operation: op, name, description: purpose ?? '' })),
+  },
+  edit_project: {
+    summary: 'Rename a project on this computer or change its purpose',
+    input: object({ id: string('Project id'), operation, name: string('Name'), purpose: string('Purpose') }, ['id']),
+    run: ({ id, operation: op = randomUUID(), name, purpose }) => {
+      const state = local();
+      const before = project(state, id);
+      if (id === 'personal') refuse('Personal is built in and keeps its name.');
+      return written(local({ action: 'project', operation: op, id, name: name ?? before.name, description: purpose ?? before.description ?? '',
+        before: { name: before.name, description: before.description ?? '' } }));
+    },
+  },
+  search_records: {
+    summary: "List a project's records, or find records by words in their id, title or text",
+    input: object({ project: string('Project id'), query: string('Words to find'), bucket: string('Bucket', { enum: Object.keys(buckets) }),
+      all: string('Include completed, archived and agent records', { enum: ['true', 'false'] }) }),
+    run: ({ project: id, query = '', bucket, all }) => {
+      const state = local();
+      if (id) project(state, id);
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      const records = state.items.filter(item => (!id || item.project === id) && (!bucket || item.bucket === bucket) &&
+        (all === 'true' || current(item)) &&
+        words.every(word => [item.id, item.title, item.description].join(' ').toLowerCase().includes(word)));
+      return { records: records.map(summary) };
+    },
+  },
+  read_record: {
+    summary: 'Read a record by its id (such as ON-4) or uuid, with comments',
+    input: object({ id: string('Record id or uuid') }, ['id']),
+    run: ({ id }) => record(local(), id),
+  },
+  create_record: {
+    summary: "Create a record in a local project",
+    input: object({ operation: string('Becomes the record uuid; optional'), project: string('Project id'), title: fields.title,
+      description: fields.description, kind: fields.kind }, ['project', 'title']),
+    run: ({ operation: uuid = randomUUID(), project: id, title, description = '', kind = 'task' }) => {
+      written(local({ action: 'create', uuid, project: id, title, description, kind }));
+      return record(local(), uuid);
+    },
+  },
+  edit_record: {
+    summary: "Change fields of a record. `before` holds each changed field's current value; when one no longer matches, nothing changes and the current values come back",
+    input: object({ id: string('Record id or uuid'), operation, before: object(fields), changes: object(fields) }, ['id', 'before', 'changes']),
+    run: ({ id, operation: op = randomUUID(), before, changes }) => {
+      const { uuid } = record(local(), id);
+      written(local({ action: 'edit', operation: op, uuid, before, changes }));
+      return record(local(), uuid);
+    },
+  },
+  comment_record: {
+    summary: 'Add a comment to a record',
+    input: object({ id: string('Record id or uuid'), operation, text: string('Markdown text') }, ['id', 'text']),
+    run: ({ id, operation: op = randomUUID(), text }) => {
+      const { uuid } = record(local(), id);
+      written(local({ action: 'comment', operation: op, uuid, id: op, text }));
+      return record(local(), uuid);
+    },
+  },
+};
+
+export function handle(message) {
+  const { id, method, params } = message;
+  const reply = result => ({ jsonrpc: '2.0', id, result });
+  const error = (code, text) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message: text } });
+  if (method === 'initialize') {
+    const asked = params?.protocolVersion;
+    return reply({
+      protocolVersion: versions.includes(asked) ? asked : versions[0],
+      capabilities: { tools: {} },
+      serverInfo: { name: 'oner-local', version: '1' },
+      instructions: 'Oner local projects on this computer. Team projects are in Oner Cloud\'s MCP server.',
+    });
+  }
+  if (method === 'ping') return reply({});
+  if (method === 'tools/list') {
+    return reply({ tools: Object.entries(tools).map(([name, tool]) => ({ name, description: tool.summary, inputSchema: tool.input })) });
+  }
+  if (method === 'tools/call') {
+    const tool = Object.hasOwn(tools, params?.name) ? tools[params.name] : null;
+    if (!tool) return error(-32602, `Unknown tool ${params?.name}`);
+    try {
+      return reply({ content: [{ type: 'text', text: JSON.stringify(tool.run(params.arguments ?? {}), null, 2) }] });
+    } catch (err) {
+      if (!(err instanceof Refusal)) throw err;
+      return reply({ isError: true, content: [{ type: 'text', text: err.message }] });
+    }
+  }
+  return error(-32601, `Unknown method ${method}`);
+}
+
+export function serveStdio(input = process.stdin, output = process.stdout) {
+  const lines = createInterface({ input });
+  lines.on('line', line => {
+    if (!line.trim()) return;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n');
+    }
+    // A message with no id is a notification and gets no answer.
+    if (message?.id === undefined) return;
+    let answer;
+    try {
+      answer = handle(message);
+    } catch (err) {
+      answer = { jsonrpc: '2.0', id: message.id, error: { code: -32603, message: `Could not open local projects: ${err.message}` } };
+    }
+    output.write(JSON.stringify(answer) + '\n');
+  });
+  return new Promise(resolve => lines.once('close', resolve));
+}
