@@ -110,7 +110,11 @@ function readLocal(root, warnings, local) {
   } catch {
     warnings.push('Could not load the project import. Check the files and reload.');
   }
-  const projects = [{ id: 'personal', name: 'Personal' }];
+  const projects = [{ id: 'personal', name: 'Personal' }, ...(local.projects ?? []).map(({ id, name, description }) => ({ id, name, description }))];
+  if (local.people || local.me) {
+    const me = local.me ?? roster?.me ?? 'Me';
+    roster = { me, people: [...new Set([...(roster?.people ?? []), ...(local.people ?? []), me])] };
+  }
   const items = new Map();
   // An import or catalog staged for a team workspace was a copy of team data, which Oner Cloud holds now.
   if (!imports?.pilotProject) for (const item of source.items) items.set(item.uuid, item);
@@ -129,6 +133,49 @@ function readLocal(root, warnings, local) {
   if (!shown && !filed) project.logo = privateLogo(root, pilot, warnings);
   if (shown || filed || project.logo?.src) projects.push(project);
   return { projects, items, roster };
+}
+
+export const localProject = id => typeof id === 'string' && /^l-[a-f0-9]{12}$/.test(id);
+const named = value => present(value) && value.trim().length <= 200;
+
+// Projects and people of local mode. Each change names an operation, so a retry applies once.
+function organize(body, local, projects, roster) {
+  const { action, operation } = body;
+  if (!requestId(operation)) return { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
+  if (action === 'project') {
+    const { id, name, description = '' } = body;
+    if (!named(name) || typeof description !== 'string' || description.length > 5000) {
+      return { status: 400, reason: 'invalid', error: 'Give the project a name up to 200 characters.' };
+    }
+    local.projects ??= [];
+    if (id === undefined) {
+      const created = 'l-' + operation.replaceAll('-', '').slice(0, 12);
+      const existing = local.projects.find(p => p.id === created);
+      if (existing) return existing.name === name.trim() ? { id: created } : changed;
+      local.projects.push({ id: created, name: name.trim(), description, createdAt: new Date().toISOString() });
+      return { id: created };
+    }
+    const project = local.projects.find(p => p.id === id);
+    if (!project) return missing;
+    if (body.before && (body.before.name !== project.name || (body.before.description ?? '') !== (project.description ?? ''))) return changed;
+    Object.assign(project, { name: name.trim(), description });
+    return { id };
+  }
+  if (action === 'person') {
+    const name = body.name?.trim();
+    if (!named(name)) return { status: 400, reason: 'invalid', error: 'Give the person a name up to 200 characters.' };
+    const people = new Set(local.people ?? roster?.people ?? []);
+    if (body.remove) people.delete(name);
+    else people.add(name);
+    local.people = [...people].sort((a, b) => a.localeCompare(b));
+    return { name };
+  }
+  if (action === 'me') {
+    const name = body.name?.trim();
+    if (!named(name)) return { status: 400, reason: 'invalid', error: 'Give your name up to 200 characters.' };
+    local.me = name;
+    return { name };
+  }
 }
 
 // Personal projects and records, kept on this computer. Edits a former Git team workspace
@@ -159,6 +206,11 @@ export function projects(body) {
   const items = fileRecords(personal.map(merge));
   if (!body) return { projects, avatar, people: roster?.people ?? [], me: roster?.me ?? 'Me', items, warning: warnings.join(' ') || undefined };
   if (body.scope !== undefined) return changed;
+  if (['project', 'person', 'me'].includes(body.action)) {
+    const result = organize(body, local, projects, roster);
+    if (result.error) return result;
+    return saveLocal(root, raw, local) ? result : conflict;
+  }
   if (Object.hasOwn(body, 'operation')) {
     if (!requestId(body.operation) || !present(body.uuid) || !['create', 'edit', 'comment'].includes(body.action)) {
       return { status: 400, error: 'Invalid submitted change.' };

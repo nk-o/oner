@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { archived, completed, current, choices, clean, params, participants, path, personPath, projectSearchText, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem } from './model';
 import { ImageButton } from './images';
+import { organize } from './store';
 import { Picker } from './controls';
 import { External, Initial, ItemRow, List, Mark, ProjectRow } from './rows';
 
@@ -41,6 +42,27 @@ export function Home() {
   </div></main>;
 }
 
+function NewProject() {
+  const [name,setName] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  return <form className="new-project" onSubmit={async event => {
+    event.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const {id} = await organize({action:'project', name});
+      location.href = path({project:id!});
+    } catch (err) { setError((err as Error).message); setBusy(false); }
+  }}>
+    <input aria-label="New project name" placeholder="New project on this computer" value={name} maxLength={200}
+      autoComplete="off" onChange={event => setName(event.target.value)}/>
+    <button type="submit" className="primary" disabled={busy || !name.trim()}>Create</button>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
 export function Directory() {
   const {projects} = useProjects();
   const [query,setQuery] = useState('');
@@ -49,7 +71,33 @@ export function Directory() {
     <input type="search" aria-label="Find a project" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)}/>
     {matches.map(p => <ProjectRow key={p.id} project={p}/>)}
     {!matches.length && <small>No matching projects.</small>}
+    <NewProject/>
   </main>;
+}
+
+const editable = (project: Project) => /^l-[a-f0-9]{12}$/.test(project.id);
+
+function EditProject({project}: {project: Project}) {
+  const [open,setOpen] = useState(false);
+  const [name,setName] = useState(project.name);
+  const [description,setDescription] = useState(project.description ?? '');
+  const [error,setError] = useState('');
+  if (!open) return <button className="edit-project" onClick={() => { setName(project.name); setDescription(project.description ?? ''); setOpen(true); }}>Edit project</button>;
+  return <form className="edit-project" onSubmit={async event => {
+    event.preventDefault();
+    setError('');
+    try {
+      await organize({action:'project', id:project.id, name, description, before:{name:project.name, description:project.description ?? ''}});
+      setOpen(false);
+    } catch (err) { setError((err as Error).message); }
+  }}>
+    <input aria-label="Project name" value={name} maxLength={200} required onChange={event => setName(event.target.value)}/>
+    <textarea aria-label="Project description" placeholder="What this project is for" value={description}
+      onChange={event => setDescription(event.target.value)}/>
+    <div className="actions"><button type="button" onClick={() => setOpen(false)}>Cancel</button>
+      <button type="submit" className="primary" disabled={!name.trim()}>Save</button></div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
 }
 
 function ArchiveLink({records,href}: {records: RecordItem[]; href: string}) {
@@ -134,6 +182,7 @@ export function ProjectInfo({project}: {project:Project}) {
       project.shared && !workspace(project.scope)?.readOnly ? 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team') : 'Read only'}</small>
     <ImageButton key={project.id} project={project} action="logo" current={project.logo} name={project.name}/>
     {project.description && <p>{project.description}</p>}
+    {editable(project) && <EditProject key={project.id} project={project}/>}
     {!!project.links?.length && <h3>Links and repositories</h3>}
     {project.links?.map(link => <div key={link.url}><External url={link.url} title={link.title}/>{link.role && <small>{link.role}</small>}</div>)}
     {!!related.length && <h3>Connected projects</h3>}

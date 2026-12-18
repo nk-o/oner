@@ -76,10 +76,9 @@ async function snapshot(params) {
   const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
   const cloud = await cloudProjects({ item: shared, activity: params.get('activity') });
   const items = [...personal.items, ...(cloud.items ?? [])];
-  const hint = cloud.status === 'signed_out' && !items.length ? 'To see team projects, sign in to Oner Cloud in Settings.' : undefined;
   return {
     ...personal, imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], items, projectAliases: {},
-    workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning, hint].filter(Boolean).join(' ') || undefined,
+    workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
   };
 }
 

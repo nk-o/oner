@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Modal } from './controls';
 import { useProjects, type ImageRef, type Project } from './model';
 import { Portrait } from './rows';
-import { usePanel } from './store';
+import { organize, usePanel } from './store';
 
 async function preview(file: Blob, canvas: HTMLCanvasElement) {
   if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
@@ -98,15 +98,36 @@ export function ImageButton({project, action, name, current}: Target) {
   </>;
 }
 
+function NameForm({label, initial, submit, clear = false}: {label: string; initial: string; submit: (name: string) => Promise<unknown>; clear?: boolean}) {
+  const [name,setName] = useState(initial);
+  const [error,setError] = useState('');
+  return <form className="name-form" onSubmit={async event => {
+    event.preventDefault();
+    setError('');
+    try { await submit(name); if (clear) setName(''); } catch (err) { setError((err as Error).message); }
+  }}>
+    <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" onChange={event => setName(event.target.value)}/>
+    <button type="submit" disabled={!name.trim() || name.trim() === initial}>{clear ? 'Add' : 'Save'}</button>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
 export function Profile() {
   const {data} = usePanel();
   if (!data) return null;
-  const {projectFor, me, avatar} = data;
+  const {projectFor, me, avatar, people} = data;
+  const others = people.filter(name => name !== me);
   return <>
     <h2>Profile</h2>
     <div className="setting-row">
       <div className="line"><Portrait name={me} src={avatar?.src}/><div>{me}<small>Only on this device</small></div></div>
       <ImageButton project={projectFor('personal')!} action="avatar" current={avatar} name={me}/>
     </div>
+    <NameForm key={me} label="Your name" initial={me} submit={name => organize({action:'me', name})}/>
+    <h2>People</h2>
+    <p>People you assign local work to. They stay on this computer.</p>
+    {others.map(name => <div className="setting-row" key={name}><div className="line"><Portrait name={name}/>{name}</div>
+      <button aria-label={'Remove ' + name} onClick={() => organize({action:'person', name, remove:true})}>Remove</button></div>)}
+    <NameForm label="Add a person" initial="" clear submit={name => organize({action:'person', name})}/>
   </>;
 }
