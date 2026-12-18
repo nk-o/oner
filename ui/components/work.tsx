@@ -64,14 +64,14 @@ function NewProject() {
 }
 
 export function Directory() {
-  const {projects} = useProjects();
+  const {projects,projectFor} = useProjects();
   const [query,setQuery] = useState('');
   const matches = projects.filter(p => projectSearchText(p).toLowerCase().includes(query.trim().toLowerCase()));
   return <main><h1>Projects</h1>
     <input type="search" aria-label="Find a project" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)}/>
     {matches.map(p => <ProjectRow key={p.id} project={p}/>)}
     {!matches.length && <small>No matching projects.</small>}
-    <NewProject/>
+    {projectFor('personal') && <NewProject/>}
   </main>;
 }
 

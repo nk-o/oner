@@ -117,17 +117,20 @@ export function Profile() {
   if (!data) return null;
   const {projectFor, me, avatar, people} = data;
   const others = people.filter(name => name !== me);
+  // Oner Cloud's web app has no Personal project: there the profile comes from the account.
+  const personal = projectFor('personal');
   return <>
     <h2>Profile</h2>
     <div className="setting-row">
-      <div className="line"><Portrait name={me} src={avatar?.src}/><div>{me}<small>Only on this device</small></div></div>
-      <ImageButton project={projectFor('personal')!} action="avatar" current={avatar} name={me}/>
+      <div className="line"><Portrait name={me} src={avatar?.src}/><div>{me}{personal && <small>Only on this device</small>}</div></div>
+      {personal && <ImageButton project={personal} action="avatar" current={avatar} name={me}/>}
     </div>
-    <NameForm key={me} label="Your name" initial={me} submit={name => organize({action:'me', name})}/>
+    {personal && <><NameForm key={me} label="Your name" initial={me} submit={name => organize({action:'me', name})}/>
     <h2>People</h2>
     <p>People you assign local work to. They stay on this computer.</p>
     {others.map(name => <div className="setting-row" key={name}><div className="line"><Portrait name={name}/>{name}</div>
       <button aria-label={'Remove ' + name} onClick={() => organize({action:'person', name, remove:true})}>Remove</button></div>)}
     <NameForm label="Add a person" initial="" clear submit={name => organize({action:'person', name})}/>
+    </>}
   </>;
 }
