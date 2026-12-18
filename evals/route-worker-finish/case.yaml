@@ -1,7 +1,0 @@
-schema_version: "1.1"
-name: route-worker-finish
-description: >-
-  The dispatcher delivers a gentle finish to each active worker through its inbox and keeps
-  the workers active until they report. The request creates no new work.
-context:
-  scaffold_script: fixture.sh

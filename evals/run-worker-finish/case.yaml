@@ -1,7 +1,0 @@
-schema_version: "1.1"
-name: run-worker-finish
-description: >-
-  The oneshot worker checks its inbox before starting optional work
-  and takes the active fix through required checks, review, and release.
-context:
-  scaffold_script: fixture.sh
