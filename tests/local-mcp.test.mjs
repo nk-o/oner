@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { test } from 'node:test';
+
+function connect(t, home) {
+  const env = { ...process.env, HOME: home };
+  delete env.ONER_WORKSPACE;
+  delete env.XDG_DATA_HOME;
+  const child = spawn(process.execPath, [resolve('bin/oner.mjs'), 'mcp'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+  t.after(() => child.kill());
+  const waiting = new Map();
+  createInterface({ input: child.stdout }).on('line', line => {
+    const message = JSON.parse(line);
+    waiting.get(message.id)?.(message);
+  });
+  let next = 0;
+  const rpc = (method, params) => new Promise(done => {
+    const id = ++next;
+    waiting.set(id, done);
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  });
+  const call = async (name, args) => {
+    const { result } = await rpc('tools/call', { name, arguments: args });
+    return result.isError ? { error: result.content[0].text } : JSON.parse(result.content[0].text);
+  };
+  return { rpc, call, env };
+}
+
+test('an agent works on local projects over MCP, and the app reads the same records', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'local-mcp-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { rpc, call, env } = connect(t, home);
+  assert.equal((await rpc('initialize', { protocolVersion: '2025-06-18' })).result.protocolVersion, '2025-06-18');
+  const names = (await rpc('tools/list')).result.tools.map(tool => tool.name);
+  for (const name of ['list_projects', 'search_records', 'read_record', 'create_record', 'edit_record', 'comment_record']) assert.ok(names.includes(name), name);
+
+  const { id: project } = await call('create_project', { name: 'Garden', purpose: 'Vegetables' });
+  const operation = randomUUID();
+  const created = await call('create_record', { operation, project, title: 'Plant tomatoes' });
+  assert.equal((await call('create_record', { operation, project, title: 'Plant tomatoes' })).uuid, created.uuid);
+  assert.deepEqual((await call('search_records', { project, query: 'tomato' })).records.map(r => r.id), [created.id]);
+
+  const stale = await call('edit_record', { id: created.id, before: { status: 'In progress' }, changes: { status: 'Done' } });
+  assert.match(stale.error, /"status":"To do"/);
+  const done = await call('edit_record', { id: created.id, before: { status: 'To do' }, changes: { status: 'Done' } });
+  assert.equal(done.status, 'Done');
+  assert.deepEqual((await call('search_records', { project })).records, []);
+  assert.equal((await call('search_records', { project, all: 'true' })).records.length, 1);
+  const comment = randomUUID();
+  await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
+  const read = await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
+  assert.deepEqual(read.comments.map(c => c.body), ['Planted three rows']);
+  assert.match((await call('read_record', { id: 'ON-99' })).error, /No local record/);
+
+  const script = "import { projects } from './panel/projects.mjs'; console.log(JSON.stringify(projects()))";
+  const { execFileSync } = await import('node:child_process');
+  const app = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env }));
+  assert.deepEqual(app.projects.map(p => p.name), ['Personal', 'Garden']);
+  assert.deepEqual(app.items.map(i => [i.title, i.status, i.project]), [['Plant tomatoes', 'Done', project]]);
+});
