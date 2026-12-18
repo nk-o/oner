@@ -45,7 +45,7 @@ out, and so do documents and references. Edit `bucket` to `archive` to archive a
 from `archive` to another bucket to restore it. A restored task stays out. Setting an open status
 also restores the record.
 
-[The lifecycle](../skills/issue-tracker/references/writing.md#the-lifecycle) says which status
+[The lifecycle](https://github.com/nk-o/nstack/blob/main/skills/issue-tracker/SKILL.md#the-lifecycle) says which status
 each moment of the work takes.
 
 Team reads come from Oner Cloud, Personal reads from this computer. Before creating an issue,
