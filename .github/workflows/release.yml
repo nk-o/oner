@@ -1,0 +1,61 @@
+# A version tag (v0.1.0) publishes a release: the interface files Oner Cloud serves at app.oner.so,
+# with their SHA-256 sums, and the desktop app for macOS and Linux.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  interface:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: The committed interface build matches its sources
+        working-directory: ui/components
+        run: |
+          npm ci
+          npm run build
+          git diff --exit-code -- ..
+      - name: App tests
+        run: node --test tests/panel-server.test.mjs tests/panel-workspace.test.mjs tests/project-*.test.mjs tests/projects-scope.test.mjs tests/projects-ui.test.mjs tests/local-mcp.test.mjs
+      - name: Publish the interface
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir release
+          for file in index.html app.js app.css markdown.js geist.woff2 Geist-OFL.txt; do cp "ui/$file" "release/ui-$file"; done
+          (cd release && sha256sum ui-* > ui-SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Oner $GITHUB_REF_NAME" --generate-notes release/*
+
+  desktop:
+    needs: interface
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      # Unsigned until a Developer ID certificate is added: macOS asks before the first launch.
+      - run: npx electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" dist/*.dmg dist/*.zip dist/*.AppImage dist/*.tar.gz
