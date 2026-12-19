@@ -3,6 +3,7 @@ import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { archived, completed, current, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
+import { searchWords, titleFirst } from '../project-model.mjs';
 import { Modal } from './controls';
 
 export function Search() {
@@ -28,7 +29,11 @@ export function Search() {
   },[open]);
   const term = query.toLowerCase().trim();
   const groups: ReactNode[] = [];
-  const matches = (values:unknown[]) => values.join(' ').toLowerCase().includes(term);
+  const words: string[] = searchWords(term);
+  const matches = (values:unknown[]) => {
+    const text = values.join(' ').toLowerCase();
+    return words.every(word => text.includes(word));
+  };
   function group<T>(title:string, records:T[], render:(row:T) => ReactNode) {
     if (records.length) groups.push(<section key={title}><h2>{title}</h2>{(term ? records : records.slice(0,5)).map(render)}</section>);
   }
@@ -37,8 +42,8 @@ export function Search() {
     const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
     if (exact && exact.length) { group('Records',exact.filter(i => !archived(i)),render); group('Archive',exact.filter(archived),render); }
     else {
-      const found = items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
-        ...participants(i).filter(name => name && roster(i.scope).includes(name)),...i.comments.map(c => c.body)]));
+      const found: typeof items = titleFirst(items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
+        ...participants(i).filter(name => name && roster(i.scope).includes(name)),...i.comments.map(c => c.body)])),words);
       group('Projects',projects.filter(p => matches([projectSearchText(p),p.description,...(p.links || []).map(l => l.title)])),
         p => <ProjectRow key={p.id} project={p}/>);
       const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})));

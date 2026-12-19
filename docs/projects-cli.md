@@ -26,7 +26,7 @@ JSON
 
 | Command | Fields in addition to the project and any team write fields |
 | --- | --- |
-| search | Optional `query` matches words in the id, title or description. Use `all:true` to include completed, archived and agent records. |
+| search | Optional `query` matches words in any order in the id, title or description; records with every word in the title come first. Use `all:true` to include completed, archived and agent records. |
 | read | An exact displayed `id`, stable `uuid` or native `reference` such as `oner:<uuid>`. Returns the record, comments and attachments. |
 | create | `operation`, `title`, optional `description` and `kind` (`task` by default). The operation becomes the record UUID. The record starts at `To do`. |
 | edit | `operation`, `uuid`, `before` and `changes`. Supply each changed field's original value, e.g. `"before":{"assignee":null},"changes":{"assignee":"Alex"}`. Take a new `status`, `kind`, `bucket` or `assignee` from `allowed`. |

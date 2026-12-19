@@ -69,3 +69,13 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   assert.deepEqual(app.items.map(i => [i.title, i.status, i.project, i.assignee, i.executor]),
     [['Plant tomatoes', 'Done', project, null, null], ['Water the beds', 'To do', project, me, 'Amp · Claude Opus 5.5']]);
 });
+
+test('agents search local records by words in any order, title matches first', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-mcp-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { call } = connect(t, home);
+  const { id: project } = await call('create_project', { name: 'Garden' });
+  const notes = await call('create_record', { project, title: 'Soil notes', description: 'Tomatoes want compost' });
+  const compost = await call('create_record', { project, title: 'Compost for tomatoes' });
+  assert.deepEqual((await call('search_records', { project, query: 'tomatoes compost' })).records.map(r => r.id), [compost.id, notes.id]);
+});

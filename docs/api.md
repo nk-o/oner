@@ -80,7 +80,7 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
-| `GET /api/records?project=&query=&all=true` | Record summaries. |
+| `GET /api/records?project=&query=&all=true` | Record summaries. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
 | `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor? }`; `operation` becomes the uuid. `assignee` is a member's name. |
 | `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. |

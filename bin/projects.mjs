@@ -3,7 +3,7 @@ import { readChanges, workFolder, present } from '../panel/project-storage.mjs';
 import { projects, requestId } from '../panel/projects.mjs';
 import { workspaceRoot } from '../panel/workspace.mjs';
 import { CloudRefusal as TeamRefusal, get, patch, post, signedIn } from '../panel/cloud.mjs';
-import { buckets, closed, isDocument, kinds, statuses } from '../ui/project-model.mjs';
+import { buckets, closed, isDocument, kinds, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 
 const commands = {
   search: ['query', 'all'],
@@ -69,11 +69,11 @@ function cloudRead(action, data) {
   if (action === 'search') {
     requireInput(typeof query === 'string', 'Use a string for query.');
     const needle = query.trim().toLowerCase();
-    const words = needle.split(/\s+/).filter(Boolean);
+    const words = searchWords(needle);
     const found = words.length ? words.map(word => get('/api/records', { project, query: word, all: 'true' }).records) : [get('/api/records', { project, all: 'true' }).records];
     const first = found[0].filter(item => found.every(rows => rows.some(row => row.uuid === item.uuid)))
       .filter(item => words.every(word => !/^[a-z]+-\d+$/.test(word) || item.id.toLowerCase() === word || item.title.toLowerCase().includes(word)));
-    const rows = first.filter(item => all || visible(item));
+    const rows = titleFirst(first.filter(item => all || visible(item)), words);
     const exact = rows.filter(item => item.id.toLowerCase() === needle);
     return { ...context, items: (exact.length ? exact : rows).map(summary) };
   }
@@ -133,14 +133,14 @@ function personalRead(action, data) {
   if (action === 'search') {
     requireInput(typeof query === 'string', 'Use a string for query.');
     const needle = query.trim().toLowerCase();
-    const words = needle.split(/\s+/);
+    const words = searchWords(needle);
     const shown = rows.filter(item => inProject(item) && (all || visible(item)));
     const exact = shown.some(item => item.id.toLowerCase() === needle);
-    const items = shown.filter(item => {
+    const items = titleFirst(shown.filter(item => {
       if (exact) return item.id.toLowerCase() === needle;
       const text = [item.title, item.description].join(' ').toLowerCase();
       return words.every(word => item.id.toLowerCase() === word || text.includes(word));
-    }).map(summary);
+    }), words).map(summary);
     return { ...context, items };
   }
   const records = rows.filter(inProject);
