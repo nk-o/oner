@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -13,7 +13,7 @@ const projectSeed = { id: 'p-0123456789', name: 'Shop', purpose: 'Storefront', u
 const recordSeed = { uuid: 'aaaaaaaa-0000-4000-8000-000000000001', id: 'SHOP-1', project: projectSeed.id, kind: 'task', title: 'Fix the cart total',
   description: 'Totals round down.', status: 'To do', bucket: 'work', assignee: null, agentActivity: false, archivedAt: null,
   comments: [{ id: 'c-1', author: 'Robin Member', body: 'Seen on mobile too.', createdAt: '2026-12-01T10:00:00.000Z' }] };
-let home, cloud, panel, cloudUrl, token;
+let home, cloud, panel, cloudUrl, token, workspace;
 const url = path => `http://127.0.0.1:${PORT}${path}`;
 const state = async () => (await fetch(`${cloudUrl}/__state`)).json();
 const read = async (query = '') => (await fetch(url('/api/projects' + query))).json();
@@ -33,7 +33,7 @@ before(async () => {
     writeFileSync(join(bin, name), `#!/bin/sh\nexec "${process.execPath}" -e 'fetch(process.argv[1]).then(r => r.json()).then(r => fetch(r.redirect))' "$1"\n`);
     chmodSync(join(bin, name), 0o755);
   }
-  const workspace = join(home, '.oner', 'workspace');
+  workspace = join(home, '.oner', 'workspace');
   mkdirSync(join(workspace, 'projects', 'work'), { recursive: true });
   writeFileSync(join(workspace, 'projects', 'work', 'local.json'), JSON.stringify({ version: 1, edits: [], archive: {}, items: [
     { uuid: 'bbbbbbbb-0000-4000-8000-000000000002', project: 'personal', id: 'ON-1', title: 'Plan the garden', kind: 'task', description: '',
@@ -112,6 +112,64 @@ test('sign-in from Settings, then team projects, records and comments come from 
   const { href } = await upload.json();
   assert.equal(href, `/project-media/team/${scope}/${createHash('sha256').update(png).digest('hex')}.png`);
   assert.deepEqual(Buffer.from(await (await fetch(url(href))).arrayBuffer()), png);
+});
+
+test('a project limited to chosen members, and a personal project moved to the cloud for only me', async () => {
+  const scope = createHash('sha256').update(cloudUrl).digest('hex');
+  const version = (await read()).workspaces[scope].version;
+  const made = await post('/api/projects', { action: 'project', operation: randomUUID(), name: 'Diary', members: [], team: version });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const diary = made.body.id.split(':').at(-1);
+  assert.deepEqual((await state()).projects[diary].members, ['m-1']);
+  assert.equal((await post('/api/projects', { action: 'access', project: made.body.id, members: ['m-2'], team: version })).status, 200);
+  const data = await read();
+  assert.deepEqual(data.projects.find(p => p.id === made.body.id).members, ['m-1', 'm-2']);
+  assert.deepEqual([data.workspaces[scope].memberId, data.workspaces[scope].members.map(m => m.id)], ['m-1', ['m-1', 'm-2']]);
+
+  // A local project with a picture in its text, a comment, a status and work assigned to me, and a
+  // personal copy of a team record whose uuid the cloud already has.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const picture = `${createHash('sha256').update(png).digest('hex')}.png`;
+  const work = join(workspace, 'projects', 'work');
+  mkdirSync(join(work, 'media'), { recursive: true });
+  writeFileSync(join(work, 'media', picture), png);
+  const local = JSON.parse(readFileSync(join(work, 'local.json'), 'utf8'));
+  const row = (uuid, title, extra) => ({ uuid, project: 'l-aaaaaaaaaaaa', id: `ON-${title.length}`, title, kind: 'task', description: '', bucket: 'work', status: 'To do',
+    creator: 'Me', assignee: null, executor: null, plan: null, comments: [], createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-11-01T10:00:00.000Z', ...extra });
+  const seedling = 'cccccccc-0000-4000-8000-000000000003';
+  local.projects = [{ id: 'l-aaaaaaaaaaaa', name: 'Garden', description: 'Vegetables', createdAt: '2026-11-01T10:00:00.000Z' }];
+  local.items.push(
+    row(seedling, 'Order seeds', { description: `Like this ![seed](/project-media/personal/${picture})`, status: 'In progress', assignee: 'Me', executor: 'Amp',
+      comments: [{ id: 'dddddddd-0000-4000-8000-000000000004', author: 'Me', body: 'Tomatoes first', createdAt: '2026-11-02T10:00:00.000Z' }] }),
+    row(recordSeed.uuid, 'Copied team record', { createdAt: '2026-11-03T10:00:00.000Z' }),
+    // Local text admits what the cloud refuses; the record still moves.
+    row('eeeeeeee-0000-4000-8000-000000000005', 'Imported odd one', { status: 'Triage', plan: 'p'.repeat(300), createdAt: '2026-11-04T10:00:00.000Z' }));
+  writeFileSync(join(work, 'local.json'), JSON.stringify(local));
+  assert.ok((await read()).projects.some(p => p.id === 'l-aaaaaaaaaaaa'));
+
+  const move = await post('/api/projects', { action: 'move', operation: randomUUID(), project: 'l-aaaaaaaaaaaa', team: version });
+  assert.equal(move.status, 200, JSON.stringify(move.body));
+  const cloudData = await state();
+  const garden = Object.values(cloudData.projects).find(p => p.name === 'Garden');
+  assert.deepEqual([move.body.id, garden.members, garden.purpose], [`team:${scope}:${garden.id}`, ['m-1'], 'Vegetables']);
+  const moved = Object.values(cloudData.records).filter(r => r.project === garden.id);
+  assert.deepEqual(moved.map(r => r.title), ['Order seeds', 'Copied team record', 'Imported odd one']);
+  assert.deepEqual([moved[2].status, moved[2].plan.length], ['To do', 200]);
+  const seeds = cloudData.records[seedling];
+  assert.equal(seeds.description, `Like this ![seed](/project-media/team/${scope}/${picture})`);
+  assert.ok(cloudData.files[picture]);
+  assert.deepEqual([seeds.status, seeds.assignee, seeds.executor, seeds.comments.map(c => c.body)], ['In progress', 'Alex Member', 'Amp', ['Tomatoes first']]);
+  // The team record keeps its own project and text; the copy became a record of its own.
+  assert.equal(cloudData.records[recordSeed.uuid].project, projectSeed.id);
+  assert.notEqual(moved[1].uuid, recordSeed.uuid);
+
+  const after = await read();
+  assert.ok(!after.projects.some(p => p.id === 'l-aaaaaaaaaaaa'));
+  assert.ok(after.projects.some(p => p.id === move.body.id));
+  assert.ok(!after.items.some(item => !item.scope && item.title === 'Order seeds'));
+  assert.equal(after.projectAliases['l-aaaaaaaaaaaa'], move.body.id);
+  // The local copy stays on disk as a backup.
+  assert.equal(JSON.parse(readFileSync(join(work, 'local.json'), 'utf8')).items.length, 4);
 });
 
 test('an expired session shows no team data and asks to sign in again', async () => {

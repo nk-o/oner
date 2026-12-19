@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Status } from './status';
 import { useState } from 'react';
 import { archived, completed, current, choices, clean, params, participants, path, personPath, projectSearchText, recordPath,
-  resource, useProjects, when, agents, type Project, type RecordItem } from './model';
+  resource, useProjects, when, agents, type Project, type RecordItem, type Workspace } from './model';
 import { ImageButton } from './images';
 import { organize } from './store';
 import { Picker } from './controls';
@@ -42,8 +42,31 @@ export function Home() {
   </div></main>;
 }
 
+// The Oner Cloud workspace this page can write to, when one is signed in.
+function useCloud() {
+  const {workspaces} = useProjects();
+  return Object.values(workspaces).find(w => w.members && !w.readOnly);
+}
+
+// Who may see a team project. The value lists the other members; the cloud always adds the writer.
+function Access({cloud,value,onChange}: {cloud: Workspace; value: string[] | null; onChange: (value: string[] | null) => void}) {
+  const others = (cloud.members ?? []).filter(m => m.id !== cloud.memberId);
+  const [mode,setMode] = useState(value === null ? 'everyone' : value.length ? 'people' : 'me');
+  return <div className="access">
+    <Picker label="Who can see it" value={mode} options={{me:'Visible to me only', people:'Visible to me and people I choose', everyone:'Visible to everyone in ' + cloud.name}}
+      onChange={next => { setMode(next); onChange(next === 'everyone' ? null : next === 'me' ? [] : value ?? []); }}/>
+    {mode === 'people' && others.map(m => <label key={m.id}>
+      <input type="checkbox" checked={!!value?.includes(m.id)}
+        onChange={event => onChange(event.target.checked ? [...(value ?? []), m.id] : (value ?? []).filter(id => id !== m.id))}/>
+      {m.name}
+    </label>)}
+  </div>;
+}
+
 function NewProject() {
+  const cloud = useCloud();
   const [name,setName] = useState('');
+  const [members,setMembers] = useState<string[] | null>([]);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   return <form className="new-project" onSubmit={async event => {
@@ -52,30 +75,83 @@ function NewProject() {
     setBusy(true);
     setError('');
     try {
-      const {id} = await organize({action:'project', name});
+      const {id} = await organize({action:'project', name, ...(cloud && {team: cloud.version, members})});
       location.href = path({project:id!});
     } catch (err) { setError((err as Error).message); setBusy(false); }
   }}>
-    <input aria-label="New project name" placeholder="New project on this computer" value={name} maxLength={200}
+    <input aria-label="New project name" placeholder={cloud ? 'New project' : 'New project on this computer'} value={name} maxLength={200}
       autoComplete="off" onChange={event => setName(event.target.value)}/>
     <button type="submit" className="primary" disabled={busy || !name.trim()}>Create</button>
+    {cloud && <Access cloud={cloud} value={members} onChange={setMembers}/>}
     {error && <p role="alert">{error}</p>}
   </form>;
 }
 
 export function Directory() {
   const {projects,projectFor} = useProjects();
+  const cloud = useCloud();
   const [query,setQuery] = useState('');
   const matches = projects.filter(p => projectSearchText(p).toLowerCase().includes(query.trim().toLowerCase()));
   return <main><h1>Projects</h1>
     <input type="search" aria-label="Find a project" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)}/>
     {matches.map(p => <ProjectRow key={p.id} project={p}/>)}
     {!matches.length && <small>No matching projects.</small>}
-    {projectFor('personal') && <NewProject/>}
+    {(projectFor('personal') || cloud) && <NewProject/>}
   </main>;
 }
 
 const editable = (project: Project) => /^l-[a-f0-9]{12}$/.test(project.id);
+
+function accessLabel(project: Project, cloud?: Workspace) {
+  if (project.members === undefined || !cloud) return;
+  if (project.members === null) return 'Everyone in ' + cloud.name + ' can see it';
+  const others = (cloud.members ?? []).filter(m => m.id !== cloud.memberId && project.members!.includes(m.id)).map(m => m.name);
+  return others.length ? 'Shared with ' + others.join(', ') : 'Only you can see it';
+}
+
+function ChangeAccess({project,cloud}: {project: Project; cloud: Workspace}) {
+  const current = project.members === null ? null : project.members!.filter(id => id !== cloud.memberId);
+  const [open,setOpen] = useState(false);
+  const [members,setMembers] = useState(current);
+  const [error,setError] = useState('');
+  if (!open) return <button className="edit-project image-action" onClick={() => { setMembers(current); setOpen(true); }}>Change access</button>;
+  return <form className="edit-project" onSubmit={async event => {
+    event.preventDefault();
+    setError('');
+    try {
+      await organize({action:'access', project:project.id, team:cloud.version, members});
+      setOpen(false);
+    } catch (err) { setError((err as Error).message); }
+  }}>
+    <Access cloud={cloud} value={members} onChange={setMembers}/>
+    <div className="actions"><button type="button" onClick={() => setOpen(false)}>Cancel</button>
+      <button type="submit" className="primary">Save</button></div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
+// A personal project goes to Oner Cloud for its owner only; this computer keeps its copy hidden.
+function MoveProject({project,cloud}: {project: Project; cloud: Workspace}) {
+  const [open,setOpen] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  if (!open) return <button className="edit-project image-action" onClick={() => setOpen(true)}>Move to {cloud.name}</button>;
+  return <form className="edit-project" onSubmit={async event => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const {id} = await organize({action:'move', project:project.id, team:cloud.version});
+      location.href = path({project:id!});
+    } catch (err) { setError((err as Error).message); setBusy(false); }
+  }}>
+    <p>Only you will see it in {cloud.name}, and you can share it there later. Its records, comments and files move with it; labels,
+      subtask links and original dates stay only in the copy on this computer, which stays as a backup.</p>
+    <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      <button type="submit" className="primary" disabled={busy}>{busy ? 'Moving…' : 'Move'}</button></div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
 
 function EditProject({project}: {project: Project}) {
   const [open,setOpen] = useState(false);
@@ -175,14 +251,19 @@ export function People() {
 
 export function ProjectInfo({project}: {project:Project}) {
   const {projects,workspace,workspaceLabel} = useProjects();
+  const cloud = useCloud();
+  const team = project.scope ? workspace(project.scope) : undefined;
+  const access = accessLabel(project, team);
   const related = projects.filter(p => p.scope === project.scope && (project.related?.includes(p.id) || p.related?.includes(project.id)));
   return <div className="info">
     <h2><Mark id={project.id}/>{project.name}</h2>
     <small>{!project.scope ? 'Edits and new records stay on this device.' :
-      project.shared && !workspace(project.scope)?.readOnly ? 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team') : 'Read only'}</small>
+      project.shared && !team?.readOnly ? access ?? 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team') : 'Read only'}</small>
     <ImageButton key={project.id} project={project} action="logo" current={project.logo} name={project.name}/>
     {project.description && <p>{project.description}</p>}
     {editable(project) && <EditProject key={project.id} project={project}/>}
+    {access && team && !team.readOnly && <ChangeAccess key={project.id} project={project} cloud={team}/>}
+    {cloud && (editable(project) || project.id === 'personal') && <MoveProject key={project.id} project={project} cloud={cloud}/>}
     {!!project.links?.length && <h3>Links and repositories</h3>}
     {project.links?.map(link => <div key={link.url}><External url={link.url} title={link.title}/>{link.role && <small>{link.role}</small>}</div>)}
     {!!related.length && <h3>Connected projects</h3>}

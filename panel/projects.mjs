@@ -184,7 +184,11 @@ export function projects(body) {
   const root = workFolder(workspaceRoot());
   const warnings = [];
   const { raw, changes: local } = readChanges(root);
-  const { projects, items: importedItems, roster } = readLocal(root, warnings, local);
+  // A project moved to Oner Cloud is read there; its records stay in local.json as a backup.
+  const moved = local.moved ?? {};
+  const gone = new Set(Object.values(moved).flatMap(entry => entry.records));
+  const { projects: all, items: importedItems, roster } = readLocal(root, warnings, local);
+  const projects = all.filter(p => p.id === 'personal' || !moved[p.id]);
   if (imageAction(body?.action)) {
     if (body.scope !== undefined || !requestId(body.operation) || !requestId(body.uuid) ||
         !projects.some(p => p.id === body.project) || body.action === 'avatar' && body.project !== 'personal') return changed;
@@ -203,8 +207,9 @@ export function projects(body) {
     return { ...item, ...changes, ...archiveState(item, edit, local.archive[item.uuid]), project, updatedAt,
       statusType: edit.status ? null : item.statusType, comments: [...item.comments, ...edit.comments] };
   };
-  const items = fileRecords(personal.map(merge));
-  if (!body) return { projects, avatar, people: roster?.people ?? [], me: roster?.me ?? 'Me', items, warning: warnings.join(' ') || undefined };
+  const items = fileRecords(personal.filter(item => !gone.has(item.uuid)).map(merge));
+  const aliases = Object.fromEntries(Object.entries(moved).filter(([id]) => id !== 'personal').map(([id, entry]) => [id, entry.project]));
+  if (!body) return { projects, aliases, avatar, people: roster?.people ?? [], me: roster?.me ?? 'Me', items, warning: warnings.join(' ') || undefined };
   if (body.scope !== undefined) return changed;
   if (['project', 'person', 'me'].includes(body.action)) {
     const result = organize(body, local, projects, roster);
@@ -234,18 +239,40 @@ export function projects(body) {
   return saveLocal(root, raw, local) ? result : conflict;
 }
 
+// Hides a project's records once Oner Cloud holds them. A retry adds the records it moved.
+export function markMoved(project, team, records) {
+  const root = workFolder(workspaceRoot());
+  const { raw, changes } = readChanges(root);
+  changes.moved ??= {};
+  const known = changes.moved[project]?.records ?? [];
+  changes.moved[project] = { project: team, records: [...new Set([...known, ...records])], movedAt: new Date().toISOString() };
+  return saveLocal(root, raw, changes);
+}
+
 export function uploadProjectMedia({ uuid, project }, type, bytes) {
   if (!present(uuid) || !present(project)) return { status: 400, error: 'Choose a record and destination for the file.' };
   if (!projects().items.some(row => row.uuid === uuid && row.project === project)) return missing;
   return saveProjectMedia(workFolder(workspaceRoot()), type, bytes);
 }
 
-export async function media(name, range, res) {
-  if (!isMedia(name)) return false;
+// The folder that holds a personal media file, if any.
+function mediaFolder(name) {
+  if (!isMedia(name)) return;
   const root = workFolder(workspaceRoot());
   const isDirectory = path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
-  const dir = [join(root, pilot + '-media'), join(root, 'media')].find(dir =>
+  return [join(root, pilot + '-media'), join(root, 'media')].find(dir =>
     isDirectory(dir) && lstatSync(join(dir, name), { throwIfNoEntry: false })?.isFile());
+}
+
+export async function mediaBytes(name) {
+  const dir = mediaFolder(name);
+  if (!dir) return null;
+  const file = await open(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try { return await file.readFile(); } finally { await file.close(); }
+}
+
+export async function media(name, range, res) {
+  const dir = mediaFolder(name);
   if (!dir) return false;
   const file = await open(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {

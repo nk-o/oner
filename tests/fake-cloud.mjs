@@ -9,7 +9,9 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
 const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
 const lower = (value) => String(value).toLowerCase();
 const key = (repo) => lower(repo).replace(/^([^/]+):(?:22|80|443)\//, '$1/');
-const detail = (p) => ({ logoUrl: null, ...p, recordPrefix: null });
+const detail = (p) => ({ logoUrl: null, members: null, ...p, recordPrefix: null });
+// As the cloud stores a member list: known ids, each once, always with the member who sets it.
+const access = (ids) => (ids === null || ids === undefined ? null : [...new Set([me.id, ...ids])].sort());
 const taskOut = (task) => ({ ...task, history: [] });
 
 const seed = JSON.parse(process.argv[2] ?? '{}');
@@ -38,16 +40,16 @@ function api(method, url, body, bytes, type) {
     const found = Object.values(state.projects).find((p) => Object.keys(p.repos).some((r) => key(r) === key(q.repository)));
     return found ? { body: detail(found) } : refuse(404, 'not_found', 'No project has this repository');
   }
-  if (path === '/api/projects' && method === 'GET') return { body: { projects: Object.values(state.projects).map(({ id, name, purpose, logoUrl = null }) => ({ id, name, purpose, logoUrl })) } };
+  if (path === '/api/projects' && method === 'GET') return { body: { projects: Object.values(state.projects).map(({ id, name, purpose, logoUrl = null, members = null }) => ({ id, name, purpose, logoUrl, members })) } };
   if (path === '/api/projects' && method === 'POST') {
     const id = `p-${body.operation.replaceAll('-', '')}`;
-    state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: {} };
+    state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: {}, members: access(body.members) };
     return { body: detail(state.projects[id]) };
   }
   if ((m = /^\/api\/projects\/([^/]+)$/.exec(path))) {
     const project = state.projects[m[1]];
     if (!project) return refuse(404, 'not_found', 'No such project');
-    if (method === 'PATCH') Object.assign(project, body);
+    if (method === 'PATCH') Object.assign(project, body, 'members' in body ? { members: access(body.members) } : {});
     return { body: detail(project) };
   }
   if (path === '/api/records' && method === 'GET') {
@@ -59,6 +61,13 @@ function api(method, url, body, bytes, type) {
   if (path === '/api/records' && method === 'POST') {
     state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null };
     return { body: state.records[body.operation] };
+  }
+  if ((m = /^\/api\/records\/([^/]+)\/attachments$/.exec(path))) {
+    const rec = state.records[lower(m[1])];
+    if (!rec) return refuse(404, 'not_found', 'No such record');
+    rec.attachments ??= [];
+    if (!rec.attachments.some((a) => a.id === body.operation)) rec.attachments.push({ id: body.operation, name: body.name, url: body.key ? `/files/${body.key}` : body.url });
+    return { body: rec.attachments.find((a) => a.id === body.operation) };
   }
   if ((m = /^\/api\/records\/([^/]+)(\/comments)?$/.exec(path))) {
     const rec = Object.values(state.records).find((r) => r.uuid === lower(m[1]) || r.id === m[1]);
