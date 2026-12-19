@@ -30,10 +30,12 @@ closed project, and [docs/api.md](docs/api.md) describes the API between the two
 ## Install
 
 **Desktop app.** Download Oner for macOS or Linux from the
-[latest release](https://github.com/nk-o/oner/releases/latest). The macOS build is not signed
-yet, so the first time, right-click Oner and choose Open. The app checks GitHub for new versions
-and updates itself when it runs from the macOS zip or the Linux AppImage; the other packages
-offer the download. `oner://open/projects?item=<id>` links open a record in a new tab; on Linux
+[latest release](https://github.com/nk-o/oner/releases/latest). Releases built with the Developer
+ID secrets are signed and notarized; for an unsigned one, right-click Oner and choose Open the
+first time. The app checks GitHub for new versions and updates itself when it runs from a folder
+it can write to, such as Applications, or as the Linux AppImage; the tar.gz and an app opened
+from the disk image offer the download. A signed app installs only updates signed by the same
+developer. `oner://open/projects?item=<id>` links open a record in a new tab; on Linux
 the system sends them to Oner once the AppImage is integrated into the desktop, for example with
 Gear Lever or AppImageLauncher.
 
@@ -80,7 +82,10 @@ same way in either mode.
   settings and updates (`desktop/updates.mjs`). `npx electron-builder` packages it into `dist/`.
 - `node --test tests/` runs the tests. Browser tests need `PLAYWRIGHT_CORE` pointing at an
   installed `playwright-core`.
-- A `v*` tag publishes a release: the interface for Oner Cloud and the desktop packages.
+- A `v*` tag publishes a release: the interface for Oner Cloud and the desktop packages. The
+  macOS app is signed and notarized when the repository has the `MAC_CERTIFICATE`,
+  `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`
+  secrets.
 
 ## License
 

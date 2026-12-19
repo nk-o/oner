@@ -1,6 +1,7 @@
-// Updates from the GitHub releases this repository publishes. The release workflow builds unsigned apps, and
-// Squirrel.Mac (electron-updater) only installs signed ones, so the app replaces its own bundle or AppImage.
-// The SHA-256 digest GitHub keeps for each release asset proves the download is the file the release published.
+// Updates from the GitHub releases this repository publishes. The app replaces its own bundle or AppImage, because
+// Squirrel.Mac (electron-updater) refuses unsigned apps and releases are unsigned until the Developer ID secrets exist.
+// The SHA-256 digest GitHub keeps for each release asset proves the download is the file the release published, and on
+// macOS a signed app also requires the update to be signed by the same developer.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, renameSync, rmSync } from 'node:fs';
@@ -62,6 +63,7 @@ export async function download({ asset, file, fetch = globalThis.fetch, progress
   return file;
 }
 
+const run = promisify(execFile);
 const staging = target => join(dirname(target), `.${basename(target)}.update`);
 
 /** Readies a downloaded update next to `target`, so installing it later is a rename. Returns what to install. */
@@ -73,9 +75,33 @@ export async function prepare(platform, file, target) {
   const dir = staging(target);
   await rm(dir, { recursive: true, force: true });
   // ditto keeps the bundle's symlinks, permissions and code signature, which a plain unzip can break.
-  await promisify(execFile)('ditto', ['-x', '-k', file, dir]);
+  await run('ditto', ['-x', '-k', file, dir]);
   await rm(file, { force: true });
-  return join(dir, 'Oner.app');
+  const next = join(dir, 'Oner.app');
+  try {
+    await checkSigner(target, next);
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+  return next;
+}
+
+// codesign writes its details to stderr and the requirement to stdout.
+const codesign = args => run('codesign', args).then(({ stdout, stderr }) => stdout + stderr);
+
+/** Refuses an update that the developer who signed the running app did not sign, the check Squirrel.Mac makes.
+ * An unsigned or ad-hoc signed app has no developer to match, so its updates rest on the release digest alone. */
+export async function checkSigner(current, next) {
+  const details = await codesign(['-d', '--verbose=2', current]).catch(() => '');
+  if (!/^Authority=/m.test(details)) return;
+  const requirement = /^designated => (.+)$/m.exec(await codesign(['-d', '-r-', current]))?.[1];
+  if (!requirement) throw new Error('Oner could not read its own signature.');
+  try {
+    await codesign(['--verify', '--deep', '--strict', '-R', '=' + requirement, next]);
+  } catch {
+    throw new Error('The download is not signed by the developer of Oner, so Oner did not install it.');
+  }
 }
 
 /** Puts the prepared update in place of the running app. The running process keeps its files until it exits.
