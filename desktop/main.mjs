@@ -127,8 +127,9 @@ function openSettings(search = '?view=settings') {
     if (new URLSearchParams(search).has('section')) void settingsWindow.loadURL(origin + '/' + search);
     return reveal(settingsWindow);
   }
+  // Shown at once, as tab windows are: waiting for ready-to-show left it hidden on some Macs.
   settingsWindow = new BrowserWindow({
-    width: 980, height: 720, minWidth: 420, minHeight: 480, title: 'Settings', backgroundColor: '#ffffff', show: false,
+    width: 980, height: 720, minWidth: 420, minHeight: 480, title: 'Settings', backgroundColor: '#ffffff',
     ...(mac ? {} : { icon: join(import.meta.dirname, 'icon.png') }), webPreferences,
   });
   settingsWindow.setMenuBarVisibility(false);
@@ -147,7 +148,6 @@ function openSettings(search = '?view=settings') {
   contents.on('context-menu', (_, params) => contextMenu(contents, params, {
     origin, link, open: (target, disposition) => route(new URL(target, origin).href, disposition),
   }).popup({ window: settingsWindow }));
-  settingsWindow.once('ready-to-show', () => settingsWindow.show());
   settingsWindow.on('closed', () => { settingsWindow = null; });
   void settingsWindow.loadURL(origin + '/' + search);
 }
