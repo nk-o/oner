@@ -3,7 +3,7 @@
 // It speaks JSON-RPC over stdio, one message per line, and never touches the network.
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { buckets, closed, isDocument, kinds, statuses } from '../ui/project-model.mjs';
+import { buckets, closed, isDocument, kinds, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { projects as local } from './projects.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -78,11 +78,11 @@ const tools = {
     run: ({ project: id, query = '', bucket, all }) => {
       const state = local();
       if (id) project(state, id);
-      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      const words = searchWords(query);
       const records = state.items.filter(item => (!id || item.project === id) && (!bucket || item.bucket === bucket) &&
         (all === 'true' || current(item)) &&
         words.every(word => [item.id, item.title, item.description].join(' ').toLowerCase().includes(word)));
-      return { records: records.map(summary) };
+      return { records: titleFirst(records, words).map(summary) };
     },
   },
   read_record: {

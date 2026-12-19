@@ -219,7 +219,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   assert.equal(await page.textContent('#results'), 'No matches');
   await search.fill('Sam');
   assert.equal(await page.textContent('#results'), 'No matches');
-  await search.fill('redwoods');
+  await search.fill('redwoods guide');
   const result = page.locator('#results a');
   assert.equal(await result.getAttribute('href'), '/projects?item=sample-uuid');
   await search.press('Escape');

@@ -5,6 +5,10 @@ export const isDocument = kind => kind === 'document' || kind === 'reference';
 export const homeBucket = kind => isDocument(kind) ? 'library' : 'work';
 export const closed = item =>
   ['completed', 'duplicate', 'canceled'].includes(item.statusType) || ['Done', 'Canceled', 'Duplicate'].includes(item.status);
+export const searchWords = query => query.toLowerCase().split(/\s+/).filter(Boolean);
+// Stable, so records whose title holds every word come first and each half keeps the caller's order.
+export const titleFirst = (items, words) => [...items].sort((a, b) => titleHas(b, words) - titleHas(a, words));
+const titleHas = (item, words) => words.every(word => item.title.toLowerCase().includes(word));
 export const isMedia = name => typeof name === 'string' && /^[a-f0-9]{64}\.(png|jpg|webp|gif|mp4|webm|mov)$/.test(name);
 
 export function recordParams(item) {
