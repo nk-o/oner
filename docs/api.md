@@ -33,16 +33,18 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
 {
   cloud: 'signed_in' | 'signed_out' | 'expired'; cloudUnavailable?: string; warning?: string;
   me: string; people: string[]; avatar: { revision, src? } | null; imageRevision: string;
-  projects: { id, name, description?, scope?, shared?, logo?, links?, related? }[];
+  projects: { id, name, description?, scope?, shared?, logo?, links?, related?, members? }[];
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
            executor?, plan?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
-  workspaces: Record<scope, { name, version, people, readOnly?, writer? }>;
+  workspaces: Record<scope, { name, version, people, readOnly?, writer?, members?, memberId? }>;
   projectAliases: Record<string, string>;
 }
 ```
 
 A personal record has no `scope`. A team record has the cloud's `scope`, the SHA-256 of its
-address, and its project id reads `team:<scope>:<cloud project id>`. Values for `kind`, `bucket`
+address, and its project id reads `team:<scope>:<cloud project id>`. A team project's `members` lists the ids of the members who
+may see it, or is `null` when the whole workspace may; a workspace's `members` holds
+`{ id, name }` of everyone in it and `memberId` the signed-in member's id. Values for `kind`, `bucket`
 and `status` are in `ui/project-model.mjs`. An `executor` reads `Agent · Model`, such as `Amp · Claude Opus 5.5`;
 the app shows the model maker's logo for it and Working while the record is In progress.
 
@@ -54,7 +56,9 @@ Changes to `POST /api/projects`:
 | `edit` | `uuid`, `before`, `changes`; a field whose value moved on comes back in `conflicts` with status 409 | both |
 | `comment` | `uuid`, `id`, `text` | both |
 | `logo`, `avatar` | `project`, `image` (base64 PNG) or `null`, `previous`, `operation` | both; `avatar` local only |
-| `project` | `operation`, `name`, `description`; with `id` and `before` it renames | local only |
+| `project` | `operation`, `name`, `description`; with `id` and `before` it renames. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both; renaming local only |
+| `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
+| `move` | `team`, `project`: copies a personal project to Oner Cloud for the writer only, with its records, comments, files and logo, hides the local copy and answers the team `id`; a retry resumes | local only |
 | `person` | `operation`, `name`, `remove?` | local only |
 | `me` | `operation`, `name` | local only |
 
@@ -73,13 +77,15 @@ loopback redirect; the authorization server describes itself at
 | Request | Purpose |
 | --- | --- |
 | `GET /api/me`, `GET /api/members` | The signed-in member and the workspace's people. |
-| `GET /api/projects`, `GET /api/projects/{id}` | Projects, and one with repositories and rules. |
+| `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
+| `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/records?project=&query=&all=true` | Record summaries. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
 | `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor? }`; `operation` becomes the uuid. `assignee` is a member's name. |
 | `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. |
 | `POST /api/records/{uuid}/comments` | `{ operation, text }`. |
+| `POST /api/records/{uuid}/attachments` | `{ operation, name, key }` for an uploaded file or `{ operation, name, url }` for a link. |
 | `GET /api/tasks?project=` | Technical tasks of a project and their attempts. |
 | `POST /api/files?name=`, `GET /files/{key}` | Upload and read files by their SHA-256 key. |
 

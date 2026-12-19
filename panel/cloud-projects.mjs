@@ -14,14 +14,14 @@ import { present } from './project-storage.mjs';
 const sha = value => createHash('sha256').update(value).digest('hex');
 // The app addresses team data as team:<scope>:<project id>, the scope naming the cloud.
 export const cloudScope = () => sha(cloudUrl());
-const teamId = id => `team:${cloudScope()}:${id}`;
+export const teamId = id => `team:${cloudScope()}:${id}`;
 const cloudId = id => typeof id === 'string' && id.startsWith(`team:${cloudScope()}:`) ? id.split(':').at(-1) : undefined;
 const fileKey = /^[a-f0-9]{64}(?:\.[a-z0-9]{1,8})?$/;
 const expired = 'Your Oner Cloud session expired. Sign in again in Settings → Oner Cloud to see team projects.';
 const signIn = { status: 401, reason: 'session', error: 'Sign in to Oner Cloud in Settings → Oner Cloud to save team changes.' };
 const invalid = { status: 400, reason: 'invalid', error: 'Invalid field.' };
 // Names the account a page was loaded for, so its writes never go out as another account.
-const accountVersion = id => sha(JSON.stringify([cloudScope(), id]));
+export const accountVersion = id => sha(JSON.stringify([cloudScope(), id]));
 const otherAccount = { status: 409, reason: 'workspace', error: 'Another Oner Cloud account signed in meanwhile. Reload to save as that account.' };
 
 // A technical task's state in one line, as Oner Cloud's own page words it.
@@ -77,7 +77,7 @@ export async function cloudProjects({ item, activity } = {}) {
       const links = Object.entries(p.repos).flatMap(([key, { role }]) => repositoryLink(key, role));
       const related = p.uses.filter(id => known.has(id) && id !== p.id).map(teamId);
       return { id: teamId(p.id), name: p.name, workspace: 'Oner Cloud', scope, shared: true,
-        logo: p.logoUrl ? { revision: p.logoUrl, src: fileSrc(p.logoUrl) } : null,
+        logo: p.logoUrl ? { revision: p.logoUrl, src: fileSrc(p.logoUrl) } : null, members: p.members,
         ...(present(p.purpose) && { description: p.purpose }), ...(links.length && { links }), ...(related.length && { related }) };
     }).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     const records = read.flatMap(([, { records }]) => records);
@@ -92,7 +92,8 @@ export async function cloudProjects({ item, activity } = {}) {
       projects.find(p => p.id === activity).tasks = tasks.filter(task => !task.closed && present(task.goal))
         .map(task => ({ title: task.goal, status: taskStatus(task).split(',')[0] }));
     }
-    const workspace = { name: 'Oner Cloud', version: accountVersion(me.id), people: members.map(m => m.name), writer: me.name, avatars: {} };
+    const workspace = { name: 'Oner Cloud', version: accountVersion(me.id), people: members.map(m => m.name),
+      members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, writer: me.name, avatars: {} };
     return { status, projects, items: fileRecords(records.map(record => recordItem(record, scope))), workspaces: { [scope]: workspace } };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
@@ -103,7 +104,7 @@ export async function cloudProjects({ item, activity } = {}) {
   }
 }
 
-const refusal = error => {
+export const refusal = error => {
   if (!(error instanceof CloudRefusal)) throw error;
   if (error.code === 'session_expired') return { ...signIn, error: expired.replace('to see team projects', 'to save team changes') };
   if (error.code === 'offline') return { status: 503, reason: 'workspace', error: error.message };
@@ -116,6 +117,23 @@ export async function cloudWrite(body) {
   if (body.team !== accountVersion(signedInMember()?.id)) return otherAccount;
   const project = cloudId(body.project);
   const record = encodeURIComponent(body.uuid ?? '');
+  const members = body.members === null || Array.isArray(body.members) && body.members.every(present);
+  try {
+    // A new project, and who may see it: ids of members, or null for the whole workspace.
+    if (body.action === 'project') {
+      if (!members) return invalid;
+      const created = await api('POST', '/api/projects', { body: { operation: body.operation, name: body.name,
+        purpose: present(body.description) ? body.description : null, members: body.members } });
+      return { id: teamId(created.id) };
+    }
+    if (body.action === 'access') {
+      if (!project || !members) return invalid;
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { members: body.members } });
+      return { id: body.project };
+    }
+  } catch (error) {
+    return refusal(error);
+  }
   if (!project || !present(body.uuid)) return invalid;
   try {
     if (body.action === 'create') {

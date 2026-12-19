@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cloudAction, cloudFile, cloudProjects, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
+import { moveProject } from './cloud-move.mjs';
 import { imageAction, privateImageRevision, projectImage } from './project-images.mjs';
 import { maxUpload } from './project-media.mjs';
 import { media, projects, uploadProjectMedia } from './projects.mjs';
@@ -78,9 +79,10 @@ async function snapshot(params) {
   const personal = projects();
   const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
   const cloud = await cloudProjects({ item: shared, activity: params.get('activity') });
+  const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
-    ...personal, imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], items, projectAliases: {},
+    ...rest, imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], items, projectAliases: aliases,
     workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
   };
 }
@@ -125,7 +127,7 @@ function handler(port) {
         }
         let result;
         try {
-          result = !body ? url.searchParams.has('images') ? { imageRevision: privateImageRevision() } : await snapshot(url.searchParams) : Object.hasOwn(body, 'team') ? await cloudWrite(body) : projects(body);
+          result = !body ? url.searchParams.has('images') ? { imageRevision: privateImageRevision() } : await snapshot(url.searchParams) : body.action === 'move' ? await moveProject(body) : Object.hasOwn(body, 'team') ? await cloudWrite(body) : projects(body);
         } catch {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
         }
