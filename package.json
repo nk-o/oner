@@ -1,7 +1,7 @@
 {
   "name": "oner",
   "productName": "Oner",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Projects and tasks for people and their agents, on your computer or shared through Oner Cloud.",
   "license": "MIT",
   "type": "module",
