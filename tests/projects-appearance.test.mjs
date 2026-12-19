@@ -29,7 +29,7 @@ test('Projects separates task artwork from status and keeps the editor on screen
     id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status, kind: 'task', bucket: 'work',
     title: ['Verify renewal', 'Preview receipt'][i] ?? 'Sample ' + i,
     description: 'Select this text', comments: [], plan: 'Now',
-    priority: [null, { value: 1, name: 'Urgent' }, { value: 3, name: 'Medium' }][i] ?? null,
+    priority: [null, { value: 1, name: 'Urgent' }, { value: 2, name: 'High' }, { value: 3, name: 'Medium' }][i] ?? null,
   }));
   const page = await projectsPage(t, {
     items, projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},
@@ -83,9 +83,10 @@ test('Projects separates task artwork from status and keeps the editor on screen
   await page.getByRole('button', { name: 'To do', exact: true }).click();
   assert.equal(await rows.count(), 2);
   assert.match(await rows.filter({ hasText: 'Preview receipt' }).innerText(), /Urgent/);
-  assert.doesNotMatch(await rows.filter({ hasText: 'Sample 2' }).innerText(), /Medium/);
-  await page.goto(origin + '?item=sample-2');
-  await page.locator('.metadata .field', { hasText: 'Priority' }).filter({ hasText: 'Medium' }).waitFor({ state: 'attached' });
+  assert.match(await rows.filter({ hasText: 'Sample 2' }).innerText(), /High/);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(origin + '?item=sample-3');
+  await page.locator('.metadata .field', { hasText: 'Priority' }).filter({ hasText: 'Medium' }).waitFor();
 });
 
 test('work that waits on a person leads its project and keeps its own icon', chromiumTest, async t => {
