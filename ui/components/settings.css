@@ -65,6 +65,7 @@ main.settings-page h2 { font-size: 19px; font-weight: 590; line-height: 1.5; let
 .add-file .actions { justify-content: flex-end; }
 .setting-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; font-weight: 490; }
 .setting-row > :first-child { flex: 1 1 0; min-width: 0; }
+#update-action:not(.primary) { flex: none; background: white; border: 1px solid #0002; box-shadow: var(--shadow-sm); }
 .setting-row > :is(input:not([type="checkbox"]), .trigger) { width: min(42%, 200px); }
 .setting-row + .setting-row, .provider + .provider, .skill-group + .skill-group, .assignment + .assignment,
 .skill-block, .new-skill, .deleted, #workspace details + details { border-top: 1px solid var(--line); }

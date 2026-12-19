@@ -31,7 +31,11 @@ closed project, and [docs/api.md](docs/api.md) describes the API between the two
 
 **Desktop app.** Download Oner for macOS or Linux from the
 [latest release](https://github.com/nk-o/oner/releases/latest). The macOS build is not signed
-yet, so the first time, right-click Oner and choose Open.
+yet, so the first time, right-click Oner and choose Open. The app checks GitHub for new versions
+and updates itself when it runs from the macOS zip or the Linux AppImage; the other packages
+offer the download. `oner://open/projects?item=<id>` links open a record in a new tab; on Linux
+the system sends them to Oner once the AppImage is integrated into the desktop, for example with
+Gear Lever or AppImageLauncher.
 
 **From source.** With Node 20 or newer and git:
 
@@ -72,7 +76,8 @@ same way in either mode.
   there after editing it and commit the built `ui/app.js`, `ui/app.css` and `ui/markdown.js`.
 - `panel/` is the local server and storage. `panel/server.mjs` serves the API from
   [docs/api.md](docs/api.md), and `panel/cloud.mjs` is the Oner Cloud client.
-- `desktop/main.mjs` is the Electron app. `npx electron-builder` packages it into `dist/`.
+- `desktop/main.mjs` is the Electron app: windows with tabs (`desktop/window.mjs`), menus,
+  settings and updates (`desktop/updates.mjs`). `npx electron-builder` packages it into `dist/`.
 - `node --test tests/` runs the tests. Browser tests need `PLAYWRIGHT_CORE` pointing at an
   installed `playwright-core`.
 - A `v*` tag publishes a release: the interface for Oner Cloud and the desktop packages.
