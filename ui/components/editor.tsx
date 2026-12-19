@@ -43,7 +43,8 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
     const reveal = () => { setDismissed(false); update(); };
     const close = (e: KeyboardEvent) => {
       editor.view.dom.classList.toggle('keyboard-entry',e.key === 'Tab');
-      if (e.isComposing || (e.target as Element).closest('.menu,.dialog')) return;
+      // An open menu takes Escape even before focus has moved into it.
+      if (e.isComposing || (e.target as Element).closest('.menu,.dialog') || document.querySelector('.menu')) return;
       if (e.key === 'Escape' && toolbar.current) {
         editor.view.focus();
         setDismissed(true);
