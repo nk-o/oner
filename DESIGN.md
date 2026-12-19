@@ -71,6 +71,12 @@ in pickers and details. A plan or date never substitutes for status. Only
 Done has a solid fill. Needs decision and then In review lead Home and a project's
 lists, because both wait on a person. Show an unknown status by name with the neutral icon.
 
+Lists show main tasks. A subtask folds into a main task listed with it and stays a row of
+its own only when it needs a decision or someone else owns it, with "Part of" and the main
+task under its title. The main task shows an ink progress ring with done/total before the
+assignee, counting every level. Hover, focus or a tap opens its open subtasks over the page;
+finished ones stay folded.
+
 Use Hugeicons for actions and Lucide for arrows, chevrons and angular symbols.
 Center vectors with the text and adjacent tools, including the block picker
 in the editor. Keep the composer round with a 28px radius, 7px inset and a

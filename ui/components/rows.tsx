@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Popover } from '@base-ui/react/popover';
 import { Status } from './status';
-import { contentLink, isDocument } from '../project-model.mjs';
+import { closed, contentLink, isDocument } from '../project-model.mjs';
 import { cap, path, projectSearchText, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
 import { Icon, type IconName } from './icons';
@@ -88,31 +90,79 @@ export function ProjectRow({project}: {project: Project}) {
   return <a className="row" href={path({project: project.id})}><Mark id={project.id}/>{project.name}{suffix && <small>{suffix}</small>}</a>;
 }
 
-export function ItemRow({item, context = false, compact = false, activity = false}: {item: RecordItem; context?: boolean; compact?: boolean; activity?: boolean}) {
-  const {projectFor, projectLabel, workspaceLabel, roster} = useProjects();
+export function ItemRow({item, context = false, compact = false, activity = false, folded = false}: {item: RecordItem; context?: boolean; compact?: boolean; activity?: boolean; folded?: boolean}) {
+  const {projectFor, projectLabel, workspaceLabel, roster, subtasks, parentOf} = useProjects();
+  const [onProgress, setOnProgress] = useState(false);
   const project = projectFor(item.project);
   const scope = project?.scope === item.scope ? null :
     item.scope ? workspaceLabel(item.scope) ?? 'Oner Cloud' : 'Local';
   const urgent = item.priority && item.priority.value > 0 && item.priority.value <= 2 && item.priority.name;
+  const main = folded && parentOf(item);
   const meta = [urgent, context ? project && projectLabel(project) : !compact && item.executor, scope, item.agentActivity && 'Agent',
-    activity && when(item.updatedAt)].filter(Boolean).join(' · ');
+    activity && when(item.updatedAt), main && 'Part of ' + main.title].filter(Boolean).join(' · ');
   const assignee = item.assignee && roster(item.scope).includes(item.assignee) && item.assignee;
   const status = !isDocument(item.kind) && item.status;
   // A live session names who works now; the record's executor names who did the work.
   const executor = item.working?.executor ?? item.executor;
-  const row = <a className="row" href={recordPath(item)}>
+  const parts = folded ? subtasks(item) : [];
+  const content = (title: ReactNode) => <>
     <Kind item={item} size={compact ? 31 : 21}/>
-    <span className="name flex-1 min-w-0"><span>{item.title}</span>{meta && <small>{meta}</small>}</span>
+    <span className="name flex-1 min-w-0"><span>{title}</span>{meta && <small>{meta}</small>}</span>
     {executor && <span className="agent"><Agent name={executor} labeled={context || compact || executor !== item.executor}/>
       {item.working && <small className="working">Working</small>}</span>}
+    {!!parts.length && <Subtasks item={item} list={parts}/>}
     {!compact && assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee} scope={item.scope}/></span>}
     {status && <Status value={status} standalone/>}
+  </>;
+  // A row with subtasks holds a button, which a link cannot contain, so its title link covers the row instead.
+  const hold = (event: {target: EventTarget}) => setOnProgress(!!(event.target as Element).closest('.progress'));
+  const row = parts.length ? <div className="row" onPointerOver={hold} onFocus={hold}>
+    {content(<a className="cover" href={recordPath(item)}>{item.title}</a>)}
+  </div> : <a className="row" href={recordPath(item)}>{content(item.title)}</a>;
+  return <Tip disabled={onProgress} label={[status, item.id, assignee, executor && (item.working ? 'Working: ' : 'by ') + executor].filter(Boolean).join(' · ')}>{row}</Tip>;
+}
+
+function Subtasks({item, list}: {item: RecordItem; list: RecordItem[]}) {
+  const done = list.filter(closed).length;
+  const label = done + ' of ' + list.length + ' subtasks done';
+  const angle = 2 * Math.PI * 7;
+  return <Popover.Root>
+    <Popover.Trigger className="progress" aria-label={label} openOnHover delay={300} closeDelay={150}>
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+        <circle cx="9" cy="9" r="7" fill="none" stroke="var(--line)" strokeWidth="2.4"/>
+        <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray={angle}
+          strokeDashoffset={angle * (1 - done / list.length)} strokeLinecap={done && done < list.length ? 'round' : 'butt'} transform="rotate(-90 9 9)"/>
+      </svg>{done}/{list.length}
+    </Popover.Trigger>
+    <Popover.Portal><Popover.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}>
+      <Popover.Popup className="menu subtasks">
+        <p><strong>{item.title}</strong><small>{label}</small></p>
+        <SubtaskList list={list} owner={item.assignee}/>
+      </Popover.Popup>
+    </Popover.Positioner></Popover.Portal>
+  </Popover.Root>;
+}
+
+// Open subtasks first, the first few of a long list; finished ones stay folded.
+function SubtaskList({list, owner}: {list: RecordItem[]; owner?: string}) {
+  const [all, setAll] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const open = list.filter(i => !closed(i));
+  const done = list.filter(closed);
+  const line = (i: RecordItem) => <a key={recordPath(i)} className="option" href={recordPath(i)}>
+    <Status value={i.status}/><span>{i.title}<span className="sr-only">, {i.status}</span></span>
+    {i.assignee && i.assignee !== owner && <span className="assignee" role="img" aria-label={i.assignee}><Initial name={i.assignee} scope={i.scope}/></span>}
   </a>;
-  return <Tip label={[status, item.id, assignee, executor && (item.working ? 'Working: ' : 'by ') + executor].filter(Boolean).join(' · ')}>{row}</Tip>;
+  return <>
+    {(all ? open : open.slice(0,6)).map(line)}
+    {!all && open.length > 6 && <button className="fold" onClick={() => setAll(true)}>{open.length - 6} more open</button>}
+    {!!done.length && <button className="fold" aria-expanded={finished} onClick={() => setFinished(!finished)}>{done.length} done<ChevronDown size={14}/></button>}
+    {finished && done.map(line)}
+  </>;
 }
 
 export function List({items, context, compact}: {items: RecordItem[]; context?: boolean; compact?: boolean}) {
-  return <div className="list">{items.map(item => <ItemRow key={recordPath(item)} item={item} context={context} compact={compact}/>)}</div>;
+  return <div className="list">{items.map(item => <ItemRow key={recordPath(item)} item={item} context={context} compact={compact} folded/>)}</div>;
 }
 
 export function External({url, title, item}: {url?: string; title?: string; item?: RecordItem}) {

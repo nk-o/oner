@@ -31,9 +31,9 @@ const waiting = ['In review','Needs decision'];
 const prioritize = (a: RecordItem,b: RecordItem) => waiting.indexOf(b.status) - waiting.indexOf(a.status) || priorityRank(a) - priorityRank(b);
 
 export function Home() {
-  const {items} = useProjects();
+  const {items,fold} = useProjects();
   const [all,setAll] = useState(false);
-  const work = items.filter(item => item.bucket === 'work' && current(item)).sort(prioritize);
+  const work = fold(items.filter(item => item.bucket === 'work' && current(item))).sort(prioritize);
   const groups = [...Map.groupBy(work,item => item.project)];
   return <main className="home"><div className="stream">
     {groups.slice(0,all ? undefined : 3).map(([id,items]) => <Stack key={id} id={id} items={items}/>)}
@@ -187,15 +187,15 @@ function ArchiveLink({records,href}: {records: RecordItem[]; href: string}) {
 }
 
 function Team({scope,project,heading}: {scope?: string; project?: Project; heading:boolean}) {
-  const {items,projects,projectFor,projectLabel,roster,workspaceLabel} = useProjects();
+  const {items,projects,projectFor,projectLabel,roster,workspaceLabel,fold} = useProjects();
   const [filters,setFilters] = useState<Record<string,string>>({});
   const records = items.filter(i => current(i) && i.scope === scope && (!project || i.project === project.id));
   const names = roster(scope);
   const filed = new Set(records.map(i => i.project));
   const available = projects.filter(p => filed.has(p.id));
   const statuses = records.map(item => item.status);
-  const filtered = records.filter(i => Object.entries(filters).every(([key,value]) => !value ||
-    i[key as keyof RecordItem] === value));
+  const filtered = fold(records.filter(i => Object.entries(filters).every(([key,value]) => !value ||
+    i[key as keyof RecordItem] === value)));
   const groups = Map.groupBy(filtered,i => i.assignee && names.includes(i.assignee) ? i.assignee : '');
   function filter(key:string,label:string,options:Record<string,string>) {
     return <Picker label={label} options={options} value={filters[key] ?? ''} searchable
@@ -225,7 +225,7 @@ function Team({scope,project,heading}: {scope?: string; project?: Project; headi
 }
 
 export function People() {
-  const {workspaces,activeScope,items,roster,personSuffix} = useProjects();
+  const {workspaces,activeScope,items,roster,personSuffix,fold} = useProjects();
   const name = params.get('person');
   if (name) {
     if (!roster(activeScope).includes(name)) return <main><h1>Person unavailable</h1></main>;
@@ -233,7 +233,7 @@ export function People() {
     const shown = bucket === 'archive' ? archived : bucket === 'completed' ? completed : (i: RecordItem) => !completed(i) && !archived(i);
     const finished = bucket === 'archive' || bucket === 'completed';
     const records = items.filter(i => i.scope === activeScope && participants(i).includes(name));
-    const visible = records.filter(shown);
+    const visible = finished ? records.filter(shown) : fold(records.filter(shown));
     const page = (bucket: string) => personPath(name,activeScope) + '&bucket=' + bucket;
     const suffix = personSuffix(name, activeScope);
     return <main>
@@ -295,7 +295,7 @@ function Activity({records,project}: {records: RecordItem[]; project: Project}) 
 }
 
 export function ProjectPage({project}: {project: Project}) {
-  const {items, projects, projectSuffix} = useProjects();
+  const {items, projects, projectSuffix, fold} = useProjects();
   const records = items.filter(item => item.project === project.id);
   const active = records.filter(current);
   const bucket = params.get('bucket') || 'work';
@@ -303,13 +303,14 @@ export function ProjectPage({project}: {project: Project}) {
   const page = (bucket:string,extra = {}) => path({project:project.id,bucket,...extra});
   const personal = !!project.scope && active.some(i => !i.scope);
   const plan = params.get('plan');
-  const visible = records.filter(i => {
+  const listed = records.filter(i => {
     if (bucket === 'archive') return archived(i);
     if (bucket === 'completed') return completed(i);
     if (bucket === 'library') return !archived(i) && (i.bucket === 'library' && current(i) || resource(i));
     if (bucket === 'plans') return current(i) && i.plan && (!plan || plan === i.plan);
     return i.bucket === bucket && current(i);
-  }).sort(prioritize);
+  });
+  const visible = (finished ? listed : fold(listed)).sort(prioritize);
   const groups = Map.groupBy(visible,i => {
     if (bucket === 'work' && waiting.includes(i.status)) return i.status;
     if (bucket === 'plans') return i.plan!;
@@ -319,7 +320,7 @@ export function ProjectPage({project}: {project: Project}) {
     <h1 className="project-title"><Mark id={project.id}/><span>{project.name}</span><small>{projectSuffix(project)}</small></h1>
     <nav className="buckets" aria-label="Project views">
       {Object.entries(tabs).map(([key,name]) => <a key={key} href={page(key)} aria-current={key === (finished ? 'completed' : bucket) ? 'page' : undefined}>
-        {name}{key === 'review' && <small>{active.filter(i => i.bucket === key).length}</small>}
+        {name}{key === 'review' && <small>{fold(active.filter(i => i.bucket === key)).length}</small>}
       </a>)}
     </nav>
     {finished && <ArchiveLink records={records} href={page('archive')}/>}

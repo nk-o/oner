@@ -11,8 +11,8 @@ export function Summary({children}: {children: ReactNode}) {
   return <summary>{children}<ChevronDown size={14}/></summary>;
 }
 
-export function Tip({ label, children }: {label: string; children: ReactElement}) {
-  return <Tooltip.Root>
+export function Tip({ label, children, disabled }: {label: string; children: ReactElement; disabled?: boolean}) {
+  return <Tooltip.Root disabled={disabled}>
     <Tooltip.Trigger render={children} delay={450}/>
     <Tooltip.Portal><Tooltip.Positioner className="overlay" sideOffset={7} collisionPadding={10}>
       <Tooltip.Popup role="tooltip" data-slot="tooltip-content" className="tooltip">{label}</Tooltip.Popup>
