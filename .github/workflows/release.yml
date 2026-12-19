@@ -48,10 +48,31 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      # Unsigned until a Developer ID certificate is added: macOS asks before the first launch.
-      - run: npx electron-builder --publish never
+      # With the Developer ID secrets the macOS app is signed and notarized, so it opens without a warning and
+      # updates only to builds signed by the same developer. Without them it builds unsigned, as before.
+      - name: Build
+        shell: bash
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || unset "$name"
+          done
+          if [ "$RUNNER_OS" = macOS ] && [ -z "${CSC_LINK:-}" ]; then
+            echo "::warning::MAC_CERTIFICATE is not set, so the macOS app is unsigned and macOS warns before its first launch."
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          elif [ "$RUNNER_OS" = macOS ] && [ -z "${APPLE_ID:-}" ]; then
+            echo "::error::The app is signed but cannot be notarized without APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID."
+            exit 1
+          fi
+          npx electron-builder --publish never
+          if [ "$RUNNER_OS" = macOS ] && [ -n "${CSC_LINK:-}" ]; then
+            for app in dist/mac*/Oner.app; do spctl --assess --type execute -vv "$app"; done
+          fi
       - name: Upload
         shell: bash
         env:
