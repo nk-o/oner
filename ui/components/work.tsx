@@ -283,6 +283,7 @@ export function People() {
 type Guidance = {
   rules: {mandatory: boolean; roles?: string[]; text: string; when?: string}[];
   tasks: {goal: string; repo: string; status: string; next?: string}[];
+  repos: {repo: string; role: string}[];
 };
 
 // What agents follow and work on in a team project, kept in Oner Cloud beside it.
@@ -294,7 +295,11 @@ function ForAgents({project}: {project: Project}) {
   if (data === null) return <><h3>Rules for agents</h3><small role="alert">Could not read them. Refresh to try again.</small></>;
   if (!data) return null;
   const rules = data.rules.toSorted((a,b) => Number(b.mandatory) - Number(a.mandatory));
+  // A repository the cloud cannot turn into a link, such as an SSH address, is missing from Links.
+  const repos = data.repos.filter(r => !project.links?.some(link => link.title === r.repo));
   return <>
+    {!!repos.length && !project.links?.length && <h3>Links and repositories</h3>}
+    {repos.map(r => <div key={r.repo}><code>{r.repo}</code>{r.role && <small>{r.role}</small>}</div>)}
     {!!rules.length && <h3>Rules for agents</h3>}
     {rules.map((r,i) => <div className="rule" key={i}><span className="tag" data-required={r.mandatory || undefined}>{r.mandatory ? 'Required' : 'Advice'}</span>
       {' '}{r.text}<small>{[r.roles?.join(', ') || 'All roles', r.when].filter(Boolean).join(' · ')}</small></div>)}
@@ -320,7 +325,7 @@ export function ProjectInfo({project}: {project:Project}) {
     {cloud && (editable(project) || project.id === 'personal') && <MoveProject key={project.id} project={project} cloud={cloud}/>}
     {!!project.links?.length && <h3>Links and repositories</h3>}
     {project.links?.map(link => <div key={link.url}><External url={link.url} title={link.title}/>{link.role && <small>{link.role}</small>}</div>)}
-    {team?.members && <ForAgents key={project.id} project={project}/>}
+    {team?.members && <ForAgents key={'agents:' + project.id} project={project}/>}
     {!!related.length && <h3>Connected projects</h3>}
     {related.map(p => <ProjectRow key={p.id} project={p}/>)}
   </div>;

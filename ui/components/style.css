@@ -381,8 +381,8 @@ form.edit-project textarea { min-height: 90px; resize: vertical; }
 .directory h2 { margin: 0 0 6px; }
 .directory h2 small { margin-left: auto; font-weight: 430; }
 .directory .row .name small { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-.directory .narrow { display: none; }
-@media (max-width: 560px) { .directory .narrow { display: -webkit-box; } .directory .row > small { display: none; } }
+.directory .row .name .narrow { display: none; }
+@media (max-width: 560px) { .directory .row .name .narrow { display: -webkit-box; } .directory .row > small { display: none; } }
 .sign-in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; border-radius: 14px; background: var(--soft); font-size: 14px; }
 .sign-in p { flex: 1 1 260px; margin: 0; color: var(--quiet); }
 .sign-in b { display: block; color: #19191b; font-weight: 550; }

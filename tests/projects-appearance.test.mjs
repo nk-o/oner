@@ -227,12 +227,13 @@ function workspaceLabelsFixture(multiple) {
 test('Projects lists team and local projects on one page, and a team project shows its rules for agents', chromiumTest, async t => {
   const { primary, data } = workspaceLabelsFixture(false);
   Object.assign(data.workspaces[primary.scope], { members: [{ id: 'm-1', name: 'Alex' }, { id: 'm-2', name: 'Sam' }], memberId: 'm-1' });
-  Object.assign(primary, { members: ['m-1', 'm-2'], description: 'Shared studio work' });
+  Object.assign(primary, { members: ['m-1', 'm-2'], description: 'Shared studio work',
+    links: [{ title: 'github.com/acme/studio', url: 'https://github.com/acme/studio' }] });
   const page = await projectsPage(t, data);
   const asked = [];
   await page.route('**/api/workspace?*', route => {
     asked.push(new URL(route.request().url()).searchParams.get('project'));
-    return route.fulfill({ json: { purpose: '', repos: [], tasks: [{ goal: 'Ship the page', repo: 'nk-o/oner', status: 'In progress' }],
+    return route.fulfill({ json: { purpose: '', repos: [{ repo: 'github.com/acme/studio', role: '' }, { repo: 'git@github.com:acme/site.git', role: 'Website' }], tasks: [{ goal: 'Ship the page', repo: 'nk-o/oner', status: 'In progress' }],
       rules: [{ text: 'Ask first', mandatory: false }, { text: 'Run the tests', mandatory: true, roles: ['developer'], when: 'before a pull request' }] } });
   });
   const sections = () => page.locator('main section').evaluateAll(list => list.map(section => [
@@ -248,17 +249,30 @@ test('Projects lists team and local projects on one page, and a team project sho
     ['default', 'Studio | Shared studio work | Shared with Sam', 'Library'],
     ['On this computer', 'Personal', 'Library'],
   ]);
+  // Who can see a project shows once: on the right, or under the description on a phone.
+  assert.deepEqual(await page.locator('main .row').first().locator('small').evaluateAll(list => list.map(e => getComputedStyle(e).display === 'none')),
+    [false, true, false]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await page.locator('main .row').first().locator('small').evaluateAll(list => list.map(e => getComputedStyle(e).display === 'none')),
+    [false, false, true]);
+  await page.setViewportSize({ width: 1280, height: 870 });
   await page.getByRole('button', { name: 'Settings and tools' }).click();
   await page.getByRole('menuitem').first().waitFor();
   assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Settings', 'Show agent activity']);
   await page.keyboard.press('Escape');
 
-  await page.goto(origin + '?project=' + primary.id);
+  // A project opens in place from the old address too.
+  await page.evaluate(() => { window.stayed = true; });
+  await page.getByRole('link', { name: /^Studio/ }).click();
   await page.locator('.info .rule').first().waitFor();
+  assert.equal(await page.evaluate(() => window.stayed), true);
+  assert.equal(await page.getByRole('button', { name: 'Change access' }).count(), 1);
   assert.deepEqual(asked, [primary.id.split(':').at(-1)]);
   assert.deepEqual(await page.locator('.info .rule').allInnerTexts(),
     ['Required Run the tests\ndeveloper · before a pull request', 'Advice Ask first\nAll roles']);
   await page.getByText('In progress · nk-o/oner', { exact: true }).waitFor();
+  // A repository the cloud cannot turn into a link still shows, once.
+  assert.deepEqual(await page.locator('.info code').allTextContents(), ['git@github.com:acme/site.git']);
 
   for (const [cloud, action] of [['signed_out', 'Sign in'], ['expired', 'Sign in again']]) {
     const local = await projectsPage(t, { ...data, cloud, workspaces: {}, projects: data.projects.filter(p => !p.scope) });
