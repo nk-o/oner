@@ -361,6 +361,41 @@ test('project capture keeps its scope, retries once and searches only visible an
   assert.equal(comments.at(-1).body, 'Review the notes');
 });
 
+test('Home asks where a new task goes and then offers the project used last', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  seed([{ ...sourceItem, id: 'HOME-1', uuid: 'home-ask', title: 'Answer from Home', kind: 'task', bucket: 'work', status: 'To do' }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/'));
+  const input = page.locator('footer textarea');
+  await choose(page, 'footer [role=combobox]', 'Ask');
+  await input.fill('HOME-1');
+  await input.press('Enter');
+  await page.locator('#answer a', { hasText: 'Answer from Home' }).waitFor();
+  assert.match(await page.locator('#answer').textContent(), /All projects/);
+  await choose(page, 'footer [role=combobox]', 'Task');
+  const picker = page.locator('footer').getByRole('button', { name: 'Project', exact: true });
+  const create = page.getByRole('button', { name: 'Create', exact: true });
+  await input.fill('Refund webhook retries');
+  assert.match(await picker.textContent(), /Choose project/);
+  assert.equal(await create.isDisabled(), true);
+  await picker.click();
+  await page.locator('.menu').getByRole('button').filter({ hasNotText: 'Personal' }).first().click();
+  await input.press('Enter');
+  await page.waitForSelector('article');
+  const created = (await getProjects()).items.find(i => i.title === 'Refund webhook retries');
+  assert.equal(created.project, 'visual-portfolio');
+  t.after(() => post(projectsPath, { uuid: created.uuid, action: 'edit', before: { status: 'To do' }, changes: { status: 'Canceled' } }));
+  await page.goto(url('/'));
+  await input.fill('Next one');
+  assert.doesNotMatch(await picker.textContent(), /Choose project|Personal/);
+  assert.equal(await create.isDisabled(), false);
+});
+
 test('visual descriptions keep untouched Markdown, undo and local drafts across clients', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
