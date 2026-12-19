@@ -107,7 +107,8 @@ export function projectData(data: Snapshot) {
   const ancestors = (i: RecordItem) => {
     const list: RecordItem[] = [];
     for (let p = parents.get(i); p && !list.includes(p); p = parents.get(p)) list.push(p);
-    return list;
+    // A record on a parentId cycle counts as a main task, so the cycle cannot hide it.
+    return list.includes(i) ? [] : list;
   };
   const subtaskLists = Map.groupBy([...parents.keys()].flatMap(i => ancestors(i).map(main => [main, i] as const)), ([main]) => main);
   // Every level below a task, finished ones included.

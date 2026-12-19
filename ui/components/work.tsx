@@ -320,7 +320,7 @@ export function ProjectPage({project}: {project: Project}) {
     <h1 className="project-title"><Mark id={project.id}/><span>{project.name}</span><small>{projectSuffix(project)}</small></h1>
     <nav className="buckets" aria-label="Project views">
       {Object.entries(tabs).map(([key,name]) => <a key={key} href={page(key)} aria-current={key === (finished ? 'completed' : bucket) ? 'page' : undefined}>
-        {name}{key === 'review' && <small>{active.filter(i => i.bucket === key).length}</small>}
+        {name}{key === 'review' && <small>{fold(active.filter(i => i.bucket === key)).length}</small>}
       </a>)}
     </nav>
     {finished && <ArchiveLink records={records} href={page('archive')}/>}

@@ -115,7 +115,8 @@ export function ItemRow({item, context = false, compact = false, activity = fals
     {status && <Status value={status} standalone/>}
   </>;
   // A row with subtasks holds a button, which a link cannot contain, so its title link covers the row instead.
-  const row = parts.length ? <div className="row" onPointerOver={event => setOnProgress(!!(event.target as Element).closest('.progress'))}>
+  const hold = (event: {target: EventTarget}) => setOnProgress(!!(event.target as Element).closest('.progress'));
+  const row = parts.length ? <div className="row" onPointerOver={hold} onFocus={hold}>
     {content(<a className="cover" href={recordPath(item)}>{item.title}</a>)}
   </div> : <a className="row" href={recordPath(item)}>{content(item.title)}</a>;
   return <Tip disabled={onProgress} label={[status, item.id, assignee, executor && (item.working ? 'Working: ' : 'by ') + executor].filter(Boolean).join(' · ')}>{row}</Tip>;

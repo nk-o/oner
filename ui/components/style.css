@@ -386,7 +386,8 @@ form.edit-project textarea { min-height: 90px; resize: vertical; }
 @keyframes skeleton { 50% { opacity: .5; } }
 @keyframes skeleton-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton i, .skeleton b { animation: none; } }
-.row .cover::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.row .cover::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+.home .row .cover::after { border-radius: 14px; }
 .row .cover:focus-visible { outline: none; }
 .row .cover:focus-visible::after { outline: 2px solid #6b54b5; outline-offset: 2px; }
 .row:has(.cover) { cursor: pointer; }

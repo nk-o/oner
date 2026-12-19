@@ -141,6 +141,8 @@ test('subtasks fold into their main task, which counts every level and lists the
     record('S-7', 'Part for Sam', { parentId: 'S-1', assignee: 'Sam' }),
     record('S-8', 'Closed main', { status: 'Done' }),
     record('S-9', 'Left open', { parentId: 'S-8' }),
+    record('S-10', 'Loop one', { parentId: 'S-11' }),
+    record('S-11', 'Loop two', { parentId: 'S-10' }),
   ];
   const page = await projectsPage(t, {
     items, projects: [{ id: 'personal', name: 'Studio' }], people: ['Rae', 'Sam'], workspaces: {}, projectAliases: {},
@@ -148,9 +150,9 @@ test('subtasks fold into their main task, which counts every level and lists the
   await page.goto(origin + '?project=personal');
   await page.locator('main .row').first().waitFor();
   assert.deepEqual(await page.locator('main .row .name > span').allInnerTexts(),
-    ['Decision part', 'Main task', 'Part for Sam', 'Left open']);
+    ['Decision part', 'Main task', 'Part for Sam', 'Left open', 'Loop one', 'Loop two']);
   assert.deepEqual(await page.locator('main .row .name small').allInnerTexts(),
-    ['Part of Main task', 'Part of Main task', 'Part of Closed main']);
+    ['Part of Main task', 'Part of Main task', 'Part of Closed main', 'Part of Loop two', 'Part of Loop one']);
   const progress = page.getByRole('button', { name: '1 of 6 subtasks done' });
   assert.equal(await progress.innerText(), '1/6');
   await progress.click();
