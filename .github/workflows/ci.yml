@@ -40,4 +40,4 @@ jobs:
         run: |
           npm install --prefix ../playwright --no-audit --no-fund --no-save playwright-core@1.66.1
           node "$PLAYWRIGHT_CORE/cli.js" install --with-deps chromium-headless-shell
-      - run: node --test tests/
+      - run: node --test 'tests/*.test.mjs'
