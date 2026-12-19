@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Picker } from './controls';
 import { PanelUpdate, request } from './settings-api';
 import { Profile } from './images';
-import { Cloud, Workspace } from './settings-workspace';
+import { Cloud } from './settings-workspace';
 import { desktop, DesktopSettings } from './settings-desktop';
 
 const categories = [
@@ -72,9 +72,6 @@ function Preferences() {
 }
 
 export function Settings() {
-  const view = new URLSearchParams(location.search).get('view');
-  useEffect(() => {
-    document.title = (view === 'workspace' ? 'Workspace' : 'Settings') + ' · Oner';
-  }, [view]);
-  return view === 'workspace' ? <Workspace/> : <Preferences/>;
+  useEffect(() => { document.title = 'Settings · Oner'; }, []);
+  return <Preferences/>;
 }

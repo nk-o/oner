@@ -21,7 +21,7 @@ export function workspaceRoot() {
   return current;
 }
 
-// Where personal data lives, as the Workspace page shows it.
+// Where personal data lives, as Settings shows it.
 export function workspace() {
   const root = workspaceRoot();
   return { path: root.startsWith(homedir() + '/') ? '~' + root.slice(homedir().length) : root };

@@ -13,7 +13,7 @@ import { Search } from './search';
 import { Settings } from './settings';
 import { Unsaved } from './unsaved';
 
-const settings = ['settings','workspace'].includes(view ?? '');
+const settings = view === 'settings';
 function agentToggle() {
   const url = new URL(location.href);
   if (agents) url.searchParams.delete('agents');
@@ -55,8 +55,7 @@ function Header({ready}: {ready:boolean}) {
         </Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}>
           <Menu.Popup data-slot="dropdown-menu-content" className="menu">
-            {Object.entries({settings:'Settings',workspace:'Workspace'}).map(([key,title]) =>
-              <Menu.LinkItem key={key} href={'/?view=' + key} className="option">{title}</Menu.LinkItem>)}
+            <Menu.LinkItem href="/?view=settings" className="option">Settings</Menu.LinkItem>
             {!settings && <Menu.LinkItem href={agentToggle()} className="option">{agents ? 'Hide agent activity' : 'Show agent activity'}</Menu.LinkItem>}
           </Menu.Popup>
         </Menu.Positioner></Menu.Portal>

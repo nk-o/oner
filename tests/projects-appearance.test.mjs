@@ -221,8 +221,53 @@ function workspaceLabelsFixture(multiple) {
   }
   const items = [{ id: 'Q-1', uuid: 'sample', project: primary.id, scope: first, shared: true, title: 'Verify renewal',
     description: 'Review the receipt.', status: 'In progress', kind: 'task', bucket: 'work', assignee: 'Alex', comments: [] }];
-  return { primary, data: { projects, workspaces, items, people: ['Rae', 'Sam'], projectAliases: {} } };
+  return { primary, data: { cloud: 'signed_in', projects, workspaces, items, people: ['Rae', 'Sam'], projectAliases: {} } };
 }
+
+test('Projects lists team and local projects on one page, and a team project shows its rules for agents', chromiumTest, async t => {
+  const { primary, data } = workspaceLabelsFixture(false);
+  Object.assign(data.workspaces[primary.scope], { members: [{ id: 'm-1', name: 'Alex' }, { id: 'm-2', name: 'Sam' }], memberId: 'm-1' });
+  Object.assign(primary, { members: ['m-1', 'm-2'], description: 'Shared studio work' });
+  const page = await projectsPage(t, data);
+  const asked = [];
+  await page.route('**/api/workspace?*', route => {
+    asked.push(new URL(route.request().url()).searchParams.get('project'));
+    return route.fulfill({ json: { purpose: '', repos: [], tasks: [{ goal: 'Ship the page', repo: 'nk-o/oner', status: 'In progress' }],
+      rules: [{ text: 'Ask first', mandatory: false }, { text: 'Run the tests', mandatory: true, roles: ['developer'], when: 'before a pull request' }] } });
+  });
+  const sections = () => page.locator('main section').evaluateAll(list => list.map(section => [
+    section.querySelector('h2').firstChild.textContent,
+    ...[...section.querySelectorAll('.row')].map(row => [...row.querySelectorAll('.name > span, .name > small:not(.narrow), .row > small')]
+      .map(e => e.textContent).join(' | ')),
+  ]));
+  // The Workspace page's old address opens this page.
+  await page.goto(origin + '?view=workspace');
+  await page.locator('main.directory section').first().waitFor();
+  assert.equal(await page.title(), 'Projects · Oner');
+  assert.deepEqual(await sections(), [
+    ['default', 'Studio | Shared studio work | Shared with Sam', 'Library'],
+    ['On this computer', 'Personal', 'Library'],
+  ]);
+  await page.getByRole('button', { name: 'Settings and tools' }).click();
+  await page.getByRole('menuitem').first().waitFor();
+  assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Settings', 'Show agent activity']);
+  await page.keyboard.press('Escape');
+
+  await page.goto(origin + '?project=' + primary.id);
+  await page.locator('.info .rule').first().waitFor();
+  assert.deepEqual(asked, [primary.id.split(':').at(-1)]);
+  assert.deepEqual(await page.locator('.info .rule').allInnerTexts(),
+    ['Required Run the tests\ndeveloper · before a pull request', 'Advice Ask first\nAll roles']);
+  await page.getByText('In progress · nk-o/oner', { exact: true }).waitFor();
+
+  for (const [cloud, action] of [['signed_out', 'Sign in'], ['expired', 'Sign in again']]) {
+    const local = await projectsPage(t, { ...data, cloud, workspaces: {}, projects: data.projects.filter(p => !p.scope) });
+    await local.goto(origin + '?view=projects');
+    await local.locator('main section').first().waitFor();
+    assert.equal(await local.getByRole('link', { name: action, exact: true }).getAttribute('href'), '/?view=settings&section=cloud');
+    assert.deepEqual(await local.locator('main section h2').allTextContents(), ['Team projects', 'On this computerNo account needed']);
+  }
+});
 
 test('Projects hides the only workspace name while keeping project and person search', chromiumTest, async t => {
   const { primary, data } = workspaceLabelsFixture(false);
@@ -271,9 +316,9 @@ test('Projects distinguishes matching projects and people across connected works
   await page.getByText('Share with default as Alex', { exact: true }).waitFor();
 
   await page.goto(origin + '?view=projects');
-  const projects = page.locator('main .row');
-  await projects.first().waitFor();
-  assert.deepEqual(await projects.locator('small').allTextContents(), ['default', 'Field']);
+  const groups = page.locator('main section h2');
+  await groups.first().waitFor();
+  assert.deepEqual(await groups.evaluateAll(hs => hs.map(h => h.firstChild.textContent)), ['default', 'Field', 'On this computer']);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search projects' }).fill('Alex');
   assert.deepEqual(await page.locator('#results section').filter({ has: page.getByRole('heading', { name: 'People' }) })
