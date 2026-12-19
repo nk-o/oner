@@ -3,10 +3,12 @@ import { Picker } from './controls';
 import { PanelUpdate, request } from './settings-api';
 import { Profile } from './images';
 import { Cloud, Workspace } from './settings-workspace';
+import { desktop, DesktopSettings } from './settings-desktop';
 
 const categories = [
   ['general', 'General', 'M3 7h4m4 0h10M3 17h10m4 0h4M7 4v6h4V4zM13 14v6h4v-6z'],
   ['cloud', 'Oner Cloud', 'M2 20v-2q0-5 7-5t7 5v2M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M16 4q6 3 0 6m2 4q4 1 4 6'],
+  ...desktop ? [['app', 'App', 'M3 5h18v12H3zM8 21h8M12 17v4']] : [],
 ];
 const labels = Object.fromEntries(categories.map(([key, label]) => [key, label]));
 const category = () => {
@@ -62,6 +64,7 @@ function Preferences() {
         <div className="settings-content">
           {current === 'general' && <section data-category="general"><Profile/><Storage/></section>}
           {current === 'cloud' && <section data-category="cloud"><Cloud/></section>}
+          {current === 'app' && <section data-category="app"><DesktopSettings/></section>}
         </div>
       </div>
     </div>

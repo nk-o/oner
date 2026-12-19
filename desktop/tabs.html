@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src file:">
+<title>Tabs</title>
+<style>
+  @font-face { font-family: Geist; font-weight: 100 900; src: url(../ui/geist.woff2) format('woff2'); }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 8px;
+    font: 13px/1 Geist, system-ui, sans-serif; letter-spacing: -.01em; color: #19191b; -webkit-font-smoothing: antialiased;
+    background: #f3f3f4; border-bottom: 1px solid #e4e4e6; user-select: none; cursor: default;
+  }
+  /* macOS draws its window buttons over the left of the bar; the bar moves the window. */
+  body.darwin { -webkit-app-region: drag; padding-left: 82px; }
+  body.darwin.fullscreen { padding-left: 8px; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; -webkit-app-region: no-drag; }
+  button:focus-visible, .tab:focus-visible { outline: 2px solid #6b54b5; outline-offset: -2px; }
+  #tabs { display: flex; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+  .tab {
+    -webkit-app-region: no-drag; position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 4px;
+    flex: 0 1 auto; width: 220px; min-width: 52px; height: 30px; padding: 0 5px 0 12px; border-radius: 9px; color: #5f5f64;
+  }
+  .tab:hover { background: #e8e8ea; }
+  .tab[aria-selected="true"] { background: white; color: #19191b; box-shadow: 0 0 0 1px #0000000d, 0 1px 2px #00000012; }
+  .tab:not([aria-selected="true"], :hover) + .tab:not([aria-selected="true"], :hover)::before {
+    content: ''; position: absolute; left: -1px; top: 9px; bottom: 9px; width: 1px; background: #dcdcdf;
+  }
+  .tab.dragging { opacity: .5; }
+  .title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 480; line-height: 30px; }
+  .tab.loading .title { color: #8a8a8f; }
+  .close { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: #707074; opacity: 0; }
+  .tab:hover .close, .tab[aria-selected="true"] .close, .close:focus-visible { opacity: 1; }
+  .close:hover { background: #0000000f; color: #19191b; }
+  #new { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: #5f5f64; }
+  #new:hover { background: #e8e8ea; color: #19191b; }
+  #update { flex: none; margin-left: auto; height: 28px; padding: 0 12px; border-radius: 14px; background: #19191b; color: white; font-weight: 520; white-space: nowrap; }
+  #update:hover { background: #3a3a3e; }
+</style>
+</head>
+<body>
+<div id="tabs" role="tablist" aria-label="Tabs"></div>
+<button id="new" aria-label="New tab" title="New tab"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<button id="update" hidden></button>
+<script>
+  const api = window.onerDesktop;
+  const list = document.getElementById('tabs');
+  const update = document.getElementById('update');
+  const mac = api.platform === 'darwin';
+  document.body.classList.add(api.platform);
+  const key = mac ? '⌘' : 'Ctrl+';
+  document.getElementById('new').title = `New tab (${key}T)`;
+  let dragged = null;
+  let shown = null;
+
+  function tab({ id, title, loading }, selected, index) {
+    const element = document.createElement('div');
+    element.className = 'tab' + (loading ? ' loading' : '');
+    element.role = 'tab';
+    element.tabIndex = selected ? 0 : -1;
+    element.draggable = true;
+    element.setAttribute('aria-selected', String(selected));
+    element.title = title;
+    const name = document.createElement('span');
+    name.className = 'title';
+    name.textContent = title;
+    const close = document.createElement('button');
+    close.className = 'close';
+    close.setAttribute('aria-label', 'Close tab');
+    close.title = `Close tab (${key}W)`;
+    close.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    close.addEventListener('click', event => { event.stopPropagation(); api.tab('close', id); });
+    element.append(name, close);
+    element.addEventListener('mousedown', event => { if (event.button === 0) api.tab('select', id); });
+    element.addEventListener('auxclick', event => { if (event.button === 1) api.tab('close', id); });
+    element.addEventListener('contextmenu', event => { event.preventDefault(); api.tab('menu', id); });
+    element.addEventListener('keydown', event => {
+      const tabs = [...list.children];
+      const next = { ArrowRight: index + 1, ArrowLeft: index - 1 }[event.key];
+      if (next !== undefined && tabs[next]) { tabs[next].focus(); tabs[next].dispatchEvent(new MouseEvent('mousedown')); }
+    });
+    element.addEventListener('dragstart', event => { dragged = id; event.dataTransfer.effectAllowed = 'move'; element.classList.add('dragging'); });
+    element.addEventListener('dragend', () => { dragged = null; element.classList.remove('dragging'); });
+    element.addEventListener('dragover', event => { if (dragged) event.preventDefault(); });
+    element.addEventListener('drop', event => { event.preventDefault(); if (dragged && dragged !== id) api.tab('move', dragged, index); });
+    return element;
+  }
+
+  api.onTabs(state => {
+    document.body.classList.toggle('fullscreen', state.fullscreen);
+    list.replaceChildren(...state.tabs.map((item, index) => tab(item, item.id === state.active, index)));
+    if (state.active !== shown) list.querySelector('[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest' });
+    shown = state.active;
+  });
+  api.onUpdate(state => {
+    const label = state.state === 'ready' ? 'Restart to update' : state.state === 'available' ? `Download Oner ${state.version}` : '';
+    update.hidden = !label;
+    update.textContent = label;
+  });
+  update.addEventListener('click', () => api.installUpdate());
+  list.addEventListener('wheel', event => { if (!event.deltaX) list.scrollLeft += event.deltaY; }, { passive: true });
+  document.getElementById('new').addEventListener('click', () => api.tab('new'));
+  document.body.addEventListener('dblclick', event => { if (event.target === document.body && !mac) api.tab('new'); });
+  api.tab('ready');
+</script>
+</body>
+</html>
