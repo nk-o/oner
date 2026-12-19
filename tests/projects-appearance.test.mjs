@@ -238,24 +238,20 @@ test('Projects lists team and local projects on one page, and a team project sho
   });
   const sections = () => page.locator('main section').evaluateAll(list => list.map(section => [
     section.querySelector('h2').firstChild.textContent,
-    ...[...section.querySelectorAll('.row')].map(row => [...row.querySelectorAll('.name > span, .name > small:not(.narrow), .row > small')]
-      .map(e => e.textContent).join(' | ')),
+    ...[...section.querySelectorAll('.list .row')].map(row => row.textContent),
   ]));
   // The Workspace page's old address opens this page.
   await page.goto(origin + '?view=workspace');
   await page.locator('main.directory section').first().waitFor();
   assert.equal(await page.title(), 'Projects · Oner');
   assert.deepEqual(await sections(), [
-    ['default', 'Studio | Shared studio work | Shared with Sam', 'Library'],
-    ['On this computer', 'Personal', 'Library'],
+    ['default', 'SStudio', 'LLibrary'],
+    ['On this computer', 'PPersonal', 'LLibrary'],
   ]);
-  // Who can see a project shows once: on the right, or under the description on a phone.
-  assert.deepEqual(await page.locator('main .row').first().locator('small').evaluateAll(list => list.map(e => getComputedStyle(e).display === 'none')),
-    [false, true, false]);
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.deepEqual(await page.locator('main .row').first().locator('small').evaluateAll(list => list.map(e => getComputedStyle(e).display === 'none')),
-    [false, false, true]);
-  await page.setViewportSize({ width: 1280, height: 870 });
+  // Projects reuse a project's task lists: the same title, group headings with a count, and rows.
+  assert.deepEqual(await page.locator('main section h2 small').allTextContents(), ['2', '2']);
+  const [title, heading] = await Promise.all(['main h1', 'main .group h2'].map(s => page.locator(s).first().evaluate(e => getComputedStyle(e).fontSize)));
+  assert.deepEqual([title, heading], ['28px', '18px']);
   await page.getByRole('button', { name: 'Settings and tools' }).click();
   await page.getByRole('menuitem').first().waitFor();
   assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Settings', 'Show agent activity']);
@@ -279,7 +275,7 @@ test('Projects lists team and local projects on one page, and a team project sho
     await local.goto(origin + '?view=projects');
     await local.locator('main section').first().waitFor();
     assert.equal(await local.getByRole('link', { name: action, exact: true }).getAttribute('href'), '/?view=settings&section=cloud');
-    assert.deepEqual(await local.locator('main section h2').allTextContents(), ['Team projects', 'On this computerNo account needed']);
+    assert.deepEqual(await local.locator('main section h2').allTextContents(), ['Team projects', 'On this computer2']);
   }
 });
 

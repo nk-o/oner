@@ -36,10 +36,10 @@ record and archive through Filed in. Search lists the archive last.
 Use workspace names to distinguish matching project or person names, or to identify
 the workspace involved in an action or group when several are connected.
 
-Projects is the one list of projects: a group per Oner Cloud workspace, named by the
-workspace with the signed-in member, then On this computer. A row adds the project's
-description and, for a team project, who can see it. Signed out, a quiet sign-in panel
-stands in for team projects. A team project's details add its rules for agents, required
+Projects is the one list of projects: a group per Oner Cloud workspace, then On this
+computer, in a project's task-list layout with the same title, group headings with a
+count, and rows that hold the project mark and name only. Who can see a project shows in
+its details. Signed out, a quiet sign-in panel stands in for team projects. A team project's details add its rules for agents, required
 first, and its open agent tasks.
 
 ## Unsaved edits
