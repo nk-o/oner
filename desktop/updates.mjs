@@ -14,7 +14,7 @@ import { promisify } from 'node:util';
 
 export const feed = 'https://api.github.com/repos/nk-o/oner/releases/latest';
 // The public half of UPDATE_SIGNING_KEY. Replacing it makes every installed copy refuse updates signed with the old key.
-export const publicKey = '__ONER_UPDATE_PUBLIC_KEY__';
+export const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHG3KVWAAg99Bn0RxsIqevUHY9QyJ4IxndJX04TIVFlq oner-updates';
 const namespace = 'oner-update';
 
 // SSH wire strings: a 4-byte length, then the bytes.
