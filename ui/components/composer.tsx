@@ -9,6 +9,14 @@ import { choices, clean, current, params, recordPath, useProjects } from './mode
 
 // The project a new record from Home went to last, on this device.
 const lastProject = 'oner:composer-project';
+// Storage can be off or full; then Home asks again instead of failing.
+function remembered(next?: string) {
+  try {
+    if (next === undefined) return localStorage.getItem(lastProject);
+    localStorage.setItem(lastProject,next);
+  } catch {}
+  return null;
+}
 
 function Answers({text,project,close}: {text:string; project:string; close:()=>void}) {
   const {item,items,roster,projectFor} = useProjects();
@@ -53,7 +61,7 @@ export function Composer() {
   // Worked out on every render, so a team project that arrives later can still be the default.
   const writable = projects.filter(p => !p.readOnly && (!sharedDestination(p) ||
     p.shared && workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
-  const fallback = writable.find(p => p.id === localStorage.getItem(lastProject))?.id ?? (writable.length === 1 ? writable[0].id : '');
+  const fallback = writable.find(p => p.id === remembered())?.id ?? (writable.length === 1 ? writable[0].id : '');
   const projectId = draft?.values.projectId ?? item?.project ?? (selection || fallback);
   const moved = item && projectId !== item.project;
   const unchosen = !item && !projectId;
@@ -127,7 +135,7 @@ export function Composer() {
         } else if (target) {
           const [title,...lines] = text.trim().split('\n');
           const result = await save({action:'create',uuid,project:projectId,kind:action,title,description:lines.join('\n')},target);
-          if (!project && !item) localStorage.setItem(lastProject,projectId);
+          if (!project && !item) remembered(projectId);
           if (!result.state) href = recordPath({uuid,scope:target.shared ? target.scope : undefined});
         }
         edit('');

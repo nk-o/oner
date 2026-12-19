@@ -60,7 +60,8 @@ export function Picker({ id, label, options, value, disabled, onChange, searchab
     <span>{Object.hasOwn(options, key) ? options[key] : missing ?? key}</span>
   </>;
   const entries = Object.entries(options);
-  const props = { id, disabled, className: 'trigger', 'aria-label': label };
+  // The label replaces the trigger's text for screen readers, so a missing value is named in it.
+  const props = { id, disabled, className: 'trigger', 'aria-label': Object.hasOwn(options, value) || !missing ? label : `${label}: ${missing}` };
   if (!searchable) {
     return <Select.Root value={value} onValueChange={next => { if (next !== null) onChange(next); }} items={options}>
       <Select.Trigger {...props} data-slot="select-trigger">{display(value)}{chevron}</Select.Trigger>

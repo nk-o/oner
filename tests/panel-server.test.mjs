@@ -398,10 +398,13 @@ test('Home asks where a new task goes and then offers the project used last', {
   await page.locator('#answer a', { hasText: 'Answer from Home' }).waitFor();
   assert.match(await page.locator('#answer').textContent(), /All projects/);
   await choose(page, 'footer [role=combobox]', 'Task');
-  const picker = page.locator('footer').getByRole('button', { name: 'Project', exact: true });
+  const picker = page.locator('footer').getByRole('button', { name: /^Project/ });
   const create = page.getByRole('button', { name: 'Create', exact: true });
+  // A browser with storage switched off still shows the composer.
+  await page.evaluate(() => { Storage.prototype.getItem = () => { throw new Error('Storage is off'); }; });
   await input.fill('Refund webhook retries');
   assert.match(await picker.textContent(), /Choose project/);
+  assert.equal(await picker.getAttribute('aria-label'), 'Project: Choose project');
   assert.equal(await create.isDisabled(), true);
   await picker.click();
   await page.locator('.menu').getByRole('button').filter({ hasNotText: 'Personal' }).first().click();
