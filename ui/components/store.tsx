@@ -125,8 +125,9 @@ export async function load() {
   });
 }
 
-// Local mode's projects and people: one change, applied once however often it is retried.
-export async function organize(change: {action: 'project' | 'person' | 'me'; [key: string]: unknown}) {
+// Projects and people: one change, applied once however often it is retried. With `team` it goes
+// to Oner Cloud: a new project, who may see one, or a personal project moved there.
+export async function organize(change: {action: 'project' | 'person' | 'me' | 'access' | 'move'; [key: string]: unknown}) {
   const result = await post('/api/projects', {...change, operation: crypto.randomUUID()});
   await update();
   return result as {id?: string; name?: string};

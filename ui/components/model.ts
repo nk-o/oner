@@ -10,6 +10,8 @@ export type Project = Target & {
   id: string; name: string; workspace?: string; description?: string;
   links?: {title: string; url: string; role?: string}[]; related?: string[];
   tasks?: {title: string; status: string}[];
+  /** Ids of the members who may see a team project; null for the whole workspace. */
+  members?: string[] | null;
 };
 export type Comment = {id?: string; author: string; body: string; agentActivity?: boolean; createdAt?: string};
 export type RecordItem = Target & {
@@ -20,7 +22,8 @@ export type RecordItem = Target & {
   groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
-export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string};
+export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string;
+  members?: {id: string; name: string}[]; memberId?: string};
 export type Snapshot = {
   avatar: ImageRef;
   cloud: 'signed_in' | 'signed_out' | 'expired';
