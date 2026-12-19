@@ -111,6 +111,16 @@ test('personal edit receipts survive an intervening panel edit, reject key reuse
   assert.equal(cli('read', { project: destination, uuid }).item.title, 'Before');
 });
 
+test('search finds words in any order and lists title matches first', t => {
+  const { cli } = fixture(t);
+  const project = 'personal';
+  const titles = query => cli('search', { project, query }).items.map(item => item.title);
+  cli('create', { project, operation: randomUUID(), title: 'Pricing notes', description: 'Ask Polar about pilot refunds' });
+  cli('create', { project, operation: randomUUID(), title: 'Live pilot: Ghost Kit subscribers switch and renew on Polar' });
+  assert.deepEqual(titles('polar pilot'), ['Live pilot: Ghost Kit subscribers switch and renew on Polar', 'Pricing notes']);
+  assert.deepEqual(titles('polar'), ['Live pilot: Ghost Kit subscribers switch and renew on Polar', 'Pricing notes']);
+});
+
 test('hyphenated search terms do not match ID prefixes', t => {
   const { cli } = fixture(t);
   const project = 'personal';

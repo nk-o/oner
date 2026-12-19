@@ -75,7 +75,7 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/me`, `GET /api/members` | The signed-in member and the workspace's people. |
 | `GET /api/projects`, `GET /api/projects/{id}` | Projects, and one with repositories and rules. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
-| `GET /api/records?project=&query=&all=true` | Record summaries. |
+| `GET /api/records?project=&query=&all=true` | Record summaries. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
 | `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor? }`; `operation` becomes the uuid. `assignee` is a member's name. |
 | `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. |
