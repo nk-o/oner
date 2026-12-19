@@ -78,10 +78,12 @@ function api(method, url, body, bytes, type) {
     }
     if (method === 'PATCH') {
       if (state.operations.has(body.operation)) return { body: rec };
-      const stale = Object.keys(body.changes).filter((k) => (rec[k] ?? null) !== (body.before[k] ?? null));
-      if (stale.length) return refuse(409, 'conflict', 'Someone changed this record.', { current: Object.fromEntries(stale.map((k) => [k, rec[k] ?? null])) });
+      const now = (k) => (k === 'priority' ? rec.priority?.name : rec[k]) ?? null;
+      const stale = Object.keys(body.changes).filter((k) => now(k) !== (body.before[k] ?? null));
+      if (stale.length) return refuse(409, 'conflict', 'Someone changed this record.', { current: Object.fromEntries(stale.map((k) => [k, now(k)])) });
       state.operations.add(body.operation);
-      Object.assign(rec, body.changes);
+      const levels = ['Urgent', 'High', 'Medium', 'Low'];
+      Object.assign(rec, body.changes, 'priority' in body.changes ? { priority: body.changes.priority && { value: levels.indexOf(body.changes.priority) + 1, name: body.changes.priority } } : {});
     }
     return { body: rec };
   }

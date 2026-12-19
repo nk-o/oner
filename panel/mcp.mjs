@@ -3,7 +3,7 @@
 // It speaks JSON-RPC over stdio, one message per line, and never touches the network.
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { buckets, closed, isDocument, kinds, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
+import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { projects as local } from './projects.mjs';
 import { answer, changeWork, isLive, renewWork, workTtlMs } from './work-sessions.mjs';
 
@@ -14,6 +14,7 @@ const fields = {
   bucket: string('Bucket', { enum: Object.keys(buckets) }), status: string('Status', { enum: statuses }),
   assignee: { type: ['string', 'null'], description: 'A name from people, or null' }, project: string('Project id, to move the record'),
   executor: { type: ['string', 'null'], description: 'Who does the work, as "Agent · Model", such as "Amp · Claude Opus 5.5"' }, plan: { type: ['string', 'null'] },
+  priority: { type: ['string', 'null'], enum: [...priorities, null], description: "A level's name, or null for no priority" },
 };
 const operation = string('Optional. Send the same UUID again to retry a write that applies once');
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });

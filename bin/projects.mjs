@@ -3,7 +3,7 @@ import { readChanges, workFolder, present } from '../panel/project-storage.mjs';
 import { projects, requestId } from '../panel/projects.mjs';
 import { workspaceRoot } from '../panel/workspace.mjs';
 import { CloudRefusal as TeamRefusal, get, patch, post, signedIn } from '../panel/cloud.mjs';
-import { buckets, closed, isDocument, kinds, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
+import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 
 const commands = {
   search: ['query', 'all'],
@@ -12,7 +12,7 @@ const commands = {
   edit: ['operation', 'uuid', 'before', 'changes', 'replace', 'replacesOperation'],
   comment: ['operation', 'uuid', 'text'],
 };
-const allowed = { status: statuses, kind: kinds, bucket: Object.keys(buckets) };
+const allowed = { status: statuses, kind: kinds, bucket: Object.keys(buckets), priority: [null, ...priorities] };
 const usage = `oner login | oner logout
 oner projects list
 oner projects <command> --stdin
@@ -27,10 +27,11 @@ Create uses operation as the record uuid. Edit needs previous values in before.
 Team projects (ids such as p-0123456789) live in Oner Cloud and need \`oner login\`; Personal stays on this computer.
 
 Values a write accepts, spelled exactly. list, search and read return these in allowed.
-${Object.entries(allowed).map(([name, values]) => name + '  ' + values.join(', ')).join('\n')}
+${Object.entries(allowed).map(([name, values]) => name + '  ' + values.map(String).join(', ')).join('\n')}
 assignee  null or a name from allowed in search or read. Personal without that list takes any name.
 project  the id of a writable project, from list
-title, description, executor and plan take text. null clears executor or plan.
+title, description, executor and plan take text. null clears executor, plan or priority.
+read returns priority as { value, name }; before and changes name the level.
 
 Only confirmed writes exit 0. Check state and error in the JSON response.`;
 
@@ -110,7 +111,7 @@ function cloudWrite(action, data) {
     Object.keys(data.changes).every(key => Object.hasOwn(data.before, key)), 'Supply before and changes for each edited field.');
   for (const [key, values] of Object.entries(allowed)) {
     const value = data.changes[key];
-    requireInput(value === undefined || values.includes(value), `Choose a ${key}: ${values.join(', ')}.`);
+    requireInput(value === undefined || values.includes(value), `Choose a ${key}: ${values.map(String).join(', ')}.`);
   }
   patch(`/api/records/${encodeURIComponent(uuid)}`, { operation, before: data.before, changes: data.changes });
   return { state: 'confirmed', uuid, operation };
