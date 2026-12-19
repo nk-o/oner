@@ -7,7 +7,7 @@ import { Picker, Summary } from './controls';
 import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
 import { agents, archived, cap, choices, clean, completed, current, path, recordPath, useProjects, when, type RecordItem } from './model';
-import { External, Initial, Kind, Mark, ProjectPicker, ProjectRow } from './rows';
+import { Agent, External, Initial, Kind, Mark, ProjectPicker, ProjectRow } from './rows';
 
 function TextBlock({text,item}: {text:string; item:RecordItem}) {
   return <div className="prose">{clean(text).split('\n').map((line,i) => {
@@ -95,7 +95,8 @@ export function Properties({item}: {item: RecordItem}) {
       <div className="sheet">{keys.map(key => field(key, key === 'project' ? projectFor(item.project)?.name :
         key === 'status' ? <span className="status"><Status value={item.status}/>{item.status}</span> :
         key === 'bucket' ? buckets[item.bucket as keyof typeof buckets] :
-        key === 'kind' ? cap(item.kind) : item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
+        key === 'kind' ? cap(item.kind) : key === 'executor' && item.executor ? <span className="status"><Agent name={item.executor} size={16}/>{item.executor}</span> :
+        item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
     </> : <Edit item={item} fields={fields} label="Save details">{(values,edit,dirty) => <>
       <div className="quick">
         {['In progress','Paused'].includes(values.status) && <button type="button" disabled={dirty}
@@ -114,7 +115,8 @@ export function Properties({item}: {item: RecordItem}) {
           searchable={['assignee','executor','plan'].includes(key)} custom={['executor','plan'].includes(key)}
           missing={key === 'assignee' ? 'Outside team' : undefined}
           icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name} scope={item.scope}/> :
-            key === 'status' ? value => <Status value={value}/> : undefined}/>))}</div>
+            key === 'status' ? value => <Status value={value}/> :
+            key === 'executor' ? value => value && <Agent name={value} size={16}/> : undefined}/>))}</div>
     </>}</Edit>}
     {Object.values(extra).some(Boolean) && <details><Summary>Source and details</Summary>
       {Object.entries(extra).map(([key,value]) => value && <div key={key} className="field"><small>{key}</small>{value}</div>)}
