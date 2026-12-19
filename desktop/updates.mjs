@@ -90,7 +90,7 @@ export async function findUpdate({ current, platform, arch, fetch = globalThis.f
   const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest ?? '')?.[1];
   // Without a digest and a signature nothing proves the file, so the update is only offered as a download.
   return { version, notes: release.body ?? '', page: release.html_url,
-    asset: asset && sha256 && signature ? { name, url: asset.browser_download_url, size: asset.size, sha256, signature: signature.browser_download_url, key } : null };
+    asset: asset && sha256 && signature && /^ssh-ed25519 \S+/.test(key) ? { name, url: asset.browser_download_url, size: asset.size, sha256, signature: signature.browser_download_url, key } : null };
 }
 
 /** Saves the asset to `file` and removes it again unless it matches the release's digest and the project's signature. */

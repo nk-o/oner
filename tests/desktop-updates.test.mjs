@@ -70,6 +70,8 @@ test('an update is a newer release with the file built for this computer and its
   assert.equal((await find('darwin', 'x64')).asset, null);
   assert.equal((await find('linux', 'arm64')).asset, null);
   assert.equal(await find('linux', 'x64', '0.10.0'), null);
+  // A build without a usable key cannot check a signature, so it only offers the download.
+  assert.equal((await findUpdate({ current: '0.9.0', platform: 'linux', arch: 'x64', url, key: '__ONER_UPDATE_PUBLIC_KEY__' })).asset, null);
 });
 
 test('only a download that matches the release and our signature replaces the running AppImage', async t => {
