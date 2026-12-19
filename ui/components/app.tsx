@@ -1,5 +1,5 @@
 import { Icon } from './icons';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Menu } from '@base-ui/react/menu';
 import { Tip, Summary } from './controls';
@@ -84,8 +84,9 @@ function Work({waiting}: {waiting?: boolean}) {
   },[]);
   const title = item?.title ?? project?.name ?? params.get('person') ?? (view === 'projects' ? 'Projects' : view === 'people' ? 'People' : 'Home');
   useEffect(() => { document.title = title + ' · Oner'; },[title]);
+  // A team record in the list comes without its text and discussion until the panel reads it whole.
+  if (waiting && (params.has('item') ? !item || item.shared : params.has('project') && !project)) return <Skeleton/>;
   if (params.has('item') ? !item : params.has('project') && !project) {
-    if (waiting) return <Skeleton/>;
     const uuid = params.get('item');
     const scope = params.get('scope') || undefined;
     const projectId = params.get('project') ?? '';
@@ -110,7 +111,16 @@ function Work({waiting}: {waiting?: boolean}) {
 
 function App() {
   const {data,error,waiting,page} = usePanel();
-  return <Context.Provider value={data ? context(data) : null}><Fragment key={page}>
+  // A page load announced the new page's title; a page shown in place says it here.
+  const [heard,setHeard] = useState('');
+  const shown = useRef(page);
+  useEffect(() => {
+    if (page === shown.current || waiting) return;
+    shown.current = page;
+    const timer = setTimeout(() => setHeard(document.title));
+    return () => clearTimeout(timer);
+  },[page,waiting]);
+  return <Context.Provider value={data ? context(data) : null}><p aria-live="polite" className="sr-only">{heard}</p><Fragment key={page}>
     <Header ready={!!data}/>
     {settings ? <Settings/> : data ? <Work waiting={waiting}/> :
       error ? <main>Could not load projects. <a href={location.href}>Retry</a></main> : <Skeleton/>}

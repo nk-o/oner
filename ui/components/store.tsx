@@ -81,7 +81,7 @@ async function update() {
   pending = true;
   try {
     const response = await fetch(url, {headers});
-    if (!response.ok) throw new Error('Could not load projects.');
+    if (!response.ok) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
     const result: Snapshot = await response.json();
     if (request !== id) return;
     if (result.cloud !== 'signed_in') team = undefined;
@@ -92,6 +92,9 @@ async function update() {
     }
     latest = result;
     publish({data: projectData(result), lost: false, waiting: false});
+  } catch (error) {
+    // A newer request answers for the page on screen.
+    if (request === id) throw error;
   } finally {
     if (request === id) pending = false;
   }
@@ -115,14 +118,25 @@ function routable(url: URL) {
 function show() {
   readLocation();
   publish({data: projectData(latest!), waiting: true, page: location.pathname + location.search + location.hash});
-  void wake();
+  update().catch(error => {
+    // Oner Cloud answers 401 once the session ends; loading the address shows its sign-in page, as a link did.
+    if (error.status === 401) location.reload();
+    else publish({lost:true, waiting:false});
+  });
 }
+
+// Each entry's place in history, so Back over unsaved work can return to the page on screen.
+let index = history.state?.index ?? 0;
+history.replaceState({...history.state, index}, '');
+let leaving: string | undefined;
+// A link to a place on the same page adds an entry without state; it belongs to that page.
+addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index}, ''); });
 
 export function navigate(href: string) {
   const url = new URL(href, location.href);
   if (!routable(url)) return location.assign(url);
-  if (url.href === location.href) history.replaceState(null, '', url);
-  else history.pushState(null, '', url);
+  if (url.href === location.href) history.replaceState({index}, '', url);
+  else history.pushState({index: ++index}, '', url);
   show();
 }
 
@@ -135,9 +149,19 @@ addEventListener('click', event => {
 });
 
 addEventListener('popstate', () => {
+  if (leaving) {
+    // Back at the page on screen: leaving it now asks first, as it did before.
+    const target = leaving;
+    leaving = undefined;
+    return location.assign(target);
+  }
   if (settingsView(new URL(location.href)) || !latest || state.page.split('#')[0] === location.pathname + location.search) return;
-  // Unsaved work: reloading at the new address asks first, as leaving did before.
-  if (document.querySelector('[data-dirty]')) return location.reload();
+  const next = history.state?.index ?? 0;
+  if (document.querySelector('[data-dirty]')) {
+    leaving = location.href;
+    return history.go(index - next);
+  }
+  index = next;
   show();
 });
 
