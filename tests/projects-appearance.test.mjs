@@ -89,6 +89,7 @@ test('Projects separates task artwork from status and keeps the editor on screen
   const priority = page.locator('.metadata').getByRole('combobox', { name: 'Priority', exact: true });
   assert.match(await priority.innerText(), /Medium/);
   await priority.click();
+  await page.getByRole('option').first().waitFor();
   assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['None', 'Urgent', 'High', 'Medium', 'Low']);
 });
 
@@ -96,7 +97,7 @@ test('work that waits on a person leads its project and keeps its own icon', chr
   const items = ['In progress', 'In review', 'Done', 'Needs decision', 'Awaiting release'].map((status, i) => ({
     id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status, kind: 'task', bucket: 'work',
     title: status + ' task', description: '', comments: [], plan: 'Now',
-    priority: i === 4 ? { value: 2, name: 'High' } : null,
+    priority: i === 4 ? { value: 2, name: 'High' } : i === 0 ? { value: 0, name: 'No priority' } : null,
   }));
   const page = await projectsPage(t, {
     items, projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},

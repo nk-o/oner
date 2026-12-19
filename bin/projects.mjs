@@ -27,7 +27,7 @@ Create uses operation as the record uuid. Edit needs previous values in before.
 Team projects (ids such as p-0123456789) live in Oner Cloud and need \`oner login\`; Personal stays on this computer.
 
 Values a write accepts, spelled exactly. list, search and read return these in allowed.
-${Object.entries(allowed).map(([name, values]) => name + '  ' + values.join(', ')).join('\n')}
+${Object.entries(allowed).map(([name, values]) => name + '  ' + values.map(String).join(', ')).join('\n')}
 assignee  null or a name from allowed in search or read. Personal without that list takes any name.
 project  the id of a writable project, from list
 title, description, executor and plan take text. null clears executor, plan or priority.
@@ -111,7 +111,7 @@ function cloudWrite(action, data) {
     Object.keys(data.changes).every(key => Object.hasOwn(data.before, key)), 'Supply before and changes for each edited field.');
   for (const [key, values] of Object.entries(allowed)) {
     const value = data.changes[key];
-    requireInput(value === undefined || values.includes(value), `Choose a ${key}: ${values.join(', ')}.`);
+    requireInput(value === undefined || values.includes(value), `Choose a ${key}: ${values.map(String).join(', ')}.`);
   }
   patch(`/api/records/${encodeURIComponent(uuid)}`, { operation, before: data.before, changes: data.changes });
   return { state: 'confirmed', uuid, operation };

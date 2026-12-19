@@ -54,6 +54,8 @@ test('Projects CLI requires exact scope and reads Unicode, closed work and liter
   assert.equal(cli('search', { project, all: true }).items[0].status, 'Done');
   assert.equal(cli('edit', { ...edit, operation: randomUUID(), changes: { status: 'Backlog' } }, 1).state, 'conflict');
   assert.equal(cli('read', { project, uuid: item.uuid }).item.status, 'Done');
+  assert.equal(cli('edit', { ...edit, operation: randomUUID(), before: { priority: null }, changes: { priority: 'High' } }).state, 'confirmed');
+  assert.deepEqual(cli('edit', { ...edit, operation: randomUUID(), before: { priority: null }, changes: { priority: 'Low' } }, 1).conflicts, { priority: 'High' });
   assert.equal(cli('edit', { ...edit, operation: randomUUID(), before: { bucket: 'work' }, changes: { bucket: 'archive' } }).state, 'confirmed');
   assert.equal(cli('search', { project, all: true }).items[0].bucket, 'archive');
   cli('create', { project, operation: randomUUID(), title: 'ON-1 migration' });
@@ -81,7 +83,7 @@ test('Projects CLI shows the values an edit accepts before the edit', t => {
   for (const field of open) assert.equal(set(field, 'Anything').state, 'confirmed', field);
 
   const help = execFileSync(process.execPath, [launcher, 'projects', '--help'], { encoding: 'utf8' });
-  for (const [field, values] of Object.entries(allowed)) assert.ok(help.includes(`\n${field}  ${values.join(', ')}\n`), field);
+  for (const [field, values] of Object.entries(allowed)) assert.ok(help.includes(`\n${field}  ${values.map(String).join(', ')}\n`), field);
 
 });
 

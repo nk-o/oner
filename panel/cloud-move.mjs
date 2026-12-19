@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { api, CloudRefusal, fileRequest, sessionStatus, signedInMember } from './cloud.mjs';
 import { accountVersion, cloudScope, refusal, teamId } from './cloud-projects.mjs';
-import { homeBucket, isMedia, kinds, statuses } from '../ui/project-model.mjs';
+import { homeBucket, isMedia, kinds, priorityLevel, statuses } from '../ui/project-model.mjs';
 import { projectImage } from './project-images.mjs';
 import { mediaTypes } from './project-media.mjs';
 import { localProject, markMoved, mediaBytes, projects } from './projects.mjs';
@@ -79,11 +79,13 @@ export async function moveProject(body) {
         bucket: item.archivedAt ? 'archive' : ['work', 'review', 'library'].includes(item.bucket) ? item.bucket : homeBucket(item.kind),
         // Only this member sees the project, so only they can take its work.
         assignee: item.assignee && item.assignee === local.me ? me.name : null,
-        executor: cut(item.executor, 200), plan: cut(item.plan, 200),
+        executor: cut(item.executor, 200), plan: cut(item.plan, 200), priority: priorityLevel(item.priority),
       };
-      const changes = Object.fromEntries(Object.entries(target).filter(([key, value]) => value !== (created[key] ?? null)));
+      // The cloud returns priority as { value, name } and takes the name in before.
+      const was = key => key === 'priority' ? priorityLevel(created.priority) : created[key] ?? null;
+      const changes = Object.fromEntries(Object.entries(target).filter(([key, value]) => value !== was(key)));
       if (Object.keys(changes).length) {
-        const before = Object.fromEntries(Object.keys(changes).map(key => [key, created[key] ?? null]));
+        const before = Object.fromEntries(Object.keys(changes).map(key => [key, was(key)]));
         await api('PATCH', `/api/records/${id}`, { body: { operation: own('edit', item.uuid, changes), before, changes } });
       }
       for (const [index, comment] of item.comments.entries()) {

@@ -5,7 +5,7 @@ export const statuses = ['Backlog', 'To do', 'In progress', 'In review', 'Needs 
 export const priorities = ['Urgent', 'High', 'Medium', 'Low'];
 export const priorityLevel = priority => priority?.value > 0 && priorities.includes(priority.name) ? priority.name : null;
 export const priorityOf = name => priorities.includes(name) ? { value: priorities.indexOf(name) + 1, name } : null;
-export const priorityRank = item => priorityLevel(item.priority) ? item.priority.value : priorities.length + 1;
+export const priorityRank = item => priorities.indexOf(priorityLevel(item.priority)) + 1 || priorities.length + 1;
 export const isDocument = kind => kind === 'document' || kind === 'reference';
 export const homeBucket = kind => isDocument(kind) ? 'library' : 'work';
 export const closed = item =>
