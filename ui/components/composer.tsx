@@ -7,6 +7,9 @@ import { DraftCopy, useDraft } from './forms';
 import { ProjectPicker } from './rows';
 import { choices, clean, current, params, recordPath, useProjects } from './model';
 
+// The project a new record from Home went to last, on this device.
+const lastProject = 'oner:composer-project';
+
 function Answers({text,project,close}: {text:string; project:string; close:()=>void}) {
   const {item,items,roster,projectFor} = useProjects();
   const words = text.toLowerCase().match(/[\p{L}\d]+/gu) || [];
@@ -35,10 +38,14 @@ function Answers({text,project,close}: {text:string; project:string; close:()=>v
 }
 
 export function Composer() {
-  const {project,item,projectFor,workspace,workspaceLabel,workspaces,save} = useProjects();
+  const {project,item,projects,projectFor,workspace,workspaceLabel,workspaces,save} = useProjects();
   const {draft,store,recovery,changed} = useDraft(item ?? project,'composer');
   const [mode,setMode] = useState(item ? 'comment' : params.get('bucket') === 'library' ? 'document' : 'task');
-  const [selection,setSelection] = useState(project?.id ?? 'personal');
+  const [selection,setSelection] = useState(() => {
+    if (project) return project.id;
+    const writable = projects.filter(p => !p.readOnly);
+    return writable.find(p => p.id === localStorage.getItem(lastProject))?.id ?? (writable.length === 1 ? writable[0].id : '');
+  });
   const [posted,setPosted] = useState('');
   const [answer,setAnswer] = useState('');
   const [busy,setBusy] = useState(false);
@@ -49,6 +56,7 @@ export function Composer() {
   const action = draft?.values.mode ?? mode;
   const projectId = draft?.values.projectId ?? item?.project ?? selection;
   const moved = item && projectId !== item.project;
+  const unchosen = !item && !projectId;
   const target = item ?? projectFor(projectId);
   const team = workspace(target?.scope);
   const teamName = workspaceLabel(target?.scope);
@@ -100,7 +108,8 @@ export function Composer() {
       This record moved.
       <button onClick={() => edit(text,action,item.project)}>Use {projectFor(item.project)?.name ?? 'current project'}</button>
     </div>}
-    {!moved && Object.keys(workspaces).length > 0 && !ask && <small>{unavailable ? 'Refresh ' + (teamName ?? 'the workspace') + ' before sharing' :
+    {unchosen && !ask && <small>Choose a project for this {action}</small>}
+    {!moved && !unchosen && Object.keys(workspaces).length > 0 && !ask && <small>{unavailable ? 'Refresh ' + (teamName ?? 'the workspace') + ' before sharing' :
       shared ? 'Share with ' + (teamName ?? 'your team') + (team?.writer ? ' as ' + team.writer : '') : 'Only on this device'}</small>}
     {recovery}
     <form inert={busy} aria-busy={busy} data-dirty={text ? '' : undefined} onSubmit={async event => {
@@ -118,6 +127,7 @@ export function Composer() {
         } else {
           const [title,...lines] = text.trim().split('\n');
           const result = await save({action:'create',uuid,project:projectId,kind:action,title,description:lines.join('\n')},target);
+          if (!project) localStorage.setItem(lastProject,projectId);
           if (!result.state) href = recordPath({uuid,scope:target.shared ? target.scope : undefined});
         }
         edit('');
@@ -129,7 +139,7 @@ export function Composer() {
       {item ? <small>{item.id}</small> : <ProjectPicker value={projectId} onChange={id => {
         setAnswer(''); edit(text,action,id,workspace(projectFor(id)?.scope)?.version ?? null);
       }}/>}
-      <textarea name="text" rows={1} ref={input} aria-label={item ? 'Comment' : 'Quick input'} readOnly={unavailable && !ask && !moved}
+      <textarea name="text" rows={1} ref={input} aria-label={item ? 'Comment' : 'Quick input'} readOnly={unavailable && !ask && !moved && !unchosen}
         value={text} placeholder={placeholder} onChange={event => edit(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && (!comment || event.ctrlKey || event.metaKey)) {
             event.preventDefault();
