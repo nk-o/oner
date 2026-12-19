@@ -19,7 +19,7 @@ export type RecordItem = Target & {
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
   /** Linear's levels: 1 Urgent, 2 High, 3 Medium, 4 Low; 0 or null for none. */
   priority?: {value: number; name: string} | null;
-  agentActivity?: boolean; comments: Comment[]; updatedAt?: string; createdAt?: string;
+  agentActivity?: boolean; working?: {executor: string; holder: string; since: string; seenAt: string} | null; comments: Comment[]; updatedAt?: string; createdAt?: string;
   parentId?: string; related?: string[]; relatedProjects?: string[]; labels?: string[]; url?: string;
   groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];

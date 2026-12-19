@@ -66,8 +66,6 @@ export function Agent({name, size = 18, labeled = false}: {name: string; size?: 
     <Icon name={maker(name)} size={size}/></span>;
 }
 
-export const working = (item: Pick<RecordItem,'status'|'executor'>) => item.status === 'In progress' && !!item.executor;
-
 export function Mark({id}: {id: string}) {
   const project = useProjects().projectFor(id);
   return <Portrait name={project?.name ?? '?'} logo src={project?.logo?.src}/>;
@@ -100,14 +98,17 @@ export function ItemRow({item, context = false, compact = false, activity = fals
     activity && when(item.updatedAt)].filter(Boolean).join(' · ');
   const assignee = item.assignee && roster(item.scope).includes(item.assignee) && item.assignee;
   const status = !isDocument(item.kind) && item.status;
+  // A live session names who works now; the record's executor names who did the work.
+  const executor = item.working?.executor ?? item.executor;
   const row = <a className="row" href={recordPath(item)}>
     <Kind item={item} size={compact ? 31 : 21}/>
     <span className="name flex-1 min-w-0"><span>{item.title}</span>{meta && <small>{meta}</small>}</span>
-    {item.executor && <span className="agent"><Agent name={item.executor} labeled={context || compact}/>{working(item) && <small className="working">Working</small>}</span>}
+    {executor && <span className="agent"><Agent name={executor} labeled={context || compact || executor !== item.executor}/>
+      {item.working && <small className="working">Working</small>}</span>}
     {!compact && assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee} scope={item.scope}/></span>}
     {status && <Status value={status} standalone/>}
   </a>;
-  return <Tip label={[status, item.id, assignee, item.executor && 'by ' + item.executor].filter(Boolean).join(' · ')}>{row}</Tip>;
+  return <Tip label={[status, item.id, assignee, executor && (item.working ? 'Working: ' : 'by ') + executor].filter(Boolean).join(' · ')}>{row}</Tip>;
 }
 
 export function List({items, context, compact}: {items: RecordItem[]; context?: boolean; compact?: boolean}) {

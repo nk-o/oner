@@ -62,6 +62,21 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   const again = await call('create_record', owned);
   assert.deepEqual([again.assignee, again.executor], [me, 'Amp · Claude Opus 5.5']);
 
+  const work = await call('start_work', { id: owned.operation, executor: 'Amp · Claude Opus 5.5' });
+  assert.equal(work.live, true);
+  assert.equal((await call('read_record', { id: owned.operation })).working.executor, 'Amp · Claude Opus 5.5');
+  const workFile = join(home, '.oner', 'workspace', 'projects', 'work', 'work.json');
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const stored = JSON.parse(readFileSync(workFile, 'utf8'));
+  stored.sessions[0].seenAt = new Date(Date.now() - 16 * 60_000).toISOString();
+  writeFileSync(workFile, JSON.stringify(stored));
+  assert.equal((await call('read_record', { id: owned.operation })).working, null);
+  assert.match((await call('report_work', { session: work.session })).error, /ended/);
+  const next = await call('start_work', { id: owned.operation, executor: 'Amp · Claude Opus 5.5' });
+  assert.equal((await call('report_work', { session: next.session })).live, true);
+  assert.equal((await call('end_work', { session: next.session })).live, false);
+  assert.equal((await call('read_record', { id: owned.operation })).working, null);
+
   const script = "import { projects } from './panel/projects.mjs'; console.log(JSON.stringify(projects()))";
   const { execFileSync } = await import('node:child_process');
   const app = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env }));

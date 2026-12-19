@@ -8,6 +8,7 @@ import { changeImage, imageAction, privateImages, privateLogo } from './project-
 import { mediaTypes, saveProjectMedia } from './project-media.mjs';
 import { catalogItems, imported, pilot, present, read, readChanges, readRoster, saveLocal, submissionDigest, workFolder } from './project-storage.mjs';
 import { workspaceRoot } from './workspace.mjs';
+import { liveWork } from './work-sessions.mjs';
 
 export const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const conflict = { status: 409, error: 'Changed in another tab. Copy your draft and reload to compare.' };
@@ -209,7 +210,11 @@ export function projects(body) {
   };
   const items = fileRecords(personal.filter(item => !gone.has(item.uuid)).map(merge));
   const aliases = Object.fromEntries(Object.entries(moved).filter(([id]) => id !== 'personal').map(([id, entry]) => [id, entry.project]));
-  if (!body) return { projects, aliases, avatar, people: roster?.people ?? [], me: roster?.me ?? 'Me', items, warning: warnings.join(' ') || undefined };
+  if (!body) {
+    const me = roster?.me ?? 'Me';
+    const work = liveWork(me);
+    return { projects, aliases, avatar, people: roster?.people ?? [], me, items: items.map(item => ({ ...item, working: work.get(item.uuid) ?? null })), warning: warnings.join(' ') || undefined };
+  }
   if (body.scope !== undefined) return changed;
   if (['project', 'person', 'me'].includes(body.action)) {
     const result = organize(body, local, projects, roster);

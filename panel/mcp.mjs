@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { buckets, closed, isDocument, kinds, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { projects as local } from './projects.mjs';
+import { answer, changeWork, isLive, renewWork, workTtlMs } from './work-sessions.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const string = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -37,6 +38,9 @@ function written(result) {
   if (result.error) refuse(result.conflicts ? `${result.error} Current: ${JSON.stringify(result.conflicts)}` : result.error);
   return result;
 }
+
+// The agent client named at initialize, so its writes renew only its own work sessions.
+let client = null;
 
 const tools = {
   list_projects: {
@@ -120,6 +124,7 @@ const tools = {
     run: ({ id, operation: op = randomUUID(), before, changes }) => {
       const { uuid } = record(local(), id);
       written(local({ action: 'edit', operation: op, uuid, before, changes }));
+      renewWork(uuid, client);
       return record(local(), uuid);
     },
   },
@@ -129,8 +134,48 @@ const tools = {
     run: ({ id, operation: op = randomUUID(), text }) => {
       const { uuid } = record(local(), id);
       written(local({ action: 'comment', operation: op, uuid, id: op, text }));
+      renewWork(uuid, client);
       return record(local(), uuid);
     },
+  },
+  start_work: {
+    summary: `Show that you are working on a record now. Oner shows Working until you call end_work, or until ${workTtlMs / 60_000} minutes pass without report_work or a write of yours to the record`,
+    input: object({ id: string('Record id or uuid'), operation: string('Becomes the session id; a retry returns the same session'),
+      executor: fields.executor, link: string('The session doing the work, such as the thread URL') }, ['id', 'executor']),
+    run: ({ id, operation: op = randomUUID(), executor, link = null }) => {
+      if (!executor?.trim()) refuse('Give an executor, such as "Amp · Claude Opus 5.5".');
+      const { uuid, id: recordId } = record(local(), id);
+      const session = 'w-' + op.replaceAll('-', '').toLowerCase();
+      return answer(changeWork(sessions => {
+        const found = sessions.find(s => s.id === session);
+        if (found && found.record !== uuid) refuse('This operation id belongs to another work session.');
+        if (found) return found;
+        const at = new Date().toISOString();
+        const created = { id: session, record: uuid, recordId, client, executor: executor.trim(), link, startedAt: at, seenAt: at, endedAt: null, outcome: null };
+        sessions.push(created);
+        return created;
+      }));
+    },
+  },
+  report_work: {
+    summary: 'Keep your work session live; call it at least every few minutes while you work',
+    input: object({ session: string('The id start_work returned') }, ['session']),
+    run: ({ session }) => answer(changeWork(sessions => {
+      const found = sessions.find(s => s.id === session) ?? refuse('No such work session.');
+      // A silent session stays ended: Working must not come back for a session that died.
+      if (!isLive(found)) refuse('This work session ended. Call start_work again.');
+      found.seenAt = new Date().toISOString();
+      return found;
+    })),
+  },
+  end_work: {
+    summary: 'End your work session when the work is done, paused or stopped',
+    input: object({ session: string('The id start_work returned'), outcome: string('How it ended', { enum: ['done', 'paused', 'stopped'] }) }, ['session']),
+    run: ({ session, outcome = 'done' }) => answer(changeWork(sessions => {
+      const found = sessions.find(s => s.id === session) ?? refuse('No such work session.');
+      if (!found.endedAt) Object.assign(found, { endedAt: new Date().toISOString(), outcome });
+      return found;
+    })),
   },
 };
 
@@ -139,6 +184,7 @@ export function handle(message) {
   const reply = result => ({ jsonrpc: '2.0', id, result });
   const error = (code, text) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message: text } });
   if (method === 'initialize') {
+    client = typeof params?.clientInfo?.name === 'string' ? params.clientInfo.name : null;
     const asked = params?.protocolVersion;
     return reply({
       protocolVersion: versions.includes(asked) ? asked : versions[0],
