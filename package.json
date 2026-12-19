@@ -1,7 +1,7 @@
 {
   "name": "oner",
   "productName": "Oner",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Projects and tasks for people and their agents, on your computer or shared through Oner Cloud.",
   "license": "MIT",
   "type": "module",
@@ -25,7 +25,7 @@
   "build": {
     "appId": "so.oner.app",
     "productName": "Oner",
-    "copyright": "Copyright \u00a9 Oner contributors",
+    "copyright": "Copyright © Oner contributors",
     "directories": {
       "output": "dist",
       "buildResources": "desktop"
