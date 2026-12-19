@@ -140,7 +140,7 @@ function openSettings(search = '?view=settings') {
   // The settings window keeps to settings; the rest of the app opens in a tab.
   contents.on('will-navigate', event => {
     const url = new URL(event.url);
-    if (url.origin === origin && url.pathname === '/' && ['settings', 'workspace'].includes(url.searchParams.get('view'))) return;
+    if (url.origin === origin && url.pathname === '/' && url.searchParams.get('view') === 'settings') return;
     event.preventDefault();
     route(event.url);
   });

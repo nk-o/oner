@@ -45,12 +45,14 @@ export type DraftTarget = Pick<Project, 'id'|'scope'> | Pick<RecordItem, 'uuid'|
 export type Save = (change: Change, target: Destination) => Promise<{state?: string}>;
 export let params = new URLSearchParams(location.search);
 export let agents = params.get('agents') === '1';
-export let view = params.get('view');
+// Workspace was a second list of team projects; its old links open Projects.
+const viewOf = (params: URLSearchParams) => params.get('view') === 'workspace' ? 'projects' : params.get('view');
+export let view = viewOf(params);
 // The page changes address without reloading, so these follow it.
 export function readLocation() {
   params = new URLSearchParams(location.search);
   agents = params.get('agents') === '1';
-  view = params.get('view');
+  view = viewOf(params);
 }
 export const path = (values: Record<string,string>) =>
   '/projects?' + new URLSearchParams(agents ? { ...values, agents: '1' } : values);

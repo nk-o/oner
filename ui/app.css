@@ -419,6 +419,17 @@ form.edit-project p { margin: 0; }
 form.edit-project :is(input, textarea) { padding: 8px 10px; background: var(--soft); border-radius: 9px; }
 form.edit-project textarea { min-height: 90px; resize: vertical; }
 .info button.edit-project { margin-top: 8px; display: flex; }
+.directory section { margin-top: 30px; }
+.directory h2 { margin: 0 0 6px; }
+.directory h2 small { margin-left: auto; font-weight: 430; }
+.directory .row .name small { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.directory .row .name .narrow { display: none; }
+@media (max-width: 560px) { .directory .row .name .narrow { display: -webkit-box; } .directory .row > small { display: none; } }
+.sign-in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; border-radius: 14px; background: var(--soft); font-size: 14px; }
+.sign-in p { flex: 1 1 260px; margin: 0; color: var(--quiet); }
+.sign-in b { display: block; color: #19191b; font-weight: 550; }
+.info .tag { margin-right: 2px; padding: 1px 6px; border-radius: 6px; background: var(--soft); color: var(--quiet); font-size: 12px; font-weight: 520; }
+.info .tag[data-required] { color: #19191b; background: var(--line); }
 .skeleton { animation: skeleton-in .2s .12s both; }
 .skeleton i, .skeleton b { display: block; background: var(--line); border-radius: 7px; animation: skeleton 1.4s ease-in-out infinite; }
 .skeleton > i { width: min(240px,60%); height: 26px; border-radius: 9px; margin: 14px 0 30px; }
@@ -462,8 +473,7 @@ main.settings-page {
   padding: 32px 24px 64px;
 }
 .settings-scroll:hover { scrollbar-color: #0003 transparent; }
-#settings, .settings-center { max-width: 900px; margin: auto; }
-#settings { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: clamp(32px, 5vw, 72px); }
+#settings { max-width: 900px; margin: auto; display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: clamp(32px, 5vw, 72px); }
 .settings-side { position: sticky; top: 0; align-self: start; }
 #settings-nav { display: grid; gap: 2px; margin: 20px -10px 0; }
 #settings-nav a {
@@ -480,19 +490,18 @@ main.settings-page {
 #settings-nav a:hover { background: var(--hover); }
 #settings-nav [aria-current] { background: var(--soft); color: inherit; }
 #category { display: none; width: auto; }
-.settings-head, .settings-page .actions, #bar, .skill-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.settings-head { justify-content: space-between; margin-bottom: 20px; }
+.settings-page .actions, #bar, .skill-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .settings-page h1, .settings-page h2, .settings-page h3, .settings-page p { margin: 0; }
 main.settings-page h2 { font-size: 19px; font-weight: 590; line-height: 1.5; letter-spacing: -.03em; margin-bottom: 6px; }
 .settings-page h3 { font-weight: 560; font-size: 15px; margin-top: 16px; }
-.settings-page * + h2, #workspace, #workspace section + section { margin-top: 28px; }
+.settings-page * + h2 { margin-top: 28px; }
 .settings-page :is(p:not([role="alert"]), small, footer, summary, .pref-note) { color: var(--quiet); font-size: 14px; font-weight: 400; }
 .settings-page small { display: block; font-size: 13px; }
 .settings-page :is(summary, button, .trigger) { max-width: 100%; }
 .settings-page summary { cursor: pointer; padding: 9px 0; }
 .settings-page summary:hover { color: inherit; }
 .settings-page p + p { margin-top: 8px; }
-.settings-page :is(section, .settings-head) a { font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.settings-page section a { font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .settings-page footer { width: auto; padding: 0; margin: 32px 0 0; font-size: 13px; }
 .settings-page code { font-size: .92em; }
 .settings-page :is(input:not([type="checkbox"]), .trigger, textarea) { min-width: 0; max-width: 100%; }
@@ -514,7 +523,7 @@ main.settings-page h2 { font-size: 19px; font-weight: 590; line-height: 1.5; let
 #update-action:not(.primary) { flex: none; background: white; border: 1px solid #0002; box-shadow: var(--shadow-sm); }
 .setting-row > :is(input:not([type="checkbox"]), .trigger) { width: min(42%, 200px); }
 .setting-row + .setting-row, .provider + .provider, .skill-group + .skill-group, .assignment + .assignment,
-.skill-block, .new-skill, .deleted, #workspace details + details { border-top: 1px solid var(--line); }
+.skill-block, .new-skill, .deleted { border-top: 1px solid var(--line); }
 .setting-field, .new-skill { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin: 14px 0; font-size: 14px; font-weight: 500; }
 .setting-switch {
   flex: none;
@@ -557,10 +566,6 @@ main.settings-page h2 { font-size: 19px; font-weight: 590; line-height: 1.5; let
 #bar { border: 1px solid #0001; margin: 10px auto 16px; padding: 6px 6px 6px 16px; border-radius: 16px; box-shadow: var(--shadow-md); font-size: 14px; }
 #bar span { margin-right: 12px; }
 #panel-update { align-self: center; padding-inline: 20px; }
-#view-workspace .settings-center { max-width: 720px; }
-#workspace summary { color: inherit; font-size: 15px; font-weight: 500; }
-#workspace summary small { display: inline; margin-left: 6px; }
-.project-info { padding: 4px 0 16px; }
 .local-grid { display: grid; grid-template-columns: minmax(230px, 30%) minmax(0,1fr); gap: 36px; }
 .file-list { display: block; }
 .file-list .file { display: block; width: 100%; text-align: left; }

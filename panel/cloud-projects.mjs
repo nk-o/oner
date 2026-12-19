@@ -214,7 +214,7 @@ export async function cloudFile(key, range, res) {
   return true;
 }
 
-// The Projects page in Workspace: team projects with their repositories, rules and open tasks.
+// Team projects with their repositories, rules and open tasks, for a team project's details.
 export async function cloudWorkspace(project) {
   if (sessionStatus() !== 'signed_in') return null;
   try {

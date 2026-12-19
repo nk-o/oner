@@ -1,12 +1,13 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Status } from './status';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { priorityRank } from '../project-model.mjs';
 import { archived, completed, current, choices, clean, params, participants, path, personPath, projectSearchText, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem, type Workspace } from './model';
 import { ImageButton } from './images';
 import { navigate, organize } from './store';
 import { Picker } from './controls';
+import { request } from './settings-api';
 import { External, Initial, ItemRow, List, Mark, ProjectRow } from './rows';
 
 function Stack({id,items}: {id:string; items: RecordItem[]}) {
@@ -89,16 +90,44 @@ function NewProject() {
   </form>;
 }
 
+function DirectoryRow({project}: {project: Project}) {
+  const {workspace} = useProjects();
+  const access = accessLabel(project, workspace(project.scope));
+  return <a className="row" href={path({project: project.id})}><Mark id={project.id}/>
+    <span className="name"><span>{project.name}</span>{project.description && <small>{project.description}</small>}
+      {access && <small className="narrow">{access}</small>}</span>
+    {access && <small>{access}</small>}
+  </a>;
+}
+
+// One page for every project: each Oner Cloud workspace, then the projects on this computer.
 export function Directory() {
-  const {projects,projectFor} = useProjects();
+  const {projects,projectFor,workspaces,cloud: session} = useProjects();
   const cloud = useCloud();
   const [query,setQuery] = useState('');
   const matches = projects.filter(p => projectSearchText(p).toLowerCase().includes(query.trim().toLowerCase()));
-  return <main><h1>Projects</h1>
+  const groups = Map.groupBy(matches, p => p.scope ?? '');
+  const local = projectFor('personal');
+  return <main className="directory"><h1>Projects</h1>
     <input type="search" aria-label="Find a project" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)}/>
-    {matches.map(p => <ProjectRow key={p.id} project={p}/>)}
+    {[...new Set([...Object.keys(workspaces), ...groups.keys()])].filter(Boolean).map(scope => (groups.has(scope) || !query) && <section key={scope}>
+      <h2>{workspaces[scope]?.name ?? 'Oner Cloud'}{workspaces[scope]?.writer && <small>Signed in as {workspaces[scope].writer}</small>}</h2>
+      {groups.get(scope)?.map(p => <DirectoryRow key={p.id} project={p}/>) ?? <small>No team projects yet.</small>}
+    </section>)}
+    {local && session !== 'signed_in' && !query && <section>
+      <h2>Team projects</h2>
+      <div className="sign-in">
+        <p><b>{session === 'expired' ? 'Your Oner Cloud session expired' : 'Team projects live in Oner Cloud'}</b>
+          Sign in to see and share them. Projects on this computer keep working without it.</p>
+        <a className="primary" href="/?view=settings&section=cloud">{session === 'expired' ? 'Sign in again' : 'Sign in'}</a>
+      </div>
+    </section>}
+    {groups.has('') && <section>
+      <h2>On this computer<small>No account needed</small></h2>
+      {groups.get('')!.map(p => <DirectoryRow key={p.id} project={p}/>)}
+    </section>}
     {!matches.length && <small>No matching projects.</small>}
-    {(projectFor('personal') || cloud) && <NewProject/>}
+    {(local || cloud) && <NewProject/>}
   </main>;
 }
 
@@ -251,6 +280,34 @@ export function People() {
   </main>;
 }
 
+type Guidance = {
+  rules: {mandatory: boolean; roles?: string[]; text: string; when?: string}[];
+  tasks: {goal: string; repo: string; status: string; next?: string}[];
+  repos: {repo: string; role: string}[];
+};
+
+// What agents follow and work on in a team project, kept in Oner Cloud beside it.
+function ForAgents({project}: {project: Project}) {
+  const [data,setData] = useState<Guidance | null>();
+  useEffect(() => {
+    request<Guidance>('workspace?' + new URLSearchParams({project: project.id.split(':').at(-1)!})).then(setData, () => setData(null));
+  },[project.id]);
+  if (data === null) return <><h3>Rules for agents</h3><small role="alert">Could not read them. Refresh to try again.</small></>;
+  if (!data) return null;
+  const rules = data.rules.toSorted((a,b) => Number(b.mandatory) - Number(a.mandatory));
+  // A repository the cloud cannot turn into a link, such as an SSH address, is missing from Links.
+  const repos = data.repos.filter(r => !project.links?.some(link => link.title === r.repo));
+  return <>
+    {!!repos.length && !project.links?.length && <h3>Links and repositories</h3>}
+    {repos.map(r => <div key={r.repo}><code>{r.repo}</code>{r.role && <small>{r.role}</small>}</div>)}
+    {!!rules.length && <h3>Rules for agents</h3>}
+    {rules.map((r,i) => <div className="rule" key={i}><span className="tag" data-required={r.mandatory || undefined}>{r.mandatory ? 'Required' : 'Advice'}</span>
+      {' '}{r.text}<small>{[r.roles?.join(', ') || 'All roles', r.when].filter(Boolean).join(' · ')}</small></div>)}
+    {!!data.tasks.length && <h3>Agent tasks in progress</h3>}
+    {data.tasks.map((t,i) => <div key={i}>{t.goal}<small>{[t.status, t.repo, t.next].filter(Boolean).join(' · ')}</small></div>)}
+  </>;
+}
+
 export function ProjectInfo({project}: {project:Project}) {
   const {projects,workspace,workspaceLabel} = useProjects();
   const cloud = useCloud();
@@ -268,6 +325,7 @@ export function ProjectInfo({project}: {project:Project}) {
     {cloud && (editable(project) || project.id === 'personal') && <MoveProject key={project.id} project={project} cloud={cloud}/>}
     {!!project.links?.length && <h3>Links and repositories</h3>}
     {project.links?.map(link => <div key={link.url}><External url={link.url} title={link.title}/>{link.role && <small>{link.role}</small>}</div>)}
+    {team?.members && <ForAgents key={'agents:' + project.id} project={project}/>}
     {!!related.length && <h3>Connected projects</h3>}
     {related.map(p => <ProjectRow key={p.id} project={p}/>)}
   </div>;

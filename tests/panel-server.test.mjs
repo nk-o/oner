@@ -901,7 +901,7 @@ test('a server left from before an update of this checkout is replaced', async (
     clean = await browser.newPage();
     clean.setDefaultTimeout(5000);
     await clean.route('https://**', route => route.abort());
-    await clean.goto(url('/?view=workspace'));
+    await clean.goto(url('/?view=settings'));
   }
   const before = await (await fetch(url('/api/panel'))).json();
   execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'update']);

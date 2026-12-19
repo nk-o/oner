@@ -107,7 +107,7 @@ export async function wake() {
 }
 
 let latest: Snapshot | undefined;
-const settingsView = (url: URL) => ['settings','workspace'].includes(url.searchParams.get('view') ?? '');
+const settingsView = (url: URL) => url.searchParams.get('view') === 'settings';
 // Settings open in their own window on the desktop, and a page with unsaved work asks before it goes,
 // so those still load a new document.
 function routable(url: URL) {
