@@ -43,9 +43,15 @@ export type Values = Record<string, string | null>;
 export type Destination = Project | RecordItem;
 export type DraftTarget = Pick<Project, 'id'|'scope'> | Pick<RecordItem, 'uuid'|'scope'>;
 export type Save = (change: Change, target: Destination) => Promise<{state?: string}>;
-export const params = new URLSearchParams(location.search);
-export const agents = params.get('agents') === '1';
-export const view = params.get('view');
+export let params = new URLSearchParams(location.search);
+export let agents = params.get('agents') === '1';
+export let view = params.get('view');
+// The page changes address without reloading, so these follow it.
+export function readLocation() {
+  params = new URLSearchParams(location.search);
+  agents = params.get('agents') === '1';
+  view = params.get('view');
+}
 export const path = (values: Record<string,string>) =>
   '/projects?' + new URLSearchParams(agents ? { ...values, agents: '1' } : values);
 export const recordPath = (item: Pick<RecordItem, 'uuid'|'scope'>) => path(recordParams(item));

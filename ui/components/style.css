@@ -377,3 +377,12 @@ form.edit-project p { margin: 0; }
 form.edit-project :is(input, textarea) { padding: 8px 10px; background: var(--soft); border-radius: 9px; }
 form.edit-project textarea { min-height: 90px; resize: vertical; }
 .info button.edit-project { margin-top: 8px; display: flex; }
+.skeleton { animation: skeleton-in .2s .12s both; }
+.skeleton i, .skeleton b { display: block; background: var(--line); border-radius: 7px; animation: skeleton 1.4s ease-in-out infinite; }
+.skeleton > i { width: min(240px,60%); height: 26px; border-radius: 9px; margin: 14px 0 30px; }
+.skeleton > div { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; }
+.skeleton b { width: 25px; height: 25px; flex: none; border-radius: 50%; }
+.skeleton div i { height: 13px; }
+@keyframes skeleton { 50% { opacity: .5; } }
+@keyframes skeleton-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton i, .skeleton b { animation: none; } }

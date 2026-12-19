@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
-import { agents, params, projectData, type Data, type Drafts, type Save, type Snapshot, type Values } from './model';
+import { agents, params, projectData, readLocation, type Data, type Drafts, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -34,8 +34,11 @@ async function post(path: string, body: object) {
   return result;
 }
 
-type State = {data?: Data; lost?: boolean; error?: boolean};
-let state: State = {};
+// `page` keys what is on screen, so each address starts with fresh components as a page load did;
+// `waiting` marks a page shown from the last snapshot before the panel answered for its address, and
+// `whole` names the last page the panel read in full, team records included.
+type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; page: string; whole?: string};
+let state: State = {page: location.pathname + location.search + location.hash};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
 function publish(update: Partial<State>) {
@@ -77,9 +80,10 @@ async function update() {
     url.searchParams.set('scope', params.get('scope')!);
   }
   pending = true;
+  const page = state.page;
   try {
     const response = await fetch(url, {headers});
-    if (!response.ok) throw new Error('Could not load projects.');
+    if (!response.ok) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
     const result: Snapshot = await response.json();
     if (request !== id) return;
     if (result.cloud !== 'signed_in') team = undefined;
@@ -88,15 +92,84 @@ async function update() {
     } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
       Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces});
     }
-    publish({data: projectData(result), lost: false});
+    latest = result;
+    publish({data: projectData(result), lost: false, waiting: false, ...(!result.cloudUnavailable && {whole: page})});
+  } catch (error) {
+    // A newer request answers for the page on screen.
+    if (request === id) throw error;
   } finally {
     if (request === id) pending = false;
   }
 }
 
 export async function wake() {
-  try { await update(); } catch { publish({lost:true}); }
+  try { await update(); } catch { publish({lost:true, waiting:false}); }
 }
+
+let latest: Snapshot | undefined;
+const settingsView = (url: URL) => ['settings','workspace'].includes(url.searchParams.get('view') ?? '');
+// Settings open in their own window on the desktop, and a page with unsaved work asks before it goes,
+// so those still load a new document.
+function routable(url: URL) {
+  const here = new URL(location.href);
+  return !!latest && url.origin === here.origin && ['/','/projects'].includes(url.pathname) && !settingsView(url) &&
+    !settingsView(here) && !document.querySelector('[data-dirty]') &&
+    !(url.hash && url.pathname + url.search === here.pathname + here.search);
+}
+
+function show() {
+  readLocation();
+  publish({data: projectData(latest!), waiting: true, page: location.pathname + location.search + location.hash});
+  update().catch(error => {
+    // Oner Cloud answers 401 once the session ends; loading the address shows its sign-in page, as a link did.
+    if (error.status === 401) location.reload();
+    else publish({lost:true, waiting:false});
+  });
+}
+
+// Each entry's place in history, so Back over unsaved work can return to the page on screen.
+let index = history.state?.index ?? 0;
+history.replaceState({...history.state, index}, '');
+let leaving: string | undefined;
+// A link to a place on the same page adds an entry without state; it belongs to that page.
+addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index}, ''); });
+
+export function navigate(href: string) {
+  const url = new URL(href, location.href);
+  if (!routable(url)) return location.assign(url);
+  if (url.href === location.href) history.replaceState({index}, '', url);
+  else history.pushState({index: ++index}, '', url);
+  show();
+}
+
+addEventListener('click', event => {
+  if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = (event.target as Element).closest?.('a[href]') as HTMLAnchorElement | null;
+  if (!link || link.target || link.hasAttribute('download') || !routable(new URL(link.href))) return;
+  event.preventDefault();
+  navigate(link.href);
+});
+
+addEventListener('popstate', () => {
+  if (leaving) {
+    // Back at the page on screen: leaving it now asks first, as it did before.
+    const target = leaving;
+    leaving = undefined;
+    return location.assign(target);
+  }
+  const next = history.state?.index ?? 0;
+  if (settingsView(new URL(location.href)) || !latest) return;
+  if (state.page.split('#')[0] === location.pathname + location.search) {
+    index = next;
+    return;
+  }
+  if (document.querySelector('[data-dirty]')) {
+    leaving = location.href;
+    return history.go(index - next);
+  }
+  index = next;
+  show();
+});
 
 export async function load() {
   try {
