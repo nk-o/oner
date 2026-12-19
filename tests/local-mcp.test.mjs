@@ -56,10 +56,16 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   const read = await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
   assert.deepEqual(read.comments.map(c => c.body), ['Planted three rows']);
   assert.match((await call('read_record', { id: 'ON-99' })).error, /No local record/);
+  const { name: me } = await call('read_me', {});
+  const owned = { operation: randomUUID(), project, title: 'Water the beds', assignee: me, executor: 'Amp · Claude Opus 5.5' };
+  await call('create_record', owned);
+  const again = await call('create_record', owned);
+  assert.deepEqual([again.assignee, again.executor], [me, 'Amp · Claude Opus 5.5']);
 
   const script = "import { projects } from './panel/projects.mjs'; console.log(JSON.stringify(projects()))";
   const { execFileSync } = await import('node:child_process');
   const app = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env }));
   assert.deepEqual(app.projects.map(p => p.name), ['Personal', 'Garden']);
-  assert.deepEqual(app.items.map(i => [i.title, i.status, i.project]), [['Plant tomatoes', 'Done', project]]);
+  assert.deepEqual(app.items.map(i => [i.title, i.status, i.project, i.assignee, i.executor]),
+    [['Plant tomatoes', 'Done', project, null, null], ['Water the beds', 'To do', project, me, 'Amp · Claude Opus 5.5']]);
 });

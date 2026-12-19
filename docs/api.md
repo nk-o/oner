@@ -43,7 +43,8 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
 
 A personal record has no `scope`. A team record has the cloud's `scope`, the SHA-256 of its
 address, and its project id reads `team:<scope>:<cloud project id>`. Values for `kind`, `bucket`
-and `status` are in `ui/project-model.mjs`.
+and `status` are in `ui/project-model.mjs`. An `executor` reads `Agent · Model`, such as `Amp · Claude Opus 5.5`;
+the app shows the model maker's logo for it and Working while the record is In progress.
 
 Changes to `POST /api/projects`:
 
@@ -76,7 +77,7 @@ loopback redirect; the authorization server describes itself at
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/records?project=&query=&all=true` | Record summaries. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
-| `POST /api/records` | `{ operation, project, title, description?, kind? }`; `operation` becomes the uuid. |
+| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor? }`; `operation` becomes the uuid. `assignee` is a member's name. |
 | `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. |
 | `POST /api/records/{uuid}/comments` | `{ operation, text }`. |
 | `GET /api/tasks?project=` | Technical tasks of a project and their attempts. |
