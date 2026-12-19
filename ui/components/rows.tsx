@@ -95,7 +95,8 @@ export function ItemRow({item, context = false, compact = false, activity = fals
   const project = projectFor(item.project);
   const scope = project?.scope === item.scope ? null :
     item.scope ? workspaceLabel(item.scope) ?? 'Oner Cloud' : 'Local';
-  const meta = [context ? project && projectLabel(project) : !compact && item.executor, scope, item.agentActivity && 'Agent',
+  const urgent = item.priority && item.priority.value > 0 && item.priority.value <= 2 && item.priority.name;
+  const meta = [urgent, context ? project && projectLabel(project) : !compact && item.executor, scope, item.agentActivity && 'Agent',
     activity && when(item.updatedAt)].filter(Boolean).join(' · ');
   const assignee = item.assignee && roster(item.scope).includes(item.assignee) && item.assignee;
   const status = !isDocument(item.kind) && item.status;
