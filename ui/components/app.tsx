@@ -74,7 +74,7 @@ function Skeleton() {
   </main>;
 }
 
-function Work({waiting}: {waiting?: boolean}) {
+function Work({waiting, read}: {waiting?: boolean; read: boolean}) {
   const {item,original,project} = useProjects();
   const [open,setOpen] = useState(desktop.matches);
   useEffect(() => {
@@ -85,8 +85,9 @@ function Work({waiting}: {waiting?: boolean}) {
   const title = item?.title ?? project?.name ?? params.get('person') ?? (view === 'projects' ? 'Projects' : view === 'people' ? 'People' : 'Home');
   useEffect(() => { document.title = title + ' · Oner'; },[title]);
   // A team record in the list comes without its text and discussion until the panel reads it whole.
-  if (waiting && (params.has('item') ? !item || item.shared : params.has('project') && !project)) return <Skeleton/>;
-  if (params.has('item') ? !item : params.has('project') && !project) {
+  const missing = params.has('item') ? !item || (item.shared && !read) : params.has('project') && !project;
+  if (waiting && missing) return <Skeleton/>;
+  if (missing) {
     const uuid = params.get('item');
     const scope = params.get('scope') || undefined;
     const projectId = params.get('project') ?? '';
@@ -110,19 +111,22 @@ function Work({waiting}: {waiting?: boolean}) {
 }
 
 function App() {
-  const {data,error,waiting,page} = usePanel();
+  const {data,error,waiting,page,whole} = usePanel();
   // A page load announced the new page's title; a page shown in place says it here.
   const [heard,setHeard] = useState('');
   const shown = useRef(page);
+  const unheard = useRef(false);
   useEffect(() => {
-    if (page === shown.current || waiting) return;
-    shown.current = page;
-    const timer = setTimeout(() => setHeard(document.title));
+    if (page !== shown.current) [shown.current, unheard.current] = [page, true];
+    if (!unheard.current || waiting) return;
+    unheard.current = false;
+    setHeard('');
+    const timer = setTimeout(() => setHeard(document.title), 50);
     return () => clearTimeout(timer);
   },[page,waiting]);
   return <Context.Provider value={data ? context(data) : null}><p aria-live="polite" className="sr-only">{heard}</p><Fragment key={page}>
     <Header ready={!!data}/>
-    {settings ? <Settings/> : data ? <Work waiting={waiting}/> :
+    {settings ? <Settings/> : data ? <Work waiting={waiting} read={whole === page}/> :
       error ? <main>Could not load projects. <a href={location.href}>Retry</a></main> : <Skeleton/>}
   </Fragment></Context.Provider>;
 }

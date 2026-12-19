@@ -35,8 +35,9 @@ async function post(path: string, body: object) {
 }
 
 // `page` keys what is on screen, so each address starts with fresh components as a page load did;
-// `waiting` marks a page shown from the last snapshot before the panel answered for its address.
-type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; page: string};
+// `waiting` marks a page shown from the last snapshot before the panel answered for its address, and
+// `whole` names the last page the panel read in full, team records included.
+type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; page: string; whole?: string};
 let state: State = {page: location.pathname + location.search + location.hash};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
@@ -79,6 +80,7 @@ async function update() {
     url.searchParams.set('scope', params.get('scope')!);
   }
   pending = true;
+  const page = state.page;
   try {
     const response = await fetch(url, {headers});
     if (!response.ok) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
@@ -91,7 +93,7 @@ async function update() {
       Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces});
     }
     latest = result;
-    publish({data: projectData(result), lost: false, waiting: false});
+    publish({data: projectData(result), lost: false, waiting: false, ...(!result.cloudUnavailable && {whole: page})});
   } catch (error) {
     // A newer request answers for the page on screen.
     if (request === id) throw error;
@@ -155,8 +157,12 @@ addEventListener('popstate', () => {
     leaving = undefined;
     return location.assign(target);
   }
-  if (settingsView(new URL(location.href)) || !latest || state.page.split('#')[0] === location.pathname + location.search) return;
   const next = history.state?.index ?? 0;
+  if (settingsView(new URL(location.href)) || !latest) return;
+  if (state.page.split('#')[0] === location.pathname + location.search) {
+    index = next;
+    return;
+  }
   if (document.querySelector('[data-dirty]')) {
     leaving = location.href;
     return history.go(index - next);
