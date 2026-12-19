@@ -46,7 +46,11 @@ address, and its project id reads `team:<scope>:<cloud project id>`. A team proj
 may see it, or is `null` when the whole workspace may; a workspace's `members` holds
 `{ id, name }` of everyone in it and `memberId` the signed-in member's id. Values for `kind`, `bucket`
 and `status` are in `ui/project-model.mjs`. An `executor` reads `Agent · Model`, such as `Amp · Claude Opus 5.5`;
-the app shows the model maker's logo for it and Working while the record is In progress.
+the app shows the model maker's logo for it. `working` is `{ executor, holder, since, seenAt }` while an
+agent's work session on the record is live, else null, and the app shows Working only then. An agent
+opens a session with the MCP tool `start_work`, keeps it live with `report_work` or any edit or comment
+of its own on the record, and closes it with `end_work`; 15 minutes of silence end it too. Only the
+member who opened a session can renew or end it, and only on a record they can see.
 
 Changes to `POST /api/projects`:
 
