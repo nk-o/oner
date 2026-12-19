@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Status } from './status';
 import { useState } from 'react';
+import { priorityRank } from '../project-model.mjs';
 import { archived, completed, current, choices, clean, params, participants, path, personPath, projectSearchText, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem, type Workspace } from './model';
 import { ImageButton } from './images';
@@ -26,7 +27,8 @@ function Stack({id,items}: {id:string; items: RecordItem[]}) {
 
 // These wait on a person and come first, the last one on top.
 const waiting = ['In review','Needs decision'];
-const prioritize = (a: RecordItem,b: RecordItem) => waiting.indexOf(b.status) - waiting.indexOf(a.status);
+// Then by priority; the sort is stable, so equal ones keep the newest first.
+const prioritize = (a: RecordItem,b: RecordItem) => waiting.indexOf(b.status) - waiting.indexOf(a.status) || priorityRank(a) - priorityRank(b);
 
 export function Home() {
   const {items} = useProjects();

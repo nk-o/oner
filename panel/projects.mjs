@@ -2,7 +2,7 @@ import { constants, lstatSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { buckets, closed, homeBucket, isMedia, kinds, statuses } from '../ui/project-model.mjs';
+import { buckets, closed, homeBucket, isMedia, kinds, priorities, priorityLevel, priorityOf, statuses } from '../ui/project-model.mjs';
 import { archiveMark, archiveState, fileRecords, storedBucket } from './project-archive.mjs';
 import { changeImage, imageAction, privateImages, privateLogo } from './project-images.mjs';
 import { mediaTypes, saveProjectMedia } from './project-media.mjs';
@@ -25,6 +25,7 @@ const fields = {
   assignee: value => value === null || present(value),
   executor: value => value === null || present(value),
   plan: value => value === null || present(value),
+  priority: value => value === null || priorities.includes(value),
 };
 
 function invalidEditField(key, value) {
@@ -47,7 +48,7 @@ function apply(body, items, local, available, roster) {
       uuid, project, id: 'ON-' + (local.items.length + 1),
       title, kind, description,
       bucket: homeBucket(kind), status: 'To do', creator: roster?.me ?? 'Me',
-      assignee: null, executor: null, plan: null, comments: [], createdAt: updatedAt, updatedAt,
+      assignee: null, executor: null, plan: null, priority: null, comments: [], createdAt: updatedAt, updatedAt,
     });
     return { uuid };
   }
@@ -65,15 +66,16 @@ function apply(body, items, local, available, roster) {
       const problem = invalidEditField(key, value);
       if (problem) return problem;
       if (key === 'project' && !available.has(value)) return { status: 400, reason: 'invalid', error: 'Invalid field.' };
-      if (value === item[key]) continue;
+      const stored = key === 'priority' ? priorityLevel(item.priority) : item[key] ?? null;
+      if (value === stored) continue;
       if (key === 'assignee' && value !== null && roster && !roster.people.includes(value)) {
         return { status: 400, reason: 'assignee', error: 'Choose an assignee from People.' };
       }
       if (key === 'bucket' && value === 'archive' && item.openSubtasks) {
         return { status: 400, reason: 'invalid', error: 'Finish its open subtasks before archiving this record.' };
       }
-      if ((item[key] ?? null) !== body.before[key]) conflicts[key] = item[key] ?? null;
-      else patch[key] = value;
+      if (stored !== body.before[key]) conflicts[key] = stored;
+      else patch[key] = key === 'priority' ? priorityOf(value) : value;
     }
     if (Object.keys(conflicts).length) return body.operation ? { ...conflict, conflicts } : conflict;
   } else {
