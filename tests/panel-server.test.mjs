@@ -364,7 +364,7 @@ test('project capture keeps its scope, retries once and searches only visible an
 test('Home asks where a new task goes and then offers the project used last', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  seed([{ ...sourceItem, kind: 'task', bucket: 'work', status: 'To do' }]);
+  seed([{ ...sourceItem, id: 'HOME-1', uuid: 'home-ask', title: 'Answer from Home', kind: 'task', bucket: 'work', status: 'To do' }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -373,9 +373,9 @@ test('Home asks where a new task goes and then offers the project used last', {
   await page.goto(url('/'));
   const input = page.locator('footer textarea');
   await choose(page, 'footer [role=combobox]', 'Ask');
-  await input.fill('guide');
+  await input.fill('HOME-1');
   await input.press('Enter');
-  await page.locator('#answer a', { hasText: 'Field guide' }).waitFor();
+  await page.locator('#answer a', { hasText: 'Answer from Home' }).waitFor();
   assert.match(await page.locator('#answer').textContent(), /All projects/);
   await choose(page, 'footer [role=combobox]', 'Task');
   const picker = page.locator('footer').getByRole('button', { name: 'Project', exact: true });
