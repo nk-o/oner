@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
-import { agents, params, projectData, type Data, type Drafts, type Save, type Snapshot, type Values } from './model';
+import { agents, params, projectData, readLocation, type Data, type Drafts, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -34,8 +34,10 @@ async function post(path: string, body: object) {
   return result;
 }
 
-type State = {data?: Data; lost?: boolean; error?: boolean};
-let state: State = {};
+// `page` keys what is on screen, so each address starts with fresh components as a page load did;
+// `waiting` marks a page shown from the last snapshot before the panel answered for its address.
+type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; page: string};
+let state: State = {page: location.pathname + location.search + location.hash};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
 function publish(update: Partial<State>) {
@@ -88,15 +90,56 @@ async function update() {
     } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
       Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces});
     }
-    publish({data: projectData(result), lost: false});
+    latest = result;
+    publish({data: projectData(result), lost: false, waiting: false});
   } finally {
     if (request === id) pending = false;
   }
 }
 
 export async function wake() {
-  try { await update(); } catch { publish({lost:true}); }
+  try { await update(); } catch { publish({lost:true, waiting:false}); }
 }
+
+let latest: Snapshot | undefined;
+const settingsView = (url: URL) => ['settings','workspace'].includes(url.searchParams.get('view') ?? '');
+// Settings open in their own window on the desktop, and a page with unsaved work asks before it goes,
+// so those still load a new document.
+function routable(url: URL) {
+  const here = new URL(location.href);
+  return !!latest && url.origin === here.origin && ['/','/projects'].includes(url.pathname) && !settingsView(url) &&
+    !settingsView(here) && !document.querySelector('[data-dirty]') &&
+    !(url.hash && url.pathname + url.search === here.pathname + here.search);
+}
+
+function show() {
+  readLocation();
+  publish({data: projectData(latest!), waiting: true, page: location.pathname + location.search + location.hash});
+  void wake();
+}
+
+export function navigate(href: string) {
+  const url = new URL(href, location.href);
+  if (!routable(url)) return location.assign(url);
+  if (url.href === location.href) history.replaceState(null, '', url);
+  else history.pushState(null, '', url);
+  show();
+}
+
+addEventListener('click', event => {
+  if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = (event.target as Element).closest?.('a[href]') as HTMLAnchorElement | null;
+  if (!link || link.target || link.hasAttribute('download') || !routable(new URL(link.href))) return;
+  event.preventDefault();
+  navigate(link.href);
+});
+
+addEventListener('popstate', () => {
+  if (settingsView(new URL(location.href)) || !latest || state.page.split('#')[0] === location.pathname + location.search) return;
+  // Unsaved work: reloading at the new address asks first, as leaving did before.
+  if (document.querySelector('[data-dirty]')) return location.reload();
+  show();
+});
 
 export async function load() {
   try {

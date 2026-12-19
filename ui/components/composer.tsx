@@ -6,6 +6,7 @@ import { Picker } from './controls';
 import { DraftCopy, useDraft } from './forms';
 import { ProjectPicker } from './rows';
 import { choices, clean, current, params, recordPath, useProjects } from './model';
+import { navigate } from './store';
 
 // The project a new record from Home went to last, on this device.
 const lastProject = 'oner:composer-project';
@@ -132,7 +133,7 @@ export function Composer() {
         }
         edit('');
         if (href && document.querySelector('main form[data-dirty], .metadata form[data-dirty]')) setCreated(href);
-        else if (href) requestAnimationFrame(() => location.assign(href));
+        else if (href) requestAnimationFrame(() => navigate(href));
       } catch (e) { setPosted(''); setError((e as Error).message); }
       finally { setBusy(false); }
     }}>

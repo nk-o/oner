@@ -1,5 +1,5 @@
 import { Icon } from './icons';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Menu } from '@base-ui/react/menu';
 import { Tip, Summary } from './controls';
@@ -14,10 +14,12 @@ import { Settings } from './settings';
 import { Unsaved } from './unsaved';
 
 const settings = ['settings','workspace'].includes(view ?? '');
-const toggle = new URL(location.href);
-if (agents) toggle.searchParams.delete('agents');
-else toggle.searchParams.set('agents','1');
-const agentLabel = agents ? 'Hide agent activity' : 'Show agent activity';
+function agentToggle() {
+  const url = new URL(location.href);
+  if (agents) url.searchParams.delete('agents');
+  else url.searchParams.set('agents','1');
+  return url.href;
+}
 
 function Refresh() {
   const {workspaces} = useProjects();
@@ -55,7 +57,7 @@ function Header({ready}: {ready:boolean}) {
           <Menu.Popup data-slot="dropdown-menu-content" className="menu">
             {Object.entries({settings:'Settings',workspace:'Workspace'}).map(([key,title]) =>
               <Menu.LinkItem key={key} href={'/?view=' + key} className="option">{title}</Menu.LinkItem>)}
-            {!settings && <Menu.LinkItem href={toggle.href} className="option">{agentLabel}</Menu.LinkItem>}
+            {!settings && <Menu.LinkItem href={agentToggle()} className="option">{agents ? 'Hide agent activity' : 'Show agent activity'}</Menu.LinkItem>}
           </Menu.Popup>
         </Menu.Positioner></Menu.Portal>
       </Menu.Root>
@@ -65,7 +67,14 @@ function Header({ready}: {ready:boolean}) {
 
 const desktop = matchMedia('(min-width: 860px)');
 
-function Work() {
+function Skeleton() {
+  return <main className="skeleton" aria-busy="true">
+    <span role="status" className="sr-only">Loading projects…</span>
+    <i/>{[72,54,64,46,58].map(width => <div key={width}><b/><i style={{width: width + '%'}}/></div>)}
+  </main>;
+}
+
+function Work({waiting}: {waiting?: boolean}) {
   const {item,original,project} = useProjects();
   const [open,setOpen] = useState(desktop.matches);
   useEffect(() => {
@@ -76,6 +85,7 @@ function Work() {
   const title = item?.title ?? project?.name ?? params.get('person') ?? (view === 'projects' ? 'Projects' : view === 'people' ? 'People' : 'Home');
   useEffect(() => { document.title = title + ' · Oner'; },[title]);
   if (params.has('item') ? !item : params.has('project') && !project) {
+    if (waiting) return <Skeleton/>;
     const uuid = params.get('item');
     const scope = params.get('scope') || undefined;
     const projectId = params.get('project') ?? '';
@@ -85,7 +95,7 @@ function Work() {
         <DraftCopy unavailable item={{uuid,scope}} surface="Save details" label="Unsaved details"/>
         <DraftCopy unavailable item={{uuid,scope}} surface="composer" label="Unsaved comment"/>
       </> : <DraftCopy unavailable item={{id:projectId,scope:projectId.split(':')[1]}} surface="composer" label="Unsaved entry"/>}
-      {original?.agentActivity ? <a href={toggle.href}>Show this record</a> : <a href="/">Back home</a>}</main>;
+      {original?.agentActivity ? <a href={agentToggle()}>Show this record</a> : <a href="/">Back home</a>}</main>;
   }
   return <>
     {(item || project) && <details className="metadata" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
@@ -99,12 +109,12 @@ function Work() {
 }
 
 function App() {
-  const {data,error} = usePanel();
-  return <Context.Provider value={data ? context(data) : null}>
+  const {data,error,waiting,page} = usePanel();
+  return <Context.Provider value={data ? context(data) : null}><Fragment key={page}>
     <Header ready={!!data}/>
-    {settings ? <Settings/> : data ? <Work/> :
-      <main>{error ? <>Could not load projects. <a href={location.href}>Retry</a></> : 'Loading projects…'}</main>}
-  </Context.Provider>;
+    {settings ? <Settings/> : data ? <Work waiting={waiting}/> :
+      error ? <main>Could not load projects. <a href={location.href}>Retry</a></main> : <Skeleton/>}
+  </Fragment></Context.Provider>;
 }
 
 createRoot(document.getElementById('app')!).render(<App/>);

@@ -287,7 +287,7 @@ export function Description({item,value,onChange,ready,busy}: {busy?:boolean; it
   return <>
     <input name="description" type="hidden" value={value}/>
     <div className="body" ref={host}/>
-    {failed && <p role="alert">Could not load the editor. <a href={location.href}>Reload</a></p>}
+    {failed && <p role="alert">Could not load the editor. <a href={location.href} onClick={event => { event.preventDefault(); location.reload(); }}>Reload</a></p>}
     {editor && onChange && <>
       <input hidden ref={picker} type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime"
         onChange={e => { add(editor,[...e.target.files!],editor.state.selection.from); e.target.value=''; }}/>

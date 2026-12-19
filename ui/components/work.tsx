@@ -5,7 +5,7 @@ import { priorityRank } from '../project-model.mjs';
 import { archived, completed, current, choices, clean, params, participants, path, personPath, projectSearchText, recordPath,
   resource, useProjects, when, agents, type Project, type RecordItem, type Workspace } from './model';
 import { ImageButton } from './images';
-import { organize } from './store';
+import { navigate, organize } from './store';
 import { Picker } from './controls';
 import { External, Initial, ItemRow, List, Mark, ProjectRow } from './rows';
 
@@ -78,7 +78,7 @@ function NewProject() {
     setError('');
     try {
       const {id} = await organize({action:'project', name, ...(cloud && {team: cloud.version, members})});
-      location.href = path({project:id!});
+      navigate(path({project:id!}));
     } catch (err) { setError((err as Error).message); setBusy(false); }
   }}>
     <input aria-label="New project name" placeholder={cloud ? 'New project' : 'New project on this computer'} value={name} maxLength={200}
@@ -144,7 +144,7 @@ function MoveProject({project,cloud}: {project: Project; cloud: Workspace}) {
     setError('');
     try {
       const {id} = await organize({action:'move', project:project.id, team:cloud.version});
-      location.href = path({project:id!});
+      navigate(path({project:id!}));
     } catch (err) { setError((err as Error).message); setBusy(false); }
   }}>
     <p>Only you will see it in {cloud.name}, and you can share it there later. Its records, comments and files move with it; labels,

@@ -189,6 +189,15 @@ test('one application links project work and settings', {
   await page.getByRole('link', { name: 'Oner home' }).click();
   await page.waitForSelector('footer textarea');
   assert.equal(page.url(), url('/'));
+  // Moving between pages keeps the document: the page shows them from what it already loaded.
+  await page.evaluate(() => { window.stayed = true; });
+  await page.getByRole('link', { name: 'Projects', exact: true }).click();
+  await page.waitForSelector('main a.row');
+  assert.equal(page.url(), url('/projects?view=projects'));
+  assert.equal(await page.title(), 'Projects · Oner');
+  await page.goBack();
+  await page.waitForFunction(() => document.title === 'Home · Oner');
+  assert.equal(await page.evaluate(() => window.stayed), true);
   assert.deepEqual(external, []);
 });
 
