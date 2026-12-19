@@ -67,6 +67,9 @@ export function Properties({item}: {item: RecordItem}) {
   const keys = Object.keys(labels) as Key[];
   const fields = Object.fromEntries(keys.map(key => [key,item[key] ?? '']));
   const teamName = workspaceLabel(item.scope);
+  // Read only for now, so in the editable sheet it lines up with the pickers' text.
+  const priority = (padded: boolean) => item.priority?.value ?
+    <div className="field"><small>Priority</small>{padded ? <span className="px-2">{item.priority.name}</span> : item.priority.name}</div> : null;
   const extra: Record<string,ReactNode> = {Topic:item.groupTitle,Area:item.area,Milestone:item.milestone,Labels:item.labels?.join(', '),
     Creator:item.creator,Updated:when(item.updatedAt),'Import note':item.reason};
   if (item.assignee && !names.includes(item.assignee)) extra['Original assignee'] = item.assignee;
@@ -96,7 +99,7 @@ export function Properties({item}: {item: RecordItem}) {
         key === 'status' ? <span className="status"><Status value={item.status}/>{item.status}</span> :
         key === 'bucket' ? buckets[item.bucket as keyof typeof buckets] :
         key === 'kind' ? cap(item.kind) : key === 'executor' && item.executor ? <span className="status"><Agent name={item.executor} size={16}/>{item.executor}</span> :
-        item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
+        item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}{priority(false)}</div>
     </> : <Edit item={item} fields={fields} label="Save details">{(values,edit,dirty) => <>
       <div className="quick">
         {['In progress','Paused'].includes(values.status) && <button type="button" disabled={dirty}
@@ -116,7 +119,7 @@ export function Properties({item}: {item: RecordItem}) {
           missing={key === 'assignee' ? 'Outside team' : undefined}
           icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name} scope={item.scope}/> :
             key === 'status' ? value => <Status value={value}/> :
-            key === 'executor' ? value => value && <Agent name={value} size={16}/> : undefined}/>))}</div>
+            key === 'executor' ? value => value && <Agent name={value} size={16}/> : undefined}/>))}{priority(true)}</div>
     </>}</Edit>}
     {Object.values(extra).some(Boolean) && <details><Summary>Source and details</Summary>
       {Object.entries(extra).map(([key,value]) => value && <div key={key} className="field"><small>{key}</small>{value}</div>)}
