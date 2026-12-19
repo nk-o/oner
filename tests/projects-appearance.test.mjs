@@ -128,6 +128,45 @@ test('work that waits on a person leads its project and keeps its own icon', chr
   assert.ok(await page.locator('.menu .options').evaluate(list => list.scrollHeight <= list.clientHeight));
 });
 
+test('subtasks fold into their main task, which counts every level and lists the open ones', chromiumTest, async t => {
+  const record = (id, title, extra = {}) => ({ id, uuid: 'u-' + id, title, project: 'personal', kind: 'task', bucket: 'work',
+    status: 'To do', assignee: 'Rae', description: '', comments: [], plan: 'Now', ...extra });
+  const items = [
+    record('S-1', 'Main task'),
+    record('S-2', 'Open part', { parentId: 'S-1' }),
+    record('S-3', 'Finished part', { parentId: 'S-1', status: 'Done' }),
+    record('S-4', 'Deeper part', { parentId: 'S-2' }),
+    record('S-5', 'Decision part', { parentId: 'S-1', status: 'Needs decision' }),
+    record('S-6', 'Unassigned part', { parentId: 'S-1', assignee: undefined }),
+    record('S-7', 'Part for Sam', { parentId: 'S-1', assignee: 'Sam' }),
+    record('S-8', 'Closed main', { status: 'Done' }),
+    record('S-9', 'Left open', { parentId: 'S-8' }),
+  ];
+  const page = await projectsPage(t, {
+    items, projects: [{ id: 'personal', name: 'Studio' }], people: ['Rae', 'Sam'], workspaces: {}, projectAliases: {},
+  });
+  await page.goto(origin + '?project=personal');
+  await page.locator('main .row').first().waitFor();
+  assert.deepEqual(await page.locator('main .row .name > span').allInnerTexts(),
+    ['Decision part', 'Main task', 'Part for Sam', 'Left open']);
+  assert.deepEqual(await page.locator('main .row .name small').allInnerTexts(),
+    ['Part of Main task', 'Part of Main task', 'Part of Closed main']);
+  const progress = page.getByRole('button', { name: '1 of 6 subtasks done' });
+  assert.equal(await progress.innerText(), '1/6');
+  await progress.click();
+  const lines = page.locator('.subtasks .option');
+  const names = () => lines.evaluateAll(links => links.map(link => link.querySelector('span').textContent));
+  assert.deepEqual(await names(), ['Open part, To do', 'Deeper part, To do', 'Decision part, Needs decision',
+    'Unassigned part, To do', 'Part for Sam, To do']);
+  await page.getByRole('button', { name: '1 done' }).click();
+  assert.equal((await names()).at(-1), 'Finished part, Done');
+  await lines.first().click();
+  await page.waitForURL(/item=u-S-2/);
+  await page.goto(origin + '?project=personal');
+  await page.locator('main div.row').click({ position: { x: 400, y: 20 } });
+  await page.waitForURL(/item=u-S-1/);
+});
+
 test('a saved team status is the precondition of the next edit', chromiumTest, async t => {
   const scope = 'a'.repeat(64);
   const project = 'team:' + scope + ':p-aaaaaaaaaa';

@@ -96,6 +96,31 @@ export function projectData(data: Snapshot) {
     readOnly: i.readOnly || (sharedDestination(i) && workspace(i.scope)?.readOnly),
     comments: i.comments.filter(c => agents || !c.agentActivity),
   })).sort((a,b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0));
+  // Same rule as relatedItem: an id within the record's scope, the record's project breaking a tie.
+  const byId = Map.groupBy(items, i => (i.scope ?? '') + ' ' + i.id);
+  const parents = new Map<RecordItem, RecordItem>();
+  for (const i of items) {
+    const matches = i.parentId ? byId.get((i.scope ?? '') + ' ' + i.parentId) ?? [] : [];
+    const found = matches.length === 1 ? matches : matches.filter(m => m.project === i.project);
+    if (found.length === 1 && found[0] !== i) parents.set(i, found[0]);
+  }
+  const ancestors = (i: RecordItem) => {
+    const list: RecordItem[] = [];
+    for (let p = parents.get(i); p && !list.includes(p); p = parents.get(p)) list.push(p);
+    return list;
+  };
+  const subtaskLists = Map.groupBy([...parents.keys()].flatMap(i => ancestors(i).map(main => [main, i] as const)), ([main]) => main);
+  // Every level below a task, finished ones included.
+  const subtasks = (main: RecordItem) => subtaskLists.get(main)?.map(([,i]) => i) ?? [];
+  const parentOf = (i: RecordItem) => parents.get(i);
+  // A subtask folds into a task listed with it, unless it needs a decision or someone else owns it.
+  const fold = (list: RecordItem[]) => {
+    const listed = new Set(list);
+    return list.filter(i => {
+      const main = ancestors(i).find(a => listed.has(a));
+      return !main || i.status === 'Needs decision' || (!!i.assignee && i.assignee !== main.assignee);
+    });
+  };
   const select = (list: RecordItem[]): RecordItem | undefined => itemFor(list, params.get('item'), scope);
   const item = select(items);
   const activeScope = scope || project?.scope;
@@ -105,7 +130,7 @@ export function projectData(data: Snapshot) {
     target && 'uuid' in target ? target.uuid : target?.id ?? view ?? 'home', false, surface,
   ];
   return { ...data, items, originals, original: select(originals), item, workspace, workspaceLabel, roster, personSuffix,
-    projectFor, resolveProject, projectSuffix, projectLabel, project, activeScope, address };
+    projectFor, resolveProject, projectSuffix, projectLabel, project, activeScope, address, subtasks, parentOf, fold };
 }
 
 export type Data = ReturnType<typeof projectData>;
