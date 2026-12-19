@@ -29,7 +29,7 @@ test('Projects separates task artwork from status and keeps the editor on screen
     id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status, kind: 'task', bucket: 'work',
     title: ['Verify renewal', 'Preview receipt'][i] ?? 'Sample ' + i,
     description: 'Select this text', comments: [], plan: 'Now',
-    priority: [null, { value: 1, name: 'Urgent' }, { value: 2, name: 'High' }, { value: 3, name: 'Medium' }][i] ?? null,
+    priority: [{ value: 1, name: 'Urgent' }, { value: 2, name: 'High' }, { value: 3, name: 'Medium' }][i] ?? null,
   }));
   const page = await projectsPage(t, {
     items, projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},
@@ -38,7 +38,7 @@ test('Projects separates task artwork from status and keeps the editor on screen
   const rows = page.locator('main .row');
   await rows.first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  assert.deepEqual(await rows.allInnerTexts(), ['Sample 6', 'Verify renewal']);
+  assert.deepEqual(await rows.allInnerTexts(), ['Sample 6', 'Verify renewal\nUrgent']);
   const verify = rows.nth(1);
   assert.equal(await verify.locator('.badge').getAttribute('aria-label'), 'Check');
   assert.equal(await verify.locator('svg.status-icon').getAttribute('aria-label'), 'In progress');
@@ -82,17 +82,21 @@ test('Projects separates task artwork from status and keeps the editor on screen
   await page.getByRole('button', { name: 'Status', exact: true }).click();
   await page.getByRole('button', { name: 'To do', exact: true }).click();
   assert.equal(await rows.count(), 2);
-  assert.match(await rows.filter({ hasText: 'Preview receipt' }).innerText(), /Urgent/);
-  assert.match(await rows.filter({ hasText: 'Sample 2' }).innerText(), /High/);
+  assert.match(await rows.filter({ hasText: 'Preview receipt' }).innerText(), /High/);
+  assert.doesNotMatch(await rows.filter({ hasText: 'Sample 2' }).innerText(), /Medium/);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto(origin + '?item=sample-3');
-  await page.locator('.metadata .field', { hasText: 'Priority' }).filter({ hasText: 'Medium' }).waitFor();
+  await page.goto(origin + '?item=sample-2');
+  const priority = page.locator('.metadata').getByRole('combobox', { name: 'Priority', exact: true });
+  assert.match(await priority.innerText(), /Medium/);
+  await priority.click();
+  assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['None', 'Urgent', 'High', 'Medium', 'Low']);
 });
 
 test('work that waits on a person leads its project and keeps its own icon', chromiumTest, async t => {
   const items = ['In progress', 'In review', 'Done', 'Needs decision', 'Awaiting release'].map((status, i) => ({
     id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status, kind: 'task', bucket: 'work',
     title: status + ' task', description: '', comments: [], plan: 'Now',
+    priority: i === 4 ? { value: 2, name: 'High' } : null,
   }));
   const page = await projectsPage(t, {
     items, projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},
@@ -104,6 +108,7 @@ test('work that waits on a person leads its project and keeps its own icon', chr
   await page.goto(origin + '?project=personal');
   await rows.first().waitFor();
   assert.deepEqual(await page.locator('.group h2').allInnerTexts(), ['Needs decision\n1', 'In review\n1', 'Now\n2']);
+  assert.deepEqual(await page.locator('.group').nth(2).locator('.row .name > span').allInnerTexts(), ['Awaiting release task', 'In progress task']);
   assert.equal(await page.locator('.status-icon').nth(1).getAttribute('aria-label'), 'In review');
   const icons = await page.locator('svg.status-icon').evaluateAll(nodes => nodes.map(node => node.querySelector('path').getAttribute('fill')));
   assert.equal(new Set(icons).size, 3);

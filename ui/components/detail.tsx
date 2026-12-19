@@ -1,7 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import { Status, statusOptions } from './status';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { buckets, contentLink, homeBucket, isDocument, kinds, mediaPath, relatedItem } from '../project-model.mjs';
+import { buckets, contentLink, homeBucket, isDocument, kinds, mediaPath, priorities, priorityLevel, relatedItem } from '../project-model.mjs';
 import { bareLink } from './link';
 import { Picker, Summary } from './controls';
 import { Description } from './editor';
@@ -49,7 +49,7 @@ function CopyPrompt({item}: {item: RecordItem}) {
   </div>;
 }
 
-const labels = {status:'Status',assignee:'Assignee',executor:'Executor',project:'Project',bucket:'Filed in',kind:'Kind',plan:'Plan'};
+const labels = {status:'Status',assignee:'Assignee',executor:'Executor',project:'Project',bucket:'Filed in',kind:'Kind',plan:'Plan',priority:'Priority'};
 type Key = keyof typeof labels;
 // An archived main task would take its open subtasks out of sight.
 const {archive,...openBuckets} = buckets;
@@ -63,13 +63,11 @@ export function Properties({item}: {item: RecordItem}) {
   const options = {
     status:statusOptions(item.status),assignee:{'':'Unassigned',...Object.fromEntries(names.map(name => [name,name]))},
     executor:{'':'None',...choices(executors)},bucket:item.openSubtasks ? openBuckets : buckets,kind:choices(kinds),plan:{'':'None',...choices(plans)},
+    priority:{'':'None',...choices(priorities)},
   };
   const keys = Object.keys(labels) as Key[];
-  const fields = Object.fromEntries(keys.map(key => [key,item[key] ?? '']));
+  const fields = Object.fromEntries(keys.map(key => [key,(key === 'priority' ? priorityLevel(item.priority) : item[key]) ?? '']));
   const teamName = workspaceLabel(item.scope);
-  // Read only for now, so in the editable sheet it lines up with the pickers' text.
-  const priority = (padded: boolean) => item.priority?.value ?
-    <div className="field"><small>Priority</small>{padded ? <span className="px-2">{item.priority.name}</span> : item.priority.name}</div> : null;
   const extra: Record<string,ReactNode> = {Topic:item.groupTitle,Area:item.area,Milestone:item.milestone,Labels:item.labels?.join(', '),
     Creator:item.creator,Updated:when(item.updatedAt),'Import note':item.reason};
   if (item.assignee && !names.includes(item.assignee)) extra['Original assignee'] = item.assignee;
@@ -98,8 +96,8 @@ export function Properties({item}: {item: RecordItem}) {
       <div className="sheet">{keys.map(key => field(key, key === 'project' ? projectFor(item.project)?.name :
         key === 'status' ? <span className="status"><Status value={item.status}/>{item.status}</span> :
         key === 'bucket' ? buckets[item.bucket as keyof typeof buckets] :
-        key === 'kind' ? cap(item.kind) : key === 'executor' && item.executor ? <span className="status"><Agent name={item.executor} size={16}/>{item.executor}</span> :
-        item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}{priority(false)}</div>
+        key === 'kind' ? cap(item.kind) : key === 'priority' ? priorityLevel(item.priority) ?? 'None' : key === 'executor' && item.executor ? <span className="status"><Agent name={item.executor} size={16}/>{item.executor}</span> :
+        item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
     </> : <Edit item={item} fields={fields} label="Save details">{(values,edit,dirty) => <>
       <div className="quick">
         {['In progress','Paused'].includes(values.status) && <button type="button" disabled={dirty}
@@ -119,7 +117,7 @@ export function Properties({item}: {item: RecordItem}) {
           missing={key === 'assignee' ? 'Outside team' : undefined}
           icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name} scope={item.scope}/> :
             key === 'status' ? value => <Status value={value}/> :
-            key === 'executor' ? value => value && <Agent name={value} size={16}/> : undefined}/>))}{priority(true)}</div>
+            key === 'executor' ? value => value && <Agent name={value} size={16}/> : undefined}/>))}</div>
     </>}</Edit>}
     {Object.values(extra).some(Boolean) && <details><Summary>Source and details</Summary>
       {Object.entries(extra).map(([key,value]) => value && <div key={key} className="field"><small>{key}</small>{value}</div>)}

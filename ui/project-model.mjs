@@ -1,6 +1,11 @@
 export const kinds = ['task', 'bug', 'idea', 'document', 'reference'];
 export const buckets = { work: 'Work', review: 'To sort', library: 'Library', archive: 'Archive' };
 export const statuses = ['Backlog', 'To do', 'In progress', 'In review', 'Needs decision', 'Paused', 'Done', 'Canceled', 'Duplicate'];
+// Linear's levels, stored as { value, name } with Urgent as 1. Writes name the level or send null.
+export const priorities = ['Urgent', 'High', 'Medium', 'Low'];
+export const priorityLevel = priority => priority?.value > 0 && priorities.includes(priority.name) ? priority.name : null;
+export const priorityOf = name => priorities.includes(name) ? { value: priorities.indexOf(name) + 1, name } : null;
+export const priorityRank = item => priorityLevel(item.priority) ? item.priority.value : priorities.length + 1;
 export const isDocument = kind => kind === 'document' || kind === 'reference';
 export const homeBucket = kind => isDocument(kind) ? 'library' : 'work';
 export const closed = item =>

@@ -361,6 +361,26 @@ test('project capture keeps its scope, retries once and searches only visible an
   assert.equal(comments.at(-1).body, 'Review the notes');
 });
 
+test('a priority set in the task panel is saved and survives a reload', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  seed([{ ...sourceItem, uuid: 'ranked', kind: 'task', bucket: 'work', status: 'To do', priority: { value: 0, name: 'No priority' } }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/projects?item=ranked'));
+  const picker = page.locator('.metadata').getByRole('combobox', { name: 'Priority', exact: true });
+  assert.match(await picker.innerText(), /None/);
+  await choose(page, '.metadata [role=combobox][aria-label=Priority]', 'High');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.waitForFunction(() => !document.querySelector('.metadata form[data-dirty]'));
+  assert.deepEqual((await getProjects()).items.find(i => i.uuid === 'ranked').priority, { value: 2, name: 'High' });
+  await page.reload();
+  assert.match(await picker.innerText(), /High/);
+});
+
 test('Home asks where a new task goes and then offers the project used last', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {

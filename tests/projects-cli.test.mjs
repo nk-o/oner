@@ -71,7 +71,7 @@ test('Projects CLI shows the values an edit accepts before the edit', t => {
   assert.deepEqual(cli('list').allowed, allowed);
   assert.deepEqual(cli('search', { project }).allowed, allowed);
   const set = (field, value, status = 0) => cli('edit', { project, uuid, operation: randomUUID(),
-    before: { [field]: cli('read', { project, uuid }).item[field] ?? null }, changes: { [field]: value } }, status);
+    before: { [field]: (field === 'priority' ? cli('read', { project, uuid }).item.priority?.name : cli('read', { project, uuid }).item[field]) ?? null }, changes: { [field]: value } }, status);
   for (const [field, values] of Object.entries(allowed)) {
     for (const value of values) assert.equal(set(field, value).state, 'confirmed', field + ': ' + value);
   }
