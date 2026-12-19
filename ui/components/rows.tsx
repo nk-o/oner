@@ -79,10 +79,10 @@ export function ProjectPicker({value, onChange, item}: {value: string; onChange:
     (p.scope === item.scope && (!item.shared || p.shared)));
   const options = Object.fromEntries(available.map(p => [p.id, projectLabel(p, available)]));
   const selected = projectFor(value);
-  if (!Object.hasOwn(options, value)) options[value] = selected ? projectLabel(selected) : 'Unavailable project';
-  return <div className="project"><Picker label="Project" options={options} value={value}
+  if (value && !Object.hasOwn(options, value)) options[value] = selected ? projectLabel(selected) : 'Unavailable project';
+  return <div className="project"><Picker label="Project" options={options} value={value} missing="Choose project"
     searchText={item?.scope ? undefined : id => { const p = projectFor(id); return p && projectSearchText(p); }}
-    onChange={onChange} searchable icon={id => <Mark id={id}/>}/></div>;
+    onChange={onChange} searchable icon={id => id && <Mark id={id}/>}/></div>;
 }
 
 export function ProjectRow({project}: {project: Project}) {
