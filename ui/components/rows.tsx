@@ -3,6 +3,7 @@ import { Status } from './status';
 import { contentLink, isDocument } from '../project-model.mjs';
 import { cap, path, projectSearchText, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
+import { Icon, type IconName } from './icons';
 
 const paints = ['#8060e9', '#0cad80', '#ef8b24', '#eb5372', '#4184ed', '#747780'];
 const shapes: Record<string, [number,string,string,string]> = {
@@ -55,6 +56,18 @@ export function Initial({name,scope}: {name: string; scope?: string}) {
   return <Portrait name={name} src={image ? image.src : undefined}/>;
 }
 
+// An executor reads "Agent · Model", such as "Amp · Claude Opus 5.5"; the model's maker picks the logo.
+const makers: [RegExp, IconName][] = [[/claude|opus|sonnet|haiku|fable|mythos/i,'claude'],[/gpt|codex|openai/i,'openai'],[/gemini/i,'gemini'],[/grok/i,'grok']];
+const maker = (executor: string) => makers.find(([words]) => words.test(executor.split('·').at(-1) ?? ''))?.[1] ?? 'agent';
+
+// Unlabeled where visible text beside the logo already names the executor.
+export function Agent({name, size = 18, labeled = false}: {name: string; size?: number; labeled?: boolean}) {
+  return <span className="agent-logo" data-maker={maker(name)} {...labeled ? {role: 'img', 'aria-label': name} : {'aria-hidden': true}}>
+    <Icon name={maker(name)} size={size}/></span>;
+}
+
+export const working = (item: Pick<RecordItem,'status'|'executor'>) => item.status === 'In progress' && !!item.executor;
+
 export function Mark({id}: {id: string}) {
   const project = useProjects().projectFor(id);
   return <Portrait name={project?.name ?? '?'} logo src={project?.logo?.src}/>;
@@ -89,10 +102,11 @@ export function ItemRow({item, context = false, compact = false, activity = fals
   const row = <a className="row" href={recordPath(item)}>
     <Kind item={item} size={compact ? 31 : 21}/>
     <span className="name flex-1 min-w-0"><span>{item.title}</span>{meta && <small>{meta}</small>}</span>
+    {item.executor && <span className="agent"><Agent name={item.executor} labeled={context || compact}/>{working(item) && <small className="working">Working</small>}</span>}
     {!compact && assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee} scope={item.scope}/></span>}
     {status && <Status value={status} standalone/>}
   </a>;
-  return <Tip label={[status, item.id, assignee].filter(Boolean).join(' · ')}>{row}</Tip>;
+  return <Tip label={[status, item.id, assignee, item.executor && 'by ' + item.executor].filter(Boolean).join(' · ')}>{row}</Tip>;
 }
 
 export function List({items, context, compact}: {items: RecordItem[]; context?: boolean; compact?: boolean}) {
