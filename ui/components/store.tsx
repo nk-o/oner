@@ -108,7 +108,7 @@ export async function wake() {
 
 let latest: Snapshot | undefined;
 const settingsView = (url: URL) => url.searchParams.get('view') === 'settings';
-// Settings open in their own window on the desktop, and a page with unsaved work asks before it goes,
+// Settings keep their own history of sections, and a page with unsaved work asks before it goes,
 // so those still load a new document.
 function routable(url: URL) {
   const here = new URL(location.href);
