@@ -419,12 +419,8 @@ form.edit-project p { margin: 0; }
 form.edit-project :is(input, textarea) { padding: 8px 10px; background: var(--soft); border-radius: 9px; }
 form.edit-project textarea { min-height: 90px; resize: vertical; }
 .info button.edit-project { margin-top: 8px; display: flex; }
-.directory section { margin-top: 30px; }
-.directory h2 { margin: 0 0 6px; }
-.directory h2 small { margin-left: auto; font-weight: 430; }
-.directory .row .name small { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-.directory .row .name .narrow { display: none; }
-@media (max-width: 560px) { .directory .row .name .narrow { display: -webkit-box; } .directory .row > small { display: none; } }
+.directory input[type=search] { margin-bottom: 36px; }
+.directory .row :is(.project-mark,.logo) { width: 21px; height: 21px; font-size: 11px; }
 .sign-in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; border-radius: 14px; background: var(--soft); font-size: 14px; }
 .sign-in p { flex: 1 1 260px; margin: 0; color: var(--quiet); }
 .sign-in b { display: block; color: #19191b; font-weight: 550; }

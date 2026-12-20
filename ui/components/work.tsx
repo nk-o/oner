@@ -90,16 +90,6 @@ function NewProject() {
   </form>;
 }
 
-function DirectoryRow({project}: {project: Project}) {
-  const {workspace} = useProjects();
-  const access = accessLabel(project, workspace(project.scope));
-  return <a className="row" href={path({project: project.id})}><Mark id={project.id}/>
-    <span className="name"><span>{project.name}</span>{project.description && <small>{project.description}</small>}
-      {access && <small className="narrow">{access}</small>}</span>
-    {access && <small>{access}</small>}
-  </a>;
-}
-
 // One page for every project: each Oner Cloud workspace, then the projects on this computer.
 export function Directory() {
   const {projects,projectFor,workspaces,cloud: session} = useProjects();
@@ -108,13 +98,16 @@ export function Directory() {
   const matches = projects.filter(p => projectSearchText(p).toLowerCase().includes(query.trim().toLowerCase()));
   const groups = Map.groupBy(matches, p => p.scope ?? '');
   const local = projectFor('personal');
-  return <main className="directory"><h1>Projects</h1>
+  // The same groups and rows as a project's task lists.
+  const group = (name: string, list?: Project[]) => <section className="group" key={name}>
+    <h2>{name}{list && <small>{list.length}</small>}</h2>
+    {list ? <div className="list">{list.map(p => <a key={p.id} className="row" href={path({project: p.id})}><Mark id={p.id}/>{p.name}</a>)}</div> : <small>No team projects yet.</small>}
+  </section>;
+  return <main className="directory"><h1 className="project-title">Projects</h1>
     <input type="search" aria-label="Find a project" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)}/>
-    {[...new Set([...Object.keys(workspaces), ...groups.keys()])].filter(Boolean).map(scope => (groups.has(scope) || !query) && <section key={scope}>
-      <h2>{workspaces[scope]?.name ?? 'Oner Cloud'}{workspaces[scope]?.writer && <small>Signed in as {workspaces[scope].writer}</small>}</h2>
-      {groups.get(scope)?.map(p => <DirectoryRow key={p.id} project={p}/>) ?? <small>No team projects yet.</small>}
-    </section>)}
-    {local && session !== 'signed_in' && !query && <section>
+    {[...new Set([...Object.keys(workspaces), ...groups.keys()])].filter(Boolean)
+      .map(scope => (groups.has(scope) || !query) && group(workspaces[scope]?.name ?? 'Oner Cloud', groups.get(scope)))}
+    {local && session !== 'signed_in' && !query && <section className="group">
       <h2>Team projects</h2>
       <div className="sign-in">
         <p><b>{session === 'expired' ? 'Your Oner Cloud session expired' : 'Team projects live in Oner Cloud'}</b>
@@ -122,10 +115,7 @@ export function Directory() {
         <a className="primary" href="/?view=settings&section=cloud">{session === 'expired' ? 'Sign in again' : 'Sign in'}</a>
       </div>
     </section>}
-    {groups.has('') && <section>
-      <h2>On this computer<small>No account needed</small></h2>
-      {groups.get('')!.map(p => <DirectoryRow key={p.id} project={p}/>)}
-    </section>}
+    {groups.has('') && group('On this computer', groups.get(''))}
     {!matches.length && <small>No matching projects.</small>}
     {(local || cloud) && <NewProject/>}
   </main>;
