@@ -1,11 +1,11 @@
 // The Oner desktop app: the local server (panel/server.mjs) runs in this process and the interface
 // opens in windows with tabs. Data stays where the CLI keeps it, in ~/.oner, so both see the same projects.
 // The app's own settings and its open windows are kept in its user data folder.
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, net, screen, shell, clipboard } from 'electron';
+import { app, BaseWindow, dialog, ipcMain, Menu, net, screen, shell, clipboard } from 'electron';
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import * as updates from './updates.mjs';
-import { contextMenu, tabsPage, TabWindow, webPreferences } from './window.mjs';
+import { tabsPage, TabWindow } from './window.mjs';
 
 const primary = app.requestSingleInstanceLock();
 if (!primary) app.quit();
@@ -15,7 +15,6 @@ const repository = 'https://github.com/nk-o/oner';
 const windows = new Set();
 let origin;
 let focusedWindow;
-let settingsWindow;
 let quitting = false;
 let lastClosed;
 const pendingLinks = [];
@@ -57,7 +56,6 @@ function restorable(state) {
     bounds: visible ? { ...size, x: bounds.x, y: bounds.y } : size };
 }
 
-const isSettings = url => url.pathname === '/' && url.searchParams.get('view') === 'settings';
 const link = path => 'oner://open' + path;
 function linkPath(value) {
   try {
@@ -68,7 +66,6 @@ function linkPath(value) {
 
 const hooks = {
   get origin() { return origin; },
-  settings: isSettings,
   route, link, changed,
   openWindow: state => newWindow(state),
   focused: window => { focusedWindow = window; },
@@ -91,9 +88,8 @@ function newWindow(state) {
 }
 
 const tabWindow = base => base && [...windows].find(window => window.base.id === base.id);
-const settingsFocused = () => !!settingsWindow && BaseWindow.getFocusedWindow()?.id === settingsWindow.id;
 const currentWindow = () => tabWindow(BaseWindow.getFocusedWindow()) ?? focusedWindow ?? [...windows].at(-1);
-const currentContents = () => settingsFocused() ? settingsWindow.webContents : currentWindow()?.contents;
+const currentContents = () => currentWindow()?.contents;
 
 function reveal(base) {
   if (base.isMinimized()) base.restore();
@@ -107,7 +103,6 @@ function route(href, disposition = 'foreground-tab', from) {
     if (/^(https?|mailto):$/.test(url.protocol)) void shell.openExternal(url.href);
     return;
   }
-  if (isSettings(url)) return openSettings(url.search);
   const path = url.pathname + url.search + url.hash;
   const target = from ?? currentWindow();
   if (disposition === 'new-window' || !target) return newWindow({ paths: [path] });
@@ -122,36 +117,6 @@ function openLink(value) {
   route(origin + path);
 }
 
-function openSettings(search = '?view=settings') {
-  if (settingsWindow) {
-    if (new URLSearchParams(search).has('section')) void settingsWindow.loadURL(origin + '/' + search);
-    return reveal(settingsWindow);
-  }
-  // Shown at once, as tab windows are: waiting for ready-to-show left it hidden on some Macs.
-  settingsWindow = new BrowserWindow({
-    width: 980, height: 720, minWidth: 420, minHeight: 480, title: 'Settings', backgroundColor: '#ffffff',
-    ...(mac ? {} : { icon: join(import.meta.dirname, 'icon.png') }), webPreferences,
-  });
-  settingsWindow.setMenuBarVisibility(false);
-  const contents = settingsWindow.webContents;
-  contents.setWindowOpenHandler(({ url, disposition }) => {
-    route(url, disposition);
-    return { action: 'deny' };
-  });
-  // The settings window keeps to settings; the rest of the app opens in a tab.
-  contents.on('will-navigate', event => {
-    const url = new URL(event.url);
-    if (url.origin === origin && url.pathname === '/' && url.searchParams.get('view') === 'settings') return;
-    event.preventDefault();
-    route(event.url);
-  });
-  contents.on('context-menu', (_, params) => contextMenu(contents, params, {
-    origin, link, open: (target, disposition) => route(new URL(target, origin).href, disposition),
-  }).popup({ window: settingsWindow }));
-  settingsWindow.on('closed', () => { settingsWindow = null; });
-  void settingsWindow.loadURL(origin + '/' + search);
-}
-
 // Updates.
 let update = { state: 'idle' };
 let found;
@@ -164,7 +129,7 @@ function setUpdate(next) {
   const moved = next.state !== update.state;
   update = next;
   if (moved) buildMenu();
-  for (const contents of [...[...windows].map(window => window.strip.webContents), settingsWindow?.webContents]) contents?.send('update', update);
+  for (const window of windows) for (const contents of [window.strip.webContents, ...window.tabs.map(tab => tab.view.webContents)]) contents.send('update', update);
 }
 
 // Where this copy of the app can replace itself: a writable app bundle or AppImage, not a disk image or a dev checkout.
@@ -284,7 +249,6 @@ ipcMain.on('tab', (event, action, id, index) => {
 function go(path) {
   const window = currentWindow();
   if (!window) return newWindow({ paths: [path] });
-  if (settingsFocused()) return route(origin + path);
   void window.contents.loadURL(origin + path);
 }
 
@@ -292,7 +256,7 @@ function buildMenu() {
   const check = { label: 'Check for Updates…', enabled: !['checking', 'downloading'].includes(update.state), click: () => checkForUpdates({ dialogs: true }) };
   if (update.state === 'ready') Object.assign(check, { label: `Restart to Update to ${update.version}`, click: installUpdate });
   if (update.state === 'downloading') check.label = `Downloading Oner ${update.version}…`;
-  const settingsItem = { label: mac ? 'Settings…' : 'Settings', accelerator: 'CmdOrCtrl+,', click: () => openSettings() };
+  const settingsItem = { label: mac ? 'Settings…' : 'Settings', accelerator: 'CmdOrCtrl+,', click: () => go('/?view=settings') };
   const about = { label: 'About Oner', click: () => app.showAboutPanel() };
   const contents = () => currentContents();
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -317,8 +281,7 @@ function buildMenu() {
       } },
       { type: 'separator' },
       { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => {
-        if (settingsFocused()) settingsWindow.close();
-        else tabWindow(BaseWindow.getFocusedWindow())?.close();
+        tabWindow(BaseWindow.getFocusedWindow())?.close();
       } },
       { label: 'Close Window', accelerator: 'Shift+CmdOrCtrl+W', click: () => BaseWindow.getFocusedWindow()?.close() },
       ...(mac ? [] : [{ type: 'separator' }, settingsItem, { type: 'separator' }, { role: 'quit' }]),

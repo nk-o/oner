@@ -64,7 +64,7 @@ export class TabWindow {
   /** The window's state when it started closing its tabs, which may still ask to stay. */
   closing = null;
 
-  /** hooks: origin, settings(url), route(url, disposition, from), openWindow(state), link(path), changed(), focused(window),
+  /** hooks: origin, route(url, disposition, from), openWindow(state), link(path), changed(), focused(window),
    * closing(window), stayed(). */
   constructor(hooks, { bounds, maximized, paths = ['/'], active = 0 } = {}) {
     this.hooks = hooks;
@@ -118,7 +118,7 @@ export class TabWindow {
     });
     contents.on('will-navigate', event => {
       const url = new URL(event.url);
-      if (url.origin === hooks.origin && !hooks.settings(url)) return;
+      if (url.origin === hooks.origin) return;
       event.preventDefault();
       hooks.route(event.url, 'foreground-tab', this);
     });
