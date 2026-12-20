@@ -14,3 +14,13 @@ projects; [docs/api.md](docs/api.md) is the contract between them.
   `panel/cloud.mjs` and does nothing while signed out.
 - For one test file, run `node --test tests/panel-workspace.test.mjs`. For a browser case in an Amp orb, run `PLAYWRIGHT_CORE="$HOME/.cache/oner-playwright/node_modules/playwright-core" node --test --test-name-pattern='subtasks fold' tests/projects-appearance.test.mjs`.
 - For the full suite, run `node --test tests/` with the same `PLAYWRIGHT_CORE` path in an orb. Without it, browser tests skip. The desktop test needs the root dependencies installed.
+
+## Releases
+
+A release is a `chore(release): X.Y.Z` pull request that changes `version` in `package.json` and `package-lock.json`, then a `vX.Y.Z` tag on its merge commit. It ships everything merged since the last tag. Choose the version from what those changes give the person using Oner, read in `git log <last tag>..origin/main`, not from the `feat` or `fix` in their subjects:
+
+- Patch: fixes, and changes to what already exists, such as a new control on an existing page, a reworked layout, or speed. Subtasks folding into their main task (#241) and Working showing only during a live session (#228) are patches.
+- Minor: something the user could not do before, such as a new page, a new kind of record, or a new CLI command or MCP tool, or a change other clients notice: a new shape in `docs/api.md` or in the files under `~/.oner/workspace`. Desktop tabs and updates (#230) and personal projects in Oner Cloud (#222) are minors.
+- 1.0 and any later major only when the user names it.
+
+When you propose a release, name the version and the change that sets it.
