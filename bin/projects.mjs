@@ -8,7 +8,7 @@ import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, 
 const commands = {
   search: ['query', 'all'],
   read: ['id', 'uuid', 'reference'],
-  create: ['operation', 'title', 'kind', 'description'],
+  create: ['operation', 'title', 'kind', 'description', 'parentId'],
   edit: ['operation', 'uuid', 'before', 'changes', 'replace', 'replacesOperation'],
   comment: ['operation', 'uuid', 'text'],
 };
@@ -32,6 +32,7 @@ assignee  null or a name from allowed in search or read. Personal without that l
 project  the id of a writable project, from list
 title, description, executor and plan take text. null clears executor, plan or priority.
 read returns priority as { value, name }; before and changes name the level.
+parentId  the id of the main task in the same project, or null for none.
 
 Only confirmed writes exit 0. Check state and error in the JSON response.`;
 
@@ -97,7 +98,8 @@ function cloudWrite(action, data) {
   if (action !== 'create') requireInput(present(uuid), 'Read the item first and supply its uuid.');
   if (action === 'create') {
     requireInput(present(data.title), 'Give the record a title.');
-    const created = post('/api/records', { operation, project, title: data.title, description: data.description, kind: data.kind ?? 'task' });
+    const created = post('/api/records', { operation, project, title: data.title, description: data.description, kind: data.kind ?? 'task',
+      ...(present(data.parentId) && { parentId: data.parentId }) });
     return { state: 'confirmed', uuid: created.uuid, operation };
   }
   const current = get(`/api/records/${encodeURIComponent(uuid)}`);

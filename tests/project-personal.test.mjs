@@ -70,6 +70,30 @@ test('roster controls people, local authors and new assignments while keeping ol
   assert.deepEqual(readProjects().people, []);
 });
 
+test('a main task stays in its project and never closes a loop, even through a moved task', t => {
+  const { put } = fixture(t);
+  seed(put, importedItem());
+  const create = (title, parentId, project = 'personal') => readProjects({ action: 'create', uuid: randomUUID(), project, kind: 'task', title, parentId });
+  const record = title => readProjects().items.find(i => i.title === title);
+  const parent = (title, before, parentId, project) =>
+    readProjects({ action: 'edit', uuid: record(title).uuid, before: { parentId: before, ...(project && { project: record(title).project }) },
+      changes: { parentId, ...(project && { project }) } });
+  create('Main');
+  const main = record('Main');
+  create('Part', main.id);
+  create('Deeper', record('Part').id);
+  assert.equal(record('Deeper').parentId, record('Part').id);
+  assert.equal(create('Elsewhere', main.id, pilot).status, 400);
+  assert.equal(parent('Main', null, main.id).status, 400);
+  assert.equal(parent('Main', null, record('Deeper').id).status, 400);
+  assert.deepEqual(parent('Part', main.id, null), { uuid: record('Part').uuid });
+  assert.deepEqual(parent('Part', null, main.id), { uuid: record('Part').uuid });
+  readProjects({ action: 'edit', uuid: record('Part').uuid, before: { project: 'personal' }, changes: { project: pilot } });
+  assert.equal(record('Part').project, pilot);
+  assert.equal(parent('Main', null, record('Deeper').id).status, 400);
+  assert.equal(record('Main').parentId ?? null, null);
+});
+
 test('two tabs can retry or arrive out of order without undoing a newer title', t => {
   const { put } = fixture(t);
   const item = importedItem();

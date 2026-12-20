@@ -36,7 +36,7 @@ export type Snapshot = {
 };
 export type Change = {
   action: 'create' | 'comment' | 'edit' | 'logo' | 'avatar'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
-  kind?: string; project?: string; title?: string; description?: string;
+  kind?: string; project?: string; title?: string; description?: string; parentId?: string;
   changes?: Values; before?: Values;
 };
 export type Values = Record<string, string | null>;

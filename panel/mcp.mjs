@@ -15,6 +15,7 @@ const fields = {
   assignee: { type: ['string', 'null'], description: 'A name from people, or null' }, project: string('Project id, to move the record'),
   executor: { type: ['string', 'null'], description: 'Who does the work, as "Agent · Model", such as "Amp · Claude Opus 5.5"' }, plan: { type: ['string', 'null'] },
   priority: { type: ['string', 'null'], enum: [...priorities, null], description: "A level's name, or null for no priority" },
+  parentId: { type: ['string', 'null'], description: 'The id of the main task in the same project, such as ON-12, or null for none' },
 };
 const operation = string('Optional. Send the same UUID again to retry a write that applies once');
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -103,15 +104,15 @@ const tools = {
   create_record: {
     summary: "Create a record in a local project",
     input: object({ operation: string('Becomes the record uuid; optional'), project: string('Project id'), title: fields.title,
-      description: fields.description, kind: fields.kind, assignee: fields.assignee, executor: fields.executor }, ['project', 'title']),
-    run: ({ operation: uuid = randomUUID(), project: id, title, description = '', kind = 'task', assignee = null, executor = null }) => {
+      description: fields.description, kind: fields.kind, assignee: fields.assignee, executor: fields.executor, parentId: fields.parentId }, ['project', 'title']),
+    run: ({ operation: uuid = randomUUID(), project: id, title, description = '', kind = 'task', assignee = null, executor = null, parentId = null }) => {
       const state = local();
       // Without a roster any name goes, as in the app.
       if (assignee !== null && state.people.length && !state.people.includes(assignee)) refuse('Choose an assignee from people.');
       if (executor !== null && !executor?.trim()) refuse('Give an executor, or leave it out.');
       // A retried create leaves the record as it is, as Oner Cloud does.
       const fresh = !state.items.some(item => item.uuid === uuid);
-      written(local({ action: 'create', uuid, project: id, title, description, kind }));
+      written(local({ action: 'create', uuid, project: id, title, description, kind, parentId }));
       const owner = Object.fromEntries(Object.entries({ assignee, executor }).filter(([, value]) => value !== null));
       if (fresh && Object.keys(owner).length) {
         written(local({ action: 'edit', operation: randomUUID(), uuid, changes: owner, before: Object.fromEntries(Object.keys(owner).map(key => [key, null])) }));

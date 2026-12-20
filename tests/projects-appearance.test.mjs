@@ -169,6 +169,74 @@ test('subtasks fold into their main task, which counts every level and lists the
   await page.waitForURL(/item=u-S-1/);
 });
 
+test('a task page lists its open subtasks, adds more and picks its main task', chromiumTest, async t => {
+  const record = (id, title, extra = {}) => ({ id, uuid: 'u-' + id, title, project: 'personal', kind: 'task', bucket: 'work',
+    status: 'To do', description: '', comments: [], ...extra });
+  const items = [
+    record('S-1', 'Main task', { related: ['S-20'] }),
+    ...[2, 3, 4, 5, 6, 7].map(n => record('S-' + n, 'Part ' + n, { parentId: 'S-1' })),
+    record('S-8', 'Finished part', { parentId: 'S-1', status: 'Done' }),
+    record('S-9', 'Deeper part', { parentId: 'S-2' }),
+    record('S-10', 'Other task'),
+    record('S-11', 'Closed task', { status: 'Done' }),
+    record('S-20', 'Linked note'),
+    { ...record('S-12', 'Elsewhere'), project: 'other' },
+  ];
+  const page = await projectsPage(t, {
+    items, projects: [{ id: 'personal', name: 'Studio' }, { id: 'other', name: 'Other' }], people: [], workspaces: {}, projectAliases: {},
+  });
+  const writes = [];
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const change = route.request().postDataJSON();
+    writes.push(change);
+    if (change.action === 'create') items.push(record('S-' + (items.length + 30), change.title, { uuid: change.uuid, parentId: change.parentId }));
+    return route.fulfill({ json: { uuid: change.uuid } });
+  });
+  await page.goto(origin + '?item=u-S-1');
+  const section = page.locator('.subtask-list');
+  assert.equal(await section.locator('h2').innerText(), 'Subtasks\n1 of 8 done');
+  const names = () => section.locator('.row .name > span').allInnerTexts();
+  assert.deepEqual(await names(), ['Part 2', 'Part 3', 'Part 4', 'Part 5', 'Part 6']);
+  await section.getByRole('button', { name: 'Show 1 more' }).click();
+  await section.getByRole('button', { name: '1 done' }).click();
+  assert.deepEqual(await names(), ['Part 2', 'Part 3', 'Part 4', 'Part 5', 'Part 6', 'Part 7', 'Finished part']);
+  await page.getByText('Related · 1').click();
+  assert.deepEqual(await page.locator('details:has(> summary:has-text("Related")) a').allInnerTexts(), ['S-20 · Linked note']);
+  await section.getByRole('button', { name: 'Add subtask' }).click();
+  const title = section.getByRole('textbox', { name: 'New subtask' });
+  await title.fill('Write the tests');
+  await title.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.subtask-form input').value);
+  assert.ok(await title.evaluate(input => input === document.activeElement));
+  assert.deepEqual(writes.map(({ action, project, kind, title, parentId }) => ({ action, project, kind, title, parentId })),
+    [{ action: 'create', project: 'personal', kind: 'task', title: 'Write the tests', parentId: 'S-1' }]);
+
+  await page.goto(origin + '?item=u-S-2');
+  assert.deepEqual(await page.locator('.crumbs > a').evaluateAll(links => links.map(a => a.lastChild.textContent)), ['Studio', 'Main task']);
+  const main = page.getByRole('button', { name: 'Main task', exact: true });
+  assert.match(await main.innerText(), /Main task/);
+  await main.click();
+  const options = await page.locator('.menu .option').allInnerTexts();
+  assert.deepEqual(options.slice(0, 2), ['None', 'Main task']);
+  for (const hidden of ['Part 2', 'Deeper part', 'Closed task', 'Elsewhere', 'Finished part']) assert.ok(!options.includes(hidden), hidden);
+  await page.getByRole('textbox', { name: 'Search Main task' }).fill('other');
+  assert.deepEqual(await page.locator('.menu .option').allInnerTexts(), ['Other task']);
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.getByText('Saved on this device', { exact: true }).waitFor();
+  const edit = writes.at(-1);
+  assert.deepEqual([edit.action, edit.changes, edit.before], ['edit', { parentId: 'S-10' }, { parentId: 'S-1' }]);
+
+  // The first subtask turns the empty state into a list without closing the form.
+  await page.goto(origin + '?item=u-S-10');
+  await page.getByRole('button', { name: 'Add a subtask' }).click();
+  await page.getByRole('textbox', { name: 'New subtask' }).fill('First');
+  await page.keyboard.press('Enter');
+  await page.locator('.subtask-list .row', { hasText: 'First' }).waitFor();
+  assert.ok(await page.getByRole('textbox', { name: 'New subtask' }).evaluate(input => input === document.activeElement));
+});
+
 test('a saved team status is the precondition of the next edit', chromiumTest, async t => {
   const scope = 'a'.repeat(64);
   const project = 'team:' + scope + ':p-aaaaaaaaaa';

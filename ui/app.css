@@ -450,6 +450,16 @@ form.edit-project textarea { min-height: 90px; resize: vertical; }
 .subtasks .initial { width: 20px; height: 20px; font-size: 10px; }
 .subtasks .fold { align-self: flex-start; flex: none; min-height: 32px; padding: 4px 9px; gap: 4px; font-size: 13px; font-weight: 500; color: var(--quiet); }
 .subtasks .fold[aria-expanded=true] .lucide { transform: rotate(180deg); }
+.subtask-list h2 small { font-size: 13px; font-weight: 450; }
+.subtask-list .list { margin-bottom: 4px; }
+.subtask-list .fold, .add-subtask { gap: 6px; min-height: 36px; padding: 6px 10px; margin-left: -10px; font-size: 14px; font-weight: 480; color: var(--quiet); border-radius: 12px; }
+.subtask-list .fold[aria-expanded=true] .lucide { transform: rotate(180deg); }
+.add-subtask span { display: inline-grid; place-items: center; width: 21px; height: 21px; font-size: 18px; line-height: 1; }
+.add-subtask:hover, .subtask-list .fold:hover { color: #19191b; }
+.subtask-list.empty { margin: 30px 0 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.subtask-form { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 6px 6px 6px 10px; margin: 2px -10px; border-radius: 14px; background: var(--soft); }
+.subtask-form input { flex: 1; min-width: 0; padding: 8px 0; font-size: 15px; outline: none; }
+.subtask-form [role=alert] { flex-basis: 100%; margin: 0 0 4px; font-size: 13px; }
 
 main.settings-page {
   padding: 0;
