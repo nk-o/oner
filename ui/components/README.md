@@ -1,4 +1,5 @@
-Run `npm ci` and `npm run build` here after editing the interface. Commit
+Run `npm ci` here on first setup or when dependencies change. Amp orbs already
+run it during setup. After each interface edit, run `npm run build` here. Commit
 `../app.js`, `../app.css`, `../markdown.js` and `NOTICES.txt`. The Node launcher
 serves these files and the local font directly. Opening Oner requires no
 package manager, build step or external assets.
