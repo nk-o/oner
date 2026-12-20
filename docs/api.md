@@ -86,8 +86,8 @@ loopback redirect; the authorization server describes itself at
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/records?project=&query=&all=true` | Record summaries, each with `priority` as `{ value, name }` or `null`. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
-| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor? }`; `operation` becomes the uuid. `assignee` is a member's name. |
-| `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. |
+| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. |
+| `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. `parentId` is the id of a main task in the same project, never the record or one below it, or `null`. |
 | `POST /api/records/{uuid}/comments` | `{ operation, text }`. |
 | `POST /api/records/{uuid}/attachments` | `{ operation, name, key }` for an uploaded file or `{ operation, name, url }` for a link. |
 | `GET /api/tasks?project=` | Technical tasks of a project and their attempts. |

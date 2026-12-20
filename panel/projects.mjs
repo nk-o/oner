@@ -26,7 +26,21 @@ const fields = {
   executor: value => value === null || present(value),
   plan: value => value === null || present(value),
   priority: value => value === null || priorities.includes(value),
+  parentId: value => value === null || present(value),
 };
+
+// A main task is a record of the same project, never the record itself or one below it. Ancestors
+// are followed by id alone, so a task moved to another project does not hide a loop.
+function invalidParent(items, parentId, project, child) {
+  if (parentId === null || parentId === undefined) return;
+  const local = items.filter(row => !row.scope);
+  let parent = local.find(row => row.id === parentId && row.project === project);
+  if (!parent) return { status: 400, reason: 'invalid', error: 'Choose a main task from the same project.' };
+  for (const seen = new Set(); parent && !seen.has(parent); parent = parent.parentId && local.find(row => row.id === parent.parentId)) {
+    if (parent === child) return { status: 400, reason: 'invalid', error: 'Choose a main task that is not this task or one below it.' };
+    seen.add(parent);
+  }
+}
 
 function invalidEditField(key, value) {
   if (Object.hasOwn(fields, key) && fields[key](value)) return;
@@ -35,20 +49,23 @@ function invalidEditField(key, value) {
 }
 
 function apply(body, items, local, available, roster) {
-  const { action, uuid, project, title, kind, description = '' } = body;
+  const { action, uuid, project, title, kind, description = '', parentId = null } = body;
   const item = items.find(row => row.uuid === uuid);
   const updatedAt = new Date().toISOString();
   if (action === 'create' && requestId(uuid) && present(title) && typeof description === 'string' && kinds.includes(kind) && available.has(project)) {
+    const problem = !item && invalidParent(items, parentId, project);
+    if (problem) return problem;
     if (item) {
       const original = local.items.find(row => row.uuid === uuid);
-      const matches = original && original.project === project && original.title === title && original.kind === kind && original.description === description;
+      const matches = original && original.project === project && original.title === title && original.kind === kind && original.description === description
+        && (original.parentId ?? null) === parentId;
       return matches ? { uuid } : conflict;
     }
     local.items.push({
       uuid, project, id: 'ON-' + (local.items.length + 1),
       title, kind, description,
       bucket: homeBucket(kind), status: 'To do', creator: roster?.me ?? 'Me',
-      assignee: null, executor: null, plan: null, priority: null, comments: [], createdAt: updatedAt, updatedAt,
+      assignee: null, executor: null, plan: null, priority: null, ...(parentId !== null && { parentId }), comments: [], createdAt: updatedAt, updatedAt,
     });
     return { uuid };
   }
@@ -70,6 +87,10 @@ function apply(body, items, local, available, roster) {
       if (value === stored) continue;
       if (key === 'assignee' && value !== null && roster && !roster.people.includes(value)) {
         return { status: 400, reason: 'assignee', error: 'Choose an assignee from People.' };
+      }
+      if (key === 'parentId') {
+        const problem = invalidParent(items, value, body.changes.project ?? item.project, item);
+        if (problem) return problem;
       }
       if (key === 'bucket' && value === 'archive' && item.openSubtasks) {
         return { status: 400, reason: 'invalid', error: 'Finish its open subtasks before archiving this record.' };
