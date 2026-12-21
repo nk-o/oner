@@ -131,11 +131,13 @@ const tools = {
     },
   },
   comment_record: {
-    summary: 'Add a comment to a record. With agentActivity true it is a note for agents: the app hides it from people, and read_record returns it to the next agent',
-    input: object({ id: string('Record id or uuid'), operation, text: string('Markdown text'), agentActivity: { type: 'boolean' } }, ['id', 'text']),
-    run: ({ id, operation: op = randomUUID(), text, agentActivity }) => {
+    summary: 'Add a comment to a record. With agentActivity true it is a note for agents: the app hides it from people, and read_record returns it to the next agent. A comment a person asked you to write, a question, or a result stays visible',
+    input: object({ id: string('Record id or uuid'), operation, text: string('Markdown text'), agentActivity: { type: 'boolean' },
+      executor: string('Who writes, as "Agent · Model", such as "Amp · Claude Opus 5.5"; required from an agent') }, ['id', 'text']),
+    run: ({ id, operation: op = randomUUID(), text, agentActivity, executor }) => {
+      if (client && !executor?.trim()) refuse('Give an executor, such as "Amp · Claude Opus 5.5".');
       const { uuid } = record(local(), id);
-      written(local({ action: 'comment', operation: op, uuid, id: op, text, client, agentActivity }));
+      written(local({ action: 'comment', operation: op, uuid, id: op, text, client, agentActivity, executor: client && executor.trim() }));
       renewWork(uuid, client);
       return record(local(), uuid);
     },

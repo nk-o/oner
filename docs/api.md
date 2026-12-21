@@ -41,8 +41,10 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
 }
 ```
 
-A comment reads `{ id, author, client?, body, agentActivity?, createdAt }`. `client` names the
-agent that wrote it under the author's name, such as `Amp`, and is empty for a person. A comment
+A comment reads `{ id, author, client?, executor?, body, agentActivity?, createdAt }`. `client`
+names the agent that wrote it under the author's name, such as `Amp`, and is empty for a person.
+`executor` names the agent and model as `Agent · Model`, such as `Amp · Claude Opus 5.5`; an agent
+must give it, and agent comments from before it existed lack it. A comment
 with `agentActivity` is an agent's note for the next agent: the app hides it unless the page
 has `agents=1`, and MCP's `read_record` returns it. An agent writes one with `comment_record`
 and `agentActivity: true`.
@@ -64,7 +66,7 @@ Changes to `POST /api/projects`:
 | --- | --- | --- |
 | `create` | `uuid`, `project`, `title`, `kind`, `description` | both |
 | `edit` | `uuid`, `before`, `changes`; a field whose value moved on comes back in `conflicts` with status 409 | both |
-| `comment` | `uuid`, `id`, `text`; `oner mcp` adds `client` and `agentActivity` | both |
+| `comment` | `uuid`, `id`, `text`; `oner mcp` adds `client`, `executor` and `agentActivity` | both |
 | `logo`, `avatar` | `project`, `image` (base64 PNG) or `null`, `previous`, `operation` | both; `avatar` local only |
 | `project` | `operation`, `name`, `description`; with `id` and `before` it renames. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both; renaming local only |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
@@ -95,7 +97,7 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/records/{uuid}` | One record with comments and files. |
 | `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. |
 | `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. `parentId` is the id of a main task in the same project, never the record or one below it, or `null`. |
-| `POST /api/records/{uuid}/comments` | `{ operation, text, agentActivity? }`. |
+| `POST /api/records/{uuid}/comments` | `{ operation, text, agentActivity?, executor? }`. An agent must give `executor`; from a person it is ignored. |
 | `POST /api/records/{uuid}/attachments` | `{ operation, name, key }` for an uploaded file or `{ operation, name, url }` for a link. |
 | `GET /api/tasks?project=` | Technical tasks of a project and their attempts. |
 | `POST /api/files?name=`, `GET /files/{key}` | Upload and read files by their SHA-256 key. |

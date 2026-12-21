@@ -254,11 +254,17 @@ export function Article({item}: {item: RecordItem}) {
     })}
     <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
       <button type="button" className="more" aria-expanded={notes} onClick={() => setNotes(!notes)}>
-        {notes ? 'Hide agent comments' : 'Show agent comments'}</button>}</h2>
-    <div className="discussion" id="discussion" ref={discussion}>{comments.map((comment,i) => <section key={i} className="comment">
-      <div className="line"><Initial name={comment.author} scope={item.scope}/><span>{comment.author}{comment.client && <small> · {comment.client}</small>}</span><small>{when(comment.createdAt)}</small>
-        {comment.agentActivity && <small>Agent</small>}</div>
-      <TextBlock text={comment.body} item={item}/>
-    </section>)}</div>
+        {notes ? 'Hide agent notes' : 'Show agent notes'}</button>}</h2>
+    <div className="discussion" id="discussion" ref={discussion}>{comments.map((comment,i) => {
+      // An agent writes under the person's name; its logo and model show who wrote it, the person for whom.
+      const agent = comment.client && (comment.executor || comment.client);
+      return <section key={i} className="comment">
+        <div className="line">{agent ? <><span className="model-face"><Agent name={agent} size={15}/></span>
+          <span className="who">{agent}<small>for {comment.author}</small></span></> :
+          <><Initial name={comment.author} scope={item.scope}/><span>{comment.author}</span></>}
+          <small>{when(comment.createdAt)}</small>{comment.agentActivity && <span className="note-tag">Note</span>}</div>
+        <TextBlock text={comment.body} item={item}/>
+      </section>;
+    })}</div>
   </article>;
 }
