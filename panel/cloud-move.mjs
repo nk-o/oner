@@ -89,8 +89,9 @@ export async function moveProject(body) {
         await api('PATCH', `/api/records/${id}`, { body: { operation: own('edit', item.uuid, changes), before, changes } });
       }
       for (const [index, comment] of item.comments.entries()) {
-        if (comment.agentActivity || !present(comment.body)) continue;
-        await api('POST', `/api/records/${id}/comments`, { body: { operation: own('comment', item.uuid, comment.id ?? index), text: await relink(comment.body) } });
+        if (!present(comment.body)) continue;
+        await api('POST', `/api/records/${id}/comments`, { body: { operation: own('comment', item.uuid, comment.id ?? index), text: await relink(comment.body),
+          ...(comment.agentActivity && { agentActivity: true }) } });
       }
       for (const file of item.attachments ?? []) {
         const key = file.localFile && (files.get(file.localFile) ?? await upload(file.localFile));

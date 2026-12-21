@@ -92,7 +92,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     const rec = Object.values(state.records).find((r) => r.uuid === lower(m[1]) || r.id === m[1]);
     if (!rec) return refuse(404, 'not_found', 'No such record');
     if (m[2]) {
-      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, client: 'Oner', body: body.text, agentActivity: false, createdAt: new Date().toISOString() });
+      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, client: null, body: body.text, agentActivity: body.agentActivity === true, createdAt: new Date().toISOString() });
       return { body: rec.comments.find((c) => c.id === body.operation) };
     }
     if (method === 'PATCH') {

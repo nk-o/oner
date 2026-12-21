@@ -35,7 +35,7 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   const home = mkdtempSync(join(tmpdir(), 'local-mcp-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const { rpc, call, env } = connect(t, home);
-  assert.equal((await rpc('initialize', { protocolVersion: '2025-06-18' })).result.protocolVersion, '2025-06-18');
+  assert.equal((await rpc('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'Amp' } })).result.protocolVersion, '2025-06-18');
   const names = (await rpc('tools/list')).result.tools.map(tool => tool.name);
   for (const name of ['list_projects', 'search_records', 'read_record', 'create_record', 'edit_record', 'comment_record']) assert.ok(names.includes(name), name);
 
@@ -55,6 +55,8 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
   const read = await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
   assert.deepEqual(read.comments.map(c => c.body), ['Planted three rows']);
+  const noted = await call('comment_record', { id: created.uuid, text: 'Next: water on Friday', agentActivity: true });
+  assert.deepEqual(noted.comments.map(c => [c.client, c.agentActivity]), [['Amp', undefined], ['Amp', true]]);
   assert.match((await call('read_record', { id: 'ON-99' })).error, /No local record/);
   const { name: me } = await call('read_me', {});
   const owned = { operation: randomUUID(), project, title: 'Water the beds', assignee: me, executor: 'Amp · Claude Opus 5.5' };

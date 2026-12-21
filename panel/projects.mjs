@@ -76,7 +76,8 @@ function apply(body, items, local, available, roster) {
     const comments = edit?.comments ?? [];
     const saved = comments.find(c => c.id === body.id);
     if (saved) return saved.body === body.text ? { uuid } : conflict;
-    patch.comments = [...comments, { id: body.id, author: roster?.me ?? 'Me', body: body.text, createdAt: updatedAt }];
+    patch.comments = [...comments, { id: body.id, author: roster?.me ?? 'Me', ...(present(body.client) && { client: body.client }),
+      ...(body.agentActivity === true && { agentActivity: true }), body: body.text, createdAt: updatedAt }];
   } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
     const conflicts = {};
     for (const [key, value] of Object.entries(body.changes)) {
