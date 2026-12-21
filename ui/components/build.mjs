@@ -13,17 +13,20 @@ const result = await build({
   external: ['./markdown.js'], supported: { 'template-literal': false },
   metafile: true, outdir: '..', legalComments: 'inline',
 });
-const packages = new Set(['node_modules/tailwindcss']);
+// pnpm keeps packages in node_modules/.pnpm/<name>@<version>/node_modules/<name>, so the package is
+// the part after the last node_modules.
+const packages = new Map([['tailwindcss', 'node_modules/tailwindcss']]);
 for (const path of Object.keys(result.metafile.inputs)) {
-  const match = path.match(/^node_modules\/(?:@[^/]+\/)?[^/]+/);
-  if (match) packages.add(match[0]);
+  const match = path.match(/^(.*node_modules\/((?:@[^/]+\/)?[^/]+))\//);
+  if (match) packages.set(match[2], match[1]);
 }
 const notices = new Map();
-for (const dir of [...packages].sort()) {
+for (const name of [...packages.keys()].sort()) {
+  const dir = packages.get(name);
   const file = readdirSync(dir).find(f => /^license(\.\w+)?$/i.test(f));
-  if (!file) { console.log('Check license for', dir); continue; }
+  if (!file) { console.log('Check license for', name); continue; }
   const license = readFileSync(dir + '/' + file, 'utf8').replaceAll('\r\n', '\n').trim();
   if (!notices.has(license)) notices.set(license, []);
-  notices.get(license).push(dir.slice('node_modules/'.length));
+  notices.get(license).push(name);
 }
 writeFileSync('NOTICES.txt', [...notices].map(([text, names]) => names.join(', ') + '\n\n' + text + '\n').join('\n'));

@@ -17,35 +17,18 @@ step() {
 	echo "<== $name ($((SECONDS - start))s)"
 }
 
-# A snapshot stores every file setup rewrites again, and npm ci rewrites all of node_modules. So npm
-# ci runs only without the marker of an earlier install, and otherwise npm install rewrites only the
-# packages that changed.
-npm_deps() (
+# The first pnpm call downloads the version pinned in packageManager, which can take minutes.
+pnpm_deps() (
 	cd "$1"
-	local marker=node_modules/.oner-setup inputs lock
-	inputs="$(node -v; sha256sum package-lock.json
-		find . -name node_modules -prune -o -name package.json -print0 | sort -z | xargs -0 sha256sum
-		[ ! -f .npmrc ] || sha256sum .npmrc)"
-	if [ -f "$marker" ] && [ "$(<"$marker")" = "$inputs" ]; then
-		echo "npm: up to date in $1"
-		return
-	fi
-	if [ -f "$marker" ]; then
-		lock="$(mktemp)"
-		cp package-lock.json "$lock"
-		npm install --no-audit --no-fund && cmp -s package-lock.json "$lock" || {
-			cp "$lock" package-lock.json
-			npm ci --no-audit --no-fund || { rm -f "$lock"; return 1; }
-		}
-		rm -f "$lock"
-	else
-		npm ci --no-audit --no-fund || return 1
-	fi
-	printf '%s\n' "$inputs" >"$marker"
+	timeout 600 pnpm --version </dev/null
+	pnpm install --frozen-lockfile </dev/null
 )
 
 app_deps() {
-	npm_deps "$repo"
+	# Snapshots from before the move to pnpm hold node_modules from npm, and pnpm would leave those
+	# packages beside its own.
+	[ -f "$repo/node_modules/.modules.yaml" ] || rm -rf "$repo/node_modules" "$repo/ui/components/node_modules"
+	pnpm_deps "$repo"
 	# Electron downloads its binary on first use, which would happen inside the desktop test. Its zip
 	# goes to a temporary cache, so the snapshot keeps only the unpacked app.
 	if [ ! -f "$repo/node_modules/electron/path.txt" ]; then
@@ -58,24 +41,16 @@ app_deps() {
 
 playwright() {
 	if [ "$(node -p "require('$playwright_core/package.json').version" 2>/dev/null)" != "$playwright_version" ]; then
-		npm install --prefix "$playwright_dir" --no-audit --no-fund --no-save "playwright-core@$playwright_version"
+		pnpm add --dir "$playwright_dir" "playwright-core@$playwright_version" </dev/null
 	fi
 	node "$playwright_core/cli.js" install chromium-headless-shell
 }
 
-oner_cloud() {
-	cd "$cloud"
-	# The first pnpm call downloads the version pinned in packageManager, which can take minutes.
-	timeout 600 pnpm --version </dev/null
-	pnpm install --frozen-lockfile </dev/null
-}
-
 pids=()
 step "app deps" app_deps & pids+=($!)
-step "ui deps" npm_deps "$repo/ui/components" & pids+=($!)
 step "playwright" playwright & pids+=($!)
 if [ -n "$cloud" ]; then
-	step "oner-cloud deps" oner_cloud & pids+=($!)
+	step "oner-cloud deps" pnpm_deps "$cloud" & pids+=($!)
 fi
 status=0
 for pid in "${pids[@]}"; do wait "$pid" || status=1; done

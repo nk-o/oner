@@ -11,7 +11,7 @@ let electron;
 try { electron = require('electron'); } catch {}
 
 test('the desktop app serves local projects in its window and saves to ~/.oner', {
-  skip: !electron && 'Run npm install to test the desktop app',
+  skip: !electron && 'Run pnpm install to test the desktop app',
 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'oner-desktop-'));
   const port = 9400 + (process.pid % 200);
@@ -45,7 +45,7 @@ test('the desktop app serves local projects in its window and saves to ~/.oner',
 });
 
 test('links open in tabs that come back after a restart, and oner:// links open in the running app', {
-  skip: !electron && 'Run npm install to test the desktop app',
+  skip: !electron && 'Run pnpm install to test the desktop app',
 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'oner-desktop-'));
   const port = 9600 + (process.pid % 200);

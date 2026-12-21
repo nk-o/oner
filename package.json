@@ -4,6 +4,7 @@
   "version": "0.15.0",
   "description": "Projects and tasks for people and their agents, on your computer or shared through Oner Cloud.",
   "license": "MIT",
+  "packageManager": "pnpm@12.30.1",
   "type": "module",
   "main": "desktop/main.mjs",
   "bin": {
@@ -20,7 +21,7 @@
   },
   "devDependencies": {
     "electron": "45.8.2",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.1"
   },
   "build": {
     "appId": "so.oner.app",
@@ -89,9 +90,5 @@
         ]
       }
     ]
-  },
-  "allowScripts": {
-    "electron@45.8.2": true,
-    "electron-winstaller": false
   }
 }

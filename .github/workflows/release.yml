@@ -14,16 +14,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: 22
+          runtime: node@22
+          require-lockfile: true
       - name: The committed interface build matches its sources
-        working-directory: ui/components
         run: |
-          npm ci
-          npm run build
-          git diff --exit-code -- ..
+          pnpm --dir ui/components build
+          git diff --exit-code
       - name: App tests
         run: node --test 'tests/*.test.mjs'
       # Checked before the release exists, since apps refuse updates that come without a signature.
@@ -49,11 +48,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
         with:
-          node-version: 22
-      - run: npm ci
+          runtime: node@22
+          require-lockfile: true
       # With the Developer ID secrets the macOS app is signed and notarized, so it opens without a warning and
       # updates only to builds signed by the same developer. Without them it builds unsigned, as before.
       - name: Build
@@ -75,7 +74,7 @@ jobs:
             echo "::error::The app is signed but cannot be notarized without APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID."
             exit 1
           fi
-          npx electron-builder --publish never
+          pnpm exec electron-builder --publish never
           if [ "$RUNNER_OS" = macOS ] && [ -n "${CSC_LINK:-}" ]; then
             for app in dist/mac*/Oner.app; do spctl --assess --type execute -vv "$app"; done
           fi
