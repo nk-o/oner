@@ -207,7 +207,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   const description = 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)\r\n' +
     '[Field guide](https://example.test/guide)\r\n~~~js\r\nconst x = 1;\r\n~~~';
   seed([{ ...sourceItem, kind: 'task', bucket: 'work', description, status: 'In progress',
-    comments: [...sourceItem.comments, { author: 'Sam', client: 'Amp', body: 'Agent checklist', agentActivity: true }] },
+    comments: [...sourceItem.comments, { author: 'Sam', client: 'Amp', body: 'Agent checklist\n\nhttps://github.com/example/app/pull/7', agentActivity: true }] },
     { ...sourceItem, uuid: 'agent', id: 'TEST-43', title: 'Agent summary', agentActivity: true }]);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
@@ -248,6 +248,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await page.fill('textarea[name=text]', 'Keep this draft');
   assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
   assert.equal(await page.getByText('Agent checklist').count(), 0);
+  await page.locator('.links a[href="https://github.com/example/app/pull/7"]').waitFor();
   const body = page.getByRole('textbox', { name: 'Description' });
   await body.focus();
   await page.keyboard.press('Control+Home');

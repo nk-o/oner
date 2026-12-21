@@ -60,7 +60,7 @@ const pulls = (item: RecordItem) => [...new Set([item.url, ...(item.attachments 
   .filter((pr,i,list) => list.findIndex(other => other.url === pr.url) === i);
 
 export function Properties({item}: {item: RecordItem}) {
-  const {roster,workspaceLabel,items,projects,projectFor,originals,subtasks,parentOf} = useProjects();
+  const {roster,workspaceLabel,items,projects,projectFor,originals,original,subtasks,parentOf} = useProjects();
   const names = roster(item.scope);
   const scoped = items.filter(i => i.scope === item.scope && current(i));
   const executors = ['Codex','Claude Code','Grok',...scoped.flatMap(i => i.executor || [])];
@@ -88,7 +88,8 @@ export function Properties({item}: {item: RecordItem}) {
     const other = relatedItem(originals,id,item);
     links.set(other ? recordPath(other) : id,{id,other});
   }
-  const requests = pulls(item);
+  // Agents name their pull requests in hidden notes; the person still needs the links.
+  const requests = pulls(original ?? item);
   const connections = projects.filter(p => item.relatedProjects?.includes(p.id));
   const field = (key: Key, node: ReactNode) => <div key={key} className="field"><small>{labels[key]}</small>{node}</div>;
   return <>
