@@ -143,7 +143,8 @@ test('a project limited to chosen members, and a personal project moved to the c
   local.projects = [{ id: 'l-aaaaaaaaaaaa', name: 'Garden', description: 'Vegetables', createdAt: '2026-11-01T10:00:00.000Z' }];
   local.items.push(
     row(seedling, 'Order seeds', { description: `Like this ![seed](/project-media/personal/${picture})`, status: 'In progress', assignee: 'Me', executor: 'Amp', priority: { value: 2, name: 'High' },
-      comments: [{ id: 'dddddddd-0000-4000-8000-000000000004', author: 'Me', body: 'Tomatoes first', createdAt: '2026-11-02T10:00:00.000Z' }] }),
+      comments: [{ id: 'dddddddd-0000-4000-8000-000000000004', author: 'Me', body: 'Tomatoes first', createdAt: '2026-11-02T10:00:00.000Z' },
+        { id: 'dddddddd-0000-4000-8000-000000000006', author: 'Me', client: 'Amp', agentActivity: true, body: 'Next: order from the second shop', createdAt: '2026-11-02T11:00:00.000Z' }] }),
     row(recordSeed.uuid, 'Copied team record', { createdAt: '2026-11-03T10:00:00.000Z' }),
     // Local text admits what the cloud refuses; the record still moves.
     row('eeeeeeee-0000-4000-8000-000000000005', 'Imported odd one', { status: 'Triage', plan: 'p'.repeat(300), createdAt: '2026-11-04T10:00:00.000Z' }));
@@ -161,7 +162,9 @@ test('a project limited to chosen members, and a personal project moved to the c
   const seeds = cloudData.records[seedling];
   assert.equal(seeds.description, `Like this ![seed](/project-media/team/${scope}/${picture})`);
   assert.ok(cloudData.files[picture]);
-  assert.deepEqual([seeds.status, seeds.assignee, seeds.executor, seeds.comments.map(c => c.body)], ['In progress', 'Alex Member', 'Amp', ['Tomatoes first']]);
+  assert.deepEqual([seeds.status, seeds.assignee, seeds.executor], ['In progress', 'Alex Member', 'Amp']);
+  // An agent's note moves as a note, so the next agent still finds the handoff.
+  assert.deepEqual(seeds.comments.map(c => [c.body, c.agentActivity]), [['Tomatoes first', false], ['Next: order from the second shop', true]]);
   assert.deepEqual([seeds.priority, moved[2].priority ?? null], [{ value: 2, name: 'High' }, null]);
   // The team record keeps its own project and text; the copy became a record of its own.
   assert.equal(cloudData.records[recordSeed.uuid].project, projectSeed.id);

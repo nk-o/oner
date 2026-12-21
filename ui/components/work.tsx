@@ -334,7 +334,7 @@ function Activity({records,project}: {records: RecordItem[]; project: Project}) 
     {!activity.length && <small>Changes to local records will appear here.</small>}
     {activity.map(({item,date,comment},index) => !comment ? <ItemRow key={recordPath(item)} item={item} activity/> :
       <a key={index} className="row" href={recordPath(item) + '#discussion'}><Initial name={comment.author} scope={item.scope}/>
-        <span className="name"><small>{comment.author} · {item.title}</small><span>{clean(comment.body).slice(0,180)}</span></span>
+        <span className="name"><small>{[comment.author, comment.client, item.title].filter(Boolean).join(' · ')}</small><span>{clean(comment.body).slice(0,180)}</span></span>
         <small>{when(date)}</small>
       </a>)}
     {agents && !!project.tasks?.length && <><h2>Workspace activity</h2>

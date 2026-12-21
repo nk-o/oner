@@ -315,6 +315,8 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await other.keyboard.press('Control+k');
   await other.locator('[role=dialog] input').fill('Agent summary');
   assert.equal(await other.locator('#results a').getAttribute('href'), '/projects?item=agent&agents=1');
+  await other.goto(url('/projects?project=visual-portfolio&bucket=activity&agents=1'));
+  await other.locator('main .row small').getByText(/^Sam · Amp · /).waitFor();
   assert.deepEqual(external, []);
 });
 
