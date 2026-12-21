@@ -1,0 +1,34 @@
+# Temporary: runs the release workflow's desktop build on a pull request, without signing or upload.
+name: Release check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@22
+          require-lockfile: true
+      - name: Build
+        shell: bash
+        run: |
+          export CSC_IDENTITY_AUTO_DISCOVERY=false
+          pnpm exec electron-builder --publish never
+          ls -la dist
+      - name: Interface build and app tests as in the release
+        if: runner.os == 'Linux'
+        run: |
+          pnpm --dir ui/components build
+          git diff --exit-code
+          node --test 'tests/*.test.mjs'
