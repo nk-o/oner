@@ -44,7 +44,8 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
 A comment reads `{ id, author, client?, executor?, body, agentActivity?, createdAt }`. `client`
 names the agent that wrote it under the author's name, such as `Amp`, and is empty for a person.
 `executor` names the agent and model as `Agent · Model`, such as `Amp · Claude Opus 5.5`, when
-the agent gave it or held a live work session on the record; older agent comments may lack it. A comment
+the agent gave it or its live work sessions on the record name one model; older agent comments
+may lack it. A comment
 with `agentActivity` is an agent's note for the next agent: the app hides it unless the page
 has `agents=1`, and MCP's `read_record` returns it. An agent writes one with `comment_record`
 and `agentActivity: true`.

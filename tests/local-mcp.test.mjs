@@ -70,6 +70,10 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   // A comment without a model takes it from the agent's own live session on the record.
   const reported = await call('comment_record', { id: owned.operation, text: 'Beds watered' });
   assert.equal(reported.comments.at(-1).executor, 'Amp · Claude Opus 5.5');
+  const second = await call('start_work', { id: owned.operation, executor: 'Amp · GPT-6.2 Sol' });
+  const unsure = await call('comment_record', { id: owned.operation, text: 'Which one?' });
+  assert.equal(unsure.comments.at(-1).executor, undefined);
+  await call('end_work', { session: second.session });
   assert.equal((await call('read_record', { id: owned.operation })).working.executor, 'Amp · Claude Opus 5.5');
   const workFile = join(home, '.oner', 'workspace', 'projects', 'work', 'work.json');
   const { readFileSync, writeFileSync } = await import('node:fs');
