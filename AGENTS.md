@@ -7,8 +7,8 @@ projects; [docs/api.md](docs/api.md) is the contract between them.
 
 - Personal data lives in `~/.oner/workspace` (`ONER_WORKSPACE` overrides it). A test sets
   `HOME` or `ONER_WORKSPACE` to a temporary directory and never touches the real one.
-- Dependencies install with pnpm into one workspace, the root and `ui/components` together: `pnpm install` (3 s in an orb from a filled store, under 0.1 s when nothing changed).
-- After editing `ui/components`, run `pnpm --dir ui/components build` (under 1 s: `bun check`, then the bundle) and commit changes to `ui/app.js`, `ui/app.css`, `ui/markdown.js` and `ui/components/NOTICES.txt`. CI also runs `pnpm --dir ui/components exec tsc --noEmit` (0.2 s) as a control for `bun check`.
+- Develop on Node.js 26 (`.nvmrc`). Dependencies install with pnpm into one workspace, the root and `ui/components` together: `pnpm install` (3 s in an orb from a filled store, under 0.1 s when nothing changed).
+- After editing `ui/components`, run `pnpm --dir ui/components build` (under 1 s: `bun check`, then the bundle) and commit changes to `ui/app.js`, `ui/app.css`, `ui/markdown.js` and `ui/components/NOTICES.txt`.
 - A change to a request or answer in `docs/api.md` updates that file in the same change and
   keeps older clients working: Oner Cloud learns a new shape before the interface uses it.
 - Local mode never needs the network. Code that reaches Oner Cloud goes through

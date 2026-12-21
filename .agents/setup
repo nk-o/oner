@@ -4,6 +4,11 @@
 set -euo pipefail
 
 repo=$(pwd)
+node_major=$(<"$repo/.nvmrc")
+if [[ $(node --version) != "v$node_major."* ]]; then
+	echo "Oner setup needs Node $node_major on PATH." >&2
+	exit 1
+fi
 cloud=$(cd "$repo/../repos/oner-cloud" 2>/dev/null && pwd || true)
 playwright_version=1.66.1
 playwright_dir=$HOME/.cache/oner-playwright
