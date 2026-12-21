@@ -41,6 +41,7 @@ app_deps() {
 
 playwright() {
 	if [ "$(node -p "require('$playwright_core/package.json').version" 2>/dev/null)" != "$playwright_version" ]; then
+		mkdir -p "$playwright_dir"
 		pnpm add --dir "$playwright_dir" "playwright-core@$playwright_version" </dev/null
 	fi
 	node "$playwright_core/cli.js" install chromium-headless-shell

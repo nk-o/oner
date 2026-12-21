@@ -36,6 +36,7 @@ jobs:
       # The browser tests skip themselves without PLAYWRIGHT_CORE, so install it rather than let them pass silently.
       - name: Chromium for the browser tests
         run: |
+          mkdir -p ../playwright
           pnpm add --dir ../playwright playwright-core@1.66.1
           node "$PLAYWRIGHT_CORE/cli.js" install --with-deps chromium-headless-shell
       - run: node --test 'tests/*.test.mjs'
