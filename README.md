@@ -48,7 +48,7 @@ ln -s "$PWD/bin/oner.mjs" ~/.local/bin/oner   # puts the oner command on your PA
 oner                                          # opens Oner in your browser
 ```
 
-`npm install && npm run desktop` runs the desktop app from the checkout.
+`pnpm install && pnpm desktop` runs the desktop app from the checkout.
 
 ## Connect your agents
 
@@ -74,12 +74,13 @@ same way in either mode.
 
 ## Development
 
-- `ui/components` holds the interface (React, Tiptap, Base UI). Run `npm ci && npm run build`
-  there after editing it and commit the built `ui/app.js`, `ui/app.css` and `ui/markdown.js`.
+- `ui/components` holds the interface (React, Tiptap, Base UI). Run `pnpm install`, then
+  `pnpm --dir ui/components build` after editing it, and commit the built `ui/app.js`,
+  `ui/app.css` and `ui/markdown.js`.
 - `panel/` is the local server and storage. `panel/server.mjs` serves the API from
   [docs/api.md](docs/api.md), and `panel/cloud.mjs` is the Oner Cloud client.
 - `desktop/main.mjs` is the Electron app: windows with tabs (`desktop/window.mjs`), menus,
-  settings and updates (`desktop/updates.mjs`). `npx electron-builder` packages it into `dist/`.
+  settings and updates (`desktop/updates.mjs`). `pnpm dist` packages it into `dist/`.
 - `node --test tests/` runs the tests. Browser tests need `PLAYWRIGHT_CORE` pointing at an
   installed `playwright-core`.
 - A `v*` tag publishes a release: the interface for Oner Cloud and the desktop packages. The

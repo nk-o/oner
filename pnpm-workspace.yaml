@@ -1,0 +1,6 @@
+packages:
+  - ui/components
+allowBuilds:
+  bun: true
+  electron-winstaller: false
+  esbuild: false
