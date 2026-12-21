@@ -6,7 +6,6 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { api, CloudRefusal, cloudUrl, fileRequest, login, logout, sessionStatus, signedInMember } from './cloud.mjs';
 import { isMedia } from '../ui/project-model.mjs';
-import { fileRecords } from './project-archive.mjs';
 import { decodeImage } from './project-images.mjs';
 import { mediaExtension, unsupported } from './project-media.mjs';
 import { present } from './project-storage.mjs';
@@ -37,64 +36,17 @@ function taskStatus({ attempt, closed, disposition }) {
   return `${attempt.state}, attempt ${attempt.id}${who}`;
 }
 
-function repositoryLink(title, role) {
-  if (!/^[\w.-]+(?::\d+)?(?:\/[\w.+-]+)+$/.test(title) || title.split('/').some(part => part === '.' || part === '..')) return [];
-  const url = `https://${title}`;
-  return URL.canParse(url) ? [{ title, url, ...(present(role) && { role }) }] : [];
-}
-
-const fileSrc = url => {
-  const key = /^\/files\/(.+)$/.exec(url ?? '')?.[1];
-  return key && fileKey.test(key) ? '/cloud-files/' + key : undefined;
-};
-
-function recordItem(record, scope) {
-  return {
-    ...record, scope, shared: true, project: teamId(record.project), description: record.description ?? '',
-    comments: (record.comments ?? []).map(({ id, author, body, agentActivity, createdAt }) => ({ id, author: author ?? 'Unknown', body, agentActivity, createdAt })),
-    relatedProjects: record.relatedProjects?.map(teamId),
-    attachments: record.attachments?.map(({ name, url }) => {
-      const key = /^\/files\/(.+)$/.exec(url)?.[1];
-      return isMedia(key) ? { title: name, localFile: key } : { title: name, url: fileSrc(url) ?? url };
-    }),
-  };
-}
-
-// Team projects, records and people for the panel, or why there are none.
+// Team projects, records and people for the panel, or why there are none. Oner Cloud builds them
+// in one request, as for its own page; reading each project apart cost dozens of requests on
+// every refresh of an open page.
 export async function cloudProjects({ item, activity } = {}) {
   const status = sessionStatus();
   if (status === 'signed_out') return { status };
   if (status === 'expired') return { status, warning: expired };
-  const scope = cloudScope();
   try {
-    const [me, { members }, { projects: list }] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/members'), api('GET', '/api/projects')]);
-    const read = await Promise.all(list.map(({ id }) => Promise.all([
-      api('GET', `/api/projects/${encodeURIComponent(id)}`),
-      api('GET', '/api/records', { query: { project: id, all: 'true' } }),
-    ])));
-    const known = new Set(list.map(({ id }) => id));
-    const projects = read.map(([p]) => {
-      const links = Object.entries(p.repos).flatMap(([key, { role }]) => repositoryLink(key, role));
-      const related = p.uses.filter(id => known.has(id) && id !== p.id).map(teamId);
-      return { id: teamId(p.id), name: p.name, workspace: 'Oner Cloud', scope, shared: true,
-        logo: p.logoUrl ? { revision: p.logoUrl, src: fileSrc(p.logoUrl) } : null, members: p.members,
-        ...(present(p.purpose) && { description: p.purpose }), ...(links.length && { links }), ...(related.length && { related }) };
-    }).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-    const records = read.flatMap(([, { records }]) => records);
-    // A search returns records without their text and discussion, so the open record is read whole.
-    if (item && records.some(record => record.uuid === item)) {
-      const full = await api('GET', `/api/records/${encodeURIComponent(item)}`);
-      records.splice(records.findIndex(record => record.uuid === item), 1, full);
-    }
-    const selected = cloudId(activity);
-    if (selected && known.has(selected)) {
-      const { tasks } = await api('GET', '/api/tasks', { query: { project: selected } });
-      projects.find(p => p.id === activity).tasks = tasks.filter(task => !task.closed && present(task.goal))
-        .map(task => ({ title: task.goal, status: taskStatus(task).split(',')[0] }));
-    }
-    const workspace = { name: 'Oner Cloud', version: accountVersion(me.id), people: members.map(m => m.name),
-      members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, writer: me.name, avatars: {} };
-    return { status, projects, items: fileRecords(records.map(record => recordItem(record, scope))), workspaces: { [scope]: workspace } };
+    const query = { ...(item && { item, scope: cloudScope() }), ...(cloudId(activity) && { activity }) };
+    const { projects, items, workspaces } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' } });
+    return { status, projects, items, workspaces };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };

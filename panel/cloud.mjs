@@ -161,14 +161,14 @@ async function usable() {
 }
 
 // One API call as the signed-in member. `body` is JSON; a GET carries `query`.
-export async function api(method, path, { query, body, timeoutMs } = {}) {
+export async function api(method, path, { query, body, headers, timeoutMs } = {}) {
   const url = new URL(cloudUrl() + path);
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(key, value);
   for (let retry = 0; ; retry += 1) {
     const session = await usable();
     const { response, body: data } = await send(url, {
       method,
-      headers: { authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      headers: { ...headers, authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     }, timeoutMs);
     if (response.status === 401 && data?.error?.code === 'invalid_token' && retry === 0) {
