@@ -131,11 +131,11 @@ const tools = {
     },
   },
   comment_record: {
-    summary: 'Add a comment to a record',
-    input: object({ id: string('Record id or uuid'), operation, text: string('Markdown text') }, ['id', 'text']),
-    run: ({ id, operation: op = randomUUID(), text }) => {
+    summary: 'Add a comment to a record. With agentActivity true it is a note for agents: the app hides it from people, and read_record returns it to the next agent',
+    input: object({ id: string('Record id or uuid'), operation, text: string('Markdown text'), agentActivity: { type: 'boolean' } }, ['id', 'text']),
+    run: ({ id, operation: op = randomUUID(), text, agentActivity }) => {
       const { uuid } = record(local(), id);
-      written(local({ action: 'comment', operation: op, uuid, id: op, text }));
+      written(local({ action: 'comment', operation: op, uuid, id: op, text, client, agentActivity }));
       renewWork(uuid, client);
       return record(local(), uuid);
     },

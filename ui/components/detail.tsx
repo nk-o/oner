@@ -251,7 +251,7 @@ export function Article({item}: {item: RecordItem}) {
     <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
       <a href={recordPath(item) + '&agents=1'}>Show agent comments</a>}</h2>
     <div className="discussion" id="discussion" ref={discussion}>{item.comments.map((comment,i) => <section key={i} className="comment">
-      <div className="line"><Initial name={comment.author} scope={item.scope}/>{comment.author}<small>{when(comment.createdAt)}</small>
+      <div className="line"><Initial name={comment.author} scope={item.scope}/><span>{comment.author}{comment.client && <small> · {comment.client}</small>}</span><small>{when(comment.createdAt)}</small>
         {comment.agentActivity && <small>Agent</small>}</div>
       <TextBlock text={comment.body} item={item}/>
     </section>)}</div>

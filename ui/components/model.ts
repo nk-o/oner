@@ -13,7 +13,8 @@ export type Project = Target & {
   /** Ids of the members who may see a team project; null for the whole workspace. */
   members?: string[] | null;
 };
-export type Comment = {id?: string; author: string; body: string; agentActivity?: boolean; createdAt?: string};
+/** `client` names the agent that wrote the comment as its author, such as "Amp"; people write without one. */
+export type Comment = {id?: string; author: string; client?: string | null; body: string; agentActivity?: boolean; createdAt?: string};
 export type RecordItem = Target & {
   id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string;
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
