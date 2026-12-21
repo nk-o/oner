@@ -19,10 +19,29 @@ Object.assign(state.projects, seed.projects ?? {});
 Object.assign(state.tasks, seed.tasks ?? {});
 Object.assign(state.records, seed.records ?? {});
 
-function api(method, url, body, bytes, type) {
+// The page's whole snapshot, which Oner Cloud builds in one request for X-Profile (apps/worker/src/oner-app.ts).
+function snapshot(origin, q) {
+  const scope = sha(origin);
+  const team = (id) => `team:${scope}:${id}`;
+  const src = (url) => url && { revision: url, src: `/cloud-files/${url.slice('/files/'.length)}` };
+  const visible = Object.values(state.projects).filter((p) => !p.members || p.members.includes(me.id));
+  const projects = visible.map((p) => ({ id: team(p.id), name: p.name, workspace: 'Oner Cloud', scope, shared: true, logo: src(p.logoUrl) ?? null,
+    members: p.members ?? null, ...(p.purpose && { description: p.purpose }) })).sort((a, b) => a.name.localeCompare(b.name));
+  const items = Object.values(state.records).filter((r) => visible.some((p) => p.id === r.project)).map((r) => {
+    const open = q.scope === scope && q.item === r.uuid;
+    return { ...r, scope, shared: true, project: team(r.project), description: open ? r.description : '', comments: open ? r.comments : [] };
+  });
+  const members = [me, { id: 'm-2', name: 'Robin Member' }];
+  const workspace = { name: 'Oner Cloud', version: sha(JSON.stringify([scope, me.id])), people: members.map((m) => m.name),
+    members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, writer: me.name, avatars: {} };
+  return { body: { cloud: 'signed_in', me: me.name, projects, items, workspaces: { [scope]: workspace } } };
+}
+
+function api(method, url, body, bytes, type, headers, origin) {
   const path = url.pathname;
   const q = Object.fromEntries(url.searchParams);
   let m;
+  if (path === '/api/projects' && method === 'GET' && headers['x-profile'] !== undefined) return snapshot(origin, q);
   if (path === '/api/me') return { body: { ...me, client: 'Oner' } };
   if (path === '/api/members') return { body: { members: [me, { id: 'm-2', name: 'Robin Member', email: 'robin@example.test' }] } };
   if (path === '/api/files' && method === 'POST') {
@@ -177,7 +196,7 @@ const server = createServer(async (req, res) => {
       return res.end(Buffer.from(file.data, 'base64'));
     }
     const json = req.headers['content-type'] === 'application/json';
-    const result = api(req.method, url, json && raw ? JSON.parse(raw) : undefined, bytes, req.headers['content-type']);
+    const result = api(req.method, url, json && raw ? JSON.parse(raw) : undefined, bytes, req.headers['content-type'], req.headers, origin);
     return send(result.status ?? 200, result.body);
   }
   send(404, {});

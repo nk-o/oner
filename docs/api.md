@@ -82,6 +82,7 @@ loopback redirect; the authorization server describes itself at
 | --- | --- |
 | `GET /api/me`, `GET /api/members` | The signed-in member and the workspace's people. |
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
+| `GET /api/projects?item=&scope=&activity=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole and `activity`'s open tasks. The app's server reads team data this way. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/records?project=&query=&all=true` | Record summaries, each with `priority` as `{ value, name }` or `null` and `link`, the record's page in the app. Every record answer carries `link`. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |

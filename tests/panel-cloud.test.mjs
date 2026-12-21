@@ -75,7 +75,10 @@ test('sign-in from Settings, then team projects, records and comments come from 
 
   const scope = createHash('sha256').update(cloudUrl).digest('hex');
   const team = `team:${scope}:${projectSeed.id}`;
+  const calls = (await state()).calls.length;
   const data = await read(`?item=${recordSeed.uuid}&scope=${scope}`);
+  // An open page refreshes every 15 seconds, so one refresh costs one request to the cloud.
+  assert.deepEqual((await state()).calls.slice(calls), ['GET /api/projects']);
   assert.equal(data.cloud, 'signed_in');
   assert.deepEqual(data.projects.map(p => p.id), ['personal', team]);
   assert.deepEqual(data.workspaces[scope].people, ['Alex Member', 'Robin Member']);
