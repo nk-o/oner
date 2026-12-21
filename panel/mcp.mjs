@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { projects as local } from './projects.mjs';
-import { answer, changeWork, isLive, ownWork, renewWork, workTtlMs } from './work-sessions.mjs';
+import { answer, changeWork, isLive, renewWork, workTtlMs } from './work-sessions.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const string = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -133,11 +133,11 @@ const tools = {
   comment_record: {
     summary: 'Add a comment to a record. With agentActivity true it is a note for agents: the app hides it from people, and read_record returns it to the next agent. A comment a person asked you to write, a question, or a result stays visible',
     input: object({ id: string('Record id or uuid'), operation, text: string('Markdown text'), agentActivity: { type: 'boolean' },
-      executor: string('Who writes, as "Agent · Model", such as "Amp · Claude Opus 5.5"; defaults to your live work session on the record') }, ['id', 'text']),
+      executor: string('Who writes, as "Agent · Model", such as "Amp · Claude Opus 5.5"; required from an agent') }, ['id', 'text']),
     run: ({ id, operation: op = randomUUID(), text, agentActivity, executor }) => {
+      if (client && !executor?.trim()) refuse('Give an executor, such as "Amp · Claude Opus 5.5".');
       const { uuid } = record(local(), id);
-      written(local({ action: 'comment', operation: op, uuid, id: op, text, client, agentActivity,
-        executor: client && (executor?.trim() || ownWork(uuid, client)) }));
+      written(local({ action: 'comment', operation: op, uuid, id: op, text, client, agentActivity, executor: client && executor.trim() }));
       renewWork(uuid, client);
       return record(local(), uuid);
     },

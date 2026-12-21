@@ -48,20 +48,13 @@ export function liveWork(holder) {
   return map;
 }
 
-const mine = (record, client) => s => s.record === record && (s.client ?? null) === client && live(s);
-
-// The model of the agent client's own live sessions on the record; none when they name different ones.
-export function ownWork(record, client) {
-  const models = new Set(load().sessions.filter(mine(record, client)).map(s => s.executor));
-  return models.size === 1 ? [...models][0] : null;
-}
-
 // A write by the agent client that opened a live session on the record keeps that session live.
 export function renewWork(record, client) {
-  if (!load().sessions.some(mine(record, client))) return;
+  const mine = s => s.record === record && (s.client ?? null) === client && live(s);
+  if (!load().sessions.some(mine)) return;
   changeWork(sessions => {
     const at = new Date().toISOString();
-    for (const s of sessions) if (mine(record, client)(s)) s.seenAt = at;
+    for (const s of sessions) if (mine(s)) s.seenAt = at;
   });
 }
 

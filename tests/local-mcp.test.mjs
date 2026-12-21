@@ -52,12 +52,13 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   assert.deepEqual((await call('search_records', { project })).records, []);
   assert.equal((await call('search_records', { project, all: 'true' })).records.length, 1);
   const comment = randomUUID();
-  await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
-  const read = await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
+  assert.match((await call('comment_record', { id: created.uuid, text: 'Which model?' })).error, /executor/);
+  await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows', executor: 'Amp · Claude Opus 5.5' });
+  const read = await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows', executor: 'Amp · Claude Opus 5.5' });
   assert.deepEqual(read.comments.map(c => c.body), ['Planted three rows']);
   const noted = await call('comment_record', { id: created.uuid, text: 'Next: water on Friday', agentActivity: true, executor: 'Amp · GPT-6.2 Sol' });
   assert.deepEqual(noted.comments.map(c => [c.client, c.executor, c.agentActivity]),
-    [['Amp', undefined, undefined], ['Amp', 'Amp · GPT-6.2 Sol', true]]);
+    [['Amp', 'Amp · Claude Opus 5.5', undefined], ['Amp', 'Amp · GPT-6.2 Sol', true]]);
   assert.match((await call('read_record', { id: 'ON-99' })).error, /No local record/);
   const { name: me } = await call('read_me', {});
   const owned = { operation: randomUUID(), project, title: 'Water the beds', assignee: me, executor: 'Amp · Claude Opus 5.5' };
@@ -67,13 +68,6 @@ test('an agent works on local projects over MCP, and the app reads the same reco
 
   const work = await call('start_work', { id: owned.operation, executor: 'Amp · Claude Opus 5.5' });
   assert.equal(work.live, true);
-  // A comment without a model takes it from the agent's own live session on the record.
-  const reported = await call('comment_record', { id: owned.operation, text: 'Beds watered' });
-  assert.equal(reported.comments.at(-1).executor, 'Amp · Claude Opus 5.5');
-  const second = await call('start_work', { id: owned.operation, executor: 'Amp · GPT-6.2 Sol' });
-  const unsure = await call('comment_record', { id: owned.operation, text: 'Which one?' });
-  assert.equal(unsure.comments.at(-1).executor, undefined);
-  await call('end_work', { session: second.session });
   assert.equal((await call('read_record', { id: owned.operation })).working.executor, 'Amp · Claude Opus 5.5');
   const workFile = join(home, '.oner', 'workspace', 'projects', 'work', 'work.json');
   const { readFileSync, writeFileSync } = await import('node:fs');
