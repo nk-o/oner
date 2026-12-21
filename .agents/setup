@@ -17,23 +17,43 @@ step() {
 	echo "<== $name ($((SECONDS - start))s)"
 }
 
-# npm ci deletes node_modules first, so run it only when the lockfile or Node changed.
-npm_ci() {
-	local dir=$1 marker=$1/node_modules/.oner-setup
-	local want
-	want="$(node -v) $(sha256sum "$dir/package-lock.json" | cut -d' ' -f1)"
-	if [ "$(cat "$marker" 2>/dev/null)" = "$want" ]; then
-		echo "dependencies are current"
+# A snapshot stores every file setup rewrites again, and npm ci rewrites all of node_modules. So npm
+# ci runs only without the marker of an earlier install, and otherwise npm install rewrites only the
+# packages that changed.
+npm_deps() (
+	cd "$1"
+	local marker=node_modules/.oner-setup inputs lock
+	inputs="$(node -v; sha256sum package-lock.json
+		find . -name node_modules -prune -o -name package.json -print0 | sort -z | xargs -0 sha256sum
+		[ ! -f .npmrc ] || sha256sum .npmrc)"
+	if [ -f "$marker" ] && [ "$(<"$marker")" = "$inputs" ]; then
+		echo "npm: up to date in $1"
 		return
 	fi
-	(cd "$dir" && npm ci --no-audit --no-fund)
-	echo "$want" >"$marker"
-}
+	if [ -f "$marker" ]; then
+		lock="$(mktemp)"
+		cp package-lock.json "$lock"
+		npm install --no-audit --no-fund && cmp -s package-lock.json "$lock" || {
+			cp "$lock" package-lock.json
+			npm ci --no-audit --no-fund || { rm -f "$lock"; return 1; }
+		}
+		rm -f "$lock"
+	else
+		npm ci --no-audit --no-fund || return 1
+	fi
+	printf '%s\n' "$inputs" >"$marker"
+)
 
 app_deps() {
-	npm_ci "$repo"
-	# Electron downloads its binary on first use, which would happen inside the desktop test.
-	[ -f "$repo/node_modules/electron/path.txt" ] || node "$repo/node_modules/electron/install.js"
+	npm_deps "$repo"
+	# Electron downloads its binary on first use, which would happen inside the desktop test. Its zip
+	# goes to a temporary cache, so the snapshot keeps only the unpacked app.
+	if [ ! -f "$repo/node_modules/electron/path.txt" ]; then
+		local cache
+		cache=$(mktemp -d)
+		electron_config_cache=$cache node "$repo/node_modules/electron/install.js"
+		rm -rf "$cache"
+	fi
 }
 
 playwright() {
@@ -52,7 +72,7 @@ oner_cloud() {
 
 pids=()
 step "app deps" app_deps & pids+=($!)
-step "ui deps" npm_ci "$repo/ui/components" & pids+=($!)
+step "ui deps" npm_deps "$repo/ui/components" & pids+=($!)
 step "playwright" playwright & pids+=($!)
 if [ -n "$cloud" ]; then
 	step "oner-cloud deps" oner_cloud & pids+=($!)
