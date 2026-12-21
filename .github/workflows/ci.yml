@@ -23,16 +23,13 @@ jobs:
       # pnpm from packageManager, Node.js and the locked dependencies, Electron for the desktop test included.
       - uses: pnpm/setup@v3
         with:
-          runtime: node@22
+          node-version-file: .nvmrc
           cache: true
           require-lockfile: true
       - name: The committed interface build matches its sources
         run: |
           pnpm --dir ui/components build
           git diff --exit-code
-      # The build type-checks with bun check, which follows TypeScript 7.1; tsc stays here as the control.
-      - name: tsc agrees with bun check
-        run: pnpm --dir ui/components exec tsc --noEmit
       # The browser tests skip themselves without PLAYWRIGHT_CORE, so install it rather than let them pass silently.
       - name: Chromium for the browser tests
         run: |

@@ -48,7 +48,7 @@ ln -s "$PWD/bin/oner.mjs" ~/.local/bin/oner   # puts the oner command on your PA
 oner                                          # opens Oner in your browser
 ```
 
-`pnpm install && pnpm desktop` runs the desktop app from the checkout.
+With Node 26, `pnpm install && pnpm desktop` runs the desktop app from the checkout.
 
 ## Connect your agents
 
@@ -73,6 +73,8 @@ same way in either mode.
 | `oner mcp` | Runs the MCP server for local projects over stdio. |
 
 ## Development
+
+Use Node 26 (`nvm use` reads `.nvmrc`).
 
 - `ui/components` holds the interface (React, Tiptap, Base UI). Run `pnpm install`, then
   `pnpm --dir ui/components build` after editing it, and commit the built `ui/app.js`,

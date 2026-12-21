@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/setup@v3
         with:
-          runtime: node@22
+          node-version-file: .nvmrc
           require-lockfile: true
       - name: The committed interface build matches its sources
         run: |
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/setup@v3
         with:
-          runtime: node@22
+          node-version-file: .nvmrc
           require-lockfile: true
       # With the Developer ID secrets the macOS app is signed and notarized, so it opens without a warning and
       # updates only to builds signed by the same developer. Without them it builds unsigned, as before.
