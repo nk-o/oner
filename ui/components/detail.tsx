@@ -222,6 +222,9 @@ export function Article({item}: {item: RecordItem}) {
   const project = projectFor(item.project);
   const discussion = useRef<HTMLDivElement>(null);
   const follow = useRef(location.hash === '#discussion');
+  // Notes open in place: a new address would rebuild the page and lose the reader's place.
+  const [notes, setNotes] = useState(false);
+  const comments = notes && original ? original.comments : item.comments;
   const ready = () => {
     if (follow.current && !document.querySelector('article .recovery[data-dirty]')) discussion.current?.scrollIntoView();
   };
@@ -249,8 +252,9 @@ export function Article({item}: {item: RecordItem}) {
       </figure>;
     })}
     <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
-      <a href={recordPath(item) + '&agents=1'}>Show agent comments</a>}</h2>
-    <div className="discussion" id="discussion" ref={discussion}>{item.comments.map((comment,i) => <section key={i} className="comment">
+      <button type="button" className="more" aria-expanded={notes} onClick={() => setNotes(!notes)}>
+        {notes ? 'Hide agent comments' : 'Show agent comments'}</button>}</h2>
+    <div className="discussion" id="discussion" ref={discussion}>{comments.map((comment,i) => <section key={i} className="comment">
       <div className="line"><Initial name={comment.author} scope={item.scope}/><span>{comment.author}{comment.client && <small> · {comment.client}</small>}</span><small>{when(comment.createdAt)}</small>
         {comment.agentActivity && <small>Agent</small>}</div>
       <TextBlock text={comment.body} item={item}/>

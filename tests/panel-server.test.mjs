@@ -309,9 +309,16 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await other.click('button:text-is("Continue")');
   await other.waitForSelector('button:text-is("Pause")');
   assert.equal((await current()).status, 'In progress');
-  await other.getByRole('link', { name: 'Show agent comments' }).click();
+  await other.evaluate(() => { window.article = document.querySelector('article'); });
+  await other.getByRole('button', { name: 'Show agent comments' }).click();
   await other.getByText('Agent checklist').waitFor();
   await other.locator('.comment:has-text("Agent checklist") .line').getByText('Sam · Amp', { exact: true }).waitFor();
+  assert.ok(await other.evaluate(() => window.article.isConnected), 'agent comments open without rebuilding the page');
+  await other.getByRole('button', { name: 'Hide agent comments' }).click();
+  await other.getByText('Agent checklist').waitFor({ state: 'detached' });
+  await other.getByRole('button', { name: 'Settings and tools' }).click();
+  await other.getByRole('menuitem', { name: 'Show agent activity' }).click();
+  await other.waitForURL(/agents=1/);
   await other.keyboard.press('Control+k');
   await other.locator('[role=dialog] input').fill('Agent summary');
   assert.equal(await other.locator('#results a').getAttribute('href'), '/projects?item=agent&agents=1');
