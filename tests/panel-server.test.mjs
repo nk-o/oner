@@ -207,7 +207,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   const description = 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)\r\n' +
     '[Field guide](https://example.test/guide)\r\n~~~js\r\nconst x = 1;\r\n~~~';
   seed([{ ...sourceItem, kind: 'task', bucket: 'work', description, status: 'In progress',
-    comments: [...sourceItem.comments, { author: 'Sam', client: 'Amp', body: 'Agent checklist\n\nhttps://github.com/example/app/pull/7', agentActivity: true }] },
+    comments: [...sourceItem.comments, { author: 'Sam', client: 'Amp', executor: 'Amp · Claude Opus 5.5', body: 'Agent checklist\n\nhttps://github.com/example/app/pull/7', agentActivity: true }] },
     { ...sourceItem, uuid: 'agent', id: 'TEST-43', title: 'Agent summary', agentActivity: true }]);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
@@ -311,11 +311,11 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await other.waitForSelector('button:text-is("Pause")');
   assert.equal((await current()).status, 'In progress');
   await other.evaluate(() => { window.article = document.querySelector('article'); });
-  await other.getByRole('button', { name: 'Show agent comments' }).click();
+  await other.getByRole('button', { name: 'Show agent notes' }).click();
   await other.getByText('Agent checklist').waitFor();
-  await other.locator('.comment:has-text("Agent checklist") .line').getByText('Sam · Amp', { exact: true }).waitFor();
+  assert.equal(await other.locator('.comment:has-text("Agent checklist") .line').innerText(), 'Amp · Claude Opus 5.5\nfor Sam\nNote');
   assert.ok(await other.evaluate(() => window.article.isConnected), 'agent comments open without rebuilding the page');
-  await other.getByRole('button', { name: 'Hide agent comments' }).click();
+  await other.getByRole('button', { name: 'Hide agent notes' }).click();
   await other.getByText('Agent checklist').waitFor({ state: 'detached' });
   await other.getByRole('button', { name: 'Settings and tools' }).click();
   await other.getByRole('menuitem', { name: 'Show agent activity' }).click();

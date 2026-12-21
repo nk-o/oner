@@ -55,8 +55,9 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
   const read = await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows' });
   assert.deepEqual(read.comments.map(c => c.body), ['Planted three rows']);
-  const noted = await call('comment_record', { id: created.uuid, text: 'Next: water on Friday', agentActivity: true });
-  assert.deepEqual(noted.comments.map(c => [c.client, c.agentActivity]), [['Amp', undefined], ['Amp', true]]);
+  const noted = await call('comment_record', { id: created.uuid, text: 'Next: water on Friday', agentActivity: true, executor: 'Amp · GPT-6.2 Sol' });
+  assert.deepEqual(noted.comments.map(c => [c.client, c.executor, c.agentActivity]),
+    [['Amp', undefined, undefined], ['Amp', 'Amp · GPT-6.2 Sol', true]]);
   assert.match((await call('read_record', { id: 'ON-99' })).error, /No local record/);
   const { name: me } = await call('read_me', {});
   const owned = { operation: randomUUID(), project, title: 'Water the beds', assignee: me, executor: 'Amp · Claude Opus 5.5' };
@@ -66,6 +67,9 @@ test('an agent works on local projects over MCP, and the app reads the same reco
 
   const work = await call('start_work', { id: owned.operation, executor: 'Amp · Claude Opus 5.5' });
   assert.equal(work.live, true);
+  // A comment without a model takes it from the agent's own live session on the record.
+  const reported = await call('comment_record', { id: owned.operation, text: 'Beds watered' });
+  assert.equal(reported.comments.at(-1).executor, 'Amp · Claude Opus 5.5');
   assert.equal((await call('read_record', { id: owned.operation })).working.executor, 'Amp · Claude Opus 5.5');
   const workFile = join(home, '.oner', 'workspace', 'projects', 'work', 'work.json');
   const { readFileSync, writeFileSync } = await import('node:fs');

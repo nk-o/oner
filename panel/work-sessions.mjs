@@ -48,13 +48,18 @@ export function liveWork(holder) {
   return map;
 }
 
+const mine = (record, client) => s => s.record === record && (s.client ?? null) === client && live(s);
+
+// The executor of the agent client's own live session on the record, the latest seen first.
+export const ownWork = (record, client) =>
+  load().sessions.filter(mine(record, client)).sort((a, b) => b.seenAt.localeCompare(a.seenAt))[0]?.executor ?? null;
+
 // A write by the agent client that opened a live session on the record keeps that session live.
 export function renewWork(record, client) {
-  const mine = s => s.record === record && (s.client ?? null) === client && live(s);
-  if (!load().sessions.some(mine)) return;
+  if (!load().sessions.some(mine(record, client))) return;
   changeWork(sessions => {
     const at = new Date().toISOString();
-    for (const s of sessions) if (mine(s)) s.seenAt = at;
+    for (const s of sessions) if (mine(record, client)(s)) s.seenAt = at;
   });
 }
 
