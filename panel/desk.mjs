@@ -1,0 +1,59 @@
+// The person's own Next order and notes for local projects, in desk.json beside the records. Oner
+// Cloud keeps the same two lists for team projects.
+import { join } from 'node:path';
+import { commit } from './lock.mjs';
+import { present, read, workFolder } from './project-storage.mjs';
+import { workspaceRoot } from './workspace.mjs';
+
+const file = () => join(workFolder(workspaceRoot()), 'desk.json');
+const invalid = { status: 400, reason: 'invalid', error: 'Invalid field.' };
+const missing = { status: 404, reason: 'missing', error: 'Item unavailable. Reload the page.' };
+
+function load() {
+  const raw = read(file());
+  const desk = raw === null ? { next: [], notes: [] } : JSON.parse(raw);
+  if (!Array.isArray(desk.next) || !Array.isArray(desk.notes)) throw new Error('Invalid desk.');
+  return { raw, desk };
+}
+
+export function readDesk(warnings) {
+  try {
+    return load().desk;
+  } catch {
+    warnings.push('Could not read your notes and Next. Check desk.json and reload.');
+    return { next: [], notes: [] };
+  }
+}
+
+function changeNext(desk, { uuid, after, remove }) {
+  if (after === uuid) return { uuid };
+  const rest = desk.next.filter(id => id !== uuid);
+  if (!remove) {
+    const at = after === null ? 0 : rest.includes(after) ? rest.indexOf(after) + 1 : rest.length;
+    rest.splice(at, 0, uuid);
+  }
+  desk.next = rest;
+  return { uuid };
+}
+
+function changeNote(desk, { id, text, done, add, remove }) {
+  const note = desk.notes.find(n => n.id === id);
+  if (remove) desk.notes = desk.notes.filter(n => n !== note);
+  else if (text !== undefined && (!present(text) || text.trim().length > 2000) || done !== undefined && typeof done !== 'boolean') return invalid;
+  else if (add) {
+    if (text === undefined) return invalid;
+    if (!note) desk.notes.unshift({ id, text: text.trim(), done: false, createdAt: new Date().toISOString() });
+  } else if (!note) return missing;
+  else Object.assign(note, text !== undefined && { text: text.trim() }, done !== undefined && { done });
+  return { id };
+}
+
+// Retries when another tab or process wrote first, so neither loses its change.
+export function changeDesk(body) {
+  for (let tries = 0; tries < 5; tries++) {
+    const { raw, desk } = load();
+    const result = body.action === 'next' ? changeNext(desk, body) : changeNote(desk, body);
+    if (result.error || commit([{ file: file(), raw, next: JSON.stringify(desk) }], [file() + '.lock'])) return result;
+  }
+  return { status: 409, error: 'Changed in another tab. Try again.' };
+}

@@ -101,6 +101,27 @@ test('sign-in from Settings, then team projects, records and comments come from 
   assert.equal(comment.status, 200);
   assert.equal((await state()).records[recordSeed.uuid].comments.at(-1).author, 'Alex Member');
 
+  const answered = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'Ship it', answerTo: 'c-1', choice: 'Ship it', project: team, team: version });
+  assert.equal(answered.status, 200);
+  const { answerTo, choice } = (await state()).records[recordSeed.uuid].comments.at(-1);
+  assert.deepEqual([answerTo, choice], ['c-1', 'Ship it']);
+
+  // Next and notes hold what each side keeps: team entries in the cloud, local ones on this computer.
+  const mine = { uuid: 'bbbbbbbb-0000-4000-8000-000000000002' };
+  const note = randomUUID();
+  await post('/api/projects', { action: 'next', ...mine });
+  await post('/api/projects', { action: 'next', uuid: created, team: version });
+  await post('/api/projects', { action: 'next', uuid: recordSeed.uuid, after: null, team: version });
+  await post('/api/projects', { action: 'note', id: randomUUID(), add: true, text: 'Local' });
+  await post('/api/projects', { action: 'note', id: note, add: true, text: 'Team', team: version });
+  await post('/api/projects', { action: 'note', id: note, done: true, team: version });
+  const desk = await read();
+  assert.deepEqual(desk.next, [{ uuid: recordSeed.uuid, scope }, { uuid: created, scope }, mine]);
+  assert.deepEqual(desk.notes.map(n => [n.text, n.done, n.scope]), [['Team', true, scope], ['Local', false, undefined]]);
+  await post('/api/projects', { action: 'next', uuid: created, remove: true, team: version });
+  await post('/api/projects', { action: 'note', id: note, remove: true, team: version });
+  assert.deepEqual([(await state()).next, (await state()).notes], [[recordSeed.uuid], []]);
+
   const stale = await post('/api/projects', { action: 'edit', uuid: recordSeed.uuid, project: team, team: version, before: { status: 'Backlog' }, changes: { status: 'Done' } });
   assert.equal(stale.status, 409);
   assert.deepEqual(stale.body.conflicts, { status: 'To do' });

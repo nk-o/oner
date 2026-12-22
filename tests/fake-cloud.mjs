@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
-const state = { projects: {}, records: {}, tasks: {}, comments: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
+const state = { projects: {}, records: {}, tasks: {}, comments: [], next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
 const me = { id: 'm-1', name: 'Alex Member', email: 'alex@example.test' };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
@@ -34,7 +34,8 @@ function snapshot(origin, q) {
   const members = [me, { id: 'm-2', name: 'Robin Member' }];
   const workspace = { name: 'Oner Cloud', version: sha(JSON.stringify([scope, me.id])), people: members.map((m) => m.name),
     members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, writer: me.name, avatars: {} };
-  return { body: { cloud: 'signed_in', me: me.name, projects, items, workspaces: { [scope]: workspace } } };
+  return { body: { cloud: 'signed_in', me: me.name, projects, items, workspaces: { [scope]: workspace },
+    next: state.next.map((uuid) => ({ uuid, scope })), notes: state.notes.map((note) => ({ ...note, scope })) } };
 }
 
 function api(method, url, body, bytes, type, headers, origin) {
@@ -44,6 +45,18 @@ function api(method, url, body, bytes, type, headers, origin) {
   if (path === '/api/projects' && method === 'GET' && headers['x-profile'] !== undefined) return snapshot(origin, q);
   if (path === '/api/me') return { body: { ...me, client: 'Oner' } };
   if (path === '/api/members') return { body: { members: [me, { id: 'm-2', name: 'Robin Member', email: 'robin@example.test' }] } };
+  if ((m = /^\/api\/next(?:\/([^/]+))?$/.exec(path))) {
+    const uuid = m[1] ?? body?.record;
+    if (method !== 'GET') state.next = state.next.filter((id) => id !== uuid);
+    if (method === 'POST') state.next.splice(body.after === null ? 0 : body.after ? state.next.indexOf(body.after) + 1 : state.next.length, 0, uuid);
+    return { body: { next: state.next } };
+  }
+  if ((m = /^\/api\/notes(?:\/([^/]+))?$/.exec(path))) {
+    if (method === 'POST') state.notes.unshift({ id: body.operation, text: body.text, done: false, createdAt: new Date().toISOString() });
+    if (method === 'DELETE') state.notes = state.notes.filter((note) => note.id !== m[1]);
+    if (method === 'PATCH') Object.assign(state.notes.find((note) => note.id === m[1]), body);
+    return { body: { notes: state.notes } };
+  }
   if (path === '/api/files' && method === 'POST') {
     const key = `${createHash('sha256').update(bytes).digest('hex')}.${url.searchParams.get('name').split('.').at(-1)}`;
     state.files[key] = { type, data: bytes.toString('base64') };
@@ -92,7 +105,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     const rec = Object.values(state.records).find((r) => r.uuid === lower(m[1]) || r.id === m[1]);
     if (!rec) return refuse(404, 'not_found', 'No such record');
     if (m[2]) {
-      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, client: null, body: body.text, agentActivity: body.agentActivity === true, createdAt: new Date().toISOString() });
+      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, client: null, body: body.text, agentActivity: body.agentActivity === true, question: null, answerTo: body.answerTo ?? null, choice: body.choice, createdAt: new Date().toISOString() });
       return { body: rec.comments.find((c) => c.id === body.operation) };
     }
     if (method === 'PATCH') {
