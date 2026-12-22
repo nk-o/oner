@@ -157,6 +157,7 @@ test('a check for updates opens one window that shows the check, its result and 
   await shows('Checking for updates…');
   await check();
   assert.equal((await updatePages()).length, 1);
-  await evaluate(page, "dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+  // The window can close before it answers, which ends the connection with an error.
+  void evaluate(page, "dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))").catch(() => {});
   await until(async () => !(await updatePages()).length, 'Escape closes the update window');
 });
