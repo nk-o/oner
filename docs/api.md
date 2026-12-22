@@ -63,9 +63,8 @@ A comment with `question: { choices: [{ label, status? }] }` asks a person somet
 `answerTo` answers the question of that id. A question takes one answer; a second one is refused
 with 409. A record's `question` is `{ id, text, choices, author, executor, askedAt }` while its newest
 question has no answer and the record is open, else null. An agent asks with `comment_record` and gets
-the answer from `report_work`, whose `answers` hold `{ question, text, author, at }` given since the
-work session before its own began, or from `read_record`. A question that a newer one replaced takes
-no answer. In Oner Cloud a person's plain comment after an unanswered question is in `answers` too,
+the answer from `report_work`, whose `answers` hold every `{ question, text, author, at }` given on the
+record, oldest first, or from `read_record`. A question that a newer one replaced takes no answer. In Oner Cloud a person's plain comment after an unanswered question is in `answers` too,
 because Oner 0.15 has no answer buttons.
 
 `next` lists the open records the person put in Next, first to do first, as `{ uuid, scope? }`, and
@@ -92,7 +91,7 @@ Changes to `POST /api/projects`:
 | `edit` | `uuid`, `before`, `changes`; a field whose value moved on comes back in `conflicts` with status 409 | both |
 | `comment` | `uuid`, `id`, `text`; an answer adds `answerTo` and, when a ready one was picked, its label as `choice`, whose status an open record then takes; `oner mcp` adds `client`, `executor`, `agentActivity` and `question` | both |
 | `next` | `uuid`, and `after`: the uuid to stand behind, `null` for the top, left out for the end; `remove: true` takes the record out | both |
-| `note` | `id` with `text` and `add: true` for a new note, `text` or `done` to change one, `remove: true` to delete it | both |
+| `note` | `id` with `text` and `add: true` for a new note, plus its `done` and `createdAt` to bring back a deleted one, `text` or `done` to change one, `remove: true` to delete it | both |
 | `logo`, `avatar` | `project`, `image` (base64 PNG) or `null`, `previous`, `operation` | both; `avatar` local only |
 | `project` | `operation`, `name`, `description`; with `id` and `before` it renames. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both; renaming local only |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
@@ -125,7 +124,7 @@ loopback redirect; the authorization server describes itself at
 | `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. `parentId` is the id of a main task in the same project, never the record or one below it, or `null`. |
 | `POST /api/records/{uuid}/comments` | `{ operation, text, agentActivity?, executor?, question?, answerTo?, choice? }`. An agent must give `executor`; from a person it is ignored. |
 | `GET /api/next`, `POST /api/next`, `DELETE /api/next/{uuid}` | The member's Next as `{ next: [uuid] }`; `{ record, after? }` puts a record there or moves it. |
-| `GET /api/notes`, `POST /api/notes`, `PATCH /api/notes/{id}`, `DELETE /api/notes/{id}` | The member's notes; `{ operation, text }` adds one, `{ text?, done? }` changes it. |
+| `GET /api/notes`, `POST /api/notes`, `PATCH /api/notes/{id}`, `DELETE /api/notes/{id}` | The member's notes; `{ operation, text, done?, createdAt? }` adds one, with the last two to bring back a deleted note, `{ text?, done? }` changes it. |
 | `POST /api/records/{uuid}/attachments` | `{ operation, name, key }` for an uploaded file or `{ operation, name, url }` for a link. |
 | `GET /api/tasks?project=` | Technical tasks of a project and their attempts. |
 | `POST /api/files?name=`, `GET /files/{key}` | Upload and read files by their SHA-256 key. |

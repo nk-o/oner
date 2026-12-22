@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, PanelLeft, StickyNote, X } from 'lucide-react';
 import { Card } from './card';
 import { Modal, Pop, Tip } from './controls';
 import { DeskProvider, useDesk } from './desk';
-import { Dock } from './dock';
+import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
 import { behind, Context, kept, params, place, placePath, tabs, useProjects, view } from './model';
 import { Notes } from './notes';
@@ -63,6 +63,10 @@ function Opened({waiting, read}: {waiting?: boolean; read: boolean}) {
       {original?.agentActivity ? <a href={agentLink()}>Show this record</a> : <a href="/">Back home</a>}</div></section>;
 }
 
+// Up to this width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
+const narrow = matchMedia('(max-width: 1180px)');
+const watchNarrow = (listener: () => void) => { narrow.addEventListener('change', listener); return () => narrow.removeEventListener('change', listener); };
+
 function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: string}) {
   const {item, project} = useProjects();
   const {sorting, sort, clear} = useDesk();
@@ -70,6 +74,7 @@ function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: s
   const grouping = useGrouping();
   const [drawer, setDrawer] = useState(false);
   const opened = params.has('item'), here = placePath(place);
+  const onTop = useSyncExternalStore(watchNarrow, () => narrow.matches) && opened;
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
   const lost = !!place.project && !project;
   // Open notes stay until their cross is pressed. A record or the columns take their place for a while; the button brings them over the page.
@@ -92,8 +97,8 @@ function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: s
       <div className="o-page" key={here}><div className={wall ? 'o-wall' : 'o-col'}>
         {lost ? waiting ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><p><a href="/">See all projects</a></p></div> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
-      <Dock/></div>
-    {opened && <aside className="o-panel" aria-label="Record" key={page}><Opened waiting={waiting} read={read}/></aside>}
+      <Dock toast={!onTop}/></div>
+    {opened && <aside className="o-panel" aria-label="Record" key={page}><Opened waiting={waiting} read={read}/>{onTop && <Toast/>}</aside>}
     {sorting && <Sorter/>}
   </div>;
 }

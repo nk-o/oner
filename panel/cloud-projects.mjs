@@ -93,7 +93,7 @@ export async function cloudWrite(body) {
       if (!present(body.id)) return invalid;
       const note = `/api/notes/${encodeURIComponent(body.id)}`;
       if (body.remove) await api('DELETE', note);
-      else if (body.add) await api('POST', '/api/notes', { body: { operation: body.id, text: body.text } });
+      else if (body.add) await api('POST', '/api/notes', { body: { operation: body.id, text: body.text, done: body.done, createdAt: body.createdAt } });
       else await api('PATCH', note, { body: { text: body.text, done: body.done } });
       return { id: body.id };
     }

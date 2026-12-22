@@ -24,7 +24,9 @@ async function post(path: string, body: object, signal?: AbortSignal) {
     method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
     body: JSON.stringify(body),
   });
-  let response = await send();
+  let response = await send().catch(error => {
+    throw signal?.aborted ? error : new Error('Oner isn’t answering. Check that it is running.');
+  });
   if (response.status === 403) {
     await renewToken();
     response = await send();
@@ -86,14 +88,14 @@ async function update() {
     const response = await fetch(url, {headers});
     if (!response.ok) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
     const result: Snapshot = await response.json();
-    if (request !== id || writing) return;
+    if (request !== id || pendingChanges.length) return;
     if (result.cloud !== 'signed_in') team = undefined;
     else if (!result.cloudUnavailable) {
       team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces};
     } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
       Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces});
     }
-    latest = result;
+    latest = saved = result;
     publish({data: readData(), lost: false, waiting: false, ...(!result.cloudUnavailable && {whole: page})});
   } catch (error) {
     // A newer request answers for the page on screen.
@@ -108,19 +110,31 @@ export async function wake() {
 }
 
 let latest: Snapshot | undefined;
-let writing = 0;
-// Shows a change at once; the panel's answer after the last write replaces it, so a refused change goes back.
-export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>) {
-  writing++;
-  latest = apply(latest!);
+// What the panel last answered with, and the changes shown over it until each is saved or refused.
+let saved: Snapshot | undefined;
+const pendingChanges: ((data: Snapshot) => Snapshot)[] = [];
+function showChanges() {
+  latest = pendingChanges.reduce((data, apply) => apply(data), saved!);
   publish({data: projectData(latest)});
-  try { return await send(); }
-  finally { if (!--writing) void wake(); }
+}
+// Shows a change at once and takes it back when it was refused, also while the panel is gone.
+export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>) {
+  pendingChanges.push(apply);
+  showChanges();
+  try {
+    const result = await send();
+    saved = apply(saved!);
+    return result;
+  } finally {
+    pendingChanges.splice(pendingChanges.indexOf(apply), 1);
+    showChanges();
+    if (!pendingChanges.length) void wake();
+  }
 }
 
 // This person's Next and notes: kept beside the local records, or in Oner Cloud for a team's.
 export type Mine = {action: 'next'; uuid: string; after?: string | null; remove?: boolean} |
-  {action: 'note'; id: string; text?: string; done?: boolean; add?: boolean; remove?: boolean};
+  {action: 'note'; id: string; text?: string; done?: boolean; createdAt?: string; add?: boolean; remove?: boolean};
 export const saveMine = (body: Mine, scope?: string) =>
   post('/api/projects', {...body, ...(scope && {team: state.data!.workspace(scope)?.version})});
 

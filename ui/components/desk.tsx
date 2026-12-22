@@ -85,10 +85,10 @@ function useDeskState() {
       const wanted = Object.entries(typeof values === 'function' ? values(item) : values).filter(([key, value]) => stored(item, key) !== value);
       return wanted.length ? [{item, changes: Object.fromEntries(wanted), before: Object.fromEntries(wanted.map(([key]) => [key, stored(item, key)]))}] : [];
     });
-    const done: typeof edits = [], errors: Error[] = [];
-    if (edits.length) await change(data => withItems(data, new Map(edits.map(e => [recordPath(e.item), i => edited(i, e.changes)]))), async () => {
+    const done: typeof edits = [], errors: Error[] = [], refused = new Set<object>();
+    if (edits.length) await change(data => withItems(data, new Map(edits.filter(e => !refused.has(e)).map(e => [recordPath(e.item), i => edited(i, e.changes)]))), async () => {
       for (let at = 0; at < edits.length; at += 6) await Promise.all(edits.slice(at, at + 6).map(e =>
-        save({action: 'edit', uuid: e.item.uuid, changes: e.changes, before: e.before}, e.item).then(() => { done.push(e); }, error => { errors.push(error); })));
+        save({action: 'edit', uuid: e.item.uuid, changes: e.changes, before: e.before}, e.item).then(() => { done.push(e); }, error => { refused.add(e); errors.push(error); })));
     });
     if (errors.length) failed(errors.length === 1 && edits.length === 1 ? errors[0] : new Error(errors.length + ' of ' + edits.length + ' did not save. ' + errors[0].message));
     return {done, ok: !errors.length};
@@ -130,7 +130,11 @@ function useDeskState() {
   }
 
   // The answer is a comment on the record. Its own words, or a choice without a status, hand the record back to work.
+  const answered = useRef(0);
   async function answer(item: RecordItem, text: string, choice?: Choice) {
+    // The next question opens under the pointer, so the second half of a double click is not its answer.
+    if (Date.now() - answered.current < 500) return false;
+    answered.current = Date.now();
     const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status);
     try {
       // Own words stay in their field until they are saved, so a refusal does not lose them.
@@ -141,7 +145,7 @@ function useDeskState() {
       show({text: status === 'Done' ? 'Closed' : status === 'Canceled' ? 'Dropped' : status === 'Paused' ? 'Paused' :
         item.working ? item.working.executor.split(' · ')[0] + ' reads your answer when it checks in' : 'Answer saved in the task for the next agent', href: recordPath(item)});
       return true;
-    } catch (error) { failed(error); return false; }
+    } catch (error) { answered.current = 0; failed(error); return false; }
   }
 
   // The uuid comes from the caller, so a retry after a lost answer finds the record instead of adding another.
@@ -181,12 +185,16 @@ function useDeskState() {
     return saved;
   }
   // A note sent again after a lost reply keeps its id, so it is not stored twice.
-  const unsent = useRef(new Map<string, string>());
+  const unsent = useRef<{id: string; text: string}[]>([]);
   async function addNotes(lines: string[]) {
-    const added = lines.map(text => ({id: unsent.current.get(text) ?? crypto.randomUUID(), text, done: false, createdAt: new Date().toISOString(), scope: notesScope}));
+    const again = (text: string) => {
+      const at = unsent.current.findIndex(n => n.text === text);
+      return at < 0 ? undefined : unsent.current.splice(at, 1)[0].id;
+    };
+    const added = lines.map(text => ({id: again(text) ?? crypto.randomUUID(), text, done: false, createdAt: new Date().toISOString(), scope: notesScope}));
     // The newest lies on top, so several lines are saved from the last one up.
     const saved = await writeNotes(list => [...added, ...list.filter(n => !added.some(a => a.id === n.id))], added.toReversed().map(n => [{action: 'note', id: n.id, text: n.text, add: true}, n.scope]));
-    added.forEach(({id, text}, at) => at < added.length - saved ? unsent.current.set(text, id) : unsent.current.delete(text));
+    unsent.current.push(...added.slice(0, added.length - saved));
     return lines.slice(0, lines.length - saved);
   }
   const editNote = (note: Note, next: Partial<Pick<Note, 'text' | 'done'>>) =>
@@ -194,7 +202,12 @@ function useDeskState() {
   const dropNote = (note: Note) => writeNotes(list => list.filter(n => n.id !== note.id), [[{action: 'note', id: note.id, remove: true}, note.scope]]);
   function removeNote(note: Note) {
     void dropNote(note);
-    show({text: 'Note deleted', undo: () => { show(null); void addNotes([note.text]); }});
+    // It comes back as it was, in its old place.
+    const {id, text, done, createdAt, scope} = note;
+    show({text: 'Note deleted', undo: () => { show(null); void writeNotes(list => {
+      const at = list.findIndex(n => time(n.createdAt) < time(createdAt));
+      return list.some(n => n.id === id) ? list : list.toSpliced(at < 0 ? list.length : at, 0, note);
+    }, [[{action: 'note', id, text, done, createdAt, add: true}, scope]]); }});
   }
   // "Ghost Kit: sticky column" belongs to Ghost Kit, and the name leaves its title.
   const mentions = (text: string, name: string) =>

@@ -224,7 +224,7 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 .unsaved[data-popup-open] > svg:last-child { transform: rotate(180deg); }
 .unsaved .count { display: none; }
 @keyframes unsaved { from { opacity: 0; } }
-@container header (max-width: 645px) {
+@container main (max-width: 1000px) {
   .unsaved { gap: 4px; padding-inline: 10px; }
   .unsaved .label, .unsaved > svg:last-child { display: none; }
   .unsaved .count { display: inline; }

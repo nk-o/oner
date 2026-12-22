@@ -36,13 +36,17 @@ function changeNext(desk, { uuid, after, remove }) {
   return { uuid };
 }
 
-function changeNote(desk, { id, text, done, add, remove }) {
+function changeNote(desk, { id, text, done, createdAt, add, remove }) {
   const note = desk.notes.find(n => n.id === id);
   if (remove) desk.notes = desk.notes.filter(n => n !== note);
   else if (text !== undefined && (!present(text) || text.trim().length > 2000) || done !== undefined && typeof done !== 'boolean') return invalid;
   else if (add) {
     if (text === undefined) return invalid;
-    if (!note) desk.notes.unshift({ id, text: text.trim(), done: false, createdAt: new Date().toISOString() });
+    const now = new Date().toISOString();
+    // Undo brings a deleted note back to its old place.
+    const at = typeof createdAt === 'string' && Date.parse(createdAt) < Date.parse(now) ? new Date(createdAt).toISOString() : now;
+    const place = desk.notes.findIndex(n => n.createdAt <= at);
+    if (!note) desk.notes.splice(place < 0 ? desk.notes.length : place, 0, { id, text: text.trim(), done: done === true, createdAt: at });
   } else if (!note) return missing;
   else Object.assign(note, text !== undefined && { text: text.trim() }, done !== undefined && { done });
   return { id };

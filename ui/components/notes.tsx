@@ -4,13 +4,22 @@ import { Check, ChevronDown, CornerDownRight, X } from 'lucide-react';
 import { Tip } from './controls';
 import { useDesk } from './desk';
 import { useDraft } from './forms';
-import type { Note } from './model';
+import { useProjects, type Note } from './model';
 
 const longest = 2000;
 
 function Line({note}: {note: Note}) {
   const {editNote, removeNote, noteProject, noteToTask} = useDesk();
-  const [text, setText] = useState<string>();
+  // Words that are not saved yet stay on this device, so closing the card or the page does not lose them.
+  const {address, drafts} = useProjects();
+  const [key] = useState(() => address({uuid: note.id, scope: note.scope}, 'note'));
+  const [text, setDraft] = useState<string | undefined>(() => drafts.read(key)?.values.text);
+  const typed = useRef(text);
+  const setText = (next?: string) => {
+    typed.current = next;
+    setDraft(next);
+    try { drafts.save(key, next === undefined ? null : {values: {text: next}}); } catch {}
+  };
   const field = useRef<HTMLTextAreaElement>(null);
   const value = text ?? note.text;
   useLayoutEffect(() => {
@@ -25,16 +34,17 @@ function Line({note}: {note: Note}) {
     <button type="button" className="o-tick" role="checkbox" aria-checked={note.done} aria-label={'Done: ' + note.text} onClick={() => void editNote(note, {done: !note.done})}><Check size={12} strokeWidth={3}/></button>
     <textarea ref={field} rows={1} aria-label="Note" value={value} maxLength={longest} onChange={event => setText(event.target.value)}
       onBlur={() => {
-        setText(undefined);
-        if (!value.trim()) removeNote(note);
-        else if (value.trim() !== note.text) void editNote(note, {text: value.trim()}).then(saved => { if (!saved) setText(value); });
+        const next = value.trim();
+        if (!next || next === note.text) setText(undefined);
+        if (!next) removeNote(note);
+        else if (next !== note.text) void editNote(note, {text: next}).then(saved => { if (saved && typed.current === value) setText(undefined); });
       }}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing || event.key === 'Backspace' && !value) { event.preventDefault(); event.currentTarget.blur(); }
         if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); }
       }}/>
-    <span>{!note.done && <Tip label={'Make it a task in ' + (noteProject(note)?.name ?? '…')}><button type="button" className="o-act" aria-label={'Make a task: ' + note.text} onClick={() => void noteToTask(note)}><CornerDownRight size={15}/></button></Tip>}
-      <button type="button" className="o-act" aria-label={'Delete: ' + note.text} onClick={() => removeNote(note)}><X size={15}/></button></span>
+    <span>{!note.done && <Tip label={'Make it a task in ' + (noteProject(note)?.name ?? '…')}><button type="button" className="o-act" aria-label={'Make a task: ' + note.text} onClick={() => void noteToTask({...note, text: value})}><CornerDownRight size={15}/></button></Tip>}
+      <button type="button" className="o-act" aria-label={'Delete: ' + note.text} onClick={() => removeNote({...note, text: value})}><X size={15}/></button></span>
   </li>;
 }
 

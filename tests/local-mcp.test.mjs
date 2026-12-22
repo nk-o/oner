@@ -114,9 +114,10 @@ test('a question waits for one answer from the app, which moves the record and r
   // A page that still shows the replaced question neither answers it nor moves the record.
   assert.equal(app({ ...reply, id: randomUUID(), answerTo: old.question.id }).status, 409);
   assert.equal(app().items[0].question.id, asked.question.id);
-  // The answer comes while the agent is away; its next session gets it.
+  // The answer comes while the agent is away; its next session gets it, whoever worked in between.
   await call('end_work', { session, outcome: 'paused' });
   assert.deepEqual(app(reply), { uuid });
+  await call('start_work', { id: uuid, executor: 'Codex · GPT-5.6' });
   const { session: next } = await call('start_work', { id: uuid, executor });
   const [item] = app().items;
   assert.deepEqual([item.question, item.status], [null, 'In progress']);

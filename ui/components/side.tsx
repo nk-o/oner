@@ -1,8 +1,8 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
-import { useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { Pop, Tip } from './controls';
+import { overlaid, Pop, Tip } from './controls';
 import { day, isLive, open, time, waiting, working } from './desk';
 import { agents, kept, path, placePath, projectSearchText, useProjects, type Project } from './model';
 import { Initial, Mark } from './rows';
@@ -103,6 +103,12 @@ export function Side({size, drawer, close, wordmark}: {size: ReturnType<typeof u
   const lists = useProjectList();
   const [all, setAll] = useState(false);
   const {width, setWidth, setMoving} = size;
+  useEffect(() => {
+    if (!drawer) return;
+    const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && !overlaid()) close(); };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [drawer]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
   const rail = width === railWidth && !drawer;
   const start = useRef<{x: number; width: number} | null>(null);

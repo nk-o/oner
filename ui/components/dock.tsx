@@ -114,8 +114,8 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
     </form></>;
 }
 
-export function Dock() {
+export function Dock({toast}: {toast: boolean}) {
   const {chosen} = useDesk();
   const agency = useAgent();
-  return <div className="o-dock"><Toast/>{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency}/></>}</div>;
+  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency}/></>}</div>;
 }

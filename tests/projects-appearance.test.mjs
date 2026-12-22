@@ -399,3 +399,114 @@ test('Projects distinguishes matching projects and people across connected works
   assert.deepEqual(await page.locator('.o-page .o-row > a > span').allInnerTexts(), ['Verify renewal']);
 
 });
+
+// Each case starts from the same two questions and two tasks and keeps what the page saved.
+async function deskPage(t, size) {
+  const ask = (id, text, labels) => ({ id: 'c-' + id, text, choices: labels.map(label => ({ label, status: 'To do' })), author: 'Rae', executor: 'Amp · Claude Opus 5.5', askedAt: '2026-12-01T10:00:00.000Z' });
+  const item = (id, title, extra) => ({ id, uuid: 'u-' + id, project: 'personal', title, kind: 'task', bucket: 'work', status: 'To do', description: 'What it is about.', comments: [], ...extra });
+  const items = [
+    item('A-1', 'First question', { question: ask('A-1', 'Which one? '.repeat(80), [1, 2, 3, 4, 5, 6].map(n => `Answer ${n} `.repeat(12).trim())), updatedAt: '2026-12-01T10:00:00.000Z' }),
+    item('A-3', 'Third question', { question: ask('A-3', 'And that?', ['Yes', 'No']), updatedAt: '2026-12-02T09:00:00.000Z' }),
+    item('A-2', 'Second question', { question: ask('A-2', 'And this?', ['Yes', 'No']), updatedAt: '2026-12-02T10:00:00.000Z' }),
+    item('B-1', 'Plain task'), item('B-2', 'Another task'),
+  ];
+  const page = await projectsPage(t, { items, projects: [{ id: 'personal', name: 'Studio' }], people: ['Rae', 'Sam'], workspaces: {}, projectAliases: {}, next: [], notes: [] });
+  await page.setViewportSize(size);
+  const writes = [];
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const change = route.request().postDataJSON(), found = items.find(i => i.uuid === change.uuid);
+    writes.push(change);
+    if (change.action === 'comment') Object.assign(found, { question: null });
+    if (change.action === 'edit') Object.assign(found, change.changes);
+    return route.fulfill({ json: { uuid: change.uuid } });
+  });
+  return { page, writes };
+}
+
+test('Undo stays in reach above a record that covers the list', chromiumTest, async t => {
+  for (const size of [{ width: 1180, height: 800 }, { width: 390, height: 800 }]) {
+    const { page, writes } = await deskPage(t, size);
+    await page.goto(origin + '?item=u-B-1');
+    await page.getByRole('button', { name: 'Mark done' }).click();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await page.getByRole('button', { name: 'Mark done' }).waitFor();
+    assert.deepEqual(writes.map(w => w.changes.status), ['Done', 'To do'], size.width + ' px');
+  }
+});
+
+test('every answer to a long question can be reached beside its record', chromiumTest, async t => {
+  for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) {
+    const { page, writes } = await deskPage(t, size);
+    await page.goto(origin + '?item=u-A-1');
+    const answers = page.locator('.o-task .o-replies .o-chip');
+    await answers.first().waitFor();
+    assert.ok(await page.locator('.o-task article').evaluate(e => e.clientHeight) >= 180, 'the record keeps room to be read');
+    await answers.nth(5).click();
+    assert.match(writes[0].text, /^Answer 6/, size.width + ' px');
+  }
+});
+
+test('a double click answers one question, not the next one that takes its place', chromiumTest, async t => {
+  const { page, writes } = await deskPage(t, { width: 1280, height: 870 });
+  await page.goto(origin);
+  const answer = page.locator('.o-page .o-replies .o-chip').first();
+  await answer.waitFor();
+  const { x, y } = await answer.boundingBox();
+  for (let i = 0; i < 2; i++) { await page.mouse.click(x + 12, y + 12); await page.waitForTimeout(150); }
+  await page.waitForTimeout(500);
+  assert.deepEqual(writes.map(w => w.uuid), ['u-A-2']);
+  // A person who means the next question answers it a moment later.
+  await answer.click();
+  await page.waitForTimeout(200);
+  assert.deepEqual(writes.map(w => w.uuid), ['u-A-2', 'u-A-3']);
+});
+
+test('a change the server never took goes back and says why', chromiumTest, async t => {
+  const { page } = await deskPage(t, { width: 1280, height: 870 });
+  await page.goto(origin + '?item=u-B-1');
+  const status = page.getByRole('combobox', { name: 'Status' });
+  await status.waitFor();
+  await page.route('**/api/**', route => route.abort());
+  await status.click();
+  await page.getByRole('option', { name: 'In progress' }).click();
+  await page.locator('.o-toast[role=alert]', { hasText: 'Oner isn’t answering' }).waitFor();
+  assert.equal(await status.innerText(), 'To do');
+});
+
+test('a phone offers every action for several picked tasks', chromiumTest, async t => {
+  const { page, writes } = await deskPage(t, { width: 390, height: 800 });
+  await page.goto(origin + '?tab=backlog');
+  for (const title of ['Plain task', 'Another task']) await page.getByRole('button', { name: 'Select ' + title }).click();
+  const bar = page.getByRole('toolbar', { name: 'Change selected' });
+  await bar.getByRole('combobox', { name: 'Assign' }).waitFor();
+  await bar.getByRole('combobox', { name: 'Priority' }).click();
+  await page.getByRole('option', { name: 'High' }).click();
+  await page.waitForTimeout(200);
+  assert.deepEqual(writes.map(w => w.changes.priority), ['High', 'High']);
+});
+
+test('a person can comment while a question stays open, and Undo follows a change from a row', chromiumTest, async t => {
+  const { page, writes } = await deskPage(t, { width: 1440, height: 870 });
+  await page.goto(origin + '?item=u-A-2');
+  await page.getByRole('textbox', { name: 'Comment' }).fill('Which key do you mean?');
+  await page.getByRole('button', { name: 'Send comment' }).click();
+  for (let i = 0; i < 50 && !writes.length; i++) await page.waitForTimeout(20);
+  assert.deepEqual([writes[0].text, writes[0].answerTo], ['Which key do you mean?', undefined]);
+  await page.goto(origin + '?tab=backlog');
+  await page.locator('.o-row', { hasText: 'Plain task' }).hover();
+  await page.getByRole('button', { name: 'More for Plain task' }).click();
+  await page.getByRole('menuitem', { name: /^Priority/ }).hover();
+  await page.getByRole('menuitemradio', { name: 'High' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  for (let i = 0; i < 50 && writes.length < 3; i++) await page.waitForTimeout(20);
+  assert.deepEqual(writes.slice(1).map(w => w.changes.priority), ['High', null]);
+});
+
+test('History keeps finished work of any age', chromiumTest, async t => {
+  const page = await projectsPage(t, { projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},
+    items: [{ id: 'O-1', uuid: 'old', project: 'personal', title: 'Finished long ago', kind: 'task', bucket: 'work', status: 'Done', comments: [], updatedAt: '2024-03-05T10:00:00.000Z' }] });
+  await page.goto(origin + '?tab=history');
+  await page.locator('.o-row', { hasText: 'Finished long ago' }).waitFor();
+  assert.equal(await page.locator('.o-section h2').innerText(), 'March 5, 2024');
+});

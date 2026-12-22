@@ -45,7 +45,7 @@ export function NewProject({done}: {done: () => void}) {
       navigate(path({project:id!}));
     } catch (err) { setError((err as Error).message); setBusy(false); }
   }}>
-    <input aria-label="New project name" placeholder={cloud ? 'New project' : 'New project on this computer'} value={name} maxLength={200}
+    <input aria-label="New project name" placeholder="Project name" value={name} maxLength={200}
       autoComplete="off" onChange={event => setName(event.target.value)}/>
     <button type="submit" className="primary" disabled={busy || !name.trim()}>Create</button>
     {cloud && <Access cloud={cloud} value={members} onChange={setMembers}/>}

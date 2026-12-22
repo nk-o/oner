@@ -194,11 +194,30 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await first.press('Enter');
   await notes.locator('li[data-dirty]').waitFor();
   assert.equal(await first.inputValue(), 'Call the shop at noon');
+  await notes.getByRole('button', { name: 'Close notes' }).click();
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  assert.equal(await first.inputValue(), 'Call the shop at noon');
+  await page.reload();
+  assert.equal(await first.inputValue(), 'Call the shop at noon');
   await first.press('Enter');
   await until(() => projects().notes[0].text === 'Call the shop at noon');
   await notes.getByRole('listitem').filter({ hasText: 'Order seeds' }).hover();
   await notes.getByRole('button', { name: 'Make a task: Garden: Order seeds' }).click();
   await until(() => projects().notes.length === 1 && projects().items.some(i => i.title === 'Order seeds' && i.project === garden));
+  // Undo puts a deleted note back where it was.
+  await fresh.fill('Newest');
+  await fresh.press('Enter');
+  await until(() => projects().notes.length === 2);
+  const kept = projects().notes;
+  await notes.getByRole('listitem').last().hover();
+  await notes.getByRole('button', { name: 'Delete: Call the shop at noon' }).click();
+  await until(() => projects().notes.length === 1);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(() => projects().notes.length === 2);
+  assert.deepEqual(projects().notes, kept);
+  await notes.getByRole('listitem').first().hover();
+  await notes.getByRole('button', { name: 'Delete: Newest' }).click();
+  await until(() => projects().notes.length === 1);
   // Only a whole word names a project, so a private note does not land in one by accident.
   await fresh.fill('Look up gardening tips');
   await fresh.press('Enter');
@@ -212,6 +231,15 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.keyboard.press('Escape');
   await page.reload();
   await notes.getByRole('button', { name: '1 done' }).waitFor();
+  // Two notes with the same words stay two when they are sent again.
+  await lost();
+  await fresh.fill('Twin\nTwin');
+  await fresh.press('Enter');
+  await page.locator('.o-toast[role=alert]').waitFor();
+  await until(async () => await fresh.inputValue() === 'Twin\nTwin', 'both lines are offered again');
+  await fresh.press('Enter');
+  await until(async () => await fresh.inputValue() === '' && projects().notes.length > 1);
+  await until(() => projects().notes.filter(n => n.text === 'Twin').length === 2, 'both lines are saved');
   await notes.getByRole('button', { name: 'Close notes' }).click();
   await page.reload();
   await section('Next').waitFor();
@@ -258,6 +286,12 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await until(() => projects().items.some(i => i.title === 'sweep the shed' && i.project === garden));
   assert.equal(item(paths).status, 'To do');
 
+  // A request that did not go through is still there after a reload.
+  await send('mend the gate', { err: 'Usage limit reached' });
+  await page.locator('.o-job', { hasText: 'mend the gate' }).getByRole('button', { name: 'Try again' }).waitFor();
+  await page.reload();
+  await page.locator('.o-job', { hasText: 'mend the gate' }).getByRole('button', { name: 'Discard the request' }).click();
+
   // Cancel also stops what the agent planned but the page has not saved yet.
   let release;
   await nextWrite(async route => { await new Promise(r => { release = r; }); return route.continue(); });
@@ -290,6 +324,12 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await input.press('Enter');
   await page.locator('.o-job', { hasText: 'The account changed' }).waitFor();
   assert.deepEqual(sent, []);
+  for (const name of ['Add as is', 'Try again']) {
+    await page.getByRole('button', { name }).click();
+    await page.waitForTimeout(600);
+    await page.locator('.o-job', { hasText: 'The account changed' }).waitFor();
+    assert.deepEqual(sent, [], name);
+  }
 });
 
 test('text begun in a project before the update can be recovered there', {

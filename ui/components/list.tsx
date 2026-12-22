@@ -66,8 +66,8 @@ function RowMenu({item}: {item: RecordItem}) {
           </> : !paper(item) && !working(item) && act('Do next', () => void toNext([item]))}
           {!isDocument(item.kind) && act('Mark done', () => void patch([item], {status: 'Done'}, 'Done'))}
           {line}
-          {pick('Priority', priorityLevel(item.priority) ?? '', 'None', priorities, value => void patch([item], {priority: value || null}))}
-          {pick('Assignee', item.assignee ?? '', 'Nobody', roster(item.scope), value => void patch([item], {assignee: value || null}))}
+          {pick('Priority', priorityLevel(item.priority) ?? '', 'None', priorities, value => void patch([item], {priority: value || null}, value ? 'Priority set to ' + value : 'Priority cleared'))}
+          {pick('Assignee', item.assignee ?? '', 'Nobody', roster(item.scope), value => void patch([item], {assignee: value || null}, 'Given to ' + (value || 'nobody')))}
           {line}
           {isDocument(item.kind) ? act('Archive', () => void patch([item], {bucket: 'archive'}, 'Archived')) :
             act('Drop', () => void patch(family([item]), {status: 'Canceled'}, 'Dropped'), true)}

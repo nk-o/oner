@@ -21,15 +21,27 @@ export const agentNames = {claude: 'Claude', codex: 'Codex'};
 type Name = keyof typeof agentNames;
 const logos = {claude: 'Claude Code · Claude', codex: 'Codex · GPT'};
 
+// Requests that are not finished survive a reload of this tab, with the accounts they were sent under.
+type Accounts = Record<string, string | undefined>;
+const shelf = 'oner:requests';
+function shelved(): {job: Job; accounts: Accounts}[] {
+  try { return JSON.parse(sessionStorage.getItem(shelf) ?? '[]'); } catch { return []; }
+}
+
 export function useAgent() {
   const {agents, items, projectFor, workspaces} = useProjects();
   const {file, addTo, patch, named, unprefixed, home, show} = useDesk();
   const [picked, pick] = useState(kept('agent') as Name | null);
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<Job[]>(() => shelved().map(({job}) => job.running ? {...job, running: false, failed: {text: 'This request was interrupted.'}} : job));
   // The requests still on screen, each with the accounts it was sent under; closing one stops it.
-  const live = useRef(new Map<string, {stop?: AbortController; accounts: typeof workspaces}>());
-  const accounts = useRef(workspaces);
-  accounts.current = workspaces;
+  const live = useRef<Map<string, {stop?: AbortController; accounts: Accounts}>>(null!);
+  live.current ??= new Map(shelved().map(({job, accounts}) => [job.id, {accounts}]));
+  const accounts = useRef<Accounts>({});
+  accounts.current = Object.fromEntries(Object.entries(workspaces).map(([scope, w]) => [scope, w.version]));
+  useEffect(() => {
+    const open = jobs.filter(j => j.running || j.asks.length || j.failed);
+    try { sessionStorage.setItem(shelf, JSON.stringify(open.map(job => ({job, accounts: live.current.get(job.id)?.accounts ?? {}})))); } catch {}
+  }, [jobs]);
   // Oner Cloud's own page has no computer to run an agent on, so it sends no list.
   const name = agents && picked && Object.hasOwn(agentNames, picked) ? picked : undefined;
   const choose = (next: Name | '') => { kept('agent', next); pick(next || null); };
@@ -41,7 +53,8 @@ export function useAgent() {
     for (const [at, plan] of plans.entries()) {
       const sent = live.current.get(id), scope = plan.record?.scope ?? projectFor(plan.project ?? '')?.scope;
       if (!sent) return;
-      if (scope && sent.accounts[scope]?.version !== accounts.current[scope]?.version) {
+      // Someone who was signed out when they asked may sign in and go on; another account may not.
+      if (scope && sent.accounts[scope] && sent.accounts[scope] !== accounts.current[scope]) {
         return change(id, () => ({running: false, failed: {text: 'The account changed, so this was not saved.'}}));
       }
       if (plan.do === 'ask') change(id, j => ({asks: [...j.asks, plan]}));
@@ -55,7 +68,7 @@ export function useAgent() {
   }
   async function run(id: string, text: string, more: {asked?: string; answer?: string} = {}) {
     const stop = new AbortController();
-    live.current.set(id, {stop, accounts: accounts.current});
+    live.current.set(id, {stop, accounts: live.current.get(id)?.accounts ?? accounts.current});
     change(id, () => ({running: true, failed: undefined}));
     try {
       const {plans} = await askAgent({agent: name!, text, project: place.project, ...more}, stop.signal);
@@ -80,13 +93,13 @@ export function useAgent() {
     void carry(job.id, job.failed.plans);
   };
   // Without the agent the request becomes a task in the person's own words.
-  function asIs(job: Job) {
-    const project = named(job.text) ?? home;
-    if (!project) return show({text: 'Open a project first, or name it in the text', alert: true});
+  function asIs(job: Job, picked?: string) {
+    const project = (picked && projectFor(picked)) || named(job.text) || home;
+    if (!project) return false;
     const [title, ...lines] = unprefixed(job.text).split('\n');
-    live.current.set(job.id, {accounts: accounts.current});
     change(job.id, () => ({running: true, failed: undefined}));
     void carry(job.id, [{id: crypto.randomUUID(), do: 'file', title, description: lines.join('\n'), kind: 'task', priority: null, next: false, why: 'Added in your own words.', project: project.id}]);
+    return true;
   }
   const undo = (job: Job) => {
     const added = job.done.flatMap(d => d.how === 'new' ? items.find(i => recordPath(i) === recordPath(d.ref)) ?? [] : []);
@@ -127,6 +140,7 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
   const {items, projectFor} = useProjects();
   const {isNext} = useDesk();
   const [another, setAnother] = useState<Plan>();
+  const [placing, setPlacing] = useState(false);
   const [held, hold] = useState(false);
   const finished = !job.running && !job.asks.length && !job.failed;
   const rows = job.done.map(d => ({...d, item: items.find(i => recordPath(i) === recordPath(d.ref))}));
@@ -141,7 +155,8 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
   return <section className="o-job" aria-live="polite" data-busy={finished ? undefined : ''} onPointerEnter={() => hold(true)} onPointerLeave={() => hold(false)} onFocus={() => hold(true)}>
     {job.running && <div className="o-job-line"><Spin/><span><b>{agentNames[name ?? 'claude']} is finding the place</b><small>{job.text.split('\n').join(' · ')}</small></span>{cancel('Cancel the request')}</div>}
     {job.failed && <div className="o-job-line"><CircleAlert size={17}/><span><b role="alert">{job.failed.text}</b><small>{job.text.split('\n').join(' · ')}</small></span>
-      <button type="button" className="o-chip" onClick={() => retry(job)}>Try again</button>{!job.failed.plans && <button type="button" className="o-chip" onClick={() => asIs(job)}>Add as is</button>}{cancel('Discard the request')}</div>}
+      <button type="button" className="o-chip" onClick={() => retry(job)}>Try again</button>{!job.failed.plans && (placing ? <ProjectPicker value="" onChange={project => asIs(job, project)}/> :
+        <button type="button" className="o-chip" onClick={() => { if (!asIs(job)) setPlacing(true); }}>Add as is</button>)}{cancel('Discard the request')}</div>}
     {job.asks.map((plan, at) => <div key={at} className="o-job-ask"><p>{plan.question}{plan.title && <small>{plan.title}</small>}</p>{cancel('Cancel the request')}
       <div className="o-replies">{plan.choices!.map(option => <button key={option.label} type="button" className="o-chip" onClick={() => answer(job, plan, option)}>{option.label}</button>)}
         {another === plan ? <ProjectPicker value="" onChange={project => answer(job, plan, {label: '', project})}/> :
@@ -157,5 +172,8 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
 }
 
 export function Jobs({agency}: {agency: Agency}) {
-  return agency.jobs.length ? <div className="o-jobs">{agency.jobs.toReversed().map(job => <Card key={job.id} job={job} agency={agency}/>)}</div> : null;
+  const list = useRef<HTMLDivElement>(null), newest = agency.jobs[0];
+  // The newest request lies lowest, beside the input, and stays in sight however many wait above it.
+  useEffect(() => { list.current?.scrollTo({top: list.current.scrollHeight}); }, [newest?.id, newest?.running]);
+  return agency.jobs.length ? <div className="o-jobs" ref={list}>{agency.jobs.toReversed().map(job => <Card key={job.id} job={job} agency={agency}/>)}</div> : null;
 }

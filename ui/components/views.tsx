@@ -52,7 +52,7 @@ function Today() {
   </>;
 }
 
-const groupings = {project: 'By project', type: 'By type', plan: 'By plan', assignee: 'By assignee', status: 'By status', none: 'One list', columns: 'Columns by type'};
+const groupings = {project: 'By project', type: 'By type', plan: 'By plan', assignee: 'By assignee', executor: 'By executor', status: 'By status', none: 'One list', columns: 'Columns by type'};
 type Grouping = keyof typeof groupings;
 const sorts: Record<string, [string, (a: RecordItem, b: RecordItem) => number]> = {priority: ['Priority', byPriority],
   newest: ['Newest', (a, b) => time(b.createdAt) - time(a.createdAt)], oldest: ['Oldest', (a, b) => time(a.createdAt) - time(b.createdAt)]};
@@ -76,7 +76,7 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
   const all = pile(backlog), fresh = pile(unsorted);
   const counts = Map.groupBy(all, typeOf);
   const items = all.filter(i => columns || !type || typeOf(i) === type).sort(sorts[by][1]);
-  const key = (i: RecordItem) => grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' :
+  const key = (i: RecordItem) => grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' : grouping === 'executor' ? i.executor ?? '' :
     grouping === 'status' ? i.status : grouping === 'none' ? '' : typeOf(i);
   const groups = [...Map.groupBy(items, key)].sort(([a, first], [b, second]) => grouping === 'project' ? second.length - first.length :
     grouping === 'type' || columns ? types.indexOf(a as Type) - types.indexOf(b as Type) : Number(!a) - Number(!b));
@@ -85,7 +85,7 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
     by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small>;
   const home = !project && grouping !== 'project';
   const title = (name: string) => grouping === 'project' ? <a href={placePath({...place, project: name})}><Mark id={name}/>{projectFor(name) ? projectLabel(projectFor(name)!) : 'Unavailable project'}</a> :
-    grouping === 'type' || columns ? typeNames[name as Type] : name || {plan: 'No plan', assignee: 'Nobody', status: 'No status'}[grouping as string];
+    grouping === 'type' || columns ? typeNames[name as Type] : name || {plan: 'No plan', assignee: 'Nobody', executor: 'No executor', status: 'No status'}[grouping as string];
   const radio = (label: string, value: string, set: (value: string) => void, options: [string, string][]) => <><p>{label}</p>
     <Menu.RadioGroup value={value} onValueChange={set}>{options.map(([key, name]) => <Menu.RadioItem key={key} value={key} className="option">{name}
       <Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup></>;
@@ -138,12 +138,13 @@ function History() {
     <Calm title="No archived records"/>}{link}</>;
   const events = [
     ...mine.filter(i => completed(i) && theirs(i)).map(item => ({at: item.updatedAt, item, note: undefined})),
-    ...mine.flatMap(item => item.comments.filter(c => !place.person || c.author === place.person).map(note => ({at: note.createdAt, item, note}))),
-  ].filter(e => Date.now() - time(e.at) < 30 * day).sort((a, b) => time(b.at) - time(a.at));
+    // Finished work stays for good; talk only while it is news.
+    ...mine.flatMap(item => item.comments.filter(c => (!place.person || c.author === place.person) && Date.now() - time(c.createdAt) < 30 * day).map(note => ({at: note.createdAt, item, note}))),
+  ].sort((a, b) => time(b.at) - time(a.at));
   const today = new Date().toDateString(), yesterday = new Date(Date.now() - day).toDateString();
   const label = (at?: string) => {
     const date = new Date(time(at));
-    return date.toDateString() === today ? 'Today' : date.toDateString() === yesterday ? 'Yesterday' : date.toLocaleDateString('en', {weekday: 'long', month: 'long', day: 'numeric'});
+    return date.toDateString() === today ? 'Today' : date.toDateString() === yesterday ? 'Yesterday' : date.toLocaleDateString('en', date.getFullYear() === new Date().getFullYear() ? {weekday: 'long', month: 'long', day: 'numeric'} : {month: 'long', day: 'numeric', year: 'numeric'});
   };
   return <>{[...Map.groupBy(events.slice(0, limit), e => label(e.at))].map(([name, list]) => <Section key={name} title={name}>{list.map(({item, note}, i) => note ?
     <div key={i} className="o-row o-said"><span className="o-pick" title={[note.author, note.executor ?? note.client].filter(Boolean).join(' · ')}>

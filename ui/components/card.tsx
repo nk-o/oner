@@ -133,7 +133,7 @@ export function Card({item}: {item: RecordItem}) {
     </div>
     {main && <a className="o-part" href={recordPath(main)}><span>Part of {main.title}</span><ChevronRight size={14}/></a>}
     <Article item={item}/>
-    {item.question && open(item) && editable ? <div className="o-foot o-talk"><p className="o-bubble">{item.question.text}</p><Replies item={item}/></div> :
-      item.readOnly ? <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div> : <CommentBox item={item}/>}
+    {item.question && open(item) && editable && <div className="o-foot o-talk"><p className="o-bubble">{item.question.text}</p><Replies item={item}/></div>}
+    {item.readOnly ? <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div> : <CommentBox item={item}/>}
   </section>;
 }
