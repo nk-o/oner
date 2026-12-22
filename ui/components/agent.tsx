@@ -1,0 +1,153 @@
+// The person's own agent behind the input: who it is, and a card for each request it works on, asks about or finished.
+import { useEffect, useRef, useState } from 'react';
+import { Check, CircleAlert, Laptop, Plug, X } from 'lucide-react';
+import { priorities, priorityLevel } from '../project-model.mjs';
+import { Picker, Pop } from './controls';
+import { useDesk } from './desk';
+import { Spin, TypeMark, typeOf } from './list';
+import { choices, kept, place, recordPath, useProjects, type RecordItem } from './model';
+import { Agent, ProjectPicker } from './rows';
+import { askAgent } from './store';
+
+export type Ref = Pick<RecordItem, 'uuid' | 'scope'>;
+type Option = {label: string; project?: string; record?: Ref};
+/** What the agent decided about one request; `panel/agent.mjs` checks every place it names. */
+export type Plan = {id: string; do: 'file' | 'add' | 'ask' | 'find'; title: string; description: string; kind: string; priority: string | null; next: boolean; why: string;
+  project?: string; record?: Ref; records?: Ref[]; question?: string; choices?: Option[]};
+type Done = {ref: Ref; how: 'new' | 'repeat' | 'match'; plan: Plan};
+type Job = {id: string; text: string; running: boolean; asks: Plan[]; done: Done[]; why?: string; failed?: {text: string; plans?: Plan[]}};
+
+export const agentNames = {claude: 'Claude', codex: 'Codex'};
+type Name = keyof typeof agentNames;
+const logos = {claude: 'Claude Code · Claude', codex: 'Codex · GPT'};
+
+export function useAgent() {
+  const {agents, items} = useProjects();
+  const {file, addTo, patch, named, unprefixed, home, show} = useDesk();
+  const [picked, pick] = useState(kept('agent') as Name | null);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const running = useRef(new Map<string, AbortController>());
+  // Oner Cloud's own page has no computer to run an agent on, so it sends no list.
+  const name = agents && picked && Object.hasOwn(agentNames, picked) ? picked : undefined;
+  const choose = (next: Name | '') => { kept('agent', next); pick(next || null); };
+  const change = (id: string, next: (job: Job) => Partial<Job>) => setJobs(list => list.map(j => j.id === id ? {...j, ...next(j)} : j));
+  const close = (id: string) => { running.current.get(id)?.abort(); setJobs(list => list.filter(j => j.id !== id)); };
+
+  // One plan at a time, so what saved stays saved and the rest can be tried again.
+  async function carry(id: string, plans: Plan[]) {
+    for (const [at, plan] of plans.entries()) {
+      if (plan.do === 'ask') change(id, j => ({asks: [...j.asks, plan]}));
+      else if (plan.do === 'find') change(id, j => ({why: plan.why, done: [...j.done, ...plan.records!.map(ref => ({ref, how: 'match' as const, plan}))]}));
+      else try {
+        const ref = plan.do === 'add' ? await addTo(plan.record!, plan) : await file(plan.project!, plan);
+        change(id, j => ({done: [...j.done, {ref, how: plan.do === 'add' ? 'repeat' : 'new', plan}]}));
+      } catch (error) { return change(id, () => ({running: false, failed: {text: (error as Error).message, plans: plans.slice(at)}})); }
+    }
+    change(id, () => ({running: false}));
+  }
+  async function run(id: string, text: string, more: {asked?: string; answer?: string} = {}) {
+    const stop = new AbortController();
+    running.current.set(id, stop);
+    change(id, () => ({running: true, failed: undefined}));
+    try {
+      const {plans} = await askAgent({agent: name!, text, project: place.project, ...more}, stop.signal);
+      await carry(id, plans.map(plan => ({...plan, id: crypto.randomUUID()})));
+    } catch (error) { if (!stop.signal.aborted) change(id, () => ({running: false, failed: {text: (error as Error).message}})); }
+    running.current.delete(id);
+  }
+  function send(text: string) {
+    const id = crypto.randomUUID();
+    setJobs(list => [{id, text, running: true, asks: [], done: []}, ...list]);
+    void run(id, text);
+  }
+  function answer(job: Job, plan: Plan, option: Option) {
+    const asks = job.asks.filter(a => a !== plan);
+    change(job.id, () => ({asks, running: true}));
+    if (option.record) return void carry(job.id, [{...plan, do: 'add', record: option.record, why: 'Added to the task you chose.', description: plan.description || job.text}]);
+    if (option.project) return void carry(job.id, [{...plan, do: 'file', project: option.project, title: plan.title || job.text.split('\n')[0], why: 'Filed in the project you chose.'}]);
+    void run(job.id, plan.title ? [plan.title, plan.description].join('\n') : job.text, {asked: plan.question, answer: option.label});
+  }
+  const retry = (job: Job) => {
+    if (!job.failed?.plans) return void run(job.id, job.text);
+    change(job.id, () => ({running: true, failed: undefined}));
+    void carry(job.id, job.failed.plans);
+  };
+  // Without the agent the request becomes a task in the person's own words.
+  function asIs(job: Job) {
+    const project = named(job.text) ?? home;
+    if (!project) return show({text: 'Open a project first, or name it in the text', alert: true});
+    const [title, ...lines] = unprefixed(job.text).split('\n');
+    change(job.id, () => ({running: true, failed: undefined}));
+    void carry(job.id, [{id: crypto.randomUUID(), do: 'file', title, description: lines.join('\n'), kind: 'task', priority: null, next: false, why: 'Added in your own words.', project: project.id}]);
+  }
+  const undo = (job: Job) => {
+    const added = job.done.flatMap(d => d.how === 'new' ? items.find(i => recordPath(i) === recordPath(d.ref)) ?? [] : []);
+    void patch(added, {status: 'Canceled', bucket: 'archive'}, added.length > 1 ? added.length + ' removed' : 'Removed');
+    close(job.id);
+  };
+  // A repeat that is not one after all: the words stay on the other record and get a task of their own.
+  function separate(job: Job, done: Done) {
+    const item = items.find(i => recordPath(i) === recordPath(done.ref));
+    if (!item) return;
+    change(job.id, j => ({done: j.done.filter(d => d !== done), running: true}));
+    void carry(job.id, [{...done.plan, id: crypto.randomUUID(), do: 'file', project: item.project, title: done.plan.title || job.text.split('\n')[0], why: 'Filed as its own task.'}]);
+  }
+  return {name, installed: agents, choose, jobs, send, close, answer, retry, asIs, undo, separate};
+}
+type Agency = ReturnType<typeof useAgent>;
+
+export function AgentMenu({agency: {name, installed, choose}}: {agency: Agency}) {
+  if (!installed) return null;
+  const list = Object.keys(agentNames) as Name[];
+  return <Pop label="Agent" align="start" className="o-agents" trigger={<button type="button" className="o-face-btn" aria-label={name ? 'Agent: ' + agentNames[name] : 'Connect your agent'}>
+    {name ? <><Agent name={logos[name]} size={21}/><i/></> : <Plug size={19}/>}</button>}>{close => <>
+      <div className="o-lift"><h4>{name ? 'Who files your requests' : 'Connect your agent'}</h4>
+        <p>It runs on this computer with the sign-in you already have there. It is sent the names of your projects and open tasks to find the right place.</p></div>
+      {list.map(key => { const here = installed.includes(key); return <button key={key} type="button" className="o-choice" aria-pressed={name === key} disabled={!here} onClick={() => { choose(key); close(); }}>
+        <Agent name={logos[key]} size={18}/><span>{agentNames[key]}</span>{!here ? <small>Not installed</small> : name === key && <Check size={16}/>}</button>; })}
+      <button type="button" className="o-choice" aria-pressed={!name} onClick={() => { choose(''); close(); }}><Laptop size={17}/><span>No agent, I fill it in</span>{!name && <Check size={16}/>}</button></>}</Pop>;
+}
+
+function Fix({item}: {item: RecordItem}) {
+  const {patch, toNext, fromNext, isNext} = useDesk();
+  return <><ProjectPicker value={item.project} item={item} onChange={project => void patch([item], {project})}/>
+    <Picker label="Priority" value={priorityLevel(item.priority) ?? ''} options={{'': 'No priority', ...choices(priorities)}} onChange={value => void patch([item], {priority: value || null})}/>
+    <Picker label="Place" value={isNext(item) ? 'next' : 'backlog'} options={{next: 'Next', backlog: 'Backlog'}} onChange={value => void (value === 'next' ? toNext([item]) : fromNext(item))}/></>;
+}
+
+function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}: {job: Job; agency: Agency}) {
+  const {items, projectFor} = useProjects();
+  const {isNext} = useDesk();
+  const [another, setAnother] = useState<Plan>();
+  const [held, hold] = useState(false);
+  const finished = !job.running && !job.asks.length && !job.failed;
+  const rows = job.done.map(d => ({...d, item: items.find(i => recordPath(i) === recordPath(d.ref))}));
+  const one = finished && rows.length === 1 && rows[0].how !== 'match' ? rows[0] : null;
+  // A finished card leaves by itself; the task stays in its list. Looking at the card or using it keeps it.
+  useEffect(() => {
+    if (!finished || held || !rows.length) return;
+    const timer = setTimeout(() => close(job.id), 20000);
+    return () => clearTimeout(timer);
+  }, [finished, held]);
+  const cancel = (label: string) => <button type="button" className="o-act" aria-label={label} onClick={() => close(job.id)}><X size={16}/></button>;
+  return <section className="o-job" aria-live="polite" data-busy={finished ? undefined : ''} onPointerEnter={() => hold(true)} onPointerLeave={() => hold(false)} onFocus={() => hold(true)}>
+    {job.running && <div className="o-job-line"><Spin/><span><b>{agentNames[name ?? 'claude']} is finding the place</b><small>{job.text.split('\n').join(' · ')}</small></span>{cancel('Cancel the request')}</div>}
+    {job.failed && <div className="o-job-line"><CircleAlert size={17}/><span><b role="alert">{job.failed.text}</b><small>{job.text.split('\n').join(' · ')}</small></span>
+      <button type="button" className="o-chip" onClick={() => retry(job)}>Try again</button>{!job.failed.plans && <button type="button" className="o-chip" onClick={() => asIs(job)}>Add as is</button>}{cancel('Discard the request')}</div>}
+    {job.asks.map((plan, at) => <div key={at} className="o-job-ask"><p>{plan.question}{plan.title && <small>{plan.title}</small>}</p>{cancel('Cancel the request')}
+      <div className="o-replies">{plan.choices!.map(option => <button key={option.label} type="button" className="o-chip" onClick={() => answer(job, plan, option)}>{option.label}</button>)}
+        {another === plan ? <ProjectPicker value="" onChange={project => answer(job, plan, {label: '', project})}/> :
+          <button type="button" className="o-chip" data-quiet onClick={() => setAnother(plan)}>Another…</button>}</div></div>)}
+    {rows.map(({ref, item, how, plan}) => <div key={recordPath(ref) + how} className="o-job-did"><TypeMark type={typeOf(item ?? plan)} size={one ? 30 : 22}/>
+      <a href={recordPath(ref)}><span>{item?.title ?? plan.title}</span><small>{one ? plan.why :
+        [item && projectFor(item.project)?.name, how === 'repeat' ? 'added to this task' : how === 'match' ? item?.status : item && isNext(item) ? 'Next' : 'Backlog'].filter(Boolean).join(' · ')}</small></a></div>)}
+    {finished && !rows.length && <div className="o-job-line"><span><b>{job.why || 'Nothing found'}</b></span>{cancel('Close')}</div>}
+    {finished && !!rows.length && <div className="o-job-foot">{one ? one.item && <Fix item={one.item}/> : <small>{rows[0].how === 'match' ? job.why : rows.length + ' handled'}</small>}<span/>
+      {one?.how === 'repeat' && <button type="button" className="o-chip" data-quiet onClick={() => separate(job, one)}>Make it separate</button>}
+      {rows.some(d => d.how === 'new' && d.item) && <button type="button" className="o-chip" data-quiet onClick={() => undo(job)}>Undo</button>}{cancel('Close')}</div>}
+  </section>;
+}
+
+export function Jobs({agency}: {agency: Agency}) {
+  return agency.jobs.length ? <div className="o-jobs">{agency.jobs.toReversed().map(job => <Card key={job.id} job={job} agency={agency}/>)}</div> : null;
+}

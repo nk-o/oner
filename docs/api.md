@@ -25,6 +25,7 @@ The page reads its token from `<meta name="token">` and its profile from
 | `GET /api/cloud`, `POST /api/cloud {action: login|logout}` | `{ status: signed_in|signed_out|expired, address, member, signing? }`. |
 | `GET /api/workspace` | `{ path, cloud, team: { projects } | null }`. `path` is empty in Oner Cloud. |
 | `GET /api/workspace?project=<team id>` | `{ purpose, repos, rules, tasks }` of a team project. |
+| `POST /api/agent {agent: claude|codex, text, project?, asked?, answer?}` | Local only. The person's own agent reads `text` with the open records and answers `{ plans }`, below. It saves nothing. |
 | `GET /api/panel` | `{ app: "oner-panel", panelId, pid, revision, outdated }`, so an open page notices a restart. |
 
 The snapshot (`Snapshot` in `ui/components/model.ts`):
@@ -37,9 +38,18 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
            executor?, priority?, plan?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
   workspaces: Record<scope, { name, version, people, readOnly?, writer?, members?, memberId? }>;
-  projectAliases: Record<string, string>;
+  projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
 }
 ```
+
+`agents` names the agents installed on this computer that can file requests. Oner Cloud leaves it
+out, and the page then has no agent to offer.
+
+A plan is `{ do, title, description, kind, priority, next, why }` and, by `do`: `file` names a
+`project` for a new record, `add` the `record` that already covers the request, `find` the matching
+`records`, and `ask` a `question` with `choices: [{ label, project?, record? }]`. A record is
+`{ uuid, scope? }`. A plan that names no real place comes back as `ask`. A failure answers 502 with
+`reason`: `missing`, `signin`, `old`, `slow`, `unclear` or `failed`.
 
 A comment reads `{ id, author, client?, executor?, body, agentActivity?, createdAt }`. `client`
 names the agent that wrote it under the author's name, such as `Amp`, and is empty for a person.

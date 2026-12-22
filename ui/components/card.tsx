@@ -1,0 +1,139 @@
+// One record on its card beside the list: its fields, text, discussion, and the question or a comment at the end.
+import { ArrowUp, ChevronRight, Ellipsis, GitPullRequest, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { buckets, closed, composerDraftVersion, homeBucket, isDocument, kinds, priorities, priorityLevel, relatedItem } from '../project-model.mjs';
+import { overlaid, Picker, Pop, Summary } from './controls';
+import { age, open, useDesk, working } from './desk';
+import { Article, CopyPrompt } from './detail';
+import { DraftCopy, useDraft } from './forms';
+import { Icon } from './icons';
+import { Art, Replies } from './list';
+import { agents, archived, behind, choices, current, placePath, recordPath, useProjects, when, type RecordItem } from './model';
+import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
+import { Status, statusOptions } from './status';
+import { navigate } from './store';
+
+// Pull requests named anywhere on the record: its source, files, text and discussion.
+const pulls = (item: RecordItem) => [...new Map([...[item.url, ...(item.attachments ?? []).map(a => a.url), item.description, ...item.comments.map(c => c.body)]
+  .join('\n').matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g)].map(m => [m[0], m[1] + '#' + m[2]] as const))];
+// An archived main task would take its open subtasks out of sight.
+const {archive: _, ...openBuckets} = buckets;
+
+function Fields({item}: {item: RecordItem}) {
+  const {items, originals, projects, original, subtasks, parentOf} = useProjects();
+  const {patch, canEdit} = useDesk();
+  const editable = canEdit(item), main = parentOf(item);
+  const set = (key: string) => (value: string) => void patch([item], {[key]: value || null});
+  const scoped = items.filter(i => i.scope === item.scope && current(i));
+  // A main task comes from the same project and is never this record or one below it.
+  const below = new Set(subtasks(item));
+  const mains = scoped.filter(i => i.project === item.project && i !== item && !below.has(i) && !isDocument(i.kind));
+  if (main && !mains.includes(main)) mains.push(main);
+  const field = (name: string, node: ReactNode) => node && <div className="o-field"><small>{name}</small>{node}</div>;
+  const pick = (label: string, key: 'kind' | 'plan' | 'parentId' | 'executor' | 'bucket', options: Record<string, string>, more = {}) => field(label, editable ?
+    <Picker label={label} value={item[key] ?? ''} options={options} onChange={set(key)} {...more}/> : item[key] && <span>{options[item[key]] ?? item[key]}</span>);
+  const text = (name: string, value?: ReactNode) => field(name, value && <span>{value}</span>);
+  const links = new Map<string, {id: string; other?: RecordItem}>();
+  for (const id of item.related ?? []) {
+    const other = relatedItem(originals, id, item);
+    links.set(other ? recordPath(other) : id, {id, other});
+  }
+  const connections = projects.filter(p => item.relatedProjects?.includes(p.id));
+  return <div className="o-fields">
+    {pick('Kind', 'kind', choices(kinds))}
+    {pick('Plan', 'plan', {'': 'None', ...choices(scoped.flatMap(i => i.project === item.project && i.plan || []))}, {searchable: true, custom: true})}
+    {!isDocument(item.kind) && pick('Main task', 'parentId', {'': 'None', ...Object.fromEntries(mains.map(i => [i.id, i.title]))},
+      {searchable: true, searchText: (id: string) => id, missing: item.parentId, icon: (id: string) => { const task = mains.find(i => i.id === id); return task && <Status value={task.status}/>; }})}
+    {pick('Executor', 'executor', {'': 'None', ...choices(['Codex', 'Claude Code', 'Grok', ...scoped.flatMap(i => i.executor || [])])},
+      {searchable: true, custom: true, icon: (name: string) => name && <Agent name={name} size={16}/>})}
+    {pick('Filed in', 'bucket', item.openSubtasks ? openBuckets : buckets)}
+    {text('Added', [item.createdAt && age(item.createdAt) + ' ago', item.creator && 'by ' + item.creator].filter(Boolean).join(' '))}
+    {text('Updated', when(item.updatedAt))}{text('Topic', item.groupTitle)}{text('Area', item.area)}{text('Milestone', item.milestone)}
+    {text('Labels', item.labels?.join(', '))}{text('Import note', item.reason)}
+    {text('Source', item.url && <External url={item.url} title={item.id} item={item}/>)}
+    {!!(links.size + connections.length) && <details><Summary>Related · {links.size + connections.length}</Summary>
+      {connections.map(p => <ProjectRow project={p} key={p.id}/>)}
+      {[...links].map(([href, {id, other}]) => <p key={href}>{other ? <a href={href}>{id} · {other.agentActivity && !agents ? 'Agent record' : other.title}</a> : id}</p>)}
+    </details>}
+    <CopyPrompt item={original ?? item}/>
+  </div>;
+}
+
+function CommentBox({item}: {item: RecordItem}) {
+  const {save, workspace} = useProjects();
+  const {draft, store, recovery, changed} = useDraft(item, 'composer');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [posted, setPosted] = useState('');
+  const box = useRef<HTMLFormElement>(null);
+  const text = draft?.values.text ?? '', team = workspace(item.scope);
+  const version = composerDraftVersion(item, team, draft?.values);
+  const stale = changed || team?.version !== version;
+  // The person's own comment lands at the end of the discussion; bring it into view.
+  useEffect(() => {
+    if (!posted || !item.comments.some(c => c.id === posted)) return;
+    const article = box.current?.closest('.o-task')?.querySelector('article');
+    article?.scrollTo({top: article.scrollHeight, behavior: 'smooth'});
+    setPosted('');
+  }, [posted, item.comments]);
+  return <div className="o-foot">{recovery}
+    <form ref={box} className="o-write" data-dirty={text ? '' : undefined} aria-busy={busy} onSubmit={async event => {
+      event.preventDefault();
+      if (busy || !text.trim() || stale) return;
+      setBusy(true);
+      setError('');
+      const id = draft!.values.uuid;
+      try {
+        await save({action: 'comment', uuid: item.uuid, text: text.trim(), id}, item);
+        setPosted(id);
+        store(null);
+      } catch (error) { setError((error as Error).message); }
+      setBusy(false);
+    }}>
+      <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text} readOnly={busy}
+        onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: draft?.values.uuid ?? crypto.randomUUID(), ...(version && {version})}} : null)}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } }}/>
+      <button type="submit" className="o-send" aria-label="Send comment" disabled={busy || stale || !text.trim()}>{busy ? <Icon name="busy"/> : <ArrowUp size={17}/>}</button>
+    </form>
+    {(error || text && stale) && <p role="alert">{error || 'The account changed. Copy your text and reload the page.'}</p>}
+  </div>;
+}
+
+export function Card({item}: {item: RecordItem}) {
+  const {roster, original, projectFor, parentOf} = useProjects();
+  const {patch, toNext, canEdit, backlog, isNext} = useDesk();
+  const close = () => navigate(behind ?? placePath({project: item.project, tab: 'today'}));
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !overlaid() && !(event.target as Element).closest?.('input,textarea,[contenteditable],.toolbar')) close();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
+  const editable = canEdit(item), main = parentOf(item), paper = isDocument(item.kind);
+  const set = (key: string) => (value: string) => void patch([item], {[key]: value || null});
+  const names = roster(item.scope), level = priorityLevel(item.priority);
+  return <section className="o-task" aria-label={item.title}>
+    <header><span className="o-id"><Art item={item} size={24}/><small>{item.id}{item.agentActivity && ' · Agent record'}{archived(item) && ' · Archived'}</small></span>
+      {editable && (archived(item) ? <button type="button" className="o-chip" onClick={() => void patch([item], {bucket: homeBucket(item.kind)}, 'Restored')}>Restore</button> : !paper && <>
+        {backlog(item) && !isNext(item) && !working(item) && <button type="button" className="o-chip" onClick={() => void toNext([item])}>Do next</button>}
+        {!closed(item) && <button type="button" className="o-chip" onClick={() => void patch([item], {status: 'Done'}, 'Done')}>Mark done</button>}
+      </>)}
+      <Pop label="More details" trigger={<button type="button" className="o-act" aria-label="More details"><Ellipsis size={19}/></button>}><Fields item={item}/></Pop>
+      <button type="button" className="o-act" aria-label="Close" onClick={close}><X size={19}/></button></header>
+    <div className="o-props">{editable ? <>
+      <ProjectPicker value={item.project} item={item} onChange={set('project')}/>
+      <Picker label="Status" value={item.status} options={statusOptions(item.status)} separateAt="Backlog" icon={value => <Status value={value}/>} onChange={set('status')}/>
+      <Picker label="Assignee" searchable value={item.assignee ?? ''} missing={item.assignee ? 'Outside team' : undefined} options={{'': item.assignee ? 'Nobody' : 'Assign', ...choices(names)}}
+        icon={name => name && names.includes(name) && <Initial name={name} scope={item.scope}/>} onChange={set('assignee')}/>
+      <Picker label="Priority" value={level ?? ''} options={{'': level ? 'None' : 'Priority', ...choices(priorities)}} onChange={set('priority')}/>
+    </> : <>
+      {[projectFor(item.project)?.name, !paper && item.status, item.assignee, level, 'Read only'].filter(fact => typeof fact === 'string').map(fact => <span key={fact} className="o-fact">{fact}</span>)}</>}
+      {pulls(original ?? item).map(([url, title]) => <a key={url} className="o-fact" href={url} target="_blank" rel="noreferrer"><GitPullRequest size={14}/>{title}</a>)}
+    </div>
+    {main && <a className="o-part" href={recordPath(main)}><span>Part of {main.title}</span><ChevronRight size={14}/></a>}
+    <Article item={item}/>
+    {item.question && open(item) && editable ? <div className="o-foot o-talk"><p className="o-bubble">{item.question.text}</p><Replies item={item}/></div> :
+      item.readOnly ? <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div> : <CommentBox item={item}/>}
+  </section>;
+}

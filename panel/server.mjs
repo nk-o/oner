@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { askAgent, installedAgents } from './agent.mjs';
 import { cloudAction, cloudFile, cloudProjects, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
 import { imageAction, privateImageRevision, projectImage } from './project-images.mjs';
@@ -82,7 +83,7 @@ async function snapshot(params) {
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
-    ...rest, next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
+    ...rest, agents: installedAgents(), next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
     imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], items, projectAliases: aliases,
     workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
   };
@@ -133,6 +134,15 @@ function handler(port) {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
         }
         return send(res, result.status ?? 200, result);
+      }
+      if (path === '/api/agent' && req.method === 'POST') {
+        const body = await readBody(req, 64 * 1024);
+        if (body === null) return send(res, 413, { error: 'Too large.' });
+        // Closing the page or cancelling the request stops the agent.
+        const stop = new AbortController();
+        res.on('close', () => stop.abort());
+        const { status, ...result } = await askAgent(body, await snapshot(new URLSearchParams()), stop.signal);
+        return send(res, status ?? 200, result);
       }
       if (path === '/api/cloud') {
         if (req.method === 'GET') return send(res, 200, cloudStatus());

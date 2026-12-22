@@ -14,13 +14,18 @@ export type Project = Target & {
   members?: string[] | null;
 };
 /** `client` names the agent that wrote the comment as its author, such as "Amp"; people write without one. */
-export type Comment = {id?: string; author: string; client?: string | null; executor?: string | null; body: string; agentActivity?: boolean; createdAt?: string};
+export type Comment = {id?: string; author: string; client?: string | null; executor?: string | null; body: string; agentActivity?: boolean; createdAt?: string;
+  question?: {choices: Choice[]} | null; answerTo?: string | null};
+export type Choice = {label: string; status?: string};
+/** The question a record waits on until a person answers it. */
+export type Question = {id: string; text: string; choices: Choice[]; author: string; executor?: string | null; askedAt: string};
+export type Note = {id: string; text: string; done: boolean; createdAt: string; scope?: string};
 export type RecordItem = Target & {
   id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string;
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
   /** Linear's levels: 1 Urgent, 2 High, 3 Medium, 4 Low; 0 or null for none. */
   priority?: {value: number; name: string} | null;
-  agentActivity?: boolean; working?: {executor: string; holder: string; since: string; seenAt: string} | null; comments: Comment[]; updatedAt?: string; createdAt?: string;
+  agentActivity?: boolean; working?: {executor: string; holder: string; since: string; seenAt: string} | null; question?: Question | null; comments: Comment[]; updatedAt?: string; createdAt?: string;
   parentId?: string; related?: string[]; relatedProjects?: string[]; labels?: string[]; url?: string;
   groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
@@ -34,11 +39,15 @@ export type Snapshot = {
   imageRevision: string;
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];
   pilotProject?: string; projectAliases: Record<string, string>; me: string; warning?: string;
+  /** This person's own order of work and notes; an Oner Cloud from before them sends neither. */
+  next?: {uuid: string; scope?: string}[]; notes?: Note[];
+  /** Agents installed on this computer that can file requests; Oner Cloud's page has none. */
+  agents?: string[];
 };
 export type Change = {
   action: 'create' | 'comment' | 'edit' | 'logo' | 'avatar'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
   kind?: string; project?: string; title?: string; description?: string; parentId?: string;
-  changes?: Values; before?: Values;
+  changes?: Values; before?: Values; answerTo?: string; choice?: string;
 };
 export type Values = Record<string, string | null>;
 export type Destination = Project | RecordItem;
@@ -49,14 +58,46 @@ export let agents = params.get('agents') === '1';
 // Workspace was a second list of team projects; its old links open Projects.
 const viewOf = (params: URLSearchParams) => params.get('view') === 'workspace' ? 'projects' : params.get('view');
 export let view = viewOf(params);
+export const tabs = {today: 'Today', backlog: 'Backlog', documents: 'Documents', history: 'History'};
+export type Tab = keyof typeof tabs;
+// Links saved before these tabs name a project's old lists.
+const formerTabs: Record<string, Tab> = {review: 'backlog', plans: 'backlog', library: 'documents', completed: 'history', archive: 'history', activity: 'history'};
+/** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from. */
+export type Place = {project?: string; tab: Tab; person?: string; scope?: string; archive?: boolean};
+export const isOver = (params: URLSearchParams) => params.has('item') || params.get('view') === 'settings';
+export let behind: string | undefined;
+export let place: Place;
+function readPlace() {
+  const over = isOver(params);
+  behind = over ? history.state?.behind : undefined;
+  const list = over ? new URL(behind ?? '/', location.origin).searchParams : params;
+  const tab = list.get('tab') ?? '', bucket = list.get('bucket') ?? '';
+  place = {project: list.get('project') || undefined, person: list.get('person') || undefined, scope: list.get('scope') || undefined,
+    tab: Object.hasOwn(tabs, tab) ? tab as Tab : Object.hasOwn(formerTabs, bucket) ? formerTabs[bucket] : 'today', archive: bucket === 'archive'};
+}
+readPlace();
 // The page changes address without reloading, so these follow it.
 export function readLocation() {
   params = new URLSearchParams(location.search);
   agents = params.get('agents') === '1';
   view = viewOf(params);
+  readPlace();
 }
 export const path = (values: Record<string,string>) =>
   '/projects?' + new URLSearchParams(agents ? { ...values, agents: '1' } : values);
+export function placePath({project, tab, person, scope, archive}: Place) {
+  const values = {...(project && {project}), ...(tab !== 'today' && {tab}), ...(person && {person, ...(scope && {scope})}), ...(archive && {bucket: 'archive'})};
+  return Object.keys(values).length || agents ? path(values) : '/';
+}
+// What stays between visits: on this device, and only while the browser keeps storage.
+export function kept(key: string, next?: string) {
+  try {
+    if (next === undefined) return localStorage.getItem('oner:' + key);
+    localStorage.setItem('oner:' + key, next);
+  } catch {}
+  return null;
+}
+
 export const recordPath = (item: Pick<RecordItem, 'uuid'|'scope'>) => path(recordParams(item));
 export const personPath = (person: string, scope?: string) => path({ person, ...(scope && { scope }) });
 export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
@@ -92,10 +133,9 @@ export function projectData(data: Snapshot) {
   };
   const projectFor = (id: string) => data.projects.find(p => p.id === id);
   const resolveProject = (id: string) => Object.hasOwn(data.projectAliases, id) ? data.projectAliases[id] : id;
-  const project = projectFor(resolveProject(params.get('project') ?? ''));
   const scope = params.get('scope') || undefined;
   const originals = data.items;
-  const items = originals.filter(i => agents || !i.agentActivity).map(i => ({ ...i,
+  const items: RecordItem[] = originals.filter(i => agents || !i.agentActivity).map(i => ({ ...i,
     readOnly: i.readOnly || (sharedDestination(i) && workspace(i.scope)?.readOnly),
     comments: i.comments.filter(c => agents || !c.agentActivity),
   })).sort((a,b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0));
@@ -122,11 +162,12 @@ export function projectData(data: Snapshot) {
     const listed = new Set(list);
     return list.filter(i => {
       const main = ancestors(i).find(a => listed.has(a));
-      return !main || i.status === 'Needs decision' || (!!i.assignee && i.assignee !== main.assignee);
+      return !main || !!i.question || i.status === 'Needs decision' || (!!i.assignee && i.assignee !== main.assignee);
     });
   };
   const select = (list: RecordItem[]): RecordItem | undefined => itemFor(list, params.get('item'), scope);
   const item = select(items);
+  const project = projectFor(resolveProject(place.project ?? ''));
   const activeScope = scope || project?.scope;
   const address = (target: DraftTarget | undefined, surface: string) => [
     target?.scope ?? null, workspace(target?.scope)?.version ?? null,

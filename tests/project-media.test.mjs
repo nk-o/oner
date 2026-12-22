@@ -114,18 +114,20 @@ test('logo preview stays private until saved and another tab cannot replace it f
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
   const a = await context.newPage(), b = await context.newPage();
+  for (const page of [a, b]) page.setDefaultTimeout(5000);
   const file = { name:'image.png', mimeType:'image/png',
     buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') };
   for (const page of [a, b]) {
     await page.goto(c.base + '/projects?project=personal');
-    await page.locator('.metadata > summary').tap();
+    await page.locator('.o-pill').tap();
     await page.getByRole('button', { name:'Add logo' }).tap();
+    await page.waitForFunction(() => document.activeElement.closest('.dialog'));
     await page.locator('.image-editor input').setInputFiles(file);
     await page.locator('canvas').waitFor();
   }
   assert.equal((await c.data()).projects[0].logo, null);
   await a.getByRole('button', { name:'Save image' }).tap();
-  await a.locator('.project-title img').waitFor();
+  await a.locator('.o-pill img').waitFor();
   await b.getByText('This image or workspace changed.', { exact:false }).waitFor();
   assert.ok(await b.getByRole('button', { name:'Save image' }).isDisabled());
   await b.keyboard.press('Escape');
@@ -133,8 +135,8 @@ test('logo preview stays private until saved and another tab cannot replace it f
   await b.getByRole('button', { name:'Change logo' }).tap();
   await b.getByRole('button', { name:'Remove logo' }).tap();
   await b.getByRole('button', { name:'Confirm removal' }).tap();
-  await a.locator('.project-title .project-mark').waitFor();
-  assert.equal(await a.locator('.project-title .project-mark').innerText(), 'P');
+  await a.locator('.o-pill .project-mark').waitFor();
+  assert.equal(await a.locator('.o-pill .project-mark').innerText(), 'P');
 });
 
 test('a damaged private image record can be replaced without losing compare-and-swap protection', async t => {

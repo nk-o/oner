@@ -9,6 +9,13 @@ keyboard, and runs on your own computer without an account.
 
 - **Projects and records.** Tasks, bugs, ideas, documents and references, sorted into Work, To
   sort and Library, with statuses, assignees, plans, comments, images and video.
+- **Today.** What waits on you, what is in progress, and what you put next, for one project or all
+  of them. Agents ask with ready answers, and your answer reaches the agent through the task.
+- **Backlog and notes.** Group, filter and sort the backlog, sort new records one at a time, and
+  keep a private list of notes that can turn into tasks.
+- **An input that files for you.** Connect Claude Code or Codex from the input at the bottom, and
+  type what needs doing. It finds the project, spots a repeat, words the task and asks when it is
+  not sure. It is off until you choose it.
 - **Search.** Press ⌘ K or Ctrl K to find any project, person or record, and open it with the
   arrow keys and Enter.
 - **Agents.** Coding agents connect over MCP and work with the same projects you see in the app.
@@ -19,11 +26,11 @@ keyboard, and runs on your own computer without an account.
 
 **Local mode** is free and needs no sign-in. You create as many projects as you like and keep a
 list of the people you assign work to. Everything is stored in `~/.oner/workspace` on your
-computer and works offline.
+computer and works offline. Nothing is sent anywhere unless you connect an agent to the input.
 
 **Oner Cloud** is the hosted service for teams: shared projects, access rights, sign-in and an
 MCP server for agents at mcp.oner.so. When you sign in, your team's projects appear next to your
-local ones. Team data lives in the cloud; local projects never leave your computer. The web
+local ones. Team data lives in the cloud; local projects stay on your computer. The web
 version at app.oner.so runs the interface from this repository. The cloud backend is a separate,
 closed project, and [docs/api.md](docs/api.md) describes the API between the two.
 
@@ -62,6 +69,14 @@ The desktop app, the browser and `oner mcp` all read the same `~/.oner/workspace
 agent creates shows up in the app right away. For team projects, connect agents to the Oner Cloud
 MCP server at `https://mcp.oner.so/mcp`. Both servers have the same tools, so an agent works the
 same way in either mode.
+
+## Let your agent file tasks
+
+The app can hand what you type to Claude Code or Codex installed on this computer, with the sign-in
+it already has. The agent gets your words and the names of your projects and open tasks, so these
+reach its provider, also for local projects. It runs without tools and cannot read your files or
+change anything: it answers with a plan, and Oner saves it as your change. The web version at
+app.oner.so has no computer to run an agent on and adds the task as you typed it.
 
 ## Commands
 

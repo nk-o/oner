@@ -1,10 +1,10 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
-import { archived, completed, current, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
+import { archived, clean, completed, current, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { searchWords, titleFirst } from '../project-model.mjs';
-import { Modal } from './controls';
+import { Modal, overlaid } from './controls';
 
 export function Search() {
   const {items,projects,roster,workspaces,workspace,personSuffix} = useProjects();
@@ -22,7 +22,7 @@ export function Search() {
       if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
       if (open) document.querySelector<HTMLInputElement>('.dialog input')?.select();
-      else if (!document.querySelector('[role=dialog],.menu')) show();
+      else if (!overlaid()) show();
     };
     document.addEventListener('keydown',shortcut);
     return () => document.removeEventListener('keydown',shortcut);
@@ -34,11 +34,21 @@ export function Search() {
     const text = values.join(' ').toLowerCase();
     return words.every(word => text.includes(word));
   };
+  // The line that holds the words when the title does not, such as an answer in the discussion.
+  const foundIn = (i:typeof items[number]) => {
+    if (!words.length || matches([i.id,i.title])) return;
+    let best = '', most = 0;
+    for (const line of [i.description,...i.comments.map(c => c.body)].flatMap(text => clean(text).split('\n'))) {
+      const hits = words.filter(word => line.toLowerCase().includes(word)).length;
+      if (hits > most) [best, most] = [line, hits];
+    }
+    return best.slice(0,200);
+  };
   function group<T>(title:string, records:T[], render:(row:T) => ReactNode) {
     if (records.length) groups.push(<section key={title}><h2>{title}</h2>{(term ? records : records.slice(0,5)).map(render)}</section>);
   }
   if (open) {
-    const render = (i:typeof items[number]) => <ItemRow key={recordPath(i)} item={i} context/>;
+    const render = (i:typeof items[number]) => <ItemRow key={recordPath(i)} item={i} context found={foundIn(i)}/>;
     const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
     if (exact && exact.length) { group('Records',exact.filter(i => !archived(i)),render); group('Archive',exact.filter(archived),render); }
     else {
@@ -92,7 +102,7 @@ export function Search() {
           }}/>
         <button aria-label="Close search" onClick={() => setOpen(false)}><X size={18}/></button>
       </div>
-      <div id="results" ref={setList}>{groups.length ? groups : <h2>No matches</h2>}</div>
+      <div id="results" ref={setList} onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && (event.target as Element).closest('a')) setOpen(false); }}>{groups.length ? groups : <h2>No matches</h2>}</div>
       <small className="tips"><ArrowUp size={13}/><ArrowDown size={13}/> Navigate · Enter Open · ⌘ / Ctrl Enter New tab · Esc Close</small>
     </Modal>
   </>;

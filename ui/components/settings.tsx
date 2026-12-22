@@ -25,21 +25,13 @@ function Storage() {
   </> : null;
 }
 
-function Preferences() {
+export function Settings() {
   const [current, setCurrent] = useState(category);
   const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    function back() {
-      setCurrent(category());
-      scroller.current?.scrollTo(0, 0);
-    }
-    window.addEventListener('popstate', back);
-    return () => window.removeEventListener('popstate', back);
-  }, []);
   function navigate(key: string) {
     const url = new URL(location.href);
     url.searchParams.set('section', key);
-    history.pushState(null, '', url);
+    history.replaceState(history.state, '', url);
     setCurrent(key);
     scroller.current?.scrollTo(0, 0);
   }
@@ -69,9 +61,4 @@ function Preferences() {
       </div>
     </div>
   </main>;
-}
-
-export function Settings() {
-  useEffect(() => { document.title = 'Settings · Oner'; }, []);
-  return <Preferences/>;
 }

@@ -34,6 +34,23 @@ export function Modal({ title, open, onClose, children }: {
   </Dialog.Root>;
 }
 
+// Base UI keeps a used select mounted while it is hidden, so only a visible popup counts as open.
+export const overlaid = (popups = '[role=dialog],.menu') =>
+  [...document.querySelectorAll(popups)].some(popup => !popup.hasAttribute('data-closed') && popup.checkVisibility());
+
+export function Pop({trigger, label, children, align = 'end', className = ''}: {
+  trigger: ReactElement; label: string; children: ReactNode | ((close: () => void) => ReactNode); align?: 'start' | 'end'; className?: string;
+}) {
+  const [open,setOpen] = useState(false);
+  // A dialog opened from here, such as the logo editor, lies outside the popover and must not close it.
+  return <Popover.Root open={open} onOpenChange={next => { if (next || !overlaid('.dialog')) setOpen(next); }}>
+    <Popover.Trigger render={trigger}/>
+    <Popover.Portal><Popover.Positioner className="overlay" align={align} sideOffset={8} collisionPadding={12}>
+      <Popover.Popup className={'o-pop ' + className} aria-label={label}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</Popover.Popup>
+    </Popover.Positioner></Popover.Portal>
+  </Popover.Root>;
+}
+
 type PickerProps = {
   id?: string;
   label: string;

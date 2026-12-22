@@ -5,7 +5,7 @@ import { Icon } from './icons';
 import { Menu } from '@base-ui/react/menu';
 import { contentLink, sharedDestination } from '../project-model.mjs';
 import { renewToken } from './store';
-import { Modal, Tip } from './controls';
+import { Modal, overlaid, Tip } from './controls';
 import { useProjects, type RecordItem } from './model';
 
 type Editor = ReturnType<typeof import('./markdown.js').markdown>;
@@ -44,7 +44,7 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
     const close = (e: KeyboardEvent) => {
       editor.view.dom.classList.toggle('keyboard-entry',e.key === 'Tab');
       // An open menu takes Escape even before focus has moved into it.
-      if (e.isComposing || (e.target as Element).closest('.menu,.dialog') || document.querySelector('.menu')) return;
+      if (e.isComposing || (e.target as Element).closest('.menu,.dialog') || overlaid('.menu')) return;
       if (e.key === 'Escape' && toolbar.current) {
         editor.view.focus();
         setDismissed(true);

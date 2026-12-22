@@ -1,0 +1,65 @@
+// A private list: write, tick, or turn a line into a task. Pasting several lines adds several notes.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, CornerDownRight, X } from 'lucide-react';
+import { Tip } from './controls';
+import { useDesk } from './desk';
+import type { Note } from './model';
+
+const longest = 2000;
+
+function Line({note}: {note: Note}) {
+  const {editNote, removeNote, noteToTask} = useDesk();
+  const [text, setText] = useState<string>();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const value = text ?? note.text;
+  useLayoutEffect(() => {
+    const el = field.current!;
+    const fit = () => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el.parentElement!);
+    return () => watch.disconnect();
+  }, [value]);
+  return <li data-done={note.done || undefined} data-dirty={text !== undefined && text !== note.text ? '' : undefined}>
+    <button type="button" className="o-tick" role="checkbox" aria-checked={note.done} aria-label={'Done: ' + note.text} onClick={() => void editNote(note, {done: !note.done})}><Check size={12} strokeWidth={3}/></button>
+    <textarea ref={field} rows={1} aria-label="Note" value={value} maxLength={longest} onChange={event => setText(event.target.value)}
+      onBlur={() => {
+        setText(undefined);
+        if (!value.trim()) removeNote(note);
+        else if (value.trim() !== note.text) void editNote(note, {text: value.trim()});
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing || event.key === 'Backspace' && !value) { event.preventDefault(); event.currentTarget.blur(); }
+        if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); }
+      }}/>
+    <span>{!note.done && <Tip label="Make it a task"><button type="button" className="o-act" aria-label={'Make a task: ' + note.text} onClick={() => void noteToTask(note)}><CornerDownRight size={15}/></button></Tip>}
+      <button type="button" className="o-act" aria-label={'Delete: ' + note.text} onClick={() => removeNote(note)}><X size={15}/></button></span>
+  </li>;
+}
+
+export function Notes({close}: {close: () => void}) {
+  const {notes, addNotes, show} = useDesk();
+  const [text, setText] = useState('');
+  const [old, setOld] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  // Opened by its button the card takes the caret; found open after a reload it does not.
+  useEffect(() => { if (document.activeElement?.matches('.o-notes-btn')) input.current?.focus(); }, []);
+  const todo = notes.filter(n => !n.done), done = notes.filter(n => n.done);
+  return <aside className="o-notes" aria-label="Notes"><header><h2>Notes</h2><button type="button" className="o-act" aria-label="Close notes" onClick={close}><X size={17}/></button></header>
+    <form onSubmit={event => {
+      event.preventDefault();
+      const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
+      if (lines.some(line => line.length > longest)) return show({text: 'A note holds up to 2,000 characters', alert: true});
+      if (lines.length) void addNotes(lines);
+      setText('');
+    }}>
+      <textarea ref={input} rows={1} aria-label="New note" placeholder="Write anything down…" value={text} onChange={event => setText(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); }
+          if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); }
+        }}/></form>
+    <div className="o-notes-list"><ul>{todo.map(note => <Line key={note.id} note={note}/>)}</ul>
+      {!!done.length && <><button type="button" className="o-more" aria-expanded={old} onClick={() => setOld(!old)}>{done.length} done<ChevronDown size={14}/></button>
+        {old && <ul>{done.map(note => <Line key={note.id} note={note}/>)}</ul>}</>}</div>
+  </aside>;
+}
