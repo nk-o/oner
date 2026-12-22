@@ -1,11 +1,12 @@
 // The Oner desktop app: the local server (panel/server.mjs) runs in this process and the interface
 // opens in windows with tabs. Data stays where the CLI keeps it, in ~/.oner, so both see the same projects.
 // The app's own settings and its open windows are kept in its user data folder.
-import { app, BaseWindow, dialog, ipcMain, Menu, net, screen, shell, clipboard } from 'electron';
+import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, net, screen, shell, clipboard } from 'electron';
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as updates from './updates.mjs';
-import { tabsPage, TabWindow } from './window.mjs';
+import { tabsPage, TabWindow, webPreferences } from './window.mjs';
 
 const primary = app.requestSingleInstanceLock();
 if (!primary) app.quit();
@@ -76,6 +77,7 @@ const hooks = {
     // A window that waited for its tabs cancelled the quit, so quitting goes on from here.
     if (quitting) return void setImmediate(() => app.quit());
     if (!windows.size) lastClosed = window.state();
+    if (!windows.size && !mac) updateWindow?.close();
     saveSession();
   },
 };
@@ -124,12 +126,15 @@ let prepared;
 let installTarget;
 let lastCheck = 0;
 let restart = false;
+let updateWindow;
+const updatePage = pathToFileURL(join(import.meta.dirname, 'update.html')).href;
 
 function setUpdate(next) {
   const moved = next.state !== update.state;
   update = next;
   if (moved) buildMenu();
   for (const window of windows) for (const contents of [window.strip.webContents, ...window.tabs.map(tab => tab.view.webContents)]) contents.send('update', update);
+  updateWindow?.webContents.send('update', update);
 }
 
 // Where this copy of the app can replace itself: a writable app bundle or AppImage, not a disk image or a dev checkout.
@@ -146,58 +151,59 @@ function target() {
   }
 }
 
-async function checkForUpdates({ dialogs = false } = {}) {
-  const tell = (message, detail, buttons = ['OK']) => dialogs
-    ? dialog.showMessageBox({ type: 'info', message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1 }).then(result => result.response)
-    : Promise.resolve(-1);
-  if (update.state === 'checking' || update.state === 'downloading') {
-    return void tell(update.state === 'checking' ? 'Oner is checking for updates.' : `Oner is downloading version ${update.version}.`);
+const reason = error => /^net::|timeout/i.test(error.message) ? 'Check your internet connection and try again.' : error.message;
+
+async function checkForUpdates() {
+  if (['checking', 'downloading', 'ready'].includes(update.state)) return;
+  lastCheck = Date.now();
+  setUpdate({ state: 'checking' });
+  try {
+    found = await updates.findUpdate({ current: app.getVersion(), platform: process.platform, arch: process.arch, fetch: net.fetch });
+  } catch (error) {
+    return setUpdate({ state: 'error', reason: reason(error), error: 'Could not check for updates. ' + reason(error) });
   }
-  if (update.state !== 'ready') {
-    lastCheck = Date.now();
-    setUpdate({ state: 'checking' });
-    try {
-      found = await updates.findUpdate({ current: app.getVersion(), platform: process.platform, arch: process.arch, fetch: net.fetch });
-    } catch (error) {
-      setUpdate({ state: 'error', error: 'Could not check for updates. ' + error.message });
-      return void tell('Could not check for updates', error.message);
-    }
-    if (!found) {
-      setUpdate({ state: 'none' });
-      return void tell('Oner is up to date', `You have the latest version, ${app.getVersion()}.`);
-    }
-    installTarget = target();
-    if (!installTarget || !found.asset) {
-      setUpdate({ state: 'available', version: found.version });
-      if (await tell(`Oner ${found.version} is available`, `You have ${app.getVersion()}. Download the new version from GitHub.`, ['Download', 'Later']) === 0) {
-        void shell.openExternal(found.page);
-      }
-      return;
-    }
-    const { version, asset } = found;
-    setUpdate({ state: 'downloading', version, progress: 0 });
-    try {
-      const file = process.platform === 'linux' ? installTarget + '.download' : join(app.getPath('temp'), asset.name);
-      let shown = 0;
-      await updates.download({ asset, file, fetch: net.fetch, progress: share => {
-        const percent = Math.floor(share * 100);
-        if (percent > shown) setUpdate({ state: 'downloading', version, progress: (shown = percent) / 100 });
-      } });
-      prepared = await updates.prepare(process.platform, file, installTarget);
-    } catch (error) {
-      setUpdate({ state: 'error', version, error: `Could not download Oner ${version}. ${error.message}` });
-      return void tell(`Could not download Oner ${version}`, error.message);
-    }
-    setUpdate({ state: 'ready', version });
+  if (!found) return setUpdate({ state: 'none' });
+  installTarget = target();
+  if (!installTarget || !found.asset) return setUpdate({ state: 'available', version: found.version });
+  const { version, asset } = found;
+  setUpdate({ state: 'downloading', version, progress: 0 });
+  try {
+    const file = process.platform === 'linux' ? installTarget + '.download' : join(app.getPath('temp'), asset.name);
+    let shown = 0;
+    await updates.download({ asset, file, fetch: net.fetch, progress: share => {
+      const percent = Math.floor(share * 100);
+      if (percent > shown) setUpdate({ state: 'downloading', version, progress: (shown = percent) / 100 });
+    } });
+    prepared = await updates.prepare(process.platform, file, installTarget);
+  } catch (error) {
+    return setUpdate({ state: 'error', version, reason: reason(error), error: `Could not download Oner ${version}. ${reason(error)}` });
   }
-  if (await tell(`Oner ${update.version} is ready`, 'Restart Oner to finish updating. Oner also updates the next time you quit.', ['Restart Now', 'Later']) === 0) {
-    installUpdate();
-  }
+  setUpdate({ state: 'ready', version });
+}
+
+/** Checks for updates in a small window of its own, which follows a check or download that already runs. */
+function showUpdates() {
+  void checkForUpdates();
+  if (updateWindow) return reveal(updateWindow);
+  const width = 340;
+  const height = 300;
+  const over = currentWindow()?.base.getBounds();
+  updateWindow = new BrowserWindow({
+    width, height, useContentSize: true, title: 'Software Update', backgroundColor: '#ffffff', show: false,
+    ...(over && { x: Math.round(over.x + (over.width - width) / 2), y: Math.round(over.y + (over.height - height) / 3) }),
+    resizable: false, minimizable: false, maximizable: false, fullscreenable: false, webPreferences,
+    ...(mac ? { titleBarStyle: 'hiddenInset' } : { icon: join(import.meta.dirname, 'icon.png') }),
+  });
+  if (!mac) updateWindow.removeMenu();
+  updateWindow.webContents.on('will-navigate', event => event.preventDefault());
+  updateWindow.once('ready-to-show', () => updateWindow?.show());
+  updateWindow.on('closed', () => { updateWindow = undefined; });
+  void updateWindow.loadURL(updatePage);
 }
 
 function installUpdate() {
   if (update.state === 'available') return void shell.openExternal(found.page);
-  if (update.state !== 'ready') return void checkForUpdates({ dialogs: true });
+  if (update.state !== 'ready') return showUpdates();
   // The update goes in once every window has closed, since a page may still ask to stay.
   restart = true;
   app.quit();
@@ -216,7 +222,7 @@ function desktopSettings() {
 
 const trusted = event => {
   const url = event.senderFrame?.url ?? '';
-  return url === tabsPage || (!!origin && url.startsWith(origin + '/'));
+  return url === tabsPage || url === updatePage || (!!origin && url.startsWith(origin + '/'));
 };
 ipcMain.handle('settings', event => trusted(event) ? desktopSettings() : null);
 ipcMain.handle('setting', (event, key, value) => {
@@ -253,7 +259,7 @@ function go(path) {
 }
 
 function buildMenu() {
-  const check = { label: 'Check for Updates…', enabled: !['checking', 'downloading'].includes(update.state), click: () => checkForUpdates({ dialogs: true }) };
+  const check = { label: 'Check for Updates…', click: showUpdates };
   if (update.state === 'ready') Object.assign(check, { label: `Restart to Update to ${update.version}`, click: installUpdate });
   if (update.state === 'downloading') check.label = `Downloading Oner ${update.version}…`;
   const settingsItem = { label: mac ? 'Settings…' : 'Settings', accelerator: 'CmdOrCtrl+,', click: () => go('/?view=settings') };
@@ -281,7 +287,8 @@ function buildMenu() {
       } },
       { type: 'separator' },
       { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => {
-        tabWindow(BaseWindow.getFocusedWindow())?.close();
+        const base = BaseWindow.getFocusedWindow();
+        (tabWindow(base) ?? base)?.close();
       } },
       { label: 'Close Window', accelerator: 'Shift+CmdOrCtrl+W', click: () => BaseWindow.getFocusedWindow()?.close() },
       ...(mac ? [] : [{ type: 'separator' }, settingsItem, { type: 'separator' }, { role: 'quit' }]),

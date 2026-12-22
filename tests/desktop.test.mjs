@@ -97,3 +97,46 @@ test('links open in tabs that come back after a restart, and oner:// links open 
   const expected = ['/', '/projects?view=people', '/projects?view=projects'];
   await until(async () => JSON.stringify(await paths()) === JSON.stringify(expected), 'The tabs come back after a restart');
 });
+
+test('Check for Updates opens one window that shows the check, its result and a way to try again', {
+  skip: !(electron && process.env.PLAYWRIGHT_CORE) && 'Run pnpm install and set PLAYWRIGHT_CORE to test the update window',
+}, async t => {
+  const { _electron } = require(process.env.PLAYWRIGHT_CORE);
+  const home = mkdtempSync(join(tmpdir(), 'oner-desktop-'));
+  const env = { ...process.env, HOME: home };
+  for (const key of ['ONER_WORKSPACE', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME']) delete env[key];
+  const app = await _electron.launch({ executablePath: electron, env,
+    args: [resolve('.'), '--ozone-platform=headless', '--no-sandbox', '--user-data-dir=' + join(home, 'app')] });
+  t.after(async () => {
+    await app.close();
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  await app.firstWindow();
+  // GitHub answers only when the test lets it, so the window has to show that a check is running.
+  await app.evaluate(({ net }) => {
+    net.fetch = () => new Promise((answer, fail) => { globalThis.github = { answer, fail }; });
+  });
+  const check = () => app.evaluate(({ Menu }) => {
+    const items = Menu.getApplicationMenu().items.flatMap(menu => menu.submenu.items);
+    items.find(item => item.label === 'Check for Updates…').click();
+  });
+  const upToDate = () => app.evaluate(() => globalThis.github.answer(new Response(JSON.stringify({ tag_name: 'v0.0.1', assets: [] }))));
+  const opened = app.waitForEvent('window', { timeout: 5000 });
+  await check();
+  const page = await opened;
+  page.setDefaultTimeout(5000);
+  const shows = heading => page.getByRole('heading', { name: heading, exact: true }).waitFor();
+  await shows('Checking for updates…');
+  await app.evaluate(() => globalThis.github.fail(new Error('net::ERR_INTERNET_DISCONNECTED')));
+  await shows('Could not check for updates');
+  await page.getByText('Check your internet connection and try again.').waitFor();
+  await page.getByRole('button', { name: 'Try Again' }).click();
+  await shows('Checking for updates…');
+  await check();
+  assert.equal(app.windows().filter(window => window.url().endsWith('/update.html')).length, 1);
+  await upToDate();
+  await shows('Oner is up to date');
+  const closed = page.waitForEvent('close');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await closed;
+});

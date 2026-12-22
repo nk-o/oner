@@ -79,7 +79,7 @@ export function assetName(version, platform, arch) {
 
 /** The latest release when it is newer than `current`, with the asset for this computer when there is one. */
 export async function findUpdate({ current, platform, arch, fetch = globalThis.fetch, url = feed, key = publicKey }) {
-  const response = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
+  const response = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
   const release = await response.json();
   const version = String(release.tag_name ?? '').replace(/^v/, '');
