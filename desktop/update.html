@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src file:; img-src file:">
+<title>Software Update</title>
+<style>
+  @font-face { font-family: Geist; font-weight: 100 900; src: url(../ui/geist.woff2) format('woff2'); }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    box-sizing: border-box; display: flex; flex-direction: column; align-items: center; padding: 34px 24px 20px; text-align: center;
+    font: 13px/1.5 Geist, system-ui, sans-serif; letter-spacing: -.01em; color: #19191b; background: white;
+    -webkit-font-smoothing: antialiased; -webkit-app-region: drag; user-select: none; cursor: default;
+  }
+  img { width: 76px; height: 76px; margin-bottom: 8px; }
+  #text { width: 100%; }
+  h1 { margin: 0; font-size: 16px; line-height: 1.35; font-weight: 610; letter-spacing: -.025em; }
+  p { margin: 4px 0 0; max-height: 78px; overflow: auto; color: #707074; overflow-wrap: anywhere; text-wrap: pretty; -webkit-app-region: no-drag; }
+  #activity { display: grid; place-items: center; width: 100%; height: 20px; margin-top: 14px; }
+  #spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #19191b1f; border-top-color: #19191b; animation: spin .9s linear infinite; }
+  @keyframes spin { to { rotate: 1turn; } }
+  progress { appearance: none; width: 220px; height: 6px; border: 0; }
+  progress::-webkit-progress-bar { background: #ebebec; border-radius: 3px; }
+  progress::-webkit-progress-value { background: #19191b; border-radius: 3px; transition: inline-size .2s ease-out; }
+  #actions { display: flex; justify-content: center; gap: 8px; margin-top: auto; }
+  button {
+    -webkit-app-region: no-drag; min-width: 88px; height: 32px; padding: 0 16px; border: 0; border-radius: 16px;
+    font: inherit; font-weight: 520; letter-spacing: inherit; color: inherit; background: #f0f0f1;
+  }
+  button:hover { background: #e6e6e8; }
+  button.primary { background: #19191b; color: white; }
+  button.primary:hover { background: #3a3a3e; }
+  button:focus-visible { outline: 2px solid #6b54b5; outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    #spinner { animation: pulse 1.6s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
+    progress::-webkit-progress-value { transition: none; }
+  }
+</style>
+</head>
+<body>
+<img src="icon.png" alt="">
+<div id="text" role="status"><h1></h1><p></p></div>
+<div id="activity"><div id="spinner" hidden></div><progress max="1" aria-label="Download progress" hidden></progress></div>
+<div id="actions"></div>
+<script>
+  const api = window.onerDesktop;
+  const find = selector => document.querySelector(selector);
+  const close = ['Close', () => window.close()];
+  const later = ['Later', () => window.close()];
+
+  // Each state: heading, detail, what moves, and its buttons with the default one last.
+  const views = {
+    checking: () => ['Checking for updates…', '', 'spinner', []],
+    none: (_, current) => ['Oner is up to date', `You have the latest version, ${current}.`, null, [close]],
+    available: ({ version }, current) => [`Oner ${version} is available`,
+      `You have ${current}. This copy cannot update itself, so download the new version from GitHub.`, null,
+      [later, ['Download', () => api.installUpdate().then(() => window.close())]]],
+    downloading: ({ version, progress }) => progress < 1
+      ? [`Downloading Oner ${version}`, 'You can keep working. Closing this window does not stop the download.', 'progress', [close]]
+      : [`Preparing Oner ${version}`, 'Almost ready.', 'spinner', [close]],
+    ready: ({ version }) => [`Oner ${version} is ready`, 'Restart to update now, or it installs when you quit.', null,
+      [later, ['Restart Now', () => api.installUpdate()]]],
+    error: ({ version, reason }) => [version ? `Could not download Oner ${version}` : 'Could not check for updates', reason, null,
+      [close, ['Try Again', () => api.checkForUpdates()]]],
+  };
+
+  let current;
+  let shown;
+  function render(update) {
+    const [heading, detail, activity, actions] = (views[update.state] ?? views.checking)(update, current);
+    find('#spinner').hidden = activity !== 'spinner';
+    const bar = find('progress');
+    bar.hidden = activity !== 'progress';
+    bar.value = update.progress ?? 0;
+    // Progress moves many times in one view; the text and buttons stay, so focus and screen readers do too.
+    if (shown === heading) return;
+    shown = heading;
+    const focused = document.activeElement.closest('button')?.textContent;
+    find('h1').textContent = heading;
+    find('p').textContent = detail;
+    find('#actions').replaceChildren(...actions.map(([label, click], index) => {
+      const button = document.createElement('button');
+      button.textContent = label;
+      if (index === actions.length - 1 && !activity) button.className = 'primary';
+      button.addEventListener('click', click);
+      return button;
+    }));
+    const same = [...document.querySelectorAll('button')].find(button => button.textContent === focused);
+    if (same) same.focus();
+    else find('.primary')?.focus({ focusVisible: false });
+  }
+
+  // A check often ends in a fraction of a second; the spinner stays long enough to be read.
+  const least = 700;
+  let since = 0;
+  let timer;
+  function show(update) {
+    clearTimeout(timer);
+    if (update.state === 'checking') since = Date.now();
+    const wait = update.state === 'checking' ? 0 : since + least - Date.now();
+    if (wait > 0) timer = setTimeout(render, wait, update);
+    else render(update);
+  }
+
+  let live;
+  api.onUpdate(update => { live = update; if (current) show(update); });
+  api.settings().then(({ version, update }) => { current = version; show(live ?? update); });
+  addEventListener('keydown', event => { if (event.key === 'Escape') window.close(); });
+</script>
+</body>
+</html>

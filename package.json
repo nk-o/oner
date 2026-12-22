@@ -49,6 +49,7 @@
       "desktop/updates.mjs",
       "desktop/preload.cjs",
       "desktop/tabs.html",
+      "desktop/update.html",
       "desktop/icon.png",
       "panel/**",
       "ui/index.html",
