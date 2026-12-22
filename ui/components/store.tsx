@@ -117,12 +117,16 @@ function showChanges() {
   latest = pendingChanges.reduce((data, apply) => apply(data), saved!);
   publish({data: projectData(latest)});
 }
-// Shows a change at once and takes it back when it was refused, also while the panel is gone.
+let turn: Promise<unknown> = Promise.resolve();
+// Shows a change at once and takes it back when it was refused, also while the panel is gone. Changes
+// are sent one at a time in the order they were made, so an Undo cannot overtake what it undoes.
 export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>) {
   pendingChanges.push(apply);
   showChanges();
+  const sent = turn.then(send);
+  turn = sent.catch(() => {});
   try {
-    const result = await send();
+    const result = await sent;
     saved = apply(saved!);
     return result;
   } finally {
@@ -237,7 +241,8 @@ export async function load() {
     } catch { publish({lost:true}); }
   }, 1500);
   addEventListener('beforeunload', event => {
-    if (document.querySelector('[data-dirty],[data-busy]')) event.preventDefault();
+    // Of several changes only the first is on its way; the rest would be lost.
+    if (pendingChanges.length > 1 || document.querySelector('[data-dirty],[data-busy]')) event.preventDefault();
   });
 }
 

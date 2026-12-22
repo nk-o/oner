@@ -14,9 +14,7 @@ function Line({note}: {note: Note}) {
   const {address, drafts} = useProjects();
   const [key] = useState(() => address({uuid: note.id, scope: note.scope}, 'note'));
   const [text, setDraft] = useState<string | undefined>(() => drafts.read(key)?.values.text);
-  const typed = useRef(text);
   const setText = (next?: string) => {
-    typed.current = next;
     setDraft(next);
     try { drafts.save(key, next === undefined ? null : {values: {text: next}}); } catch {}
   };
@@ -37,7 +35,7 @@ function Line({note}: {note: Note}) {
         const next = value.trim();
         if (!next || next === note.text) setText(undefined);
         if (!next) removeNote(note);
-        else if (next !== note.text) void editNote(note, {text: next}).then(saved => { if (saved && typed.current === value) setText(undefined); });
+        else if (next !== note.text) void editNote(note, {text: next}).then(saved => { if (saved && drafts.read(key)?.values.text === value) setText(undefined); });
       }}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing || event.key === 'Backspace' && !value) { event.preventDefault(); event.currentTarget.blur(); }

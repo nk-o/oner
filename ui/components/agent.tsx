@@ -15,32 +15,32 @@ type Option = {label: string; project?: string; record?: Ref};
 export type Plan = {id: string; do: 'file' | 'add' | 'ask' | 'find'; title: string; description: string; kind: string; priority: string | null; next: boolean; why: string;
   project?: string; record?: Ref; records?: Ref[]; question?: string; choices?: Option[]};
 type Done = {ref: Ref; how: 'new' | 'repeat' | 'match'; plan: Plan};
-type Job = {id: string; text: string; running: boolean; asks: Plan[]; done: Done[]; why?: string; failed?: {text: string; plans?: Plan[]}};
+type Job = {id: string; text: string; running: boolean; asks: Plan[]; done: Done[]; left?: Plan[]; why?: string; failed?: {text: string; plans?: Plan[]}};
 
 export const agentNames = {claude: 'Claude', codex: 'Codex'};
 type Name = keyof typeof agentNames;
 const logos = {claude: 'Claude Code · Claude', codex: 'Codex · GPT'};
 
 // Requests that are not finished survive a reload of this tab, with the accounts they were sent under.
-type Accounts = Record<string, string | undefined>;
 const shelf = 'oner:requests';
-function shelved(): {job: Job; accounts: Accounts}[] {
+function shelved(): {job: Job; accounts: string[]}[] {
   try { return JSON.parse(sessionStorage.getItem(shelf) ?? '[]'); } catch { return []; }
 }
 
 export function useAgent() {
-  const {agents, items, projectFor, workspaces} = useProjects();
+  const {agents, items, projectFor, workspaces, cloudUnavailable} = useProjects();
   const {file, addTo, patch, named, unprefixed, home, show} = useDesk();
   const [picked, pick] = useState(kept('agent') as Name | null);
-  const [jobs, setJobs] = useState<Job[]>(() => shelved().map(({job}) => job.running ? {...job, running: false, failed: {text: 'This request was interrupted.'}} : job));
+  const [jobs, setJobs] = useState<Job[]>(() => shelved().map(({job}) => job.running ? {...job, running: false, failed: {text: 'This request was interrupted.', plans: job.left}} : job));
   // The requests still on screen, each with the accounts it was sent under; closing one stops it.
-  const live = useRef<Map<string, {stop?: AbortController; accounts: Accounts}>>(null!);
+  const live = useRef<Map<string, {stop?: AbortController; accounts: string[]}>>(null!);
   live.current ??= new Map(shelved().map(({job, accounts}) => [job.id, {accounts}]));
-  const accounts = useRef<Accounts>({});
-  accounts.current = Object.fromEntries(Object.entries(workspaces).map(([scope, w]) => [scope, w.version]));
+  // While Oner Cloud cannot be reached, only the account itself is known.
+  const accounts = useRef<string[]>([]);
+  accounts.current = [...Object.values(workspaces).map(w => w.version), ...(cloudUnavailable ? [cloudUnavailable] : [])];
   useEffect(() => {
     const open = jobs.filter(j => j.running || j.asks.length || j.failed);
-    try { sessionStorage.setItem(shelf, JSON.stringify(open.map(job => ({job, accounts: live.current.get(job.id)?.accounts ?? {}})))); } catch {}
+    try { sessionStorage.setItem(shelf, JSON.stringify(open.map(job => ({job, accounts: live.current.get(job.id)?.accounts ?? []})))); } catch {}
   }, [jobs]);
   // Oner Cloud's own page has no computer to run an agent on, so it sends no list.
   const name = agents && picked && Object.hasOwn(agentNames, picked) ? picked : undefined;
@@ -53,8 +53,9 @@ export function useAgent() {
     for (const [at, plan] of plans.entries()) {
       const sent = live.current.get(id), scope = plan.record?.scope ?? projectFor(plan.project ?? '')?.scope;
       if (!sent) return;
+      change(id, () => ({left: plans.slice(at)}));
       // Someone who was signed out when they asked may sign in and go on; another account may not.
-      if (scope && sent.accounts[scope] && sent.accounts[scope] !== accounts.current[scope]) {
+      if (scope && sent.accounts.length && !sent.accounts.some(version => accounts.current.includes(version))) {
         return change(id, () => ({running: false, failed: {text: 'The account changed, so this was not saved.'}}));
       }
       if (plan.do === 'ask') change(id, j => ({asks: [...j.asks, plan]}));
@@ -69,7 +70,7 @@ export function useAgent() {
   async function run(id: string, text: string, more: {asked?: string; answer?: string} = {}) {
     const stop = new AbortController();
     live.current.set(id, {stop, accounts: live.current.get(id)?.accounts ?? accounts.current});
-    change(id, () => ({running: true, failed: undefined}));
+    change(id, () => ({running: true, failed: undefined, left: undefined}));
     try {
       const {plans} = await askAgent({agent: name!, text, project: place.project, ...more}, stop.signal);
       await carry(id, plans.map(plan => ({...plan, id: crypto.randomUUID()})));

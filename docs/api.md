@@ -64,8 +64,9 @@ A comment with `question: { choices: [{ label, status? }] }` asks a person somet
 with 409. A record's `question` is `{ id, text, choices, author, executor, askedAt }` while its newest
 question has no answer and the record is open, else null. An agent asks with `comment_record` and gets
 the answer from `report_work`, whose `answers` hold every `{ question, text, author, at }` given on the
-record, oldest first, or from `read_record`. A question that a newer one replaced takes no answer. In Oner Cloud a person's plain comment after an unanswered question is in `answers` too,
-because Oner 0.15 has no answer buttons.
+record, oldest first, or from `read_record`. A question that a newer one replaced takes no answer. In
+Oner Cloud a person's plain comment after a question that is still open is in `answers` too, because
+Oner 0.15 has no answer buttons; the question stays open.
 
 `next` lists the open records the person put in Next, first to do first, as `{ uuid, scope? }`, and
 `notes` their own notes as `{ id, text, done, createdAt, scope? }`. Both belong to the person alone:

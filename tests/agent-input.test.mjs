@@ -215,6 +215,35 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.getByRole('button', { name: 'Undo' }).click();
   await until(() => projects().notes.length === 2);
   assert.deepEqual(projects().notes, kept);
+  // An Undo that is quicker than the deletion it undoes still brings the note back.
+  let release;
+  const slow = act => { release = undefined; return nextWrite(async route => { await new Promise(r => { release = r; }); return act(route); }); };
+  await slow(route => route.continue());
+  await notes.getByRole('listitem').last().hover();
+  await notes.getByRole('button', { name: 'Delete: Call the shop at noon' }).click();
+  await until(() => release, 'the deletion is on its way');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(200);
+  release();
+  await page.waitForTimeout(400);
+  assert.deepEqual(projects().notes, kept);
+  // A late reply to one save leaves the words typed since.
+  const last = notes.getByRole('textbox', { name: 'Note', exact: true }).last();
+  await slow(route => route.continue());
+  await last.fill('Call on Saturday');
+  await last.press('Enter');
+  await until(() => release, 'the edit is on its way');
+  await notes.getByRole('button', { name: 'Close notes' }).click();
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await last.fill('Call on Sunday');
+  release();
+  await until(() => projects().notes[1].text === 'Call on Saturday');
+  await page.waitForTimeout(200);
+  await page.reload();
+  assert.equal(await last.inputValue(), 'Call on Sunday');
+  await last.fill('Call the shop at noon');
+  await last.press('Enter');
+  await until(() => projects().notes[1].text === 'Call the shop at noon');
   await notes.getByRole('listitem').first().hover();
   await notes.getByRole('button', { name: 'Delete: Newest' }).click();
   await until(() => projects().notes.length === 1);
@@ -292,9 +321,21 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.reload();
   await page.locator('.o-job', { hasText: 'mend the gate' }).getByRole('button', { name: 'Discard the request' }).click();
 
+  // One that was being saved goes on with the same plan, so the task is not added twice.
+  await slow(route => route.abort());
+  await nextWrite(async route => { await route.fetch(); return route.fallback(); });
+  await send('the latch is loose', { results: [{ do: 'file', title: 'Repair the latch', project: short('Garden') }] });
+  await until(() => release && projects().items.some(i => i.title === 'Repair the latch'), 'the task is saved, but the page does not know');
+  await page.reload();
+  const latch = page.locator('.o-job', { hasText: 'the latch is loose' });
+  await latch.getByRole('button', { name: 'Try again' }).waitFor();
+  assert.equal(await latch.getByRole('button', { name: 'Add as is' }).count(), 0);
+  await latch.getByRole('button', { name: 'Try again' }).click();
+  await page.locator('.o-job', { hasText: 'Repair the latch' }).getByRole('button', { name: 'Close' }).click();
+  assert.equal(projects().items.filter(i => i.title === 'Repair the latch').length, 1);
+
   // Cancel also stops what the agent planned but the page has not saved yet.
-  let release;
-  await nextWrite(async route => { await new Promise(r => { release = r; }); return route.continue(); });
+  await slow(route => route.continue());
   await send('two things', { results: ['First of two', 'Second of two'].map(title => ({ do: 'file', title, project: short('Garden') })) });
   await until(() => release, 'the first record is on its way');
   await page.getByRole('button', { name: 'Cancel the request' }).click();
@@ -305,11 +346,12 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
 
   // A plan made under one account is not saved as another that signed in meanwhile.
   const crew = `team:${scope}:p-crew`, sent = [];
-  let version = 'ann';
+  let version = 'ann', away = false;
   await page.route('**/api/projects*', async route => {
     if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON()); return route.abort(); }
     if (route.request().url().includes('images')) return route.fallback();
     const reply = await (await route.fetch()).json();
+    if (away) return route.fulfill({ json: { ...reply, cloud: 'signed_in', cloudUnavailable: version } });
     return route.fulfill({ json: { ...reply, cloud: 'signed_in', projects: [...reply.projects, { id: crew, name: 'Crew', scope, shared: true }], workspaces: { [scope]: { name: 'Studio', version, people: [], writer: version, avatars: {} } } } });
   });
   await page.reload();
@@ -330,6 +372,21 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
     await page.locator('.o-job', { hasText: 'The account changed' }).waitFor();
     assert.deepEqual(sent, [], name);
   }
+  // Also when Oner Cloud could not be reached as the request was made.
+  await page.getByRole('button', { name: 'Discard the request' }).click();
+  [version, away] = ['ann', true];
+  await page.reload();
+  await page.route('**/api/agent', route => away ? route.fulfill({ status: 502, json: { error: 'Usage limit reached' } }) :
+    route.fulfill({ json: { plans: [{ do: 'file', project: crew, title: 'From Ann', description: '', kind: 'task', priority: null, next: false, why: '' }] } }));
+  await input.fill('for them');
+  await input.press('Enter');
+  await page.getByText('Usage limit reached').waitFor();
+  [version, away] = ['bob', false];
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/projects') && response.request().method() === 'GET'), page.evaluate(() => dispatchEvent(new Event('focus')))]);
+  await page.waitForTimeout(200);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.locator('.o-job', { hasText: 'The account changed' }).waitFor();
+  assert.deepEqual(sent, []);
 });
 
 test('text begun in a project before the update can be recovered there', {

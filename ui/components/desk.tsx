@@ -150,7 +150,9 @@ function useDeskState() {
 
   // The uuid comes from the caller, so a retry after a lost answer finds the record instead of adding another.
   async function put({uuid, title, project, kind, description = '', next, priority}: NewRecord) {
-    const target = projectFor(project)!, scope = target.shared ? target.scope : undefined;
+    const target = projectFor(project);
+    if (!target) throw new Error('This project is no longer here.');
+    const scope = target.shared ? target.scope : undefined;
     await save({action: 'create', uuid, project, kind, title, description}, target);
     if (priority) await save({action: 'edit', uuid, changes: {priority}, before: {priority: null}}, target);
     if (next) await moveNext([{uuid, scope}], {});
