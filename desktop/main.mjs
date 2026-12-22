@@ -91,7 +91,8 @@ function newWindow(state) {
 
 const tabWindow = base => base && [...windows].find(window => window.base.id === base.id);
 const currentWindow = () => tabWindow(BaseWindow.getFocusedWindow()) ?? focusedWindow ?? [...windows].at(-1);
-const currentContents = () => currentWindow()?.contents;
+// Page commands such as Reload leave the tabs alone while the update window has the focus.
+const currentContents = () => updateWindow?.isFocused() ? undefined : currentWindow()?.contents;
 
 function reveal(base) {
   if (base.isMinimized()) base.restore();
@@ -151,7 +152,9 @@ function target() {
   }
 }
 
-const reason = error => /^net::|timeout/i.test(error.message) ? 'Check your internet connection and try again.' : error.message;
+// A Wi-Fi sign-in page answers in GitHub's place with HTML, which fails as a SyntaxError.
+const reason = error => /^net::/.test(error.message) || ['AbortError', 'TimeoutError', 'SyntaxError'].includes(error.name)
+  ? 'Check your internet connection and try again.' : error.message;
 
 async function checkForUpdates() {
   if (['checking', 'downloading', 'ready'].includes(update.state)) return;
@@ -191,7 +194,7 @@ function showUpdates() {
   updateWindow = new BrowserWindow({
     width, height, useContentSize: true, title: 'Software Update', backgroundColor: '#ffffff', show: false,
     ...(over && { x: Math.round(over.x + (over.width - width) / 2), y: Math.round(over.y + (over.height - height) / 3) }),
-    resizable: false, minimizable: false, maximizable: false, fullscreenable: false, webPreferences,
+    resizable: false, minimizable: false, maximizable: false, fullscreenable: false, webPreferences: webPreferences(),
     ...(mac ? { titleBarStyle: 'hiddenInset' } : { icon: join(import.meta.dirname, 'icon.png') }),
   });
   if (!mac) updateWindow.removeMenu();
@@ -332,6 +335,8 @@ function buildMenu() {
       { label: 'Report an Issue', click: () => shell.openExternal(`${repository}/issues/new`) },
     ] },
   ]));
+  // Setting the application menu puts it in every window, the update window too.
+  if (!mac) updateWindow?.removeMenu();
 }
 
 app.setAboutPanelOptions({

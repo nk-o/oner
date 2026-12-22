@@ -77,6 +77,7 @@
     // Progress moves many times in one view; the text and buttons stay, so focus and screen readers do too.
     if (shown === heading) return;
     shown = heading;
+    const focused = document.activeElement.closest('button')?.textContent;
     find('h1').textContent = heading;
     find('p').textContent = detail;
     find('#actions').replaceChildren(...actions.map(([label, click], index) => {
@@ -86,7 +87,9 @@
       button.addEventListener('click', click);
       return button;
     }));
-    find('.primary')?.focus({ focusVisible: false });
+    const same = [...document.querySelectorAll('button')].find(button => button.textContent === focused);
+    if (same) same.focus();
+    else find('.primary')?.focus({ focusVisible: false });
   }
 
   // A check often ends in a fraction of a second; the spinner stays long enough to be read.

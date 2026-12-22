@@ -7,9 +7,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === 'darwin';
 const bar = 40;
 export const tabsPage = pathToFileURL(join(here, 'tabs.html')).href;
-export const webPreferences = {
+// Electron writes `show: false` into the object a WebContentsView gets, so each view and window needs its own:
+// a window made from a shared one stays hidden.
+export const webPreferences = () => ({
   contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, preload: join(here, 'preload.cjs'),
-};
+});
 
 /** The right-click menu of a page: spelling, links, editing and copying. */
 export function contextMenu(contents, params, { origin, open, link }) {
@@ -72,7 +74,7 @@ export class TabWindow {
       width: 1280, height: 860, ...bounds, minWidth: 420, minHeight: 480, title: 'Oner', backgroundColor: '#ffffff', show: false,
       ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } } : { icon: join(here, 'icon.png') }),
     });
-    this.strip = new WebContentsView({ webPreferences });
+    this.strip = new WebContentsView({ webPreferences: webPreferences() });
     this.strip.setBackgroundColor('#f3f3f4');
     this.strip.webContents.on('before-input-event', (event, input) => this.shortcut(event, input));
     this.strip.webContents.on('will-navigate', event => event.preventDefault());
@@ -102,7 +104,7 @@ export class TabWindow {
   get contents() { return this.active?.view.webContents; }
 
   add(path, { activate = true, next = false } = {}) {
-    const view = new WebContentsView({ webPreferences });
+    const view = new WebContentsView({ webPreferences: webPreferences() });
     view.setBackgroundColor('#ffffff');
     view.setVisible(false);
     const contents = view.webContents;
