@@ -44,7 +44,8 @@ function invalidParent(items, parentId, project, child) {
 }
 
 const isQuestion = question => Array.isArray(question?.choices) && question.choices.length > 0 && question.choices.length <= 6 &&
-  question.choices.every(c => present(c?.label) && c.label.length <= 200 && (c.status === undefined || statuses.includes(c.status)));
+  question.choices.every(c => present(c?.label) && c.label.length <= 200 && (c.status === undefined || statuses.includes(c.status))) &&
+  new Set(question.choices.map(c => c.label.trim())).size === question.choices.length;
 
 // The question a record waits on: its newest one, until a comment answers it or the record closes.
 function openQuestion(item) {
@@ -89,15 +90,16 @@ function apply(body, items, local, available, roster) {
     if (saved) return saved.body === body.text ? { uuid } : conflict;
     const { question, answerTo, choice } = body;
     if (question !== undefined && (!isQuestion(question) || body.agentActivity || answerTo !== undefined)) {
-      return { status: 400, reason: 'invalid', error: 'Give a visible question 1 to 6 choices, each with a label.' };
+      return { status: 400, reason: 'invalid', error: 'Give a visible question 1 to 6 choices, each with its own label.' };
     }
     const asked = answerTo === undefined ? undefined : item.comments.find(c => c.id === answerTo && c.question);
     const picked = asked?.question.choices.find(c => c.label === choice);
     if (answerTo !== undefined && !asked || choice !== undefined && !picked) {
       return { status: 400, reason: 'invalid', error: 'Answer a question on this record with one of its choices or your own text.' };
     }
-    if (asked && item.comments.some(c => c.answerTo === answerTo)) {
-      return { status: 409, reason: 'answered', error: 'Someone answered this question already.' };
+    // A page left open cannot settle a newer question it does not show.
+    if (asked && (item.comments.some(c => c.answerTo === answerTo) || item.comments.findLast(c => c.question) !== asked)) {
+      return { status: 409, reason: 'answered', error: 'This question was already answered or replaced.' };
     }
     if (picked?.status && !closed(item)) patch.status = picked.status;
     patch.comments = [...comments, { id: body.id, author: roster?.me ?? 'Me', ...(present(body.client) && { client: body.client }),

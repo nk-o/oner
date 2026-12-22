@@ -3,12 +3,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, CornerDownRight, X } from 'lucide-react';
 import { Tip } from './controls';
 import { useDesk } from './desk';
+import { useDraft } from './forms';
 import type { Note } from './model';
 
 const longest = 2000;
 
 function Line({note}: {note: Note}) {
-  const {editNote, removeNote, noteToTask} = useDesk();
+  const {editNote, removeNote, noteProject, noteToTask} = useDesk();
   const [text, setText] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
   const value = text ?? note.text;
@@ -26,20 +27,23 @@ function Line({note}: {note: Note}) {
       onBlur={() => {
         setText(undefined);
         if (!value.trim()) removeNote(note);
-        else if (value.trim() !== note.text) void editNote(note, {text: value.trim()});
+        else if (value.trim() !== note.text) void editNote(note, {text: value.trim()}).then(saved => { if (!saved) setText(value); });
       }}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing || event.key === 'Backspace' && !value) { event.preventDefault(); event.currentTarget.blur(); }
         if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); }
       }}/>
-    <span>{!note.done && <Tip label="Make it a task"><button type="button" className="o-act" aria-label={'Make a task: ' + note.text} onClick={() => void noteToTask(note)}><CornerDownRight size={15}/></button></Tip>}
+    <span>{!note.done && <Tip label={'Make it a task in ' + (noteProject(note)?.name ?? '…')}><button type="button" className="o-act" aria-label={'Make a task: ' + note.text} onClick={() => void noteToTask(note)}><CornerDownRight size={15}/></button></Tip>}
       <button type="button" className="o-act" aria-label={'Delete: ' + note.text} onClick={() => removeNote(note)}><X size={15}/></button></span>
   </li>;
 }
 
 export function Notes({close}: {close: () => void}) {
   const {notes, addNotes, show} = useDesk();
-  const [text, setText] = useState('');
+  // Kept on this device until saved, so closing the card or the page does not lose it.
+  const {draft, store} = useDraft(undefined, 'note');
+  const text = draft?.values.text ?? '', typed = useRef(text);
+  const setText = (next: string) => { typed.current = next; store(next ? {values: {text: next}} : null); };
   const [old, setOld] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   // Opened by its button the card takes the caret; found open after a reload it does not.
@@ -50,7 +54,7 @@ export function Notes({close}: {close: () => void}) {
       event.preventDefault();
       const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
       if (lines.some(line => line.length > longest)) return show({text: 'A note holds up to 2,000 characters', alert: true});
-      if (lines.length) void addNotes(lines);
+      if (lines.length) void addNotes(lines).then(left => { if (left.length) setText([...left, typed.current].filter(Boolean).join('\n')); });
       setText('');
     }}>
       <textarea ref={input} rows={1} aria-label="New note" placeholder="Write anything down…" value={text} onChange={event => setText(event.target.value)}

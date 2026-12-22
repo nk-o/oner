@@ -1,5 +1,5 @@
 // Moves a personal project to Oner Cloud: a new project only the member sees, with its records,
-// comments, files and logo. Every write carries an id derived from the local one, so a move that
+// comments, files, logo and place in Next. Every write carries an id derived from the local one, so a move that
 // stopped halfway resumes where it stopped. The local copy stays in local.json, hidden.
 import { createHash } from 'node:crypto';
 import { api, CloudRefusal, fileRequest, sessionStatus, signedInMember } from './cloud.mjs';
@@ -59,6 +59,7 @@ export async function moveProject(body) {
     // Agent activity is a log of local runs; Oner Cloud has no field to mark it, so it stays here.
     const records = local.items.filter(item => item.project === project.id && !item.agentActivity)
       .sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+    const moved = new Map();
     for (const item of records) {
       const kind = kinds.includes(item.kind) ? item.kind : 'task';
       const fields = { project: cloud.id, title: item.title.slice(0, 500), description: (await relink(item.description ?? '')).slice(0, 200_000), kind };
@@ -72,6 +73,7 @@ export async function moveProject(body) {
         id = own('record', item.uuid);
         created = await api('POST', '/api/records', { body: { operation: id, ...fields } });
       }
+      moved.set(item.uuid, id);
       const target = {
         // A retry after the record changed here sends its text again, which create leaves as it was.
         title: fields.title, description: fields.description, kind,
@@ -91,7 +93,8 @@ export async function moveProject(body) {
       for (const [index, comment] of item.comments.entries()) {
         if (!present(comment.body)) continue;
         await api('POST', `/api/records/${id}/comments`, { body: { operation: own('comment', item.uuid, comment.id ?? index), text: await relink(comment.body),
-          ...(comment.agentActivity && { agentActivity: true }) } });
+          ...(comment.agentActivity && { agentActivity: true }), question: comment.question,
+          ...(comment.answerTo && { answerTo: own('comment', item.uuid, comment.answerTo) }) } });
       }
       for (const file of item.attachments ?? []) {
         const key = file.localFile && (files.get(file.localFile) ?? await upload(file.localFile));
@@ -100,6 +103,7 @@ export async function moveProject(body) {
         await api('POST', `/api/records/${id}/attachments`, { body: { operation: own('attach', item.uuid, file.localFile ?? file.url), name: file.title || 'File', ...(key ? { key } : { url: link }) } });
       }
     }
+    for (const { uuid } of local.next) if (moved.has(uuid)) await api('POST', '/api/next', { body: { record: moved.get(uuid) } });
     // A record changed in another tab meanwhile would hide here without its change in the cloud.
     const now = projects();
     if (fingerprint(now.items, project.id) !== before) {

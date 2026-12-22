@@ -22,20 +22,28 @@ type Name = keyof typeof agentNames;
 const logos = {claude: 'Claude Code · Claude', codex: 'Codex · GPT'};
 
 export function useAgent() {
-  const {agents, items} = useProjects();
+  const {agents, items, projectFor, workspaces} = useProjects();
   const {file, addTo, patch, named, unprefixed, home, show} = useDesk();
   const [picked, pick] = useState(kept('agent') as Name | null);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const running = useRef(new Map<string, AbortController>());
+  // The requests still on screen, each with the accounts it was sent under; closing one stops it.
+  const live = useRef(new Map<string, {stop?: AbortController; accounts: typeof workspaces}>());
+  const accounts = useRef(workspaces);
+  accounts.current = workspaces;
   // Oner Cloud's own page has no computer to run an agent on, so it sends no list.
   const name = agents && picked && Object.hasOwn(agentNames, picked) ? picked : undefined;
   const choose = (next: Name | '') => { kept('agent', next); pick(next || null); };
   const change = (id: string, next: (job: Job) => Partial<Job>) => setJobs(list => list.map(j => j.id === id ? {...j, ...next(j)} : j));
-  const close = (id: string) => { running.current.get(id)?.abort(); setJobs(list => list.filter(j => j.id !== id)); };
+  const close = (id: string) => { live.current.get(id)?.stop?.abort(); live.current.delete(id); setJobs(list => list.filter(j => j.id !== id)); };
 
   // One plan at a time, so what saved stays saved and the rest can be tried again.
   async function carry(id: string, plans: Plan[]) {
     for (const [at, plan] of plans.entries()) {
+      const sent = live.current.get(id), scope = plan.record?.scope ?? projectFor(plan.project ?? '')?.scope;
+      if (!sent) return;
+      if (scope && sent.accounts[scope]?.version !== accounts.current[scope]?.version) {
+        return change(id, () => ({running: false, failed: {text: 'The account changed, so this was not saved.'}}));
+      }
       if (plan.do === 'ask') change(id, j => ({asks: [...j.asks, plan]}));
       else if (plan.do === 'find') change(id, j => ({why: plan.why, done: [...j.done, ...plan.records!.map(ref => ({ref, how: 'match' as const, plan}))]}));
       else try {
@@ -47,13 +55,12 @@ export function useAgent() {
   }
   async function run(id: string, text: string, more: {asked?: string; answer?: string} = {}) {
     const stop = new AbortController();
-    running.current.set(id, stop);
+    live.current.set(id, {stop, accounts: accounts.current});
     change(id, () => ({running: true, failed: undefined}));
     try {
       const {plans} = await askAgent({agent: name!, text, project: place.project, ...more}, stop.signal);
       await carry(id, plans.map(plan => ({...plan, id: crypto.randomUUID()})));
     } catch (error) { if (!stop.signal.aborted) change(id, () => ({running: false, failed: {text: (error as Error).message}})); }
-    running.current.delete(id);
   }
   function send(text: string) {
     const id = crypto.randomUUID();
@@ -77,6 +84,7 @@ export function useAgent() {
     const project = named(job.text) ?? home;
     if (!project) return show({text: 'Open a project first, or name it in the text', alert: true});
     const [title, ...lines] = unprefixed(job.text).split('\n');
+    live.current.set(job.id, {accounts: accounts.current});
     change(job.id, () => ({running: true, failed: undefined}));
     void carry(job.id, [{id: crypto.randomUUID(), do: 'file', title, description: lines.join('\n'), kind: 'task', priority: null, next: false, why: 'Added in your own words.', project: project.id}]);
   }

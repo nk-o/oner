@@ -37,9 +37,9 @@ function Bulk() {
 
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
 function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
-  const {projectFor, workspace} = useProjects();
+  const {projectFor, workspace, project} = useProjects();
   const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
-  const {draft, store, recovery} = useDraft(undefined, 'composer');
+  const {draft, store, recovery} = useDraft(undefined, 'composer', project);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
@@ -77,7 +77,11 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
   async function submit() {
     if (busy || !text.trim()) return;
     if (agent) { agency.send(text.trim()); return store(null); }
-    if (note) { void addNotes([text.trim()]); store(null); return show({text: 'Added to your notes'}); }
+    if (note) {
+      setBusy(true);
+      if (!(await addNotes([text.trim()])).length) { store(null); show({text: 'Added to your notes'}); }
+      return setBusy(false);
+    }
     if (!target || stale) return;
     setBusy(true);
     if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'})) {

@@ -138,16 +138,19 @@ export function Replies({item}: {item: RecordItem}) {
   const {answer, canEdit} = useDesk();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
   if (!canEdit(item)) return null;
   return <div className="o-replies">{writing ?
-    <form className="o-write" data-dirty={text ? '' : undefined} onSubmit={async event => {
+    <form className="o-write" data-dirty={text ? '' : undefined} aria-busy={busy} onSubmit={async event => {
       event.preventDefault();
-      if (!text.trim() || await answer(item, text.trim())) return;
-      setWriting(true);
+      if (busy || !text.trim()) return;
+      setBusy(true);
+      if (await answer(item, text.trim())) setText('');
+      setBusy(false);
     }}>
-      <input autoFocus aria-label="Your answer" placeholder="Your answer…" value={text} onChange={event => setText(event.target.value)}
+      <input autoFocus aria-label="Your answer" placeholder="Your answer…" value={text} readOnly={busy} onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setText(''); setWriting(false); } }}/>
-      <button type="submit" className="o-send" aria-label="Send" disabled={!text.trim()}><ArrowUp size={17}/></button>
+      <button type="submit" className="o-send" aria-label="Send" disabled={busy || !text.trim()}><ArrowUp size={17}/></button>
     </form> : <>
       {item.question!.choices.map(choice => <button key={choice.label} type="button" className="o-chip" onClick={() => void answer(item, choice.label, choice)}>{choice.label}</button>)}
       <button type="button" className="o-chip" data-quiet onClick={() => setWriting(true)}>Write…</button>

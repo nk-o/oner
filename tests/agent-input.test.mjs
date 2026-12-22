@@ -15,7 +15,13 @@ const answer = JSON.stringify(reply.results && { results: reply.results.map(r =>
 if (reply.hang) setInterval(() => {}, 1000);
 else if (reply.err) { console.error(reply.err); process.exit(1); }
 else if (args[0] === 'exec') writeFileSync(args[args.indexOf('--output-last-message') + 1], answer);
-else { console.log(reply.out ?? JSON.stringify({ is_error: false, structured_output: JSON.parse(answer) })); process.exit(reply.code ?? 0); }
+else {
+  // Long answers arrive in pieces that can end inside a letter.
+  const out = Buffer.from(reply.out ?? JSON.stringify({ is_error: false, structured_output: JSON.parse(answer) })), cut = out.findIndex(byte => byte > 127) + 1;
+  process.exitCode = reply.code ?? 0;
+  process.stdout.write(out.subarray(0, cut));
+  setTimeout(() => process.stdout.write(out.subarray(cut)), 50);
+}
 `;
 mkdirSync(bin);
 for (const name of ['claude', 'codex']) { writeFileSync(join(bin, name), stub); chmodSync(join(bin, name), 0o755); }
@@ -38,7 +44,7 @@ const ask = (agent, text = 'the roses are dry', more = {}, signal) => askAgent({
 
 test('an agent sees only open records in projects the person can write to, and its places come back real', async () => {
   say({ results: [
-    { do: 'file', title: 'Mulch the beds', project: 'p1', priority: 'High', next: true, why: 'Garden work.' },
+    { do: 'file', title: 'Mulch the beds', project: 'p1', priority: 'High', next: true, why: 'Работа в саду.' },
     { do: 'add', record: 'r1', description: 'They are dry again.' },
     { do: 'file', title: 'Nowhere', project: 'p9' },
     { do: 'find', records: ['r2', 'r7'], why: 'One match.' },
@@ -53,6 +59,7 @@ test('an agent sees only open records in projects the person can write to, and i
       { do: 'find', project: undefined, record: undefined, records: [{ uuid: 'on-1' }], choices: undefined },
       { do: 'ask', project: undefined, record: undefined, records: undefined, choices: [{ label: 'Roses', record: { uuid: 'g-1', scope } }, { label: 'Personal', project: 'personal' }, { label: 'Made up' }] },
     ], agent);
+    assert.equal(plans[0].why, 'Работа в саду.');
     const { stdin, args, cwd } = call();
     assert.match(stdin, /p1 Garden: Beds and paths\n {2}r1 G-1 Water the roses \[To do\]\np2 Personal/);
     assert.doesNotMatch(stdin, /Finished work|Someone else|Not mine/);
@@ -107,6 +114,23 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   const section = name => page.locator('.o-section').filter({ has: page.getByRole('heading', { name }) });
   const titles = name => section(name).locator('.o-row > a > span').allInnerTexts();
 
+  // The person's own words stay in place when they could not be sent.
+  const nextWrite = act => page.route('**/api/projects', route => {
+    if (!act || route.request().method() !== 'POST') return route.fallback();
+    const once = act;
+    act = null;
+    return once(route);
+  });
+  const lost = () => nextWrite(route => route.abort());
+  await section('Waiting on you').getByRole('button', { name: 'Write…' }).click();
+  const own = page.getByRole('textbox', { name: 'Your answer' });
+  await own.fill('At noon');
+  await lost();
+  await own.press('Enter');
+  await page.locator('.o-toast[role=alert]').waitFor();
+  assert.equal(await own.inputValue(), 'At noon');
+  await own.press('Escape');
+
   // A ready answer is stored as a comment on the question, and its status moves the task on.
   await section('Waiting on you').getByRole('button', { name: 'Morning' }).click();
   await section('In progress').getByText('Water the roses').waitFor();
@@ -143,10 +167,47 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.keyboard.press('Enter');
   await until(() => projects().notes.length === 2);
   assert.deepEqual(projects().notes.map(n => n.text), ['Call the shop', 'Garden: Order seeds']);
+  // Words that could not be saved stay where they were typed.
+  const fresh = notes.getByRole('textbox', { name: 'New note' }), first = notes.getByRole('textbox', { name: 'Note', exact: true }).first();
+  await lost();
+  await fresh.fill('Buy twine');
+  await fresh.press('Enter');
+  await page.locator('.o-toast[role=alert]').waitFor();
+  await until(async () => await fresh.inputValue() === 'Buy twine', 'the new note is still there');
+  // So do words that were not sent yet, when the card closes or the page reloads.
+  await notes.getByRole('button', { name: 'Close notes' }).click();
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  assert.equal(await fresh.inputValue(), 'Buy twine');
+  await page.reload();
+  assert.equal(await fresh.inputValue(), 'Buy twine');
+  // Saved, but the page never heard so: sending it again adds no second note.
+  await nextWrite(async route => { await route.fetch(); await route.abort(); });
+  await fresh.press('Enter');
+  await until(async () => projects().notes.length === 3 && await fresh.inputValue() === 'Buy twine', 'the note is offered again');
+  await fresh.press('Enter');
+  await until(async () => await fresh.inputValue() === '');
+  await notes.getByRole('listitem').filter({ hasText: 'Buy twine' }).hover();
+  await notes.getByRole('button', { name: 'Delete: Buy twine' }).click();
+  await until(() => projects().notes.length === 2);
+  await lost();
+  await first.fill('Call the shop at noon');
+  await first.press('Enter');
+  await notes.locator('li[data-dirty]').waitFor();
+  assert.equal(await first.inputValue(), 'Call the shop at noon');
+  await first.press('Enter');
+  await until(() => projects().notes[0].text === 'Call the shop at noon');
   await notes.getByRole('listitem').filter({ hasText: 'Order seeds' }).hover();
   await notes.getByRole('button', { name: 'Make a task: Garden: Order seeds' }).click();
   await until(() => projects().notes.length === 1 && projects().items.some(i => i.title === 'Order seeds' && i.project === garden));
-  await notes.getByRole('checkbox', { name: 'Done: Call the shop' }).click();
+  // Only a whole word names a project, so a private note does not land in one by accident.
+  await fresh.fill('Look up gardening tips');
+  await fresh.press('Enter');
+  await notes.getByRole('listitem').filter({ hasText: 'gardening' }).hover();
+  await notes.getByRole('button', { name: 'Make a task: Look up gardening tips' }).click();
+  await until(() => projects().items.some(i => i.title === 'Look up gardening tips'));
+  assert.equal(projects().items.find(i => i.title === 'Look up gardening tips').project, 'personal');
+  await until(() => projects().notes.length === 1);
+  await notes.getByRole('checkbox', { name: 'Done: Call the shop at noon' }).click();
   await until(() => projects().notes[0].done);
   await page.keyboard.press('Escape');
   await page.reload();
@@ -196,4 +257,65 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.getByRole('button', { name: 'Add as is' }).click();
   await until(() => projects().items.some(i => i.title === 'sweep the shed' && i.project === garden));
   assert.equal(item(paths).status, 'To do');
+
+  // Cancel also stops what the agent planned but the page has not saved yet.
+  let release;
+  await nextWrite(async route => { await new Promise(r => { release = r; }); return route.continue(); });
+  await send('two things', { results: ['First of two', 'Second of two'].map(title => ({ do: 'file', title, project: short('Garden') })) });
+  await until(() => release, 'the first record is on its way');
+  await page.getByRole('button', { name: 'Cancel the request' }).click();
+  release();
+  await until(() => projects().items.some(i => i.title === 'First of two'));
+  await page.waitForTimeout(300);
+  assert.ok(!projects().items.some(i => i.title === 'Second of two'));
+
+  // A plan made under one account is not saved as another that signed in meanwhile.
+  const crew = `team:${scope}:p-crew`, sent = [];
+  let version = 'ann';
+  await page.route('**/api/projects*', async route => {
+    if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON()); return route.abort(); }
+    if (route.request().url().includes('images')) return route.fallback();
+    const reply = await (await route.fetch()).json();
+    return route.fulfill({ json: { ...reply, cloud: 'signed_in', projects: [...reply.projects, { id: crew, name: 'Crew', scope, shared: true }], workspaces: { [scope]: { name: 'Studio', version, people: [], writer: version, avatars: {} } } } });
+  });
+  await page.reload();
+  await page.route('**/api/agent', async route => {
+    version = 'bob';
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await page.waitForResponse(response => response.url().includes('/api/projects') && response.request().method() === 'GET');
+    await page.waitForTimeout(200);
+    return route.fulfill({ json: { plans: [{ do: 'file', project: crew, title: 'From Ann', description: '', kind: 'task', priority: null, next: false, why: '' }] } });
+  });
+  await input.fill('for the crew');
+  await input.press('Enter');
+  await page.locator('.o-job', { hasText: 'The account changed' }).waitFor();
+  assert.deepEqual(sent, []);
+});
+
+test('text begun in a project before the update can be recovered there', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { serve } = await import('../panel/server.mjs');
+  const { port, server } = await serve(5700 + process.pid % 400);
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(`http://127.0.0.1:${port}/projects?project=personal`);
+  const input = page.getByRole('textbox', { name: 'New record' });
+  await input.waitFor();
+  // Oner 0.15 kept one draft per project, under the project's own address.
+  await page.evaluate(() => {
+    const prefix = Object.keys(sessionStorage).find(key => key.endsWith(':tab')).slice(0, -3);
+    localStorage.setItem(prefix + 'draft:' + JSON.stringify([null, null, 'personal', false, 'composer']) + ':' + sessionStorage.getItem(prefix + 'tab'),
+      JSON.stringify({ values: { text: 'Half a thought', mode: 'task', projectId: 'personal', uuid: crypto.randomUUID() }, time: Date.now() }));
+  });
+  await page.reload();
+  await page.getByText('Recover a draft').click();
+  await page.locator('.recovery button').click();
+  assert.equal(await input.inputValue(), 'Half a thought');
+  await input.press('Enter');
+  await page.locator('.o-toast', { hasText: 'Added to the backlog' }).waitFor();
+  assert.equal(await page.getByText('Recover a draft').count(), 0);
 });

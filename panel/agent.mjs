@@ -90,8 +90,8 @@ async function ask(name, prompt, signal) {
       const child = spawn(program, args, { cwd: folder, env: { ...process.env, PATH: path }, signal });
       let out = '', err = '';
       const timer = setTimeout(() => { child.kill(); reject(refusal(`${agents[name]} did not answer in time.`, 'slow')); }, patience);
-      child.stdout.on('data', data => { out += data; });
-      child.stderr.on('data', data => { err += data; });
+      child.stdout.setEncoding('utf8').on('data', data => { out += data; });
+      child.stderr.setEncoding('utf8').on('data', data => { err += data; });
       child.stdin.on('error', () => {});
       child.on('error', error => { clearTimeout(timer); reject(error); });
       child.on('close', code => { clearTimeout(timer); resolve({ code, out, err }); });

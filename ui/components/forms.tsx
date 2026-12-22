@@ -4,9 +4,10 @@ import type { Refusal } from './store';
 import { useProjects, type Destination, type DraftTarget, type RecordItem, type Values } from './model';
 
 type Fields = Record<string, string>;
-type Draft = {values: Fields; before?: Fields; time?: number; previousConnection?: boolean};
+type Draft = {values: Fields; before?: Fields; time?: number; previousConnection?: boolean; ownedAddress?: unknown[]};
 
-export function useDraft(target: Destination | undefined, surface: string) {
+// `former` is where an older version kept the same text; it is offered here and leaves that place once taken.
+export function useDraft(target: Destination | undefined, surface: string, former?: Destination) {
   const {address, drafts} = useProjects();
   const current = address(target, surface);
   const [key,setKey] = useState(current);
@@ -16,7 +17,7 @@ export function useDraft(target: Destination | undefined, surface: string) {
     setKey(current);
     setDraft(drafts.read(current) ?? null);
   }
-  const others: Draft[] = draft ? [] : drafts.recover(key);
+  const others: Draft[] = draft ? [] : [...drafts.recover(key), ...(former ? drafts.recover(address(former, surface), {includeOwn: true}) : [])];
   const [error,setError] = useState('');
   function store(next: Draft | null) {
     setDraft(next);
@@ -32,7 +33,7 @@ export function useDraft(target: Destination | undefined, surface: string) {
         const time = new Date(saved.time!).toLocaleString();
         return saved.previousConnection ? <details key={index}><Summary>{time} · Previous connection</Summary>
           <textarea readOnly aria-label="Draft from the previous connection" value={saved.values.text ?? Object.values(saved.values).join('\n\n')}/>
-        </details> : <button key={index} type="button" onClick={() => store(saved)}>{time}</button>;
+        </details> : <button key={index} type="button" onClick={() => { const {ownedAddress, ...rest} = saved; store(rest); if (ownedAddress) drafts.save(ownedAddress, null); }}>{time}</button>;
       })}
     </details>}
   </>;

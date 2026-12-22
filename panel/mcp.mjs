@@ -167,18 +167,21 @@ const tools = {
     },
   },
   report_work: {
-    summary: 'Keep your work session live; call it at least every few minutes while you work. `answers` holds what people answered on the record since the session began',
+    summary: 'Keep your work session live; call it at least every few minutes while you work. `answers` holds what people answered on the record since the work session before this one began',
     input: object({ session: string('The id start_work returned') }, ['session']),
     run: ({ session }) => {
+      let since;
       const work = changeWork(sessions => {
         const found = sessions.find(s => s.id === session) ?? refuse('No such work session.');
         // A silent session stays ended: Working must not come back for a session that died.
         if (!isLive(found)) refuse('This work session ended. Call start_work again.');
         found.seenAt = new Date().toISOString();
+        // An agent often asks, stops, and starts again once the answer is in.
+        since = sessions.filter(s => s.record === found.record && s.startedAt < found.startedAt).map(s => s.startedAt).sort().at(-1) ?? found.startedAt;
         return found;
       });
       const comments = local().items.find(item => item.uuid === work.record)?.comments ?? [];
-      return { ...answer(work), answers: comments.filter(c => c.answerTo && c.createdAt >= work.startedAt).map(c => ({
+      return { ...answer(work), answers: comments.filter(c => c.answerTo && c.createdAt >= since).map(c => ({
         question: comments.find(asked => asked.id === c.answerTo)?.body ?? '', text: c.body, author: c.author, at: c.createdAt })) };
     },
   },

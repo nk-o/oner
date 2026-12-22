@@ -103,17 +103,24 @@ test('a question waits for one answer from the app, which moves the record and r
   const { session } = await call('start_work', { id: uuid, executor });
   const choices = [{ label: 'Plant now', status: 'In progress' }, { label: 'Wait' }];
   assert.match((await call('comment_record', { id: uuid, text: 'When?', executor, question: { choices: [] } })).error, /choices/);
-  await call('comment_record', { id: uuid, text: 'Old question?', executor, question: { choices } });
+  assert.match((await call('comment_record', { id: uuid, text: 'When?', executor, question: { choices: [{ label: 'Wait' }, { label: ' Wait ' }] } })).error, /label/);
+  const old = await call('comment_record', { id: uuid, text: 'Old question?', executor, question: { choices } });
   const asked = await call('comment_record', { id: uuid, text: 'When?', executor, question: { choices } });
   assert.deepEqual([asked.question.text, asked.question.choices], ['When?', choices]);
   assert.deepEqual((await call('report_work', { session })).answers, []);
 
   const reply = { action: 'comment', uuid, id: randomUUID(), text: 'Plant now', answerTo: asked.question.id, choice: 'Plant now' };
   assert.equal(app({ ...reply, choice: 'Never' }).status, 400);
+  // A page that still shows the replaced question neither answers it nor moves the record.
+  assert.equal(app({ ...reply, id: randomUUID(), answerTo: old.question.id }).status, 409);
+  assert.equal(app().items[0].question.id, asked.question.id);
+  // The answer comes while the agent is away; its next session gets it.
+  await call('end_work', { session, outcome: 'paused' });
   assert.deepEqual(app(reply), { uuid });
+  const { session: next } = await call('start_work', { id: uuid, executor });
   const [item] = app().items;
   assert.deepEqual([item.question, item.status], [null, 'In progress']);
-  const { answers } = await call('report_work', { session });
+  const { answers } = await call('report_work', { session: next });
   assert.deepEqual(answers.map(({ question, text }) => [question, text]), [['When?', 'Plant now']]);
   await call('edit_record', { id: uuid, before: { status: 'In progress' }, changes: { status: 'In review' } });
   app(reply);

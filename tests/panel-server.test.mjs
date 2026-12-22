@@ -344,9 +344,9 @@ test('project capture keeps its scope, retries once and searches only visible an
   page.setDefaultTimeout(5000);
   await page.goto(url('/projects?project=visual-portfolio&bucket=library'));
   const input = page.getByRole('textbox', { name: 'New record' });
+  await input.fill('Wrong caption\nOn a small screen');
   await page.getByRole('button', { name: 'Kind: Document' }).click();
   await page.getByRole('menuitem', { name: 'Bug' }).click();
-  await input.fill('Wrong caption\nOn a small screen');
   await page.route('**/api/projects', async route => {
     await route.fetch();
     await route.abort();

@@ -133,7 +133,8 @@ function useDeskState() {
   async function answer(item: RecordItem, text: string, choice?: Choice) {
     const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status);
     try {
-      await change(data => withItems(data, new Map([[recordPath(item), i => ({...edited(i, {status}), question: null})]])), async () => {
+      // Own words stay in their field until they are saved, so a refusal does not lose them.
+      await change(data => choice ? withItems(data, new Map([[recordPath(item), i => ({...edited(i, {status}), question: null})]])) : data, async () => {
         await save({action: 'comment', uuid: item.uuid, id: crypto.randomUUID(), text, answerTo: item.question!.id, ...(choice && {choice: choice.label})}, item);
         if (!choice?.status && status !== item.status) await save({action: 'edit', uuid: item.uuid, changes: {status}, before: {status: item.status}}, item);
       });
@@ -172,12 +173,21 @@ function useDeskState() {
   // Notes follow the person between devices once they are signed in; until then they stay on this one.
   const notes = ctx.notes ?? [];
   const notesScope = Object.entries(workspaces).find(([, w]) => w.members && !w.readOnly)?.[0];
-  const writeNotes = (apply: (list: Note[]) => Note[], bodies: [Mine, string?][]) =>
-    change(data => ({...data, notes: apply(data.notes ?? [])}), async () => { for (const [body, scope] of bodies) await saveMine(body, scope); }).catch(failed);
-  function addNotes(lines: string[]) {
-    const added = lines.map(text => ({id: crypto.randomUUID(), text, done: false, createdAt: new Date().toISOString(), scope: notesScope}));
+  // Returns how many of the changes were saved, so the card can keep the words of the others.
+  async function writeNotes(apply: (list: Note[]) => Note[], bodies: [Mine, string?][]) {
+    let saved = 0;
+    try { await change(data => ({...data, notes: apply(data.notes ?? [])}), async () => { for (const [body, scope] of bodies) { await saveMine(body, scope); saved++; } }); }
+    catch (error) { failed(error); }
+    return saved;
+  }
+  // A note sent again after a lost reply keeps its id, so it is not stored twice.
+  const unsent = useRef(new Map<string, string>());
+  async function addNotes(lines: string[]) {
+    const added = lines.map(text => ({id: unsent.current.get(text) ?? crypto.randomUUID(), text, done: false, createdAt: new Date().toISOString(), scope: notesScope}));
     // The newest lies on top, so several lines are saved from the last one up.
-    return writeNotes(list => [...added, ...list], added.toReversed().map(n => [{action: 'note', id: n.id, text: n.text, add: true}, n.scope]));
+    const saved = await writeNotes(list => [...added, ...list.filter(n => !added.some(a => a.id === n.id))], added.toReversed().map(n => [{action: 'note', id: n.id, text: n.text, add: true}, n.scope]));
+    added.forEach(({id, text}, at) => at < added.length - saved ? unsent.current.set(text, id) : unsent.current.delete(text));
+    return lines.slice(0, lines.length - saved);
   }
   const editNote = (note: Note, next: Partial<Pick<Note, 'text' | 'done'>>) =>
     writeNotes(list => list.map(n => n.id === note.id ? {...n, ...next} : n), [[{action: 'note', id: note.id, ...next}, note.scope]]);
@@ -187,15 +197,18 @@ function useDeskState() {
     show({text: 'Note deleted', undo: () => { show(null); void addNotes([note.text]); }});
   }
   // "Ghost Kit: sticky column" belongs to Ghost Kit, and the name leaves its title.
-  const named = (text: string) => writable.filter(p => text.toLowerCase().includes(p.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0];
+  const mentions = (text: string, name: string) =>
+    new RegExp('(?<![\\p{L}\\p{N}])' + name.replace(/[^\p{L}\p{N}\s]/gu, c => '\\u{' + c.codePointAt(0)!.toString(16) + '}') + '(?![\\p{L}\\p{N}])', 'iu').test(text);
+  const named = (text: string) => writable.filter(p => mentions(text, p.name)).sort((a, b) => b.name.length - a.name.length)[0];
   const unprefixed = (text: string) => {
     const name = named(text)?.name;
     return name && text.toLowerCase().startsWith(name.toLowerCase() + ':') ? text.slice(name.length + 1).trim() || text : text;
   };
   // Where a new record goes when nothing names a project: the open one, else the last one used.
   const home = writable.find(p => p.id === ctx.project?.id) ?? writable.find(p => p.id === kept('composer-project')) ?? (writable.length === 1 ? writable[0] : undefined);
+  const noteProject = (note: Note) => named(note.text) ?? home ?? writable.find(p => p.id === 'personal');
   async function noteToTask(note: Note) {
-    const project = named(note.text) ?? home ?? writable.find(p => p.id === 'personal');
+    const project = noteProject(note);
     if (!project) return show({text: 'Open a project, or name it in the note', alert: true});
     const [title, ...lines] = unprefixed(note.text).split('\n');
     if (await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')})) await dropNote(note);
@@ -207,7 +220,7 @@ function useDeskState() {
   return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, toNext, fromNext, reorder, answer, create, file, addTo,
-    notes, addNotes, editNote, removeNote, noteToTask, named, unprefixed};
+    notes, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {
