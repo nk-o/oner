@@ -58,7 +58,8 @@ button:active, .row:active { background: #e8e8eb; }
 [role=alert] { color: var(--danger); margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
 .top, .top nav, .top nav a, .buckets, .buckets a, button, .brand, .row, .line, .crumbs, .crumbs a, h1, h2, h2 a, .copy, .actions, .quick, .filters, .recovery { display: flex; align-items: center; gap: 8px; }
 .top { height: 68px; padding: 0 25px; justify-content: space-between; }
-.brand { font-weight: 630; font-size: 18px; letter-spacing: -.04em; gap: 5px; }
+.brand { min-height: 30px; flex: none; }
+.brand .mark { display: none; }
 .top nav { gap: 6px; }
 .top nav :is(a,button) { border-radius: 24px; min-height: 42px; }
 .lucide, .status-icon, .assignee { display: inline-flex; flex: none; vertical-align: middle; }
@@ -311,8 +312,8 @@ main.detail { display: contents; }
   .top button { min-width: 40px; justify-content: center; }
 }
 @media (max-width: 440px) {
-  .brand { font-size: 18px; }
-  .top:has(#refresh) .brand { font-size: 0; gap: 0; }
+  .top:has(#refresh) .wordmark { display: none; }
+  .top:has(#refresh) .mark { display: block; }
   .top nav { gap: 0; }
   .top nav > * { padding-inline: 7px; }
   .top nav button { padding-inline: 6px; }

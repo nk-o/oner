@@ -22,7 +22,7 @@ export const panelId = createHash('sha256').update(JSON.stringify([repo, homedir
 const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path));
-const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2'].map(path => [path, asset(path)]));
+const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2', '/icon.svg'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
   .replaceAll('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replaceAll('__DRAFT_PROFILE__', panelId);
 
@@ -165,7 +165,7 @@ function handler(port) {
           return send(res, 404, { error: 'Media unavailable.' });
         }
         if (!path.endsWith('.html') && assets.has(path)) {
-          const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2' }[path];
+          const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2', '/icon.svg': 'image/svg+xml' }[path];
           return send(res, 200, assets.get(path), type ?? 'text/javascript; charset=utf-8');
         }
         if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
