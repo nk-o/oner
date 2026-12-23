@@ -12,12 +12,10 @@ function Line({note}: {note: Note}) {
   const {editNote, removeNote, noteProject, noteToTask} = useDesk();
   // Words that are not saved yet stay on this device, so closing the card or the page does not lose them.
   const {address, drafts} = useProjects();
-  const [key] = useState(() => address({uuid: note.id, scope: note.scope}, 'note'));
-  const [text, setDraft] = useState<string | undefined>(() => drafts.read(key)?.values.text);
-  const setText = (next?: string) => {
-    setDraft(next);
-    try { drafts.save(key, next === undefined ? null : {values: {text: next}}); } catch {}
-  };
+  const target = {uuid: note.id, scope: note.scope};
+  const {draft, store, recovery} = useDraft(target, 'note');
+  const text = draft?.values.text;
+  const setText = (next?: string) => store(next === undefined ? null : {values: {text: next}});
   const field = useRef<HTMLTextAreaElement>(null);
   const value = text ?? note.text;
   useLayoutEffect(() => {
@@ -28,30 +26,37 @@ function Line({note}: {note: Note}) {
     watch.observe(el.parentElement!);
     return () => watch.disconnect();
   }, [value]);
-  return <li data-done={note.done || undefined} data-dirty={text !== undefined && text !== note.text ? '' : undefined}>
-    <button type="button" className="o-tick" role="checkbox" aria-checked={note.done} aria-label={'Done: ' + note.text} onClick={() => void editNote(note, {done: !note.done})}><Check size={12} strokeWidth={3}/></button>
+  const unsaved = text !== undefined && !!text.trim() && text !== note.text;
+  function save(more: {done?: boolean} = {}) {
+    const next = value.trim();
+    setText(next);
+    // The card may have been closed and opened since, so the device says whether newer words were typed.
+    void editNote(note, {text: next, ...more}).then(saved => { if (saved && drafts.read(address(target, 'note'))?.values.text === next) setText(undefined); });
+  }
+  // Once the record is gone, so is what this device kept of its words.
+  const leave = async (gone: Promise<number>) => { if (await gone) setText(undefined); };
+  return <li data-done={note.done || undefined} data-unsaved={unsaved || undefined}>
+    <button type="button" className="o-tick" role="checkbox" aria-checked={note.done} aria-label={'Done: ' + note.text} onClick={() => unsaved ? save({done: !note.done}) : void editNote(note, {done: !note.done})}><Check size={12} strokeWidth={3}/></button>
     <textarea ref={field} rows={1} aria-label="Note" value={value} maxLength={longest} onChange={event => setText(event.target.value)}
       onBlur={() => {
         const next = value.trim();
         if (!next || next === note.text) setText(undefined);
-        if (!next) removeNote(note);
-        else if (next !== note.text) void editNote(note, {text: next}).then(saved => { if (saved && drafts.read(key)?.values.text === value) setText(undefined); });
+        if (!next) void removeNote(note);
+        else if (next !== note.text) save();
       }}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing || event.key === 'Backspace' && !value) { event.preventDefault(); event.currentTarget.blur(); }
         if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); }
       }}/>
-    <span>{!note.done && <Tip label={'Make it a task in ' + (noteProject(note)?.name ?? '…')}><button type="button" className="o-act" aria-label={'Make a task: ' + note.text} onClick={() => void noteToTask({...note, text: value})}><CornerDownRight size={15}/></button></Tip>}
-      <button type="button" className="o-act" aria-label={'Delete: ' + note.text} onClick={() => removeNote({...note, text: value})}><X size={15}/></button></span>
+    <span>{!note.done && <Tip label={'Make it a task in ' + (noteProject(note)?.name ?? '…')}><button type="button" className="o-act" aria-label={'Make a task: ' + note.text} onClick={() => void leave(noteToTask({...note, text: value}))}><CornerDownRight size={15}/></button></Tip>}
+      <button type="button" className="o-act" aria-label={'Delete: ' + note.text} onClick={() => void leave(removeNote({...note, text: value}))}><X size={15}/></button></span>
+    {unsaved && <p className="o-unsaved">Not saved<button type="button" aria-label={'Save: ' + value} onClick={() => save()}>Save</button></p>}
+    {recovery}
   </li>;
 }
 
 export function Notes({close}: {close: () => void}) {
-  const {notes, addNotes, show} = useDesk();
-  // Kept on this device until saved, so closing the card or the page does not lose it.
-  const {draft, store} = useDraft(undefined, 'note');
-  const text = draft?.values.text ?? '', typed = useRef(text);
-  const setText = (next: string) => { typed.current = next; store(next ? {values: {text: next}} : null); };
+  const {notes, newNote: {text, set: setText, add, recovery}, show} = useDesk();
   const [old, setOld] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   // Opened by its button the card takes the caret; found open after a reload it does not.
@@ -62,14 +67,14 @@ export function Notes({close}: {close: () => void}) {
       event.preventDefault();
       const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
       if (lines.some(line => line.length > longest)) return show({text: 'A note holds up to 2,000 characters', alert: true});
-      if (lines.length) void addNotes(lines).then(left => { if (left.length) setText([...left, typed.current].filter(Boolean).join('\n')); });
-      setText('');
+      void add(lines);
     }}>
       <textarea ref={input} rows={1} aria-label="New note" placeholder="Write anything down…" value={text} onChange={event => setText(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); }
           if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); }
         }}/></form>
+    {recovery}
     <div className="o-notes-list"><ul>{todo.map(note => <Line key={note.id} note={note}/>)}</ul>
       {!!done.length && <><button type="button" className="o-more" aria-expanded={old} onClick={() => setOld(!old)}>{done.length} done<ChevronDown size={14}/></button>
         {old && <ul>{done.map(note => <Line key={note.id} note={note}/>)}</ul>}</>}</div>

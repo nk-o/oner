@@ -192,13 +192,27 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await lost();
   await first.fill('Call the shop at noon');
   await first.press('Enter');
-  await notes.locator('li[data-dirty]').waitFor();
+  await notes.getByRole('button', { name: 'Save: Call the shop at noon' }).waitFor();
   assert.equal(await first.inputValue(), 'Call the shop at noon');
   await notes.getByRole('button', { name: 'Close notes' }).click();
   await page.getByRole('button', { name: 'Notes', exact: true }).click();
   assert.equal(await first.inputValue(), 'Call the shop at noon');
   await page.reload();
   assert.equal(await first.inputValue(), 'Call the shop at noon');
+  await first.press('Enter');
+  await until(() => projects().notes[0].text === 'Call the shop at noon');
+  // Marking a note done also saves words that were refused before.
+  await lost();
+  await first.fill('Call the shop at one');
+  await first.press('Enter');
+  await notes.getByRole('button', { name: 'Save: Call the shop at one' }).waitFor();
+  await notes.getByRole('checkbox', { name: 'Done: Call the shop at noon' }).click();
+  await until(() => projects().notes[0].done);
+  assert.equal(projects().notes[0].text, 'Call the shop at one');
+  await notes.getByRole('button', { name: '1 done' }).click();
+  await notes.getByRole('checkbox', { name: 'Done: Call the shop at one' }).click();
+  await until(() => !projects().notes[0].done);
+  await first.fill('Call the shop at noon');
   await first.press('Enter');
   await until(() => projects().notes[0].text === 'Call the shop at noon');
   await notes.getByRole('listitem').filter({ hasText: 'Order seeds' }).hover();
@@ -227,6 +241,32 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   release();
   await page.waitForTimeout(400);
   assert.deepEqual(projects().notes, kept);
+  // When the Undo itself is refused, the words go back to the field and are saved from there.
+  await notes.getByRole('listitem').first().hover();
+  await notes.getByRole('button', { name: 'Delete: Newest' }).click();
+  await until(() => projects().notes.length === 1);
+  await lost();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(async () => await fresh.inputValue() === 'Newest', 'the deleted words are offered again');
+  await fresh.press('Enter');
+  await until(() => projects().notes.length === 2);
+  // A refusal that comes after the card was closed and opened again still returns the words.
+  await slow(route => route.abort());
+  await fresh.fill('Sharpen the shears');
+  await fresh.press('Enter');
+  await until(() => release, 'the note is on its way');
+  await notes.getByRole('button', { name: 'Close notes' }).click();
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  release();
+  await until(async () => await fresh.inputValue() === 'Sharpen the shears', 'the note is offered in the new card');
+  // Another tab offers them too, as this one would after it was closed.
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  assert.equal(await fresh.inputValue(), '');
+  await notes.getByText('Recover a draft').click();
+  await notes.locator('.recovery button').click();
+  assert.equal(await fresh.inputValue(), 'Sharpen the shears');
+  await fresh.fill('');
   // A late reply to one save leaves the words typed since.
   const last = notes.getByRole('textbox', { name: 'Note', exact: true }).last();
   await slow(route => route.continue());

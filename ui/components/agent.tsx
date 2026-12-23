@@ -143,6 +143,9 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
   const [another, setAnother] = useState<Plan>();
   const [placing, setPlacing] = useState(false);
   const [held, hold] = useState(false);
+  const card = useRef<HTMLElement>(null);
+  // The picker takes the place of the button that opened it, and the keyboard with it.
+  useEffect(() => { if (placing || another) card.current?.querySelector<HTMLElement>('.project .trigger')?.focus(); }, [placing, another]);
   const finished = !job.running && !job.asks.length && !job.failed;
   const rows = job.done.map(d => ({...d, item: items.find(i => recordPath(i) === recordPath(d.ref))}));
   const one = finished && rows.length === 1 && rows[0].how !== 'match' ? rows[0] : null;
@@ -153,7 +156,7 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
     return () => clearTimeout(timer);
   }, [finished, held]);
   const cancel = (label: string) => <button type="button" className="o-act" aria-label={label} onClick={() => close(job.id)}><X size={16}/></button>;
-  return <section className="o-job" aria-live="polite" data-busy={finished ? undefined : ''} onPointerEnter={() => hold(true)} onPointerLeave={() => hold(false)} onFocus={() => hold(true)}>
+  return <section ref={card} className="o-job" aria-live="polite" data-busy={finished ? undefined : ''} onPointerEnter={() => hold(true)} onPointerLeave={() => hold(false)} onFocus={() => hold(true)}>
     {job.running && <div className="o-job-line"><Spin/><span><b>{agentNames[name ?? 'claude']} is finding the place</b><small>{job.text.split('\n').join(' · ')}</small></span>{cancel('Cancel the request')}</div>}
     {job.failed && <div className="o-job-line"><CircleAlert size={17}/><span><b role="alert">{job.failed.text}</b><small>{job.text.split('\n').join(' · ')}</small></span>
       <button type="button" className="o-chip" onClick={() => retry(job)}>Try again</button>{!job.failed.plans && (placing ? <ProjectPicker value="" onChange={project => asIs(job, project)}/> :

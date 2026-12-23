@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, PanelLeft, StickyNote, X } from 'lucide-react';
 import { Card } from './card';
@@ -51,16 +51,16 @@ function agentLink() {
 }
 
 // The record on its card. A team record in the list comes without its text and discussion until the panel reads it whole.
-function Opened({waiting, read}: {waiting?: boolean; read: boolean}) {
+function Opened({waiting, read, children}: {waiting?: boolean; read: boolean; children: ReactNode}) {
   const {item, original} = useProjects();
   const uuid = params.get('item')!, scope = params.get('scope') || undefined;
-  if (item && !(item.shared && !read)) return <Card item={item}/>;
-  if (waiting || item) return <Skeleton/>;
-  return <section className="o-task o-missing"><header><button type="button" className="o-act" aria-label="Close" onClick={() => navigate(behind ?? '/')}><X size={19}/></button></header>
+  if (item && !(item.shared && !read)) return <Card item={item}>{children}</Card>;
+  if (waiting || item) return <><Skeleton/>{children}</>;
+  return <><section className="o-task o-missing"><header><button type="button" className="o-act" aria-label="Close" onClick={() => navigate(behind ?? '/')}><X size={19}/></button></header>
     <div><h1>{original?.agentActivity ? 'Agent record' : 'Item unavailable'}</h1>
       <DraftCopy unavailable item={{uuid, scope}} surface="Save changes" label="Unsaved record text"/>
       <DraftCopy unavailable item={{uuid, scope}} surface="composer" label="Unsaved comment"/>
-      {original?.agentActivity ? <a href={agentLink()}>Show this record</a> : <a href="/">Back home</a>}</div></section>;
+      {original?.agentActivity ? <a href={agentLink()}>Show this record</a> : <a href="/">Back home</a>}</div></section>{children}</>;
 }
 
 // Up to this width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
@@ -98,7 +98,7 @@ function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: s
         {lost ? waiting ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><p><a href="/">See all projects</a></p></div> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
       <Dock toast={!onTop}/></div>
-    {opened && <aside className="o-panel" aria-label="Record" key={page}><Opened waiting={waiting} read={read}/>{onTop && <Toast/>}</aside>}
+    {opened && <aside className="o-panel" aria-label="Record" key={page}><Opened waiting={waiting} read={read}>{onTop && <Toast/>}</Opened></aside>}
     {sorting && <Sorter/>}
   </div>;
 }

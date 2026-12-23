@@ -7,7 +7,7 @@ type Fields = Record<string, string>;
 type Draft = {values: Fields; before?: Fields; time?: number; previousConnection?: boolean; ownedAddress?: unknown[]};
 
 // `former` is where an older version kept the same text; it is offered here and leaves that place once taken.
-export function useDraft(target: Destination | undefined, surface: string, former?: Destination) {
+export function useDraft(target: DraftTarget | undefined, surface: string, former?: Destination) {
   const {address, drafts} = useProjects();
   const current = address(target, surface);
   const [key,setKey] = useState(current);

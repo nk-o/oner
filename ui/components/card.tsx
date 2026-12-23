@@ -1,6 +1,6 @@
 // One record on its card beside the list: its fields, text, discussion, and the question or a comment at the end.
 import { ArrowUp, ChevronRight, Ellipsis, GitPullRequest, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { buckets, closed, composerDraftVersion, homeBucket, isDocument, kinds, priorities, priorityLevel, relatedItem } from '../project-model.mjs';
 import { overlaid, Picker, Pop, Summary } from './controls';
 import { age, open, useDesk, working } from './desk';
@@ -99,7 +99,7 @@ function CommentBox({item}: {item: RecordItem}) {
   </div>;
 }
 
-export function Card({item}: {item: RecordItem}) {
+export function Card({item, children}: {item: RecordItem; children?: ReactNode}) {
   const {roster, original, projectFor, parentOf} = useProjects();
   const {patch, toNext, canEdit, backlog, isNext} = useDesk();
   const close = () => navigate(behind ?? placePath({project: item.project, tab: 'today'}));
@@ -112,12 +112,14 @@ export function Card({item}: {item: RecordItem}) {
   });
   const editable = canEdit(item), main = parentOf(item), paper = isDocument(item.kind);
   const set = (key: string) => (value: string) => void patch([item], {[key]: value || null});
+  // These buttons leave the card once they did their work, so the keyboard moves on to the one that stays.
+  const act = (event: MouseEvent<HTMLElement>, change: Promise<unknown>) => { void change; event.currentTarget.parentElement!.querySelector<HTMLElement>('[aria-label="More details"]')?.focus(); };
   const names = roster(item.scope), level = priorityLevel(item.priority);
   return <section className="o-task" aria-label={item.title}>
     <header><span className="o-id"><Art item={item} size={24}/><small>{item.id}{item.agentActivity && ' · Agent record'}{archived(item) && ' · Archived'}</small></span>
-      {editable && (archived(item) ? <button type="button" className="o-chip" onClick={() => void patch([item], {bucket: homeBucket(item.kind)}, 'Restored')}>Restore</button> : !paper && <>
-        {backlog(item) && !isNext(item) && !working(item) && <button type="button" className="o-chip" onClick={() => void toNext([item])}>Do next</button>}
-        {!closed(item) && <button type="button" className="o-chip" onClick={() => void patch([item], {status: 'Done'}, 'Done')}>Mark done</button>}
+      {editable && (archived(item) ? <button type="button" className="o-chip" onClick={event => act(event, patch([item], {bucket: homeBucket(item.kind)}, 'Restored'))}>Restore</button> : !paper && <>
+        {backlog(item) && !isNext(item) && !working(item) && <button type="button" className="o-chip" onClick={event => act(event, toNext([item]))}>Do next</button>}
+        {!closed(item) && <button type="button" className="o-chip" onClick={event => act(event, patch([item], {status: 'Done'}, 'Done'))}>Mark done</button>}
       </>)}
       <Pop label="More details" trigger={<button type="button" className="o-act" aria-label="More details"><Ellipsis size={19}/></button>}><Fields item={item}/></Pop>
       <button type="button" className="o-act" aria-label="Close" onClick={close}><X size={19}/></button></header>
@@ -133,6 +135,7 @@ export function Card({item}: {item: RecordItem}) {
     </div>
     {main && <a className="o-part" href={recordPath(main)}><span>Part of {main.title}</span><ChevronRight size={14}/></a>}
     <Article item={item}/>
+    {children && <div className="o-over">{children}</div>}
     {item.question && open(item) && editable && <div className="o-foot o-talk"><p className="o-bubble">{item.question.text}</p><Replies item={item}/></div>}
     {item.readOnly ? <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div> : <CommentBox item={item}/>}
   </section>;

@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
+import { useDraft } from './forms';
 import { archived, kept, place, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
 import { change, saveMine, type Mine } from './store';
 
@@ -188,6 +189,13 @@ function useDeskState() {
   }
   // A note sent again after a lost reply keeps its id, so it is not stored twice.
   const unsent = useRef<{id: string; text: string}[]>([]);
+  // The new note is kept on this device until saved. It lives here, under one address for every page, so a refusal finds it wherever the person went.
+  const {draft, store, recovery} = useDraft({id: 'notes'}, 'note');
+  const jotted = useRef('');
+  jotted.current = draft?.values.text ?? '';
+  const jot = (text: string) => { jotted.current = text; store(text ? {values: {text}} : null); };
+  const offer = (words: string[]) => { if (words.length) jot([...words, jotted.current].filter(Boolean).join('\n')); };
+  const newNote = {text: jotted.current, set: jot, recovery, add: async (lines: string[]) => { jot(''); offer(await addNotes(lines)); }};
   async function addNotes(lines: string[]) {
     const again = (text: string) => {
       const at = unsent.current.findIndex(n => n.text === text);
@@ -203,13 +211,14 @@ function useDeskState() {
     writeNotes(list => list.map(n => n.id === note.id ? {...n, ...next} : n), [[{action: 'note', id: note.id, ...next}, note.scope]]);
   const dropNote = (note: Note) => writeNotes(list => list.filter(n => n.id !== note.id), [[{action: 'note', id: note.id, remove: true}, note.scope]]);
   function removeNote(note: Note) {
-    void dropNote(note);
-    // It comes back as it was, in its old place.
+    const dropped = dropNote(note);
+    // It comes back as it was, in its old place; when that is refused, its words go back to the field.
     const {id, text, done, createdAt, scope} = note;
-    show({text: 'Note deleted', undo: () => { show(null); void writeNotes(list => {
+    show({text: 'Note deleted', undo: async () => { show(null); const back = await writeNotes(list => {
       const at = list.findIndex(n => time(n.createdAt) < time(createdAt));
       return list.some(n => n.id === id) ? list : list.toSpliced(at < 0 ? list.length : at, 0, note);
-    }, [[{action: 'note', id, text, done, createdAt, add: true}, scope]]); }});
+    }, [[{action: 'note', id, text, done, createdAt, add: true}, scope]]); if (!back && await dropped) { unsent.current.push({id, text}); offer([text]); } }});
+    return dropped;
   }
   // "Ghost Kit: sticky column" belongs to Ghost Kit, and the name leaves its title.
   const mentions = (text: string, name: string) =>
@@ -224,9 +233,9 @@ function useDeskState() {
   const noteProject = (note: Note) => named(note.text) ?? home ?? writable.find(p => p.id === 'personal');
   async function noteToTask(note: Note) {
     const project = noteProject(note);
-    if (!project) return show({text: 'Open a project, or name it in the note', alert: true});
+    if (!project) { show({text: 'Open a project, or name it in the note', alert: true}); return 0; }
     const [title, ...lines] = unprefixed(note.text).split('\n');
-    if (await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')})) await dropNote(note);
+    return await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')}) ? dropNote(note) : 0;
   }
 
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
@@ -235,7 +244,7 @@ function useDeskState() {
   return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, toNext, fromNext, reorder, answer, create, file, addTo,
-    notes, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+    notes, newNote, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {

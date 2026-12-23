@@ -442,6 +442,8 @@ test('every answer to a long question can be reached beside its record', chromiu
     const answers = page.locator('.o-task .o-replies .o-chip');
     await answers.first().waitFor();
     assert.ok(await page.locator('.o-task article').evaluate(e => e.clientHeight) >= 180, 'the record keeps room to be read');
+    const seen = await answers.first().evaluate(e => { const a = e.getBoundingClientRect(), box = e.closest('.o-foot').getBoundingClientRect(); return a.top >= box.top && a.bottom <= box.bottom; });
+    assert.ok(seen, 'the first answer shows without scrolling at ' + size.width + ' px');
     await answers.nth(5).click();
     assert.match(writes[0].text, /^Answer 6/, size.width + ' px');
   }
@@ -509,4 +511,36 @@ test('History keeps finished work of any age', chromiumTest, async t => {
   await page.goto(origin + '?tab=history');
   await page.locator('.o-row', { hasText: 'Finished long ago' }).waitFor();
   assert.equal(await page.locator('.o-section h2').innerText(), 'March 5, 2024');
+});
+
+test('a refusal shows beside a question without covering its answers or the page', chromiumTest, async t => {
+  for (const size of [{ width: 1440, height: 900 }, { width: 1180, height: 800 }, { width: 390, height: 844 }]) {
+    const { page } = await deskPage(t, size);
+    await page.goto(origin + '?item=u-A-3');
+    await page.locator('.o-task .o-replies .o-chip').first().waitFor();
+    await page.route('**/api/**', route => route.abort());
+    await page.getByRole('combobox', { name: 'Status' }).click();
+    await page.getByRole('option', { name: 'In progress' }).click();
+    const toast = page.locator('.o-toast[role=alert]');
+    await toast.waitFor();
+    await page.locator('.unsaved').waitFor();
+    await page.waitForTimeout(300);
+    const wrong = await page.evaluate(() => {
+      const box = e => e.getBoundingClientRect(), cross = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const toast = document.querySelector('.o-toast'), inner = box(toast.querySelector('button')), outer = box(toast);
+      return [
+        inner.right > outer.right && 'Close leaves the message',
+        [...document.querySelectorAll('.o-task .o-replies button')].some(e => cross(box(e), outer)) && 'the message covers an answer',
+        cross(box(document.querySelector('.unsaved')), box(document.querySelector('.o-tabs'))) && 'the tabs cover the notice',
+      ].filter(Boolean);
+    });
+    assert.deepEqual(wrong, [], size.width + ' px');
+  }
+});
+
+test('Settings on a phone keeps its section picker clear of the cross', chromiumTest, async t => {
+  const { page } = await deskPage(t, { width: 390, height: 844 });
+  await page.goto(origin + '?view=settings');
+  const picker = await page.getByRole('combobox', { name: 'Settings category' }).boundingBox(), cross = await page.getByRole('button', { name: 'Close settings' }).boundingBox();
+  assert.ok(picker.x + picker.width <= cross.x, `${picker.x + picker.width} <= ${cross.x}`);
 });

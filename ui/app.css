@@ -519,7 +519,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-col { width: min(100%, 720px); margin: 0 auto; }
 
 /* Top bar floats over the page */
-.o-bar { position: absolute; z-index: 3; inset: 0 0 auto; height: 72px; padding: 0 18px; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 12px; background: linear-gradient(var(--page) 70%, #fdfdfd00); pointer-events: none; }
+.o-bar { position: absolute; z-index: 3; inset: 0 0 auto; height: 72px; padding: 0 18px; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(min-content,1fr); align-items: center; gap: 12px; background: linear-gradient(var(--page) 70%, #fdfdfd00); pointer-events: none; }
 .o-bar > * { pointer-events: auto; }
 .o-from, .o-to { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .o-to { justify-content: flex-end; }
@@ -684,10 +684,11 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-bulk .trigger { color: var(--ink); font-weight: 490; }
 .o-toast { width: fit-content; max-width: 100%; margin: 0 auto 10px; display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 16px; min-height: 40px; border-radius: 20px; background: #222225; color: #fff; font-size: 14px; white-space: nowrap; box-shadow: var(--float); animation: rise .18s ease-out; }
 .o-toast span { padding-right: 10px; overflow: hidden; text-overflow: ellipsis; }
-.o-toast button { min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
+.o-toast button { flex: none; min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; }
-.o-panel > .o-toast { position: absolute; z-index: 1; bottom: 68px; left: 50%; translate: -50%; max-width: calc(100% - 28px); }
+.o-over { position: relative; z-index: 1; flex: none; height: 0; }
+.o-over > .o-toast, .o-panel > .o-toast { position: absolute; z-index: 1; bottom: 0; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 /* The end of the list stays reachable above the agent's cards. */
 .o-main:has(.o-job) > .o-page.o-page { padding-bottom: 330px; }
@@ -776,6 +777,12 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-notes li > span { position: absolute; right: 1px; top: 1px; display: flex; padding-left: 20px; border-radius: 10px; background: linear-gradient(90deg, #f3f3f500, var(--fill1) 18px); opacity: 0; pointer-events: none; }
 .o-notes li:is(:hover,:has(.o-act:focus-visible)) > span { opacity: 1; pointer-events: auto; }
 .o-notes li .o-act { width: 30px; height: 30px; }
+.o-notes li:is([data-unsaved],:has(.recovery)) { flex-wrap: wrap; }
+.o-app .o-unsaved { flex-basis: 100%; display: flex; align-items: center; gap: 4px; margin: -4px 0 4px 26px; font-size: 13px; color: var(--quiet2); }
+.o-notes li:has(textarea:focus) .o-unsaved { visibility: hidden; }
+.o-unsaved button { min-height: 24px; padding: 0 8px; border-radius: 12px; color: var(--ink); font-weight: 540; }
+.o-unsaved button:hover { background: var(--fill2); }
+.o-notes .recovery { flex-basis: 100%; margin: 0 16px 6px; }
 .o-notes .o-more { min-height: 30px; margin: 2px 0 0; padding: 0 8px; font-size: 13.5px; }
 /* The page makes room for the card when there is room to give; elsewhere the card lies over it. */
 @container main (min-width: 940px) { [data-notes] > * { --room: 312px; } }
@@ -799,6 +806,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-task article .subtask-list.empty { margin-top: 14px; padding-top: 0; border: 0; }
 .o-task article .add-subtask:hover { background: var(--fill1); }
 .o-foot { flex: none; margin: 0 14px 14px; }
+.o-foot .o-bubble { max-height: 135px; overflow-y: auto; }
 .o-foot.o-talk { max-height: 42%; overflow-y: auto; overscroll-behavior: contain; padding: 14px 10px 6px; border-top: 1px solid var(--line); animation: none; }
 
 /* Popovers and menus */
@@ -880,6 +888,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-choice:disabled { opacity: .5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .o-app *, .o-pop, .menu { transition: none !important; animation: none !important; } .o-spin { animation: working 6s linear infinite !important; } }
 
+/* Beside an open record the bar has no room for a notice, the faces and the project's name. */
+@container main (min-width: 600.02px) and (max-width: 720px) { .o-to:has(.unsaved) .o-people { display: none; } }
 @container main (max-width: 600px) {
   .o-place > span:first-child { display: none; }
   .o-place > :is(.logo,.project-mark):last-child { display: inline-grid; }
@@ -973,6 +983,8 @@ a.o-fact:hover { background: var(--fill2); }
 /* Settings lie in a window over the page */
 .dialog:has(.settings-page) { width: min(860px, 100% - 24px); height: min(640px, 84dvh); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .dialog .settings-page { flex: 1; margin: 0; }
+@media (max-width: 880px) { .dialog .settings-side { padding-right: 40px; margin-top: -16px; } }
+@media (max-width: 600px) { .dialog .settings-side { margin-top: -6px; } }
 .o-act.o-leave { position: absolute; z-index: 1; top: 14px; right: 14px; }
 .o-task .editor-actions { min-height: 0; margin: 0; }
 .o-task .editor-actions button { margin: 0 0 0 -10px; padding: 6px 10px; gap: 9px; min-height: 36px; font-size: 14px; font-weight: 480; color: var(--quiet); border-radius: 12px; }
