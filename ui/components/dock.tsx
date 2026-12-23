@@ -1,5 +1,5 @@
 // The input at the bottom, what it says back, and the actions for several picked records.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowUp, Plus, X } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { kinds, priorities } from '../project-model.mjs';
@@ -38,14 +38,12 @@ function Bulk() {
 }
 
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
-function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
-  const {projectFor, workspace, project, address, drafts} = useProjects();
+function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>}) {
+  const {projectFor, workspace} = useProjects();
   const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
-  const {draft, store, recovery} = useDraft(undefined, 'composer', project);
+  const {draft, store, recovery} = written.current;
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const latest = useRef(store);
-  latest.current = store;
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
   const [to, setTo] = useState('backlog');
   // A kind chosen before the first word waits for it.
@@ -88,9 +86,8 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
     }
     if (!target || stale) return;
     setBusy(true);
-    // Undo gives the words back wherever the input is by then, still bound for their project, unless something else is being written,
-    // also while the actions for picked rows stand in the input's place.
-    const undone = () => { if (!input.current?.value && !drafts.read(address(undefined, 'composer'))?.values.text) latest.current({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
+    // Undo gives the words back wherever the input is by then, still bound for their project, unless something else is being written.
+    const undone = () => { if (!written.current.draft?.values.text) written.current.store({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
     if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) {
       if (!place.project) kept('composer-project', target.id);
       store(null);
@@ -123,6 +120,10 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
 
 export function Dock({toast}: {toast: boolean}) {
   const {chosen} = useDesk();
+  const {project} = useProjects();
   const agency = useAgent();
-  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency}/></>}</div>;
+  // The draft outlives the input, which gives its place to the actions for picked rows.
+  const draft = useDraft(undefined, 'composer', project), written = useRef(draft);
+  written.current = draft;
+  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency} written={written}/></>}</div>;
 }

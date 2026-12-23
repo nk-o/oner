@@ -369,6 +369,9 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await added.press('Enter');
   await until(() => projects().items.some(i => i.title === 'Sweep the yard'));
   await page.getByRole('link', { name: 'Today' }).click();
+  // The input was away meanwhile: picking a row puts the actions for picked rows in its place.
+  await page.getByRole('button', { name: 'Select Paint the fence' }).click();
+  await page.getByRole('button', { name: 'Clear selection' }).click();
   await page.getByRole('button', { name: 'Undo' }).click();
   await until(async () => await added.inputValue() === 'Garden: Sweep the yard\nBefore Friday', 'the words are back');
   await page.getByRole('button', { name: 'Kind: Document' }).waitFor();

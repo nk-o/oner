@@ -168,7 +168,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-live { display: inline-flex; align-items: center; gap: 6px; color: #1f6fe5; }
 
 /* The input at the bottom, the agent's cards above it */
-.o-dock { position: absolute; z-index: 3; left: calc((100% - var(--room)) / 2); bottom: 20px; transform: translateX(-50%); width: min(740px, 100% - 44px - var(--room)); transition: left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
+.o-dock { container: dock / inline-size; position: absolute; z-index: 3; left: calc((100% - var(--room)) / 2); bottom: 20px; transform: translateX(-50%); width: min(740px, 100% - 44px - var(--room)); transition: left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
 .o-dock:has(.o-jobs)::before { content: ''; position: absolute; z-index: -1; inset: -36px -12px -22px; background: linear-gradient(#fdfdfd00, var(--page) 44px); pointer-events: none; }
 .o-composer { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 4px; padding: 7px; border-radius: 27px; background: #fff; box-shadow: var(--float); transition: box-shadow .15s; }
 .o-composer textarea { flex: 1; min-width: 0; resize: none; outline: none; padding: 9px 6px 9px 8px; line-height: 22px; font-size: 15px; max-height: 160px; }
@@ -185,7 +185,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-bulk b { font-weight: 560; font-size: 14.5px; margin-right: 10px; white-space: nowrap; }
 .o-bulk b small { font-size: inherit; }
 .o-bulk .o-chip { background: none; box-shadow: none; white-space: nowrap; }
-.o-bulk .trigger { flex: none; color: var(--ink); font-weight: 490; }
+.o-bulk :is(.o-chip, .trigger) { flex: none; }
+.o-bulk .trigger { color: var(--ink); font-weight: 490; }
 .o-toast { width: fit-content; max-width: 100%; margin: 0 auto 10px; display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 16px; min-height: 40px; border-radius: 20px; background: #222225; color: #fff; font-size: 14px; white-space: nowrap; box-shadow: var(--float); animation: rise .18s ease-out; }
 .o-toast span { padding-right: 10px; overflow: hidden; text-overflow: ellipsis; }
 .o-toast button { flex: none; min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
@@ -412,14 +413,14 @@ a.o-bubble:hover { background: var(--fill2); }
   .o-to { grid-row: 1; grid-column: 2; }
   .o-page { padding-top: 122px; }
 }
-/* Beside an open record or on a phone the actions for picked rows take a second line rather than lose their names. */
-@container main (max-width: 800px) {
+/* Beside an open record or notes and on a phone the actions for picked rows take a second line rather than lose their names. */
+@container dock (max-width: 700px) {
   .o-bulk { gap: 2px; border-radius: 22px; padding: 10px 12px 10px 8px; justify-content: flex-start; flex-wrap: wrap; }
   .o-bulk .o-act { order: -1; }
   .o-bulk b { margin-right: 0; }
   .o-bulk :is(.o-chip, .trigger) { padding-inline: 9px; }
 }
-@container main (min-width: 500px) and (max-width: 700px) { .o-bulk b:has(small) { flex: 1 0 calc(100% - 44px); } }
+@container dock (min-width: 456px) and (max-width: 680px) { .o-bulk b:has(small) { flex: 1 0 calc(100% - 44px); } }
 @media (max-width: 1180px) {
   .o-side[data-task] { grid-template-columns: var(--side) minmax(0,1fr); }
   .o-panel { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(520px, 100% - 20px); }
