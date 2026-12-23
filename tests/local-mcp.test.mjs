@@ -177,3 +177,36 @@ test('agents search local records by words in any order, title matches first', a
   const compost = await call('create_record', { project, title: 'Compost for tomatoes' });
   assert.deepEqual((await call('search_records', { project, query: 'tomatoes compost' })).records.map(r => r.id), [compost.id, notes.id]);
 });
+
+test('an agent opens an image of a local record and attaches its own, which the app lists', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-files-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { rpc, call, env } = connect(t, home);
+  const { execFileSync } = await import('node:child_process');
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const app = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+    "import { projects } from './panel/projects.mjs'; console.log(JSON.stringify(projects()))"], { env })).items[0];
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  const shot = join(home, 'shot.gif');
+  writeFileSync(shot, gif);
+  const { uuid } = await call('create_record', { project: 'personal', title: 'Layout' });
+
+  const operation = randomUUID();
+  const saved = await call('attach_file', { id: uuid, operation, name: 'Before.gif', path: shot });
+  assert.deepEqual(await call('attach_file', { id: uuid, operation, name: 'Before.gif', path: shot }), saved);
+  await call('attach_file', { id: uuid, name: 'After.gif', data: gif.toString('base64') });
+  const localFile = saved.url.split('/').at(-1);
+  assert.deepEqual(app().attachments, [{ title: 'Before.gif', localFile }, { title: 'After.gif', localFile }]);
+
+  for (const file of [saved.url, localFile]) {
+    const { result: { content } } = await rpc('tools/call', { name: 'read_file', arguments: { file } });
+    assert.deepEqual(content[1], { type: 'image', data: gif.toString('base64'), mimeType: 'image/gif' });
+    assert.deepEqual(readFileSync(JSON.parse(content[0].text).path), gif);
+  }
+  assert.match((await call('read_file', { file: '/files/' + '0'.repeat(64) + '.png' })).error, /Oner Cloud/);
+  assert.match((await call('read_file', { file: '/project-media/personal/../local.json' })).error, /No such file/);
+  assert.match((await call('attach_file', { id: uuid, name: 'x.png', path: shot })).error, /PNG/);
+  assert.match((await call('attach_file', { id: uuid, name: 'x.gif', path: 'shot.gif' })).error, /absolute/);
+  assert.match((await call('attach_file', { id: uuid, name: 'x.gif', path: join(home, 'none.gif') })).error, /ENOENT/);
+  assert.equal(app().attachments.length, 2);
+});

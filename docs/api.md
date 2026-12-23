@@ -105,6 +105,7 @@ Changes to `POST /api/projects`:
 | `create` | `uuid`, `project`, `title`, `kind`, `description` | both |
 | `edit` | `uuid`, `before`, `changes`; a field whose value moved on comes back in `conflicts` with status 409 | both |
 | `comment` | `uuid`, `id`, `text`; an answer adds `answerTo` and, when a ready one was picked, its label as `choice`, whose status an open record then takes; `oner mcp` adds `client`, `executor`, `agentActivity` and `question` | both |
+| `attach` | `operation`, `uuid`, `title`, `localFile`: lists a file already uploaded to `/api/project-media` among the record's `attachments`; sent by `oner mcp` and `oner projects` | local only |
 | `next` | `uuid`, and `after`: the uuid to stand behind, `null` for the top, left out for the end; `remove: true` takes the record out | both |
 | `note` | `id` with `text` and `add: true` for a new note, plus its `done` and `createdAt` to bring back a deleted one, `text` or `done` to change one, `remove: true` to delete it | both |
 | `logo`, `avatar` | `project`, `image` (base64 PNG) or `null`, `previous`, `operation` | both; `avatar` local only |
@@ -144,7 +145,8 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/notes`, `POST /api/notes`, `PATCH /api/notes/{id}`, `DELETE /api/notes/{id}` | The member's notes; `{ operation, text, done?, createdAt? }` adds one, with the last two to bring back a deleted note, `{ text?, done? }` changes it. |
 | `POST /api/records/{uuid}/attachments` | `{ operation, name, key }` for an uploaded file or `{ operation, name, url }` for a link. |
 | `GET /api/tasks?project=` | Technical tasks of a project and their attempts. |
-| `POST /api/files?name=`, `GET /files/{key}` | Upload and read files by their SHA-256 key. |
+| `POST /api/files?name=`, `GET /files/{key}` | Upload and read files by their SHA-256 key. Without a `Content-Type` the name's extension gives it. |
+| `GET /files/{key}?token=`, `PUT /api/upload?token=` | The addresses the MCP tools `read_file` and `upload_file` return. They need no access token, open one file or take one attachment, and end after 10 minutes. |
 
 ## Compatibility
 

@@ -1,8 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileIn, openMedia, readUpload, typeOf } from '../panel/project-media.mjs';
 import { readChanges, workFolder, present } from '../panel/project-storage.mjs';
-import { projects, requestId } from '../panel/projects.mjs';
+import { attachMedia, mediaFile, projects, requestId } from '../panel/projects.mjs';
 import { workspaceRoot } from '../panel/workspace.mjs';
-import { CloudRefusal as TeamRefusal, get, patch, post, signedIn } from '../panel/cloud.mjs';
+import { CloudRefusal as TeamRefusal, fileRequest, get, patch, post, signedIn } from '../panel/cloud.mjs';
 import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 
 const commands = {
@@ -11,6 +14,8 @@ const commands = {
   create: ['operation', 'title', 'kind', 'description', 'parentId'],
   edit: ['operation', 'uuid', 'before', 'changes', 'replace', 'replacesOperation'],
   comment: ['operation', 'uuid', 'text'],
+  file: ['file'],
+  attach: ['operation', 'uuid', 'path', 'name'],
 };
 const allowed = { status: statuses, kind: kinds, bucket: Object.keys(buckets), priority: [null, ...priorities] };
 const usage = `oner login | oner logout
@@ -24,6 +29,8 @@ Search current work by default, or set all to true to include completed and arch
 Finished work is in the archive bucket after 30 days. Edit bucket to archive or restore a record.
 Use a fresh lowercase UUID for operation, reused only for an identical retry.
 Create uses operation as the record uuid. Edit needs previous values in before.
+file takes the address of an image or another file from read and returns its path on this computer.
+attach adds the file at path to a record; name, with its extension, is optional. Personal takes images and videos.
 Team projects (ids such as p-0123456789) live in Oner Cloud and need \`oner login\`; Personal stays on this computer.
 
 Values a write accepts, spelled exactly. list, search and read return these in allowed.
@@ -89,6 +96,45 @@ function cloudRead(action, data) {
   const item = get(`/api/records/${encodeURIComponent(uuid)}`);
   requireInput(reference || item.project === project, 'No unique record here. Check the project and uuid.');
   return { ...context, project: item.project, item };
+}
+
+// Team files are read from a copy in the temporary folder.
+async function openFile(data, team) {
+  const name = fileIn(String(data.file));
+  requireInput(name, 'Give file an address from read, such as /files/… or /project-media/….');
+  if (!team) {
+    const path = mediaFile(name);
+    requireInput(path, 'No such file on this computer.');
+    const { image, note, ...file } = openMedia(path);
+    return { freshness: 'local', project: data.project, ...file };
+  }
+  const response = await fileRequest('GET', `/files/${name}`, { timeoutMs: 120_000 });
+  if (!response.ok) return blocked(response.status === 404 ? 'No such file.' : `Oner Cloud answered ${response.status}.`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const path = join(mkdtempSync(join(tmpdir(), 'oner-')), name);
+  writeFileSync(path, bytes, { mode: 0o600 });
+  return { freshness: 'current', project: data.project, contentType: response.headers.get('content-type'), size: bytes.length, path };
+}
+
+async function attach({ project, operation, uuid, path, name = path }, team) {
+  requireInput(requestId(operation), 'Use a lowercase UUID for operation.');
+  requireInput(present(uuid), 'Read the item first and supply its uuid.');
+  requireInput(present(path) && present(name), 'Give the path of the file.');
+  const { bytes, error } = readUpload(resolve(path));
+  if (error) return blocked(error);
+  const title = name.trim().split('/').at(-1);
+  if (!team) {
+    const saved = attachMedia({ uuid, project, operation, name: title, bytes });
+    return saved.error ? { ...saved, state: 'blocked' } : { state: 'confirmed', uuid, operation, ...saved };
+  }
+  const record = `/api/records/${encodeURIComponent(uuid)}`;
+  requireInput(get(record).project === project, 'No unique record here. Check the project and uuid.');
+  const type = typeOf(title);
+  const response = await fileRequest('POST', `/api/files?name=${encodeURIComponent(title)}`, { headers: type ? { 'content-type': type } : {}, body: bytes, timeoutMs: 120_000 });
+  const stored = await response.json().catch(() => null);
+  if (!response.ok) return blocked(stored?.error?.message ?? 'Oner Cloud refused the file.');
+  const { url, contentType, size } = post(`${record}/attachments`, { operation, name: title, key: stored.key });
+  return { state: 'confirmed', uuid, operation, name: title, url, contentType, size };
 }
 
 function cloudWrite(action, data) {
@@ -194,12 +240,14 @@ function list() {
   return out;
 }
 
-function run(action) {
+async function run(action) {
   if (action === 'list' && process.argv.length === 4) return list();
   const data = input(action);
   const team = cloudId.test(data.project);
   if (team && !signedIn()) return blocked('Sign in to Oner Cloud with `oner login` to use team projects.');
   try {
+    if (action === 'file') return await openFile(data, team);
+    if (action === 'attach') return await attach(data, team);
     if (action === 'search' || action === 'read') return team ? cloudRead(action, data) : personalRead(action, data);
     return team ? cloudWrite(action, data) : personalWrite(action, data);
   } catch (error) {
@@ -211,7 +259,7 @@ const action = process.argv[3];
 if (action === '--help') console.log(usage);
 else {
   try {
-    const result = run(action);
+    const result = await run(action);
     console.log(JSON.stringify(result));
     if (result.state && result.state !== 'confirmed') process.exitCode = 1;
   } catch (error) {

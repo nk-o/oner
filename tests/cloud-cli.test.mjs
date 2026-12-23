@@ -103,6 +103,31 @@ test('agents write cloud records once per operation and see stale edits as confl
   assert.deepEqual(f.cli('search', { project, query: 'receipt', all: true }).items.map((i) => i.status), ['In progress']);
 });
 
+test('agents attach a file from disk to a cloud record and read it back', async (t) => {
+  const f = await fixture(t);
+  const project = 'p-0123456789', uuid = randomUUID(), operation = randomUUID();
+  assert.match(f.cli('file', { project, file: `/files/${'0'.repeat(64)}.png` }, 1).error, /oner login/);
+  await f.signIn();
+  f.cli('create', { project, operation: uuid, title: 'Receipts' });
+  writeFileSync(join(f.checkout, 'report.pdf'), 'pages');
+  const saved = f.cli('attach', { project, uuid, operation, path: 'report.pdf' });
+  assert.equal(f.cli('attach', { project, uuid, operation, path: 'report.pdf' }).url, saved.url);
+  const { attachments } = f.cli('read', { project, uuid }).item;
+  assert.deepEqual(attachments.map((a) => [a.name, a.url]), [['report.pdf', saved.url]]);
+  const { path, size } = f.cli('file', { project, file: saved.url });
+  t.after(() => rmSync(resolve(path, '..'), { recursive: true }));
+  assert.deepEqual([readFileSync(path, 'utf8'), size, statSync(path).mode & 0o777], ['pages', 5, 0o600]);
+  assert.equal(f.cli('file', { project, file: `/files/${'0'.repeat(64)}.png` }, 1).error, 'No such file.');
+  assert.match(f.cli('attach', { project, uuid, operation: randomUUID(), path: 'none.png' }, 1).error, /ENOENT/);
+
+  // The same two commands work on this computer's own records.
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  writeFileSync(join(f.checkout, 'shot.gif'), gif);
+  f.cli('create', { project: 'personal', operation: uuid, title: 'Mine' });
+  const mine = f.cli('attach', { project: 'personal', uuid, operation, path: 'shot.gif' });
+  assert.deepEqual(readFileSync(f.cli('file', { project: 'personal', file: mine.url }).path), gif);
+});
+
 test('an expired session asks to sign in again and never reads local copies of team data', async (t) => {
   const f = await fixture(t);
   await f.signIn();

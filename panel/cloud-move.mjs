@@ -100,7 +100,7 @@ export async function moveProject(body) {
         const key = file.localFile && (files.get(file.localFile) ?? await upload(file.localFile));
         const link = !key && /^https?:\/\//.test(file.url ?? '') ? file.url : undefined;
         if (!key && !link) continue;
-        await api('POST', `/api/records/${id}/attachments`, { body: { operation: own('attach', item.uuid, file.localFile ?? file.url), name: file.title || 'File', ...(key ? { key } : { url: link }) } });
+        await api('POST', `/api/records/${id}/attachments`, { body: { operation: own('attach', item.uuid, file.localFile ?? file.url, file.title), name: file.title || 'File', ...(key ? { key } : { url: link }) } });
       }
     }
     for (const { uuid } of local.next) if (moved.has(uuid)) await api('POST', '/api/next', { body: { record: moved.get(uuid) } });

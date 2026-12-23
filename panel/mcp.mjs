@@ -2,9 +2,11 @@
 // tool names and fields of Oner Cloud's MCP server, so a skill works the same in both modes.
 // It speaks JSON-RPC over stdio, one message per line, and never touches the network.
 import { randomUUID } from 'node:crypto';
+import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
 import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
-import { projects as local } from './projects.mjs';
+import { fileIn, openMedia, readUpload } from './project-media.mjs';
+import { attachMedia, mediaFile, projects as local } from './projects.mjs';
 import { answer, changeWork, isLive, renewWork, workTtlMs } from './work-sessions.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -92,9 +94,31 @@ const tools = {
     },
   },
   read_record: {
-    summary: 'Read a record by its id (such as ON-4) or uuid, with comments',
+    summary: 'Read a record by its id (such as ON-4) or uuid, with comments and files. Open its images and other files with read_file',
     input: object({ id: string('Record id or uuid') }, ['id']),
     run: ({ id }) => record(local(), id),
+  },
+  read_file: {
+    summary: 'Open a file of a record: an image, screenshot or video. An image up to 3.75 MB comes back as an image to look at, and every file with its path on this computer',
+    input: object({ file: string("The file's address from read_record: an attachment's localFile, or a link in the description or a comment, such as /project-media/personal/…") }, ['file']),
+    run: ({ file }) => {
+      const path = mediaFile(fileIn(String(file).trim()));
+      return path ? openMedia(path) : refuse("No such file on this computer. A file of a team project opens with read_file of Oner Cloud's MCP server.");
+    },
+  },
+  attach_file: {
+    summary: "Attach an image or a video on this computer, up to 50 MiB, to a record. The result's url can go into a description or a comment as ![name](url) for an image",
+    input: object({ id: string('Record id or uuid'), operation, name: string('With its extension, such as shot.png'),
+      path: string('The absolute path of the file'), data: string("The file's bytes in base64, when it is not on this computer") }, ['id', 'name']),
+    run: ({ id, operation: op = randomUUID(), name, path, data }) => {
+      if (!path === !data || path && !isAbsolute(path)) refuse('Give an absolute path or data.');
+      const { bytes, error } = path ? readUpload(path) : { bytes: Buffer.from(data, 'base64') };
+      if (error) refuse(error);
+      const { uuid, project } = record(local(), id);
+      const attached = written(attachMedia({ uuid, project, operation: op, name: String(name).trim(), bytes }));
+      renewWork(uuid, client);
+      return attached;
+    },
   },
   read_me: {
     summary: 'The person this computer writes as; assign a record to them with their name',
@@ -200,7 +224,7 @@ export function handle(message) {
       protocolVersion: versions.includes(asked) ? asked : versions[0],
       capabilities: { tools: {} },
       serverInfo: { name: 'oner-local', version: '1' },
-      instructions: 'Oner local projects on this computer. Team projects are in Oner Cloud\'s MCP server.',
+      instructions: 'Oner local projects on this computer. A record\'s images and videos open with read_file; look at them before working on the record. Team projects are in Oner Cloud\'s MCP server.',
     });
   }
   if (method === 'ping') return reply({});
@@ -211,7 +235,9 @@ export function handle(message) {
     const tool = Object.hasOwn(tools, params?.name) ? tools[params.name] : null;
     if (!tool) return error(-32602, `Unknown tool ${params?.name}`);
     try {
-      return reply({ content: [{ type: 'text', text: JSON.stringify(tool.run(params.arguments ?? {}), null, 2) }] });
+      // An image goes as its own block, which a client shows to the model; base64 in text it would only read.
+      const { image, ...data } = tool.run(params.arguments ?? {});
+      return reply({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }, ...(image ? [{ type: 'image', ...image }] : [])] });
     } catch (err) {
       if (!(err instanceof Refusal)) throw err;
       return reply({ isError: true, content: [{ type: 'text', text: err.message }] });

@@ -66,7 +66,10 @@ test('team Markdown uses this connection without changing stored links', () => {
   assert.equal(contentLink(reference, item), reference);
   assert.equal(contentLink(media, first), '/project-media/team/' + alpha + '/' + 'c'.repeat(64) + '.png');
   assert.equal(contentLink(media, item), undefined);
-  assert.equal(contentLink('/files/' + 'c'.repeat(64) + '.png', second), '/cloud-files/' + 'c'.repeat(64) + '.png');
+  // An image an agent attached shows as one; a document stays a link, and so does a file with no connection.
+  assert.equal(contentLink('/files/' + 'c'.repeat(64) + '.png', second), '/project-media/team/' + beta + '/' + 'c'.repeat(64) + '.png');
+  assert.equal(contentLink('/files/' + 'c'.repeat(64) + '.pdf', second), '/cloud-files/' + 'c'.repeat(64) + '.pdf');
+  assert.equal(contentLink('/files/' + 'c'.repeat(64) + '.png', item), '/cloud-files/' + 'c'.repeat(64) + '.png');
 });
 
 test('migrated home, video timestamps and team-relative projects stay navigable', () => {
