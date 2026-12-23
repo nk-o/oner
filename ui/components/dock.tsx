@@ -38,11 +38,10 @@ function Bulk() {
 }
 
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
-function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>}) {
+function Composer({agency, written, saving: [busy, setBusy]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; saving: [boolean, (busy: boolean) => void]}) {
   const {projectFor, workspace} = useProjects();
   const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
   const {draft, store, recovery} = written.current;
-  const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
   const [to, setTo] = useState('backlog');
@@ -122,8 +121,9 @@ export function Dock({toast}: {toast: boolean}) {
   const {chosen} = useDesk();
   const {project} = useProjects();
   const agency = useAgent();
-  // The draft outlives the input, which gives its place to the actions for picked rows.
+  // The draft and its saving outlive the input, which gives its place to the actions for picked rows.
   const draft = useDraft(undefined, 'composer', project), written = useRef(draft);
   written.current = draft;
-  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency} written={written}/></>}</div>;
+  const saving = useState(false);
+  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency} written={written} saving={saving}/></>}</div>;
 }
