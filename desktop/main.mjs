@@ -314,8 +314,6 @@ function buildMenu() {
       { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => contents()?.navigationHistory.goForward() },
       { type: 'separator' },
       { label: 'Home', accelerator: 'Shift+CmdOrCtrl+H', click: () => go('/') },
-      { label: 'Projects', click: () => go('/projects?view=projects') },
-      { label: 'People', click: () => go('/projects?view=people') },
       { type: 'separator' },
       // The page opens its own search on this shortcut, so the item only presses it.
       { label: 'Search…', accelerator: 'CmdOrCtrl+K', registerAccelerator: false, click: () =>
