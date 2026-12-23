@@ -1,8 +1,8 @@
 // What the lists show and what a person does to records from them: answer, order, tick, sort, undo.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { closed, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
+import { buckets, closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
-import { archived, kept, place, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
+import { archived, cap, kept, place, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
 import { change, saveMine, type Mine } from './store';
 
 export const day = 864e5;
@@ -97,9 +97,29 @@ function useDeskState() {
   }
   const restore = (done: Awaited<ReturnType<typeof edit>>['done']) =>
     void edit(done.map(e => edited(e.item, e.changes)), i => done.find(e => recordPath(e.item) === recordPath(i))!.before);
-  async function patch(list: RecordItem[], values: Values, text?: string) {
+  async function patch(list: RecordItem[], values: Values, text?: string, back?: () => Promise<void>) {
     const {done, ok} = await edit(list.filter(canEdit), values);
-    if (ok && text && done.length) show({text, undo: () => { show(null); restore(done); }});
+    if (ok && text && (done.length || back)) show({text, undo: () => { show(null); restore(done); void back?.().catch(failed); }});
+  }
+  const fields: Record<string, string> = {status: 'Status', kind: 'Kind', plan: 'Plan', parentId: 'Main task', executor: 'Executor'};
+  function told(list: RecordItem[], key: string, value: string) {
+    const many = list.length > 1 && list.length + ' ';
+    if (key === 'assignee') return (many ? many + 'given to ' : 'Given to ') + (value || 'nobody');
+    if (key === 'project') return (many ? many + 'moved to ' : 'Moved to ') + (projectFor(value)?.name ?? 'another project');
+    if (key === 'bucket') return 'Filed in ' + buckets[value as keyof typeof buckets];
+    const name = fields[key] ?? cap(key);
+    if (!value) return many ? name + ' cleared on ' + list.length : name + ' cleared';
+    if (value === 'Done') return many ? many + 'done' : 'Done';
+    return (many || name + ' ') + 'set to ' + (key === 'kind' ? cap(value) : value);
+  }
+  // One field picked for one or several records, the same from the card, a menu or the bar for picked ones.
+  async function set(list: RecordItem[], key: string, value: string) {
+    try {
+      // A task sent to the backlog leaves Next too, where it would stay on top of the work.
+      const queued = key === 'status' && value === 'Backlog' ? next.filter(i => list.includes(i)) : [];
+      const back = queued.length ? await unqueue(queued) : undefined;
+      await patch(list, {[key]: value || null}, told(list, key, value), back);
+    } catch (error) { failed(error); }
   }
 
   const moveNext = (list: {uuid: string; scope?: string}[], body: Pick<Mine & {action: 'next'}, 'after' | 'remove'>) => change(data => {
@@ -116,11 +136,16 @@ function useDeskState() {
       if (ok) show({text: list.length > 1 ? list.length + ' added to Next' : 'Added to Next', undo: () => { show(null); restore(done); void moveNext(list, {remove: true}).catch(failed); }});
     } catch (error) { failed(error); }
   }
+  // Takes records out of Next and returns what puts each back behind the one it followed.
+  async function unqueue(list: RecordItem[]) {
+    const spots = list.map(item => { const mine = next.filter(i => i.scope === item.scope); return {item, after: mine[mine.indexOf(item) - 1]?.uuid ?? null}; });
+    await moveNext(list, {remove: true});
+    return async () => { for (const {item, after} of spots) await moveNext([item], {after}); };
+  }
   async function fromNext(item: RecordItem) {
-    const at = next.filter(i => i.scope === item.scope), after = at[at.indexOf(item) - 1]?.uuid ?? null;
     try {
-      await moveNext([item], {remove: true});
-      show({text: 'Moved to the backlog', undo: () => { show(null); void moveNext([item], {after}).catch(failed); }});
+      const back = await unqueue([item]);
+      show({text: 'Moved to the backlog', undo: () => { show(null); void back().catch(failed); }});
     } catch (error) { failed(error); }
   }
   // Local and team records keep separate orders, so a record moves among its own.
@@ -160,12 +185,22 @@ function useDeskState() {
     if (next) await moveNext([{uuid, scope}], {});
     return {uuid, scope};
   }
-  async function create(record: NewRecord) {
-    const {next, kind} = record;
+  // `undone` gets the words back once the record is taken away again.
+  async function create(record: NewRecord, undone?: () => void) {
+    const {next, kind, project} = record;
     try {
       const {uuid, scope} = await put(record);
-      show({text: next ? 'Added to Next' : isDocument(kind) ? 'Added to documents' : 'Added to the backlog', href: recordPath({uuid, scope})});
-      return {uuid, scope};
+      const target = projectFor(project)!, ref = {uuid, scope}, gone = {status: 'Canceled', bucket: 'archive'};
+      show({text: (next ? 'Added to Next' : isDocument(kind) ? 'Added to documents' : 'Added to the backlog') + (place.project ? '' : ' in ' + target.name), href: recordPath(ref), undo: async () => {
+        show(null);
+        try {
+          // The list may not have the record yet, so what it was created with stands for what it holds.
+          await change(data => withItems(data, new Map([[recordPath(ref), i => edited(i, gone)]])),
+            () => save({action: 'edit', uuid, changes: gone, before: {status: 'To do', bucket: homeBucket(kind)}}, target));
+          undone?.();
+        } catch (error) { failed(error); }
+      }});
+      return ref;
     } catch (error) { failed(error); }
   }
   const file = (project: string, plan: Plan) => put({...plan, uuid: plan.id, project});
@@ -256,7 +291,7 @@ function useDeskState() {
     const project = noteProject(note);
     if (!project) { show({text: 'Open a project, or name it in the note', alert: true}); return 0; }
     const [title, ...lines] = unprefixed(note.text).split('\n');
-    return await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')}) ? dropNote(note) : 0;
+    return await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')}, () => void addNotes([note.text])) ? dropNote(note) : 0;
   }
 
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
@@ -264,7 +299,7 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, toNext, fromNext, reorder, answer, create, file, addTo,
+    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 

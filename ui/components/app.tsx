@@ -6,6 +6,7 @@ import { Modal, Pop, Tip } from './controls';
 import { DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
+import { ContextMenu } from './menu';
 import { behind, Context, kept, params, place, placePath, tabs, useProjects, view } from './model';
 import { Notes } from './notes';
 import { ProjectInfo } from './project';
@@ -73,6 +74,7 @@ function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: s
   const size = useSideWidth();
   const grouping = useGrouping();
   const [drawer, setDrawer] = useState(false);
+  const about = useState(false);
   const opened = params.has('item'), here = placePath(place);
   const onTop = useSyncExternalStore(watchNarrow, () => narrow.matches) && opened;
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
@@ -90,7 +92,7 @@ function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: s
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark}/>
     <div className="o-main" role="main" data-notes={shown && !covered || undefined}>
       <header className="o-bar"><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
-          {project && <Pop label="About this project" align="start" className="o-slip" trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
+          {project && <Pop label="About this project" align="start" className="o-slip" state={about} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <ProjectInfo project={project}/></Pop>}</span>
         <Tabs/><span className="o-to"><Unsaved/><People/>
           <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></header>
@@ -100,6 +102,7 @@ function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: s
       <Dock toast={!onTop}/></div>
     {opened && <aside className="o-panel" aria-label="Record" key={page}><Opened waiting={waiting} read={read}>{onTop && <Toast/>}</Opened></aside>}
     {sorting && <Sorter/>}
+    <ContextMenu about={id => { if (id !== project?.id) navigate(placePath({project: id, tab: 'today'})); setDrawer(false); about[1](true); }}/>
   </div>;
 }
 

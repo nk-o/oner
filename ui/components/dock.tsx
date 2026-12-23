@@ -8,8 +8,10 @@ import { Picker } from './controls';
 import { useDesk } from './desk';
 import { useDraft } from './forms';
 import { TypeMark, typeOf } from './list';
-import { cap, choices, kept, place, recordPath, useProjects, type Values } from './model';
+import { useShared } from './menu';
+import { cap, choices, kept, place, recordPath, useProjects } from './model';
 import { Initial, ProjectPicker } from './rows';
+import { Status, statusOptions } from './status';
 
 export function Toast() {
   const {toast, show} = useDesk();
@@ -19,19 +21,19 @@ export function Toast() {
 }
 
 function Bulk() {
-  const {items, roster} = useProjects();
-  const {chosen, clear, toNext, patch, family, isMe} = useDesk();
+  const {items} = useProjects();
+  const {chosen, clear, toNext, patch, set, family, isMe} = useDesk();
   const list = items.filter(i => chosen.has(recordPath(i)));
   const inside = family(list).length - list.length;
-  // People differ between workspaces, so only those every picked record can be given to are offered.
-  const names = list.map(i => roster(i.scope)).reduce((shared, names) => shared.filter(name => names.includes(name)), roster(list[0]?.scope));
-  const act = (values: Values, done: string, all = list) => { void patch(all, values, list.length + ' ' + done); clear(); };
+  const names = useShared(list);
+  const pick = (key: string) => (value: string) => { void set(list, key, value); clear(); };
   return <div className="o-composer o-bulk" role="toolbar" aria-label="Change selected"><b>{list.length} selected{inside > 0 && <small> and {inside} open subtasks</small>}</b>
     <button type="button" className="o-chip" onClick={() => { void toNext(list); clear(); }}>Do next</button>
-    <Picker label="Priority" value="" missing="Priority" options={choices(priorities)} onChange={value => act({priority: value}, 'set to ' + value)}/>
+    <Picker label="Status" value="" missing="Status" options={statusOptions('Backlog')} separateAt="Backlog" icon={value => value && <Status value={value}/>} onChange={pick('status')}/>
+    <Picker label="Priority" value="" missing="Priority" options={choices(priorities)} onChange={pick('priority')}/>
     {!!names.length && <Picker label="Assign" value="" missing="Assign" options={choices(names.toSorted((a, b) => Number(isMe(b)) - Number(isMe(a))))}
-      icon={name => name && <Initial name={name} scope={list[0]?.scope}/>} onChange={value => act({assignee: value}, 'given to ' + value)}/>}
-    <button type="button" className="o-chip" data-danger onClick={() => act({status: 'Canceled'}, 'dropped', family(list))}>Drop</button>
+      icon={name => name && <Initial name={name} scope={list[0]?.scope}/>} onChange={pick('assignee')}/>}
+    <button type="button" className="o-chip" data-danger onClick={() => { void patch(family(list), {status: 'Canceled'}, list.length + ' dropped'); clear(); }}>Drop</button>
     <button type="button" className="o-act" aria-label="Clear selection" onClick={clear}><X size={17}/></button></div>;
 }
 
@@ -84,7 +86,10 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
     }
     if (!target || stale) return;
     setBusy(true);
-    if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'})) {
+    const from = place.project;
+    // Undo gives the words back where they were written, unless something else is being written there by then.
+    const undone = () => { if (place.project === from && input.current && !input.current.value) store({values: {...values, projectId: target.id, uuid: crypto.randomUUID()}}); };
+    if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) {
       if (!place.project) kept('composer-project', target.id);
       store(null);
       setMode('');

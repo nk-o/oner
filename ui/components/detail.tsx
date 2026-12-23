@@ -5,8 +5,9 @@ import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs
 import { bareLink } from './link';
 import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
-import { agents, clean, Context, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, clean, Context, placePath, recordPath, useProjects, when, type RecordItem } from './model';
 import { Agent, External, Initial, ItemRow } from './rows';
+import { desktop } from './settings-desktop';
 
 function TextBlock({text,item}: {text:string; item:RecordItem}) {
   return <div className="prose">{clean(text).split('\n').map((line,i) => {
@@ -33,13 +34,18 @@ function TextBlock({text,item}: {text:string; item:RecordItem}) {
   })}</div>;
 }
 
+const appLink = (path: string) => desktop ? 'oner://open' + path : new URL(path, location.origin).href;
+/** An address that opens elsewhere: a team record on the web, anything else in the app that keeps it. */
+export const recordLink = (item: RecordItem) => item.link ?? appLink(recordPath(item));
+export const projectLink = (id: string) => appLink(placePath({project: id, tab: 'today'}));
+export const promptFor = (item: RecordItem) => ['Study ' + item.id + (isDocument(item.kind) ? ' and summarize it.' : ' and start implementation.'), recordLink(item), item.url].filter(Boolean).join('\n');
+
 export function CopyPrompt({item}: {item: RecordItem}) {
   const [copied,setCopied] = useState(false);
   const [manual,setManual] = useState('');
   return <div className="copy">
     <button type="button" onClick={async () => {
-      const instruction = 'Study ' + item.id + (isDocument(item.kind) ? ' and summarize it.' : ' and start implementation.');
-      const text = [instruction, new URL(recordPath(item),location.origin).href, item.url].filter(Boolean).join('\n');
+      const text = promptFor(item);
       try { await navigator.clipboard.writeText(text); setCopied(true); setManual(''); }
       catch { setManual(text); }
     }}>Copy prompt</button>

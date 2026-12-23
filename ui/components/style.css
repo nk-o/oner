@@ -8,7 +8,7 @@ p, h1, h2, h3, figure { margin: 0; }
 button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; border: 0; background: none; min-width: 0; }
 button, summary { cursor: pointer; }
 button { min-height: 38px; padding: 6px 10px; border-radius: 12px; font-size: 14px; font-weight: 480; }
-:where(button:enabled):hover, .row:hover, .trigger[data-popup-open] { background: var(--hover); }
+:where(button:enabled):hover, .row:hover, .row[data-menu], .trigger[data-popup-open] { background: var(--hover); }
 button:active, .row:active { background: #e8e8eb; }
 :focus-visible { outline: 2px solid #6b54b5; outline-offset: 2px; }
 [hidden], [role=alert]:empty, .recovery:empty, .actions:empty { display: none !important; }

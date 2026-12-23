@@ -505,6 +505,32 @@ test('a person can comment while a question stays open, and Undo follows a chang
   assert.deepEqual(writes.slice(1).map(w => w.changes.priority), ['High', null]);
 });
 
+test('a right click changes one task or every picked one, and Undo follows a change on the card', chromiumTest, async t => {
+  const { page, writes } = await deskPage(t, { width: 1280, height: 870 });
+  const saved = async (count, key) => { for (let i = 0; i < 50 && writes.length < count; i++) await page.waitForTimeout(20); return writes.splice(0).map(w => [w.uuid, w.changes[key]]); };
+  await page.goto(origin + '?tab=backlog');
+  await page.locator('.o-row', { hasText: 'Plain task' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Status/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Paused' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.deepEqual(await saved(2, 'status'), [['u-B-1', 'Paused'], ['u-B-1', 'To do']]);
+
+  for (const title of ['Plain task', 'Another task']) await page.getByRole('button', { name: 'Select ' + title }).click();
+  await page.locator('.o-row', { hasText: 'Another task' }).click({ button: 'right' });
+  await page.getByRole('menu', { name: '2 selected' }).getByRole('menuitem', { name: /^Assignee/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Sam' }).click();
+  assert.deepEqual((await saved(2, 'assignee')).sort(), [['u-B-1', 'Sam'], ['u-B-2', 'Sam']]);
+  await page.getByRole('toolbar', { name: 'Change selected' }).waitFor({ state: 'detached' });
+  // Everything else keeps the system's menu.
+  assert.ok(await page.locator('.o-tabs a').first().evaluate(e => e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))));
+
+  await page.goto(origin + '?item=u-B-1');
+  await page.getByRole('combobox', { name: 'Status' }).click();
+  await page.getByRole('option', { name: 'In progress' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.deepEqual(await saved(2, 'status'), [['u-B-1', 'In progress'], ['u-B-1', 'To do']]);
+});
+
 test('History keeps finished work of any age', chromiumTest, async t => {
   const page = await projectsPage(t, { projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},
     items: [{ id: 'O-1', uuid: 'old', project: 'personal', title: 'Finished long ago', kind: 'task', bucket: 'work', status: 'Done', comments: [], updatedAt: '2024-03-05T10:00:00.000Z' }] });

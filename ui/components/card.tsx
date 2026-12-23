@@ -21,9 +21,9 @@ const {archive: _, ...openBuckets} = buckets;
 
 function Fields({item}: {item: RecordItem}) {
   const {items, originals, projects, original, subtasks, parentOf} = useProjects();
-  const {patch, canEdit} = useDesk();
+  const {set: change, canEdit} = useDesk();
   const editable = canEdit(item), main = parentOf(item);
-  const set = (key: string) => (value: string) => void patch([item], {[key]: value || null});
+  const set = (key: string) => (value: string) => void change([item], key, value);
   const scoped = items.filter(i => i.scope === item.scope && current(i));
   // A main task comes from the same project and is never this record or one below it.
   const below = new Set(subtasks(item));
@@ -101,7 +101,7 @@ function CommentBox({item}: {item: RecordItem}) {
 
 export function Card({item, children}: {item: RecordItem; children?: ReactNode}) {
   const {roster, original, projectFor, parentOf} = useProjects();
-  const {patch, toNext, canEdit, backlog, isNext} = useDesk();
+  const {patch, set: change, toNext, canEdit, backlog, isNext} = useDesk();
   const close = () => navigate(behind ?? placePath({project: item.project, tab: 'today'}));
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -111,7 +111,7 @@ export function Card({item, children}: {item: RecordItem; children?: ReactNode})
     return () => removeEventListener('keydown', key);
   });
   const editable = canEdit(item), main = parentOf(item), paper = isDocument(item.kind);
-  const set = (key: string) => (value: string) => void patch([item], {[key]: value || null});
+  const set = (key: string) => (value: string) => void change([item], key, value);
   // These buttons leave the card once they did their work, so the keyboard moves on to the one that stays.
   const act = (event: MouseEvent<HTMLElement>, change: Promise<unknown>) => { void change; event.currentTarget.parentElement!.querySelector<HTMLElement>('[aria-label="More details"]')?.focus(); };
   const names = roster(item.scope), level = priorityLevel(item.priority);

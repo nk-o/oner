@@ -1,11 +1,10 @@
-// The one row every list uses, its menu, and a question that opens in place.
+// The one row every list uses, and a question that opens in place.
 import { useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowUp, Check, ChevronDown, ChevronRight, Ellipsis, GripVertical } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
-import { closed, homeBucket, isDocument, priorities, priorityLevel } from '../project-model.mjs';
+import { ArrowUp, Check, ChevronDown, GripVertical } from 'lucide-react';
 import { Tip } from './controls';
-import { age, open, paper, useDesk, working } from './desk';
-import { archived, recordPath, useProjects, type RecordItem } from './model';
+import { age, open, useDesk, working } from './desk';
+import { RowMenu } from './menu';
+import { recordPath, useProjects, type RecordItem } from './model';
 import { artworkKind, Initial, Kind, Mark, SubtaskCount } from './rows';
 
 export type Type = 'feature' | 'bug' | 'check' | 'preview' | 'export' | 'task' | 'document';
@@ -43,38 +42,6 @@ export function Fold({items, shown, children}: {items: RecordItem[]; shown: numb
       {all ? 'Show fewer' : items.length - shown + ' more'}<ChevronDown size={14}/></button>}</>;
 }
 
-function RowMenu({item}: {item: RecordItem}) {
-  const {toNext, fromNext, reorder, patch, family, isNext, next} = useDesk();
-  const {roster} = useProjects();
-  const act = (label: string, run: () => void, danger = false) => <Menu.Item className="option" data-danger={danger || undefined} onClick={run}>{label}</Menu.Item>;
-  const pick = (label: string, value: string, none: string, options: readonly string[], set: (value: string) => void) => <Menu.SubmenuRoot>
-    <Menu.SubmenuTrigger className="option" openOnHover delay={80}>{label}<small>{value || none}</small><ChevronRight size={15}/></Menu.SubmenuTrigger>
-    <Menu.Portal><Menu.Positioner className="overlay" sideOffset={4} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu">
-      <Menu.RadioGroup value={value} onValueChange={set}>{[...options, ''].map(name => <Menu.RadioItem key={name} className="option" value={name} closeOnClick>
-        {name || none}<Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup>
-    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.SubmenuRoot>;
-  const mine = next.filter(i => i.scope === item.scope), at = mine.indexOf(item);
-  const line = <Menu.Separator className="o-line"/>;
-  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" className="o-act" aria-label={'More for ' + item.title}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
-      {archived(item) ? act('Restore', () => void patch([item], {bucket: homeBucket(item.kind)}, 'Restored')) :
-        closed(item) ? act('Reopen', () => void patch([item], {status: 'To do'}, 'Reopened')) : <>
-          {isNext(item) ? <>
-            {at > 0 && act('Move up', () => reorder(item, mine[at - 1]))}
-            {at < mine.length - 1 && act('Move down', () => reorder(item, mine[at + 1]))}
-            {act('Move to the backlog', () => void fromNext(item))}
-          </> : !paper(item) && !working(item) && act('Do next', () => void toNext([item]))}
-          {!isDocument(item.kind) && act('Mark done', () => void patch([item], {status: 'Done'}, 'Done'))}
-          {line}
-          {pick('Priority', priorityLevel(item.priority) ?? '', 'None', priorities, value => void patch([item], {priority: value || null}, value ? 'Priority set to ' + value : 'Priority cleared'))}
-          {pick('Assignee', item.assignee ?? '', 'Nobody', roster(item.scope), value => void patch([item], {assignee: value || null}, 'Given to ' + (value || 'nobody')))}
-          {line}
-          {isDocument(item.kind) ? act('Archive', () => void patch([item], {bucket: 'archive'}, 'Archived')) :
-            act('Drop', () => void patch(family([item]), {status: 'Canceled'}, 'Dropped'), true)}
-        </>}
-    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
-}
-
 const Quick = ({label, title, icon, run}: {label: string; title: string; icon: ReactNode; run: () => void}) =>
   <Tip label={label}><button type="button" className="o-act" aria-label={label + ': ' + title} onClick={run}>{icon}</button></Tip>;
 
@@ -91,7 +58,7 @@ export function Row({item, end, order, plain, home}: {item: RecordItem; end?: Re
     choose(from < 0 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1), !on);
     anchor = id;
   };
-  return <div className="o-row" data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordPath(opened) === id || undefined}
+  return <div className="o-row" data-record={id} data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordPath(opened) === id || undefined}
     draggable={order || undefined}
     onDragStart={event => { event.dataTransfer.setData('text/oner', id); event.dataTransfer.effectAllowed = 'move'; }}
     onDragOver={event => { if (order && event.dataTransfer.types.includes('text/oner')) { event.preventDefault(); event.currentTarget.dataset.over = ''; } }}
@@ -122,7 +89,7 @@ export function Asked({item, shown, show, home}: {item: RecordItem; shown: boole
   const {item: opened} = useProjects();
   const current = !!opened && recordPath(opened) === recordPath(item);
   return <div className="o-question" data-open={shown || undefined}>
-    <div className="o-row" data-current={current || undefined}>
+    <div className="o-row" data-record={recordPath(item)} data-current={current || undefined}>
       <button type="button" className="o-pick" aria-expanded={shown} aria-label={(shown ? 'Fold ' : 'Unfold ') + item.title} onClick={() => show(!shown)}><Art item={item}/></button>
       {shown || current ? <a href={recordPath(item)}><span>{item.title}</span></a> :
         <button type="button" className="o-name" aria-expanded={false} onClick={() => show(true)}><span>{item.title}</span></button>}

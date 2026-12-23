@@ -159,6 +159,14 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.reload();
   await section('Next').waitFor();
   assert.deepEqual(await titles('Next'), ['Paint the fence', 'Clear the paths']);
+  // A right click sends a task back to the backlog, and Undo returns its status and its place.
+  await section('Next').locator('.o-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Status/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Backlog' }).click();
+  await until(() => projects().next.length === 1 && item(fence).status === 'Backlog');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(() => projects().next[0].uuid === fence && item(fence).status === 'To do');
+  assert.deepEqual(await titles('Next'), ['Paint the fence', 'Clear the paths']);
 
   // Each pasted line is a note; a note that names a project becomes a task there; only the cross closes the card.
   await page.getByRole('button', { name: 'Notes', exact: true }).click();
@@ -334,6 +342,16 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await until(() => projects().items.some(i => i.title === 'Look up gardening tips'));
   assert.equal(projects().items.find(i => i.title === 'Look up gardening tips').project, 'personal');
   await until(() => projects().notes.length === 1);
+  // Undo after adding takes the task out of the lists and gives its words back.
+  const added = page.getByRole('textbox', { name: 'New record' });
+  await added.fill('Garden: Sweep the yard\nBefore Friday');
+  await added.press('Enter');
+  await until(() => projects().items.some(i => i.title === 'Sweep the yard'));
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(async () => await added.inputValue() === 'Garden: Sweep the yard\nBefore Friday', 'the words are back');
+  const { status, bucket } = projects().items.find(i => i.title === 'Sweep the yard');
+  assert.deepEqual([status, bucket], ['Canceled', 'archive']);
+  await added.fill('');
   await notes.getByRole('checkbox', { name: 'Done: Call the shop at noon' }).click();
   await until(() => projects().notes[0].done);
   await page.keyboard.press('Escape');
