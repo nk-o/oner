@@ -39,7 +39,7 @@ function Bulk() {
 
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
 function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
-  const {projectFor, workspace, project} = useProjects();
+  const {projectFor, workspace, project, address, drafts} = useProjects();
   const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
   const {draft, store, recovery} = useDraft(undefined, 'composer', project);
   const [busy, setBusy] = useState(false);
@@ -88,8 +88,9 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
     }
     if (!target || stale) return;
     setBusy(true);
-    // Undo gives the words back wherever the input is by then, still bound for their project, unless something else is being written.
-    const undone = () => { if (!input.current?.value) latest.current({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
+    // Undo gives the words back wherever the input is by then, still bound for their project, unless something else is being written,
+    // also while the actions for picked rows stand in the input's place.
+    const undone = () => { if (!input.current?.value && !drafts.read(address(undefined, 'composer'))?.values.text) latest.current({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
     if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) {
       if (!place.project) kept('composer-project', target.id);
       store(null);

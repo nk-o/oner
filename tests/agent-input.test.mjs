@@ -374,6 +374,15 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.getByRole('button', { name: 'Kind: Document' }).waitFor();
   const { status, bucket } = projects().items.find(i => i.title === 'Sweep the yard');
   assert.deepEqual([status, bucket], ['Canceled', 'archive']);
+  // Words typed since stay, also while the actions for picked rows stand in the input's place.
+  await added.press('Enter');
+  await until(() => projects().items.filter(i => i.title === 'Sweep the yard').length === 2);
+  await added.fill('Typed since');
+  await page.getByRole('button', { name: 'Select Paint the fence' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(() => projects().items.filter(i => i.title === 'Sweep the yard').every(i => i.status === 'Canceled'));
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  assert.equal(await added.inputValue(), 'Typed since');
   await added.fill('');
   await notes.getByRole('checkbox', { name: 'Done: Call the shop at noon' }).click();
   await until(() => projects().notes[0].done);
