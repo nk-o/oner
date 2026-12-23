@@ -7,7 +7,7 @@ import { age, open, useDesk, working } from './desk';
 import { Article, CopyPrompt } from './detail';
 import { DraftCopy, useDraft } from './forms';
 import { Art, Replies } from './list';
-import { agents, archived, behind, choices, current, placePath, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, archived, behind, choices, current, params, placePath, recordPath, useProjects, when, type RecordItem } from './model';
 import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
 import { Status, statusOptions } from './status';
 import { navigate, usePanel, wake } from './store';
@@ -87,15 +87,18 @@ function CommentBox({item}: {item: RecordItem}) {
       store(null);
       try { await say(item, values.uuid, text.trim()); }
       catch (error) {
-        // Words that were not saved come back to the form, or wait under Recover a draft beside newer ones.
-        if (!typed.current) store({values});
-        else try { drafts.saveCopy(address(item, 'composer'), values.uuid, {values}); } catch {}
+        // Words that were not saved come back to the form, or wait under Recover a draft beside newer ones. A card
+        // opened anew holds words this one does not see. The answer may be what was lost, so words changed since
+        // are another comment.
+        const key = address(item, 'composer'), kept = {values: {...values, tried: '1'}};
+        if (box.current ? !typed.current : params.get('item') !== item.uuid && !drafts.read(key)) store(kept);
+        else try { drafts.saveCopy(key, values.uuid, kept); } catch {}
         if (box.current) setError((error as Error).message);
         else show({text: (error as Error).message, alert: true});
       }
     }}>
       <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text}
-        onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: draft?.values.uuid ?? crypto.randomUUID(), ...(version && {version})}} : null)}
+        onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: !draft || draft.values.tried ? crypto.randomUUID() : draft.values.uuid, ...(version && {version})}} : null)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } }}/>
       <button type="submit" className="o-send" aria-label="Send comment" disabled={stale || !text.trim()}><ArrowUp size={17}/></button>
     </form>

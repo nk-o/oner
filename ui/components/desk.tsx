@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { buckets, closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
 import { archived, cap, kept, place, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
-import { change, saveMine, type Mine } from './store';
+import { change, saveMine, usePanel, type Mine } from './store';
 
 export const day = 864e5;
 export const time = (date?: string | null) => Date.parse(date ?? '') || 0;
@@ -55,6 +55,7 @@ const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordIt
 function useDeskState() {
   const ctx = useProjects();
   const {items, projects, save, subtasks, fold, projectFor, workspace, workspaces, me, address, drafts, warning} = ctx;
+  usePanel(state => state.minute);
   const [toast, setToast] = useState<Toast>(null);
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
@@ -91,7 +92,7 @@ function useDeskState() {
     if (edits.length) await change(data => withItems(data, new Map(edits.filter(e => !refused.has(e)).map(e => [recordPath(e.item), i => edited(i, e.changes)]))), async () => {
       for (let at = 0; at < edits.length; at += 6) await Promise.all(edits.slice(at, at + 6).map(e =>
         save({action: 'edit', uuid: e.item.uuid, changes: e.changes, before: e.before}, e.item).then(() => { done.push(e); }, error => { refused.add(e); errors.push(error); })));
-    });
+    }, edits.length > 6);
     if (errors.length) failed(errors.length === 1 && edits.length === 1 ? errors[0] : new Error(errors.length + ' of ' + edits.length + ' did not save. ' + errors[0].message));
     return {done, ok: !errors.length};
   }
@@ -128,7 +129,7 @@ function useDeskState() {
     if (body.remove) return {...data, next: rest};
     const at = body.after === null ? rest.findIndex(n => n.scope === list[0].scope) : body.after ? rest.findIndex(n => n.uuid === body.after && n.scope === list[0].scope) + 1 : rest.length;
     return {...data, next: rest.toSpliced(at < 0 ? rest.length : at, 0, ...list.map(({uuid, scope}) => ({uuid, scope})))};
-  }, async () => { for (const {uuid, scope} of list) await saveMine({action: 'next', uuid, ...body}, scope); });
+  }, async () => { for (const {uuid, scope} of list) await saveMine({action: 'next', uuid, ...body}, scope); }, list.length > 1);
   async function toNext(list: RecordItem[]) {
     try {
       await moveNext(list, {});
@@ -199,6 +200,9 @@ function useDeskState() {
     return change(data => withItems(data, new Map([[recordPath(item), i => i.comments.some(c => c.id === id) ? i : {...i, comments: [...i.comments, said]}]])),
       () => save({action: 'comment', uuid: item.uuid, id, text}, item), true);
   };
+  // The title and text of a record, saved from its card.
+  const write = (item: RecordItem, changes: Values, before: Values) =>
+    change(data => withItems(data, new Map([[recordPath(item), i => edited(i, changes)]])), () => save({action: 'edit', uuid: item.uuid, changes, before}, item));
   // `undone` gets the words back once the record is taken away again.
   async function create(record: NewRecord, undone?: () => void) {
     const {uuid, next, kind, project} = record;
@@ -233,7 +237,7 @@ function useDeskState() {
   // Returns how many of the changes were saved, so the card can keep the words of the others.
   async function writeNotes(apply: (list: Note[]) => Note[], bodies: [Mine, string?][]) {
     let saved = 0;
-    try { await change(data => ({...data, notes: apply(data.notes ?? [])}), async () => { for (const [body, scope] of bodies) { await saveMine(body, scope); saved++; } }); }
+    try { await change(data => ({...data, notes: apply(data.notes ?? [])}), async () => { for (const [body, scope] of bodies) { await saveMine(body, scope); saved++; } }, bodies.some(([body]) => 'text' in body)); }
     catch (error) { failed(error); }
     return saved;
   }
@@ -316,7 +320,7 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, put, say, file, addTo,
+    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, put, say, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 

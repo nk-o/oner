@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Modal, Summary } from './controls';
+import { useDesk } from './desk';
 import type { Refusal } from './store';
 import { useProjects, type Destination, type DraftTarget, type RecordItem, type Values } from './model';
 
@@ -80,7 +81,8 @@ export function Edit({item, fields, label, children}: {
   item: RecordItem; fields: Fields; label: string;
   children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean, busy:boolean) => ReactNode;
 }) {
-  const {save,workspaceLabel} = useProjects();
+  const {workspaceLabel} = useProjects();
+  const {write} = useDesk();
   const {draft,store,recovery,changed} = useDraft(item,label);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -116,7 +118,7 @@ export function Edit({item, fields, label, children}: {
         if (previous !== value) { changes[key] = value; before[key] = previous; }
       }
       if (changes.title === null) throw new Error('Enter a title.');
-      const result = Object.keys(changes).length ? await save({action:'edit',uuid:item.uuid,changes,before},item) : {};
+      const result = Object.keys(changes).length ? await write(item,changes,before) : {};
       setSubmitted({item,fields:patch.values});
       setFocused(undefined);
       store(null);

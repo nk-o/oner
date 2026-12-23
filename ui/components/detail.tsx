@@ -79,29 +79,40 @@ function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
 }
 
 function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
-  const {put} = useDesk();
+  const {put,show} = useDesk();
+  const {address,drafts} = useProjects();
   const [open,setOpen] = useState(false);
   const [title,setTitle] = useState('');
   const [error,setError] = useState('');
+  // Titles that were not saved: the field offers them again one by one, each under the id it was sent with.
+  const [lost,setLost] = useState<{uuid:string; title:string}[]>([]);
+  const form = useRef<HTMLFormElement>(null);
   if (!open) return <button type="button" className="add-subtask" onClick={() => setOpen(true)}>
     <span aria-hidden="true">+</span>{first ? 'Add a subtask' : 'Add subtask'}</button>;
-  return <form className="subtask-form" onSubmit={async event => {
+  return <form ref={form} className="subtask-form" onSubmit={async event => {
     event.preventDefault();
     if (!title.trim()) return;
-    setTitle('');
-    setError('');
-    try { await put({uuid:crypto.randomUUID(),project:item.project,kind:'task',title:title.trim(),parentId:item.id}); }
+    const sent = lost.find(l => l.title === title.trim()) ?? {uuid:crypto.randomUUID(),title:title.trim()};
+    const rest = lost.filter(l => l !== sent);
+    setLost(rest);
+    setTitle(rest[0]?.title ?? '');
+    try { await put({...sent,project:item.project,kind:'task',parentId:item.id}); }
     catch (problem) {
-      // Words typed since stay, so the message carries the ones that were not saved.
-      setTitle(typed => typed || title);
-      setError('“' + title.trim() + '” was not saved. ' + (problem as Error).message);
+      const {message} = problem as Error;
+      setLost(list => [...list,sent]);
+      setTitle(typed => typed || sent.title);
+      setError(message);
+      if (form.current) return;
+      // The card is gone, so the words wait in the input at the bottom.
+      try { drafts.saveCopy(address(undefined,'composer'),sent.uuid,{values:{text:sent.title,uuid:crypto.randomUUID()}}); } catch {}
+      show({text:'“' + sent.title + '” was not saved. ' + message,alert:true});
     }
   }}>
     <Status value="To do"/>
     <input autoFocus aria-label="New subtask" placeholder="Subtask title, Enter to add another" value={title}
-      onChange={event => setTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); setTitle(''); setError(''); } }}/>
+      onChange={event => setTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); setTitle(''); setLost([]); } }}/>
     <button type="submit" className="primary" disabled={!title.trim()}>Add</button>
-    {error && <p role="alert">{error}</p>}
+    {!!lost.length && <p role="alert">{lost.map(l => '“' + l.title + '”').join(', ')} {lost.length > 1 ? 'were' : 'was'} not saved. {error}</p>}
   </form>;
 }
 

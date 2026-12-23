@@ -605,27 +605,39 @@ test('Settings on a phone keeps its section picker clear of the cross', chromium
   assert.ok(picker.x + picker.width <= cross.x, `${picker.x + picker.width} <= ${cross.x}`);
 });
 
-test('a team record, a comment and a new task show before the server answers, and refused words come back', chromiumTest, async t => {
+// A team page whose writes, and at first its reads of a text, wait until the test lets them go or refuses them.
+async function heldPage(t) {
   const scope = 'a'.repeat(64), project = `team:${scope}:p-0123456789`;
   const record = (n, title) => ({ id: 'T-' + n, uuid: `aaaaaaaa-0000-4000-8000-00000000000${n}`, scope, shared: true, project, title, description: '', status: 'To do', kind: 'task',
     bucket: 'work', comments: [], createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z' });
   const data = { me: 'Rae', cloud: 'signed_in', items: [record(1, 'Fix the cart'), record(2, 'Water the roses')], people: ['Rae'], projectAliases: {}, projects: [{ id: project, name: 'Shop', scope, shared: true }],
     workspaces: { [scope]: { name: 'Team', version: 'v1', people: ['Rae'], writer: 'Rae', avatars: {}, members: [{ id: 'm', name: 'Rae' }], memberId: 'm' } } };
   const page = await projectsPage(t, {});
-  // Every write, and at first every read of a text, waits here until the test lets it go or refuses it.
-  const waiting = [];
-  let reads = true;
+  const waiting = [], texts = {}, held = { reads: true };
   await page.route('**/api/projects*', async route => {
-    const query = new URL(route.request().url()).searchParams, write = route.request().method() === 'POST';
-    if (!write && !query.has('record')) return route.fulfill({ json: data });
-    const ok = !write && !reads || await new Promise(done => waiting.push(done));
+    const query = new URL(route.request().url()).searchParams, body = route.request().method() === 'POST' && route.request().postDataJSON();
+    if (!body && !query.has('record')) return route.fulfill({ json: data });
+    const uuid = body ? body.uuid : query.get('record'), description = texts[uuid] ?? 'Text of ' + uuid.at(-1);
+    const ok = !body && !held.reads || await new Promise(done => waiting.push(Object.assign(done, { write: !!body })));
     if (!ok) return route.fulfill({ status: 400, json: { error: 'The shop is closed.' } });
-    if (write) return route.fulfill({ json: { uuid: route.request().postDataJSON().uuid } });
-    return route.fulfill({ json: { item: { uuid: query.get('record'), scope, description: 'Text of ' + query.get('record').at(-1), comments: [] } } });
+    if (body.changes?.description) texts[uuid] = body.changes.description;
+    return route.fulfill({ json: body ? { uuid } : { item: { uuid, scope, description, labels: ['Paint'], comments: [] } } });
   });
-  const answer = async ok => { for (let i = 0; !waiting.length; i++) { assert.ok(i < 100, 'a request came'); await page.waitForTimeout(20); } waiting.shift()(ok); };
+  // Answers the request that waits longest, or the longest waiting write.
+  const answer = async (ok, write = false) => {
+    for (let i = 0; ; i++) {
+      const at = waiting.findIndex(done => !write || done.write);
+      if (at >= 0) return waiting.splice(at, 1)[0](ok);
+      assert.ok(i < 100, 'a request came');
+      await page.waitForTimeout(20);
+    }
+  };
   await page.goto(origin + '?tab=backlog');
-  const row = name => page.locator('.o-page .o-row a', { hasText: name }), text = page.locator('.o-task .ProseMirror');
+  return { page, held, answer, row: name => page.locator('.o-page .o-row a', { hasText: name }), text: page.locator('.o-task .ProseMirror') };
+}
+
+test('a team record, a comment and a new task show before the server answers, and refused words come back', chromiumTest, async t => {
+  const { page, held, answer, row, text } = await heldPage(t);
   await row('Fix the cart').click();
   assert.equal(await page.locator('.o-task h1').innerText(), 'Fix the cart');
   assert.equal(await page.getByRole('combobox', { name: 'Status' }).innerText(), 'To do');
@@ -639,7 +651,7 @@ test('a team record, a comment and a new task show before the server answers, an
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await row('Fix the cart').click();
   assert.equal(await text.innerText(), 'Text of 1');
-  reads = false;
+  held.reads = false;
   await answer(true);
 
   const box = page.getByRole('textbox', { name: 'Comment' }), said = page.locator('.comment');
@@ -670,4 +682,50 @@ test('a team record, a comment and a new task show before the server answers, an
   await answer(false);
   await page.locator('.o-toast', { hasText: 'The shop is closed.' }).waitFor();
   assert.deepEqual([await row('Paint the door').count(), await input.inputValue()], [0, 'Paint the door']);
+});
+
+test('refused and overtaken words stay with the person', chromiumTest, async t => {
+  const { page, held, answer, row, text } = await heldPage(t);
+  const add = async words => { await text.click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type(words); await page.getByRole('button', { name: 'Save changes' }).click(); };
+  await row('Fix the cart').click();
+  await answer(true);
+  await text.filter({ hasText: 'Text of 1' }).waitFor();
+  await page.getByRole('button', { name: 'More details' }).click();
+  await page.locator('.o-fields', { hasText: 'Paint' }).waitFor();
+  await page.keyboard.press('Escape');
+  // A read begun before the save answers after it with the old text.
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await add(' and more');
+  await answer(true, true);
+  held.reads = false;
+  await answer(true);
+  await page.getByText('Saved on this device').waitFor();
+  assert.equal(await text.innerText(), 'Text of 1 and more');
+
+  // Three titles sent in a row and refused are all still there, and the field offers them one by one.
+  await page.getByRole('button', { name: 'Add a subtask' }).click();
+  const title = page.getByRole('textbox', { name: 'New subtask' });
+  for (const name of ['Sand', 'Prime', 'Paint']) { await title.fill(name); await title.press('Enter'); }
+  for (let i = 0; i < 3; i++) await answer(false);
+  await page.getByText('“Sand”, “Prime”, “Paint” were not saved. The shop is closed.').waitFor();
+  assert.equal(await title.inputValue(), 'Sand');
+  await title.press('Enter');
+  assert.equal(await title.inputValue(), 'Prime');
+  await answer(true);
+  await page.getByText('“Prime”, “Paint” were not saved.').waitFor();
+
+  // A comment refused after its card was closed and opened again does not lie under the new words.
+  const box = page.getByRole('textbox', { name: 'Comment' });
+  await box.fill('It rounds down');
+  await box.press('Enter');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await row('Fix the cart').click();
+  await box.fill('Another thought');
+  await answer(false);
+  await page.locator('.o-toast', { hasText: 'The shop is closed.' }).waitFor();
+  assert.equal(await box.inputValue(), 'Another thought');
+  await box.fill('');
+  await page.locator('.o-foot .recovery summary').click();
+  await page.locator('.o-foot .recovery button').click();
+  assert.equal(await box.inputValue(), 'It rounds down');
 });
