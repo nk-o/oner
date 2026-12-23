@@ -27,8 +27,6 @@ export type RecordItem = Target & {
   priority?: {value: number; name: string} | null;
   agentActivity?: boolean; working?: {executor: string; holder: string; since: string; seenAt: string} | null; question?: Question | null; comments: Comment[]; updatedAt?: string; createdAt?: string;
   parentId?: string; related?: string[]; relatedProjects?: string[]; labels?: string[]; url?: string;
-  /** A team record's page on the web. */
-  link?: string;
   groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
@@ -37,6 +35,7 @@ export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>
 export type Snapshot = {
   avatar: ImageRef;
   cloud: 'signed_in' | 'signed_out' | 'expired';
+  cloudUrl?: string;
   cloudUnavailable?: string;
   imageRevision: string;
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];

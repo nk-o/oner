@@ -4,7 +4,7 @@ import { Check, ChevronRight, Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket, isDocument, priorities, priorityLevel } from '../project-model.mjs';
 import { paper, useDesk } from './desk';
-import { projectLink, promptFor, recordLink } from './detail';
+import { useLinks } from './detail';
 import { archived, choices, placePath, recordPath, useProjects, type RecordItem } from './model';
 import { Initial, Mark, projectsFor } from './rows';
 import { Status, statusOptions } from './status';
@@ -34,10 +34,10 @@ function useCopy() {
 }
 
 function Links({item}: {item: RecordItem}) {
-  const copy = useCopy();
+  const copy = useCopy(), links = useLinks();
   return <><Menu.LinkItem closeOnClick className="option" href={recordPath(item)} target="_blank">Open in new tab</Menu.LinkItem>
-    <Act label="Copy link" run={() => copy(recordLink(item), 'Link copied')}/>
-    <Act label="Copy prompt for an agent" run={() => copy(promptFor(item), 'Prompt copied')}/></>;
+    <Act label="Copy link" run={() => copy(links.record(item), 'Link copied')}/>
+    <Act label="Copy prompt for an agent" run={() => copy(links.prompt(item), 'Prompt copied')}/></>;
 }
 
 function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
@@ -80,9 +80,9 @@ export function RowMenu({item}: {item: RecordItem}) {
 type Spot = {x: number; y: number; row: HTMLElement; record?: string; project?: string};
 // One menu for the whole page: it opens at the pointer for the record or the project under it. Text, inputs and other links keep the system's menu.
 export function ContextMenu({about}: {about: (project: string) => void}) {
-  const {items} = useProjects();
+  const {items, projectFor} = useProjects();
   const {chosen, clear, canEdit} = useDesk();
-  const copy = useCopy();
+  const copy = useCopy(), links = useLinks();
   const [spot, setSpot] = useState<Spot>();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -103,14 +103,15 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
     return () => { delete spot.row.dataset.menu; };
   }, [open, spot]);
   const item = items.find(i => recordPath(i) === spot?.record);
+  const project = spot?.project ? projectFor(spot.project) : undefined;
   const picks = items.filter(i => chosen.has(recordPath(i)) && canEdit(i));
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
-  return <Menu.Root modal={false} open={open && !!(item || spot?.project)} onOpenChange={setOpen}>
+  return <Menu.Root modal={false} open={open && !!(item || project)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
-      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? 'Project'}>
-        {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : spot?.project && <>
-          <Act label="Project details" run={() => about(spot.project!)}/>{line}
-          <Menu.LinkItem closeOnClick className="option" href={placePath({project: spot.project, tab: 'today'})} target="_blank">Open in new tab</Menu.LinkItem>
-          <Act label="Copy link" run={() => copy(projectLink(spot.project!), 'Link copied')}/></>}
+      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name}>
+        {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : project && <>
+          <Act label="Project details" run={() => about(project.id)}/>{line}
+          <Menu.LinkItem closeOnClick className="option" href={placePath({project: project.id, tab: 'today'})} target="_blank">Open in new tab</Menu.LinkItem>
+          <Act label="Copy link" run={() => copy(links.project(project), 'Link copied')}/></>}
       </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
 }

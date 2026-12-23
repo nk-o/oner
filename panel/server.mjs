@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { askAgent, installedAgents } from './agent.mjs';
+import { cloudUrl } from './cloud.mjs';
 import { cloudAction, cloudFile, cloudProjects, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
 import { imageAction, privateImageRevision, projectImage } from './project-images.mjs';
@@ -85,7 +86,7 @@ async function snapshot(params) {
   return {
     ...rest, agents: installedAgents(), next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
     imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], items, projectAliases: aliases,
-    workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
+    workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUrl: cloudUrl(), cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
   };
 }
 

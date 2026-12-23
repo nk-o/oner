@@ -80,6 +80,7 @@ test('sign-in from Settings, then team projects, records and comments come from 
   // An open page refreshes every 15 seconds, so one refresh costs one request to the cloud.
   assert.deepEqual((await state()).calls.slice(calls), ['GET /api/projects']);
   assert.equal(data.cloud, 'signed_in');
+  assert.equal(data.cloudUrl, cloudUrl);
   assert.deepEqual(data.projects.map(p => p.id), ['personal', team]);
   assert.deepEqual(data.workspaces[scope].people, ['Alex Member', 'Robin Member']);
   const record = data.items.find(item => item.uuid === recordSeed.uuid);
