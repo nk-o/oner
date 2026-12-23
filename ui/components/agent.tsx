@@ -5,7 +5,7 @@ import { priorities, priorityLevel, reveals } from '../project-model.mjs';
 import { Picker, Pop } from './controls';
 import { useDesk } from './desk';
 import { Spin, TypeMark, typeOf } from './list';
-import { choices, kept, place, recordPath, useProjects, type RecordItem } from './model';
+import { choices, kept, place, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Agent, ProjectPicker } from './rows';
 import { askAgent } from './store';
 
@@ -59,7 +59,7 @@ export function useAgent() {
   async function carry(id: string, plans: Plan[]) {
     for (const [at, plan] of plans.entries()) {
       const sent = live.current.get(id), scope = plan.record?.scope ?? projectFor(plan.project ?? '')?.scope;
-      const record = plan.record && items.find(i => recordPath(i) === recordPath(plan.record!)), target = projectFor(record?.project ?? plan.project ?? '');
+      const record = plan.record && items.find(i => recordKey(i) === recordKey(plan.record!)), target = projectFor(record?.project ?? plan.project ?? '');
       if (!sent) return;
       change(id, () => ({left: plans.slice(at)}));
       // Someone who was signed out when they asked may sign in and go on; another account may not.
@@ -114,13 +114,13 @@ export function useAgent() {
     return true;
   }
   const undo = (job: Job) => {
-    const added = job.done.flatMap(d => d.how === 'new' ? items.find(i => recordPath(i) === recordPath(d.ref)) ?? [] : []);
+    const added = job.done.flatMap(d => d.how === 'new' ? items.find(i => recordKey(i) === recordKey(d.ref)) ?? [] : []);
     void patch(added, {status: 'Canceled', bucket: 'archive'}, added.length > 1 ? added.length + ' removed' : 'Removed');
     close(job.id);
   };
   // A repeat that is not one after all: the words stay on the other record and get a task of their own.
   function separate(job: Job, done: Done) {
-    const item = items.find(i => recordPath(i) === recordPath(done.ref));
+    const item = items.find(i => recordKey(i) === recordKey(done.ref));
     if (!item) return;
     change(job.id, j => ({done: j.done.filter(d => d !== done), running: true}));
     void carry(job.id, [{...done.plan, id: crypto.randomUUID(), do: 'file', record: undefined, shown: undefined, project: item.project, title: done.plan.title || job.text.split('\n')[0], why: 'Filed as its own task.'}]);
@@ -160,7 +160,7 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
   // Once a project is picked the picker goes, and the keyboard stays on the card.
   useEffect(() => { if (job.running && (placing || another)) { setPlacing(false); setAnother(undefined); card.current?.focus(); } }, [job.running]);
   const finished = !job.running && !job.asks.length && !job.failed;
-  const rows = job.done.map(d => ({...d, item: items.find(i => recordPath(i) === recordPath(d.ref))}));
+  const rows = job.done.map(d => ({...d, item: items.find(i => recordKey(i) === recordKey(d.ref))}));
   const one = finished && rows.length === 1 && rows[0].how !== 'match' ? rows[0] : null;
   // A finished card leaves by itself; the task stays in its list. Looking at the card or using it keeps it.
   useEffect(() => {
@@ -178,8 +178,8 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
       <div className="o-replies">{plan.choices!.map(option => <button key={option.label} type="button" className="o-chip" onClick={() => { card.current?.focus(); answer(job, plan, option); }}>{option.label}</button>)}
         {another === plan ? <ProjectPicker value="" onChange={project => answer(job, plan, {label: '', project})}/> :
           <button type="button" className="o-chip" data-quiet onClick={() => setAnother(plan)}>Another…</button>}</div></div>)}
-    {rows.map(({ref, item, how, plan}) => <div key={recordPath(ref) + how} className="o-job-did"><TypeMark type={typeOf(item ?? plan)} size={one ? 30 : 22}/>
-      <a href={recordPath(ref)}><span>{item?.title ?? plan.title}</span><small>{one ? plan.why :
+    {rows.map(({ref, item, how, plan}) => <div key={recordKey(ref) + how} className="o-job-did"><TypeMark type={typeOf(item ?? plan)} size={one ? 30 : 22}/>
+      <a href={recordPath(item ?? ref)}><span>{item?.title ?? plan.title}</span><small>{one ? plan.why :
         [item && projectFor(item.project)?.name, how === 'repeat' ? 'added to this task' : how === 'match' ? item?.status : item && isNext(item) ? 'Next' : 'Backlog'].filter(Boolean).join(' · ')}</small></a></div>)}
     {finished && !rows.length && <div className="o-job-line"><span><b>{job.why || 'Nothing found'}</b></span>{cancel('Close')}</div>}
     {finished && !!rows.length && <div className="o-job-foot">{one ? one.item && <Fix item={one.item}/> : <small>{rows[0].how === 'match' ? job.why : rows.length + ' handled'}</small>}<span/>

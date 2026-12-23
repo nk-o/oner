@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { isPage } from '../ui/project-model.mjs';
 
 const chromiumTest = {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
@@ -14,7 +15,7 @@ async function projectsPage(t, data) {
   context.setDefaultTimeout(5000);
   await context.route('**/*', route => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/projects') return route.fulfill({ path: 'ui/index.html', contentType: 'text/html' });
+    if (isPage(path)) return route.fulfill({ path: 'ui/index.html', contentType: 'text/html' });
     if (['/app.js','/app.css','/markdown.js','/geist.woff2'].includes(path)) return route.fulfill({ path: 'ui' + path });
     if (path === '/api/projects') return route.fulfill({ json: { me: 'Rae', ...data } });
     return route.abort();
@@ -187,10 +188,10 @@ test('subtasks fold into their main task, which counts every level and lists the
   await page.getByRole('button', { name: '1 done' }).click();
   assert.equal((await names()).at(-1), 'Finished part, Done');
   await lines.first().click();
-  await page.waitForURL(/item=u-S-2/);
+  await page.waitForURL('**/local/task/S-2/open-part');
   assert.equal(await page.locator('.o-part').innerText(), 'Part of Main task');
   await page.locator('.o-part').click();
-  await page.waitForURL(/item=u-S-1/);
+  await page.waitForURL('**/local/task/S-1/main-task');
   await page.goto(origin + '?project=personal');
   await page.getByRole('heading', { name: 'Waiting on you' }).waitFor();
   assert.deepEqual(await titles.allInnerTexts(), ['Decision part']);
@@ -376,7 +377,7 @@ test('the sidebar lists team and local projects, and a team project shows its ru
     await local.goto(origin);
     await local.getByRole('navigation', { name: 'Projects' }).waitFor();
     const link = local.getByRole('link', { name: action, exact: true });
-    assert.equal(await link.getAttribute('href'), '/?view=settings&section=cloud');
+    assert.equal(await link.getAttribute('href'), '/settings/cloud');
   }
 });
 
@@ -412,7 +413,7 @@ test('Projects hides the only workspace name while keeping project and person se
 
   await results.filter({ hasText: 'Team' }).click();
   await page.locator('[role=dialog]').waitFor({ state: 'detached' });
-  assert.equal(new URL(page.url()).searchParams.get('scope'), primary.scope);
+  assert.equal(new URL(page.url()).searchParams.get('team'), primary.scope.slice(0, 8));
   assert.equal(await page.title(), 'Sam · Today · Oner');
 
 });
@@ -434,7 +435,7 @@ test('Projects distinguishes matching projects and people across connected works
 
   await page.locator('#results .row', { hasText: 'Alex' }).first().click();
   await page.waitForFunction(() => document.title === 'Alex · Today · Oner');
-  assert.equal(new URL(page.url()).searchParams.get('scope'), primary.scope);
+  assert.equal(new URL(page.url()).searchParams.get('team'), primary.scope.slice(0, 8));
   assert.deepEqual(await page.locator('.o-page .o-row > a > span').allInnerTexts(), ['Verify renewal']);
 
 });
@@ -602,9 +603,74 @@ test('a copied link opens team work on the web, where the whole team can read it
     await page.getByRole('menu').waitFor({ state: 'detached' });
     return page.evaluate(() => window.copied);
   };
-  assert.equal(await copied(page.locator('.o-page .o-row', { hasText: 'Team task' })), `https://cloud.test/projects?item=team-1&scope=${scope}`);
-  assert.equal(await copied(page.locator('.o-page .o-row', { hasText: 'Local task' })), origin + '?item=local-1');
-  assert.match(await copied(page.locator('.o-left [data-project]', { hasText: 'Studio' })), /^https:\/\/cloud\.test\/projects\?.*p-aaaaaaaaaa/);
+  assert.equal(await copied(page.locator('.o-page .o-row', { hasText: 'Team task' })), 'https://cloud.test/task/team-1/team-task');
+  assert.equal(await copied(page.locator('.o-page .o-row', { hasText: 'Local task' })), 'http://127.0.0.1/local/task/local-1/local-task');
+  assert.equal(await copied(page.locator('.o-left [data-project]', { hasText: 'Studio' })), 'https://cloud.test/project/studio-aaaaaaaaaa');
+});
+
+test('an address names the record, opens the one it was made for and follows a new title', chromiumTest, async t => {
+  const scope = 'a'.repeat(64), team = 'team:' + scope + ':p-aaaaaaaaaa';
+  const item = (id, uuid, project, title, extra) => ({ id, uuid, project, title, kind: 'task', bucket: 'work', status: 'To do', comments: [], description: '', updatedAt: new Date().toISOString(), ...extra });
+  const data = { cloudUrl: 'https://cloud.test', people: [], projectAliases: { 'l-bbbbbbbbbbbb': team },
+    items: [item('ON-1', 'u-team', team, 'Team task', { scope, shared: true }), item('ON-1', 'u-local', 'personal', 'Local task'), item('Z-1', 'u-twin', 'personal', 'Twin'), item('Z-1', 'u-other', 'personal', 'Other twin')],
+    projects: [{ id: team, scope, shared: true, name: 'Studio' }, { id: 'personal', name: 'Personal' }], workspaces: { [scope]: { name: 'Studio', version: 'test', writer: 'Rae', people: ['Rae'], avatars: {} } } };
+  const page = await projectsPage(t, data);
+  const asked = [];
+  await page.route('**/api/projects?*record=*', route => { asked.push(new URL(route.request().url()).searchParams.get('record')); return route.fulfill({ json: { item: { ...data.items[0], description: 'Its text' } } }); });
+  const heading = page.locator('.o-task h1 textarea'), at = path => page.waitForURL('http://127.0.0.1' + path);
+  const opens = async (address, title, path) => {
+    await page.goto('http://127.0.0.1' + address);
+    await page.locator('.o-task h1').waitFor();
+    assert.equal(await heading.inputValue(), title, address);
+    await at(path);
+  };
+  // A personal record and a team one share the id.
+  await opens('/task/ON-1/old-title#discussion', 'Team task', '/task/ON-1/team-task#discussion');
+  assert.equal(asked[0], 'ON-1', 'the text is asked for beside the snapshot');
+  await opens('/local/task/ON-1', 'Local task', '/local/task/ON-1/local-task');
+  await opens('/projects?item=u-team&scope=' + scope, 'Team task', '/task/ON-1/team-task');
+  await opens('/projects?item=u-twin', 'Twin', '/local/task/u-twin/twin');
+  await page.goto('http://127.0.0.1/local/task/Z-1');
+  await page.getByRole('heading', { name: 'Item unavailable' }).waitFor();
+  // A project keeps its address through a new name and a move to Oner Cloud.
+  for (const address of ['/projects?project=' + encodeURIComponent(team) + '&tab=backlog', '/project/former-name-aaaaaaaaaa/backlog', '/project/mine-bbbbbbbbbbbb/backlog']) {
+    await page.goto('http://127.0.0.1' + address);
+    await at('/project/studio-aaaaaaaaaa/backlog');
+  }
+  await page.locator('.o-page .o-row a', { hasText: 'Team task' }).click();
+  await at('/task/ON-1/team-task');
+  // Someone renames the record while its card holds unsent words: the address follows and the card stays.
+  await page.getByRole('textbox', { name: 'Comment' }).fill('Unsent');
+  await page.evaluate(() => { window.card = document.querySelector('.o-task'); });
+  data.items = [{ ...data.items[0], title: 'New name' }, ...data.items.slice(1)];
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await at('/task/ON-1/new-name');
+  assert.ok(await page.evaluate(() => window.card.isConnected));
+  assert.equal(await page.getByRole('textbox', { name: 'Comment' }).inputValue(), 'Unsent');
+  await page.getByRole('textbox', { name: 'Comment' }).fill('');
+  await page.goBack();
+  await at('/project/studio-aaaaaaaaaa/backlog');
+  await page.locator('.o-task').waitFor({ state: 'detached' });
+  await page.goForward();
+  await at('/task/ON-1/new-name');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await at('/project/studio-aaaaaaaaaa/backlog');
+});
+
+test('words left on a record that is gone are still found by its address', chromiumTest, async t => {
+  const item = { id: 'ON-1', uuid: 'u-1', project: 'personal', title: 'Leaving', kind: 'task', bucket: 'work', status: 'To do', comments: [], description: '' };
+  const data = { people: [], projectAliases: {}, items: [item], projects: [{ id: 'personal', name: 'Personal' }], workspaces: {} };
+  const page = await projectsPage(t, data);
+  await page.goto('http://127.0.0.1/local/task/ON-1');
+  await page.getByRole('textbox', { name: 'Comment' }).fill('Do not lose me');
+  data.items = [];
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.getByRole('heading', { name: 'Item unavailable' }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Unsaved comment' }).inputValue(), 'Do not lose me');
+  page.on('dialog', dialog => dialog.accept());
+  await page.reload();
+  await page.getByRole('heading', { name: 'Item unavailable' }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Unsaved comment' }).inputValue(), 'Do not lose me');
 });
 
 test('History keeps finished work of any age', chromiumTest, async t => {
@@ -659,7 +725,7 @@ async function heldPage(t) {
   await page.context().route('**/api/projects*', async route => {
     const query = new URL(route.request().url()).searchParams, body = route.request().method() === 'POST' && route.request().postDataJSON();
     if (!body && !query.has('record')) return route.fulfill({ json: data });
-    const uuid = body ? body.uuid : query.get('record'), description = texts[uuid] ?? 'Text of ' + uuid.at(-1);
+    const ref = query.get('record'), uuid = body ? body.uuid : (data.items.find(i => i.id === ref)?.uuid ?? ref), description = texts[uuid] ?? 'Text of ' + uuid.at(-1);
     const ok = !body && !held.reads || await new Promise(done => waiting.push(Object.assign(done, { write: !!body })));
     if (route.request().frame().page().isClosed()) return;
     if (!ok) return route.fulfill({ status: 400, json: { error: 'The shop is closed.' } });

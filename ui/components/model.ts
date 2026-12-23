@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { closed, isDocument, itemFor, recordParams, sharedDestination } from '../project-model.mjs';
+import { closed, findProject, isDocument, placeAddress, readAddress, recordAddress, sharedDestination } from '../project-model.mjs';
 import type { projectDrafts } from '../project-drafts.js';
 
 export type Drafts = Awaited<ReturnType<typeof projectDrafts>>;
@@ -55,45 +55,36 @@ export type Values = Record<string, string | null>;
 export type Destination = Project | RecordItem;
 export type DraftTarget = Pick<Project, 'id'|'scope'> | Pick<RecordItem, 'uuid'|'scope'>;
 export type Save = (change: Change, target: Destination) => Promise<{state?: string}>;
-export let params = new URLSearchParams(location.search);
-export let agents = params.get('agents') === '1';
-// Workspace was a second list of team projects; its old links open Projects.
-const viewOf = (params: URLSearchParams) => params.get('view') === 'workspace' ? 'projects' : params.get('view');
-export let view = viewOf(params);
+const agentsShown = () => new URLSearchParams(location.search).get('agents') === '1';
+export let agents = agentsShown();
 export const tabs = {today: 'Today', backlog: 'Backlog', documents: 'Documents', history: 'History'};
 export type Tab = keyof typeof tabs;
-// Links saved before these tabs name a project's old lists.
-const formerTabs: Record<string, Tab> = {review: 'backlog', plans: 'backlog', library: 'documents', completed: 'history', archive: 'history', activity: 'history'};
-/** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from. */
-export type Place = {project?: string; tab: Tab; person?: string; scope?: string; archive?: boolean};
-export const isOver = (params: URLSearchParams) => params.has('item') || params.get('view') === 'settings';
+/** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from.
+ * `team` is the start of the scope a person was picked from, when others of that name are left out. */
+export type Place = {project?: string; tab: Tab; person?: string; team?: string; archive?: boolean};
+type Named = {ref: string; team: boolean; scope?: string};
+type Address = {record?: Named; settings?: string; place?: Place};
+export const addressOf = (url: URL): Address => readAddress(url);
+export const isOver = ({place}: Address) => !place;
+/** The record the address opens, by its id until the record was found and by its uuid from then on. */
+export let opened: Named | undefined;
+/** The section of Settings on screen, or nothing while they are closed. */
+export let settings: string | undefined;
 export let behind: string | undefined;
 export let place: Place;
-function readPlace() {
-  const over = isOver(params);
-  behind = over ? history.state?.behind : undefined;
-  const list = over ? new URL(behind ?? '/', location.origin).searchParams : params;
-  const tab = list.get('tab') ?? '', bucket = list.get('bucket') ?? '';
-  place = {project: list.get('project') || undefined, person: list.get('person') || undefined, scope: list.get('scope') || undefined,
-    tab: Object.hasOwn(tabs, tab) ? tab as Tab : Object.hasOwn(formerTabs, bucket) ? formerTabs[bucket] : 'today', archive: bucket === 'archive'};
-}
-readPlace();
 // The page changes address without reloading, so these follow it.
 export function readLocation() {
-  params = new URLSearchParams(location.search);
-  if (agents !== (params.get('agents') === '1')) {
-    agents = !agents;
-    recordPaths = new WeakMap();
-  }
-  view = viewOf(params);
-  readPlace();
+  agents = agentsShown();
+  const here = addressOf(new URL(location.href)), found: {uuid: string; scope?: string} | undefined = history.state?.record;
+  opened = here.record && found ? {ref: found.uuid, team: !!found.scope, scope: found.scope} : here.record;
+  settings = here.settings;
+  behind = isOver(here) ? history.state?.behind : undefined;
+  const list = here.place ?? addressOf(new URL(behind ?? '/', location.origin)).place;
+  place = {tab: 'today', ...list, ...(list?.project && {project: read?.records.resolveProject(list.project) ?? list.project})};
 }
-export const path = (values: Record<string,string>) =>
-  '/projects?' + new URLSearchParams(agents ? { ...values, agents: '1' } : values);
-export function placePath({project, tab, person, scope, archive}: Place) {
-  const values = {...(project && {project}), ...(tab !== 'today' && {tab}), ...(person && {person, ...(scope && {scope})}), ...(archive && {bucket: 'archive'})};
-  return Object.keys(values).length || agents ? path(values) : '/';
-}
+const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;
+export const placePath = (place: Place) => withAgents(placeAddress(place, read?.records.projectFor(place.project ?? '')?.name));
+export const settingsPath = (section?: string) => withAgents('/settings' + (section ? '/' + section : ''));
 // What stays between visits: on this device, and only while the browser keeps storage.
 export function kept(key: string, next?: string) {
   try {
@@ -103,14 +94,17 @@ export function kept(key: string, next?: string) {
   return null;
 }
 
-// Every row, menu and filter compares records by address, so each address is built once.
-let recordPaths = new WeakMap<object, string>();
-export function recordPath(item: Pick<RecordItem, 'uuid'|'scope'>) {
-  let address = recordPaths.get(item);
-  if (!address) recordPaths.set(item, address = path(recordParams(item)));
-  return address;
+type Ref = Pick<RecordItem, 'uuid'|'scope'>;
+/** Tells records apart in lists, menus and filters. */
+export const recordKey = ({uuid, scope}: Ref) => (scope ?? '') + ' ' + uuid;
+// A record that is being saved has no id yet, and imported ones or those of two teams can share one; the uuid names those.
+export function recordPath(item: Ref & Partial<RecordItem>) {
+  const {id} = item, named = id && /^[\w-]+$/.test(id) && read?.records.named(id, !!item.scope).length === 1;
+  return withAgents(recordAddress(item, named ? id : item.uuid));
 }
-export const personPath = (person: string, scope?: string) => path({ person, ...(scope && { scope }) });
+export const isNamed = ({ref, team, scope}: Named, item: Ref & {id?: string}) =>
+  !!item.scope === team && (!scope || item.scope === scope) && (item.uuid === ref || item.id === ref);
+export const isOpen = (item: Ref & {id?: string}) => !!opened && isNamed(opened, item);
 export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 export const choices = (values: string[]) => Object.fromEntries(values.map(value => [value, cap(value)]));
 export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
@@ -127,18 +121,19 @@ export const clean = (text: string) => text.replace(/~~~linear-(?:image|embed)[\
 
 // What does not depend on the address stays between pages, and goes with the snapshot it came from.
 let read: {data: Snapshot; agents: boolean; records: ReturnType<typeof readRecords>} | undefined;
+readLocation();
 export function projectData(data: Snapshot) {
   if (read?.data !== data || read.agents !== agents) read = {data, agents, records: readRecords(data)};
-  const {records} = read, {workspace, projectFor, resolveProject} = records;
-  const scope = params.get('scope') || undefined;
-  const select = (list: RecordItem[]): RecordItem | undefined => itemFor(list, params.get('item'), scope);
-  const project = projectFor(resolveProject(place.project ?? ''));
+  const {records} = read, {workspace, projectFor} = records;
+  // An id that several records share opens none of them rather than a wrong one.
+  const select = (list: RecordItem[]) => { const found = opened ? list.filter(isOpen) : []; return found.length === 1 ? found[0] : undefined; };
+  const project = projectFor(place.project ?? '');
   const address = (target: DraftTarget | undefined, surface: string) => [
     target?.scope ?? null, workspace(target?.scope)?.version ?? null,
     // false keeps the keys of drafts saved while a record could have a local copy.
-    target && 'uuid' in target ? target.uuid : target?.id ?? view ?? 'home', false, surface,
+    target && 'uuid' in target ? target.uuid : target?.id ?? (settings === undefined ? 'home' : 'settings'), false, surface,
   ];
-  return {...records, original: select(records.originals), item: select(records.items), project, activeScope: scope || project?.scope, address};
+  return {...records, original: select(records.originals), item: select(records.items), project, address};
 }
 
 function readRecords(data: Snapshot) {
@@ -159,8 +154,14 @@ function readRecords(data: Snapshot) {
     return scope ? workspaceLabel(scope) ?? 'Team' : 'Personal';
   };
   const projectFor = (id: string) => data.projects.find(p => p.id === id);
-  const resolveProject = (id: string) => Object.hasOwn(data.projectAliases, id) ? data.projectAliases[id] : id;
+  // A project moved to Oner Cloud still answers to its address on this computer.
+  const resolveProject = (ref: string) => {
+    const id: string = findProject([...data.projects.map(p => p.id), ...Object.keys(data.projectAliases)], ref) ?? ref;
+    return Object.hasOwn(data.projectAliases, id) ? data.projectAliases[id] : id;
+  };
   const originals = data.items;
+  const ids = Map.groupBy(originals, i => !!i.scope + ' ' + i.id);
+  const named = (id: string, team: boolean) => ids.get(team + ' ' + id) ?? [];
   const items: RecordItem[] = originals.filter(i => agents || !i.agentActivity).map(i => ({ ...i,
     readOnly: i.readOnly || (sharedDestination(i) && workspace(i.scope)?.readOnly),
     comments: i.comments.filter(c => agents || !c.agentActivity),
@@ -192,7 +193,7 @@ function readRecords(data: Snapshot) {
     });
   };
   return { ...data, items, originals, workspace, workspaceLabel, roster, personSuffix,
-    projectFor, resolveProject, projectSuffix, projectLabel, subtasks, parentOf, fold };
+    projectFor, resolveProject, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 
 export type Data = ReturnType<typeof projectData>;

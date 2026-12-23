@@ -34,7 +34,7 @@ function snapshot(origin, q) {
   });
   // An Oner Cloud from before `record` ignores it and answers with the snapshot.
   if (q.record && !state.old) {
-    const record = visible.some((p) => p.id === state.records[q.record]?.project) && state.records[q.record];
+    const record = Object.values(state.records).find((r) => [r.uuid, r.id].includes(q.record) && visible.some((p) => p.id === r.project));
     return record ? { body: { item: { uuid: record.uuid, scope, description: record.description, comments: record.comments } } } : refuse(404, 'not_found', 'No such record');
   }
   const members = [me, { id: 'm-2', name: 'Robin Member' }];

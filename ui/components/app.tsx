@@ -7,7 +7,7 @@ import { DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
 import { ContextMenu } from './menu';
-import { behind, Context, kept, params, place, placePath, tabs, useProjects, view } from './model';
+import { agents, behind, Context, kept, opened as address, place, placePath, settings, tabs, useProjects } from './model';
 import { Notes } from './notes';
 import { ProjectInfo } from './project';
 import { Initial, Mark } from './rows';
@@ -37,7 +37,7 @@ function People() {
   for (const scope of scopes) for (const name of roster(scope)) if (!people.has(name)) people.set(name, scope);
   if (people.size < 2 && !place.person) return null;
   const list = [...people].sort(([a], [b]) => Number(isMe(b)) - Number(isMe(a)));
-  const href = (name: string) => placePath({...place, person: place.person === name ? undefined : name, scope: undefined});
+  const href = (name: string) => placePath({...place, person: place.person === name ? undefined : name, team: undefined});
   const face = ([name, scope]: [string, string | undefined]) => <Tip key={name} label={place.person === name ? 'Show everyone' : 'Only ' + name}>
     <a href={href(name)} aria-label={'Only ' + name} aria-current={place.person === name || undefined}><Initial name={name} scope={scope}/></a></Tip>;
   // The person on screen stays in sight when the list folds. On a phone it leaves room for the project's name.
@@ -70,7 +70,7 @@ function agentLink() {
 function Opened({children}: {children: ReactNode}) {
   const {item, original} = useProjects();
   const waiting = usePanel(state => state.waiting);
-  const uuid = params.get('item')!, scope = params.get('scope') || undefined;
+  const {uuid, scope} = original ?? {uuid: address!.ref, scope: address!.scope};
   if (item) return <Card item={item}>{children}</Card>;
   if (waiting) return <><Skeleton/>{children}</>;
   return <><section className="o-task o-missing"><header><button type="button" className="o-act" aria-label="Close" onClick={() => navigate(behind ?? '/')}><X size={19}/></button></header>
@@ -93,7 +93,7 @@ function Shell() {
   const grouping = useGrouping();
   const [drawer, setDrawer] = useState(false);
   const about = useState(false);
-  const opened = params.has('item'), here = placePath(place);
+  const opened = !!address, here = JSON.stringify([place, agents]);
   // Up to the first width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
   // Up to the second it leaves nothing of the page in sight, and the keyboard stays on it.
   const onTop = useMedia('(max-width: 1180px)') && opened;
@@ -112,7 +112,7 @@ function Shell() {
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
   useEffect(() => setOver(false), [covered, page]);
   useEffect(() => { clear(); sort(false); }, [here]);
-  const title = view === 'settings' ? 'Settings' : item?.title ?? [place.person, project?.name, tabs[place.tab]].filter(Boolean).join(' · ');
+  const title = settings !== undefined ? 'Settings' : item?.title ?? [place.person, project?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <div className="o-app o-side" data-moving={size.moving || undefined} data-task={opened ? '' : undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark}/>
@@ -123,7 +123,7 @@ function Shell() {
         <Tabs/><span className="o-to"><Unsaved/><People/>
           <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></div>
       <div className="o-page" key={here}><div className={wall ? 'o-wall' : 'o-col'}>
-        {!lost && !opened && !sorting && view !== 'settings' && <h1 className="sr-only">{[place.person, project?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
+        {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
       <Dock toast={!onTop}/></div>
@@ -157,7 +157,7 @@ function App() {
   return <Context.Provider value={value}><Heard/>
     {data ? <DeskProvider><Shell/></DeskProvider> :
       error ? <div className="o-calm" role="main"><h1>Could not load projects</h1><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
-    <Modal title="Settings" open={view === 'settings'} onClose={leave}>
+    <Modal title="Settings" open={settings !== undefined} onClose={leave}>
       <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={leave}><X size={18}/></button><Settings/></Modal>
   </Context.Provider>;
 }

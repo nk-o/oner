@@ -16,12 +16,55 @@ export const titleFirst = (items, words) => [...items].sort((a, b) => titleHas(b
 const titleHas = (item, words) => words.every(word => item.title.toLowerCase().includes(word));
 export const isMedia = name => typeof name === 'string' && /^[a-f0-9]{64}\.(png|jpg|webp|gif|mp4|webm|mov)$/.test(name);
 
-export function recordParams(item) {
-  return { item: item.uuid, ...(item.scope && { scope: item.scope }) };
+// The addresses of Oner's pages, listed in docs/api.md. Oner Cloud serves the same ones, so a copied link opens in both.
+const lists = ['backlog', 'documents', 'history', 'archive'];
+const pages = new RegExp(`^/(?:projects|${lists.join('|')}|settings(?:/[a-z]+)?|project/[^/]+(?:/(?:${lists.join('|')}))?|(?:local/)?(?:task|doc)/[^/]+(?:/[^/]*)?)?$`);
+export const isPage = pathname => pages.test(pathname);
+
+// The words of a title that an address can show as they are. Letters of other scripts would turn into percent codes.
+export function slug(title) {
+  const words = title.normalize('NFKD').replace(/[\p{M}'’]/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return words.length > 60 ? words.slice(0, 61).replace(/-[^-]*$/, '') : words;
 }
 
-export function itemFor(items, uuid, scope) {
-  return items.find(item => item.uuid === uuid && (item.scope ?? null) === (scope ?? null));
+/** A record's address by `ref`, its id or uuid. Personal and team records can have the same id, so a personal one says it is local. */
+export const recordAddress = (item, ref) =>
+  [item.scope ? '' : '/local', isDocument(item.kind) ? 'doc' : 'task', ref, slug(item.title ?? '')].filter((part, at) => !at || part).join('/');
+
+// A project's name may change or repeat, so its address ends with the last digits of its id.
+const digits = id => /^[pl]-([a-f0-9]{10,32})$/.exec(id.split(':').at(-1))?.[1].slice(-12);
+export function findProject(ids, ref) {
+  const end = /(?:^|-)([a-f0-9]{10,12})$/.exec(ref)?.[1];
+  return ids.includes(ref) ? ref : end && ids.find(id => digits(id) === end);
+}
+
+/** @param {{ project?: string, tab: string, archive?: boolean, person?: string, team?: string }} place */
+export function placeAddress({ project, tab, archive, person, team }, name = '') {
+  const end = project && digits(project);
+  const at = [project && 'project/' + (end ? [slug(name), end].filter(Boolean).join('-') : encodeURIComponent(project)), archive ? 'archive' : tab !== 'today' && tab];
+  const query = new URLSearchParams({ ...(person && { person, ...(team && { team: team.slice(0, 8) }) }) }).toString();
+  return '/' + at.filter(Boolean).join('/') + (query && '?' + query);
+}
+
+// Links saved before the tabs name a project's old lists.
+const formerTabs = { review: 'backlog', plans: 'backlog', library: 'documents', completed: 'history', archive: 'history', activity: 'history' };
+const plain = part => { try { return decodeURIComponent(part); } catch { return part; } };
+
+/** What an address opens: a `record`, the `settings` section or a `place`, one of the lists. Before 0.20 all of it was in the
+ * query of /projects, and saved links still are. */
+export function readAddress({ pathname, searchParams: query }) {
+  const parts = pathname.split('/').slice(1).map(plain), local = parts[0] === 'local';
+  const [page, name, list] = local ? parts.slice(1) : parts;
+  if (page === 'task' || page === 'doc') return { record: { ref: name, team: !local } };
+  if (page === 'settings') return { settings: name ?? '' };
+  const scope = query.get('scope') || undefined;
+  if (query.has('item')) return { record: { ref: query.get('item'), team: !!scope, scope } };
+  if (query.get('view') === 'settings') return { settings: query.get('section') ?? '' };
+  const project = page === 'project' ? name : query.get('project'), bucket = query.get('bucket') ?? '';
+  const tab = [list, page, query.get('tab')].find(value => lists.includes(value)) ?? '';
+  const archive = tab === 'archive' || bucket === 'archive', person = query.get('person') || undefined;
+  return { place: { project: project || undefined, tab: archive ? 'history' : tab || (Object.hasOwn(formerTabs, bucket) ? formerTabs[bucket] : 'today'),
+    archive, person, team: person && (scope ?? query.get('team') ?? undefined) } };
 }
 
 export function relatedItem(items, id, source) {
@@ -58,9 +101,9 @@ export function contentLink(href, item) {
   if (/^https?:\/\//i.test(href)) return href;
   if (!href.startsWith('/') || href.startsWith('//') || !URL.canParse(href, 'http://localhost')) return;
   const url = new URL(href, 'http://localhost');
-  if (url.pathname === '/projects') {
+  if (url.pathname !== '/' && isPage(url.pathname)) {
     const params = url.searchParams;
-    if (item.scope) {
+    if (item.scope && url.pathname === '/projects') {
       if (params.has('item') && !params.has('scope')) params.set('scope', item.scope);
       const project = params.get('project');
       if (/^p-[a-f0-9]{10,32}$/.test(project ?? '')) params.set('project', 'team:' + item.scope + ':' + project);

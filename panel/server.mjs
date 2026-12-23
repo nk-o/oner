@@ -19,6 +19,7 @@ import { imageAction, privateImageRevision, projectImage } from './project-image
 import { maxUpload } from './project-media.mjs';
 import { media, projects, uploadProjectMedia } from './projects.mjs';
 import { workspace, workspaceOverride } from './workspace.mjs';
+import { isPage as isPagePath } from '../ui/project-model.mjs';
 
 export const repo = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
 // Drafts in the browser are kept under this ID; ONER_CONFIG stays in it so existing drafts still match.
@@ -109,7 +110,7 @@ function handler(port) {
     try {
       const url = new URL(req.url, `http://${req.headers.host}`);
       const path = url.pathname;
-      const isPage = req.method === 'GET' && (path === '/' || path === '/projects');
+      const isPage = req.method === 'GET' && isPagePath(path);
       const { ok, renew } = admitted(req);
       if (renew) res.setHeader('Set-Cookie', cookieHeader());
       if (isPage && url.searchParams.has('key')) {
@@ -155,7 +156,7 @@ function handler(port) {
         const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
         if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
         if (!body && url.searchParams.has('record')) {
-          const item = url.searchParams.get('scope') === cloudScope() ? await cloudRecord(url.searchParams.get('record')) : undefined;
+          const item = [null, cloudScope()].includes(url.searchParams.get('scope')) ? await cloudRecord(url.searchParams.get('record')) : undefined;
           return item ? send(res, 200, { item }) : send(res, 404, { error: 'Item unavailable.' });
         }
         if (imageAction(body?.action) && req.headers['x-profile'] !== panelId) {

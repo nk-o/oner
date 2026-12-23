@@ -1,7 +1,7 @@
 import { Popover } from '@base-ui/react/popover';
 import { ChevronDown } from 'lucide-react';
 import { Icon, type IconName } from './icons';
-import { useProjects } from './model';
+import { settingsPath, useProjects } from './model';
 import { desktop } from './settings-desktop';
 import { onCloud, usePanel } from './store';
 
@@ -43,7 +43,7 @@ export function Unsaved() {
             <div>
               <span className="name">{issue.title}</span>
               <p>{issue.text}</p>
-              {issue.signIn && <div className="remedies"><a href="/?view=settings&section=cloud">Sign in</a></div>}
+              {issue.signIn && <div className="remedies"><a href={settingsPath('cloud')}>Sign in</a></div>}
             </div>
           </li>)}</ul>
         </Popover.Popup>

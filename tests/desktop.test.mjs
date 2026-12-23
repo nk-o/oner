@@ -88,19 +88,19 @@ test('links open in tabs that come back after a restart, and oner:// links open 
   const first = await until(async () => (await pages()).find(target => target.title.endsWith('· Oner')), 'The window shows the Oner app');
   const socket = new WebSocket(first.webSocketDebuggerUrl);
   await new Promise(done => socket.addEventListener('open', done));
-  socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: "window.open('/projects?view=people', '_blank')" } }));
-  await until(async () => (await paths()).includes('/projects?view=people'), 'A link to a new tab opens a tab');
+  socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: "window.open('/backlog', '_blank')" } }));
+  await until(async () => (await paths()).includes('/backlog'), 'A link to a new tab opens a tab');
   socket.close();
   assert.equal((await fetch(`http://127.0.0.1:${port}/json/list`).then(res => res.json())).filter(target => target.url.endsWith('/tabs.html')).length, 1,
     'The tab opens in the same window');
 
-  spawn(electron, [resolve('.'), ...args, 'oner://open/projects?view=projects'], { env, stdio: 'ignore' });
-  await until(async () => (await paths()).includes('/projects?view=projects'), 'An oner:// link opens a tab in the running app');
+  spawn(electron, [resolve('.'), ...args, 'oner://open/projects?tab=history'], { env, stdio: 'ignore' });
+  await until(async () => (await paths()).includes('/history'), 'An oner:// link opens a tab in the running app');
   await new Promise(done => setTimeout(done, 1000));
 
   await stop();
   launch();
-  const expected = ['/', '/projects?view=people', '/projects?view=projects'];
+  const expected = ['/', '/backlog', '/history'];
   await until(async () => JSON.stringify(await paths()) === JSON.stringify(expected), 'The tabs come back after a restart');
 });
 

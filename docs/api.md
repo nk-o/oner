@@ -9,6 +9,23 @@ instead: `oner mcp` for local projects, mcp.oner.so for team projects, with the 
 All bodies are JSON unless a section says otherwise. Ids that a client creates are lowercase
 UUIDs, and a write that carries an `operation` UUID applies once however often it is retried.
 
+## Addresses
+
+The page has the same addresses on this computer, in Oner Cloud and, after `oner://open`, in the desktop app.
+
+| Address | Opens |
+| --- | --- |
+| `/`, `/backlog`, `/documents`, `/history`, `/archive` | A list of every project. `?person=<name>` keeps one person's work, `&team=` with the start of a scope only that team's. |
+| `/project/<name>-<digits>`, with a list as `/backlog` after it | A project. The digits are the last 12 of its id, or all of a shorter one. `personal` has none. |
+| `/task/<id>/<title>`, `/doc/<id>/<title>` | A team record by its id, such as `ONER-30`, or its uuid. |
+| `/local/task/<id>/<title>`, `/local/doc/<id>/<title>` | A personal record. Its id can be the same as a team record's. |
+| `/settings`, `/settings/<section>` | Settings. |
+
+The words of a name or title only help people read the address: any words, or none, open the same page, which then
+shows the current ones. A title leaves out letters outside a–z, so one in another script gives `/task/<id>` alone.
+`agents=1` in the query shows agents' notes. Before 0.20 every page was `/projects` with a query, such as
+`?item=<uuid>&scope=<scope>` or `?project=<id>&tab=backlog`; those addresses are in old messages and keep working.
+
 ## App API
 
 The page reads its token from `<meta name="token">` and its profile from
@@ -28,7 +45,7 @@ to do and every other request answers 401 with an `error`, except the interface'
 | Request | Answer |
 | --- | --- |
 | `GET /api/projects` | The snapshot below. `?item=<uuid>&scope=<scope>` also loads one team record in full. It carries an `ETag`, and `If-None-Match` with the same tag answers 304. The page's preload link cannot send `X-Profile`, so it asks for `?profile=<profile>` instead. |
-| `GET /api/projects?record=<uuid>&scope=<scope>` | `{ item }`, one team record in full without the rest of the snapshot, or 404. |
+| `GET /api/projects?record=<id or uuid>` | `{ item }`, one team record in full without the rest of the snapshot, or 404. `&scope=<scope>` answers 404 for another cloud's record. |
 | `GET /api/projects?images=1` | `{ imageRevision }`, which changes when a local logo or avatar does. |
 | `POST /api/projects` | One change, below. `{ uuid }` or `{ id }` on success, else `{ status, reason, error, conflicts? }`. |
 | `POST /api/project-media?uuid=&project=` | A file body (image or video up to 50 MiB). `?team=<version>` sends it to Oner Cloud. Answers `{ href }`. |
@@ -133,7 +150,7 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/me`, `GET /api/members` | The signed-in member and the workspace's people. |
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
 | `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
-| `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
+| `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/records?project=&query=&all=true` | Record summaries, each with `priority` as `{ value, name }` or `null` and `link`, the record's page in the app. Every record answer carries `link`. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |

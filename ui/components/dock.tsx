@@ -9,7 +9,7 @@ import { useDesk } from './desk';
 import { useDraft } from './forms';
 import { TypeMark, typeOf } from './list';
 import { useShared } from './menu';
-import { cap, choices, kept as keep, place, recordPath, useProjects } from './model';
+import { cap, choices, kept as keep, place, recordKey, useProjects } from './model';
 import { Initial, ProjectPicker } from './rows';
 import { Status, statusOptions } from './status';
 
@@ -23,7 +23,7 @@ export function Toast() {
 function Bulk() {
   const {items} = useProjects();
   const {chosen, clear, toNext, patch, set, family, isMe} = useDesk();
-  const list = items.filter(i => chosen.has(recordPath(i)));
+  const list = items.filter(i => chosen.has(recordKey(i)));
   const inside = family(list).length - list.length;
   const names = useShared(list);
   const pick = (key: string) => (value: string) => { void set(list, key, value); clear(); };

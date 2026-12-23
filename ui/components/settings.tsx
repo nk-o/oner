@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Picker } from './controls';
 import { PanelUpdate, request } from './settings-api';
 import { Profile } from './images';
+import { settings, settingsPath } from './model';
 import { Cloud } from './settings-workspace';
 import { desktop, DesktopSettings } from './settings-desktop';
 
@@ -11,10 +12,7 @@ const categories = [
   ...desktop ? [['app', 'App', 'M3 5h18v12H3zM8 21h8M12 17v4']] : [],
 ];
 const labels = Object.fromEntries(categories.map(([key, label]) => [key, label]));
-const category = () => {
-  const key = new URLSearchParams(location.search).get('section') ?? '';
-  return Object.hasOwn(labels, key) ? key : 'general';
-};
+const category = () => Object.hasOwn(labels, settings ?? '') ? settings! : 'general';
 
 function Storage() {
   const [path, setPath] = useState<string>();
@@ -29,9 +27,7 @@ export function Settings() {
   const [current, setCurrent] = useState(category);
   const scroller = useRef<HTMLDivElement>(null);
   function navigate(key: string) {
-    const url = new URL(location.href);
-    url.searchParams.set('section', key);
-    history.replaceState(history.state, '', url);
+    history.replaceState(history.state, '', settingsPath(key));
     setCurrent(key);
     scroller.current?.scrollTo(0, 0);
   }
@@ -42,7 +38,7 @@ export function Settings() {
         <div className="settings-side">
           <h1>Settings</h1>
           <nav id="settings-nav" aria-label="Settings">{categories.map(([key, label, path]) =>
-            <a key={key} href={`/?view=settings&section=${key}`} data-section={key} aria-current={current === key ? 'page' : undefined}
+            <a key={key} href={settingsPath(key)} data-section={key} aria-current={current === key ? 'page' : undefined}
               onClick={e => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
                 e.preventDefault();

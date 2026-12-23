@@ -97,6 +97,9 @@ test('sign-in from Settings, then team projects, records and comments come from 
     assert.deepEqual([item.uuid, item.scope, item.description, item.comments.map(c => c.body)], [recordSeed.uuid, scope, 'Totals round down.', ['Seen on mobile too.']]);
   }
   assert.equal((await fetch(url(`/api/projects?record=${randomUUID()}&scope=${scope}`))).status, 404);
+  // An address such as /task/SHOP-1 names no scope and no uuid.
+  assert.equal((await read(`?record=${recordSeed.id}`)).item.uuid, recordSeed.uuid);
+  assert.equal((await fetch(url(`/api/projects?record=${recordSeed.id}&scope=${'0'.repeat(64)}`))).status, 404);
   // Asked again with nothing changed, neither the cloud nor the panel sends the snapshot a second time.
   const first = await fetch(url('/api/projects'));
   const held = { 'If-None-Match': first.headers.get('etag') };
