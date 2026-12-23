@@ -106,7 +106,7 @@ function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
   const left = useRef(() => {});
   left.current = () => lost.forEach(keep);
   useEffect(() => () => left.current(),[]);
-  if (!open) return <button type="button" className="add-subtask" onClick={() => setOpen(true)}>
+  if (!open) return <button type="button" className="add-subtask" disabled={!item.id} onClick={() => setOpen(true)}>
     <span aria-hidden="true">+</span>{first ? 'Add a subtask' : 'Add subtask'}</button>;
   return <form ref={form} className="subtask-form" onSubmit={async event => {
     event.preventDefault();
@@ -154,7 +154,7 @@ function Subtasks({item}: {item: RecordItem}) {
     <Context.Provider value={local}>
       {!!children.length && <div className="list">{shown.map(i => <ItemRow key={i.uuid} item={i} folded/>)}</div>}
       {open.length > shown.length && <button type="button" className="fold" onClick={() => setMore(true)}>Show {open.length - shown.length} more</button>}
-      {editable && item.id && <AddSubtask item={item} first={!children.length}/>}
+      {editable && <AddSubtask item={item} first={!children.length}/>}
       {!!done.length && <button type="button" className="fold" aria-expanded={finished} onClick={() => setFinished(!finished)}>
         {done.length} done<ChevronDown size={14}/></button>}
       {finished && <div className="list">{done.map(i => <ItemRow key={i.uuid} item={i} folded/>)}</div>}

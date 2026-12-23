@@ -10,7 +10,7 @@ import { Art, Replies } from './list';
 import { agents, archived, behind, choices, current, params, placePath, recordPath, useProjects, when, type RecordItem } from './model';
 import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
 import { Status, statusOptions } from './status';
-import { navigate, usePanel, wake } from './store';
+import { navigate, readAgain, usePanel } from './store';
 
 // Pull requests named anywhere on the record: its source, files, text and discussion.
 const pulls = (item: RecordItem) => [...new Map([...[item.url, ...(item.attachments ?? []).map(a => a.url), item.description, ...item.comments.map(c => c.body)]
@@ -94,7 +94,7 @@ function CommentBox({item}: {item: RecordItem}) {
         if (box.current ? !typed.current : params.get('item') !== item.uuid && !drafts.read(key)) store(kept);
         else try { drafts.saveCopy(key, values.uuid, kept); } catch {}
         if (box.current) setError((error as Error).message);
-        else show({text: (error as Error).message, alert: true});
+        else show({text: 'Your comment was not saved and waits on its record. ' + (error as Error).message, alert: true, href: recordPath(item)});
       }
     }}>
       <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text}
@@ -111,9 +111,14 @@ function CommentBox({item}: {item: RecordItem}) {
 function Unread({item}: {item: RecordItem}) {
   const failed = usePanel(state => state.unread);
   return <article aria-busy={!failed}><h1>{item.title}</h1>{failed ?
-    <><p role="alert">Could not load the text.</p><button type="button" className="o-chip" onClick={() => void wake()}>Retry</button></> :
+    <><p role="alert">Could not load the text.</p><button type="button" className="o-chip" onClick={() => void readAgain()}>Retry</button></> :
     <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div>}
-    <div className="discussion">{item.comments.map(comment => <Comment key={comment.id} comment={comment} item={item}/>)}</div></article>;
+    {!!item.comments.length && <div className="discussion">{item.comments.map(comment => <Comment key={comment.id} comment={comment} item={item}/>)}</div>}</article>;
+}
+
+// Text read earlier in this visit shows at once; this says when it could not be read anew.
+function Stale() {
+  return usePanel(state => state.unread) ? <p className="o-stale" role="alert">Could not check for newer text.<button type="button" className="o-chip" onClick={() => void readAgain()}>Retry</button></p> : null;
 }
 
 export function Card({item, children}: {item: RecordItem; children?: ReactNode}) {
@@ -152,6 +157,7 @@ export function Card({item, children}: {item: RecordItem; children?: ReactNode})
     </div>
     {main && <a className="o-part" href={recordPath(main)}><span>Part of {main.title}</span><ChevronRight size={14}/></a>}
     {item.shared && !item.whole ? <Unread item={item}/> : <Article item={item}/>}
+    {item.shared && item.whole && <Stale/>}
     {children && <div className="o-over">{children}</div>}
     {item.question && open(item) && editable && <div className="o-foot o-talk"><p className="o-bubble">{item.question.text}</p><Replies item={item}/></div>}
     {item.readOnly ? <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div> : <CommentBox item={item}/>}

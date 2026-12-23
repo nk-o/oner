@@ -64,9 +64,13 @@ function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; writt
     store(merged.text ? {values: {...merged, uuid: !tried && values.uuid || crypto.randomUUID(), ...(!values.version && team && {version: team.version})}} : null);
   };
   useLayoutEffect(() => {
-    if (!input.current) return;
-    input.current.style.height = 'auto';
-    input.current.style.height = Math.min(160, input.current.scrollHeight) + 'px';
+    const field = input.current;
+    if (!field) return;
+    const fit = () => { field.style.height = 'auto'; field.style.height = Math.min(160, field.scrollHeight) + 'px'; };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(field.parentElement!);
+    return () => watch.disconnect();
   }, [text]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
