@@ -45,6 +45,12 @@ function Skeleton() {
   </div>;
 }
 
+// The page before its data: the sidebar already has the width the person left it at.
+function Loading() {
+  const {width} = useSideWidth();
+  return <div className="o-app o-side" style={{'--side': width + 'px'} as CSSProperties}><div className="o-left"/><div className="o-main"><div className="o-page"><div className="o-col"><Skeleton/></div></div></div></div>;
+}
+
 function agentLink() {
   const url = new URL(location.href);
   url.searchParams.set('agents', '1');
@@ -134,7 +140,7 @@ function App() {
   const leave = () => navigate(behind ?? '/');
   return <Context.Provider value={value}><Heard/>
     {data ? <DeskProvider><Shell/></DeskProvider> :
-      error ? <div className="o-calm" role="main"><h3>Could not load projects</h3><p><a href={location.href}>Retry</a></p></div> : <div className="o-app o-side"><div className="o-left"/><div className="o-page"><div className="o-col"><Skeleton/></div></div></div>}
+      error ? <div className="o-calm" role="main"><h3>Could not load projects</h3><p><a href={location.href}>Retry</a></p></div> : <Loading/>}
     <Modal title="Settings" open={view === 'settings'} onClose={leave}>
       <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={leave}><X size={18}/></button><Settings/></Modal>
   </Context.Provider>;
