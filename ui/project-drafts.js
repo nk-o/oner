@@ -3,6 +3,8 @@ export async function projectDrafts(profile) {
   const sessionKey = prefix + 'tab';
   let tab = sessionStorage.getItem(sessionKey) ?? crypto.randomUUID();
   const recent = new Map();
+  // Told apart from the tab, which keeps its name over a reload.
+  const page = crypto.randomUUID();
   // Duplicating a tab copies its session storage. Only one live page can own that draft slot.
   const claim = id => !navigator.locks ? Promise.resolve(true) : new Promise(resolve => {
     navigator.locks.request(prefix + id, { ifAvailable: true }, lock => {
@@ -44,7 +46,7 @@ export async function projectDrafts(profile) {
     recover(address, { includeOwn = false, unavailable = false } = {}) {
       const base = prefix + 'draft:';
       return list(base).flatMap(({ key, value }) => {
-        if (!includeOwn && key === keyFor(address)) return [];
+        if (!includeOwn && key === keyFor(address) || value.sending === page) return [];
         try {
           const owner = JSON.parse(key.slice(base.length, key.lastIndexOf(':')));
           if (owner.length !== address.length || owner[0] !== address[0] || owner[4] !== address[4]) return [];
@@ -74,6 +76,9 @@ export async function projectDrafts(profile) {
     },
     saveCopy(address, id, value) {
       localStorage.setItem(keyFor(address, 'copy-' + id), JSON.stringify({ ...value, privateCopy: true, time: Date.now() }));
-    }
+    },
+    // Words on their way to be saved. They are offered only once this page is gone without letting them go.
+    hold(address, id, value) { this.saveCopy(address, id, { ...value, sending: page }); },
+    release(address, id) { localStorage.removeItem(keyFor(address, 'copy-' + id)); }
   };
 }

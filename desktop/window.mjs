@@ -14,7 +14,7 @@ export const webPreferences = () => ({
 });
 
 /** The right-click menu of a page: spelling, links, editing and copying. */
-export function contextMenu(contents, params, { origin, open, link }) {
+function contextMenu(contents, params, { origin, open, link }) {
   const items = [];
   const separate = () => items.length && items.at(-1).type !== 'separator' && items.push({ type: 'separator' });
   if (params.misspelledWord) {

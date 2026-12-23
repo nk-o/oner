@@ -58,9 +58,10 @@ function send(res, code, body, type = 'application/json') {
 }
 
 // The page names the copy it holds, so an answer that is still the same costs neither the transfer nor reading it.
-function sendTagged(req, res, body, type) {
+// The browser may keep the interface on disk, but never an answer, which holds team data.
+function sendTagged(req, res, body, type, cache = 'no-store') {
   const tag = '"' + createHash('sha256').update(body).digest('base64url') + '"';
-  const headers = { 'Cache-Control': 'no-cache', ETag: tag, 'X-Content-Type-Options': 'nosniff' };
+  const headers = { 'Cache-Control': cache, ETag: tag, 'X-Content-Type-Options': 'nosniff' };
   if (req.headers['if-none-match'] === tag) return res.writeHead(304, headers).end();
   res.writeHead(200, { ...headers, 'Content-Type': type }).end(body);
 }
@@ -88,7 +89,7 @@ async function readBody(req, limit) {
 async function snapshot(params) {
   const personal = projects();
   const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
-  const cloud = await cloudProjects({ item: shared, activity: params.get('activity') });
+  const cloud = await cloudProjects({ item: shared });
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
@@ -126,7 +127,8 @@ function handler(port) {
         try {
           const { status, ...result } = binding.team ? await cloudUpload(type, bytes, binding.team) : uploadProjectMedia(binding, type, bytes);
           return send(res, status ?? 200, result);
-        } catch {
+        } catch (error) {
+          console.error(error);
           return send(res, 500, { error: 'Could not save your file locally. Check the files and retry.' });
         }
       }
@@ -143,7 +145,8 @@ function handler(port) {
         let result;
         try {
           result = !body ? url.searchParams.has('images') ? { imageRevision: privateImageRevision() } : await snapshot(url.searchParams) : body.action === 'move' ? await moveProject(body) : Object.hasOwn(body, 'team') ? await cloudWrite(body) : projects(body);
-        } catch {
+        } catch (error) {
+          console.error(error);
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
         }
         if (!body && !url.searchParams.has('images')) return sendTagged(req, res, JSON.stringify(result), 'application/json');
@@ -191,7 +194,7 @@ function handler(port) {
         }
         if (!path.endsWith('.html') && assets.has(path)) {
           const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2', '/icon.svg': 'image/svg+xml' }[path];
-          return sendTagged(req, res, assets.get(path), type ?? 'text/javascript; charset=utf-8');
+          return sendTagged(req, res, assets.get(path), type ?? 'text/javascript; charset=utf-8', 'no-cache');
         }
         if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
         if (path === '/api/workspace') {
@@ -199,10 +202,11 @@ function handler(port) {
             const project = url.searchParams.get('project');
             if (project) {
               const details = await cloudWorkspace(project);
-              return details && !details.error ? send(res, 200, details) : send(res, 404, { error: 'Project unavailable.' });
+              return details ? send(res, 200, details) : send(res, 404, { error: 'Project unavailable.' });
             }
-            return send(res, 200, { ...workspace(), cloud: cloudStatus().status, team: await cloudWorkspace() });
-          } catch {
+            return send(res, 200, workspace());
+          } catch (error) {
+            console.error(error);
             return send(res, 500, { error: 'Could not read the local workspace.' });
           }
         }

@@ -151,8 +151,6 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-chip:enabled:active { background: var(--fill2); }
 .o-chip[data-quiet] { background: none; box-shadow: none; color: var(--quiet2); }
 .o-chip[data-quiet]:hover { background: var(--fill1); color: var(--ink); }
-.o-chip[data-ink] { background: var(--ink); color: #fff; }
-.o-chip[data-ink]:enabled:is(:hover,:active) { background: #38383d; }
 .o-chip:disabled { opacity: .4; cursor: default; }
 .o-chip[data-danger] { color: var(--danger); }
 .o-write { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 5px 5px 5px 16px; border-radius: 22px; background: #fff; box-shadow: var(--lift); }
@@ -315,7 +313,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-task article h2 { font-size: 16px; font-weight: 595; letter-spacing: -.02em; color: var(--ink); border: 0; margin: 26px 0 8px; padding: 0; }
 .o-task article h2 small { letter-spacing: 0; }
 .o-task article .prose h2 { margin-top: 20px; }
-.o-task article .subtask-list.empty { margin-top: 14px; padding-top: 0; border: 0; }
+.o-task article .subtask-list.empty { margin-top: 0; padding-top: 0; border: 0; }
 .o-task article .add-subtask:hover { background: var(--fill1); }
 .o-foot { flex: none; margin: 0 14px 14px; }
 .o-foot .o-bubble { max-height: 135px; overflow-y: auto; }
@@ -530,4 +528,3 @@ a.o-fact:hover { background: var(--fill2); }
 .o-task .editor-actions button { margin: 0 0 0 -10px; padding: 6px 10px; gap: 9px; min-height: 36px; font-size: 14px; font-weight: 480; color: var(--quiet); border-radius: 12px; }
 .o-task .editor-actions button:is(:hover,[data-popup-open]) { background: var(--fill1); color: var(--ink); }
 .o-task .editor-actions .lucide { margin-left: 2px; }
-.o-task article .subtask-list.empty { margin-top: 0; }

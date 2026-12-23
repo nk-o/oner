@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
-import { agents, behind, isOver, params, path, place, projectData, readLocation, recordPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
+import { behind, isOver, params, path, projectData, readLocation, recordPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -22,7 +22,7 @@ export const onCloud = () => !!state.data && !state.data.cloudUrl;
 
 export type Refusal = Error & {status?: number; reason?: string; conflicts?: Values};
 
-async function post(path: string, body: object, signal?: AbortSignal) {
+export async function post(path: string, body: object, signal?: AbortSignal) {
   const send = () => fetch(path, {
     method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
     body: JSON.stringify(body),
@@ -42,8 +42,8 @@ async function post(path: string, body: object, signal?: AbortSignal) {
 
 // `page` keys what is on screen, so each address starts with fresh components as a page load did;
 // `waiting` marks a page shown from the last snapshot before the panel answered for its address,
-// `unread` a team record whose text was asked for and did not come.
-type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; unread?: boolean; page: string};
+// `unread` a team record whose text was asked for and did not come. `minute` redraws ages while nothing else changes.
+type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; unread?: boolean; minute?: number; page: string};
 let state: State = {page: location.pathname + location.search + location.hash};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
@@ -81,10 +81,10 @@ let answered: {tag: string; data: Snapshot} | undefined;
 
 // A team record comes in the snapshot without its text and discussion. What was read of it stays for
 // this visit, so a record opened again shows at once while it is read anew.
-const texts = new Map<string, Pick<RecordItem, 'description'|'comments'|'attachments'|'relatedProjects'>>();
+const texts = new Map<string, Pick<RecordItem, 'description'|'comments'|'attachments'|'relatedProjects'|'labels'|'creator'|'url'|'milestone'|'reason'|'related'>>();
 const isOpen = (item: Pick<RecordItem, 'uuid'|'scope'>) => item.uuid === params.get('item') && item.scope === params.get('scope');
-function keepText({description, comments, attachments, relatedProjects, ...item}: RecordItem) {
-  texts.set(recordPath(item), {description, comments, attachments, relatedProjects});
+function keepText({description, comments, attachments, relatedProjects, labels, creator, url, milestone, reason, related, ...item}: RecordItem) {
+  texts.set(recordPath(item), {description, comments, attachments, relatedProjects, labels, creator, url, milestone, reason, related});
 }
 function withText(data: Snapshot): Snapshot {
   const text = params.has('scope') && texts.get(recordPath({uuid: params.get('item')!, scope: params.get('scope')!}));
@@ -116,24 +116,24 @@ async function readText(id: number) {
 }
 // A pointer resting on a team record is about to open it, so its text is on the way before the click.
 let resting = 0;
+// Counts saved changes, so a text asked for before one does not stand for what it left.
+let written = 0;
 function foresee(event: Event) {
   clearTimeout(resting);
   const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href*="item="]');
   const query = link && new URL(link.href).searchParams, uuid = query?.get('item'), scope = query?.get('scope');
   if (!uuid || !scope || texts.has(recordPath({uuid, scope}))) return;
   resting = window.setTimeout(async () => {
-    const item = await fetchText(uuid, scope);
-    if (item && !texts.has(recordPath(item))) keepText(item);
+    const at = written, item = await fetchText(uuid, scope);
+    if (item && at === written && !texts.has(recordPath(item))) keepText(item);
   }, event.type === 'pointerdown' ? 0 : 60);
 }
 
 async function update() {
   const id = ++request;
-  const activity = agents && place.tab === 'history' && place.project;
   // The page asks for its first snapshot while this script is on its way; the same address picks up that answer.
-  const early = !saved && !activity && document.querySelector<HTMLLinkElement>('link[as=fetch]')?.href;
+  const early = !saved && document.querySelector<HTMLLinkElement>('link[as=fetch]')?.href;
   const url = new URL(early || '/api/projects', location.origin);
-  if (activity) url.searchParams.set('activity', activity);
   pending = true;
   void readText(id);
   try {
@@ -141,7 +141,7 @@ async function update() {
     if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
     const result: Snapshot | undefined = response.status === 304 ? undefined : await response.json();
     if (request !== id || pendingChanges.length) return;
-    if (!result) return publish({lost: false, waiting: false});
+    if (!result) return publish({lost: false, waiting: false, minute: Math.floor(Date.now() / 6e4)});
     if (result.cloud !== 'signed_in') team = undefined;
     else if (!result.cloudUnavailable) {
       team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces};
@@ -175,23 +175,31 @@ function showChanges() {
 let turn: Promise<unknown> = Promise.resolve();
 // Shows a change at once and takes it back when it was refused, also while the panel is gone. Changes
 // are sent one at a time in the order they were made, so an Undo cannot overtake what it undoes. With
-// `words` the change holds text its form has already let go, so the page asks before it is closed.
-let words = 0;
-export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>, holdsWords = false) {
-  if (holdsWords) words++;
+// `asks` closing the page would lose something, text its form has already let go or requests still to be
+// sent, so the page asks first.
+let asking = 0;
+export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>, asks = false) {
+  if (asks) asking++;
   pendingChanges.push(apply);
   showChanges();
   const sent = turn.then(send);
   turn = sent.catch(() => {});
   try {
     const result = await sent;
+    const before = new Map(saved!.items.map(i => [recordPath(i), i]));
     saved = apply(saved!);
+    // What was read of a record whose card has closed since is no longer what it says.
+    for (const item of saved.items) {
+      const old = before.get(recordPath(item));
+      if (item !== old && (item.description !== old?.description || item.comments !== old.comments)) texts.delete(recordPath(item));
+    }
     const open = saved.items.find(isOpen);
     if (open?.whole) keepText(open);
     reading.clear();
+    written++;
     return result;
   } finally {
-    if (holdsWords) words--;
+    if (asks) asking--;
     pendingChanges.splice(pendingChanges.indexOf(apply), 1);
     showChanges();
     if (!pendingChanges.length) void wake();
@@ -310,7 +318,7 @@ export async function load() {
   }, 1500);
   addEventListener('beforeunload', event => {
     // Of several changes only the first is on its way; the rest would be lost.
-    if (pendingChanges.length > 1 || words || document.querySelector('[data-dirty],[data-busy]')) event.preventDefault();
+    if (pendingChanges.length > 1 || asking || document.querySelector('[data-dirty],[data-busy]')) event.preventDefault();
   });
 }
 

@@ -9,7 +9,6 @@ export type Project = Target & {
   logo?: ImageRef;
   id: string; name: string; workspace?: string; description?: string;
   links?: {title: string; url: string; role?: string}[]; related?: string[];
-  tasks?: {title: string; status: string}[];
   /** Ids of the members who may see a team project; null for the whole workspace. */
   members?: string[] | null;
 };
@@ -41,7 +40,7 @@ export type Snapshot = {
   cloudUnavailable?: string;
   imageRevision: string;
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];
-  pilotProject?: string; projectAliases: Record<string, string>; me: string; warning?: string;
+  projectAliases: Record<string, string>; me: string; warning?: string;
   /** This person's own order of work and notes; an Oner Cloud from before them sends neither. */
   next?: {uuid: string; scope?: string}[]; notes?: Note[];
   /** Agents installed on this computer that can file requests; Oner Cloud's page has none. */

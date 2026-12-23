@@ -18,6 +18,7 @@ const seed = JSON.parse(process.argv[2] ?? '{}');
 Object.assign(state.projects, seed.projects ?? {});
 Object.assign(state.tasks, seed.tasks ?? {});
 Object.assign(state.records, seed.records ?? {});
+state.refreshMs = seed.refreshMs;
 
 // The page's whole snapshot, which Oner Cloud builds in one request for X-Profile (apps/worker/src/oner-app.ts).
 function snapshot(origin, q) {
@@ -91,7 +92,7 @@ function api(method, url, body, bytes, type, headers, origin) {
   }
   if (path === '/api/records' && method === 'GET') {
     let rows = Object.values(state.records).filter((r) => r.project === q.project);
-    if (q.query) rows = rows.filter((r) => `${r.id} ${r.title}`.toLowerCase().includes(lower(q.query)));
+    if (q.query) rows = rows.filter((r) => lower(q.query).split(/\s+/).every((word) => `${r.id} ${r.title}`.toLowerCase().includes(word)));
     if (q.all !== 'true') rows = rows.filter((r) => !['Done', 'Canceled'].includes(r.status));
     return { body: { records: rows } };
   }
@@ -174,7 +175,12 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/__old') { state.old = Boolean(url.searchParams.get('on')); return send(200, {}); }
   if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
   const origin = `http://127.0.0.1:${server.address().port}`;
-  if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register` });
+  if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`, revocation_endpoint: `${origin}/revoke` });
+  if (url.pathname === '/revoke') {
+    const form = new URLSearchParams(raw);
+    if (form.get('client_id') === 'client-1' && state.refreshes.delete(form.get('token'))) state.tokens.clear();
+    return send(200, {});
+  }
   if (url.pathname === '/register') return send(201, { client_id: 'client-1', ...JSON.parse(raw) });
   if (url.pathname === '/oauth/authorize') {
     // The browser step: approve at once and send the browser back to the loopback address.
@@ -200,6 +206,7 @@ const server = createServer(async (req, res) => {
       state.codes.delete(form.get('code'));
       return send(200, issue());
     }
+    if (state.refreshMs) await new Promise((done) => setTimeout(done, state.refreshMs));
     if (!state.refreshes.delete(form.get('refresh_token'))) return send(400, { error: 'invalid_grant', error_description: 'The refresh token is used or expired' });
     state.refreshCount = (state.refreshCount ?? 0) + 1;
     return send(200, issue());

@@ -152,3 +152,17 @@ test('a person removed in local mode stays removed even when roster.json lists t
   assert.deepEqual(readProjects({ action: 'person', operation: randomUUID(), name: 'Bob', remove: true }), { name: 'Bob' });
   assert.deepEqual(readProjects().people.sort(), ['Alice', 'Carol']);
 });
+
+test('a write survives another process writing in the middle of it, and an agent\'s record keeps its executor', t => {
+  fixture(t);
+  let raced = false;
+  const uuid = randomUUID(), other = randomUUID();
+  const create = { action: 'create', uuid, project: 'personal', kind: 'task', executor: 'Amp · Claude',
+    // Read after the file was, so the other record lands between this one's read and its commit.
+    get title() {
+      if (!raced) { raced = true; readProjects({ action: 'create', uuid: other, project: 'personal', kind: 'task', title: 'Water the plants' }); }
+      return 'Mend the gate';
+    } };
+  assert.deepEqual(readProjects(create), { uuid });
+  assert.deepEqual(readProjects().items.map(i => [i.uuid, i.id, i.executor]), [[other, 'ON-1', null], [uuid, 'ON-2', 'Amp · Claude']]);
+});

@@ -4,10 +4,10 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { buckets, closed, composerDraftVersion, homeBucket, isDocument, kinds, priorities, priorityLevel, relatedItem } from '../project-model.mjs';
 import { overlaid, Picker, Pop, Summary } from './controls';
 import { age, open, useDesk, working } from './desk';
-import { Article, CopyPrompt } from './detail';
+import { Article, Comment, CopyPrompt } from './detail';
 import { DraftCopy, useDraft } from './forms';
 import { Art, Replies } from './list';
-import { agents, archived, behind, choices, current, placePath, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, archived, behind, choices, current, params, placePath, recordPath, useProjects, when, type RecordItem } from './model';
 import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
 import { Status, statusOptions } from './status';
 import { navigate, usePanel, wake } from './store';
@@ -60,7 +60,7 @@ function Fields({item}: {item: RecordItem}) {
 
 function CommentBox({item}: {item: RecordItem}) {
   const {workspace, address, drafts} = useProjects();
-  const {say, show} = useDesk();
+  const {say, hold, show} = useDesk();
   const {draft, store, recovery, changed} = useDraft(item, 'composer');
   const [error, setError] = useState('');
   const [posted, setPosted] = useState('');
@@ -82,20 +82,23 @@ function CommentBox({item}: {item: RecordItem}) {
       event.preventDefault();
       if (!text.trim() || stale) return;
       setError('');
-      const {values} = draft!;
+      const {values} = draft!, key = address(item, 'composer');
       setPosted(values.uuid);
       store(null);
-      try { await say(item, values.uuid, text.trim()); }
+      try { await hold(key, values, () => say(item, values.uuid, text.trim())); }
       catch (error) {
-        // Words that were not saved come back to the form, or wait under Recover a draft beside newer ones.
-        if (!typed.current) store({values});
-        else try { drafts.saveCopy(address(item, 'composer'), values.uuid, {values}); } catch {}
+        // Words that were not saved come back to the form, or wait under Recover a draft beside newer ones. A card
+        // opened anew holds words this one does not see. The answer may be what was lost, so words changed since
+        // are another comment.
+        const kept = {values: {...values, tried: '1'}};
+        if (box.current ? !typed.current : params.get('item') !== item.uuid && !drafts.read(key)) store(kept);
+        else try { drafts.saveCopy(key, values.uuid, kept); } catch {}
         if (box.current) setError((error as Error).message);
         else show({text: (error as Error).message, alert: true});
       }
     }}>
       <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text}
-        onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: draft?.values.uuid ?? crypto.randomUUID(), ...(version && {version})}} : null)}
+        onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: !draft || draft.values.tried ? crypto.randomUUID() : draft.values.uuid, ...(version && {version})}} : null)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } }}/>
       <button type="submit" className="o-send" aria-label="Send comment" disabled={stale || !text.trim()}><ArrowUp size={17}/></button>
     </form>
@@ -103,12 +106,14 @@ function CommentBox({item}: {item: RecordItem}) {
   </div>;
 }
 
-// A team record in the list comes without its text and discussion; its title and fields show while those are read.
+// A team record in the list comes without its text and discussion; its title and fields show while those are read,
+// and so does a comment just written.
 function Unread({item}: {item: RecordItem}) {
   const failed = usePanel(state => state.unread);
   return <article aria-busy={!failed}><h1>{item.title}</h1>{failed ?
     <><p role="alert">Could not load the text.</p><button type="button" className="o-chip" onClick={() => void wake()}>Retry</button></> :
-    <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div>}</article>;
+    <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div>}
+    <div className="discussion">{item.comments.map(comment => <Comment key={comment.id} comment={comment} item={item}/>)}</div></article>;
 }
 
 export function Card({item, children}: {item: RecordItem; children?: ReactNode}) {

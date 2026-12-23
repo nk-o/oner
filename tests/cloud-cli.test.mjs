@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -62,6 +62,22 @@ test('sign-in stores the session privately, and signed out nothing leaves the co
   const out = spawnSync(process.execPath, [launcher, 'logout'], { env: f.env, encoding: 'utf8' });
   assert.match(out.stdout, /Signed out/);
   assert.throws(() => statSync(file));
+  // A copy of the session taken before is worth nothing: Oner Cloud ended it too.
+  assert.equal((await fetch(`${f.url}/api/me`, { headers: { authorization: `Bearer ${session.accessToken}` } })).status, 401);
+});
+
+test('signing out while the session is being refreshed stays signed out', async (t) => {
+  const f = await fixture(t, { refreshMs: 500 });
+  await f.signIn();
+  const file = join(f.home, '.oner', 'cloud', 'session.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), expiresAt: new Date(0).toISOString() }));
+  const listing = spawn(process.execPath, [launcher, 'projects', 'list'], { cwd: f.checkout, env: f.env, stdio: 'ignore' });
+  const listed = new Promise((done) => listing.once('exit', done));
+  while (!existsSync(`${file}.lock`)) await new Promise((done) => setTimeout(done, 10));
+  await new Promise((done) => setTimeout(done, 100));
+  rmSync(file);
+  await listed;
+  assert.equal(existsSync(file), false);
 });
 
 test('agents write cloud records once per operation and see stale edits as conflicts', async (t) => {

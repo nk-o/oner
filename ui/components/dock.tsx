@@ -40,7 +40,7 @@ function Bulk() {
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
 function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>}) {
   const {projectFor, workspace, address, drafts} = useProjects();
-  const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
+  const {create, hold, addNotes, named, unprefixed, home, writable, show} = useDesk();
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
@@ -58,8 +58,10 @@ function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; writt
   const stale = !!target?.scope && !!values.version && values.version !== team?.version;
   const note = !agent && to === 'note', unplaced = !agent && !note && !target;
   const edit = (next: Record<string, string>) => {
-    const merged: Record<string, string> = {...(mode && {mode}), ...values, ...next};
-    store(merged.text ? {values: {...merged, uuid: values.uuid ?? crypto.randomUUID(), ...(!values.version && team && {version: team.version})}} : null);
+    const {tried, ...held} = values;
+    const merged: Record<string, string> = {...(mode && {mode}), ...held, ...next};
+    // Only the answer of a refused record may have been lost, so once changed it is another one.
+    store(merged.text ? {values: {...merged, uuid: !tried && values.uuid || crypto.randomUUID(), ...(!values.version && team && {version: team.version})}} : null);
   };
   useLayoutEffect(() => {
     if (!input.current) return;
@@ -77,7 +79,8 @@ function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; writt
   }, []);
   // The input is free for the next thought at once. Words that were not saved come back to it, or wait under
   // Recover a draft while something else is being written.
-  function giveBack(kept: Record<string, string>) {
+  function giveBack(words: Record<string, string>) {
+    const kept: Record<string, string> = {...words, tried: '1'};
     if (!written.current.draft?.values.text) written.current.store({values: kept});
     else try { drafts.saveCopy(address(undefined, 'composer'), kept.uuid, {values: kept}); } catch {}
   }
@@ -97,7 +100,8 @@ function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; writt
     if (!place.project) keep('composer-project', target.id);
     store(null);
     setMode('');
-    if (!await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) giveBack(kept);
+    if (!await hold(address(undefined, 'composer'), kept, () =>
+      create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone))) giveBack(kept);
   }
   return <>{recovery}
     {text && unplaced && <small className="o-ask" id="choose-project">Choose a project for this {kind}</small>}

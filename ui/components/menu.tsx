@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, ChevronRight, Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { closed, homeBucket, isDocument, priorities, priorityLevel } from '../project-model.mjs';
+import { closed, homeBucket, priorities, priorityLevel } from '../project-model.mjs';
 import { open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { archived, choices, placePath, recordPath, useProjects, type RecordItem } from './model';

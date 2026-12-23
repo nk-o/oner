@@ -72,8 +72,7 @@ function cloudRead(action, data) {
     requireInput(typeof query === 'string', 'Use a string for query.');
     const needle = query.trim().toLowerCase();
     const words = searchWords(needle);
-    const found = words.length ? words.map(word => get('/api/records', { project, query: word, all: 'true' }).records) : [get('/api/records', { project, all: 'true' }).records];
-    const first = found[0].filter(item => found.every(rows => rows.some(row => row.uuid === item.uuid)))
+    const first = get('/api/records', { project, ...(words.length && { query: words.join(' ') }), all: 'true' }).records
       .filter(item => words.every(word => !/^[a-z]+-\d+$/.test(word) || item.id.toLowerCase() === word || item.title.toLowerCase().includes(word)));
     const rows = titleFirst(first.filter(item => all || visible(item)), words);
     const exact = rows.filter(item => item.id.toLowerCase() === needle);

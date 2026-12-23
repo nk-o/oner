@@ -96,7 +96,9 @@ test('sign-in from Settings, then team projects, records and comments come from 
   }
   assert.equal((await fetch(url(`/api/projects?record=${randomUUID()}&scope=${scope}`))).status, 404);
   // Asked again with nothing changed, neither the cloud nor the panel sends the snapshot a second time.
-  const held = { 'If-None-Match': (await fetch(url('/api/projects'))).headers.get('etag') };
+  const first = await fetch(url('/api/projects'));
+  const held = { 'If-None-Match': first.headers.get('etag') };
+  assert.equal(first.headers.get('cache-control'), 'no-store', 'team data stays out of the browser cache on disk');
   const unchanged = (await state()).unchanged ?? 0;
   assert.equal((await fetch(url('/api/projects'), { headers: held })).status, 304);
   assert.equal((await state()).unchanged, unchanged + 1);

@@ -29,7 +29,7 @@ function shelved(): {job: Job; accounts: string[]}[] {
 
 export function useAgent() {
   const {agents, items, projectFor, workspaces, cloudUnavailable} = useProjects();
-  const {file, addTo, patch, named, unprefixed, home, show} = useDesk();
+  const {file, addTo, patch, named, unprefixed, home} = useDesk();
   const [picked, pick] = useState(kept('agent') as Name | null);
   const [jobs, setJobs] = useState<Job[]>(() => shelved().map(({job}) => job.running ? {...job, running: false, failed: {text: 'This request was interrupted.', plans: job.left}} : job));
   // The requests still on screen, each with the accounts it was sent under; closing one stops it.

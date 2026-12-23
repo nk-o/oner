@@ -56,7 +56,7 @@ export function Search() {
     return best.slice(0,200);
   };
   function group<T>(title:string, records:T[], render:(row:T) => ReactNode) {
-    const shown = records.slice(0,term ? left : 5);
+    const shown = records.slice(0,term ? Math.max(0,left) : 5);
     left -= records.length;
     if (shown.length) groups.push(<section key={title}><h2>{title}</h2>{shown.map(render)}</section>);
   }

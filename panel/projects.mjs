@@ -60,12 +60,18 @@ function invalidEditField(key, value) {
     : { status: 400, reason: 'invalid', error: 'Invalid field.' };
 }
 
+// Without a roster any name goes.
+function invalidAssignee(name, roster) {
+  if (name === null || present(name) && (!roster || roster.people.includes(name))) return;
+  return { status: 400, reason: 'assignee', error: 'Choose an assignee from People.' };
+}
+
 function apply(body, items, local, available, roster) {
-  const { action, uuid, project, title, kind, description = '', parentId = null } = body;
+  const { action, uuid, project, title, kind, description = '', parentId = null, assignee = null, executor = null } = body;
   const item = items.find(row => row.uuid === uuid);
   const updatedAt = new Date().toISOString();
   if (action === 'create' && requestId(uuid) && present(title) && typeof description === 'string' && kinds.includes(kind) && available.has(project)) {
-    const problem = !item && invalidParent(items, parentId, project);
+    const problem = !item && (invalidParent(items, parentId, project) ?? invalidEditField('executor', executor) ?? invalidAssignee(assignee, roster));
     if (problem) return problem;
     if (item) {
       const original = local.items.find(row => row.uuid === uuid);
@@ -77,7 +83,7 @@ function apply(body, items, local, available, roster) {
       uuid, project, id: 'ON-' + (local.items.length + 1),
       title, kind, description,
       bucket: homeBucket(kind), status: 'To do', creator: roster?.me ?? 'Me',
-      assignee: null, executor: null, plan: null, priority: null, ...(parentId !== null && { parentId }), comments: [], createdAt: updatedAt, updatedAt,
+      assignee, executor, plan: null, priority: null, ...(parentId !== null && { parentId }), comments: [], createdAt: updatedAt, updatedAt,
     });
     return { uuid };
   }
@@ -114,8 +120,9 @@ function apply(body, items, local, available, roster) {
       if (key === 'project' && !available.has(value)) return { status: 400, reason: 'invalid', error: 'Invalid field.' };
       const stored = key === 'priority' ? priorityLevel(item.priority) : item[key] ?? null;
       if (value === stored) continue;
-      if (key === 'assignee' && value !== null && roster && !roster.people.includes(value)) {
-        return { status: 400, reason: 'assignee', error: 'Choose an assignee from People.' };
+      if (key === 'assignee') {
+        const problem = invalidAssignee(value, roster);
+        if (problem) return problem;
       }
       if (key === 'parentId') {
         const problem = invalidParent(items, value, body.changes.project ?? item.project, item);
@@ -192,7 +199,7 @@ export const localProject = id => typeof id === 'string' && /^l-[a-f0-9]{12}$/.t
 const named = value => present(value) && value.trim().length <= 200;
 
 // Projects and people of local mode. Each change names an operation, so a retry applies once.
-function organize(body, local, projects, roster) {
+function organize(body, local, roster) {
   const { action, operation } = body;
   if (!requestId(operation)) return { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
   if (action === 'project') {
@@ -231,9 +238,19 @@ function organize(body, local, projects, roster) {
   }
 }
 
-// Personal projects and records, kept on this computer. Edits a former Git team workspace
-// left for its records are not shown: Oner Cloud holds team records now.
+// Retries when another process wrote first, so an unrelated write does not refuse this one.
 export function projects(body) {
+  for (let tries = 0; tries < 5; tries++) {
+    const result = readOrChange(body);
+    if (result) return result;
+  }
+  return conflict;
+}
+
+// Personal projects and records, kept on this computer. Edits a former Git team workspace
+// left for its records are not shown: Oner Cloud holds team records now. Nothing when another
+// process changed local.json meanwhile.
+function readOrChange(body) {
   const root = workFolder(workspaceRoot());
   const warnings = [];
   const { raw, changes: local } = readChanges(root);
@@ -275,9 +292,9 @@ export function projects(body) {
   if (body.action === 'note' && requestId(body.id)) return changeDesk(body);
   if (body.action === 'next') return items.some(item => item.uuid === body.uuid) ? changeDesk(body) : missing;
   if (['project', 'person', 'me'].includes(body.action)) {
-    const result = organize(body, local, projects, roster);
+    const result = organize(body, local, roster);
     if (result.error) return result;
-    return saveLocal(root, raw, local) ? result : conflict;
+    return saveLocal(root, raw, local) ? result : undefined;
   }
   if (Object.hasOwn(body, 'operation')) {
     if (!requestId(body.operation) || !present(body.uuid) || !['create', 'edit', 'comment'].includes(body.action)) {
@@ -299,7 +316,7 @@ export function projects(body) {
     if (importedItems.has(body.uuid)) edit.sourceProject = importedItems.get(body.uuid).project;
     local.edits.push(edit);
   }
-  return saveLocal(root, raw, local) ? result : conflict;
+  return saveLocal(root, raw, local) ? result : undefined;
 }
 
 // Hides a project's records once Oner Cloud holds them. A retry adds the records it moved.

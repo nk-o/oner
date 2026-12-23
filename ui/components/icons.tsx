@@ -1,15 +1,15 @@
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
-  AlertCircleIcon, ChatBotIcon, ChatGptIcon, ClaudeIcon, CloudOffIcon, FileCorruptIcon, FilterHorizontalIcon, GoogleGeminiIcon, GrokIcon,
-  HelpCircleIcon, Link01Icon, MoreHorizontalIcon,
-  PlugSocketIcon, RefreshCwIcon, Search01Icon, TextBoldIcon, TextItalicIcon, TextStrikethroughIcon, TextUnderlineIcon, WifiOffIcon,
+  AlertCircleIcon, ChatBotIcon, ChatGptIcon, ClaudeIcon, CloudOffIcon, GoogleGeminiIcon, GrokIcon,
+  HelpCircleIcon, Link01Icon,
+  PlugSocketIcon, Search01Icon, TextBoldIcon, TextItalicIcon, TextStrikethroughIcon, TextUnderlineIcon,
 } from '@hugeicons/core-free-icons';
 
 const icons = {
   bold: TextBoldIcon, italic: TextItalicIcon, strike: TextStrikethroughIcon, underline: TextUnderlineIcon,
-  link: Link01Icon, refresh: RefreshCwIcon, settings: FilterHorizontalIcon, search: Search01Icon,
-  unknown: HelpCircleIcon, busy: MoreHorizontalIcon,
-  alert: AlertCircleIcon, offline: WifiOffIcon, blocked: CloudOffIcon, damaged: FileCorruptIcon, stopped: PlugSocketIcon,
+  link: Link01Icon, search: Search01Icon,
+  unknown: HelpCircleIcon,
+  alert: AlertCircleIcon, blocked: CloudOffIcon, stopped: PlugSocketIcon,
   claude: ClaudeIcon, openai: ChatGptIcon, gemini: GoogleGeminiIcon, grok: GrokIcon, agent: ChatBotIcon,
 };
 
