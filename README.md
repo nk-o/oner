@@ -44,7 +44,8 @@ itself when it runs from a folder it can write to, such as Applications, or as t
 AppImage; the tar.gz and an app opened from the disk image offer the download. It installs only
 updates signed with the project's update key for that version. `oner://open/local/task/<id>`
 links open a personal record in a new tab; on Linux the system sends them to Oner once the AppImage is
-integrated into the desktop, for example with Gear Lever or AppImageLauncher.
+integrated into the desktop, for example with Gear Lever or AppImageLauncher 3 (version 2 cannot
+start it).
 
 **From source.** With Node 20 or newer and git:
 
