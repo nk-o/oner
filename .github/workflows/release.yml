@@ -25,6 +25,11 @@ jobs:
           git diff --exit-code
       - name: App tests
         run: node --test 'tests/*.test.mjs'
+      # Apps look for update files named after the tag, and the files take their version from package.json.
+      - name: The tag is the version in package.json
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then echo "::error::The tag is $GITHUB_REF_NAME, but package.json says $version."; exit 1; fi
       # Checked before the release exists, since apps refuse updates that come without a signature.
       - name: The update signing key is set
         env:
