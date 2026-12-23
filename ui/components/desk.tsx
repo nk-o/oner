@@ -97,8 +97,10 @@ function useDeskState() {
   }
   const restore = (done: Awaited<ReturnType<typeof edit>>['done']) =>
     void edit(done.map(e => edited(e.item, e.changes)), i => done.find(e => recordPath(e.item) === recordPath(i))!.before);
-  async function patch(list: RecordItem[], values: Values, text?: string, back?: () => Promise<void>) {
+  async function patch(list: RecordItem[], values: Values, text?: string, queued: RecordItem[] = []) {
     const {done, ok} = await edit(list.filter(canEdit), values);
+    const left = ok ? queued : queued.filter(i => done.some(e => e.item === i));
+    const back = left.length ? await unqueue(left) : undefined;
     if (ok && text && (done.length || back)) show({text, undo: () => { show(null); restore(done); void back?.().catch(failed); }});
   }
   const fields: Record<string, string> = {status: 'Status', kind: 'Kind', plan: 'Plan', parentId: 'Main task', executor: 'Executor'};
@@ -116,9 +118,7 @@ function useDeskState() {
   async function set(list: RecordItem[], key: string, value: string) {
     try {
       // A task sent to the backlog leaves Next too, where it would stay on top of the work.
-      const queued = key === 'status' && value === 'Backlog' ? next.filter(i => list.includes(i)) : [];
-      const back = queued.length ? await unqueue(queued) : undefined;
-      await patch(list, {[key]: value || null}, told(list, key, value), back);
+      await patch(list, {[key]: value || null}, told(list, key, value), key === 'status' && value === 'Backlog' ? list.filter(i => order.has(recordPath(i))) : []);
     } catch (error) { failed(error); }
   }
 
@@ -136,9 +136,12 @@ function useDeskState() {
       if (ok) show({text: list.length > 1 ? list.length + ' added to Next' : 'Added to Next', undo: () => { show(null); restore(done); void moveNext(list, {remove: true}).catch(failed); }});
     } catch (error) { failed(error); }
   }
-  // Takes records out of Next and returns what puts each back behind the one it followed.
+  // Takes records out of Next and returns what puts each back behind the one it followed, also one the page hides while it waits or runs.
   async function unqueue(list: RecordItem[]) {
-    const spots = list.map(item => { const mine = next.filter(i => i.scope === item.scope); return {item, after: mine[mine.indexOf(item) - 1]?.uuid ?? null}; });
+    const spots = list.toSorted((a, b) => order.get(recordPath(a))! - order.get(recordPath(b))!).map(item => {
+      const mine = (ctx.next ?? []).filter(n => n.scope === item.scope);
+      return {item, after: mine[mine.findIndex(n => n.uuid === item.uuid) - 1]?.uuid ?? null};
+    });
     await moveNext(list, {remove: true});
     return async () => { for (const {item, after} of spots) await moveNext([item], {after}); };
   }
@@ -291,7 +294,10 @@ function useDeskState() {
     const project = noteProject(note);
     if (!project) { show({text: 'Open a project, or name it in the note', alert: true}); return 0; }
     const [title, ...lines] = unprefixed(note.text).split('\n');
-    return await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')}, () => void addNotes([note.text])) ? dropNote(note) : 0;
+    let gone: Promise<number> | undefined;
+    // A note that could not be deleted is still there, so Undo adds it only after a deletion.
+    if (!await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')}, async () => { if (await gone) void addNotes([note.text]); })) return 0;
+    return gone = dropNote(note);
   }
 
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;

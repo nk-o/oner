@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Check, ChevronRight, Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket, isDocument, priorities, priorityLevel } from '../project-model.mjs';
-import { paper, useDesk } from './desk';
+import { open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { archived, choices, placePath, recordPath, useProjects, type RecordItem } from './model';
 import { Initial, Mark, projectsFor } from './rows';
@@ -41,7 +41,7 @@ function Links({item}: {item: RecordItem}) {
 }
 
 function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
-  const {toNext, fromNext, reorder, patch, set, family, backlog, isNext, next, canEdit} = useDesk();
+  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit} = useDesk();
   const {projects, projectLabel} = useProjects();
   const names = useShared(list);
   const [item] = list, one = list.length === 1;
@@ -53,12 +53,12 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
   const shared = (of: (i: RecordItem) => string) => list.every(i => of(i) === of(item)) ? of(item) : '-';
   const pick = (key: string) => (value: string) => act(() => void set(list, key, value))();
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
-  const waiting = list.filter(backlog), papers = list.some(paper);
+  const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i)), papers = list.some(paper);
   const places = projectsFor(projects, item);
   return <>
     {at > 0 && <Act label="Move up" run={() => reorder(item, mine[at - 1])}/>}
     {at >= 0 && at < mine.length - 1 && <Act label="Move down" run={() => reorder(item, mine[at + 1])}/>}
-    {one && isNext(item) ? <Act label="Move to the backlog" run={() => void fromNext(item)}/> : !!waiting.length && <Act label="Do next" run={act(() => void toNext(waiting))}/>}
+    {one && isNext(item) ? <Act label="Move to the backlog" run={() => void fromNext(item)}/> : !!ready.length && <Act label="Do next" run={act(() => void toNext(ready))}/>}
     {!papers && <Act label="Mark done" run={act(() => void set(list, 'status', 'Done'))}/>}
     {!papers && line}
     {!papers && <Choose label="Status" value={shared(i => i.status)} options={statusOptions(item.status)} icon={value => <Status value={value}/>} set={pick('status')}/>}

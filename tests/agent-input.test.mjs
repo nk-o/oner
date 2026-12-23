@@ -167,6 +167,26 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.getByRole('button', { name: 'Undo' }).click();
   await until(() => projects().next[0].uuid === fence && item(fence).status === 'To do');
   assert.deepEqual(await titles('Next'), ['Paint the fence', 'Clear the paths']);
+  // A refused status leaves the task where it was.
+  const refuse = route => route.request().postDataJSON()?.action === 'edit' ? route.abort() : route.fallback();
+  await page.route('**/api/projects', refuse);
+  await section('Next').locator('.o-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Status/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Backlog' }).click();
+  await page.locator('.o-toast[role=alert]').waitFor();
+  assert.deepEqual(projects().next.map(n => n.uuid), [fence, paths]);
+  await page.unroute('**/api/projects', refuse);
+  // A task that waits keeps its place while Next hides it, and gives it up and takes it back the same way.
+  write({ action: 'edit', uuid: fence, before: { status: 'To do' }, changes: { status: 'In review' } });
+  await page.reload();
+  await section('Waiting on you').locator('.o-row', { hasText: 'Paint the fence' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Status/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Backlog' }).click();
+  await until(() => projects().next.length === 1);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(() => projects().next.length === 2 && item(fence).status === 'In review');
+  assert.deepEqual(projects().next.map(n => n.uuid), [fence, paths]);
+  write({ action: 'edit', uuid: fence, before: { status: 'In review' }, changes: { status: 'To do' } });
 
   // Each pasted line is a note; a note that names a project becomes a task there; only the cross closes the card.
   await page.getByRole('button', { name: 'Notes', exact: true }).click();
@@ -342,13 +362,16 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await until(() => projects().items.some(i => i.title === 'Look up gardening tips'));
   assert.equal(projects().items.find(i => i.title === 'Look up gardening tips').project, 'personal');
   await until(() => projects().notes.length === 1);
-  // Undo after adding takes the task out of the lists and gives its words back.
+  // Undo after adding takes the document out of the lists and gives its words back, also on a page that adds tasks.
   const added = page.getByRole('textbox', { name: 'New record' });
+  await page.getByRole('link', { name: 'Documents' }).click();
   await added.fill('Garden: Sweep the yard\nBefore Friday');
   await added.press('Enter');
   await until(() => projects().items.some(i => i.title === 'Sweep the yard'));
+  await page.getByRole('link', { name: 'Today' }).click();
   await page.getByRole('button', { name: 'Undo' }).click();
   await until(async () => await added.inputValue() === 'Garden: Sweep the yard\nBefore Friday', 'the words are back');
+  await page.getByRole('button', { name: 'Kind: Document' }).waitFor();
   const { status, bucket } = projects().items.find(i => i.title === 'Sweep the yard');
   assert.deepEqual([status, bucket], ['Canceled', 'archive']);
   await added.fill('');

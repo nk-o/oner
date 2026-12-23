@@ -88,7 +88,7 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
     setBusy(true);
     const from = place.project;
     // Undo gives the words back where they were written, unless something else is being written there by then.
-    const undone = () => { if (place.project === from && input.current && !input.current.value) store({values: {...values, projectId: target.id, uuid: crypto.randomUUID()}}); };
+    const undone = () => { if (place.project === from && input.current && !input.current.value) store({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
     if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) {
       if (!place.project) kept('composer-project', target.id);
       store(null);
