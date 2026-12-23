@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, PanelLeft, StickyNote, X } from 'lucide-react';
 import { Card } from './card';
@@ -20,7 +20,16 @@ import { Sorter, Tabs, useGrouping, View } from './views';
 const wordmark = <svg className="wordmark" width="67" height="20" viewBox="0 0 820 244" aria-hidden="true"><path fill="currentColor" d="M798 0C810.1 0 820 9.8 820 22C820 34.2 810.1 44 798 44H786C772.7 44 760 49.3 750.6 58.6C741.3 68 736 80.7 736 94V194C736 207.3 730.7 220 721.4 229.4C712 238.7 699.3 244 686 244H548C525.2 244 503 237.6 483.8 225.8L457.8 237.9C447.7 242.5 436.7 244.6 425.6 243.9C414.5 243.1 403.8 239.6 394.5 233.6C385.1 227.7 377.4 219.4 372.1 209.7C366.8 200 364 189.1 364 178V104C364 88.1 357.7 72.8 346.4 61.6C335.2 50.3 319.9 44 304 44C288.1 44 272.8 50.3 261.6 61.6C250.3 72.8 244 88.1 244 104V122C244 154.4 231.1 185.4 208.3 208.3C185.4 231.1 154.4 244 122 244C97.9 244 74.3 236.8 54.2 223.4C34.2 210 18.5 191 9.3 168.7C0.1 146.4 -2.4 121.9 2.3 98.2C7.1 74.5 18.7 52.8 35.7 35.7C52.8 18.7 74.5 7.1 98.2 2.3C121.9 -2.4 146.4 0.1 168.7 9.3C187.9 17.2 204.7 30 217.6 46.2C221.3 40.6 225.6 35.3 230.5 30.5C250 11 276.4 0 304 0C331.6 0 358 11 377.5 30.5C397 50 408 76.4 408 104V178L408 178.7C408.1 182.1 409 185.5 410.7 188.6C412.5 191.8 415 194.6 418.2 196.5C421.3 198.5 424.8 199.7 428.5 200C432.2 200.2 435.9 199.5 439.3 198L449.1 193.4C434.5 173.2 426.3 148.8 426 123.5L426 122C426 93.3 436.1 65.6 454.5 43.6C473 21.6 498.6 6.8 526.8 1.9C555.1 -3.1 584.2 2 609 16.3C633.8 30.7 652.8 53.3 662.6 80.3L662.9 81C667.9 95.4 667.5 111.1 661.6 125.3C655.7 139.6 644.6 151.2 630.5 157.7L540.2 199.6C542.8 199.9 545.4 200 548 200H686C687.6 200 689.1 199.4 690.2 198.2C691.4 197.1 692 195.6 692 194V94C692 69.1 701.9 45.2 719.5 27.5C737.2 9.9 761.1 0 786 0H798ZM151.8 49.9C137.6 44 121.9 42.5 106.8 45.5C91.7 48.5 77.8 55.9 66.8 66.8C55.9 77.8 48.5 91.7 45.5 106.8C42.5 121.9 44 137.6 49.9 151.8C55.8 166.1 65.8 178.3 78.7 186.9C91.5 195.4 106.6 200 122 200C142.7 200 162.5 191.8 177.2 177.2C191.8 162.5 200 142.7 200 122C200 106.6 195.4 91.5 186.9 78.7C178.3 65.8 166.1 55.8 151.8 49.9ZM587 54.5C571.1 45.3 552.5 42 534.5 45.2C516.4 48.4 500 57.8 488.2 71.9C476.5 85.9 470 103.7 470 122C470 141.4 477.2 160 490.2 174.3L612 117.8L612.3 117.6C616.2 115.7 619.3 112.4 621 108.4C622.7 104.2 622.8 99.6 621.3 95.3C615 78.1 602.9 63.6 587 54.5Z"/></svg>;
 
 // Whose work is on screen: everyone's, or one person's.
+function useMedia(query: string) {
+  const [watch, matches] = useMemo(() => {
+    const media = matchMedia(query);
+    return [(listener: () => void) => { media.addEventListener('change', listener); return () => media.removeEventListener('change', listener); }, () => media.matches];
+  }, [query]);
+  return useSyncExternalStore(watch, matches);
+}
+
 function People() {
+  const small = useMedia('(max-width: 420px)');
   const {project, roster, workspaces, projects} = useProjects();
   const {isMe} = useDesk();
   const scopes = project ? [project.scope] : [...Object.keys(workspaces), ...(projects.some(p => !p.scope) ? [undefined] : [])];
@@ -31,8 +40,9 @@ function People() {
   const href = (name: string) => placePath({...place, person: place.person === name ? undefined : name, scope: undefined});
   const face = ([name, scope]: [string, string | undefined]) => <Tip key={name} label={place.person === name ? 'Show everyone' : 'Only ' + name}>
     <a href={href(name)} aria-label={'Only ' + name} aria-current={place.person === name || undefined}><Initial name={name} scope={scope}/></a></Tip>;
-  // The person on screen stays in sight when the list folds.
-  const shown = list.filter(([name], at) => list.length <= 5 || at < 4 || name === place.person), rest = list.filter(entry => !shown.includes(entry));
+  // The person on screen stays in sight when the list folds. On a phone it leaves room for the project's name.
+  const [most, first] = small ? [2, 1] : [5, 4];
+  const shown = list.filter(([name], at) => list.length <= most || at < first || name === place.person), rest = list.filter(entry => !shown.includes(entry));
   return <div className="o-people" role="group" aria-label="Whose tasks">{shown.map(face)}
     {!!rest.length && <Pop label="More people" trigger={<button type="button" aria-label={rest.length + ' more people'}>+{rest.length}</button>}>{close => <div className="o-list" onClick={close}>{rest.map(([name, scope]) =>
       <a key={name} className="o-proj" href={href(name)}><Initial name={name} scope={scope}/><span>{name}</span></a>)}</div>}</Pop>}</div>;
@@ -70,12 +80,6 @@ function Opened({children}: {children: ReactNode}) {
       {original?.agentActivity ? <a className="o-chip" href={agentLink()}>Show this record</a> : <a className="o-chip" href="/">Back home</a>}</div></section>{children}</>;
 }
 
-// Up to this width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
-const narrow = matchMedia('(max-width: 1180px)');
-// Up to this one it covers the page whole.
-const phone = matchMedia('(max-width: 760px)');
-const watch = (media: MediaQueryList) => (listener: () => void) => { media.addEventListener('change', listener); return () => media.removeEventListener('change', listener); };
-const watchNarrow = watch(narrow), watchPhone = watch(phone);
 
 function LostProject() {
   return usePanel(state => state.waiting) ? <Skeleton/> : <div className="o-calm"><h1>This project is unavailable</h1><a className="o-chip" href="/">See all projects</a></div>;
@@ -90,8 +94,15 @@ function Shell() {
   const [drawer, setDrawer] = useState(false);
   const about = useState(false);
   const opened = params.has('item'), here = placePath(place);
-  const onTop = useSyncExternalStore(watchNarrow, () => narrow.matches) && opened;
-  const under = useSyncExternalStore(watchPhone, () => phone.matches) && opened;
+  // Up to the first width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
+  // Up to the second it leaves nothing of the page in sight, and the keyboard stays on it.
+  const onTop = useMedia('(max-width: 1180px)') && opened;
+  const under = useMedia(`(max-width: ${Math.max(760, size.width + 530)}px)`) && opened;
+  useLayoutEffect(() => {
+    if (!under) return;
+    const row = document.activeElement?.closest<HTMLElement>('.o-main a');
+    return () => row?.focus({preventScroll: true});
+  }, [under]);
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
   const lost = !!place.project && !project;
   // Open notes stay until their cross is pressed. A record or the columns take their place for a while; the button brings them over the page.
@@ -105,7 +116,7 @@ function Shell() {
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <div className="o-app o-side" data-moving={size.moving || undefined} data-task={opened ? '' : undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark}/>
-    <div className="o-main" role="main" inert={under} data-notes={shown && !covered || undefined}>
+    <div className="o-main" role={under ? undefined : 'main'} inert={under} data-notes={shown && !covered || undefined}>
       <div className="o-bar"><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
           {project && <Pop label="About this project" align="start" className="o-slip" state={about} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <ProjectInfo project={project}/></Pop>}</span>
@@ -116,7 +127,7 @@ function Shell() {
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
       <Dock toast={!onTop}/></div>
-    {opened && <aside className="o-panel" aria-label="Record" key={page}><Opened>{onTop && <Toast/>}</Opened></aside>}
+    {opened && <aside className="o-panel" role={under ? 'main' : undefined} aria-label="Record" key={page}><Opened>{onTop && <Toast/>}</Opened></aside>}
     {sorting && <Sorter/>}
     <ContextMenu about={id => { if (id !== project?.id) navigate(placePath({project: id, tab: 'today'})); setDrawer(false); about[1](true); }}/>
   </div>;

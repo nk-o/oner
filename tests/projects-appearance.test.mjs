@@ -454,8 +454,11 @@ test('Undo stays in reach above a record that covers the list', chromiumTest, as
 test('a record that covers a phone keeps the keyboard, and closing it gives the list back', chromiumTest, async t => {
   const { page } = await deskPage(t, { width: 390, height: 800 });
   await page.goto(origin + '?tab=backlog');
-  await page.locator('.o-page .o-row a', { hasText: 'Plain task' }).click();
+  const row = page.locator('.o-page .o-row a', { hasText: 'Plain task' });
+  await row.focus();
+  await page.keyboard.press('Enter');
   await page.locator('.o-task .ProseMirror').waitFor();
+  assert.equal(await page.getByRole('main').getByRole('textbox', { name: 'Title' }).count(), 1);
   const place = () => page.evaluate(() => !!document.activeElement.closest('.o-main'));
   for (let i = 0; i < 20; i++) {
     await page.keyboard.press('Tab');
@@ -463,8 +466,7 @@ test('a record that covers a phone keeps the keyboard, and closing it gives the 
   }
   assert.equal(await page.locator('h1').count(), 1);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Select Plain task' }).focus();
-  assert.equal(await place(), true);
+  assert.equal(await row.evaluate(el => el === document.activeElement), true);
   assert.equal(await page.locator('h1').count(), 1);
 });
 
@@ -670,6 +672,13 @@ test('a team record, a comment and a new task show before the server answers, an
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await row('Fix the cart').click();
   assert.equal(await text.innerText(), 'Text of 1');
+  // Text read before stays when it cannot be read anew, and the card says so.
+  const stale = page.locator('.o-task').getByText('Could not check for newer text.');
+  await answer(false);
+  await stale.waitFor();
+  assert.equal(await text.innerText(), 'Text of 1');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await stale.waitFor({ state: 'detached' });
   held.reads = false;
   await answer(true);
 

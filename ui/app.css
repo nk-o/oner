@@ -841,15 +841,16 @@ a.o-chip { display: inline-flex; align-items: center; }
 @media (prefers-reduced-motion: reduce) { .o-app *, .o-pop, .menu { transition: none !important; animation: none !important; } .o-spin { animation: working 6s linear infinite !important; } }
 
 /* Beside an open record the bar has no room for a notice, the faces and the project's name. */
-@container main ((max-width: 420px) or ((min-width: 600.02px) and (max-width: 720px))) { .o-to:has(.unsaved) .o-people { display: none; } }
-/* On a page too narrow for the project's name beside the tabs its logo stands for it. */
-@media (max-width: 760px) { @container main (min-width: 600.02px) and (max-width: 690px) { .o-pill > span:not(.project-mark) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } } }
+@container main (max-width: 420px) { .o-to:has(.unsaved) .o-people { display: none; } }
 @container main (max-width: 600px) {
   .o-place > span:first-child { display: none; }
   .o-place > :is(.logo,.project-mark):last-child { display: inline-grid; }
   .o-place > .logo:last-child { display: block; }
   .o-end { gap: 9px; }
   .o-row > :is(a,.o-name) > span { -webkit-line-clamp: 3; }
+}
+/* Where the project's name and the faces would meet the tabs, the tabs take a line of their own. */
+@container main (max-width: 745px) {
   .o-bar { height: 108px; padding: 8px 14px 0; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: 46px 46px; gap: 0 8px; background: linear-gradient(var(--page) 88%, #fdfdfd00); }
   .o-bar .o-tabs { grid-row: 2; grid-column: 1/-1; justify-self: stretch; }
   .o-bar .o-tabs a { flex: 1; justify-content: center; padding: 0 4px; }
@@ -857,6 +858,10 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-page { padding-top: 122px; }
   .o-notes { top: 112px; }
 }
+@container main (max-width: 360px) { .o-row > :is(a,.o-name) > span { -webkit-line-clamp: 6; } }
+/* What is being written stays above the notes, and their list ends where it begins. */
+.o-main:has(.o-composer[data-active]) > .o-notes { z-index: 2; }
+@container main (max-width: 745px) { .o-main:has(.o-composer[data-active]) .o-notes-list { max-height: max(96px, min(420px, 100dvh - 440px)); } }
 /* Beside an open record or notes and on a phone the actions for picked rows take a second line rather than lose their names. */
 @container dock (max-width: 700px) {
   .o-bulk { gap: 2px; border-radius: 22px; padding: 10px 12px 10px 8px; justify-content: flex-start; flex-wrap: wrap; }
@@ -872,6 +877,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-composer[data-active]:not(.o-bulk) .project { flex: 1 1 60px; min-width: 0; }
   .o-composer .project .trigger { max-width: 100%; }
 }
+@container dock (max-width: 310px) { .o-composer .trigger > svg:last-child { display: none; } }
 @container dock (min-width: 456px) and (max-width: 680px) { .o-bulk b:has(small) { flex: 1 0 calc(100% - 44px); } }
 @container dock (min-width: 456px) and (max-width: 540px) { .o-bulk b { flex: 1 0 calc(100% - 44px); } }
 @media (max-width: 1180px) {
@@ -939,7 +945,9 @@ a.o-fact:hover { background: var(--fill2); }
 .o-part span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-part:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .o-write textarea { flex: 1; min-width: 0; max-height: 140px; padding: 6px 0; line-height: 22px; resize: none; outline: none; field-sizing: content; }
+.o-dock > .recovery { width: fit-content; margin: 0 8px 8px; padding: 4px 12px; border-radius: 15px; background: #fff; box-shadow: var(--lift); }
 .o-foot > [role=alert] { margin: 6px 16px 0; }
+.o-stale { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 24px; font-size: 14px; color: var(--quiet2); }
 .o-field .trigger { min-height: 32px; font-size: 14px; }
 .o-fields details { padding: 4px 6px; font-size: 14px; }
 .o-fields .copy button { background: #fff; box-shadow: var(--lift); border-radius: 17px; min-height: 34px; margin-top: 6px; }
