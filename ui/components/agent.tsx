@@ -51,6 +51,10 @@ export function useAgent() {
   const change = (id: string, next: (job: Job) => Partial<Job>) => setJobs(list => list.map(j => j.id === id ? {...j, ...next(j)} : j));
   const close = (id: string) => { live.current.get(id)?.stop?.abort(); live.current.delete(id); setJobs(list => list.filter(j => j.id !== id)); };
 
+  // An answer can take minutes, so it is checked against the lists of the moment it is saved.
+  const lists = useRef({projects, items, workspaces});
+  lists.current = {projects, items, workspaces};
+
   // One plan at a time, so what saved stays saved and the rest can be tried again.
   async function carry(id: string, plans: Plan[]) {
     for (const [at, plan] of plans.entries()) {
@@ -62,8 +66,8 @@ export function useAgent() {
       if (scope && sent.accounts.length && !sent.accounts.some(version => accounts.current.includes(version))) {
         return change(id, () => ({running: false, failed: {text: 'The account changed, so this was not saved.'}}));
       }
-      if ((plan.do === 'file' || plan.do === 'add') && !plan.shown && target && reveals(words(plan), sent.text, target, {projects, items, workspaces})) {
-        change(id, j => ({asks: [...j.asks, {...plan, do: 'ask', shown: true, question: `Save this to ${record?.title ?? target.name}? It says more than you typed, and others can read it there.`,
+      if ((plan.do === 'file' || plan.do === 'add') && !plan.shown && target && reveals(words(plan), sent.text, target, lists.current)) {
+        change(id, j => ({asks: [...j.asks, {...plan, ...(plan.record && {title: '', description: words(plan)}), do: 'ask', shown: true, question: `Save this to ${record?.title ?? target.name}? It says more than you typed, and others can read it there.`,
           choices: [{label: 'Save', ...(plan.record ? {record: plan.record} : {project: plan.project})}]}]}));
       } else if (plan.do === 'ask') change(id, j => ({asks: [...j.asks, plan]}));
       else if (plan.do === 'find') change(id, j => ({why: plan.why, done: [...j.done, ...plan.records!.map(ref => ({ref, how: 'match' as const, plan}))]}));
@@ -119,7 +123,7 @@ export function useAgent() {
     const item = items.find(i => recordPath(i) === recordPath(done.ref));
     if (!item) return;
     change(job.id, j => ({done: j.done.filter(d => d !== done), running: true}));
-    void carry(job.id, [{...done.plan, id: crypto.randomUUID(), do: 'file', project: item.project, title: done.plan.title || job.text.split('\n')[0], why: 'Filed as its own task.'}]);
+    void carry(job.id, [{...done.plan, id: crypto.randomUUID(), do: 'file', record: undefined, shown: undefined, project: item.project, title: done.plan.title || job.text.split('\n')[0], why: 'Filed as its own task.'}]);
   }
   return {name, installed: agents, choose, jobs, send, close, answer, retry, asIs, undo, separate};
 }
@@ -170,8 +174,8 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
     {job.failed && <div className="o-job-line"><CircleAlert size={17}/><span><b role="alert">{job.failed.text}</b><small>{job.text.split('\n').join(' · ')}</small></span>
       <button type="button" className="o-chip" onClick={() => retry(job)}>Try again</button>{!job.failed.plans && (placing ? <ProjectPicker value="" onChange={project => asIs(job, project)}/> :
         <button type="button" className="o-chip" onClick={() => { if (!asIs(job)) setPlacing(true); }}>Add as is</button>)}{cancel('Discard the request')}</div>}
-    {job.asks.map((plan, at) => <div key={at} className="o-job-ask"><p>{plan.question}{plan.shown ? <small data-whole>{words(plan)}</small> : plan.title && <small>{plan.title}</small>}</p>{cancel('Cancel the request')}
-      <div className="o-replies">{plan.choices!.map(option => <button key={option.label} type="button" className="o-chip" onClick={() => answer(job, plan, option)}>{option.label}</button>)}
+    {job.asks.map((plan, at) => <div key={at} className="o-job-ask"><p>{plan.question}{plan.shown ? <small data-whole dir="auto">{words(plan)}</small> : plan.title && <small>{plan.title}</small>}</p>{cancel('Cancel the request')}
+      <div className="o-replies">{plan.choices!.map(option => <button key={option.label} type="button" className="o-chip" onClick={() => { card.current?.focus(); answer(job, plan, option); }}>{option.label}</button>)}
         {another === plan ? <ProjectPicker value="" onChange={project => answer(job, plan, {label: '', project})}/> :
           <button type="button" className="o-chip" data-quiet onClick={() => setAnother(plan)}>Another…</button>}</div></div>)}
     {rows.map(({ref, item, how, plan}) => <div key={recordPath(ref) + how} className="o-job-did"><TypeMark type={typeOf(item ?? plan)} size={one ? 30 : 22}/>
@@ -186,7 +190,10 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
 
 export function Jobs({agency}: {agency: Agency}) {
   const list = useRef<HTMLDivElement>(null), newest = agency.jobs[0];
-  // The newest request lies lowest, beside the input, and stays in sight however many wait above it.
-  useEffect(() => { list.current?.scrollTo({top: list.current.scrollHeight}); }, [newest?.id, newest?.running]);
+  // The newest request lies lowest, beside the input, and stays in sight however many wait above it. One too long to fit shows its start.
+  useEffect(() => {
+    const box = list.current, card = box?.lastElementChild as HTMLElement | null;
+    if (box && card) box.scrollTop = card.offsetTop - box.offsetTop;
+  }, [newest?.id, newest?.running]);
   return agency.jobs.length ? <div className="o-jobs" ref={list}>{agency.jobs.toReversed().map(job => <Card key={job.id} job={job} agency={agency}/>)}</div> : null;
 }

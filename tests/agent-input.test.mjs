@@ -98,7 +98,7 @@ test('words are held back only from readers who cannot see where they come from'
   const lists = {
     projects: [{ id: 'mine', name: 'Personal' }, { id: 'open', name: 'Garden', scope, members: null }, { id: 'solo', name: 'Diary', scope, members: ['me'] },
       { id: 'pair', name: 'Pair work', scope, members: ['me', 'ann'] }, { id: 'client', name: 'Client', scope: other, members: null }],
-    items: [record('a', 'mine', 'Order insulin'), record('b', 'solo', 'Ответить хирургу'), record('c', 'pair', 'Hire Montgomery'), record('d', 'open', 'Repair the greenhouse'), record('e', 'client', 'Order the greenhouse')],
+    items: [record('a', 'mine', 'Order insulin'), record('b', 'solo', 'Ответить хирургу', { id: 'WREN-42' }), record('c', 'pair', 'Hire Montgomery'), record('d', 'open', 'Repair the greenhouse'), record('e', 'client', 'Order the greenhouse')],
     workspaces: { [scope]: { memberId: 'me' }, [other]: { memberId: 'me-there' } },
   };
   const held = (text, project, said = 'the glass is broken') => reveals(text, said, lists.projects.find(p => p.id === project), lists);
@@ -106,6 +106,7 @@ test('words are held back only from readers who cannot see where they come from'
   assert.equal(held('Order glass and insulin', 'open'), true);
   assert.equal(held('Written to хирурга', 'open'), true);
   assert.equal(held('Ask Montgomery', 'open'), true);
+  assert.equal(held('See wren', 'open'), true);
   // The person typed it, or everyone who reads the project knows it already.
   assert.equal(held('Order insulin', 'open', 'we must order insulin'), false);
   assert.equal(held('Ask Montgomery', 'pair'), false);
@@ -114,6 +115,10 @@ test('words are held back only from readers who cannot see where they come from'
   assert.equal(held('Repair the glass', 'client'), true);
   // Nobody else reads these.
   for (const project of ['mine', 'solo']) assert.equal(held('Order insulin, ask Montgomery', project), false);
+  const alone = { ...lists, workspaces: { [scope]: { memberId: 'me', members: [{ id: 'me' }] } } }, both = { ...lists, workspaces: { [scope]: { memberId: 'me', members: [{ id: 'me' }, { id: 'ann' }] } } };
+  assert.equal(reveals('Order insulin', '', lists.projects[1], alone), false);
+  assert.equal(reveals('Ask Montgomery', 'Ask', lists.projects[1], both), false);
+  assert.equal(reveals('Order insulin', 'Order', lists.projects[1], both), true);
   // Words that were translated or spelled another way still show by their length.
   assert.equal(held('x'.repeat(19 + 100), 'open'), false);
   assert.equal(held('x'.repeat(19 + 101), 'open'), true);
@@ -563,6 +568,7 @@ test('a team task cannot make the agent hand personal records to the team unseen
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   page.setDefaultTimeout(5000);
   const crew = `team:${scope}:p-crew`, sent = [];
+  const later = [];
   let plans, refuse = false;
   await page.route('**/api/projects*', async route => {
     if (route.request().method() === 'POST') {
@@ -573,8 +579,8 @@ test('a team task cannot make the agent hand personal records to the team unseen
     const reply = await (await route.fetch()).json();
     if (!reply.projects) return route.fulfill({ status: 404, json: reply });
     return route.fulfill({ json: { ...reply, agents: ['claude'], cloud: 'signed_in', projects: [...reply.projects, { id: crew, name: 'Crew', scope, shared: true, members: null }],
-      items: [...reply.items, record('c-1', crew, 'Mend the gate', { scope, shared: true, comments: [], description: '' })],
-      workspaces: { [scope]: { name: 'Studio', version: 'ann', people: [], writer: 'Ann', avatars: {}, memberId: 'me', members: [] } } } });
+      items: [...reply.items, ...later, record('c-1', crew, 'Mend the gate', { scope, shared: true, comments: [], description: '' })],
+      workspaces: { [scope]: { name: 'Studio', version: 'ann', people: [], writer: 'Ann', avatars: {}, memberId: 'me', members: [{ id: 'me', name: 'Me' }, { id: 'ann', name: 'Ann' }] } } } });
   });
   await page.route('**/api/agent', route => route.fulfill({ json: { plans } }));
   await page.goto(`http://127.0.0.1:${port}/`);
@@ -608,12 +614,60 @@ test('a team task cannot make the agent hand personal records to the team unseen
   assert.equal(sent[0].description, 'Also open: Order insulin');
   await close();
 
+  // A long text opens at the question, not at its end, and Save keeps the keyboard on the card.
+  await send('the hinge squeaks', { do: 'file', project: crew, title: 'Oil the hinge', description: 'Order insulin\n'.repeat(60) });
+  const long = page.locator('.o-job', { hasText: 'Save this to Crew?' });
+  await long.waitFor();
+  await page.waitForFunction(() => { const [box, card] = ['.o-jobs', '.o-job'].map(name => document.querySelector(name).getBoundingClientRect()); return card.top >= box.top && card.top < box.top + 20; });
+  await save.click();
+  await page.locator('.o-job', { hasText: 'Crew work.' }).waitFor();
+  assert.ok(await page.evaluate(() => !!document.activeElement.closest('.o-job')));
+  await close();
+
   // The same for words added to a team task, and Cancel saves nothing.
   await send('the gate again', { do: 'add', record: { uuid: 'c-1', scope }, description: 'Order insulin' });
   await page.locator('.o-job', { hasText: 'Save this to Mend the gate?' }).waitFor();
   await close();
   await page.waitForTimeout(200);
   assert.deepEqual(sent, []);
+
+  // The card shows what Save sends, also when the agent put the words in the title, and Another… sends no other words.
+  await send('the gate again', { do: 'add', record: { uuid: 'c-1', scope }, title: 'Order insulin' });
+  await page.locator('.o-job', { hasText: 'Order insulin' }).waitFor();
+  await save.click();
+  await page.locator('.o-job', { hasText: 'Crew work.' }).waitFor();
+  assert.equal(sent[0].text, 'Order insulin');
+  await close();
+  await send('the gate again', { do: 'add', record: { uuid: 'c-1', scope }, title: 'Ask the surgeon', description: 'Order insulin' });
+  await page.locator('.o-job', { hasText: 'Order insulin' }).waitFor();
+  await page.getByRole('button', { name: 'Another…' }).click();
+  await page.locator('.o-job .project .trigger').click();
+  await page.locator('.menu .option', { hasText: 'Crew' }).click();
+  await page.locator('.o-job', { hasText: 'Crew work.' }).waitFor();
+  assert.deepEqual([sent[0].title, sent[0].description], ['the gate again', 'Order insulin']);
+  await close();
+
+  // Words kept back as a comment are kept back as a task of their own too.
+  await send('the gate again', { do: 'add', record: { uuid: 'c-1', scope }, title: 'Order insulin', description: 'It sticks' });
+  await page.getByRole('button', { name: 'Make it separate' }).click();
+  await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
+  assert.deepEqual(sent.map(body => body.action), ['comment']);
+  await close();
+
+  // A private record added while the agent was thinking counts as well.
+  await page.unroute('**/api/agent');
+  await page.route('**/api/agent', async route => {
+    later.push(record('p-2', 'personal', 'Call Montgomery', { comments: [], description: '' }));
+    await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/projects') && response.request().method() === 'GET'), page.evaluate(() => dispatchEvent(new Event('focus')))]);
+    await page.waitForTimeout(200);
+    return route.fulfill({ json: { plans } });
+  });
+  await send('the gate again', { do: 'file', project: crew, title: 'Montgomery' });
+  await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
+  assert.deepEqual(sent, []);
+  await close();
+  await page.unroute('**/api/agent');
+  await page.route('**/api/agent', route => route.fulfill({ json: { plans } }));
 
   // A question from the agent that the person settles with a team project is checked too.
   await send('the gate again', { do: 'ask', title: 'Order insulin', question: 'Where?', choices: [{ label: 'The crew', project: crew }] });
