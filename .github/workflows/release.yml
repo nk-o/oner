@@ -25,6 +25,11 @@ jobs:
           git diff --exit-code
       - name: App tests
         run: node --test 'tests/*.test.mjs'
+      # Apps look for update files named after the tag, and the files take their version from package.json.
+      - name: The tag is the version in package.json
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then echo "::error::The tag is $GITHUB_REF_NAME, but package.json says $version."; exit 1; fi
       # Checked before the release exists, since apps refuse updates that come without a signature.
       - name: The update signing key is set
         env:
@@ -78,7 +83,8 @@ jobs:
           if [ "$RUNNER_OS" = macOS ] && [ -n "${CSC_LINK:-}" ]; then
             for app in dist/mac*/Oner.app; do spctl --assess --type execute -vv "$app"; done
           fi
-      # Installed apps take an update only with a signature from this key that matches desktop/updates.mjs.
+      # Installed apps take an update only with a signature from this key that matches desktop/updates.mjs. The
+      # `.v2.sig` one names the file, and with it the version. Apps up to 0.17.0 read the `.sig` one, which does not.
       - name: Sign the updates
         shell: bash
         env:
@@ -89,14 +95,18 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
           for file in dist/*.zip dist/*.AppImage; do
+            ssh-keygen -q -Y sign -f "$key" -n "oner-update:$(basename "$file")" "$file"
+            mv "$file.sig" "$file.v2.sig"
             ssh-keygen -q -Y sign -f "$key" -n oner-update "$file"
             node --input-type=module -e "
               import { createHash } from 'node:crypto';
               import { readFileSync } from 'node:fs';
+              import { basename } from 'node:path';
               import { signed } from './desktop/updates.mjs';
               const file = process.argv[1];
               const sha512 = createHash('sha512').update(readFileSync(file)).digest('hex');
-              if (!signed(readFileSync(file + '.sig', 'utf8'), sha512)) {
+              const ours = (suffix, namespace) => signed(readFileSync(file + suffix, 'utf8'), sha512, namespace);
+              if (!ours('.v2.sig', 'oner-update:' + basename(file)) || !ours('.sig', 'oner-update')) {
                 console.error('::error::UPDATE_SIGNING_KEY does not match the public key in desktop/updates.mjs.');
                 process.exit(1);
               }" "$file"

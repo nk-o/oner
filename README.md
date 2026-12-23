@@ -42,9 +42,9 @@ Developer ID, so the first time macOS refuses to open it: open System Settings â
 Security and choose Open Anyway. After that the app checks GitHub for new versions and updates
 itself when it runs from a folder it can write to, such as Applications, or as the Linux
 AppImage; the tar.gz and an app opened from the disk image offer the download. It installs only
-updates signed with the project's update key. `oner://open/projects?item=<id>` links open a record in a new tab; on Linux
-the system sends them to Oner once the AppImage is integrated into the desktop, for example with
-Gear Lever or AppImageLauncher.
+updates signed with the project's update key for that version. `oner://open/projects?item=<id>`
+links open a record in a new tab; on Linux the system sends them to Oner once the AppImage is
+integrated into the desktop, for example with Gear Lever or AppImageLauncher.
 
 **From source.** With Node 20 or newer and git:
 

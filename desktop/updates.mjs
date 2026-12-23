@@ -1,8 +1,11 @@
 // Updates from the GitHub releases this repository publishes. The app replaces its own bundle or AppImage, because
 // Squirrel.Mac (electron-updater) refuses apps without an Apple Developer ID, which the releases do not have.
 // Each update must be signed with the project's own key: the release workflow signs it with `ssh-keygen -Y sign`
-// and UPDATE_SIGNING_KEY, and the app checks the signature against `publicKey`. The SHA-256 digest GitHub keeps
-// for each asset is checked too, and an app signed with a Developer ID also requires the same developer's signature.
+// and UPDATE_SIGNING_KEY, and the app checks the signature against `publicKey`. The signature's namespace holds the
+// file's name, and so its version and computer: GitHub alone says which version a release is, and without the name
+// someone who controls the releases could offer an old signed build, with its known holes, as a new one.
+// The SHA-256 digest GitHub keeps for each asset is checked too, and an app signed with a Developer ID also requires
+// the same developer's signature.
 import { execFile } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createWriteStream, renameSync, rmSync } from 'node:fs';
@@ -15,7 +18,6 @@ import { promisify } from 'node:util';
 const feed = 'https://api.github.com/repos/nk-o/oner/releases/latest';
 // The public half of UPDATE_SIGNING_KEY. Replacing it makes every installed copy refuse updates signed with the old key.
 const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHG3KVWAAg99Bn0RxsIqevUHY9QyJ4IxndJX04TIVFlq oner-updates';
-const namespace = 'oner-update';
 
 // SSH wire strings: a 4-byte length, then the bytes.
 function sshString(data) {
@@ -38,9 +40,9 @@ const keyBlob = line => {
   return Buffer.from(base64, 'base64');
 };
 
-/** Whether `signature`, the armored SSHSIG that `ssh-keygen -Y sign -n oner-update` writes, signs a file whose
+/** Whether `signature`, the armored SSHSIG that `ssh-keygen -Y sign -n <namespace>` writes, signs a file whose
  * SHA-512 is `sha512` with the key in the `ssh-ed25519 ...` line `key`. */
-export function signed(signature, sha512, key = publicKey) {
+export function signed(signature, sha512, namespace, key = publicKey) {
   try {
     const body = /-----BEGIN SSH SIGNATURE-----([\s\S]+?)-----END SSH SIGNATURE-----/.exec(signature)?.[1];
     const blob = reader(Buffer.from(body ?? '', 'base64'));
@@ -86,7 +88,7 @@ export async function findUpdate({ current, platform, arch, fetch = globalThis.f
   if (release.draft || release.prerelease || !newer(version, current)) return null;
   const name = assetName(version, platform, arch);
   const asset = release.assets?.find(asset => asset.name === name);
-  const signature = release.assets?.find(asset => asset.name === name + '.sig');
+  const signature = release.assets?.find(asset => asset.name === name + '.v2.sig');
   const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest ?? '')?.[1];
   // Without a digest and a signature nothing proves the file, so the update is only offered as a download.
   return { version, notes: release.body ?? '', page: release.html_url,
@@ -113,7 +115,7 @@ export async function download({ asset, file, fetch = globalThis.fetch, progress
   try {
     await pipeline(Readable.fromWeb(response.body), count, createWriteStream(file));
     if (hash.digest('hex') !== asset.sha256) throw new Error('The download does not match the release, so Oner did not install it.');
-    if (!signed(signature, full.digest('hex'), asset.key)) throw new Error('The download is not signed with the Oner update key, so Oner did not install it.');
+    if (!signed(signature, full.digest('hex'), 'oner-update:' + asset.name, asset.key)) throw new Error('The download is not signed as this version of Oner, so Oner did not install it.');
   } catch (error) {
     await rm(file, { force: true });
     throw error;
