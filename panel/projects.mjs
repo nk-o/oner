@@ -113,7 +113,8 @@ function apply(body, items, local, available, roster) {
       ...(body.agentActivity === true && { agentActivity: true }), ...(question && { question }), ...(asked && { answerTo }),
       body: body.text, createdAt: updatedAt }];
   } else if (action === 'attach' && present(body.title) && isMedia(body.localFile)) {
-    patch.attachments = [...(edit?.attachments ?? []), { title: body.title, localFile: body.localFile }];
+    // Not `attachments`: an older app lays an edit over its record, and the list would replace the record's own.
+    patch.attached = [...(edit?.attached ?? []), { title: body.title, localFile: body.localFile }];
   } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
     const conflicts = {};
     for (const [key, value] of Object.entries(body.changes)) {
@@ -275,10 +276,10 @@ function readOrChange(body) {
     const project = available.has(edit?.project) ? edit.project : available.has(item.project) ? item.project : 'personal';
     if (!edit) return { ...item, project };
     const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
-    const { sourceProject, scope, attachments, ...changes } = edit;
+    const { sourceProject, scope, attached, ...changes } = edit;
     return { ...item, ...changes, ...archiveState(item, edit, local.archive[item.uuid]), project, updatedAt,
       statusType: edit.status ? null : item.statusType, comments: [...item.comments, ...edit.comments],
-      ...(attachments && { attachments: [...(item.attachments ?? []), ...attachments] }) };
+      ...(attached && { attachments: [...(item.attachments ?? []), ...attached] }) };
   };
   const items = fileRecords(personal.filter(item => !gone.has(item.uuid)).map(merge));
   const aliases = Object.fromEntries(Object.entries(moved).filter(([id]) => id !== 'personal').map(([id, entry]) => [id, entry.project]));
