@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs';
 import { bareLink } from './link';
 import { Description } from './editor';
+import { useDesk } from './desk';
 import { DraftCopy, Edit } from './forms';
 import { agents, clean, Context, placePath, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Agent, External, Initial, ItemRow } from './rows';
@@ -78,28 +79,28 @@ function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
 }
 
 function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
-  const {save} = useProjects();
+  const {put} = useDesk();
   const [open,setOpen] = useState(false);
   const [title,setTitle] = useState('');
-  const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   if (!open) return <button type="button" className="add-subtask" onClick={() => setOpen(true)}>
     <span aria-hidden="true">+</span>{first ? 'Add a subtask' : 'Add subtask'}</button>;
   return <form className="subtask-form" onSubmit={async event => {
     event.preventDefault();
-    if (busy || !title.trim()) return;
-    setBusy(true);
+    if (!title.trim()) return;
+    setTitle('');
     setError('');
-    try {
-      await save({action:'create',uuid:crypto.randomUUID(),project:item.project,kind:'task',title:title.trim(),description:'',parentId:item.id},item);
-      setTitle('');
-    } catch (problem) { setError((problem as Error).message); }
-    setBusy(false);
+    try { await put({uuid:crypto.randomUUID(),project:item.project,kind:'task',title:title.trim(),parentId:item.id}); }
+    catch (problem) {
+      // Words typed since stay, so the message carries the ones that were not saved.
+      setTitle(typed => typed || title);
+      setError('“' + title.trim() + '” was not saved. ' + (problem as Error).message);
+    }
   }}>
     <Status value="To do"/>
-    <input autoFocus aria-label="New subtask" placeholder="Subtask title, Enter to add another" value={title} readOnly={busy}
+    <input autoFocus aria-label="New subtask" placeholder="Subtask title, Enter to add another" value={title}
       onChange={event => setTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); setTitle(''); setError(''); } }}/>
-    <button type="submit" className="primary" disabled={busy || !title.trim()}>Add</button>
+    <button type="submit" className="primary" disabled={!title.trim()}>Add</button>
     {error && <p role="alert">{error}</p>}
   </form>;
 }
@@ -124,7 +125,7 @@ function Subtasks({item}: {item: RecordItem}) {
     <Context.Provider value={local}>
       {!!children.length && <div className="list">{shown.map(i => <ItemRow key={i.uuid} item={i} folded/>)}</div>}
       {open.length > shown.length && <button type="button" className="fold" onClick={() => setMore(true)}>Show {open.length - shown.length} more</button>}
-      {editable && <AddSubtask item={item} first={!children.length}/>}
+      {editable && item.id && <AddSubtask item={item} first={!children.length}/>}
       {!!done.length && <button type="button" className="fold" aria-expanded={finished} onClick={() => setFinished(!finished)}>
         {done.length} done<ChevronDown size={14}/></button>}
       {finished && <div className="list">{done.map(i => <ItemRow key={i.uuid} item={i} folded/>)}</div>}

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
-import { agents, behind, isOver, params, path, place, projectData, readLocation, type Data, type Drafts, type Save, type Snapshot, type Values } from './model';
+import { agents, behind, isOver, params, path, place, projectData, readLocation, recordPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -38,9 +38,8 @@ async function post(path: string, body: object, signal?: AbortSignal) {
 }
 
 // `page` keys what is on screen, so each address starts with fresh components as a page load did;
-// `waiting` marks a page shown from the last snapshot before the panel answered for its address, and
-// `whole` names the last page the panel read in full, team records included.
-type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; page: string; whole?: string};
+// `waiting` marks a page shown from the last snapshot before the panel answered for its address.
+type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; page: string};
 let state: State = {page: location.pathname + location.search + location.hash};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
@@ -52,7 +51,7 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
-export const usePanel = () => useSyncExternalStore(subscribe, () => state);
+export const usePanel = <T,>(pick: (state: State) => T) => useSyncExternalStore(subscribe, () => pick(state));
 
 // A team change goes to Oner Cloud through the panel and is confirmed or refused there.
 const save: Save = async (change, target) => {
@@ -73,30 +72,79 @@ let request = 0;
 let pending = false;
 // What the page last read from Oner Cloud: an outage under the same account keeps it on screen.
 let team: Pick<Snapshot, 'projects'|'items'|'workspaces'> | undefined;
+// The last answer, while the page still holds it as it came: the panel then only says that nothing changed.
+let answered: {tag: string; data: Snapshot} | undefined;
+
+// A team record comes in the snapshot without its text and discussion. What was read of it stays for
+// this visit, so a record opened again shows at once while it is read anew.
+const texts = new Map<string, Pick<RecordItem, 'description'|'comments'|'attachments'|'relatedProjects'>>();
+const isOpen = (item: Pick<RecordItem, 'uuid'|'scope'>) => item.uuid === params.get('item') && item.scope === params.get('scope');
+function keepText({description, comments, attachments, relatedProjects, ...item}: RecordItem) {
+  texts.set(recordPath(item), {description, comments, attachments, relatedProjects});
+}
+function withText(data: Snapshot): Snapshot {
+  const text = params.has('scope') && texts.get(recordPath({uuid: params.get('item')!, scope: params.get('scope')!}));
+  return text ? {...data, items: data.items.map(i => isOpen(i) && i.shared ? {...i, ...text, whole: true} : i)} : data;
+}
+function showText() {
+  const same = answered?.data === saved;
+  saved = withText(saved!);
+  if (same && answered) answered.data = saved;
+  latest = pendingChanges.reduce((data, apply) => apply(data), saved);
+}
+const reading = new Map<string, Promise<RecordItem | undefined>>();
+function fetchText(uuid: string, scope: string) {
+  const query = new URLSearchParams({record: uuid, scope}).toString();
+  let read = reading.get(query);
+  if (!read) reading.set(query, read = fetch('/api/projects?' + query, {headers}).then(async response => response.ok ? (await response.json()).item : undefined)
+    .catch(() => undefined).finally(() => { if (reading.get(query) === read) reading.delete(query); }));
+  return read;
+}
+async function readText(id: number) {
+  const uuid = params.get('item'), scope = params.get('scope');
+  const item = uuid && scope ? await fetchText(uuid, scope) : undefined;
+  if (!item || request !== id || pendingChanges.length) return;
+  keepText(item);
+  if (!saved) return;
+  showText();
+  publish({data: readData()});
+}
+// A pointer resting on a team record is about to open it, so its text is on the way before the click.
+let resting = 0;
+function foresee(event: Event) {
+  clearTimeout(resting);
+  const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href*="item="]');
+  const query = link && new URL(link.href).searchParams, uuid = query?.get('item'), scope = query?.get('scope');
+  if (!uuid || !scope || texts.has(recordPath({uuid, scope}))) return;
+  resting = window.setTimeout(async () => {
+    const item = await fetchText(uuid, scope);
+    if (item && !texts.has(recordPath(item))) keepText(item);
+  }, event.type === 'pointerdown' ? 0 : 60);
+}
+
 async function update() {
   const id = ++request;
   const activity = agents && place.tab === 'history' && place.project;
   const url = new URL('/api/projects', location.origin);
   if (activity) url.searchParams.set('activity', activity);
-  if (params.has('item') && params.has('scope')) {
-    url.searchParams.set('item', params.get('item')!);
-    url.searchParams.set('scope', params.get('scope')!);
-  }
   pending = true;
-  const page = state.page;
+  void readText(id);
   try {
-    const response = await fetch(url, {headers});
-    if (!response.ok) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
-    const result: Snapshot = await response.json();
+    const response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
+    if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
+    const result: Snapshot | undefined = response.status === 304 ? undefined : await response.json();
     if (request !== id || pendingChanges.length) return;
+    if (!result) return publish({lost: false, waiting: false});
     if (result.cloud !== 'signed_in') team = undefined;
     else if (!result.cloudUnavailable) {
       team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces};
     } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
       Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces});
     }
-    latest = saved = result;
-    publish({data: readData(), lost: false, waiting: false, ...(!result.cloudUnavailable && {whole: page})});
+    const tag = response.headers.get('ETag');
+    latest = saved = withText(result);
+    answered = tag ? {tag, data: saved} : undefined;
+    publish({data: readData(), lost: false, waiting: false});
   } catch (error) {
     // A newer request answers for the page on screen.
     if (request === id) throw error;
@@ -119,8 +167,11 @@ function showChanges() {
 }
 let turn: Promise<unknown> = Promise.resolve();
 // Shows a change at once and takes it back when it was refused, also while the panel is gone. Changes
-// are sent one at a time in the order they were made, so an Undo cannot overtake what it undoes.
-export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>) {
+// are sent one at a time in the order they were made, so an Undo cannot overtake what it undoes. With
+// `words` the change holds text its form has already let go, so the page asks before it is closed.
+let words = 0;
+export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>, holdsWords = false) {
+  if (holdsWords) words++;
   pendingChanges.push(apply);
   showChanges();
   const sent = turn.then(send);
@@ -128,8 +179,12 @@ export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () =>
   try {
     const result = await sent;
     saved = apply(saved!);
+    const open = saved.items.find(isOpen);
+    if (open?.whole) keepText(open);
+    reading.clear();
     return result;
   } finally {
+    if (holdsWords) words--;
     pendingChanges.splice(pendingChanges.indexOf(apply), 1);
     showChanges();
     if (!pendingChanges.length) void wake();
@@ -164,6 +219,7 @@ function routable(url: URL) {
 
 function show() {
   readLocation();
+  showText();
   publish({data: readData(), waiting: true, page: location.pathname + location.search + location.hash});
   update().catch(error => {
     // Oner Cloud answers 401 once the session ends; loading the address shows its sign-in page, as a link did.
@@ -227,14 +283,19 @@ export async function load() {
     return;
   }
   const resume = () => void wake();
+  // The editor is ready before the first record opens.
+  setTimeout(() => void import('./markdown.js'), 300);
+  addEventListener('pointerover', foresee);
+  addEventListener('pointerdown', foresee);
   addEventListener('focus', resume);
   addEventListener('online', resume);
   addEventListener('pageshow', event => { if (event.persisted) resume(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
   setInterval(() => { if (!document.hidden && !pending) resume(); }, 15000);
-  // Another panel on this workspace can change a personal image; checking its revision is cheap.
+  // Another panel on this workspace can change a personal image; checking its revision is cheap. Oner Cloud
+  // keeps none and names no revision.
   setInterval(async () => {
-    if (document.hidden) return;
+    if (document.hidden || !state.data?.imageRevision) return;
     try {
       const {imageRevision} = await (await fetch('/api/projects?images=1', {headers})).json();
       if (imageRevision !== state.data?.imageRevision) await update();
@@ -242,7 +303,7 @@ export async function load() {
   }, 1500);
   addEventListener('beforeunload', event => {
     // Of several changes only the first is on its way; the rest would be lost.
-    if (pendingChanges.length > 1 || document.querySelector('[data-dirty],[data-busy]')) event.preventDefault();
+    if (pendingChanges.length > 1 || words || document.querySelector('[data-dirty],[data-busy]')) event.preventDefault();
   });
 }
 

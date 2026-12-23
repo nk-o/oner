@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, PanelLeft, StickyNote, X } from 'lucide-react';
 import { Card } from './card';
@@ -51,12 +51,12 @@ function agentLink() {
   return url.href;
 }
 
-// The record on its card. A team record in the list comes without its text and discussion until the panel reads it whole.
-function Opened({waiting, read, children}: {waiting?: boolean; read: boolean; children: ReactNode}) {
+function Opened({children}: {children: ReactNode}) {
   const {item, original} = useProjects();
+  const waiting = usePanel(state => state.waiting);
   const uuid = params.get('item')!, scope = params.get('scope') || undefined;
-  if (item && !(item.shared && !read)) return <Card item={item}>{children}</Card>;
-  if (waiting || item) return <><Skeleton/>{children}</>;
+  if (item) return <Card item={item}>{children}</Card>;
+  if (waiting) return <><Skeleton/>{children}</>;
   return <><section className="o-task o-missing"><header><button type="button" className="o-act" aria-label="Close" onClick={() => navigate(behind ?? '/')}><X size={19}/></button></header>
     <div><h1>{original?.agentActivity ? 'Agent record' : 'Item unavailable'}</h1>
       <DraftCopy unavailable item={{uuid, scope}} surface="Save changes" label="Unsaved record text"/>
@@ -68,7 +68,12 @@ function Opened({waiting, read, children}: {waiting?: boolean; read: boolean; ch
 const narrow = matchMedia('(max-width: 1180px)');
 const watchNarrow = (listener: () => void) => { narrow.addEventListener('change', listener); return () => narrow.removeEventListener('change', listener); };
 
-function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: string}) {
+function LostProject() {
+  return usePanel(state => state.waiting) ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><p><a href="/">See all projects</a></p></div>;
+}
+
+function Shell() {
+  const page = usePanel(state => state.page);
   const {item, project} = useProjects();
   const {sorting, sort, clear} = useDesk();
   const size = useSideWidth();
@@ -97,18 +102,18 @@ function Shell({waiting, read, page}: {waiting?: boolean; read: boolean; page: s
         <Tabs/><span className="o-to"><Unsaved/><People/>
           <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></header>
       <div className="o-page" key={here}><div className={wall ? 'o-wall' : 'o-col'}>
-        {lost ? waiting ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><p><a href="/">See all projects</a></p></div> : <View {...grouping}/>}</div></div>
+        {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
       <Dock toast={!onTop}/></div>
-    {opened && <aside className="o-panel" aria-label="Record" key={page}><Opened waiting={waiting} read={read}>{onTop && <Toast/>}</Opened></aside>}
+    {opened && <aside className="o-panel" aria-label="Record" key={page}><Opened>{onTop && <Toast/>}</Opened></aside>}
     {sorting && <Sorter/>}
     <ContextMenu about={id => { if (id !== project?.id) navigate(placePath({project: id, tab: 'today'})); setDrawer(false); about[1](true); }}/>
   </div>;
 }
 
-function App() {
-  const {data, error, waiting, page, whole} = usePanel();
-  // A page load announced the new page's title; a page shown in place says it here.
+// A page load announced the new page's title; a page shown in place says it here.
+function Heard() {
+  const page = usePanel(state => state.page), waiting = usePanel(state => state.waiting);
   const [heard, setHeard] = useState('');
   const shown = useRef(page);
   const unheard = useRef(false);
@@ -120,9 +125,15 @@ function App() {
     const timer = setTimeout(() => setHeard(document.title), 50);
     return () => clearTimeout(timer);
   }, [page, waiting]);
+  return <p aria-live="polite" className="sr-only">{heard}</p>;
+}
+
+function App() {
+  const data = usePanel(state => state.data), error = usePanel(state => state.error);
+  const value = useMemo(() => data ? context(data) : null, [data]);
   const leave = () => navigate(behind ?? '/');
-  return <Context.Provider value={data ? context(data) : null}><p aria-live="polite" className="sr-only">{heard}</p>
-    {data ? <DeskProvider><Shell waiting={waiting} read={whole === page} page={page}/></DeskProvider> :
+  return <Context.Provider value={value}><Heard/>
+    {data ? <DeskProvider><Shell/></DeskProvider> :
       error ? <div className="o-calm" role="main"><h3>Could not load projects</h3><p><a href={location.href}>Retry</a></p></div> : <div className="o-app o-side"><div className="o-left"/><div className="o-page"><div className="o-col"><Skeleton/></div></div></div>}
     <Modal title="Settings" open={view === 'settings'} onClose={leave}>
       <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={leave}><X size={18}/></button><Settings/></Modal>

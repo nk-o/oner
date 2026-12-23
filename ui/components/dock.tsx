@@ -9,7 +9,7 @@ import { useDesk } from './desk';
 import { useDraft } from './forms';
 import { TypeMark, typeOf } from './list';
 import { useShared } from './menu';
-import { cap, choices, kept, place, recordPath, useProjects } from './model';
+import { cap, choices, kept as keep, place, recordPath, useProjects } from './model';
 import { Initial, ProjectPicker } from './rows';
 import { Status, statusOptions } from './status';
 
@@ -38,8 +38,8 @@ function Bulk() {
 }
 
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
-function Composer({agency, written, saving: [busy, setBusy]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; saving: [boolean, (busy: boolean) => void]}) {
-  const {projectFor, workspace} = useProjects();
+function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>}) {
+  const {projectFor, workspace, address, drafts} = useProjects();
   const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
@@ -75,29 +75,34 @@ function Composer({agency, written, saving: [busy, setBusy]}: {agency: ReturnTyp
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
+  // The input is free for the next thought at once. Words that were not saved come back to it, or wait under
+  // Recover a draft while something else is being written.
+  function giveBack(kept: Record<string, string>) {
+    if (!written.current.draft?.values.text) written.current.store({values: kept});
+    else try { drafts.saveCopy(address(undefined, 'composer'), kept.uuid, {values: kept}); } catch {}
+  }
   async function submit() {
-    if (busy || !text.trim()) return;
+    if (!text.trim()) return;
     if (agent) { agency.send(text.trim()); return store(null); }
     if (note) {
-      setBusy(true);
-      if (!(await addNotes([text.trim()])).length) { store(null); show({text: 'Added to your notes'}); }
-      return setBusy(false);
+      store(null);
+      if ((await addNotes([text.trim()])).length) giveBack(values);
+      else show({text: 'Added to your notes'});
+      return;
     }
     if (!target || stale) return;
-    setBusy(true);
+    const kept = {...values, mode: kind, projectId: target.id};
     // Undo gives the words back wherever the input is by then, still bound for their project, unless something else is being written.
-    const undone = () => { if (!written.current.draft?.values.text) written.current.store({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
-    if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) {
-      if (!place.project) kept('composer-project', target.id);
-      store(null);
-      setMode('');
-    }
-    setBusy(false);
+    const undone = () => { if (!written.current.draft?.values.text) written.current.store({values: {...kept, uuid: crypto.randomUUID()}}); };
+    if (!place.project) keep('composer-project', target.id);
+    store(null);
+    setMode('');
+    if (!await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) giveBack(kept);
   }
   return <>{recovery}
     {text && unplaced && <small className="o-ask" id="choose-project">Choose a project for this {kind}</small>}
     {text && stale && !agent && !note && <small className="o-ask" role="alert">The account changed. Copy your text and reload the page.</small>}
-    <form className="o-composer" data-active={text ? '' : undefined} inert={busy} aria-busy={busy} onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <form className="o-composer" data-active={text ? '' : undefined} onSubmit={event => { event.preventDefault(); void submit(); }}>
       <AgentMenu agency={agency}/>
       {agent ? null : note ? <span className="o-type"><i className="o-dot"/></span> : <Menu.Root modal={false}><Menu.Trigger className="o-type" aria-label={'Kind: ' + cap(kind)}>
         {text || picked ? <TypeMark key={type} type={type} size={27}/> : <Plus size={19}/>}</Menu.Trigger>
@@ -113,7 +118,7 @@ function Composer({agency, written, saving: [busy, setBusy]}: {agency: ReturnTyp
         }}/>
       {!agent && !note && <ProjectPicker value={target?.id ?? ''} onChange={projectId => edit({projectId, version: workspace(projectFor(projectId)?.scope)?.version ?? ''})}/>}
       {!agent && <Picker label="Add to" value={to} options={{backlog: place.tab === 'documents' ? 'Documents' : 'Backlog', next: 'Next', note: 'My notes'}} onChange={setTo}/>}
-      <button type="submit" className="o-send" aria-label={agent ? 'Send' : 'Add'} disabled={busy || !text.trim() || unplaced || stale && !agent && !note}><ArrowUp size={19}/></button>
+      <button type="submit" className="o-send" aria-label={agent ? 'Send' : 'Add'} disabled={!text.trim() || unplaced || stale && !agent && !note}><ArrowUp size={19}/></button>
     </form></>;
 }
 
@@ -121,9 +126,8 @@ export function Dock({toast}: {toast: boolean}) {
   const {chosen} = useDesk();
   const {project} = useProjects();
   const agency = useAgent();
-  // The draft and its saving outlive the input, which gives its place to the actions for picked rows.
+  // The draft outlives the input, which gives its place to the actions for picked rows.
   const draft = useDraft(undefined, 'composer', project), written = useRef(draft);
   written.current = draft;
-  const saving = useState(false);
-  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency} written={written} saving={saving}/></>}</div>;
+  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency} written={written}/></>}</div>;
 }

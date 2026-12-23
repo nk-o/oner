@@ -113,7 +113,7 @@ function NameForm({label, initial, submit, clear = false}: {label: string; initi
 }
 
 export function Profile() {
-  const {data} = usePanel();
+  const data = usePanel(state => state.data);
   if (!data) return null;
   const {projectFor, me, avatar, people} = data;
   const others = people.filter(name => name !== me);

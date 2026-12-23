@@ -10,7 +10,7 @@ type Issue = {key: string; icon: IconName; label: string; title: string; text: s
 // stops edits from saving at all.
 function useIssues(): Issue[] {
   const {warning, cloud} = useProjects();
-  const {lost} = usePanel();
+  const lost = usePanel(state => state.lost);
   const issues: Issue[] = [];
   if (lost) issues.push({key:'lost', icon:'stopped', label:'Oner isn’t running', title:'Oner isn’t running',
     text:'Edits can’t save until you start it again. Run oner in a terminal.'});

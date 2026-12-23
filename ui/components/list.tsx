@@ -117,7 +117,7 @@ export function Replies({item}: {item: RecordItem}) {
     }}>
       <input autoFocus aria-label="Your answer" placeholder="Your answer…" value={text} readOnly={busy} onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setText(''); setWriting(false); } }}/>
-      <button type="submit" className="o-send" aria-label="Send" disabled={busy || !text.trim()}><ArrowUp size={17}/></button>
+      <button type="submit" className="o-send" aria-label="Send" disabled={busy || !text.trim()}>{busy ? <Spin/> : <ArrowUp size={17}/>}</button>
     </form> : <>
       {item.question!.choices.map(choice => <button key={choice.label} type="button" className="o-chip" onClick={() => void answer(item, choice.label, choice)}>{choice.label}</button>)}
       <button type="button" className="o-chip" data-quiet onClick={() => setWriting(true)}>Write…</button>
