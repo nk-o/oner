@@ -40,7 +40,7 @@ export const isLive = (i: RecordItem) => open(i) && !!i.working;
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
 type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean} | null;
-type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null};
+type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
 const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
 export const useDesk = () => useContext(DeskContext);
 
@@ -179,22 +179,33 @@ function useDeskState() {
   }
 
   // The uuid comes from the caller, so a retry after a lost answer finds the record instead of adding another.
-  async function put({uuid, title, project, kind, description = '', next, priority}: NewRecord) {
+  // The record shows at once, without the id it gets when it is saved.
+  async function put({uuid, title, project, kind, description = '', next, priority, parentId}: NewRecord) {
     const target = projectFor(project);
     if (!target) throw new Error('This project is no longer here.');
-    const scope = target.shared ? target.scope : undefined;
-    await save({action: 'create', uuid, project, kind, title, description}, target);
-    if (priority) await save({action: 'edit', uuid, changes: {priority}, before: {priority: null}}, target);
-    if (next) await moveNext([{uuid, scope}], {});
+    const scope = target.shared ? target.scope : undefined, at = new Date().toISOString();
+    const item: RecordItem = {uuid, scope, shared: target.shared, id: '', project, title, description, kind, bucket: homeBucket(kind), status: 'To do', parentId,
+      priority: priorityOf(priority ?? null), creator: writer(scope), comments: [], createdAt: at, updatedAt: at, whole: true};
+    await change(data => ({...data, items: data.items.some(i => i.uuid === uuid && i.scope === scope) ? data.items : [...data.items, item],
+      ...(next && {next: [...data.next ?? [], {uuid, scope}]})}), async () => {
+      await save({action: 'create', uuid, project, kind, title, description, parentId}, target);
+      if (priority) await save({action: 'edit', uuid, changes: {priority}, before: {priority: null}}, target);
+      if (next) await saveMine({action: 'next', uuid}, scope);
+    }, true);
     return {uuid, scope};
   }
+  const say = (item: RecordItem, id: string, text: string) => {
+    const said = {id, author: writer(item.scope) ?? 'Me', body: text, createdAt: new Date().toISOString()};
+    return change(data => withItems(data, new Map([[recordPath(item), i => i.comments.some(c => c.id === id) ? i : {...i, comments: [...i.comments, said]}]])),
+      () => save({action: 'comment', uuid: item.uuid, id, text}, item), true);
+  };
   // `undone` gets the words back once the record is taken away again.
   async function create(record: NewRecord, undone?: () => void) {
-    const {next, kind, project} = record;
+    const {uuid, next, kind, project} = record;
     try {
-      const {uuid, scope} = await put(record);
-      const target = projectFor(project)!, ref = {uuid, scope}, gone = {status: 'Canceled', bucket: 'archive'};
-      show({text: (next ? 'Added to Next' : isDocument(kind) ? 'Added to documents' : 'Added to the backlog') + (place.project ? '' : ' in ' + target.name), href: recordPath(ref), undo: async () => {
+      const saved = put(record);
+      const target = projectFor(project)!, ref = {uuid, scope: target?.shared ? target.scope : undefined}, gone = {status: 'Canceled', bucket: 'archive'};
+      if (target) show({text: (next ? 'Added to Next' : isDocument(kind) ? 'Added to documents' : 'Added to the backlog') + (place.project ? '' : ' in ' + target.name), href: recordPath(ref), undo: async () => {
         show(null);
         try {
           // The list may not have the record yet, so what it was created with stands for what it holds.
@@ -203,7 +214,7 @@ function useDeskState() {
           undone?.();
         } catch (error) { failed(error); }
       }});
-      return ref;
+      return await saved;
     } catch (error) { failed(error); }
   }
   const file = (project: string, plan: Plan) => put({...plan, uuid: plan.id, project});
@@ -211,7 +222,7 @@ function useDeskState() {
   async function addTo({uuid, scope}: Ref, plan: Plan) {
     const item = items.find(i => i.uuid === uuid && i.scope === scope);
     if (!item) throw new Error('This task is no longer here.');
-    await save({action: 'comment', uuid, id: plan.id, text: plan.description || plan.title}, item);
+    await say(item, plan.id, plan.description || plan.title);
     if (plan.priority) await patch([item], {priority: plan.priority});
     return {uuid, scope};
   }
@@ -305,7 +316,7 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, file, addTo,
+    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, put, say, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 

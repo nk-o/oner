@@ -35,6 +35,10 @@ A record opens on a card beside its list, and Settings in a window over it. Both
 were opened from, and the cross or Escape returns to it. Fields on the card save at once. Title and
 description keep Save changes and a draft. More details holds the rest.
 
+Every action answers at once. A change, a new record or a comment shows before it is saved; a
+refusal takes it back, says why and returns the words to their form. A team record opens with its
+title and fields while its text is read.
+
 ## Today, Backlog, History
 
 - Waiting on you leads: questions first, then Needs decision, then In review. One question lies open

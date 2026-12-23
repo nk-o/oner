@@ -357,6 +357,7 @@ test('project capture keeps its scope, retries once and searches only visible an
   await input.press('Enter');
   await page.locator('.o-toast[role=status]', { hasText: 'Added to the backlog' }).waitFor();
   assert.equal(await input.inputValue(), '');
+  await until(async () => (await getProjects()).items.some(i => i.title === 'Wrong caption'));
   const created = (await getProjects()).items.filter(i => i.title === 'Wrong caption');
   assert.deepEqual(created.map(i => [i.project, i.kind, i.description]), [['visual-portfolio', 'bug', 'On a small screen']]);
   // Search finds words that only the text holds and shows the line they are on.
@@ -425,6 +426,7 @@ test('Home asks where a new task goes and then offers the project used last', {
   await page.locator('.menu').getByRole('button').filter({ hasNotText: 'Personal' }).first().click();
   await input.press('Enter');
   await page.locator('.o-toast', { hasText: 'Added to the backlog' }).waitFor();
+  await until(async () => (await getProjects()).items.some(i => i.title === 'Refund webhook retries'));
   const created = (await getProjects()).items.find(i => i.title === 'Refund webhook retries');
   assert.equal(created.project, 'visual-portfolio');
   t.after(() => post(projectsPath, { uuid: created.uuid, action: 'edit', before: { status: 'To do' }, changes: { status: 'Canceled' } }));
@@ -850,7 +852,7 @@ test('a picker takes a keyboard choice and an unsent comment follows a moved rec
   assert.equal(await comment.inputValue(), 'Already drafted');
   await comment.press('Enter');
   await page.locator('.comment', { hasText: 'Already drafted' }).waitFor();
-  assert.equal((await moved()).comments.at(-1).body, 'Already drafted');
+  await until(async () => (await moved()).comments.at(-1).body === 'Already drafted');
 });
 
 test('a forged Host is refused, and a write needs the token', async () => {

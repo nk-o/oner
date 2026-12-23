@@ -1,20 +1,32 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
-import { archived, clean, completed, current, participants, personPath, projectSearchText, recordPath, resource, useProjects } from './model';
+import { archived, clean, completed, current, participants, personPath, projectSearchText, recordPath, resource, useProjects, type RecordItem } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { searchWords, titleFirst } from '../project-model.mjs';
 import { Modal, overlaid } from './controls';
+
+// Everything a record is found by, joined once and kept as long as the record.
+const texts = new WeakMap<RecordItem, string>();
+function textOf(i: RecordItem, people: (scope?: string) => string[]) {
+  let text = texts.get(i);
+  if (text === undefined) texts.set(i, text = [i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
+    ...participants(i).filter(name => name && people(i.scope).includes(name)),...i.comments.map(c => c.body)].join(' ').toLowerCase());
+  return text;
+}
 
 export function Search() {
   const {items,projects,roster,workspaces,workspace,personSuffix} = useProjects();
   const [open,setOpen] = useState(false);
   const [query,setQuery] = useState('');
   const [selected,setSelected] = useState('');
+  // A common word finds thousands of records; rows are drawn as the list is scrolled to them.
+  const [drawn,setDrawn] = useState(30);
   const [list, setList] = useState<HTMLDivElement | null>(null);
   function show() {
     setQuery('');
     setSelected('');
+    setDrawn(30);
     setOpen(true);
   }
   useEffect(() => {
@@ -29,11 +41,10 @@ export function Search() {
   },[open]);
   const term = query.toLowerCase().trim();
   const groups: ReactNode[] = [];
+  let left = drawn;
   const words: string[] = searchWords(term);
-  const matches = (values:unknown[]) => {
-    const text = values.join(' ').toLowerCase();
-    return words.every(word => text.includes(word));
-  };
+  const holds = (text: string) => words.every(word => text.includes(word));
+  const matches = (values:unknown[]) => holds(values.join(' ').toLowerCase());
   // The line that holds the words when the title does not, such as an answer in the discussion.
   const foundIn = (i:typeof items[number]) => {
     if (!words.length || matches([i.id,i.title])) return;
@@ -45,15 +56,16 @@ export function Search() {
     return best.slice(0,200);
   };
   function group<T>(title:string, records:T[], render:(row:T) => ReactNode) {
-    if (records.length) groups.push(<section key={title}><h2>{title}</h2>{(term ? records : records.slice(0,5)).map(render)}</section>);
+    const shown = records.slice(0,term ? left : 5);
+    left -= records.length;
+    if (shown.length) groups.push(<section key={title}><h2>{title}</h2>{shown.map(render)}</section>);
   }
   if (open) {
     const render = (i:typeof items[number]) => <ItemRow key={recordPath(i)} item={i} context found={foundIn(i)}/>;
     const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
     if (exact && exact.length) { group('Records',exact.filter(i => !archived(i)),render); group('Archive',exact.filter(archived),render); }
     else {
-      const found: typeof items = titleFirst(items.filter(i => matches([i.id,i.title,i.description,i.plan,i.groupTitle,i.area,i.executor,i.status,
-        ...participants(i).filter(name => name && roster(i.scope).includes(name)),...i.comments.map(c => c.body)])),words);
+      const found: typeof items = titleFirst(term ? items.filter(i => holds(textOf(i,roster))) : items,words);
       group('Projects',projects.filter(p => matches([projectSearchText(p),p.description,...(p.links || []).map(l => l.title)])),
         p => <ProjectRow key={p.id} project={p}/>);
       const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})));
@@ -69,12 +81,13 @@ export function Search() {
       }
     }
   }
+  const more = () => { if (term && left < 0) setDrawn(drawn + 60); };
   useEffect(() => {
     const rows = [...(list?.querySelectorAll('a') ?? [])];
     const active = rows.find(row => row.href === selected) ?? rows[0];
     for (const row of rows) row.classList.toggle('current',row === active);
     if (selected) active?.scrollIntoView({block:'nearest'});
-  },[list,selected,query,open,items]);
+  },[list,selected,query,open,items,drawn]);
   return <>
     <button id="search" aria-label="Search" onClick={show}>
       <Icon name="search" size={20}/><kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
@@ -83,7 +96,7 @@ export function Search() {
       <div className="flex items-center">
         <input type="search" placeholder="Search all projects…" aria-label="Search projects" autoComplete="off"
           value={query} onChange={event => {
-            setQuery(event.target.value); setSelected('');
+            setQuery(event.target.value); setSelected(''); setDrawn(30);
             if (list) list.scrollTop = 0;
           }} onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
@@ -98,11 +111,15 @@ export function Search() {
             }
             if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
             event.preventDefault();
+            if (event.key === 'ArrowDown' && index > rows.length - 6) more();
             setSelected(rows[(index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].href);
           }}/>
         <button aria-label="Close search" onClick={() => setOpen(false)}><X size={18}/></button>
       </div>
-      <div id="results" ref={setList} onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && (event.target as Element).closest('a')) setOpen(false); }}>{groups.length ? groups : <h2>No matches</h2>}</div>
+      <div id="results" ref={setList} onScroll={event => {
+        const {scrollTop,scrollHeight,clientHeight} = event.currentTarget;
+        if (scrollHeight - scrollTop - clientHeight < 800) more();
+      }} onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && (event.target as Element).closest('a')) setOpen(false); }}>{groups.length ? groups : <h2>No matches</h2>}</div>
       <small className="tips"><ArrowUp size={13}/><ArrowDown size={13}/> Navigate · Enter Open · ⌘ / Ctrl Enter New tab · Esc Close</small>
     </Modal>
   </>;

@@ -88,6 +88,19 @@ test('sign-in from Settings, then team projects, records and comments come from 
   assert.equal(record.description, 'Totals round down.');
   assert.deepEqual(record.comments.map(c => c.body), ['Seen on mobile too.']);
 
+  // A record opened from the list is read alone, from an Oner Cloud that can do that or not.
+  for (const old of [true, false]) {
+    await fetch(`${cloudUrl}/__old?on=${old ? 1 : ''}`);
+    const { item } = await read(`?record=${recordSeed.uuid}&scope=${scope}`);
+    assert.deepEqual([item.uuid, item.scope, item.description, item.comments.map(c => c.body)], [recordSeed.uuid, scope, 'Totals round down.', ['Seen on mobile too.']]);
+  }
+  assert.equal((await fetch(url(`/api/projects?record=${randomUUID()}&scope=${scope}`))).status, 404);
+  // Asked again with nothing changed, neither the cloud nor the panel sends the snapshot a second time.
+  const held = { 'If-None-Match': (await fetch(url('/api/projects'))).headers.get('etag') };
+  const unchanged = (await state()).unchanged ?? 0;
+  assert.equal((await fetch(url('/api/projects'), { headers: held })).status, 304);
+  assert.equal((await state()).unchanged, unchanged + 1);
+
   const version = data.workspaces[scope].version;
   const otherAccount = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'From an old tab.', project: team, team: 'v' });
   assert.equal(otherAccount.status, 409);
@@ -95,6 +108,7 @@ test('sign-in from Settings, then team projects, records and comments come from 
   const created = randomUUID();
   const create = { action: 'create', uuid: created, project: team, kind: 'bug', title: 'Coupon field overflows', description: '', team: version };
   assert.equal((await post('/api/projects', create)).status, 200);
+  assert.equal((await fetch(url('/api/projects'), { headers: held })).status, 200);
   assert.equal((await post('/api/projects', create)).status, 200);
   assert.equal(Object.values((await state()).records).filter(r => r.title === 'Coupon field overflows').length, 1);
 

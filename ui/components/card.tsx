@@ -6,7 +6,6 @@ import { overlaid, Picker, Pop, Summary } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { Article, CopyPrompt } from './detail';
 import { DraftCopy, useDraft } from './forms';
-import { Icon } from './icons';
 import { Art, Replies } from './list';
 import { agents, archived, behind, choices, current, placePath, recordPath, useProjects, when, type RecordItem } from './model';
 import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
@@ -27,7 +26,7 @@ function Fields({item}: {item: RecordItem}) {
   const scoped = items.filter(i => i.scope === item.scope && current(i));
   // A main task comes from the same project and is never this record or one below it.
   const below = new Set(subtasks(item));
-  const mains = scoped.filter(i => i.project === item.project && i !== item && !below.has(i) && !isDocument(i.kind));
+  const mains = scoped.filter(i => i.project === item.project && i !== item && i.id && !below.has(i) && !isDocument(i.kind));
   if (main && !mains.includes(main)) mains.push(main);
   const field = (name: string, node: ReactNode) => node && <div className="o-field"><small>{name}</small>{node}</div>;
   const pick = (label: string, key: 'kind' | 'plan' | 'parentId' | 'executor' | 'bucket', options: Record<string, string>, more = {}) => field(label, editable ?
@@ -60,15 +59,17 @@ function Fields({item}: {item: RecordItem}) {
 }
 
 function CommentBox({item}: {item: RecordItem}) {
-  const {save, workspace} = useProjects();
+  const {workspace, address, drafts} = useProjects();
+  const {say, show} = useDesk();
   const {draft, store, recovery, changed} = useDraft(item, 'composer');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [posted, setPosted] = useState('');
   const box = useRef<HTMLFormElement>(null);
   const text = draft?.values.text ?? '', team = workspace(item.scope);
   const version = composerDraftVersion(item, team, draft?.values);
   const stale = changed || team?.version !== version;
+  const typed = useRef(text);
+  typed.current = text;
   // The person's own comment lands at the end of the discussion; bring it into view.
   useEffect(() => {
     if (!posted || !item.comments.some(c => c.id === posted)) return;
@@ -77,27 +78,34 @@ function CommentBox({item}: {item: RecordItem}) {
     setPosted('');
   }, [posted, item.comments]);
   return <div className="o-foot">{recovery}
-    <form ref={box} className="o-write" data-dirty={text ? '' : undefined} aria-busy={busy} onSubmit={async event => {
+    <form ref={box} className="o-write" data-dirty={text ? '' : undefined} onSubmit={async event => {
       event.preventDefault();
-      if (busy || !text.trim() || stale) return;
-      setBusy(true);
+      if (!text.trim() || stale) return;
       setError('');
-      const id = draft!.values.uuid;
-      try {
-        await save({action: 'comment', uuid: item.uuid, text: text.trim(), id}, item);
-        setPosted(id);
-        store(null);
-      } catch (error) { setError((error as Error).message); }
-      setBusy(false);
+      const {values} = draft!;
+      setPosted(values.uuid);
+      store(null);
+      try { await say(item, values.uuid, text.trim()); }
+      catch (error) {
+        // Words that were not saved come back to the form, or wait under Recover a draft beside newer ones.
+        if (!typed.current) store({values});
+        else try { drafts.saveCopy(address(item, 'composer'), values.uuid, {values}); } catch {}
+        if (box.current) setError((error as Error).message);
+        else show({text: (error as Error).message, alert: true});
+      }
     }}>
-      <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text} readOnly={busy}
+      <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text}
         onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: draft?.values.uuid ?? crypto.randomUUID(), ...(version && {version})}} : null)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } }}/>
-      <button type="submit" className="o-send" aria-label="Send comment" disabled={busy || stale || !text.trim()}>{busy ? <Icon name="busy"/> : <ArrowUp size={17}/>}</button>
+      <button type="submit" className="o-send" aria-label="Send comment" disabled={stale || !text.trim()}><ArrowUp size={17}/></button>
     </form>
     {(error || text && stale) && <p role="alert">{error || 'The account changed. Copy your text and reload the page.'}</p>}
   </div>;
 }
+
+// A team record in the list comes without its text and discussion; its title and fields show while those are read.
+const Unread = ({item}: {item: RecordItem}) => <article aria-busy="true"><h1>{item.title}</h1>
+  <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div></article>;
 
 export function Card({item, children}: {item: RecordItem; children?: ReactNode}) {
   const {roster, original, projectFor, parentOf} = useProjects();
@@ -134,7 +142,7 @@ export function Card({item, children}: {item: RecordItem; children?: ReactNode})
       {pulls(original ?? item).map(([url, title]) => <a key={url} className="o-fact" href={url} target="_blank" rel="noreferrer"><GitPullRequest size={14}/>{title}</a>)}
     </div>
     {main && <a className="o-part" href={recordPath(main)}><span>Part of {main.title}</span><ChevronRight size={14}/></a>}
-    <Article item={item}/>
+    {item.shared && !item.whole ? <Unread item={item}/> : <Article item={item}/>}
     {children && <div className="o-over">{children}</div>}
     {item.question && open(item) && editable && <div className="o-foot o-talk"><p className="o-bubble">{item.question.text}</p><Replies item={item}/></div>}
     {item.readOnly ? <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div> : <CommentBox item={item}/>}

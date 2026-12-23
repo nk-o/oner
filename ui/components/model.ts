@@ -26,6 +26,8 @@ export type RecordItem = Target & {
   /** Linear's levels: 1 Urgent, 2 High, 3 Medium, 4 Low; 0 or null for none. */
   priority?: {value: number; name: string} | null;
   agentActivity?: boolean; working?: {executor: string; holder: string; since: string; seenAt: string} | null; question?: Question | null; comments: Comment[]; updatedAt?: string; createdAt?: string;
+  /** Set on a team record once its text and discussion are read; a list comes without them. */
+  whole?: boolean;
   parentId?: string; related?: string[]; relatedProjects?: string[]; labels?: string[]; url?: string;
   groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
@@ -80,7 +82,10 @@ readPlace();
 // The page changes address without reloading, so these follow it.
 export function readLocation() {
   params = new URLSearchParams(location.search);
-  agents = params.get('agents') === '1';
+  if (agents !== (params.get('agents') === '1')) {
+    agents = !agents;
+    recordPaths = new WeakMap();
+  }
   view = viewOf(params);
   readPlace();
 }
@@ -99,7 +104,13 @@ export function kept(key: string, next?: string) {
   return null;
 }
 
-export const recordPath = (item: Pick<RecordItem, 'uuid'|'scope'>) => path(recordParams(item));
+// Every row, menu and filter compares records by address, so each address is built once.
+let recordPaths = new WeakMap<object, string>();
+export function recordPath(item: Pick<RecordItem, 'uuid'|'scope'>) {
+  let address = recordPaths.get(item);
+  if (!address) recordPaths.set(item, address = path(recordParams(item)));
+  return address;
+}
 export const personPath = (person: string, scope?: string) => path({ person, ...(scope && { scope }) });
 export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 export const choices = (values: string[]) => Object.fromEntries(values.map(value => [value, cap(value)]));
@@ -115,7 +126,23 @@ export const clean = (text: string) => text.replace(/~~~linear-(?:image|embed)[\
   .replace(/\x60{3}linear-(?:image|embed)[\s\S]*?\x60{3}/gi, '')
   .replace(/^\s*\{.*"linear-(image|embed)".*\}\s*$/gim, '').trim();
 
+// What does not depend on the address stays between pages, and goes with the snapshot it came from.
+let read: {data: Snapshot; agents: boolean; records: ReturnType<typeof readRecords>} | undefined;
 export function projectData(data: Snapshot) {
+  if (read?.data !== data || read.agents !== agents) read = {data, agents, records: readRecords(data)};
+  const {records} = read, {workspace, projectFor, resolveProject} = records;
+  const scope = params.get('scope') || undefined;
+  const select = (list: RecordItem[]): RecordItem | undefined => itemFor(list, params.get('item'), scope);
+  const project = projectFor(resolveProject(place.project ?? ''));
+  const address = (target: DraftTarget | undefined, surface: string) => [
+    target?.scope ?? null, workspace(target?.scope)?.version ?? null,
+    // false keeps the keys of drafts saved while a record could have a local copy.
+    target && 'uuid' in target ? target.uuid : target?.id ?? view ?? 'home', false, surface,
+  ];
+  return {...records, original: select(records.originals), item: select(records.items), project, activeScope: scope || project?.scope, address};
+}
+
+function readRecords(data: Snapshot) {
   const workspace = (scope?: string) => scope ? data.workspaces[scope] : undefined;
   const roster = (scope?: string) => scope ? workspace(scope)?.people ?? [] : data.people;
   const scopes = Object.keys(data.workspaces);
@@ -134,7 +161,6 @@ export function projectData(data: Snapshot) {
   };
   const projectFor = (id: string) => data.projects.find(p => p.id === id);
   const resolveProject = (id: string) => Object.hasOwn(data.projectAliases, id) ? data.projectAliases[id] : id;
-  const scope = params.get('scope') || undefined;
   const originals = data.items;
   const items: RecordItem[] = originals.filter(i => agents || !i.agentActivity).map(i => ({ ...i,
     readOnly: i.readOnly || (sharedDestination(i) && workspace(i.scope)?.readOnly),
@@ -166,17 +192,8 @@ export function projectData(data: Snapshot) {
       return !main || !!i.question || i.status === 'Needs decision' || (!!i.assignee && i.assignee !== main.assignee);
     });
   };
-  const select = (list: RecordItem[]): RecordItem | undefined => itemFor(list, params.get('item'), scope);
-  const item = select(items);
-  const project = projectFor(resolveProject(place.project ?? ''));
-  const activeScope = scope || project?.scope;
-  const address = (target: DraftTarget | undefined, surface: string) => [
-    target?.scope ?? null, workspace(target?.scope)?.version ?? null,
-    // false keeps the keys of drafts saved while a record could have a local copy.
-    target && 'uuid' in target ? target.uuid : target?.id ?? view ?? 'home', false, surface,
-  ];
-  return { ...data, items, originals, original: select(originals), item, workspace, workspaceLabel, roster, personSuffix,
-    projectFor, resolveProject, projectSuffix, projectLabel, project, activeScope, address, subtasks, parentOf, fold };
+  return { ...data, items, originals, workspace, workspaceLabel, roster, personSuffix,
+    projectFor, resolveProject, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 
 export type Data = ReturnType<typeof projectData>;

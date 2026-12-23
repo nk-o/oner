@@ -160,15 +160,17 @@ async function usable() {
   return session;
 }
 
-// One API call as the signed-in member. `body` is JSON; a GET carries `query`.
-export async function api(method, path, { query, body, headers, timeoutMs } = {}) {
+// One API call as the signed-in member. `body` is JSON; a GET carries `query`. `held` keeps the last
+// answer with its tag, so one that has not changed is not sent again.
+export async function api(method, path, { query, body, headers, timeoutMs, held } = {}) {
   const url = new URL(cloudUrl() + path);
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(key, value);
   for (let retry = 0; ; retry += 1) {
     const session = await usable();
+    const of = `${session.member?.id} ${url}`, last = held?.of === of ? { ...held } : undefined;
     const { response, body: data } = await send(url, {
       method,
-      headers: { ...headers, authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      headers: { ...headers, ...(last && { 'if-none-match': last.tag }), authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     }, timeoutMs);
     if (response.status === 401 && data?.error?.code === 'invalid_token' && retry === 0) {
@@ -177,10 +179,12 @@ export async function api(method, path, { query, body, headers, timeoutMs } = {}
       continue;
     }
     if (response.status === 401) throw signInAgain();
+    if (response.status === 304 && last) return last.data;
     if (!response.ok) {
       const error = data?.error ?? {};
       throw new CloudRefusal(error.message ?? `Oner Cloud answered ${response.status}.`, { status: response.status, code: error.code, details: error.details });
     }
+    if (held) Object.assign(held, { of: response.headers.has('etag') ? of : undefined, tag: response.headers.get('etag'), data });
     return data;
   }
 }

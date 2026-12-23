@@ -588,3 +588,66 @@ test('Settings on a phone keeps its section picker clear of the cross', chromium
   const picker = await page.getByRole('combobox', { name: 'Settings category' }).boundingBox(), cross = await page.getByRole('button', { name: 'Close settings' }).boundingBox();
   assert.ok(picker.x + picker.width <= cross.x, `${picker.x + picker.width} <= ${cross.x}`);
 });
+
+test('a team record, a comment and a new task show before the server answers, and refused words come back', chromiumTest, async t => {
+  const scope = 'a'.repeat(64), project = `team:${scope}:p-0123456789`;
+  const record = (n, title) => ({ id: 'T-' + n, uuid: `aaaaaaaa-0000-4000-8000-00000000000${n}`, scope, shared: true, project, title, description: '', status: 'To do', kind: 'task',
+    bucket: 'work', comments: [], createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z' });
+  const data = { me: 'Rae', cloud: 'signed_in', items: [record(1, 'Fix the cart'), record(2, 'Water the roses')], people: ['Rae'], projectAliases: {}, projects: [{ id: project, name: 'Shop', scope, shared: true }],
+    workspaces: { [scope]: { name: 'Team', version: 'v1', people: ['Rae'], writer: 'Rae', avatars: {}, members: [{ id: 'm', name: 'Rae' }], memberId: 'm' } } };
+  const page = await projectsPage(t, {});
+  // Every write, and at first every read of a text, waits here until the test lets it go or refuses it.
+  const waiting = [];
+  let reads = true;
+  await page.route('**/api/projects*', async route => {
+    const query = new URL(route.request().url()).searchParams, write = route.request().method() === 'POST';
+    if (!write && !query.has('record')) return route.fulfill({ json: data });
+    const ok = !write && !reads || await new Promise(done => waiting.push(done));
+    if (!ok) return route.fulfill({ status: 400, json: { error: 'The shop is closed.' } });
+    if (write) return route.fulfill({ json: { uuid: route.request().postDataJSON().uuid } });
+    return route.fulfill({ json: { item: { uuid: query.get('record'), scope, description: 'Text of ' + query.get('record').at(-1), comments: [] } } });
+  });
+  const answer = async ok => { for (let i = 0; !waiting.length; i++) { assert.ok(i < 100, 'a request came'); await page.waitForTimeout(20); } waiting.shift()(ok); };
+  await page.goto(origin + '?tab=backlog');
+  const row = name => page.locator('.o-page .o-row a', { hasText: name }), text = page.locator('.o-task .ProseMirror');
+  await row('Fix the cart').click();
+  assert.equal(await page.locator('.o-task h1').innerText(), 'Fix the cart');
+  assert.equal(await page.getByRole('combobox', { name: 'Status' }).innerText(), 'To do');
+  assert.equal(await text.count(), 0);
+  await answer(true);
+  await text.filter({ hasText: 'Text of 1' }).waitFor();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await row('Fix the cart').click();
+  assert.equal(await text.innerText(), 'Text of 1');
+  reads = false;
+  await answer(true);
+
+  const box = page.getByRole('textbox', { name: 'Comment' }), said = page.locator('.comment');
+  await box.fill('It rounds down');
+  await box.press('Enter');
+  assert.match(await said.innerText(), /Rae[\s\S]*It rounds down/);
+  assert.equal(await box.inputValue(), '');
+  await answer(false);
+  await page.locator('.o-foot [role=alert]', { hasText: 'The shop is closed.' }).waitFor();
+  assert.deepEqual([await said.count(), await box.inputValue()], [0, 'It rounds down']);
+  // Words typed meanwhile stay, and the refused ones wait beside them.
+  await box.press('Enter');
+  await box.fill('Another thought');
+  await answer(false);
+  await said.waitFor({ state: 'detached' });
+  assert.equal(await box.inputValue(), 'Another thought');
+  await box.fill('');
+  await page.locator('.o-foot .recovery summary').click();
+  await page.locator('.o-foot .recovery button').click();
+  assert.equal(await box.inputValue(), 'It rounds down');
+  await box.fill('');
+
+  const input = page.getByRole('textbox', { name: 'New record' });
+  await input.fill('Paint the door');
+  await input.press('Enter');
+  await row('Paint the door').waitFor();
+  assert.deepEqual([await input.inputValue(), await input.evaluate(el => el === document.activeElement)], ['', true]);
+  await answer(false);
+  await page.locator('.o-toast', { hasText: 'The shop is closed.' }).waitFor();
+  assert.deepEqual([await row('Paint the door').count(), await input.inputValue()], [0, 'Paint the door']);
+});

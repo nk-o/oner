@@ -1,5 +1,5 @@
 // The four lists of one project or of all of them, and the unsorted pile dealt one card at a time.
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
@@ -12,6 +12,9 @@ import { Status } from './status';
 import { Toast } from './dock';
 
 const since = Date.now() - lastVisit < 7 * day ? new Date(lastVisit).toLocaleDateString('en', {weekday: 'long'}) : new Date(lastVisit).toLocaleDateString('en', {month: 'long', day: 'numeric'});
+
+// A page answers a click with the part in sight; what lies below it follows in the next frames.
+const useBelow = () => useDeferredValue(true, false);
 
 function Calm({title, text}: {title: string; text?: string}) {
   return <div className="o-calm"><h3>{title}</h3>{text && <p>{text}</p>}</div>;
@@ -72,7 +75,7 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
   const [picked, setBy] = useState(kept('sort') ?? '');
   const by = Object.hasOwn(sorts, picked) ? picked : 'priority';
   const [limit, setLimit] = useState(60);
-  const columns = grouping === 'columns';
+  const columns = grouping === 'columns', below = useBelow();
   const all = pile(backlog), fresh = pile(unsorted);
   const counts = Map.groupBy(all, typeOf);
   const items = all.filter(i => columns || !type || typeOf(i) === type).sort(sorts[by][1]);
@@ -107,7 +110,7 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
     {!columns && pileUp}
     {grouping === 'none' ? <section className="o-section">{items.slice(0, limit).map(i => <Row key={recordPath(i)} item={i} home={home} end={end(i)}/>)}
       {items.length > limit && <button type="button" className="o-more" onClick={() => setLimit(limit + 100)}>{items.length - limit} more<ChevronDown size={14}/></button>}</section> :
-      <div className="o-groups">{groups.map(([name, list]) => <Section key={name} count={list.length} title={title(name)}>
+      <div className="o-groups">{(columns || below ? groups : groups.slice(0, 8)).map(([name, list]) => <Section key={name} count={list.length} title={title(name)}>
         <Fold items={list} shown={grouping === 'project' ? 5 : columns ? 12 : 8}>{i => <Row key={recordPath(i)} item={i} home={home} end={end(i)}/>}</Fold></Section>)}</div>}
     {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : 'The backlog is empty'} text={place.person ? undefined : 'Add a task below.'}/>}
   </>;
@@ -116,19 +119,20 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
 const projectTitle = (id: string, name: string) => <a href={placePath({...place, project: id})}><Mark id={id}/>{name}</a>;
 
 function Documents() {
+  const below = useBelow();
   const {project, items, projectFor} = useProjects();
   const {here, theirs} = useDesk();
   const papers = items.filter(i => paper(i) && !archived(i) && here(i) && (!place.person || theirs(i) || i.creator === place.person));
   const groups = [...Map.groupBy(papers, i => project ? i.groupTitle ?? '' : i.project)].sort(([a], [b]) => Number(!a) - Number(!b));
   if (!papers.length) return <Calm title="No documents yet" text="Add one below."/>;
-  return groups.map(([key, list]) => <Section key={key} count={list.length} title={project ? key || 'Documents' : projectTitle(key, projectFor(key)?.name ?? 'Unavailable project')}>
+  return (below ? groups : groups.slice(0, 8)).map(([key, list]) => <Section key={key} count={list.length} title={project ? key || 'Documents' : projectTitle(key, projectFor(key)?.name ?? 'Unavailable project')}>
     <Fold items={list} shown={project ? 30 : 5}>{i => <Row key={recordPath(i)} item={i} plain end={<small title="Last changed">{age(i.updatedAt)}</small>}/>}</Fold></Section>);
 }
 
 function History() {
   const {items, project} = useProjects();
   const {here, theirs} = useDesk();
-  const [limit, setLimit] = useState(80);
+  const [limit, setLimit] = useState(80), below = useBelow();
   const mine = items.filter(here), filed = mine.filter(i => archived(i) && theirs(i));
   const link = filed.length > 0 || place.archive ? <a className="o-more" href={placePath({...place, archive: !place.archive})}>
     {place.archive ? <><ArrowLeft size={14}/>Back to history</> : <>Archive<small>{filed.length}</small><ArrowRight size={14}/></>}</a> : null;
@@ -146,7 +150,7 @@ function History() {
     const date = new Date(time(at));
     return date.toDateString() === today ? 'Today' : date.toDateString() === yesterday ? 'Yesterday' : date.toLocaleDateString('en', date.getFullYear() === new Date().getFullYear() ? {weekday: 'long', month: 'long', day: 'numeric'} : {month: 'long', day: 'numeric', year: 'numeric'});
   };
-  return <>{[...Map.groupBy(events.slice(0, limit), e => label(e.at))].map(([name, list]) => <Section key={name} title={name}>{list.map(({item, note}, i) => note ?
+  return <>{[...Map.groupBy(events.slice(0, below ? limit : 30), e => label(e.at))].map(([name, list]) => <Section key={name} title={name}>{list.map(({item, note}, i) => note ?
     <div key={i} className="o-row o-said"><span className="o-pick" title={[note.author, note.executor ?? note.client].filter(Boolean).join(' · ')}>
       {note.client ? <span className="o-face"><Agent name={note.executor ?? note.client} size={16} labeled/></span> : <Initial name={note.author} scope={item.scope}/>}</span>
       <a href={recordPath(item) + '#discussion'}><span>{item.title}</span><p>{clean(note.body)}</p></a><span className="o-end">{!project && <Place item={item}/>}</span></div> :

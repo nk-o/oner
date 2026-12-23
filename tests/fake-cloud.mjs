@@ -31,6 +31,11 @@ function snapshot(origin, q) {
     const open = q.scope === scope && q.item === r.uuid;
     return { ...r, scope, shared: true, project: team(r.project), description: open ? r.description : '', comments: open ? r.comments : [] };
   });
+  // An Oner Cloud from before `record` ignores it and answers with the snapshot.
+  if (q.record && !state.old) {
+    const record = visible.some((p) => p.id === state.records[q.record]?.project) && state.records[q.record];
+    return record ? { body: { item: { uuid: record.uuid, scope, description: record.description, comments: record.comments } } } : refuse(404, 'not_found', 'No such record');
+  }
   const members = [me, { id: 'm-2', name: 'Robin Member' }];
   const workspace = { name: 'Oner Cloud', version: sha(JSON.stringify([scope, me.id])), people: members.map((m) => m.name),
     members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, writer: me.name, avatars: {} };
@@ -166,6 +171,7 @@ const server = createServer(async (req, res) => {
   const raw = bytes.toString();
   const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
   if (url.pathname === '/__state') return send(200, { ...state, operations: [...state.operations], tokens: undefined, codes: undefined, refreshes: undefined });
+  if (url.pathname === '/__old') { state.old = Boolean(url.searchParams.get('on')); return send(200, {}); }
   if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
   const origin = `http://127.0.0.1:${server.address().port}`;
   if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register` });
@@ -210,6 +216,14 @@ const server = createServer(async (req, res) => {
     }
     const json = req.headers['content-type'] === 'application/json';
     const result = api(req.method, url, json && raw ? JSON.parse(raw) : undefined, bytes, req.headers['content-type'], req.headers, origin);
+    if (url.pathname === '/api/projects' && req.headers['x-profile'] !== undefined && !state.old) {
+      const tag = `"${sha(JSON.stringify(result.body))}"`;
+      res.setHeader('ETag', tag);
+      if (req.headers['if-none-match'] === tag) {
+        state.unchanged = (state.unchanged ?? 0) + 1;
+        return res.writeHead(304).end();
+      }
+    }
     return send(result.status ?? 200, result.body);
   }
   send(404, {});

@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { askAgent, installedAgents } from './agent.mjs';
 import { cloudUrl } from './cloud.mjs';
-import { cloudAction, cloudFile, cloudProjects, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
+import { cloudAction, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
 import { imageAction, privateImageRevision, projectImage } from './project-images.mjs';
 import { maxUpload } from './project-media.mjs';
@@ -55,6 +55,14 @@ function outdated() {
 function send(res, code, body, type = 'application/json') {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
+}
+
+// The page names the copy it holds, so an answer that is still the same costs neither the transfer nor reading it.
+function sendTagged(req, res, body, type) {
+  const tag = '"' + createHash('sha256').update(body).digest('base64url') + '"';
+  const headers = { 'Cache-Control': 'no-cache', ETag: tag, 'X-Content-Type-Options': 'nosniff' };
+  if (req.headers['if-none-match'] === tag) return res.writeHead(304, headers).end();
+  res.writeHead(200, { ...headers, 'Content-Type': type }).end(body);
 }
 
 async function readBytes(req, limit) {
@@ -125,6 +133,10 @@ function handler(port) {
       if (path === '/api/projects') {
         const body = req.method === 'POST' ? await readBody(req, 2 * 1024 * 1024) : undefined;
         if (body === null) return send(res, 413, { error: 'Edit exceeds 2 MB.' });
+        if (!body && url.searchParams.has('record')) {
+          const item = url.searchParams.get('scope') === cloudScope() ? await cloudRecord(url.searchParams.get('record')) : undefined;
+          return item ? send(res, 200, { item }) : send(res, 404, { error: 'Item unavailable.' });
+        }
         if (imageAction(body?.action) && req.headers['x-profile'] !== panelId) {
           return send(res, 409, { error: 'Reload the original Projects panel before saving an image.' });
         }
@@ -134,6 +146,7 @@ function handler(port) {
         } catch {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
         }
+        if (!body && !url.searchParams.has('images')) return sendTagged(req, res, JSON.stringify(result), 'application/json');
         return send(res, result.status ?? 200, result);
       }
       if (path === '/api/agent' && req.method === 'POST') {
@@ -178,7 +191,7 @@ function handler(port) {
         }
         if (!path.endsWith('.html') && assets.has(path)) {
           const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2', '/icon.svg': 'image/svg+xml' }[path];
-          return send(res, 200, assets.get(path), type ?? 'text/javascript; charset=utf-8');
+          return sendTagged(req, res, assets.get(path), type ?? 'text/javascript; charset=utf-8');
         }
         if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
         if (path === '/api/workspace') {

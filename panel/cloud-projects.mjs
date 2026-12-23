@@ -39,13 +39,14 @@ function taskStatus({ attempt, closed, disposition }) {
 // Team projects, records and people for the panel, or why there are none. Oner Cloud builds them
 // in one request, as for its own page; reading each project apart cost dozens of requests on
 // every refresh of an open page.
+const held = {};
 export async function cloudProjects({ item, activity } = {}) {
   const status = sessionStatus();
   if (status === 'signed_out') return { status };
   if (status === 'expired') return { status, warning: expired };
   try {
     const query = { ...(item && { item, scope: cloudScope() }), ...(cloudId(activity) && { activity }) };
-    const { projects, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' } });
+    const { projects, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
     return { status, projects, items, workspaces, next, notes };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
@@ -53,6 +54,19 @@ export async function cloudProjects({ item, activity } = {}) {
     // An outage keeps what the page last loaded for this account on screen; a refusal does not.
     const outage = error.code === 'offline' || error.status >= 500;
     return { status, ...(outage && { unavailable: accountVersion(signedInMember()?.id) }), warning: `Could not load team projects from Oner Cloud: ${error.message}` };
+  }
+}
+
+// The text and discussion of one team record, which the snapshot leaves out.
+export async function cloudRecord(uuid) {
+  if (sessionStatus() !== 'signed_in') return;
+  const read = async query => (await api('GET', '/api/projects', { query: { ...query, scope: cloudScope() }, headers: { 'x-profile': 'oner' } }));
+  try {
+    const { item, items } = await read({ record: uuid });
+    // An Oner Cloud from before `record` answers with the snapshot, which holds the record's text only when asked with `item`.
+    return items ? (await read({ item: uuid })).items.find(i => i.uuid === uuid) : item;
+  } catch (error) {
+    if (!(error instanceof CloudRefusal)) throw error;
   }
 }
 

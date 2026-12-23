@@ -992,6 +992,8 @@ a.o-fact:hover { background: var(--fill2); }
 .o-missing > header { justify-content: flex-end; }
 .o-missing > div { padding: 0 24px; }
 .o-panel .skeleton, .o-col .skeleton { padding: 24px; }
+.o-task .skeleton { padding: 6px 0; }
+.o-task .skeleton > i { height: 13px; margin: 0 0 13px; }
 .o-slip .info { padding: 18px; }
 .o-pop .new-project { margin-top: 0; }
 

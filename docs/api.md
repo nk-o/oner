@@ -17,7 +17,8 @@ The page reads its token from `<meta name="token">` and its profile from
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/projects` | The snapshot below. `?item=<uuid>&scope=<scope>` also loads one team record in full. |
+| `GET /api/projects` | The snapshot below. `?item=<uuid>&scope=<scope>` also loads one team record in full. It carries an `ETag`, and `If-None-Match` with the same tag answers 304. The page's preload link cannot send `X-Profile`, so it asks for `?profile=<profile>` instead. |
+| `GET /api/projects?record=<uuid>&scope=<scope>` | `{ item }`, one team record in full without the rest of the snapshot, or 404. |
 | `GET /api/projects?images=1` | `{ imageRevision }`, which changes when a local logo or avatar does. |
 | `POST /api/projects` | One change, below. `{ uuid }` or `{ id }` on success, else `{ status, reason, error, conflicts? }`. |
 | `POST /api/project-media?uuid=&project=` | A file body (image or video up to 50 MiB). `?team=<version>` sends it to Oner Cloud. Answers `{ href }`. |
@@ -119,7 +120,8 @@ loopback redirect; the authorization server describes itself at
 | --- | --- |
 | `GET /api/me`, `GET /api/members` | The signed-in member and the workspace's people. |
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
-| `GET /api/projects?item=&scope=&activity=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole and `activity`'s open tasks. The app's server reads team data this way. |
+| `GET /api/projects?item=&scope=&activity=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole and `activity`'s open tasks. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
+| `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/records?project=&query=&all=true` | Record summaries, each with `priority` as `{ value, name }` or `null` and `link`, the record's page in the app. Every record answer carries `link`. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
