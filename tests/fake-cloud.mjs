@@ -18,6 +18,7 @@ const seed = JSON.parse(process.argv[2] ?? '{}');
 Object.assign(state.projects, seed.projects ?? {});
 Object.assign(state.tasks, seed.tasks ?? {});
 Object.assign(state.records, seed.records ?? {});
+state.refreshMs = seed.refreshMs;
 
 // The page's whole snapshot, which Oner Cloud builds in one request for X-Profile (apps/worker/src/oner-app.ts).
 function snapshot(origin, q) {
@@ -205,6 +206,7 @@ const server = createServer(async (req, res) => {
       state.codes.delete(form.get('code'));
       return send(200, issue());
     }
+    if (state.refreshMs) await new Promise((done) => setTimeout(done, state.refreshMs));
     if (!state.refreshes.delete(form.get('refresh_token'))) return send(400, { error: 'invalid_grant', error_description: 'The refresh token is used or expired' });
     state.refreshCount = (state.refreshCount ?? 0) + 1;
     return send(200, issue());

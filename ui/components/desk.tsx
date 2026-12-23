@@ -179,6 +179,12 @@ function useDeskState() {
     } catch (error) { answered.current = 0; failed(error); return false; }
   }
 
+  // A form lets its words go before they are saved, so this device keeps them until the answer. Offered again
+  // after the page was closed, they carry the id they were sent with and are not stored twice.
+  async function hold<T>(key: ReturnType<typeof address>, words: Record<string, string>, send: () => Promise<T>) {
+    try { drafts.hold(key, words.uuid, {values: {...words, tried: '1'}}); } catch {}
+    try { return await send(); } finally { drafts.release(key, words.uuid); }
+  }
   // The uuid comes from the caller, so a retry after a lost answer finds the record instead of adding another.
   // The record shows at once, without the id it gets when it is saved.
   async function put({uuid, title, project, kind, description = '', next, priority, parentId}: NewRecord) {
@@ -272,7 +278,8 @@ function useDeskState() {
     };
     const added = lines.map(text => ({id: again(text) ?? crypto.randomUUID(), text, done: false, createdAt: new Date().toISOString(), scope: notesScope}));
     // The newest lies on top, so several lines are saved from the last one up.
-    const saved = await writeNotes(list => [...added, ...list.filter(n => !added.some(a => a.id === n.id))], added.toReversed().map(n => [{action: 'note', id: n.id, text: n.text, add: true}, n.scope]));
+    const saved = await hold(address(newNote, 'note'), {text: lines.join('\n'), uuid: added[0]?.id}, () =>
+      writeNotes(list => [...added, ...list.filter(n => !added.some(a => a.id === n.id))], added.toReversed().map(n => [{action: 'note', id: n.id, text: n.text, add: true}, n.scope])));
     unsent.current.push(...added.slice(0, added.length - saved));
     return lines.slice(0, lines.length - saved);
   }
@@ -320,7 +327,7 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, put, say, write, file, addTo,
+    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 

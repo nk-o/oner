@@ -146,6 +146,11 @@ async function refreshed(stale) {
       throw signInAgain();
     }
     const session = { ...current, ...next };
+    if (!readSession()) {
+      // Signed out while the refresh was on its way: the new tokens go too.
+      void endGrant(session).catch(() => {});
+      throw signInAgain();
+    }
     writeSession(session);
     return session;
   } finally {

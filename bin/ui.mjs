@@ -37,7 +37,7 @@ function isServer(pid) {
   if (!Number.isInteger(pid) || pid <= 1) return false;
   const { stdout } = spawnSync('ps', ['-o', 'uid=,args=', '-p', String(pid)], { encoding: 'utf8' });
   const [, uid, command] = /^\s*(\d+)\s+(.*)$/.exec(stdout?.trim() ?? '') ?? [];
-  return Number(uid) === process.getuid?.() && /\bui\.mjs\b/.test(command);
+  return Number(uid) === process.getuid?.() && /\bnode\b.*\bui\.mjs( --|$)/.test(command);
 }
 
 // A server keeps the code it started with, so one left from before an update of this

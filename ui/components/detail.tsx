@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { Status } from './status';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs';
 import { bareLink } from './link';
 import { Description } from './editor';
@@ -78,15 +78,34 @@ function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
     }}/></h1>;
 }
 
+export function Comment({comment,item}: {comment: RecordItem['comments'][number]; item: RecordItem}) {
+  // An agent writes under the person's name; its logo and model show who wrote it, the person for whom.
+  const agent = comment.client && (comment.executor || comment.client);
+  return <section className="comment">
+    <div className="line">{agent ? <><span className="model-face"><Agent name={agent} size={15}/></span>
+      <span className="who">{agent}<small>for {comment.author}</small></span></> :
+      <><Initial name={comment.author} scope={item.scope}/><span>{comment.author}</span></>}
+      <small>{when(comment.createdAt)}</small>{comment.agentActivity && <span className="note-tag">Note</span>}</div>
+    <TextBlock text={comment.body} item={item}/>
+  </section>;
+}
+
 function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
-  const {put,show} = useDesk();
-  const {address,drafts} = useProjects();
+  const {put,hold,show} = useDesk();
+  const {address,drafts,workspace} = useProjects();
   const [open,setOpen] = useState(false);
   const [title,setTitle] = useState('');
   const [error,setError] = useState('');
   // Titles that were not saved: the field offers them again one by one, each under the id it was sent with.
   const [lost,setLost] = useState<{uuid:string; title:string}[]>([]);
   const form = useRef<HTMLFormElement>(null);
+  // Once the card is gone, the words wait in the input at the bottom.
+  const key = address(undefined,'composer');
+  const words = ({uuid,title}: {uuid:string; title:string}) => ({text:title,uuid,mode:'task',projectId:item.project,version:workspace(item.scope)?.version ?? ''});
+  const keep = (sent: {uuid:string; title:string}) => { try { drafts.saveCopy(key,sent.uuid,{values:{...words(sent),tried:'1'}}); } catch {} };
+  const left = useRef(() => {});
+  left.current = () => lost.forEach(keep);
+  useEffect(() => () => left.current(),[]);
   if (!open) return <button type="button" className="add-subtask" onClick={() => setOpen(true)}>
     <span aria-hidden="true">+</span>{first ? 'Add a subtask' : 'Add subtask'}</button>;
   return <form ref={form} className="subtask-form" onSubmit={async event => {
@@ -96,15 +115,14 @@ function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
     const rest = lost.filter(l => l !== sent);
     setLost(rest);
     setTitle(rest[0]?.title ?? '');
-    try { await put({...sent,project:item.project,kind:'task',parentId:item.id}); }
+    try { await hold(key,words(sent),() => put({...sent,project:item.project,kind:'task',parentId:item.id})); }
     catch (problem) {
       const {message} = problem as Error;
       setLost(list => [...list,sent]);
       setTitle(typed => typed || sent.title);
       setError(message);
       if (form.current) return;
-      // The card is gone, so the words wait in the input at the bottom.
-      try { drafts.saveCopy(address(undefined,'composer'),sent.uuid,{values:{text:sent.title,uuid:crypto.randomUUID()}}); } catch {}
+      keep(sent);
       show({text:'“' + sent.title + '” was not saved. ' + message,alert:true});
     }
   }}>
@@ -177,16 +195,6 @@ export function Article({item}: {item: RecordItem}) {
     <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
       <button type="button" className="more" aria-expanded={notes} onClick={() => setNotes(!notes)}>
         {notes ? 'Hide agent notes' : 'Show agent notes'}</button>}</h2>
-    <div className="discussion" id="discussion" ref={discussion}>{comments.map((comment,i) => {
-      // An agent writes under the person's name; its logo and model show who wrote it, the person for whom.
-      const agent = comment.client && (comment.executor || comment.client);
-      return <section key={i} className="comment">
-        <div className="line">{agent ? <><span className="model-face"><Agent name={agent} size={15}/></span>
-          <span className="who">{agent}<small>for {comment.author}</small></span></> :
-          <><Initial name={comment.author} scope={item.scope}/><span>{comment.author}</span></>}
-          <small>{when(comment.createdAt)}</small>{comment.agentActivity && <span className="note-tag">Note</span>}</div>
-        <TextBlock text={comment.body} item={item}/>
-      </section>;
-    })}</div>
+    <div className="discussion" id="discussion" ref={discussion}>{comments.map((comment,i) => <Comment key={i} comment={comment} item={item}/>)}</div>
   </article>;
 }

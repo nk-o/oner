@@ -40,7 +40,7 @@ function Bulk() {
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
 function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>}) {
   const {projectFor, workspace, address, drafts} = useProjects();
-  const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
+  const {create, hold, addNotes, named, unprefixed, home, writable, show} = useDesk();
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
@@ -100,7 +100,8 @@ function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; writt
     if (!place.project) keep('composer-project', target.id);
     store(null);
     setMode('');
-    if (!await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) giveBack(kept);
+    if (!await hold(address(undefined, 'composer'), kept, () =>
+      create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone))) giveBack(kept);
   }
   return <>{recovery}
     {text && unplaced && <small className="o-ask" id="choose-project">Choose a project for this {kind}</small>}

@@ -58,9 +58,10 @@ function send(res, code, body, type = 'application/json') {
 }
 
 // The page names the copy it holds, so an answer that is still the same costs neither the transfer nor reading it.
-function sendTagged(req, res, body, type) {
+// The browser may keep the interface on disk, but never an answer, which holds team data.
+function sendTagged(req, res, body, type, cache = 'no-store') {
   const tag = '"' + createHash('sha256').update(body).digest('base64url') + '"';
-  const headers = { 'Cache-Control': 'no-cache', ETag: tag, 'X-Content-Type-Options': 'nosniff' };
+  const headers = { 'Cache-Control': cache, ETag: tag, 'X-Content-Type-Options': 'nosniff' };
   if (req.headers['if-none-match'] === tag) return res.writeHead(304, headers).end();
   res.writeHead(200, { ...headers, 'Content-Type': type }).end(body);
 }
@@ -193,7 +194,7 @@ function handler(port) {
         }
         if (!path.endsWith('.html') && assets.has(path)) {
           const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2', '/icon.svg': 'image/svg+xml' }[path];
-          return sendTagged(req, res, assets.get(path), type ?? 'text/javascript; charset=utf-8');
+          return sendTagged(req, res, assets.get(path), type ?? 'text/javascript; charset=utf-8', 'no-cache');
         }
         if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
         if (path === '/api/workspace') {

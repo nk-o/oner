@@ -10,16 +10,16 @@ async function projectsPage(t, data) {
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 870 } });
-  page.setDefaultTimeout(5000);
-  await page.route('**/*', route => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 870 } });
+  context.setDefaultTimeout(5000);
+  await context.route('**/*', route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/projects') return route.fulfill({ path: 'ui/index.html', contentType: 'text/html' });
     if (['/app.js','/app.css','/markdown.js','/geist.woff2'].includes(path)) return route.fulfill({ path: 'ui' + path });
     if (path === '/api/projects') return route.fulfill({ json: { me: 'Rae', ...data } });
     return route.abort();
   });
-  return page;
+  return context.newPage();
 }
 
 const origin = 'http://127.0.0.1/projects';
@@ -614,11 +614,12 @@ async function heldPage(t) {
     workspaces: { [scope]: { name: 'Team', version: 'v1', people: ['Rae'], writer: 'Rae', avatars: {}, members: [{ id: 'm', name: 'Rae' }], memberId: 'm' } } };
   const page = await projectsPage(t, {});
   const waiting = [], texts = {}, held = { reads: true };
-  await page.route('**/api/projects*', async route => {
+  await page.context().route('**/api/projects*', async route => {
     const query = new URL(route.request().url()).searchParams, body = route.request().method() === 'POST' && route.request().postDataJSON();
     if (!body && !query.has('record')) return route.fulfill({ json: data });
     const uuid = body ? body.uuid : query.get('record'), description = texts[uuid] ?? 'Text of ' + uuid.at(-1);
     const ok = !body && !held.reads || await new Promise(done => waiting.push(Object.assign(done, { write: !!body })));
+    if (route.request().frame().page().isClosed()) return;
     if (!ok) return route.fulfill({ status: 400, json: { error: 'The shop is closed.' } });
     if (body.changes?.description) texts[uuid] = body.changes.description;
     return route.fulfill({ json: body ? { uuid } : { item: { uuid, scope, description, labels: ['Paint'], comments: [] } } });
@@ -728,4 +729,35 @@ test('refused and overtaken words stay with the person', chromiumTest, async t =
   await page.locator('.o-foot .recovery summary').click();
   await page.locator('.o-foot .recovery button').click();
   assert.equal(await box.inputValue(), 'It rounds down');
+});
+
+test('words on their way or refused outlive the card and the page', chromiumTest, async t => {
+  const { page: first, held, answer, row } = await heldPage(t);
+  await row('Fix the cart').click();
+  // The text is not here yet, and the comment shows all the same.
+  await first.getByRole('textbox', { name: 'Comment' }).fill('It rounds down');
+  await first.getByRole('textbox', { name: 'Comment' }).press('Enter');
+  assert.match(await first.locator('.comment').innerText(), /Rae[\s\S]*It rounds down/);
+  assert.equal(await first.locator('.o-foot .recovery').count(), 0);
+  // The tab goes before the answer comes, and the next one offers the words.
+  const page = await first.context().newPage(), opened = first.url();
+  await first.close();
+  held.reads = false;
+  await page.goto(opened);
+  const box = page.getByRole('textbox', { name: 'Comment' }), kept = page.locator('.o-foot .recovery');
+  await kept.locator('summary').click();
+  await kept.locator('button').click();
+  assert.equal(await box.inputValue(), 'It rounds down');
+  await box.fill('');
+
+  await page.getByRole('button', { name: 'Add a subtask' }).click();
+  const title = page.getByRole('textbox', { name: 'New subtask' });
+  await title.fill('Sand');
+  await title.press('Enter');
+  for (let i = 0; i < 2; i++) await answer(false, true);
+  await page.getByText('“Sand” was not saved.').waitFor();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('.o-dock .recovery summary').click();
+  await page.locator('.o-dock .recovery button').click();
+  assert.equal(await page.getByRole('textbox', { name: 'New record' }).inputValue(), 'Sand');
 });
