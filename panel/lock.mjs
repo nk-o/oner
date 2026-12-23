@@ -1,51 +1,53 @@
 // Writes several files only when each still holds what the caller read, under file locks shared
-// with every other Oner process on this computer. The write runs in a child process that holds
-// the locks for its whole life, so a crash cannot leave a lock behind.
+// with every other Oner process on this computer. A short shell script holds the locks for its
+// whole life, so a crash cannot leave a lock behind. Starting Node for it took ten times as long.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-function read(file) {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return null;
-  }
+// Arguments come in threes: a file, a copy of what it should hold, and what replaces it. "-" stands
+// for no file and "=" for no change. Nothing is replaced unless every file still matches.
+const script = `
+unchanged() {
+  while [ $# -gt 0 ]; do
+    if [ "$2" = - ]; then [ ! -e "$1" ] || exit 42
+    else
+      cmp -s "$1" "$2"
+      case $? in 0) ;; 1) exit 42 ;; *) [ -e "$1" ] || exit 42; echo "Could not read $1" >&2; exit 1 ;; esac
+    fi
+    shift 3
+  done
 }
+unchanged "$@"
+while [ $# -gt 0 ]; do
+  case "$3" in =) ;; -) rm -f "$1" || exit 1 ;; *) mv -f "$3" "$1" || exit 1 ;; esac
+  shift 3
+done`;
 
-function runLocked(args, locks, input) {
-  const command = process.platform === 'darwin' ? ['lockf', '-k', '-t', '10'] : ['flock', '-w', '10'];
-  for (const lock of locks) mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
-  const [cmd, ...argv] = [...locks.flatMap((lock) => [...command, lock]), process.execPath, ...args];
-  // In the desktop app process.execPath is Electron, which runs a script only as Node.
-  return spawnSync(cmd, argv, { input, encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
-}
+let writes = 0;
 
 // False when another writer changed a file first.
 export function commit(changes, locks) {
-  const result = runLocked([fileURLToPath(import.meta.url)], locks, JSON.stringify(changes));
-  if (result.status === 42) return false;
-  if (result.status !== 0) throw new Error(result.error?.message ?? (result.stderr.trim() || `Could not lock ${locks.join(', ')}`));
-  return true;
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const changes = JSON.parse(readFileSync(0, 'utf8'));
-  if (changes.some(({ file, raw }) => read(file) !== raw)) {
-    process.exitCode = 42;
-  } else {
-    for (const { file, raw, next } of changes) {
-      if (next === raw) continue;
-      if (next === null) {
-        rmSync(file, { force: true });
-        continue;
-      }
+  const command = process.platform === 'darwin' ? ['lockf', '-k', '-t', '10'] : ['flock', '-w', '10'];
+  for (const lock of locks) mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
+  const copies = [];
+  const copy = (file, text) => {
+    const path = `${file}.${process.pid}-${++writes}.tmp`;
+    copies.push(path);
+    writeFileSync(path, text, { mode: 0o600 });
+    return path;
+  };
+  try {
+    const args = changes.flatMap(({ file, raw, next }) => {
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-      const tmp = `${file}.${process.pid}.tmp`;
-      writeFileSync(tmp, next, { mode: 0o600 });
-      renameSync(tmp, file);
-    }
+      return [file, raw === null ? '-' : copy(file, raw), next === raw ? '=' : next === null ? '-' : copy(file, next)];
+    });
+    const [cmd, ...argv] = [...locks.flatMap(lock => [...command, lock]), 'sh', '-c', script, 'sh', ...args];
+    const result = spawnSync(cmd, argv, { encoding: 'utf8' });
+    if (result.status === 42) return false;
+    if (result.status !== 0) throw new Error(result.error?.message ?? (result.stderr.trim() || `Could not lock ${locks.join(', ')}`));
+    return true;
+  } finally {
+    for (const path of copies) rmSync(path, { force: true });
   }
 }
