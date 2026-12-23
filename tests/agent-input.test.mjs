@@ -674,6 +674,14 @@ test('a team task cannot make the agent hand personal records to the team unseen
   await page.getByRole('button', { name: 'The crew' }).click();
   await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
   assert.deepEqual(sent, []);
+  await close();
+
+  // Another round with the agent does not turn its words into words the person typed.
+  await send('the gate again', { do: 'ask', title: 'Order insulin', question: 'When?', choices: [{ label: 'Tomorrow' }] });
+  plans = [{ ...plans[0], do: 'file', project: crew, title: 'Order insulin tomorrow', choices: undefined }];
+  await page.getByRole('button', { name: 'Tomorrow' }).click();
+  await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
+  assert.deepEqual(sent, []);
 });
 
 test('text begun in a project before the update can be recovered there', {
