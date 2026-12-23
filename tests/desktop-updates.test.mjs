@@ -18,7 +18,7 @@ function key(name) {
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', name, '-f', join(dir, name)]);
   return { file: join(dir, name), public: readFileSync(join(dir, name + '.pub'), 'utf8') };
 }
-function sign(signer, data, namespace = 'oner-update') {
+function sign(signer, data, namespace) {
   const file = join(dir, 'signed-' + Math.random());
   writeFileSync(file, data);
   execFileSync('ssh-keygen', ['-q', '-Y', 'sign', '-f', signer.file, '-n', namespace, file]);
@@ -29,13 +29,14 @@ const theirs = key('theirs');
 
 test('an update is signed by our key for exactly this file', () => {
   const sum = digest(app, 'sha512');
-  assert.equal(signed(sign(ours, app), sum, ours.public), true);
-  assert.equal(signed(sign(ours, app), digest('another file', 'sha512'), ours.public), false);
-  assert.equal(signed(sign(theirs, app), sum, ours.public), false);
-  // A signature made for another purpose with the same key does not count.
-  assert.equal(signed(sign(ours, app, 'file'), sum, ours.public), false);
-  assert.equal(signed('', sum, ours.public), false);
-  assert.equal(signed(sign(ours, app).replace(/[A-Za-z](?=[^\n]*\n-----END)/, c => c === 'A' ? 'B' : 'A'), sum, ours.public), false);
+  const name = 'oner-update:Oner-0.10.0.AppImage';
+  const good = sign(ours, app, name);
+  assert.equal(signed(good, sum, name, ours.public), true);
+  assert.equal(signed(good, digest('another file', 'sha512'), name, ours.public), false);
+  assert.equal(signed(sign(theirs, app, name), sum, name, ours.public), false);
+  assert.equal(signed(good, sum, 'oner-update:Oner-0.11.0.AppImage', ours.public), false);
+  assert.equal(signed('', sum, name, ours.public), false);
+  assert.equal(signed(good.replace(/[A-Za-z](?=[^\n]*\n-----END)/, c => c === 'A' ? 'B' : 'A'), sum, name, ours.public), false);
 });
 
 async function releases(t, release) {
@@ -50,7 +51,7 @@ async function releases(t, release) {
 }
 
 const asset = (origin, name, digestValue = 'sha256:' + digest(app)) => ({ name, digest: digestValue, size: app.length, browser_download_url: `${origin}/${name}` });
-const signature = (origin, name) => ({ name: name + '.sig', digest: null, size: 300, browser_download_url: `${origin}/${name}.sig` });
+const signature = (origin, name) => ({ name: name + '.v2.sig', digest: null, size: 300, browser_download_url: `${origin}/${name}.v2.sig` });
 
 test('an update is a newer release with the file built for this computer and its signature', async t => {
   assert.equal(newer('0.10.0', '0.9.9'), true);
@@ -81,10 +82,13 @@ test('only a download that matches the release and our signature replaces the ru
   const running = join(dir, 'Oner.AppImage');
   writeFileSync(running, 'the old AppImage');
   const file = running + '.download';
-  files.set('/' + name + '.sig', sign(theirs, app));
-  await assert.rejects(download({ asset: good, file }), /not signed with the Oner update key/);
-  assert.equal(existsSync(file), false);
-  files.set('/' + name + '.sig', sign(ours, app));
+  // Another key, an old build of ours offered as this version, and the signature older releases carry.
+  for (const signature of [sign(theirs, app, 'oner-update:' + name), sign(ours, app, 'oner-update:Oner-0.3.0.AppImage'), sign(ours, app, 'oner-update')]) {
+    files.set('/' + name + '.v2.sig', signature);
+    await assert.rejects(download({ asset: good, file }), /not signed as this version of Oner/);
+    assert.equal(existsSync(file), false);
+  }
+  files.set('/' + name + '.v2.sig', sign(ours, app, 'oner-update:' + name));
   await assert.rejects(download({ asset: { ...good, sha256: digest('something else') }, file }), /does not match the release/);
   assert.equal(existsSync(file), false);
   const shares = [];
