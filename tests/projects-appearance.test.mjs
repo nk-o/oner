@@ -451,6 +451,23 @@ test('Undo stays in reach above a record that covers the list', chromiumTest, as
   }
 });
 
+test('a record that covers a phone keeps the keyboard, and closing it gives the list back', chromiumTest, async t => {
+  const { page } = await deskPage(t, { width: 390, height: 800 });
+  await page.goto(origin + '?tab=backlog');
+  await page.locator('.o-page .o-row a', { hasText: 'Plain task' }).click();
+  await page.locator('.o-task .ProseMirror').waitFor();
+  const place = () => page.evaluate(() => !!document.activeElement.closest('.o-main'));
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await place(), false, 'Tab ' + (i + 1));
+  }
+  assert.equal(await page.locator('h1').count(), 1);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Select Plain task' }).focus();
+  assert.equal(await place(), true);
+  assert.equal(await page.locator('h1').count(), 1);
+});
+
 test('every answer to a long question can be reached beside its record', chromiumTest, async t => {
   for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) {
     const { page, writes } = await deskPage(t, size);
@@ -647,6 +664,7 @@ test('a team record, a comment and a new task show before the server answers, an
   await answer(false);
   await page.getByText('Could not load the text.').waitFor();
   await page.getByRole('button', { name: 'Retry' }).click();
+  await page.locator('.o-task').getByText('Loading text…').waitFor({ state: 'attached' });
   await answer(true);
   await text.filter({ hasText: 'Text of 1' }).waitFor();
   await page.getByRole('button', { name: 'Close', exact: true }).click();

@@ -164,6 +164,11 @@ export async function wake() {
   try { await update(); } catch { publish({lost:true, waiting:false}); }
 }
 
+export function readAgain() {
+  publish({unread: false});
+  return wake();
+}
+
 let latest: Snapshot | undefined;
 // What the panel last answered with, and the changes shown over it until each is saved or refused.
 let saved: Snapshot | undefined;

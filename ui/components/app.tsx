@@ -72,10 +72,13 @@ function Opened({children}: {children: ReactNode}) {
 
 // Up to this width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
 const narrow = matchMedia('(max-width: 1180px)');
-const watchNarrow = (listener: () => void) => { narrow.addEventListener('change', listener); return () => narrow.removeEventListener('change', listener); };
+// Up to this one it covers the page whole.
+const phone = matchMedia('(max-width: 760px)');
+const watch = (media: MediaQueryList) => (listener: () => void) => { media.addEventListener('change', listener); return () => media.removeEventListener('change', listener); };
+const watchNarrow = watch(narrow), watchPhone = watch(phone);
 
 function LostProject() {
-  return usePanel(state => state.waiting) ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><a className="o-chip" href="/">See all projects</a></div>;
+  return usePanel(state => state.waiting) ? <Skeleton/> : <div className="o-calm"><h1>This project is unavailable</h1><a className="o-chip" href="/">See all projects</a></div>;
 }
 
 function Shell() {
@@ -88,6 +91,7 @@ function Shell() {
   const about = useState(false);
   const opened = params.has('item'), here = placePath(place);
   const onTop = useSyncExternalStore(watchNarrow, () => narrow.matches) && opened;
+  const under = useSyncExternalStore(watchPhone, () => phone.matches) && opened;
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
   const lost = !!place.project && !project;
   // Open notes stay until their cross is pressed. A record or the columns take their place for a while; the button brings them over the page.
@@ -101,14 +105,14 @@ function Shell() {
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <div className="o-app o-side" data-moving={size.moving || undefined} data-task={opened ? '' : undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark}/>
-    <div className="o-main" role="main" data-notes={shown && !covered || undefined}>
+    <div className="o-main" role="main" inert={under} data-notes={shown && !covered || undefined}>
       <div className="o-bar"><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
           {project && <Pop label="About this project" align="start" className="o-slip" state={about} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <ProjectInfo project={project}/></Pop>}</span>
         <Tabs/><span className="o-to"><Unsaved/><People/>
           <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></div>
       <div className="o-page" key={here}><div className={wall ? 'o-wall' : 'o-col'}>
-        <h1 className="sr-only">{[place.person, place.project ? project?.name : 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>
+        {!lost && !opened && !sorting && view !== 'settings' && <h1 className="sr-only">{[place.person, project?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
       <Dock toast={!onTop}/></div>
@@ -141,7 +145,7 @@ function App() {
   const leave = () => navigate(behind ?? '/');
   return <Context.Provider value={value}><Heard/>
     {data ? <DeskProvider><Shell/></DeskProvider> :
-      error ? <div className="o-calm" role="main"><h3>Could not load projects</h3><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
+      error ? <div className="o-calm" role="main"><h1>Could not load projects</h1><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
     <Modal title="Settings" open={view === 'settings'} onClose={leave}>
       <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={leave}><X size={18}/></button><Settings/></Modal>
   </Context.Provider>;

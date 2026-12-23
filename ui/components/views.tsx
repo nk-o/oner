@@ -17,7 +17,7 @@ const since = Date.now() - lastVisit < 7 * day ? new Date(lastVisit).toLocaleDat
 const useBelow = () => useDeferredValue(true, false);
 
 function Calm({title, text}: {title: string; text?: string}) {
-  return <div className="o-calm"><h3>{title}</h3>{text && <p>{text}</p>}</div>;
+  return <div className="o-calm"><h2>{title}</h2>{text && <p>{text}</p>}</div>;
 }
 
 function Waiting({list, home}: {list: RecordItem[]; home: boolean}) {
@@ -202,5 +202,5 @@ export function Sorter() {
         <button type="button" onClick={() => void toNext([item])}>Do next<kbd><ArrowRight size={13}/></kbd></button></div>
       <div className="o-deal-more"><button type="button" onClick={() => setSkipped([...skipped, recordPath(item)])}>Skip</button><a href={recordPath(item)} onClick={() => sort(false)}>Open</a>
         {old.length > 1 && <button type="button" onClick={() => void patch(family(old), {status: 'Canceled'}, old.length + ' dropped')}>Drop all {old.length} older than two years in {project?.name}</button>}</div>
-    </div> : <div className="o-calm"><h3>Everything is sorted</h3><button type="button" className="o-chip" onClick={() => sort(false)}>Back to the backlog</button></div>}<Toast/></div>;
+    </div> : <div className="o-calm"><h1>Everything is sorted</h1><button type="button" className="o-chip" onClick={() => sort(false)}>Back to the backlog</button></div>}<Toast/></div>;
 }
