@@ -378,19 +378,15 @@ form.edit-project textarea { min-height: 90px; resize: vertical; }
 #settings-nav a:hover { background: var(--hover); }
 #settings-nav [aria-current] { background: var(--soft); color: inherit; }
 #category { display: none; width: auto; }
-.settings-page .actions, #bar, .skill-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.settings-page h1, .settings-page h2, .settings-page h3, .settings-page p { margin: 0; }
+.settings-page .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.settings-page h1, .settings-page h2, .settings-page p { margin: 0; }
 .settings-page h2 { color: inherit; font-size: 18px; font-weight: 590; line-height: 1.5; letter-spacing: -.03em; margin-bottom: 6px; }
-.settings-page h3 { font-weight: 560; font-size: 15px; margin-top: 16px; }
 .settings-page * + h2 { margin-top: 28px; }
-.settings-page :is(p:not([role="alert"]), small, footer, summary, .pref-note) { color: var(--quiet); font-size: 14px; font-weight: 400; }
+.settings-page :is(p:not([role="alert"]), small) { color: var(--quiet); font-size: 14px; font-weight: 400; }
 .settings-page small { display: block; font-size: 13px; }
-.settings-page :is(summary, button, .trigger) { max-width: 100%; }
-.settings-page summary { cursor: pointer; padding: 9px 0; }
-.settings-page summary:hover { color: inherit; }
+.settings-page :is(button, .trigger) { max-width: 100%; }
 .settings-page p + p { margin-top: 8px; }
 .settings-page section a { font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
-.settings-page footer { width: auto; padding: 0; margin: 32px 0 0; font-size: 13px; }
 .settings-page code { font-size: .92em; }
 .settings-page :is(input:not([type="checkbox"]), .trigger, textarea) { min-width: 0; max-width: 100%; }
 :is(.settings-page, .add-file) :is(input:not([type="checkbox"]), textarea, .trigger) {
@@ -409,10 +405,7 @@ form.edit-project textarea { min-height: 90px; resize: vertical; }
 .setting-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; font-weight: 490; }
 .setting-row > :first-child { flex: 1 1 0; min-width: 0; }
 #update-action:not(.primary) { flex: none; background: white; border: 1px solid #0002; box-shadow: var(--shadow-sm); }
-.setting-row > :is(input:not([type="checkbox"]), .trigger) { width: min(42%, 200px); }
-.setting-row + .setting-row, .provider + .provider, .skill-group + .skill-group, .assignment + .assignment,
-.skill-block, .new-skill, .deleted { border-top: 1px solid var(--line); }
-.setting-field, .new-skill { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin: 14px 0; font-size: 14px; font-weight: 500; }
+.setting-row + .setting-row { border-top: 1px solid var(--line); }
 .setting-switch {
   flex: none;
   display: flex;
@@ -429,45 +422,7 @@ form.edit-project textarea { min-height: 90px; resize: vertical; }
 .setting-switch:hover { background: #bdbdc2; }
 .setting-switch[data-checked] { background: #222225; justify-content: flex-end; }
 .setting-switch span { display: block; width: 16px; height: 16px; border-radius: 50%; background: white; box-shadow: var(--shadow-sm); }
-.provider { padding-block: 10px; }
-.provider .setting-row { padding-block: 2px; }
-.preference { display: grid; align-items: end; gap: 8px; padding: 10px 0; font-size: 13px; color: var(--quiet); }
-.preference :is(input, .trigger) { display: flex; width: 100%; margin-top: 4px; }
-.preference > :is(label, div), .review-model { min-width: 0; }
-.tier { grid-template-columns: 1fr 1.4fr 1fr auto; }
-.tier > span { align-self: center; color: #242429; font-size: 14px; }
-.assignment { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.assignment > button { grid-row: 2; grid-column: 3; }
-.assignment > button + button { grid-column: 4; }
-.pref-note { grid-column: 1 / 3; grid-row: 2; align-self: center; }
-.review-model { display: flex; gap: 8px; width: 55%; }
-.review-model input { flex: 1; width: 0; }
-.settings-page .review-model .trigger { flex: none; width: 108px; }
-.skill-group .stage-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding-inline: 8px; margin-left: -8px; font-size: 15px; }
-.skill-group .stage-toggle:disabled { opacity: 1; }
-.skill-group .setting-row:has(.stage-toggle) { padding: 6px 0; }
-[data-category="skills"] > .setting-row { padding-top: 0; }
-#skills { margin-bottom: 12px; }
-.skill-group .stage-toggle small { margin-left: auto; }
-.settings-page .result { margin-top: 16px; font-size: 14px; }
-.settings-page pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
-#bar { border: 1px solid #0001; margin: 10px auto 16px; padding: 6px 6px 6px 16px; border-radius: 16px; box-shadow: var(--shadow-md); font-size: 14px; }
-#bar span { margin-right: 12px; }
-#panel-update { align-self: center; padding-inline: 20px; }
-.local-grid { display: grid; grid-template-columns: minmax(230px, 30%) minmax(0,1fr); gap: 36px; }
-.file-list { display: block; }
-.file-list .file { display: block; width: 100%; text-align: left; }
-.file-list [aria-current="true"] { background: var(--soft); }
-.skill-name { flex-wrap: nowrap; gap: 2px; font-size: 14px; }
-.skill-name strong { font-weight: 540; }
-.skill-name > :first-child { flex: 1; min-width: 0; }
-.skill-name button { flex: none; font-size: 13px; padding-inline: 6px; }
-.skill-block, .deleted, .new-skill { padding-top: 12px; margin-top: 12px; }
-.new-skill button { justify-content: center; background: var(--soft); }
-.new-skill button:hover { background: var(--hover); }
-.editor-pane textarea { display: block; width: 100%; font: 14px/1.6 ui-monospace, monospace; resize: vertical; }
-#editor-text { min-height: 300px; height: 52dvh; }
-.editor-pane textarea[readonly] { margin: 8px 0; min-height: 120px; }
+#panel-update { align-self: center; padding: 16px 60px 0; }
 @media (max-width: 880px) {
   #settings { grid-template-columns: 1fr; max-width: 660px; gap: 24px; }
   .settings-side { position: static; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -482,17 +437,8 @@ form.edit-project textarea { min-height: 90px; resize: vertical; }
   .settings-side h1 { flex: none; font-size: 24px; }
   :is(.settings-page, .add-file) input:not([type="checkbox"]) { font-size: 16px; }
   #settings { grid-template-columns: minmax(0, 1fr); }
-  #bar { padding: 6px; }
-  #bar span { display: none; }
-  .local-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .setting-row { flex-wrap: wrap; gap: 10px; }
-  .setting-row:has(> input:not([type="checkbox"]), > #release) > :first-child { flex-basis: 100%; }
-  .setting-row > :is(input:not([type="checkbox"]), #release) { width: 100%; }
-  .review-model { order: 2; width: 100%; }
-  .preference { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tier > span { grid-column: 1 / -1; }
-  .assignment > button, .assignment > button + button, .pref-note { grid-column: auto; grid-row: auto; }
-  .pref-note { grid-column: 1 / -1; }
+  #update-status { flex-basis: 100%; }
 }
 
 
