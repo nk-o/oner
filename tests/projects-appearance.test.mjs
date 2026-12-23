@@ -25,12 +25,14 @@ async function projectsPage(t, data) {
 const origin = 'http://127.0.0.1/projects';
 
 test('a title is drawn in one font, Geist where it has the whole script', chromiumTest, async t => {
-  const titles = ['Verify renewal', 'Перевірити оплату: її ґанок', 'Zażółć gęślą jaźń', 'Kiểm tra việc gia hạn', 'Συνδρομής'];
+  const titles = ['Verify renewal', 'Перевірити оплату: її ґанок', 'Zażółć gęślą jaźń', 'Kiểm tra việc gia hạn', 'k\ua78ciche\ua78c', 'Συνδρομής', '\u2126μέγα'];
   const items = titles.map((title, i) => ({ id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status: 'To do', kind: 'task', bucket: 'work', title, comments: [], plan: 'Now' }));
   const page = await projectsPage(t, { items, projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {} });
   await page.goto(origin + '?view=backlog');
   await page.getByRole('link', { name: 'Backlog' }).click();
   await page.locator('.o-page .o-row').nth(4).waitFor();
+  await page.getByRole('button', { name: /more/ }).last().click();
+  await page.locator('.o-page .o-row').nth(6).waitFor();
   await page.evaluate(() => document.fonts.ready);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('DOM.enable');
@@ -42,7 +44,7 @@ test('a title is drawn in one font, Geist where it has the whole script', chromi
     const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
     drawn[title] = fonts.map(font => font.isCustomFont);
   }
-  assert.deepEqual(drawn, Object.fromEntries(titles.map((title, i) => [title, [i < 4]])));
+  assert.deepEqual(drawn, Object.fromEntries(titles.map((title, i) => [title, [i < 5]])));
 });
 
 test('rows show the type of work, the backlog what sets a task apart, and the editor stays on screen', chromiumTest, async t => {
