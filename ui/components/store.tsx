@@ -125,7 +125,9 @@ function foresee(event: Event) {
 async function update() {
   const id = ++request;
   const activity = agents && place.tab === 'history' && place.project;
-  const url = new URL('/api/projects', location.origin);
+  // The page asks for its first snapshot while this script is on its way; the same address picks up that answer.
+  const early = !saved && !activity && document.querySelector<HTMLLinkElement>('link[as=fetch]')?.href;
+  const url = new URL(early || '/api/projects', location.origin);
   if (activity) url.searchParams.set('activity', activity);
   pending = true;
   void readText(id);
