@@ -73,6 +73,10 @@ agent creates shows up in the app right away. For team projects, connect agents 
 MCP server at `https://mcp.oner.so/mcp`. Both servers have the same tools, so an agent works the
 same way in either mode.
 
+Agents see the pictures in a record too: `read_file` opens an image, a screenshot or a video from
+its text or its attachments, and an agent adds its own with `attach_file`, or with `upload_file` in
+Oner Cloud when the file is on disk.
+
 ## Let your agent file tasks
 
 The app can hand what you type to Claude Code or Codex installed on this computer, with the sign-in

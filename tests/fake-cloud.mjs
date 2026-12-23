@@ -65,7 +65,7 @@ function api(method, url, body, bytes, type, headers, origin) {
   }
   if (path === '/api/files' && method === 'POST') {
     const key = `${createHash('sha256').update(bytes).digest('hex')}.${url.searchParams.get('name').split('.').at(-1)}`;
-    state.files[key] = { type, data: bytes.toString('base64') };
+    state.files[key] = { type: type ?? 'application/octet-stream', data: bytes.toString('base64') };
     return { body: { key, url: `/files/${key}`, name: url.searchParams.get('name'), contentType: type, size: bytes.length } };
   }
   if ((m = /^\/api\/projects\/([^/]+)\/logo$/.exec(path))) {

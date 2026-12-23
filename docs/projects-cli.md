@@ -31,6 +31,8 @@ JSON
 | create | `operation`, `title`, optional `description` and `kind` (`task` by default). The operation becomes the record UUID. The record starts at `To do`. |
 | edit | `operation`, `uuid`, `before` and `changes`. Supply each changed field's original value, e.g. `"before":{"assignee":null},"changes":{"assignee":"Alex"}`. Take a new `status`, `kind`, `bucket` or `assignee` from `allowed`. |
 | comment | `operation`, `uuid` and `text`. A comment is appended once. |
+| file | `file`: the address of an image or another file, from an attachment's `url` or `localFile` or from a link in the text. Returns `path`, where the file is on this computer; a team file is downloaded to the temporary folder. |
+| attach | `operation`, `uuid`, `path` and optional `name`, the file's title with its extension. Up to 50 MiB; a personal record takes images and videos. The returned `url` can go into a description or a comment as `![name](url)`. |
 
 The responses to `list`, `search` and `read` hold `allowed`, the exact values a write accepts for
 `status`, `kind` and `bucket`. Anything else is refused, another letter case included. `search`

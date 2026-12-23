@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const mediaTypes = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
@@ -79,4 +79,32 @@ export function saveProjectMedia(root, type, bytes) {
     rmSync(temp, { force: true });
   }
   return { href: '/project-media/personal/' + name };
+}
+
+/** The file name in an address a record holds, such as /files/… or /project-media/personal/…. */
+export const fileIn = address => /(?:^|\/)([a-f0-9]{64}(?:\.[a-z0-9]{1,8})?)(?:[?#].*)?$/.exec(address)?.[1];
+
+/** The type a file's own name gives it, if it is an image or a video. */
+export const typeOf = name => mediaTypes[/\.(\w+)$/.exec(name)?.[1].toLowerCase().replace('jpeg', 'jpg')];
+
+/** The bytes of a file an agent names on this computer, or an error to answer with. */
+export function readUpload(path) {
+  let stat;
+  try { stat = statSync(path); } catch (error) { return { error: `Cannot read ${path}: ${error.code}.` }; }
+  if (!stat.isFile() || !stat.size) return { error: `${path} is not a file with content.` };
+  if (stat.size > maxUpload) return { error: 'File exceeds 50 MiB.' };
+  return { bytes: readFileSync(path) };
+}
+
+// Model APIs refuse an image over 5 MB as base64, and one refused image can stop a whole conversation.
+const maxShownImage = 3_750_000;
+
+/** A stored file as an agent gets it: where it is, and the image itself when a model takes it. */
+export function openMedia(path) {
+  const { size } = lstatSync(path);
+  const contentType = typeOf(path);
+  const bytes = contentType.startsWith('image/') && size <= maxShownImage ? readFileSync(path) : null;
+  const shown = bytes && mediaExtension(contentType, bytes);
+  return { contentType, size, path, note: shown ? 'The image follows this text in the same answer. If you see only this text, open the file at path.' : 'This file is not shown here. Open it at path.',
+    ...(shown && { image: { data: bytes.toString('base64'), mimeType: contentType } }) };
 }

@@ -6,7 +6,7 @@ import { buckets, closed, homeBucket, isMedia, kinds, priorities, priorityLevel,
 import { changeDesk, readDesk } from './desk.mjs';
 import { archiveMark, archiveState, fileRecords, storedBucket } from './project-archive.mjs';
 import { changeImage, imageAction, privateImages, privateLogo } from './project-images.mjs';
-import { mediaTypes, saveProjectMedia } from './project-media.mjs';
+import { mediaTypes, saveProjectMedia, typeOf } from './project-media.mjs';
 import { catalogItems, imported, pilot, present, read, readChanges, readRoster, saveLocal, submissionDigest, workFolder } from './project-storage.mjs';
 import { workspaceRoot } from './workspace.mjs';
 import { liveWork } from './work-sessions.mjs';
@@ -112,6 +112,8 @@ function apply(body, items, local, available, roster) {
       ...(present(body.client) && present(body.executor) && { executor: body.executor }),
       ...(body.agentActivity === true && { agentActivity: true }), ...(question && { question }), ...(asked && { answerTo }),
       body: body.text, createdAt: updatedAt }];
+  } else if (action === 'attach' && present(body.title) && isMedia(body.localFile)) {
+    patch.attachments = [...(edit?.attachments ?? []), { title: body.title, localFile: body.localFile }];
   } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
     const conflicts = {};
     for (const [key, value] of Object.entries(body.changes)) {
@@ -273,9 +275,10 @@ function readOrChange(body) {
     const project = available.has(edit?.project) ? edit.project : available.has(item.project) ? item.project : 'personal';
     if (!edit) return { ...item, project };
     const updatedAt = Date.parse(item.updatedAt) > Date.parse(edit.updatedAt) ? item.updatedAt : edit.updatedAt;
-    const { sourceProject, scope, ...changes } = edit;
+    const { sourceProject, scope, attachments, ...changes } = edit;
     return { ...item, ...changes, ...archiveState(item, edit, local.archive[item.uuid]), project, updatedAt,
-      statusType: edit.status ? null : item.statusType, comments: [...item.comments, ...edit.comments] };
+      statusType: edit.status ? null : item.statusType, comments: [...item.comments, ...edit.comments],
+      ...(attachments && { attachments: [...(item.attachments ?? []), ...attachments] }) };
   };
   const items = fileRecords(personal.filter(item => !gone.has(item.uuid)).map(merge));
   const aliases = Object.fromEntries(Object.entries(moved).filter(([id]) => id !== 'personal').map(([id, entry]) => [id, entry.project]));
@@ -297,7 +300,7 @@ function readOrChange(body) {
     return saveLocal(root, raw, local) ? result : undefined;
   }
   if (Object.hasOwn(body, 'operation')) {
-    if (!requestId(body.operation) || !present(body.uuid) || !['create', 'edit', 'comment'].includes(body.action)) {
+    if (!requestId(body.operation) || !present(body.uuid) || !['create', 'edit', 'comment', 'attach'].includes(body.action)) {
       return { status: 400, error: 'Invalid submitted change.' };
     }
     const digest = submissionDigest(body);
@@ -335,6 +338,16 @@ export function uploadProjectMedia({ uuid, project }, type, bytes) {
   return saveProjectMedia(workFolder(workspaceRoot()), type, bytes);
 }
 
+// An agent's image or video: stored, then listed on its record under the name people see.
+export function attachMedia({ uuid, project, operation, name, bytes }) {
+  const type = typeOf(name);
+  const saved = uploadProjectMedia({ uuid, project }, type, bytes);
+  if (saved.status === 415) return { ...saved, error: 'Give a PNG, JPEG, WebP, GIF, MP4, WebM or MOV whose name ends with its extension.' };
+  if (saved.error) return saved;
+  const result = projects({ action: 'attach', operation, uuid, title: name, localFile: saved.href.split('/').at(-1) });
+  return result.error ? result : { name, url: saved.href, contentType: type, size: bytes.length };
+}
+
 // The folder that holds a personal media file, if any.
 function mediaFolder(name) {
   if (!isMedia(name)) return;
@@ -342,6 +355,11 @@ function mediaFolder(name) {
   const isDirectory = path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
   return [join(root, pilot + '-media'), join(root, 'media')].find(dir =>
     isDirectory(dir) && lstatSync(join(dir, name), { throwIfNoEntry: false })?.isFile());
+}
+
+export function mediaFile(name) {
+  const dir = mediaFolder(name);
+  return dir && join(dir, name);
 }
 
 export async function mediaBytes(name) {

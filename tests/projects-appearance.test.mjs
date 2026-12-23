@@ -811,3 +811,19 @@ test('words on their way or refused outlive the card and the page', chromiumTest
   await page.locator('.o-dock .recovery button').click();
   assert.equal(await page.getByRole('textbox', { name: 'New record' }).inputValue(), 'Sand');
 });
+
+test('an image an agent put in a description or a comment shows as an image', chromiumTest, async t => {
+  const scope = 'a'.repeat(64), project = 'team:' + scope + ':p-0123456789';
+  const text = '![Preview](/files/' + 'c'.repeat(64) + '.png)';
+  const data = { projects: [{ id: project, name: 'Shop', scope, shared: true }], people: [], projectAliases: {},
+    workspaces: { [scope]: { name: 'Oner Cloud', version: 'v', writer: 'Rae', people: ['Rae'], members: [], avatars: {} } },
+    items: [{ id: 'SHOP-1', uuid: 'sample', scope, project, shared: true, status: 'To do', kind: 'task', bucket: 'work', title: 'Layout',
+      description: text, comments: [{ author: 'Rae', body: 'Done:\n' + text, createdAt: '2026-01-01T00:00:00Z' }] }] };
+  const page = await projectsPage(t, data);
+  await page.route('**/api/projects?*record=*', route => route.fulfill({ json: { item: data.items[0] } }));
+  await page.goto(origin + '?item=sample&scope=' + scope);
+  const shown = page.locator('article img[alt="Preview"]');
+  await shown.nth(1).waitFor({ state: 'attached' });
+  assert.deepEqual(await shown.evaluateAll(all => all.map(img => new URL(img.src).pathname)),
+    Array(2).fill('/project-media/team/' + scope + '/' + 'c'.repeat(64) + '.png'));
+});

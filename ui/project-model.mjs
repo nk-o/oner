@@ -68,7 +68,7 @@ export function contentLink(href, item) {
     return url.pathname + url.search + url.hash;
   }
   const file = /^\/(?:cloud-)?files\/([a-f0-9]{64}(?:\.[a-z0-9]{1,8})?)$/.exec(url.pathname)?.[1];
-  if (file) return '/cloud-files/' + file;
+  if (file) return item.scope && mediaPath(item, file) || '/cloud-files/' + file;
   const personal = /^\/project-media\/personal\/([^/]+)$/.exec(url.pathname);
   const team = /^\/project-media\/team\/(?:([a-f0-9]{64})\/)?([^/]+)$/.exec(url.pathname);
   const path = personal ? mediaPath({}, personal[1]) :
