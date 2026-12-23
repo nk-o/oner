@@ -263,9 +263,17 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
   assert.equal(await fresh.inputValue(), '');
+  // A note refused meanwhile joins the recovered words instead of taking their place.
+  await slow(route => route.abort());
+  await fresh.fill('Coil the hose');
+  await fresh.press('Enter');
+  await until(() => release, 'the note is on its way');
   await notes.getByText('Recover a draft').click();
   await notes.locator('.recovery button').click();
   assert.equal(await fresh.inputValue(), 'Sharpen the shears');
+  release();
+  await until(async () => await fresh.inputValue() === 'Coil the hose\nSharpen the shears', 'both notes are offered');
+  await fresh.fill('Sharpen the shears');
   await fresh.press('Enter');
   await until(() => projects().notes.length === 3);
   await until(async () => await notes.getByText('Recover a draft').count() === 0, 'a draft that was taken is not offered again');

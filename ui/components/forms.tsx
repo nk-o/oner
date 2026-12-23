@@ -24,6 +24,7 @@ export function useDraft(target: DraftTarget | undefined, surface: string, forme
     try {
       drafts.save(key, next);
       setError('');
+      return true;
     } catch { setError('Could not keep this draft on this device. Copy your text before leaving.'); }
   }
   const recovery = <>
@@ -33,7 +34,7 @@ export function useDraft(target: DraftTarget | undefined, surface: string, forme
         const time = new Date(saved.time!).toLocaleString();
         return saved.previousConnection ? <details key={index}><Summary>{time} · Previous connection</Summary>
           <textarea readOnly aria-label="Draft from the previous connection" value={saved.values.text ?? Object.values(saved.values).join('\n\n')}/>
-        </details> : <button key={index} type="button" onClick={() => { const {ownedAddress, slot, ...rest} = saved; store(rest); if (ownedAddress) drafts.save(ownedAddress, null); else drafts.take(slot!); }}>{time}</button>;
+        </details> : <button key={index} type="button" onClick={() => { const {ownedAddress, slot, ...rest} = saved; if (!store(rest)) return; if (ownedAddress) drafts.save(ownedAddress, null); else drafts.take(slot!); }}>{time}</button>;
       })}
     </details>}
   </>;

@@ -63,6 +63,7 @@ export function Notes({close}: {close: () => void}) {
   // Kept on this device until saved, so closing the card or the page does not lose it.
   const {draft, store, recovery} = useDraft(newNote, 'note');
   const text = draft?.values.text ?? '', typed = useRef(text);
+  typed.current = text;
   const setText = (next: string) => { typed.current = next; store(next ? {values: {text: next}} : null); };
   useLayoutEffect(() => {
     noteField.current = words => setText([words, typed.current].filter(Boolean).join('\n'));

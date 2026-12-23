@@ -54,7 +54,7 @@ const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordIt
 
 function useDeskState() {
   const ctx = useProjects();
-  const {items, projects, save, subtasks, fold, projectFor, workspace, workspaces, me, address, drafts, cloudUnavailable} = ctx;
+  const {items, projects, save, subtasks, fold, projectFor, workspace, workspaces, me, address, drafts, warning} = ctx;
   const [toast, setToast] = useState<Toast>(null);
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
@@ -201,7 +201,8 @@ function useDeskState() {
   // A note deleted elsewhere leaves the words this device could not save to it.
   const listed = useRef(notes), dropped = useRef(new Set<string>());
   useEffect(() => {
-    if (cloudUnavailable) return;
+    // With a warning some notes may only be out of reach.
+    if (warning) return;
     const gone = listed.current.filter(n => !notes.some(({id}) => id === n.id) && !dropped.current.has(n.id));
     listed.current = notes;
     for (const {id, scope, text} of gone) {
