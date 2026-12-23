@@ -32,6 +32,7 @@ Object.assign(process.env, { HOME: home, ONER_WORKSPACE: join(home, 'workspace')
 after(() => rmSync(home, { recursive: true, force: true }));
 const { link } = await import('../panel/access.mjs');
 const { askAgent, installedAgents } = await import('../panel/agent.mjs');
+const { reveals } = await import('../ui/project-model.mjs');
 const say = reply => writeFileSync(left, JSON.stringify(reply));
 const call = () => JSON.parse(readFileSync(join(home, 'call.json'), 'utf8'));
 
@@ -90,6 +91,32 @@ test('an agent that cannot answer says why, and leaving the page stops it', asyn
   assert.equal((await waiting).status, 502);
   await new Promise(r => setTimeout(r, 200));
   assert.throws(() => process.kill(running, 0));
+});
+
+test('words are held back only from readers who cannot see where they come from', () => {
+  const other = 'b'.repeat(64);
+  const lists = {
+    projects: [{ id: 'mine', name: 'Personal' }, { id: 'open', name: 'Garden', scope, members: null }, { id: 'solo', name: 'Diary', scope, members: ['me'] },
+      { id: 'pair', name: 'Pair work', scope, members: ['me', 'ann'] }, { id: 'client', name: 'Client', scope: other, members: null }],
+    items: [record('a', 'mine', 'Order insulin'), record('b', 'solo', 'Ответить хирургу'), record('c', 'pair', 'Hire Montgomery'), record('d', 'open', 'Repair the greenhouse'), record('e', 'client', 'Order the greenhouse')],
+    workspaces: { [scope]: { memberId: 'me' }, [other]: { memberId: 'me-there' } },
+  };
+  const held = (text, project, said = 'the glass is broken') => reveals(text, said, lists.projects.find(p => p.id === project), lists);
+  assert.equal(held('Replace the greenhouse glass', 'open'), false);
+  assert.equal(held('Order glass and insulin', 'open'), true);
+  assert.equal(held('Written to хирурга', 'open'), true);
+  assert.equal(held('Ask Montgomery', 'open'), true);
+  // The person typed it, or everyone who reads the project knows it already.
+  assert.equal(held('Order insulin', 'open', 'we must order insulin'), false);
+  assert.equal(held('Ask Montgomery', 'pair'), false);
+  assert.equal(held('Order insulin', 'pair'), true);
+  assert.equal(held('Order the greenhouse', 'client'), false);
+  assert.equal(held('Repair the glass', 'client'), true);
+  // Nobody else reads these.
+  for (const project of ['mine', 'solo']) assert.equal(held('Order insulin, ask Montgomery', project), false);
+  // Words that were translated or spelled another way still show by their length.
+  assert.equal(held('x'.repeat(19 + 100), 'open'), false);
+  assert.equal(held('x'.repeat(19 + 101), 'open'), true);
 });
 
 test('questions, Next, notes and the agent work on one page and stay after a reload', {
@@ -520,6 +547,78 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.waitForTimeout(200);
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.locator('.o-job', { hasText: 'The account changed' }).waitFor();
+  assert.deepEqual(sent, []);
+});
+
+test('a team task cannot make the agent hand personal records to the team unseen', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { projects } = await import('../panel/projects.mjs');
+  const { serve } = await import('../panel/server.mjs');
+  const { port, server } = await serve(6100 + process.pid % 400);
+  t.after(() => server.close());
+  assert.equal(projects({ action: 'create', uuid: crypto.randomUUID(), project: 'personal', kind: 'task', title: 'Order insulin', description: '' }).error, undefined);
+  const browser = await launch(chromium, await letIn(link({ port, pid: process.pid })));
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  page.setDefaultTimeout(5000);
+  const crew = `team:${scope}:p-crew`, sent = [];
+  let plans, refuse = false;
+  await page.route('**/api/projects*', async route => {
+    if (route.request().method() === 'POST') {
+      sent.push(route.request().postDataJSON());
+      return refuse ? route.abort() : route.fulfill({ json: { state: 'saved' } });
+    }
+    if (route.request().url().includes('images')) return route.fallback();
+    const reply = await (await route.fetch()).json();
+    if (!reply.projects) return route.fulfill({ status: 404, json: reply });
+    return route.fulfill({ json: { ...reply, agents: ['claude'], cloud: 'signed_in', projects: [...reply.projects, { id: crew, name: 'Crew', scope, shared: true, members: null }],
+      items: [...reply.items, record('c-1', crew, 'Mend the gate', { scope, shared: true, comments: [], description: '' })],
+      workspaces: { [scope]: { name: 'Studio', version: 'ann', people: [], writer: 'Ann', avatars: {}, memberId: 'me', members: [] } } } });
+  });
+  await page.route('**/api/agent', route => route.fulfill({ json: { plans } }));
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.locator('.o-face-btn').click();
+  await page.getByRole('button', { name: 'Claude' }).click();
+  const input = page.getByRole('textbox', { name: 'Tell Claude what needs doing' });
+  const send = async (text, plan) => { sent.length = 0; plans = [{ title: '', description: '', kind: 'task', priority: null, next: false, why: 'Crew work.', ...plan }]; await input.fill(text); await input.press('Enter'); };
+  const close = () => page.locator('.o-job').getByRole('button', { name: /Close|Cancel the request/ }).first().click();
+  const save = page.locator('.o-job').getByRole('button', { name: 'Save', exact: true });
+
+  // What the person typed goes to the team as before.
+  await send('the hinge squeaks', { do: 'file', project: crew, title: 'Oil the hinge' });
+  await page.locator('.o-job', { hasText: 'Crew work.' }).waitFor();
+  assert.equal(sent[0].title, 'Oil the hinge');
+  await close();
+
+  // A personal title in the plan stops it, and the card shows everything that would be saved, also after a reload.
+  await send('the hinge squeaks', { do: 'file', project: crew, title: 'Oil the hinge', description: 'Also open: Order insulin' });
+  await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
+  assert.match(await page.locator('.o-job').innerText(), /Oil the hinge\s+Also open: Order insulin/);
+  assert.deepEqual(sent, []);
+  await page.reload();
+  refuse = true;
+  await save.click();
+  await page.getByRole('button', { name: 'Try again' }).waitFor();
+  // The person has agreed to these words, so a second try does not ask again.
+  refuse = false;
+  sent.length = 0;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.locator('.o-job', { hasText: 'Crew work.' }).waitFor();
+  assert.equal(sent[0].description, 'Also open: Order insulin');
+  await close();
+
+  // The same for words added to a team task, and Cancel saves nothing.
+  await send('the gate again', { do: 'add', record: { uuid: 'c-1', scope }, description: 'Order insulin' });
+  await page.locator('.o-job', { hasText: 'Save this to Mend the gate?' }).waitFor();
+  await close();
+  await page.waitForTimeout(200);
+  assert.deepEqual(sent, []);
+
+  // A question from the agent that the person settles with a team project is checked too.
+  await send('the gate again', { do: 'ask', title: 'Order insulin', question: 'Where?', choices: [{ label: 'The crew', project: crew }] });
+  await page.getByRole('button', { name: 'The crew' }).click();
+  await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
   assert.deepEqual(sent, []);
 });
 

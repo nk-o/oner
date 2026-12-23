@@ -78,8 +78,10 @@ same way in either mode.
 The app can hand what you type to Claude Code or Codex installed on this computer, with the sign-in
 it already has. The agent gets your words and the names of your projects and open tasks, so these
 reach its provider, also for local projects. It runs without tools and cannot read your files or
-change anything: it answers with a plan, and Oner saves it as your change. The web version at
-app.oner.so has no computer to run an agent on and adds the task as you typed it.
+change anything: it answers with a plan, and Oner saves it as your change. When a plan for a project
+other people read has words from records they cannot see, or much more than you typed, Oner shows
+the whole text and asks first. The web version at app.oner.so has no computer to run an agent on and
+adds the task as you typed it.
 
 ## Commands
 

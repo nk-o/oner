@@ -1,7 +1,7 @@
 // The person's own agent behind the input: who it is, and a card for each request it works on, asks about or finished.
 import { useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, Laptop, Plug, X } from 'lucide-react';
-import { priorities, priorityLevel } from '../project-model.mjs';
+import { priorities, priorityLevel, reveals } from '../project-model.mjs';
 import { Picker, Pop } from './controls';
 import { useDesk } from './desk';
 import { Spin, TypeMark, typeOf } from './list';
@@ -13,12 +13,15 @@ export type Ref = Pick<RecordItem, 'uuid' | 'scope'>;
 type Option = {label: string; project?: string; record?: Ref};
 /** What the agent decided about one request; `panel/agent.mjs` checks every place it names. */
 export type Plan = {id: string; do: 'file' | 'add' | 'ask' | 'find'; title: string; description: string; kind: string; priority: string | null; next: boolean; why: string;
-  project?: string; record?: Ref; records?: Ref[]; question?: string; choices?: Option[]};
+  project?: string; record?: Ref; records?: Ref[]; question?: string; choices?: Option[];
+  /** The person has the exact words before them, or had, when they choose where these go. */
+  shown?: boolean};
 type Done = {ref: Ref; how: 'new' | 'repeat' | 'match'; plan: Plan};
 type Job = {id: string; text: string; running: boolean; asks: Plan[]; done: Done[]; left?: Plan[]; why?: string; failed?: {text: string; plans?: Plan[]}};
 
 export const agentNames = {claude: 'Claude', codex: 'Codex'};
 type Name = keyof typeof agentNames;
+const words = (plan: Plan) => plan.record ? plan.description || plan.title : [plan.title, plan.description].filter(Boolean).join('\n');
 const logos = {claude: 'Claude Code · Claude', codex: 'Codex · GPT'};
 
 // Requests that are not finished survive a reload of this tab, with the accounts they were sent under.
@@ -28,13 +31,13 @@ function shelved(): {job: Job; accounts: string[]}[] {
 }
 
 export function useAgent() {
-  const {agents, items, projectFor, workspaces, cloudUnavailable} = useProjects();
+  const {agents, items, projects, projectFor, workspaces, cloudUnavailable} = useProjects();
   const {file, addTo, patch, named, unprefixed, home} = useDesk();
   const [picked, pick] = useState(kept('agent') as Name | null);
   const [jobs, setJobs] = useState<Job[]>(() => shelved().map(({job}) => job.running ? {...job, running: false, failed: {text: 'This request was interrupted.', plans: job.left}} : job));
-  // The requests still on screen, each with the accounts it was sent under; closing one stops it.
-  const live = useRef<Map<string, {stop?: AbortController; accounts: string[]}>>(null!);
-  live.current ??= new Map(shelved().map(({job, accounts}) => [job.id, {accounts}]));
+  // The requests still on screen, each with the person's own words and the accounts it was sent under; closing one stops it.
+  const live = useRef<Map<string, {stop?: AbortController; text: string; accounts: string[]}>>(null!);
+  live.current ??= new Map(shelved().map(({job, accounts}) => [job.id, {text: job.text, accounts}]));
   // While Oner Cloud cannot be reached, only the account itself is known.
   const accounts = useRef<string[]>([]);
   accounts.current = [...Object.values(workspaces).map(w => w.version), ...(cloudUnavailable ? [cloudUnavailable] : [])];
@@ -52,13 +55,17 @@ export function useAgent() {
   async function carry(id: string, plans: Plan[]) {
     for (const [at, plan] of plans.entries()) {
       const sent = live.current.get(id), scope = plan.record?.scope ?? projectFor(plan.project ?? '')?.scope;
+      const record = plan.record && items.find(i => recordPath(i) === recordPath(plan.record!)), target = projectFor(record?.project ?? plan.project ?? '');
       if (!sent) return;
       change(id, () => ({left: plans.slice(at)}));
       // Someone who was signed out when they asked may sign in and go on; another account may not.
       if (scope && sent.accounts.length && !sent.accounts.some(version => accounts.current.includes(version))) {
         return change(id, () => ({running: false, failed: {text: 'The account changed, so this was not saved.'}}));
       }
-      if (plan.do === 'ask') change(id, j => ({asks: [...j.asks, plan]}));
+      if ((plan.do === 'file' || plan.do === 'add') && !plan.shown && target && reveals(words(plan), sent.text, target, {projects, items, workspaces})) {
+        change(id, j => ({asks: [...j.asks, {...plan, do: 'ask', shown: true, question: `Save this to ${record?.title ?? target.name}? It says more than you typed, and others can read it there.`,
+          choices: [{label: 'Save', ...(plan.record ? {record: plan.record} : {project: plan.project})}]}]}));
+      } else if (plan.do === 'ask') change(id, j => ({asks: [...j.asks, plan]}));
       else if (plan.do === 'find') change(id, j => ({why: plan.why, done: [...j.done, ...plan.records!.map(ref => ({ref, how: 'match' as const, plan}))]}));
       else try {
         const ref = plan.do === 'add' ? await addTo(plan.record!, plan) : await file(plan.project!, plan);
@@ -69,7 +76,7 @@ export function useAgent() {
   }
   async function run(id: string, text: string, more: {asked?: string; answer?: string} = {}) {
     const stop = new AbortController();
-    live.current.set(id, {stop, accounts: live.current.get(id)?.accounts ?? accounts.current});
+    live.current.set(id, {text, accounts: accounts.current, ...live.current.get(id), stop});
     change(id, () => ({running: true, failed: undefined, left: undefined}));
     try {
       const {plans} = await askAgent({agent: name!, text, project: place.project, ...more}, stop.signal);
@@ -84,8 +91,8 @@ export function useAgent() {
   function answer(job: Job, plan: Plan, option: Option) {
     const asks = job.asks.filter(a => a !== plan);
     change(job.id, () => ({asks, running: true}));
-    if (option.record) return void carry(job.id, [{...plan, do: 'add', record: option.record, why: 'Added to the task you chose.', description: plan.description || job.text}]);
-    if (option.project) return void carry(job.id, [{...plan, do: 'file', project: option.project, title: plan.title || job.text.split('\n')[0], why: 'Filed in the project you chose.'}]);
+    if (option.record) return void carry(job.id, [{...plan, do: 'add', record: option.record, why: plan.shown ? plan.why : 'Added to the task you chose.', description: plan.description || job.text}]);
+    if (option.project) return void carry(job.id, [{...plan, do: 'file', record: undefined, project: option.project, title: plan.title || job.text.split('\n')[0], why: plan.shown ? plan.why : 'Filed in the project you chose.'}]);
     void run(job.id, plan.title ? [plan.title, plan.description].join('\n') : job.text, {asked: plan.question, answer: option.label});
   }
   const retry = (job: Job) => {
@@ -163,7 +170,7 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
     {job.failed && <div className="o-job-line"><CircleAlert size={17}/><span><b role="alert">{job.failed.text}</b><small>{job.text.split('\n').join(' · ')}</small></span>
       <button type="button" className="o-chip" onClick={() => retry(job)}>Try again</button>{!job.failed.plans && (placing ? <ProjectPicker value="" onChange={project => asIs(job, project)}/> :
         <button type="button" className="o-chip" onClick={() => { if (!asIs(job)) setPlacing(true); }}>Add as is</button>)}{cancel('Discard the request')}</div>}
-    {job.asks.map((plan, at) => <div key={at} className="o-job-ask"><p>{plan.question}{plan.title && <small>{plan.title}</small>}</p>{cancel('Cancel the request')}
+    {job.asks.map((plan, at) => <div key={at} className="o-job-ask"><p>{plan.question}{plan.shown ? <small data-whole>{words(plan)}</small> : plan.title && <small>{plan.title}</small>}</p>{cancel('Cancel the request')}
       <div className="o-replies">{plan.choices!.map(option => <button key={option.label} type="button" className="o-chip" onClick={() => answer(job, plan, option)}>{option.label}</button>)}
         {another === plan ? <ProjectPicker value="" onChange={project => answer(job, plan, {label: '', project})}/> :
           <button type="button" className="o-chip" data-quiet onClick={() => setAnother(plan)}>Another…</button>}</div></div>)}

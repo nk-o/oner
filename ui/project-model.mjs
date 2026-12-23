@@ -75,3 +75,24 @@ export function contentLink(href, item) {
     team && (team[1] || item.scope) ? mediaPath({ scope: team[1] || item.scope }, team[2]) : undefined;
   if (path) return path + url.search + url.hash;
 }
+
+// Whether some reader of `project` cannot read `other`. A project without a scope is on this computer only.
+function hiddenFrom(project, other, me) {
+  if (!project.scope || project.members?.every(id => id === me)) return false;
+  if (other.scope !== project.scope) return true;
+  return Boolean(other.members) && (!project.members || project.members.some(id => !other.members.includes(id)));
+}
+// The start of a word stands for all its forms.
+const stems = texts => new Set((texts.join('\n').toLowerCase().match(/[\p{L}\p{M}\p{N}]{4,}/gu) ?? []).map(word => word.slice(0, 5)));
+
+/** Whether `text`, which the person's agent wrote for `project`, may tell its readers what they cannot read elsewhere.
+ * The agent reads every list at once, so a title someone else wrote could steer it. It may when the text has a word that
+ * only such hidden records have and the person did not type, or is much longer than what they typed. */
+export function reveals(text, said, project, { projects, items, workspaces }) {
+  const hidden = new Set(projects.filter(p => hiddenFrom(project, p, workspaces[project.scope]?.memberId)).map(p => p.id));
+  if (!hidden.size) return false;
+  if (text.length > said.length + 100) return true;
+  const words = of => stems([...projects.filter(p => hidden.has(p.id) === of).flatMap(p => [p.name, p.description ?? '']), ...items.filter(i => hidden.has(i.project) === of).map(i => i.title)]);
+  const secret = words(true), known = words(false), typed = stems([said]);
+  return [...stems([text])].some(word => secret.has(word) && !known.has(word) && !typed.has(word));
+}

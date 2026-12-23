@@ -206,7 +206,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-job-line small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .o-job-line > svg { flex: none; color: var(--quiet2); }
 .o-job-ask { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: 3px 3px 7px 12px; line-height: 1.45; }
-.o-job-ask p { padding-top: 5px; }
+.o-job-ask p { padding-top: 5px; overflow-wrap: anywhere; }
+.o-job-ask small[data-whole] { margin-top: 6px; color: inherit; white-space: pre-wrap; }
 .o-job-ask .o-replies { grid-column: 1/-1; align-items: center; }
 .o-job-did { display: flex; align-items: flex-start; gap: 11px; padding: 6px 12px 6px 10px; }
 .o-job-did > svg { flex: none; margin-top: -2px; }
