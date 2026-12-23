@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Starts the Oner app's local server (panel/server.mjs) and, with --open, opens it in the browser.
 // One server per checkout and profile: a second start finds the running one instead.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const PORT_TRIES = 20;
@@ -31,11 +31,21 @@ async function ours(port) {
 
 const scan = async () => (await Promise.all(Array.from({ length: PORT_TRIES + 1 }, (_, i) => ours(first + i)))).find(Boolean) ?? null;
 
+// Any program on this computer can answer on the port, so the process it names is stopped only
+// when it is this person's own Oner server.
+function isServer(pid) {
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  const { stdout } = spawnSync('ps', ['-o', 'uid=,args=', '-p', String(pid)], { encoding: 'utf8' });
+  const [, uid, command] = /^\s*(\d+)\s+(.*)$/.exec(stdout?.trim() ?? '') ?? [];
+  return Number(uid) === process.getuid?.() && /\bui\.mjs\b/.test(command);
+}
+
 // A server keeps the code it started with, so one left from before an update of this
 // checkout stops here instead of serving old modules behind the new page.
 async function findRunning() {
   const running = await scan();
   if (!running || running.outdated === false) return running?.port ?? null;
+  if (!isServer(running.pid)) return null;
   try {
     process.kill(running.pid);
   } catch (err) {

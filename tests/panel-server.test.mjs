@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -932,6 +933,19 @@ test('launching after a local script edit serves the changed script without a co
   const run = await exec(['--open']);
   assert.equal(run.code, 0, run.out);
   assert.ok((await (await fetch(url('/app.js'))).text()).endsWith('// local edit'));
+});
+
+test('a program that answers as Oner cannot name another process to stop', async (t) => {
+  const { panelId, repo: checkout } = await (await fetch(url('/api/panel'))).json();
+  const victim = spawn('sleep', ['30'], { stdio: 'ignore' });
+  const fake = createServer((_, res) => res.end(JSON.stringify({ app: 'oner-panel', repo: checkout, panelId, pid: victim.pid, outdated: true })));
+  await new Promise(done => fake.listen(0, '127.0.0.1', done));
+  const { port } = fake.address();
+  t.after(() => { victim.kill(); fake.close(); });
+  const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], { cwd: repo, env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  await Promise.race([new Promise(done => child.once('exit', done)), new Promise(done => victim.once('exit', done)), new Promise(done => setTimeout(done, 1500))]);
+  assert.equal(victim.signalCode, null);
 });
 
 async function openProfile(environment) {
