@@ -174,7 +174,12 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/__old') { state.old = Boolean(url.searchParams.get('on')); return send(200, {}); }
   if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
   const origin = `http://127.0.0.1:${server.address().port}`;
-  if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register` });
+  if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`, revocation_endpoint: `${origin}/revoke` });
+  if (url.pathname === '/revoke') {
+    const form = new URLSearchParams(raw);
+    if (form.get('client_id') === 'client-1' && state.refreshes.delete(form.get('token'))) state.tokens.clear();
+    return send(200, {});
+  }
   if (url.pathname === '/register') return send(201, { client_id: 'client-1', ...JSON.parse(raw) });
   if (url.pathname === '/oauth/authorize') {
     // The browser step: approve at once and send the browser back to the loopback address.

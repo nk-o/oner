@@ -310,10 +310,20 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
   }
 }
 
+// This computer forgets the session at once; Oner Cloud ends it too when it can be reached.
 export function logout() {
-  const had = signedIn();
+  const session = readSession();
   rmSync(sessionFile(), { force: true });
-  return had;
+  if (session?.refreshToken && session.baseUrl === cloudUrl()) void endGrant(session).catch(() => {});
+  return Boolean(session);
+}
+
+async function endGrant({ refreshToken, clientId }) {
+  const { response, body } = await send(`${authUrl()}/.well-known/oauth-authorization-server`, {}, 5_000);
+  // An older Oner Cloud has no such address; the session there runs out by itself.
+  if (response.ok && body?.revocation_endpoint) {
+    await send(body.revocation_endpoint, { method: 'POST', body: new URLSearchParams({ token: refreshToken, client_id: clientId }) }, 5_000);
+  }
 }
 
 export async function cli(command) {

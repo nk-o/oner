@@ -112,7 +112,8 @@ for one account never writes as another. Oner Cloud answers only team changes.
 Base address `https://app.oner.so`, or `ONER_CLOUD_URL`. Requests carry
 `Authorization: Bearer <access token>`. The app signs in with OAuth 2.1 and PKCE through a
 loopback redirect; the authorization server describes itself at
-`https://mcp.oner.so/.well-known/oauth-authorization-server`. A refusal answers
+`https://mcp.oner.so/.well-known/oauth-authorization-server`. Signing out ends the grant at its
+`revocation_endpoint` when it names one. A refusal answers
 `{ error: { code, message, details? } }`, and an `edit` whose `before` no longer matches answers
 409 with `details.current`.
 

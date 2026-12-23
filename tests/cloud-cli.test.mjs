@@ -62,6 +62,8 @@ test('sign-in stores the session privately, and signed out nothing leaves the co
   const out = spawnSync(process.execPath, [launcher, 'logout'], { env: f.env, encoding: 'utf8' });
   assert.match(out.stdout, /Signed out/);
   assert.throws(() => statSync(file));
+  // A copy of the session taken before is worth nothing: Oner Cloud ended it too.
+  assert.equal((await fetch(`${f.url}/api/me`, { headers: { authorization: `Bearer ${session.accessToken}` } })).status, 401);
 });
 
 test('agents write cloud records once per operation and see stale edits as conflicts', async (t) => {
