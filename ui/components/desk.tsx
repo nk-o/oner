@@ -2,7 +2,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
-import { useDraft } from './forms';
 import { archived, kept, place, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
 import { change, saveMine, type Mine } from './store';
 
@@ -32,6 +31,8 @@ export const lastVisit = (() => {
 
 export const open = (i: RecordItem) => !closed(i) && !archived(i);
 export const paper = (i: RecordItem) => isDocument(i.kind);
+/** Where the note being written is kept, the same on every page. */
+export const newNote = {id: 'notes'};
 const waits = (status: string) => status === 'Needs decision' || status === 'In review';
 export const waiting = (i: RecordItem) => open(i) && (!!i.question || waits(i.status));
 export const working = (i: RecordItem) => open(i) && !waiting(i) && (!!i.working || i.status === 'In progress');
@@ -53,7 +54,7 @@ const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordIt
 
 function useDeskState() {
   const ctx = useProjects();
-  const {items, projects, save, subtasks, fold, projectFor, workspace, workspaces, me} = ctx;
+  const {items, projects, save, subtasks, fold, projectFor, workspace, workspaces, me, address, drafts, cloudUnavailable} = ctx;
   const [toast, setToast] = useState<Toast>(null);
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
@@ -189,13 +190,26 @@ function useDeskState() {
   }
   // A note sent again after a lost reply keeps its id, so it is not stored twice.
   const unsent = useRef<{id: string; text: string}[]>([]);
-  // The new note is kept on this device until saved. It lives here, under one address for every page, so a refusal finds it wherever the person went.
-  const {draft, store, recovery} = useDraft({id: 'notes'}, 'note');
-  const jotted = useRef('');
-  jotted.current = draft?.values.text ?? '';
-  const jot = (text: string) => { jotted.current = text; store(text ? {values: {text}} : null); };
-  const offer = (words: string[]) => { if (words.length) jot([...words, jotted.current].filter(Boolean).join('\n')); };
-  const newNote = {text: jotted.current, set: jot, recovery, add: async (lines: string[]) => { jot(''); offer(await addNotes(lines)); }};
+  // Words that were not saved go back to the new note: to its field while the card is open, else to the device, where the card finds them.
+  const noteField = useRef<((words: string) => void) | null>(null);
+  function offer(words: string[]) {
+    if (!words.length) return;
+    if (noteField.current) return noteField.current(words.join('\n'));
+    const key = address(newNote, 'note');
+    try { drafts.save(key, {values: {text: [...words, drafts.read(key)?.values.text].filter(Boolean).join('\n')}}); } catch {}
+  }
+  // A note deleted elsewhere leaves the words this device could not save to it.
+  const listed = useRef(notes), dropped = useRef(new Set<string>());
+  useEffect(() => {
+    if (cloudUnavailable) return;
+    const gone = listed.current.filter(n => !notes.some(({id}) => id === n.id) && !dropped.current.has(n.id));
+    listed.current = notes;
+    for (const {id, scope, text} of gone) {
+      const key = address({uuid: id, scope}, 'note'), words = drafts.read(key)?.values.text.trim();
+      if (words && words !== text) offer([words]);
+      if (words) drafts.save(key, null);
+    }
+  }, [notes]);
   async function addNotes(lines: string[]) {
     const again = (text: string) => {
       const at = unsent.current.findIndex(n => n.text === text);
@@ -209,16 +223,21 @@ function useDeskState() {
   }
   const editNote = (note: Note, next: Partial<Pick<Note, 'text' | 'done'>>) =>
     writeNotes(list => list.map(n => n.id === note.id ? {...n, ...next} : n), [[{action: 'note', id: note.id, ...next}, note.scope]]);
-  const dropNote = (note: Note) => writeNotes(list => list.filter(n => n.id !== note.id), [[{action: 'note', id: note.id, remove: true}, note.scope]]);
+  async function dropNote(note: Note) {
+    dropped.current.add(note.id);
+    const gone = await writeNotes(list => list.filter(n => n.id !== note.id), [[{action: 'note', id: note.id, remove: true}, note.scope]]);
+    if (!gone) dropped.current.delete(note.id);
+    return gone;
+  }
   function removeNote(note: Note) {
-    const dropped = dropNote(note);
+    const gone = dropNote(note);
     // It comes back as it was, in its old place; when that is refused, its words go back to the field.
     const {id, text, done, createdAt, scope} = note;
     show({text: 'Note deleted', undo: async () => { show(null); const back = await writeNotes(list => {
       const at = list.findIndex(n => time(n.createdAt) < time(createdAt));
       return list.some(n => n.id === id) ? list : list.toSpliced(at < 0 ? list.length : at, 0, note);
-    }, [[{action: 'note', id, text, done, createdAt, add: true}, scope]]); if (!back && await dropped) { unsent.current.push({id, text}); offer([text]); } }});
-    return dropped;
+    }, [[{action: 'note', id, text, done, createdAt, add: true}, scope]]); if (back) dropped.current.delete(id); else if (await gone) { unsent.current.push({id, text}); offer([text]); } }});
+    return gone;
   }
   // "Ghost Kit: sticky column" belongs to Ghost Kit, and the name leaves its title.
   const mentions = (text: string, name: string) =>
@@ -244,7 +263,7 @@ function useDeskState() {
   return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, toNext, fromNext, reorder, answer, create, file, addTo,
-    notes, newNote, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+    notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {

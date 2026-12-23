@@ -2,11 +2,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, CornerDownRight, X } from 'lucide-react';
 import { Tip } from './controls';
-import { useDesk } from './desk';
+import { newNote, useDesk } from './desk';
 import { useDraft } from './forms';
 import { useProjects, type Note } from './model';
 
 const longest = 2000;
+// The browser sizes a field by its text; one that cannot is measured.
+const sized = CSS.supports('field-sizing', 'content');
 
 function Line({note}: {note: Note}) {
   const {editNote, removeNote, noteProject, noteToTask} = useDesk();
@@ -19,8 +21,9 @@ function Line({note}: {note: Note}) {
   const field = useRef<HTMLTextAreaElement>(null);
   const value = text ?? note.text;
   useLayoutEffect(() => {
-    const el = field.current!;
-    const fit = () => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+    if (sized) return;
+    const el = field.current!, list = el.closest('.o-notes-list')!;
+    const fit = () => { const top = list.scrollTop; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; list.scrollTop = top; };
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(el.parentElement!);
@@ -56,7 +59,15 @@ function Line({note}: {note: Note}) {
 }
 
 export function Notes({close}: {close: () => void}) {
-  const {notes, newNote: {text, set: setText, add, recovery}, show} = useDesk();
+  const {notes, noteField, offer, addNotes, show} = useDesk();
+  // Kept on this device until saved, so closing the card or the page does not lose it.
+  const {draft, store, recovery} = useDraft(newNote, 'note');
+  const text = draft?.values.text ?? '', typed = useRef(text);
+  const setText = (next: string) => { typed.current = next; store(next ? {values: {text: next}} : null); };
+  useLayoutEffect(() => {
+    noteField.current = words => setText([words, typed.current].filter(Boolean).join('\n'));
+    return () => { noteField.current = null; };
+  }, []);
   const [old, setOld] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   // Opened by its button the card takes the caret; found open after a reload it does not.
@@ -67,7 +78,8 @@ export function Notes({close}: {close: () => void}) {
       event.preventDefault();
       const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
       if (lines.some(line => line.length > longest)) return show({text: 'A note holds up to 2,000 characters', alert: true});
-      void add(lines);
+      setText('');
+      void addNotes(lines).then(offer);
     }}>
       <textarea ref={input} rows={1} aria-label="New note" placeholder="Write anything down…" value={text} onChange={event => setText(event.target.value)}
         onKeyDown={event => {

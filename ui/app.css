@@ -686,14 +686,14 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast span { padding-right: 10px; overflow: hidden; text-overflow: ellipsis; }
 .o-toast button { flex: none; min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
-.o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; }
+.o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 .o-over { position: relative; z-index: 1; flex: none; height: 0; }
 .o-over > .o-toast, .o-panel > .o-toast { position: absolute; z-index: 1; bottom: 0; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 /* The end of the list stays reachable above the agent's cards. */
 .o-main:has(.o-job) > .o-page.o-page { padding-bottom: 330px; }
 .o-jobs { max-height: min(56vh, 460px); overflow-y: auto; margin-inline: -14px; padding: 4px 14px 14px; display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-bottom: 8px; }
-.o-job { border-radius: 22px; padding: 7px; background: #fff; box-shadow: var(--float); font-size: 15px; animation: rise .2s ease-out; }
+.o-job { outline: none; border-radius: 22px; padding: 7px; background: #fff; box-shadow: var(--float); font-size: 15px; animation: rise .2s ease-out; }
 .o-job-line { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 2px 3px 2px 12px; }
 .o-job-line > span { flex: 1; min-width: 0; }
 .o-job b { display: block; font-weight: 520; line-height: 1.4; }
@@ -764,7 +764,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-notes form { margin: 0 8px 5px; padding: 3px 11px; border-radius: 12px; background: var(--fill1); }
 .o-notes form:focus-within { background: #fff; box-shadow: 0 0 0 1.5px #a89bd6; }
 .o-notes textarea { display: block; flex: 1; width: 100%; min-width: 0; resize: none; outline: none; padding: 6px 0; line-height: 20px; font-size: 14px; overflow: hidden; color: var(--ink); }
-.o-notes form textarea { field-sizing: content; max-height: 120px; }
+.o-notes textarea { field-sizing: content; }
+.o-notes form textarea { max-height: 120px; }
 .o-notes-list { max-height: min(420px, 50vh); overflow: auto; overscroll-behavior: contain; padding: 0 8px; }
 .o-notes-list:not(:has(li,button)) { display: none; }
 .o-notes li { position: relative; display: flex; align-items: flex-start; gap: 9px; min-height: 32px; padding: 0 8px; border-radius: 10px; transition: background-color .1s; }
@@ -779,7 +780,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-notes li .o-act { width: 30px; height: 30px; }
 .o-notes li:is([data-unsaved],:has(.recovery)) { flex-wrap: wrap; }
 .o-app .o-unsaved { flex-basis: 100%; display: flex; align-items: center; gap: 4px; margin: -4px 0 4px 26px; font-size: 13px; color: var(--quiet2); }
-.o-notes li:has(textarea:focus) .o-unsaved { visibility: hidden; }
+/* While the person types the row takes no room: closing it on blur would move the list from under their click. */
+.o-notes li:has(textarea:focus) .o-unsaved { display: none; }
 .o-unsaved button { min-height: 24px; padding: 0 8px; border-radius: 12px; color: var(--ink); font-weight: 540; }
 .o-unsaved button:hover { background: var(--fill2); }
 .o-notes .recovery { flex-basis: 100%; margin: 0 16px 6px; }
@@ -890,6 +892,8 @@ a.o-bubble:hover { background: var(--fill2); }
 
 /* Beside an open record the bar has no room for a notice, the faces and the project's name. */
 @container main (min-width: 600.02px) and (max-width: 720px) { .o-to:has(.unsaved) .o-people { display: none; } }
+/* On a page too narrow for the project's name beside the tabs its logo stands for it. */
+@media (max-width: 760px) { @container main (min-width: 600.02px) and (max-width: 690px) { .o-pill > span:not(.project-mark) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } } }
 @container main (max-width: 600px) {
   .o-place > span:first-child { display: none; }
   .o-place > :is(.logo,.project-mark):last-child { display: inline-grid; }

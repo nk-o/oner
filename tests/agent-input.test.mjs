@@ -266,6 +266,27 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await notes.getByText('Recover a draft').click();
   await notes.locator('.recovery button').click();
   assert.equal(await fresh.inputValue(), 'Sharpen the shears');
+  await fresh.press('Enter');
+  await until(() => projects().notes.length === 3);
+  await until(async () => await notes.getByText('Recover a draft').count() === 0, 'a draft that was taken is not offered again');
+  // The first click after typing in a note reaches what it points at.
+  await fresh.fill('Oil the hinges');
+  await fresh.press('Enter');
+  await until(() => projects().notes.length === 4);
+  await first.fill('Oil the hinges twice');
+  const cross = notes.getByRole('button', { name: 'Delete: Sharpen the shears' });
+  await notes.getByRole('listitem').filter({ hasText: 'Sharpen the shears' }).hover();
+  const spot = await cross.boundingBox();
+  await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  await until(() => projects().notes.length === 3 && projects().notes[0].text === 'Oil the hinges twice', 'the click after typing deletes the note');
+  // Words that were refused come back to the field when the note is deleted elsewhere.
+  await lost();
+  await first.fill('Oil the hinges in May');
+  await first.press('Enter');
+  await notes.getByRole('button', { name: 'Save: Oil the hinges in May' }).waitFor();
+  write({ action: 'note', id: projects().notes[0].id, remove: true });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await until(async () => await fresh.inputValue() === 'Oil the hinges in May', 'the refused words are offered again');
   await fresh.fill('');
   // A late reply to one save leaves the words typed since.
   const last = notes.getByRole('textbox', { name: 'Note', exact: true }).last();
