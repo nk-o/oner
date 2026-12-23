@@ -74,10 +74,13 @@ export function Mark({id}: {id: string}) {
   return <Portrait name={project?.name ?? '?'} logo src={project?.logo?.src}/>;
 }
 
+// A team record moves only among the projects of its own workspace.
+export const projectsFor = (projects: Project[], item?: RecordItem) =>
+  projects.filter(p => !item?.scope || (p.scope === item.scope && (!item.shared || p.shared)));
+
 export function ProjectPicker({value, onChange, item}: {value: string; onChange: (value: string) => void; item?: RecordItem}) {
   const {projects, projectFor, projectLabel} = useProjects();
-  const available = projects.filter(p => !item?.scope ||
-    (p.scope === item.scope && (!item.shared || p.shared)));
+  const available = projectsFor(projects, item);
   const options = Object.fromEntries(available.map(p => [p.id, projectLabel(p, available)]));
   const selected = projectFor(value);
   if (value && !Object.hasOwn(options, value)) options[value] = selected ? projectLabel(selected) : 'Unavailable project';
@@ -117,9 +120,9 @@ export function ItemRow({item, context = false, folded = false, found}: {item: R
   </>;
   // A row with subtasks holds a button, which a link cannot contain, so its title link covers the row instead.
   const hold = (event: {target: EventTarget}) => setOnProgress(!!(event.target as Element).closest('.progress'));
-  const row = parts.length ? <div className="row" onPointerOver={hold} onFocus={hold}>
+  const row = parts.length ? <div className="row" data-record={recordPath(item)} onPointerOver={hold} onFocus={hold}>
     {content(<a className="cover" href={recordPath(item)}>{item.title}</a>)}
-  </div> : <a className="row" href={recordPath(item)}>{content(item.title)}</a>;
+  </div> : <a className="row" data-record={recordPath(item)} href={recordPath(item)}>{content(item.title)}</a>;
   return <Tip disabled={onProgress} label={[status, item.id, assignee, executor && (item.working ? 'Working: ' : 'by ') + executor].filter(Boolean).join(' · ')}>{row}</Tip>;
 }
 

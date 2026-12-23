@@ -505,6 +505,50 @@ test('a person can comment while a question stays open, and Undo follows a chang
   assert.deepEqual(writes.slice(1).map(w => w.changes.priority), ['High', null]);
 });
 
+test('a right click changes one task or every picked one, and Undo follows a change on the card', chromiumTest, async t => {
+  const { page, writes } = await deskPage(t, { width: 1280, height: 870 });
+  const saved = async (count, key) => { for (let i = 0; i < 50 && writes.length < count; i++) await page.waitForTimeout(20); return writes.splice(0).map(w => [w.uuid, w.changes[key]]); };
+  await page.goto(origin + '?tab=backlog');
+  await page.locator('.o-row', { hasText: 'Plain task' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Status/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Paused' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.deepEqual(await saved(2, 'status'), [['u-B-1', 'Paused'], ['u-B-1', 'To do']]);
+
+  for (const title of ['Plain task', 'Another task']) await page.getByRole('button', { name: 'Select ' + title }).click();
+  await page.locator('.o-row', { hasText: 'Another task' }).click({ button: 'right' });
+  await page.getByRole('menu', { name: '2 selected' }).getByRole('menuitem', { name: /^Assignee/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Sam' }).click();
+  assert.deepEqual((await saved(2, 'assignee')).sort(), [['u-B-1', 'Sam'], ['u-B-2', 'Sam']]);
+  await page.getByRole('toolbar', { name: 'Change selected' }).waitFor({ state: 'detached' });
+  // Everything else keeps the system's menu.
+  assert.ok(await page.locator('.o-tabs a').first().evaluate(e => e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))));
+
+  await page.goto(origin + '?item=u-B-1');
+  await page.getByRole('combobox', { name: 'Status' }).click();
+  await page.getByRole('option', { name: 'In progress' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.deepEqual(await saved(2, 'status'), [['u-B-1', 'In progress'], ['u-B-1', 'To do']]);
+});
+
+test('a copied link opens team work on the web, where the whole team can read it, and local work here', chromiumTest, async t => {
+  const scope = 'a'.repeat(64), team = 'team:' + scope + ':p-aaaaaaaaaa';
+  const item = (uuid, project, title, extra) => ({ id: uuid, uuid, project, title, kind: 'task', bucket: 'work', status: 'To do', comments: [], updatedAt: new Date().toISOString(), ...extra });
+  const page = await projectsPage(t, { cloudUrl: 'https://cloud.test', people: [], projectAliases: {}, items: [item('team-1', team, 'Team task', { scope, shared: true }), item('local-1', 'personal', 'Local task')],
+    projects: [{ id: team, scope, shared: true, name: 'Studio' }, { id: 'personal', name: 'Personal' }], workspaces: { [scope]: { name: 'Studio', version: 'test', writer: 'Rae', people: ['Rae'], avatars: {} } } });
+  await page.addInitScript(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await page.goto(origin + '?tab=backlog');
+  const copied = async row => {
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy link' }).click();
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    return page.evaluate(() => window.copied);
+  };
+  assert.equal(await copied(page.locator('.o-page .o-row', { hasText: 'Team task' })), `https://cloud.test/projects?item=team-1&scope=${scope}`);
+  assert.equal(await copied(page.locator('.o-page .o-row', { hasText: 'Local task' })), origin + '?item=local-1');
+  assert.match(await copied(page.locator('.o-left [data-project]', { hasText: 'Studio' })), /^https:\/\/cloud\.test\/projects\?.*p-aaaaaaaaaa/);
+});
+
 test('History keeps finished work of any age', chromiumTest, async t => {
   const page = await projectsPage(t, { projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},
     items: [{ id: 'O-1', uuid: 'old', project: 'personal', title: 'Finished long ago', kind: 'task', bucket: 'work', status: 'Done', comments: [], updatedAt: '2024-03-05T10:00:00.000Z' }] });

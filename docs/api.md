@@ -32,7 +32,7 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
 
 ```ts
 {
-  cloud: 'signed_in' | 'signed_out' | 'expired'; cloudUnavailable?: string; warning?: string;
+  cloud: 'signed_in' | 'signed_out' | 'expired'; cloudUrl?: string; cloudUnavailable?: string; warning?: string;
   me: string; people: string[]; avatar: { revision, src? } | null; imageRevision: string;
   projects: { id, name, description?, scope?, shared?, logo?, links?, related?, members? }[];
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
@@ -41,6 +41,9 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
   projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
 }
 ```
+
+`cloudUrl` is where the local server's team records open for everyone. Oner Cloud leaves it out,
+because its page is already there.
 
 `agents` names the agents installed on this computer that can file requests. Oner Cloud leaves it
 out, and the page then has no agent to offer.

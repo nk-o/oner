@@ -5,8 +5,9 @@ import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs
 import { bareLink } from './link';
 import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
-import { agents, clean, Context, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, clean, Context, placePath, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Agent, External, Initial, ItemRow } from './rows';
+import { desktop } from './settings-desktop';
 
 function TextBlock({text,item}: {text:string; item:RecordItem}) {
   return <div className="prose">{clean(text).split('\n').map((line,i) => {
@@ -33,13 +34,22 @@ function TextBlock({text,item}: {text:string; item:RecordItem}) {
   })}</div>;
 }
 
+/** Addresses that open elsewhere: team work on the web, where everyone in the team can open it, local work in the app that keeps it. */
+export function useLinks() {
+  const {cloudUrl} = useProjects();
+  const to = (path: string, scope?: string) => scope && cloudUrl ? cloudUrl + path : desktop ? 'oner://open' + path : location.origin + path;
+  const record = (item: RecordItem) => to(recordPath(item), item.scope);
+  return {record, project: ({id, scope}: Project) => to(placePath({project: id, tab: 'today'}), scope),
+    prompt: (item: RecordItem) => ['Study ' + item.id + (isDocument(item.kind) ? ' and summarize it.' : ' and start implementation.'), record(item), item.url].filter(Boolean).join('\n')};
+}
+
 export function CopyPrompt({item}: {item: RecordItem}) {
+  const links = useLinks();
   const [copied,setCopied] = useState(false);
   const [manual,setManual] = useState('');
   return <div className="copy">
     <button type="button" onClick={async () => {
-      const instruction = 'Study ' + item.id + (isDocument(item.kind) ? ' and summarize it.' : ' and start implementation.');
-      const text = [instruction, new URL(recordPath(item),location.origin).href, item.url].filter(Boolean).join('\n');
+      const text = links.prompt(item);
       try { await navigator.clipboard.writeText(text); setCopied(true); setManual(''); }
       catch { setManual(text); }
     }}>Copy prompt</button>

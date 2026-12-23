@@ -35,6 +35,7 @@ export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>
 export type Snapshot = {
   avatar: ImageRef;
   cloud: 'signed_in' | 'signed_out' | 'expired';
+  cloudUrl?: string;
   cloudUnavailable?: string;
   imageRevision: string;
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];

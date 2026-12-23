@@ -1,5 +1,5 @@
 // The input at the bottom, what it says back, and the actions for several picked records.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowUp, Plus, X } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { kinds, priorities } from '../project-model.mjs';
@@ -8,8 +8,10 @@ import { Picker } from './controls';
 import { useDesk } from './desk';
 import { useDraft } from './forms';
 import { TypeMark, typeOf } from './list';
-import { cap, choices, kept, place, recordPath, useProjects, type Values } from './model';
+import { useShared } from './menu';
+import { cap, choices, kept, place, recordPath, useProjects } from './model';
 import { Initial, ProjectPicker } from './rows';
+import { Status, statusOptions } from './status';
 
 export function Toast() {
   const {toast, show} = useDesk();
@@ -19,28 +21,27 @@ export function Toast() {
 }
 
 function Bulk() {
-  const {items, roster} = useProjects();
-  const {chosen, clear, toNext, patch, family, isMe} = useDesk();
+  const {items} = useProjects();
+  const {chosen, clear, toNext, patch, set, family, isMe} = useDesk();
   const list = items.filter(i => chosen.has(recordPath(i)));
   const inside = family(list).length - list.length;
-  // People differ between workspaces, so only those every picked record can be given to are offered.
-  const names = list.map(i => roster(i.scope)).reduce((shared, names) => shared.filter(name => names.includes(name)), roster(list[0]?.scope));
-  const act = (values: Values, done: string, all = list) => { void patch(all, values, list.length + ' ' + done); clear(); };
+  const names = useShared(list);
+  const pick = (key: string) => (value: string) => { void set(list, key, value); clear(); };
   return <div className="o-composer o-bulk" role="toolbar" aria-label="Change selected"><b>{list.length} selected{inside > 0 && <small> and {inside} open subtasks</small>}</b>
     <button type="button" className="o-chip" onClick={() => { void toNext(list); clear(); }}>Do next</button>
-    <Picker label="Priority" value="" missing="Priority" options={choices(priorities)} onChange={value => act({priority: value}, 'set to ' + value)}/>
+    <Picker label="Status" value="" missing="Status" options={statusOptions('Backlog')} separateAt="Backlog" icon={value => value && <Status value={value}/>} onChange={pick('status')}/>
+    <Picker label="Priority" value="" missing="Priority" options={choices(priorities)} onChange={pick('priority')}/>
     {!!names.length && <Picker label="Assign" value="" missing="Assign" options={choices(names.toSorted((a, b) => Number(isMe(b)) - Number(isMe(a))))}
-      icon={name => name && <Initial name={name} scope={list[0]?.scope}/>} onChange={value => act({assignee: value}, 'given to ' + value)}/>}
-    <button type="button" className="o-chip" data-danger onClick={() => act({status: 'Canceled'}, 'dropped', family(list))}>Drop</button>
+      icon={name => name && <Initial name={name} scope={list[0]?.scope}/>} onChange={pick('assignee')}/>}
+    <button type="button" className="o-chip" data-danger onClick={() => { void patch(family(list), {status: 'Canceled'}, list.length + ' dropped'); clear(); }}>Drop</button>
     <button type="button" className="o-act" aria-label="Clear selection" onClick={clear}><X size={17}/></button></div>;
 }
 
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
-function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
-  const {projectFor, workspace, project} = useProjects();
+function Composer({agency, written, saving: [busy, setBusy]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; saving: [boolean, (busy: boolean) => void]}) {
+  const {projectFor, workspace} = useProjects();
   const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
-  const {draft, store, recovery} = useDraft(undefined, 'composer', project);
-  const [busy, setBusy] = useState(false);
+  const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
   const [to, setTo] = useState('backlog');
@@ -84,7 +85,9 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
     }
     if (!target || stale) return;
     setBusy(true);
-    if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'})) {
+    // Undo gives the words back wherever the input is by then, still bound for their project, unless something else is being written.
+    const undone = () => { if (!written.current.draft?.values.text) written.current.store({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
+    if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) {
       if (!place.project) kept('composer-project', target.id);
       store(null);
       setMode('');
@@ -116,6 +119,11 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
 
 export function Dock({toast}: {toast: boolean}) {
   const {chosen} = useDesk();
+  const {project} = useProjects();
   const agency = useAgent();
-  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency}/></>}</div>;
+  // The draft and its saving outlive the input, which gives its place to the actions for picked rows.
+  const draft = useDraft(undefined, 'composer', project), written = useRef(draft);
+  written.current = draft;
+  const saving = useState(false);
+  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency} written={written} saving={saving}/></>}</div>;
 }

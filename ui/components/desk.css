@@ -56,7 +56,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-left hr { height: 0; margin: 10px 0 0; border: 0; }
 .o-left footer { display: flex; align-items: center; flex: none; padding: 8px 10px 14px; background: none; }
 .o-proj { position: relative; width: 100%; justify-content: flex-start; gap: 11px; min-height: 40px; padding: 0 10px; border-radius: 12px; text-align: left; font-size: 14.5px; font-weight: 480; letter-spacing: -.012em; color: #38383d; background: none; transition: background-color .1s; }
-.o-proj:hover, .o-proj[data-popup-open] { background: #0000000a; color: var(--ink); }
+.o-proj:hover, .o-proj[data-menu], .o-proj[data-popup-open] { background: #0000000a; color: var(--ink); }
 .o-proj:active { background: #00000014; }
 .o-proj[aria-current] { background: #00000012; color: var(--ink); font-weight: 560; }
 .o-proj > span:not(.project-mark) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -87,7 +87,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-section > h2 a:hover { text-decoration: underline; text-decoration-color: #0004; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
 .o-section > h2 :is(.logo,.project-mark) { width: 24px; height: 24px; border-radius: 7px; letter-spacing: 0; }
 .o-row { position: relative; display: flex; align-items: flex-start; gap: 10px; margin: 0 -10px; padding: 0 10px 0 6px; min-height: 42px; border-radius: 12px; font-weight: inherit; transition: background-color .1s; }
-.o-row:hover, .o-row:has([data-popup-open]) { background: var(--fill1); }
+.o-row:hover, .o-row:has([data-popup-open]), .o-row[data-menu] { background: var(--fill1); }
 .o-row[data-current], .o-row[data-current]:hover { background: var(--fill2); }
 .o-row[data-on], .o-row[data-on]:hover { background: #eeedf9; }
 .o-row[data-on] + .o-row[data-on] { border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -168,7 +168,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-live { display: inline-flex; align-items: center; gap: 6px; color: #1f6fe5; }
 
 /* The input at the bottom, the agent's cards above it */
-.o-dock { position: absolute; z-index: 3; left: calc((100% - var(--room)) / 2); bottom: 20px; transform: translateX(-50%); width: min(740px, 100% - 44px - var(--room)); transition: left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
+.o-dock { container: dock / inline-size; position: absolute; z-index: 3; left: calc((100% - var(--room)) / 2); bottom: 20px; transform: translateX(-50%); width: min(740px, 100% - 44px - var(--room)); transition: left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
 .o-dock:has(.o-jobs)::before { content: ''; position: absolute; z-index: -1; inset: -36px -12px -22px; background: linear-gradient(#fdfdfd00, var(--page) 44px); pointer-events: none; }
 .o-composer { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 4px; padding: 7px; border-radius: 27px; background: #fff; box-shadow: var(--float); transition: box-shadow .15s; }
 .o-composer textarea { flex: 1; min-width: 0; resize: none; outline: none; padding: 9px 6px 9px 8px; line-height: 22px; font-size: 15px; max-height: 160px; }
@@ -185,6 +185,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-bulk b { font-weight: 560; font-size: 14.5px; margin-right: 10px; white-space: nowrap; }
 .o-bulk b small { font-size: inherit; }
 .o-bulk .o-chip { background: none; box-shadow: none; white-space: nowrap; }
+.o-bulk :is(.o-chip, .trigger) { flex: none; }
 .o-bulk .trigger { color: var(--ink); font-weight: 490; }
 .o-toast { width: fit-content; max-width: 100%; margin: 0 auto 10px; display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 16px; min-height: 40px; border-radius: 20px; background: #222225; color: #fff; font-size: 14px; white-space: nowrap; box-shadow: var(--float); animation: rise .18s ease-out; }
 .o-toast span { padding-right: 10px; overflow: hidden; text-overflow: ellipsis; }
@@ -325,9 +326,12 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-menu p { margin: 6px 9px 2px; font-size: 13px; color: var(--quiet2); }
 .o-menu .o-line { height: 1px; flex: none; margin: 5px 9px; background: var(--line); }
 .o-menu.menu { max-height: min(520px, var(--available-height)); width: 212px; border-radius: 17px; padding: 6px; }
+.o-menu .option > :is(.logo,.initial,.project-mark) { align-self: center; margin-top: 0; }
 .o-menu .option > .lucide:first-child { color: #55555b; }
 .o-menu .option > .lucide-chevron-right { margin-left: auto; color: var(--quiet2); }
 .o-menu .option > small { margin-left: auto; }
+.o-menu .option[aria-haspopup] > span { flex: none; }
+.o-menu .option[aria-haspopup] > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-menu .option > small + .lucide-chevron-right { margin-left: -4px; }
 .o-menu .option[data-danger] { color: var(--danger); }
 .o-menu .option[data-danger][data-highlighted] { background: #ad302a12; }
@@ -409,6 +413,14 @@ a.o-bubble:hover { background: var(--fill2); }
   .o-to { grid-row: 1; grid-column: 2; }
   .o-page { padding-top: 122px; }
 }
+/* Beside an open record or notes and on a phone the actions for picked rows take a second line rather than lose their names. */
+@container dock (max-width: 700px) {
+  .o-bulk { gap: 2px; border-radius: 22px; padding: 10px 12px 10px 8px; justify-content: flex-start; flex-wrap: wrap; }
+  .o-bulk .o-act { order: -1; }
+  .o-bulk b { margin-right: 0; }
+  .o-bulk :is(.o-chip, .trigger) { padding-inline: 9px; }
+}
+@container dock (min-width: 456px) and (max-width: 680px) { .o-bulk b:has(small) { flex: 1 0 calc(100% - 44px); } }
 @media (max-width: 1180px) {
   .o-side[data-task] { grid-template-columns: var(--side) minmax(0,1fr); }
   .o-panel { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(520px, 100% - 20px); }
@@ -442,7 +454,6 @@ a.o-bubble:hover { background: var(--fill2); }
   .o-props, .o-task article { padding-inline: 18px; }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
-  .o-bulk { border-radius: 22px; padding: 10px 12px; justify-content: flex-start; flex-wrap: wrap; }
   .o-composer textarea, :is(.o-write input,.o-write textarea), .o-notes textarea { font-size: 16px; }
 }
 /* Touch has no hover: the menu is always there and the shortcuts beside it live inside it. */

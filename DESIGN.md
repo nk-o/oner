@@ -47,7 +47,11 @@ description keep Save changes and a draft. More details holds the rest.
   and with a status only when it is unusual. New records to sort wait behind one line and are dealt
   one at a time.
 - Picking the artwork selects a row, and the input turns into actions for the picked ones.
-- Every change made from a list offers Undo.
+- A right click on a record opens the same short menu as its button: what to do next, status,
+  priority, assignee, project, links, Drop. On one of several picked rows it changes them all. Rare
+  fields stay in More details. A project in the sidebar has its own menu. Text, inputs and other
+  links keep the system's menu.
+- Every change made from a list or a card's field offers Undo, and so does a record just added.
 - History shows the last 30 days by day. The archive is one quiet link with a count at its end, and
   Restore stands on an archived record. Search lists the archive last.
 

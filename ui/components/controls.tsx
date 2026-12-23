@@ -38,10 +38,10 @@ export function Modal({ title, open, onClose, children }: {
 export const overlaid = (popups = '[role=dialog],.menu') =>
   [...document.querySelectorAll(popups)].some(popup => !popup.hasAttribute('data-closed') && popup.checkVisibility());
 
-export function Pop({trigger, label, children, align = 'end', className = ''}: {
-  trigger: ReactElement; label: string; children: ReactNode | ((close: () => void) => ReactNode); align?: 'start' | 'end'; className?: string;
+export function Pop({trigger, label, children, align = 'end', className = '', state}: {
+  state?: [boolean, (open: boolean) => void]; trigger: ReactElement; label: string; children: ReactNode | ((close: () => void) => ReactNode); align?: 'start' | 'end'; className?: string;
 }) {
-  const [open,setOpen] = useState(false);
+  const own = useState(false), [open,setOpen] = state ?? own;
   // A dialog opened from here, such as the logo editor, lies outside the popover and must not close it.
   return <Popover.Root open={open} onOpenChange={next => { if (next || !overlaid('.dialog')) setOpen(next); }}>
     <Popover.Trigger render={trigger}/>
