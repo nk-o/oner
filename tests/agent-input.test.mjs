@@ -296,6 +296,16 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await until(async () => await fresh.inputValue() === 'Oil the hinges in May', 'the refused words are offered again');
   await fresh.fill('');
+  // So do words added to a new note while it was being saved, when that save is refused.
+  await slow(route => route.abort());
+  await fresh.fill('Prune the pear');
+  await fresh.press('Enter');
+  await until(() => release, 'the note is on its way');
+  await first.fill('Prune the pear in March');
+  await first.press('Enter');
+  release();
+  await until(async () => (await fresh.inputValue()).split('\n').includes('Prune the pear in March'), 'the added words are offered again');
+  await fresh.fill('');
   // A late reply to one save leaves the words typed since.
   const last = notes.getByRole('textbox', { name: 'Note', exact: true }).last();
   await slow(route => route.continue());

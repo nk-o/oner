@@ -205,10 +205,11 @@ function useDeskState() {
     if (warning) return;
     const gone = listed.current.filter(n => !notes.some(({id}) => id === n.id) && !dropped.current.has(n.id));
     listed.current = notes;
-    for (const {id, scope, text} of gone) {
+    for (const {id, scope} of gone) {
       const key = address({uuid: id, scope}, 'note'), words = drafts.read(key)?.values.text.trim();
-      if (words && words !== text) offer([words]);
-      if (words) drafts.save(key, null);
+      if (!words) continue;
+      offer([words]);
+      drafts.save(key, null);
     }
   }, [notes]);
   async function addNotes(lines: string[]) {
