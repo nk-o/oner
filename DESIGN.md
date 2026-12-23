@@ -5,9 +5,11 @@ shared controls in `controls.tsx` for work and settings.
 
 ## Direction
 
-- Keep one light surface, local Geist at 15px and system monospace for paths and code. Dark ink,
-  quiet secondary text, almost no lines: space, section titles and soft fills separate things.
-  Reserve color for the type of work, status, live work, what waits on a person, danger and focus.
+- Keep one light surface, local Geist at 15px and system monospace for paths and code. The one Geist
+  file holds Latin, Cyrillic and Vietnamese, so text never changes font while a page loads; other
+  scripts use the system font. Dark ink, quiet secondary text, almost no lines: space, section
+  titles and soft fills separate things. Reserve color for the type of work, status, live work, what
+  waits on a person, danger and focus.
 - A person opens Oner now and then to see what matters. Today answers that; everything else is one
   step away and says so with a count, never with a pile.
 - Every list uses the same row (`Row` in `list.tsx`): 42px high, 27px type artwork first, the title
