@@ -71,8 +71,9 @@ One input stays at the bottom. Without an agent the person picks the type, the p
 place; a project named in the text files it. With their own agent connected they only type. The
 agent reads and proposes, the page saves. Each request gets a card above the input: what it is
 doing, a question with ready answers, or what it did and why, with the project, priority and place
-to correct and Undo. A finished card leaves by itself after 20 seconds unless it is in use. A
-failed one keeps the words and offers Try again and Add as is.
+to correct and Undo. Before the page saves words others should not read, the card shows them whole
+and asks. A finished card leaves by itself after 20 seconds unless it is in use. A failed one keeps
+the words and offers Try again and Add as is.
 
 ## Notes
 
