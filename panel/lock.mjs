@@ -2,7 +2,7 @@
 // with every other Oner process on this computer. A short shell script holds the locks for its
 // whole life, so a crash cannot leave a lock behind. Starting Node for it took ten times as long.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 // Arguments come in threes: a file, a copy of what it should hold, and what replaces it. "-" stands
@@ -38,15 +38,21 @@ export function commit(changes, locks) {
     return path;
   };
   try {
-    const args = changes.flatMap(({ file, raw, next }) => {
+    // Compared as bytes: a damaged character does not survive being read as text and written back.
+    const held = changes.map(({ file, raw }) => raw === null ? null : readFileSync(file));
+    if (held.some((bytes, at) => bytes && bytes.toString('utf8') !== changes[at].raw)) return false;
+    const args = changes.flatMap(({ file, raw, next }, at) => {
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-      return [file, raw === null ? '-' : copy(file, raw), next === raw ? '=' : next === null ? '-' : copy(file, next)];
+      return [file, raw === null ? '-' : copy(file, held[at]), next === raw ? '=' : next === null ? '-' : copy(file, next)];
     });
     const [cmd, ...argv] = [...locks.flatMap(lock => [...command, lock]), 'sh', '-c', script, 'sh', ...args];
     const result = spawnSync(cmd, argv, { encoding: 'utf8' });
     if (result.status === 42) return false;
     if (result.status !== 0) throw new Error(result.error?.message ?? (result.stderr.trim() || `Could not lock ${locks.join(', ')}`));
     return true;
+  } catch (error) {
+    if (error.code === 'ENOENT' && changes.some(({ file, raw }) => raw !== null && error.path === file)) return false;
+    throw error;
   } finally {
     for (const path of copies) rmSync(path, { force: true });
   }

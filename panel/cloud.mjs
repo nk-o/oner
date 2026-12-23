@@ -4,7 +4,7 @@
 //
 // Callers that cannot await use `callSync`, which runs the request in a child process.
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -23,7 +23,7 @@ export class CloudRefusal extends Error {
 
 const REQUEST_MS = 20_000;
 const LOGIN_MS = 5 * 60_000;
-export const onerCloudDir = () => join(onerHome(), 'cloud');
+const onerCloudDir = () => join(onerHome(), 'cloud');
 const sessionFile = () => join(onerCloudDir(), 'session.json');
 
 export const cloudUrl = () => (process.env.ONER_CLOUD_URL || 'https://app.oner.so').replace(/\/+$/, '');
@@ -113,21 +113,23 @@ async function tokens(endpoint, params) {
   };
 }
 
-// Two processes refreshing at once would spend one refresh token twice, which ends the grant.
+// Two processes refreshing at once would spend one refresh token twice, which ends the grant. A
+// refresh sends two requests, so a lock held longer was left by a process that died.
+const HELD_MS = 2 * REQUEST_MS + 5_000;
 async function refreshed(stale) {
   const lock = `${sessionFile()}.lock`;
   mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
-  for (let attempt = 0; ; attempt += 1) {
+  for (const start = Date.now(); ;) {
     try {
       mkdirSync(lock);
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 120_000) rmSync(lock, { recursive: true, force: true });
+      if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > HELD_MS) rmSync(lock, { recursive: true, force: true });
       else await new Promise((done) => setTimeout(done, 100));
       const now = readSession();
       if (now && now.accessToken !== stale.accessToken) return now;
-      if (attempt > 300) throw new CloudRefusal('Another Oner process is refreshing the sign-in. Retry.');
+      if (Date.now() - start > HELD_MS + 5_000) throw new CloudRefusal('Another Oner process is refreshing the sign-in. Retry.');
     }
   }
   try {
@@ -219,7 +221,7 @@ export async function fileRequest(method, path, { headers = {}, body, timeoutMs 
 }
 
 // The same call for code that cannot await: a child process carries it.
-export function callSync(method, path, options = {}) {
+function callSync(method, path, options = {}) {
   const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--request'], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
     input: JSON.stringify({ method, path, ...options }),
@@ -238,10 +240,9 @@ export function callSync(method, path, options = {}) {
   return result.data;
 }
 
-export const get = (path, query, options) => callSync('GET', path, { query, ...options });
+export const get = (path, query) => callSync('GET', path, { query });
 export const post = (path, body) => callSync('POST', path, { body });
 export const patch = (path, body) => callSync('PATCH', path, { body });
-export const newOperation = () => randomUUID();
 
 const base64url = (buffer) => buffer.toString('base64url');
 
@@ -330,10 +331,6 @@ export async function cli(command) {
       console.log(`Signed in to Oner Cloud as ${me.name} (${me.email}).`);
     } else if (command === 'logout') {
       console.log(logout() ? 'Signed out of Oner Cloud. Team data is no longer read; personal data stays on this computer.' : 'Not signed in.');
-    } else if (command === 'status') {
-      const member = signedInMember();
-      if (member && readSession().expired) console.log('Your Oner Cloud session expired. Run `oner login` to sign in again.');
-      else console.log(member ? `Signed in to Oner Cloud as ${member.name} (${member.email}).` : 'Not signed in. Oner works on local data only.');
     } else {
       console.error('Usage: oner login | oner logout');
       process.exitCode = 2;

@@ -7,7 +7,7 @@ import { isStoredBucket } from './project-archive.mjs';
 
 export const pilot = 'visual-portfolio';
 export const present = value => typeof value === 'string' && value.trim().length > 0;
-export const emptyChanges = () => ({ version: 1, items: [], edits: [], archive: {} });
+const emptyChanges = () => ({ version: 1, items: [], edits: [], archive: {} });
 
 export function submissionDigest(body) {
   const canonical = JSON.stringify(body, (_, value) => value && typeof value === 'object' && !Array.isArray(value)

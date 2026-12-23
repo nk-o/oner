@@ -91,7 +91,7 @@ function api(method, url, body, bytes, type, headers, origin) {
   }
   if (path === '/api/records' && method === 'GET') {
     let rows = Object.values(state.records).filter((r) => r.project === q.project);
-    if (q.query) rows = rows.filter((r) => `${r.id} ${r.title}`.toLowerCase().includes(lower(q.query)));
+    if (q.query) rows = rows.filter((r) => lower(q.query).split(/\s+/).every((word) => `${r.id} ${r.title}`.toLowerCase().includes(word)));
     if (q.all !== 'true') rows = rows.filter((r) => !['Done', 'Canceled'].includes(r.status));
     return { body: { records: rows } };
   }

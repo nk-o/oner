@@ -23,29 +23,16 @@ const invalid = { status: 400, reason: 'invalid', error: 'Invalid field.' };
 export const accountVersion = id => sha(JSON.stringify([cloudScope(), id]));
 const otherAccount = { status: 409, reason: 'workspace', error: 'Another Oner Cloud account signed in meanwhile. Reload to save as that account.' };
 
-// A technical task's state in one line, as Oner Cloud's own page words it.
-function taskStatus({ attempt, closed, disposition }) {
-  if (closed) return `done${closed.attempt ? '' : ' without a recorded attempt'}`;
-  if (!attempt || attempt.state === 'done') return disposition ?? 'queued';
-  const who = attempt.executor ? ` by ${attempt.executor}` : '';
-  if (attempt.state === 'running') return `running, attempt ${attempt.id}${who}${attempt.holder ? ` (${attempt.holder})` : ''} since ${attempt.since}`;
-  if (attempt.state === 'paused') {
-    const { handoff } = attempt;
-    return `paused, attempt ${attempt.id}${who}${handoff ? `, handed over at ${handoff.commit.slice(0, 12)} on ${handoff.branch}` : ', no code handed over'}`;
-  }
-  return `${attempt.state}, attempt ${attempt.id}${who}`;
-}
-
 // Team projects, records and people for the panel, or why there are none. Oner Cloud builds them
 // in one request, as for its own page; reading each project apart cost dozens of requests on
 // every refresh of an open page.
 const held = {};
-export async function cloudProjects({ item, activity } = {}) {
+export async function cloudProjects({ item } = {}) {
   const status = sessionStatus();
   if (status === 'signed_out') return { status };
   if (status === 'expired') return { status, warning: expired };
   try {
-    const query = { ...(item && { item, scope: cloudScope() }), ...(cloudId(activity) && { activity }) };
+    const query = item && { item, scope: cloudScope() };
     const { projects, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
     return { status, projects, items, workspaces, next, notes };
   } catch (error) {
@@ -195,23 +182,20 @@ export async function cloudFile(key, range, res) {
   return true;
 }
 
-// Team projects with their repositories, rules and open tasks, for a team project's details.
+// A team project's repositories, rules and open tasks, for its details.
 export async function cloudWorkspace(project) {
   if (sessionStatus() !== 'signed_in') return null;
   try {
-    if (project) {
-      const [p, { tasks }] = await Promise.all([api('GET', `/api/projects/${encodeURIComponent(project)}`), api('GET', '/api/tasks', { query: { project } })]);
-      return {
-        purpose: p.purpose ?? '', repos: Object.entries(p.repos).map(([repo, { role }]) => ({ repo, role: role ?? '' })),
-        rules: Object.values(p.rules).map(({ text, mandatory, when, roles }) => ({ text, mandatory: Boolean(mandatory), when, roles })),
-        tasks: tasks.filter(task => !task.closed).map(task => ({ repo: task.repo, goal: task.goal, next: task.next ?? undefined, status: taskStatus(task).split(',')[0] })),
-      };
-    }
-    const { projects } = await api('GET', '/api/projects');
-    return { projects: projects.map(({ id, name }) => ({ id, name, key: teamId(id) })) };
+    const [p, { tasks }] = await Promise.all([api('GET', `/api/projects/${encodeURIComponent(project)}`), api('GET', '/api/tasks', { query: { project } })]);
+    return {
+      purpose: p.purpose ?? '', repos: Object.entries(p.repos).map(([repo, { role }]) => ({ repo, role: role ?? '' })),
+      rules: Object.values(p.rules).map(({ text, mandatory, when, roles }) => ({ text, mandatory: Boolean(mandatory), when, roles })),
+      tasks: tasks.filter(task => !task.closed).map(({ repo, goal, next, disposition, attempt }) => ({ repo, goal, next: next ?? undefined,
+        status: !attempt || attempt.state === 'done' ? disposition ?? 'queued' : attempt.state })),
+    };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
-    return { error: error.code === 'session_expired' ? expired : error.message };
+    return null;
   }
 }
 

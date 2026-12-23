@@ -88,7 +88,7 @@ async function readBody(req, limit) {
 async function snapshot(params) {
   const personal = projects();
   const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
-  const cloud = await cloudProjects({ item: shared, activity: params.get('activity') });
+  const cloud = await cloudProjects({ item: shared });
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
@@ -126,7 +126,8 @@ function handler(port) {
         try {
           const { status, ...result } = binding.team ? await cloudUpload(type, bytes, binding.team) : uploadProjectMedia(binding, type, bytes);
           return send(res, status ?? 200, result);
-        } catch {
+        } catch (error) {
+          console.error(error);
           return send(res, 500, { error: 'Could not save your file locally. Check the files and retry.' });
         }
       }
@@ -143,7 +144,8 @@ function handler(port) {
         let result;
         try {
           result = !body ? url.searchParams.has('images') ? { imageRevision: privateImageRevision() } : await snapshot(url.searchParams) : body.action === 'move' ? await moveProject(body) : Object.hasOwn(body, 'team') ? await cloudWrite(body) : projects(body);
-        } catch {
+        } catch (error) {
+          console.error(error);
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
         }
         if (!body && !url.searchParams.has('images')) return sendTagged(req, res, JSON.stringify(result), 'application/json');
@@ -199,10 +201,11 @@ function handler(port) {
             const project = url.searchParams.get('project');
             if (project) {
               const details = await cloudWorkspace(project);
-              return details && !details.error ? send(res, 200, details) : send(res, 404, { error: 'Project unavailable.' });
+              return details ? send(res, 200, details) : send(res, 404, { error: 'Project unavailable.' });
             }
-            return send(res, 200, { ...workspace(), cloud: cloudStatus().status, team: await cloudWorkspace() });
-          } catch {
+            return send(res, 200, workspace());
+          } catch (error) {
+            console.error(error);
             return send(res, 500, { error: 'Could not read the local workspace.' });
           }
         }
