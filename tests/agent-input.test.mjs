@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { launch, letIn } from './let-in.mjs';
 
 // Both programs are stand-ins: they keep how they were called and answer with what the test left for them.
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'oner-agent-test-'))), bin = join(home, 'bin'), left = join(home, 'reply.json');
@@ -29,6 +30,7 @@ for (const name of ['claude', 'codex']) { writeFileSync(join(bin, name), stub); 
 const chromium = process.env.PLAYWRIGHT_CORE && createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE).chromium;
 Object.assign(process.env, { HOME: home, ONER_WORKSPACE: join(home, 'workspace'), PATH: bin + ':' + process.env.PATH, SHELL: '/bin/sh' });
 after(() => rmSync(home, { recursive: true, force: true }));
+const { link } = await import('../panel/access.mjs');
 const { askAgent, installedAgents } = await import('../panel/agent.mjs');
 const say = reply => writeFileSync(left, JSON.stringify(reply));
 const call = () => JSON.parse(readFileSync(join(home, 'call.json'), 'utf8'));
@@ -106,7 +108,7 @@ test('questions, Next, notes and the agent work on one page and stay after a rel
   const item = uuid => projects().items.find(i => i.uuid === uuid);
   const until = async (check, what = check) => { for (let i = 0; i < 150; i++) { if (await check()) return; await new Promise(r => setTimeout(r, 30)); } assert.fail('Timed out: ' + what); };
 
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, await letIn(link({ port, pid: process.pid })));
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   page.setDefaultTimeout(5000);
@@ -527,7 +529,7 @@ test('text begun in a project before the update can be recovered there', {
   const { serve } = await import('../panel/server.mjs');
   const { port, server } = await serve(5700 + process.pid % 400);
   t.after(() => server.close());
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, await letIn(link({ port, pid: process.pid })));
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);

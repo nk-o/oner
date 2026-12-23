@@ -7,13 +7,15 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
+import { fetchWith, letIn } from './let-in.mjs';
 
 const PORT = 5390 + (process.pid % 50);
 const projectSeed = { id: 'p-0123456789', name: 'Shop', purpose: 'Storefront', uses: [], rules: {}, repos: { 'example.test/team/shop': { role: 'site' } } };
 const recordSeed = { uuid: 'aaaaaaaa-0000-4000-8000-000000000001', id: 'SHOP-1', project: projectSeed.id, kind: 'task', title: 'Fix the cart total',
   description: 'Totals round down.', status: 'To do', bucket: 'work', assignee: null, agentActivity: false, archivedAt: null,
   comments: [{ id: 'c-1', author: 'Robin Member', body: 'Seen on mobile too.', createdAt: '2026-12-01T10:00:00.000Z' }] };
-let home, cloud, panel, cloudUrl, token, workspace;
+let home, cloud, panel, cloudUrl, token, workspace, cookie;
+const fetch = fetchWith(() => cookie);
 const url = path => `http://127.0.0.1:${PORT}${path}`;
 const state = async () => (await fetch(`${cloudUrl}/__state`)).json();
 const read = async (query = '') => (await fetch(url('/api/projects' + query))).json();
@@ -41,7 +43,7 @@ before(async () => {
   ] }));
   const env = { ...process.env, HOME: home, ONER_CONFIG: '', ONER_WORKSPACE: workspace, ONER_CLOUD_URL: cloudUrl, PATH: `${bin}:${process.env.PATH}` };
   panel = spawn(process.execPath, [resolve('bin/ui.mjs'), '--port', String(PORT)], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-  await new Promise(done => panel.stdout.once('data', done));
+  cookie = await letIn(await new Promise(done => panel.stdout.once('data', done)));
   token = /<meta name="token" content="([0-9a-f]+)"/.exec(await (await fetch(url('/'))).text())[1];
 });
 

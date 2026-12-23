@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
+import { fetchWith, launch, letIn } from './let-in.mjs';
 
 const source = resolve('.');
 const PORT = 4890 + (process.pid % 50);
@@ -39,10 +40,12 @@ before(async () => {
   const bin = join(home, 'bin');
   mkdirSync(bin);
   openLog = join(home, 'open.log');
-  for (const name of ['open', 'xdg-open']) {
-    writeFileSync(join(bin, name), `#!/bin/sh\necho "$1" >> "${openLog}"\n`);
+  for (const name of ['osascript', 'xdg-open']) {
+    writeFileSync(join(bin, name), `#!/bin/sh\necho "$1" >> "${openLog}"\n[ "$1" != - ] || cat > /dev/null\n`);
     chmodSync(join(bin, name), 0o755);
   }
+  writeFileSync(join(bin, 'xdg-mime'), '#!/bin/sh\n[ "$3" = text/html ] && echo "${HTML_APP:-$WEB_APP}" || echo "$WEB_APP"\n');
+  chmodSync(join(bin, 'xdg-mime'), 0o755);
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "gh: not logged in" >&2\nexit 1\n');
   chmodSync(join(bin, 'gh'), 0o755);
   env = { ...process.env, ONER_CONFIG: '', ONER_WORKSPACE: join(home, '.oner', 'workspace'), HOME: home, PATH: `${bin}:${process.env.PATH}` };
@@ -58,6 +61,8 @@ after(async () => {
 
 const url = (path) => `http://127.0.0.1:${PORT}${path}`;
 let token;
+let cookie;
+const fetch = fetchWith(() => cookie);
 async function post(path, body) {
   const res = await fetch(url(path), { method: 'POST', headers: { 'X-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
@@ -76,6 +81,16 @@ test('any number of --open runs leave one server and open the browser each time'
   const opened = () => (existsSync(openLog) ? readFileSync(openLog, 'utf8').trim().split('\n').length : 0);
   for (let i = 0; i < 50 && opened() < 3; i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(opened(), 3);
+  // Every account can read the arguments of a command, so the browser gets a private file and not the link.
+  assert.doesNotMatch(readFileSync(openLog, 'utf8'), /key=/);
+  const opening = join(home, '.oner', `open-oner-${PORT}.html`);
+  const files = [join(home, '.oner', 'server.key')];
+  if (process.platform !== 'darwin') {
+    assert.equal(readFileSync(openLog, 'utf8').split('\n')[0], 'file://' + opening);
+    files.push(opening);
+  }
+  for (const file of files) assert.equal(statSync(file).mode & 0o777, 0o600, file);
+  cookie = await letIn(runs[0].out);
   assert.equal(await fetch(`http://127.0.0.1:${PORT + 1}/api/panel`).then(() => true, () => false), false);
   const page = await (await fetch(url('/'))).text();
   for (const legacy of ['/products', '/api/products', '/product-media/old']) {
@@ -177,7 +192,7 @@ test('one application links project work and settings', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
@@ -214,7 +229,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
     { ...sourceItem, uuid: 'agent', id: 'TEST-43', title: 'Agent summary', agentActivity: true }]);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const external = [];
@@ -339,7 +354,7 @@ test('project capture keeps its scope, retries once and searches only visible an
   seed([{ ...sourceItem, uuid: 'large-document', title: long, description: 'Maple season\n\n' + 'Long paragraph\n\n'.repeat(150),
     comments: Array.from({ length: 60 }, (_, i) => ({ author: 'Robin', body: 'Field note ' + i })) }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   page.setDefaultTimeout(5000);
@@ -389,7 +404,7 @@ test('a priority set in the task panel is saved and survives a reload', {
 }, async t => {
   seed([{ ...sourceItem, uuid: 'ranked', kind: 'task', bucket: 'work', status: 'To do', priority: { value: 0, name: 'No priority' } }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(5000);
@@ -409,7 +424,7 @@ test('Home asks where a new task goes and then offers the project used last', {
 }, async t => {
   seed([{ ...sourceItem, id: 'HOME-1', uuid: 'home-ask', title: 'Answer from Home', kind: 'task', bucket: 'work', status: 'To do' }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
@@ -450,7 +465,7 @@ test('visual descriptions keep untouched Markdown, undo and local drafts across 
   const description = 'Read **this** [guide](/projects)\r\n' + rest;
   seed([{ ...sourceItem, uuid, description }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage();
   const other = await browser.newPage();
@@ -493,7 +508,7 @@ test('editor commands preserve focus and selection through links, tables, lists 
   const uuid = 'editor-commands';
   seed([{ ...sourceItem, uuid, description: 'Notes' }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 360, height: 720 }, hasTouch: true });
   page.setDefaultTimeout(5000);
@@ -573,7 +588,7 @@ test('editor media handles a file once per paste or drop, retries, cancels and u
   const uuid = 'editor-media';
   seed([{ ...sourceItem, uuid, description: 'Notes' }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
@@ -630,7 +645,7 @@ test('editor round-trips overlapping marks, literal block prefixes, nested lists
     '  More text', '- Last'];
   seed([{ ...sourceItem, uuid, description: lines.join('\n') }]);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   page.setDefaultTimeout(5000);
@@ -679,7 +694,7 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   seed([{ ...sourceItem, uuid, assignee: 'Former member', description, comments }]);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
   page.setDefaultTimeout(5000);
@@ -758,7 +773,7 @@ test('current work stays separate from closed work and exact search opens an arc
   seed(records);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin'], me: 'Robin' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 360, height: 720 }, hasTouch: true });
   page.setDefaultTimeout(5000);
@@ -834,7 +849,7 @@ test('a picker takes a keyboard choice and an unsent comment follows a moved rec
   seed([{ ...sourceItem, uuid: 'movable' }]);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
@@ -870,6 +885,123 @@ test('a forged Host is refused, and a write needs the token', async () => {
   assert.equal((await fetch(url('/api/state'), { method: 'DELETE', headers: { 'X-Token': token } })).status, 405);
 });
 
+test('without the cookie another account on this computer gets no data, no token and no write', async () => {
+  const stranger = (path, init) => globalThis.fetch(url(path), { redirect: 'manual', ...init });
+  for (const path of ['/', '/index.html', '/projects?item=x', '/api/projects', '/api/projects?images=1', '/api/cloud', '/api/workspace',
+    '/project-images/x', '/project-media/personal/x.png', '/cloud-files/x', '//']) {
+    const answer = await stranger(path);
+    assert.ok([401, 500].includes(answer.status), path + ' ' + answer.status);
+    assert.doesNotMatch(await answer.text(), new RegExp(token), path);
+  }
+  const write = { method: 'POST', headers: { 'X-Token': token }, body: '{}' };
+  for (const path of ['/api/projects', '/api/project-media', '/api/agent', '/api/cloud']) assert.equal((await stranger(path, write)).status, 401, path);
+  const [name, value] = cookie.split('=');
+  for (const forged of [`${name}=`, `${name}=${value.replace(/^\d+/, '9999999999')}`, `${name}=${value.slice(0, -1)}`, `other=${value}`]) {
+    assert.equal((await stranger('/api/projects', { headers: { Cookie: forged } })).status, 401, forged);
+  }
+});
+
+test('a link lets one browser in once, and only on its own port', async () => {
+  const { out } = await exec([]);
+  const link = /http:\S+/.exec(out)[0];
+  const open = address => globalThis.fetch(address, { redirect: 'manual' });
+  assert.equal((await open(link.replace('?key=', '?key=x'))).headers.get('set-cookie'), null);
+  const first = await open(link.replace('/?', '/projects?item=x&'));
+  assert.equal(first.headers.get('location'), '/projects?item=x');
+  assert.match(first.headers.get('set-cookie'), /HttpOnly; SameSite=Lax$/);
+  assert.equal((await open(link)).headers.get('set-cookie'), null);
+  const other = await openProfile({ XDG_DATA_HOME: join(home, 'elsewhere') });
+  try {
+    const foreign = /http:\S+/.exec((await exec([])).out)[0].replace(url(''), other.address);
+    assert.equal((await open(foreign)).headers.get('set-cookie'), null);
+  } finally { process.kill(other.pid); }
+});
+
+test('a cookie or link that another account got hold of does not work there', {
+  skip: (process.platform !== 'linux' || spawnSync('sudo', ['-n', '-u', 'nobody', 'true']).status !== 0) && 'Needs Linux and sudo without a password',
+}, async () => {
+  const ask = (...args) => spawnSync('sudo', ['-n', '-u', 'nobody', 'curl', '-sg', '-o', '/dev/null', '-w', '%{http_code} %header{set-cookie}', ...args], { encoding: 'utf8' }).stdout;
+  assert.equal((await fetch(url('/api/projects'))).status, 200);
+  assert.equal(ask('-H', 'Cookie: ' + cookie, url('/api/projects')), '401 ');
+  assert.equal(ask('-H', 'Cookie: ' + cookie, '-H', `Host: 127.0.0.1:${PORT}`, `http://[::ffff:127.0.0.1]:${PORT}/api/projects`), '401 ');
+  assert.equal(ask(/http:\S+/.exec((await exec([])).out)[0]), '303 ');
+});
+
+test('a link reaches the browser also when an editor opens pages or the browser is a snap', { skip: process.platform === 'darwin' }, async () => {
+  const opened = async apps => {
+    const count = readFileSync(openLog, 'utf8').split('\n').length;
+    assert.equal((await exec(['--open'], { ...env, ...apps })).code, 0);
+    await until(() => readFileSync(openLog, 'utf8').split('\n').length > count);
+    return readFileSync(openLog, 'utf8').trim().split('\n').at(-1);
+  };
+  assert.equal(await opened({ HTML_APP: 'editor.desktop', WEB_APP: 'browser.desktop' }), url('/'));
+  const common = join(home, 'snap', 'firefox', 'common');
+  mkdirSync(common, { recursive: true });
+  assert.equal(await opened({ WEB_APP: 'firefox_firefox.desktop' }), `file://${common}/open-oner-${PORT}.html`);
+});
+
+test('a program that holds the port and answers as Oner gets no link', async (t) => {
+  const { panelId, repo: checkout } = await (await fetch(url('/api/panel'))).json();
+  const asked = [];
+  // It passes the question on to the real server, whose answer names another port.
+  const fake = createServer(async (req, res) => {
+    asked.push(req.url);
+    const { proof } = await (await fetch(url(req.url))).json();
+    res.end(JSON.stringify({ app: 'oner-panel', repo: checkout, panelId, pid: 1, outdated: false, proof }));
+  });
+  await new Promise(done => fake.listen(0, '127.0.0.1', done));
+  const { port } = fake.address();
+  const child = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], { cwd: repo, env, stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => { child.kill(); fake.close(); });
+  const out = String(await new Promise(done => child.stdout.once('data', done)));
+  assert.notEqual(Number(/127\.0\.0\.1:(\d+)/.exec(out)[1]), port, out);
+  assert.ok(asked.length && asked.every(path => path.startsWith('/api/panel?nonce=')));
+});
+
+test('a browser without the cookie learns what to do and continues where it was once let in', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async (t) => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  context.setDefaultTimeout(5000);
+  const waiting = await context.newPage();
+  await waiting.goto(url('/projects?view=settings').replace('127.0.0.1', 'localhost'));
+  await waiting.getByRole('heading', { name: 'Open Oner from a terminal' }).waitFor();
+  const { out } = await exec(['--open']);
+  const page = await context.newPage();
+  const snapshots = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/projects') snapshots.push(request.url()); });
+  await page.goto(process.platform === 'darwin' ? /http:\S+/.exec(out)[0] : 'file://' + join(home, '.oner', `open-oner-${PORT}.html`));
+  await page.waitForURL(url('/'));
+  await page.locator('.o-page').first().waitFor();
+  assert.equal(snapshots.filter(address => !address.includes('images=')).length, 1, 'The preloaded snapshot is used: ' + snapshots);
+  await waiting.getByRole('dialog', { name: 'Settings' }).waitFor();
+  assert.equal(waiting.url(), url('/projects?view=settings'));
+  // A link clicked on another site, such as a chat, opens too.
+  const site = await context.newPage();
+  await site.route('https://chat.test/', route => route.fulfill({ contentType: 'text/html', body: `<a href="${url('/projects?view=people')}">Link</a>` }));
+  await site.goto('https://chat.test/');
+  await site.getByRole('link').click();
+  await site.waitForURL(url('/projects?view=people'));
+  assert.equal(await site.locator('meta[name=token]').getAttribute('content'), token);
+});
+
+test('a key that others could read is replaced, and the server that used it too', async () => {
+  const key = join(home, '.oner', 'server.key');
+  const before = readFileSync(key, 'utf8');
+  const { pid } = await (await fetch(url('/api/panel'))).json();
+  chmodSync(key, 0o644);
+  const { out } = await exec(['--open']);
+  assert.notEqual(readFileSync(key, 'utf8'), before);
+  assert.equal(statSync(key).mode & 0o777, 0o600);
+  assert.equal((await fetch(url('/api/projects'))).status, 401);
+  cookie = await letIn(out);
+  assert.equal((await fetch(url('/api/projects'))).status, 200);
+  assert.notEqual((await (await fetch(url('/api/panel'))).json()).pid, pid);
+});
+
 test('a path the URL parser refuses does not bring the server down', async () => {
   const code = execFileSync('curl', ['-s', '--path-as-is', '-o', '/dev/null', '-w', '%{http_code}', `http://127.0.0.1:${PORT}//`], { encoding: 'utf8' });
   assert.ok(['400', '404', '500'].includes(code), code);
@@ -897,7 +1029,7 @@ test('a server left from before an update of this checkout is replaced', async (
   let clean;
   if (process.env.PLAYWRIGHT_CORE) {
     const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-    const browser = await chromium.launch();
+    const browser = await launch(chromium, cookie);
     t.after(() => browser.close());
     clean = await browser.newPage();
     clean.setDefaultTimeout(5000);
@@ -928,11 +1060,13 @@ test('a server left from before an update of this checkout is replaced', async (
 
 test('launching after a local script edit serves the changed script without a commit', async () => {
   const script = join(repo, 'ui', 'app.js');
+  const link = /http:\S+/.exec((await exec([])).out)[0];
   writeFileSync(script, readFileSync(script, 'utf8') + '\n// local edit');
   assert.equal((await (await fetch(url('/api/panel'))).json()).outdated, true);
   const run = await exec(['--open']);
   assert.equal(run.code, 0, run.out);
   assert.ok((await (await fetch(url('/app.js'))).text()).endsWith('// local edit'));
+  assert.equal((await globalThis.fetch(link, { redirect: 'manual' })).headers.get('set-cookie'), null, 'A link ends with its server');
 });
 
 test('a program that answers as Oner cannot name another process to stop', async (t) => {

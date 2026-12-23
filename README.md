@@ -55,6 +55,9 @@ ln -s "$PWD/bin/oner.mjs" ~/.local/bin/oner   # puts the oner command on your PA
 oner                                          # opens Oner in your browser
 ```
 
+`oner` also prints a link that lets one more browser in. Other accounts on the same computer cannot
+open your Oner: a browser without that link sees only how to get one.
+
 With Node 26, `pnpm install && pnpm desktop` runs the desktop app from the checkout.
 
 ## Connect your agents

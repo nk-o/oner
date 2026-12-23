@@ -15,6 +15,16 @@ The page reads its token from `<meta name="token">` and its profile from
 `<meta name="draft-profile">`. Every write sends `X-Token`; `/api/projects` also sends
 `X-Profile`. The local server binds to 127.0.0.1 and refuses any other `Host`.
 
+Every account on a computer can reach 127.0.0.1, so the local server answers only a browser that
+the person let in (`panel/access.mjs`). `oner` opens `/?key=<pass>`, a link that works once within
+10 minutes and only for the running server; the server exchanges it for an `HttpOnly`, `SameSite=Lax` cookie of 30 days, which it
+renews while in use, and takes the key out of the address. The desktop app sets the cookie itself.
+Both are signed with `~/.oner/server.key`, which only the person's account can read; deleting that
+file and restarting Oner signs every browser out. On Linux the server also refuses a connection from
+another account that holds a valid cookie; macOS does not name the account behind one. Without the cookie a page answers 401 with what
+to do and every other request answers 401 with an `error`, except the interface's own files and
+`/api/panel`. Oner Cloud has its own sign-in and none of this.
+
 | Request | Answer |
 | --- | --- |
 | `GET /api/projects` | The snapshot below. `?item=<uuid>&scope=<scope>` also loads one team record in full. It carries an `ETag`, and `If-None-Match` with the same tag answers 304. The page's preload link cannot send `X-Profile`, so it asks for `?profile=<profile>` instead. |
@@ -27,7 +37,7 @@ The page reads its token from `<meta name="token">` and its profile from
 | `GET /api/workspace` | `{ path }`, where personal data lives. Empty in Oner Cloud. |
 | `GET /api/workspace?project=<team id>` | `{ purpose, repos, rules, tasks }` of a team project. |
 | `POST /api/agent {agent: claude|codex, text, project?, asked?, answer?}` | Local only. The person's own agent reads `text` with the open records and answers `{ plans }`, below. It saves nothing. |
-| `GET /api/panel` | `{ app: "oner-panel", panelId, pid, revision, outdated }`, so an open page notices a restart. |
+| `GET /api/panel` | `{ app: "oner-panel", repo, panelId, pid, revision, outdated }`, so an open page notices a restart. With `?nonce=` it adds `proof`, by which `oner` knows this person's server from a program that holds the port. |
 
 The snapshot (`Snapshot` in `ui/components/model.ts`):
 

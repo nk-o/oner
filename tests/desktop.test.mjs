@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { letIn } from './let-in.mjs';
 
 const require = createRequire(import.meta.url);
 let electron;
@@ -34,8 +35,12 @@ test('the desktop app serves local projects in its window and saves to ~/.oner',
   }
   assert.ok(page, 'The window shows the Oner app');
   const origin = new URL(page.url).origin;
-  const html = await (await fetch(origin + '/')).text();
-  const headers = { 'Content-Type': 'application/json', 'X-Token': /name="token" content="([^"]+)"/.exec(html)[1],
+  assert.equal((await fetch(origin + '/')).status, 401);
+  const { pid } = await (await fetch(origin + '/api/panel')).json();
+  const link = execFileSync(process.execPath, ['-e', `import('./panel/access.mjs').then(({ link }) => console.log(link({ port: ${new URL(origin).port}, pid: ${pid} })))`], { env, encoding: 'utf8' });
+  const Cookie = await letIn(link);
+  const html = await (await fetch(origin + '/', { headers: { Cookie } })).text();
+  const headers = { Cookie, 'Content-Type': 'application/json', 'X-Token': /name="token" content="([^"]+)"/.exec(html)[1],
     'X-Profile': /name="draft-profile" content="([^"]+)"/.exec(html)[1] };
   const create = await fetch(origin + '/api/projects', { method: 'POST', headers,
     body: JSON.stringify({ action: 'project', operation: crypto.randomUUID(), name: 'Desktop' }) });
