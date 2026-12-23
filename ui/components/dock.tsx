@@ -135,7 +135,8 @@ export function Dock({toast}: {toast: boolean}) {
   const {project} = useProjects();
   const agency = useAgent();
   // The draft outlives the input, which gives its place to the actions for picked rows.
-  const draft = useDraft(undefined, 'composer', project), written = useRef(draft);
+  // Before 0.20 Today also opened at /projects?view=projects, which kept its own draft.
+  const draft = useDraft(undefined, 'composer', project ?? {id: 'projects'}), written = useRef(draft);
   written.current = draft;
   return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency} written={written}/></>}</div>;
 }

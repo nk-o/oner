@@ -663,6 +663,7 @@ test('words left on a record that is gone are still found by its address', chrom
   const page = await projectsPage(t, data);
   await page.goto('http://127.0.0.1/local/task/ON-1');
   await page.getByRole('textbox', { name: 'Comment' }).fill('Do not lose me');
+  await page.evaluate(() => { location.hash = 'discussion'; });
   data.items = [];
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await page.getByRole('heading', { name: 'Item unavailable' }).waitFor();
@@ -671,6 +672,19 @@ test('words left on a record that is gone are still found by its address', chrom
   await page.reload();
   await page.getByRole('heading', { name: 'Item unavailable' }).waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Unsaved comment' }).inputValue(), 'Do not lose me');
+});
+
+test('words typed at the old Projects address are offered on Today', chromiumTest, async t => {
+  const page = await projectsPage(t, { people: [], projectAliases: {}, items: [], projects: [{ id: 'personal', name: 'Personal' }], workspaces: {} });
+  await page.goto('http://127.0.0.1/');
+  await page.evaluate(() => {
+    const { content } = document.querySelector('meta[name=draft-profile]');
+    localStorage.setItem(`oner:projects:${content}:draft:[null,null,"projects",false,"composer"]:closed-tab`, JSON.stringify({ values: { text: 'From an old tab' }, time: 1 }));
+  });
+  await page.reload();
+  await page.getByText('Recover a draft').click();
+  await page.locator('.recovery button').click();
+  assert.equal(await page.getByRole('textbox', { name: 'New record' }).inputValue(), 'From an old tab');
 });
 
 test('History keeps finished work of any age', chromiumTest, async t => {

@@ -71,11 +71,14 @@ export let opened: Named | undefined;
 /** The section of Settings on screen, or nothing while they are closed. */
 export let settings: string | undefined;
 export let behind: string | undefined;
+/** The uuid and scope this history entry keeps for the record it opened. */
+export let found: {uuid: string; scope?: string} | undefined;
 export let place: Place;
 // The page changes address without reloading, so these follow it.
 export function readLocation() {
   agents = agentsShown();
-  const here = addressOf(new URL(location.href)), found: {uuid: string; scope?: string} | undefined = history.state?.record;
+  const here = addressOf(new URL(location.href));
+  found = here.record && history.state?.record;
   opened = here.record && found ? {ref: found.uuid, team: !!found.scope, scope: found.scope} : here.record;
   settings = here.settings;
   behind = isOver(here) ? history.state?.behind : undefined;

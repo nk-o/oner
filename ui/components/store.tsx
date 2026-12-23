@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
-import { addressOf, behind, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
+import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -232,8 +232,8 @@ function readData() {
   const {item, project} = projectData(latest!);
   const now = item ? recordPath(item) : opened || place.project && !project ? at() : settings === undefined ? placePath(place) : settingsPath(settings);
   if (now !== at() || item && !history.state?.record) {
-    const found = item && {behind: behind ?? placePath({project: item.project, tab: 'today'}), record: {uuid: item.uuid, scope: item.scope}};
-    history.replaceState({...history.state, ...found}, '', now + location.hash);
+    const entry = item && {behind: behind ?? placePath({project: item.project, tab: 'today'}), record: {uuid: item.uuid, scope: item.scope}};
+    history.replaceState({...history.state, ...entry}, '', now + location.hash);
     shown = at();
     readLocation();
   }
@@ -264,7 +264,7 @@ let index = history.state?.index ?? 0;
 history.replaceState({...history.state, index}, '');
 let leaving: string | undefined;
 // A link to a place on the same page adds an entry without state; it belongs to that page.
-addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index, behind}, ''); });
+addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index, behind, record: found}, ''); });
 
 export function navigate(href: string) {
   const url = new URL(href, location.href);
