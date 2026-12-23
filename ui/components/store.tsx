@@ -41,8 +41,9 @@ async function post(path: string, body: object, signal?: AbortSignal) {
 }
 
 // `page` keys what is on screen, so each address starts with fresh components as a page load did;
-// `waiting` marks a page shown from the last snapshot before the panel answered for its address.
-type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; page: string};
+// `waiting` marks a page shown from the last snapshot before the panel answered for its address,
+// `unread` a team record whose text was asked for and did not come.
+type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; unread?: boolean; page: string};
 let state: State = {page: location.pathname + location.search + location.hash};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
@@ -106,11 +107,12 @@ function fetchText(uuid: string, scope: string) {
 async function readText(id: number) {
   const uuid = params.get('item'), scope = params.get('scope');
   const item = uuid && scope ? await fetchText(uuid, scope) : undefined;
-  if (!item || request !== id || pendingChanges.length) return;
+  if (request !== id || pendingChanges.length) return;
+  if (!item) return publish({unread: !!scope});
   keepText(item);
   if (!saved) return;
   showText();
-  publish({data: readData()});
+  publish({data: readData(), unread: false});
 }
 // A pointer resting on a team record is about to open it, so its text is on the way before the click.
 let resting = 0;
@@ -225,7 +227,7 @@ function routable(url: URL) {
 function show() {
   readLocation();
   showText();
-  publish({data: readData(), waiting: true, page: location.pathname + location.search + location.hash});
+  publish({data: readData(), waiting: true, unread: false, page: location.pathname + location.search + location.hash});
   update().catch(error => {
     // Oner Cloud answers 401 once the session ends; loading the address shows its sign-in page, as a link did.
     if (error.status === 401) location.reload();

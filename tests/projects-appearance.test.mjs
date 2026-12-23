@@ -630,6 +630,10 @@ test('a team record, a comment and a new task show before the server answers, an
   assert.equal(await page.locator('.o-task h1').innerText(), 'Fix the cart');
   assert.equal(await page.getByRole('combobox', { name: 'Status' }).innerText(), 'To do');
   assert.equal(await text.count(), 0);
+  // A text that did not come says so and can be asked for again.
+  await answer(false);
+  await page.getByText('Could not load the text.').waitFor();
+  await page.getByRole('button', { name: 'Retry' }).click();
   await answer(true);
   await text.filter({ hasText: 'Text of 1' }).waitFor();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
