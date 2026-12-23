@@ -33,7 +33,7 @@ export function Cloud() {
         'Not signed in. Projects show what is on this computer.'}
     </p>
     {state && <div className="actions">
-      {state.status === 'signed_in' ? <button id="cloud-sign-out" disabled={busy} onClick={() => act({ action: 'logout' })}>Sign out</button> :
+      {state.status === 'signed_in' ? <button className="o-chip" id="cloud-sign-out" disabled={busy} onClick={() => act({ action: 'logout' })}>Sign out</button> :
         <button className="primary" id="cloud-sign-in" disabled={busy || waiting} onClick={() => act({ action: 'login' })}>
           {waiting ? 'Waiting for the browser…' : 'Sign in'}</button>}
       {waiting && state.signing?.url && <a href={state.signing.url} target="_blank" rel="noopener">Open the sign-in page</a>}

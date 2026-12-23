@@ -2,7 +2,8 @@ import { Popover } from '@base-ui/react/popover';
 import { ChevronDown } from 'lucide-react';
 import { Icon, type IconName } from './icons';
 import { useProjects } from './model';
-import { usePanel } from './store';
+import { desktop } from './settings-desktop';
+import { onCloud, usePanel } from './store';
 
 type Issue = {key: string; icon: IconName; label: string; title: string; text: string; signIn?: boolean};
 
@@ -12,8 +13,10 @@ function useIssues(): Issue[] {
   const {warning, cloud} = useProjects();
   const lost = usePanel(state => state.lost);
   const issues: Issue[] = [];
-  if (lost) issues.push({key:'lost', icon:'stopped', label:'Oner isn’t running', title:'Oner isn’t running',
-    text:'Edits can’t save until you start it again. Run oner in a terminal.'});
+  if (lost) issues.push(onCloud() ? {key:'lost', icon:'stopped', label:'No connection', title:'No connection to Oner',
+    text:'Edits can’t save until your internet is back.'} :
+    {key:'lost', icon:'stopped', label:'Oner isn’t running', title:'Oner isn’t running',
+    text:'Edits can’t save until you start it again. ' + (desktop ? 'Quit Oner and open it.' : 'Run oner in a terminal.')});
   if (cloud === 'expired') issues.push({key:'expired', icon:'blocked', label:'Sign in again', signIn:true,
     title:'Your Oner Cloud session expired', text:'Team projects show again once you sign in.'});
   else if (warning) issues.push({key:'warning', icon:'alert', label:'Check projects', title:'Check your projects', text:warning,

@@ -67,7 +67,7 @@ function Opened({children}: {children: ReactNode}) {
     <div><h1>{original?.agentActivity ? 'Agent record' : 'Item unavailable'}</h1>
       <DraftCopy unavailable item={{uuid, scope}} surface="Save changes" label="Unsaved record text"/>
       <DraftCopy unavailable item={{uuid, scope}} surface="composer" label="Unsaved comment"/>
-      {original?.agentActivity ? <a href={agentLink()}>Show this record</a> : <a href="/">Back home</a>}</div></section>{children}</>;
+      {original?.agentActivity ? <a className="o-chip" href={agentLink()}>Show this record</a> : <a className="o-chip" href="/">Back home</a>}</div></section>{children}</>;
 }
 
 // Up to this width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
@@ -75,7 +75,7 @@ const narrow = matchMedia('(max-width: 1180px)');
 const watchNarrow = (listener: () => void) => { narrow.addEventListener('change', listener); return () => narrow.removeEventListener('change', listener); };
 
 function LostProject() {
-  return usePanel(state => state.waiting) ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><p><a href="/">See all projects</a></p></div>;
+  return usePanel(state => state.waiting) ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><a className="o-chip" href="/">See all projects</a></div>;
 }
 
 function Shell() {
@@ -102,12 +102,13 @@ function Shell() {
   return <div className="o-app o-side" data-moving={size.moving || undefined} data-task={opened ? '' : undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark}/>
     <div className="o-main" role="main" data-notes={shown && !covered || undefined}>
-      <header className="o-bar"><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
+      <div className="o-bar"><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
           {project && <Pop label="About this project" align="start" className="o-slip" state={about} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <ProjectInfo project={project}/></Pop>}</span>
         <Tabs/><span className="o-to"><Unsaved/><People/>
-          <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></header>
+          <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></div>
       <div className="o-page" key={here}><div className={wall ? 'o-wall' : 'o-col'}>
+        <h1 className="sr-only">{[place.person, place.project ? project?.name : 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
       <Dock toast={!onTop}/></div>
@@ -140,7 +141,7 @@ function App() {
   const leave = () => navigate(behind ?? '/');
   return <Context.Provider value={value}><Heard/>
     {data ? <DeskProvider><Shell/></DeskProvider> :
-      error ? <div className="o-calm" role="main"><h3>Could not load projects</h3><p><a href={location.href}>Retry</a></p></div> : <Loading/>}
+      error ? <div className="o-calm" role="main"><h3>Could not load projects</h3><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
     <Modal title="Settings" open={view === 'settings'} onClose={leave}>
       <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={leave}><X size={18}/></button><Settings/></Modal>
   </Context.Provider>;

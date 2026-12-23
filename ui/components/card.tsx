@@ -10,7 +10,7 @@ import { Art, Replies } from './list';
 import { agents, archived, behind, choices, current, placePath, recordPath, useProjects, when, type RecordItem } from './model';
 import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
 import { Status, statusOptions } from './status';
-import { navigate } from './store';
+import { navigate, usePanel, wake } from './store';
 
 // Pull requests named anywhere on the record: its source, files, text and discussion.
 const pulls = (item: RecordItem) => [...new Map([...[item.url, ...(item.attachments ?? []).map(a => a.url), item.description, ...item.comments.map(c => c.body)]
@@ -104,8 +104,12 @@ function CommentBox({item}: {item: RecordItem}) {
 }
 
 // A team record in the list comes without its text and discussion; its title and fields show while those are read.
-const Unread = ({item}: {item: RecordItem}) => <article aria-busy="true"><h1>{item.title}</h1>
-  <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div></article>;
+function Unread({item}: {item: RecordItem}) {
+  const failed = usePanel(state => state.unread);
+  return <article aria-busy={!failed}><h1>{item.title}</h1>{failed ?
+    <><p role="alert">Could not load the text.</p><button type="button" className="o-chip" onClick={() => void wake()}>Retry</button></> :
+    <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div>}</article>;
+}
 
 export function Card({item, children}: {item: RecordItem; children?: ReactNode}) {
   const {roster, original, projectFor, parentOf} = useProjects();

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Modal } from './controls';
+import { Modal, useSend } from './controls';
 import { useProjects, type ImageRef, type Project } from './model';
 import { Portrait } from './rows';
 import { organize, usePanel } from './store';
@@ -100,16 +100,21 @@ export function ImageButton({project, action, name, current}: Target) {
 
 function NameForm({label, initial, submit, clear = false}: {label: string; initial: string; submit: (name: string) => Promise<unknown>; clear?: boolean}) {
   const [name,setName] = useState(initial);
-  const [error,setError] = useState('');
-  return <form className="name-form" onSubmit={async event => {
+  const {busy, error, send} = useSend();
+  return <form className="name-form" onSubmit={event => {
     event.preventDefault();
-    setError('');
-    try { await submit(name); if (clear) setName(''); } catch (err) { setError((err as Error).message); }
+    void send(async () => { await submit(name); if (clear) setName(''); });
   }}>
     <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" onChange={event => setName(event.target.value)}/>
-    <button type="submit" disabled={!name.trim() || name.trim() === initial}>{clear ? 'Add' : 'Save'}</button>
+    <button type="submit" disabled={busy || !name.trim() || name.trim() === initial}>{clear ? busy ? 'Adding…' : 'Add' : busy ? 'Saving…' : 'Save'}</button>
     {error && <p role="alert">{error}</p>}
   </form>;
+}
+
+function Person({name}: {name: string}) {
+  const {busy, error, send} = useSend();
+  return <div className="setting-row"><div className="line"><Portrait name={name}/>{name}</div>{error && <p role="alert">{error}</p>}
+    <button disabled={busy} aria-label={'Remove ' + name} onClick={() => void send(() => organize({action:'person', name, remove:true}))}>{busy ? 'Removing…' : 'Remove'}</button></div>;
 }
 
 export function Profile() {
@@ -128,8 +133,7 @@ export function Profile() {
     {personal && <><NameForm key={me} label="Your name" initial={me} submit={name => organize({action:'me', name})}/>
     <h2>People</h2>
     <p>People you assign local work to. They stay on this computer.</p>
-    {others.map(name => <div className="setting-row" key={name}><div className="line"><Portrait name={name}/>{name}</div>
-      <button aria-label={'Remove ' + name} onClick={() => organize({action:'person', name, remove:true})}>Remove</button></div>)}
+    {others.map(name => <Person key={name} name={name}/>)}
     <NameForm label="Add a person" initial="" clear submit={name => organize({action:'person', name})}/>
     </>}
   </>;
