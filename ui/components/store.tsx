@@ -17,6 +17,9 @@ export async function renewToken() {
   token.content = html.querySelector<HTMLMetaElement>('meta[name=token]')!.content;
 }
 
+/** Oner Cloud serves this page itself; a server on the computer names the cloud's address. */
+export const onCloud = () => !!state.data && !state.data.cloudUrl;
+
 export type Refusal = Error & {status?: number; reason?: string; conflicts?: Values};
 
 async function post(path: string, body: object, signal?: AbortSignal) {
@@ -25,7 +28,7 @@ async function post(path: string, body: object, signal?: AbortSignal) {
     body: JSON.stringify(body),
   });
   let response = await send().catch(error => {
-    throw signal?.aborted ? error : new Error('Oner isn’t answering. Check that it is running.');
+    throw signal?.aborted ? error : new Error(onCloud() ? 'No connection to Oner. Check your internet and try again.' : 'Oner isn’t answering. Check that it is running.');
   });
   if (response.status === 403) {
     await renewToken();

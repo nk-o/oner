@@ -1,6 +1,6 @@
 // A project's details: who sees it, what it is for, its links, and the rules its agents follow.
 import { useEffect, useState } from 'react';
-import { Picker } from './controls';
+import { Picker, useSend } from './controls';
 import { ImageButton } from './images';
 import { path, useProjects, type Project, type Workspace } from './model';
 import { External, Mark, ProjectRow } from './rows';
@@ -32,22 +32,18 @@ export function NewProject({done}: {done: () => void}) {
   const cloud = useCloud();
   const [name,setName] = useState('');
   const [members,setMembers] = useState<string[] | null>([]);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState('');
-  return <form className="new-project" onSubmit={async event => {
+  const {busy, error, send} = useSend();
+  return <form className="new-project" onSubmit={event => {
     event.preventDefault();
-    if (!name.trim() || busy) return;
-    setBusy(true);
-    setError('');
-    try {
+    if (name.trim()) void send(async () => {
       const {id} = await organize({action:'project', name, ...(cloud && {team: cloud.version, members})});
       done();
       navigate(path({project:id!}));
-    } catch (err) { setError((err as Error).message); setBusy(false); }
+    });
   }}>
     <input aria-label="New project name" placeholder="Project name" value={name} maxLength={200}
       autoComplete="off" onChange={event => setName(event.target.value)}/>
-    <button type="submit" className="primary" disabled={busy || !name.trim()}>Create</button>
+    <button type="submit" className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create'}</button>
     {cloud && <Access cloud={cloud} value={members} onChange={setMembers}/>}
     {error && <p role="alert">{error}</p>}
   </form>;
@@ -66,19 +62,15 @@ function ChangeAccess({project,cloud}: {project: Project; cloud: Workspace}) {
   const current = project.members === null ? null : project.members!.filter(id => id !== cloud.memberId);
   const [open,setOpen] = useState(false);
   const [members,setMembers] = useState(current);
-  const [error,setError] = useState('');
+  const {busy, error, send} = useSend();
   if (!open) return <button className="edit-project image-action" onClick={() => { setMembers(current); setOpen(true); }}>Change access</button>;
-  return <form className="edit-project" onSubmit={async event => {
+  return <form className="edit-project" onSubmit={event => {
     event.preventDefault();
-    setError('');
-    try {
-      await organize({action:'access', project:project.id, team:cloud.version, members});
-      setOpen(false);
-    } catch (err) { setError((err as Error).message); }
+    void send(async () => { await organize({action:'access', project:project.id, team:cloud.version, members}); setOpen(false); });
   }}>
     <Access cloud={cloud} value={members} onChange={setMembers}/>
-    <div className="actions"><button type="button" onClick={() => setOpen(false)}>Cancel</button>
-      <button type="submit" className="primary">Save</button></div>
+    <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
     {error && <p role="alert">{error}</p>}
   </form>;
 }
@@ -86,17 +78,14 @@ function ChangeAccess({project,cloud}: {project: Project; cloud: Workspace}) {
 // A personal project goes to Oner Cloud for its owner only; this computer keeps its copy hidden.
 function MoveProject({project,cloud}: {project: Project; cloud: Workspace}) {
   const [open,setOpen] = useState(false);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState('');
+  const {busy, error, send} = useSend();
   if (!open) return <button className="edit-project image-action" onClick={() => setOpen(true)}>Move to {cloud.name}</button>;
-  return <form className="edit-project" onSubmit={async event => {
+  return <form className="edit-project" onSubmit={event => {
     event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
+    void send(async () => {
       const {id} = await organize({action:'move', project:project.id, team:cloud.version});
       navigate(path({project:id!}));
-    } catch (err) { setError((err as Error).message); setBusy(false); }
+    });
   }}>
     <p>Only you will see it in {cloud.name}, and you can share it there later. Its records, comments and files move with it; labels,
       subtask links and original dates stay only in the copy on this computer, which stays as a backup.</p>
@@ -110,21 +99,20 @@ function EditProject({project}: {project: Project}) {
   const [open,setOpen] = useState(false);
   const [name,setName] = useState(project.name);
   const [description,setDescription] = useState(project.description ?? '');
-  const [error,setError] = useState('');
+  const {busy, error, send} = useSend();
   if (!open) return <button className="edit-project image-action" onClick={() => { setName(project.name); setDescription(project.description ?? ''); setOpen(true); }}>Edit project</button>;
-  return <form className="edit-project" onSubmit={async event => {
+  return <form className="edit-project" onSubmit={event => {
     event.preventDefault();
-    setError('');
-    try {
+    void send(async () => {
       await organize({action:'project', id:project.id, name, description, before:{name:project.name, description:project.description ?? ''}});
       setOpen(false);
-    } catch (err) { setError((err as Error).message); }
+    });
   }}>
     <input aria-label="Project name" value={name} maxLength={200} required onChange={event => setName(event.target.value)}/>
     <textarea aria-label="Project description" placeholder="What this project is for" value={description}
       onChange={event => setDescription(event.target.value)}/>
-    <div className="actions"><button type="button" onClick={() => setOpen(false)}>Cancel</button>
-      <button type="submit" className="primary" disabled={!name.trim()}>Save</button></div>
+    <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      <button type="submit" className="primary" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
     {error && <p role="alert">{error}</p>}
   </form>;
 }

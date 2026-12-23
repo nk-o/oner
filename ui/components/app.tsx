@@ -67,7 +67,7 @@ function Opened({children}: {children: ReactNode}) {
     <div><h1>{original?.agentActivity ? 'Agent record' : 'Item unavailable'}</h1>
       <DraftCopy unavailable item={{uuid, scope}} surface="Save changes" label="Unsaved record text"/>
       <DraftCopy unavailable item={{uuid, scope}} surface="composer" label="Unsaved comment"/>
-      {original?.agentActivity ? <a href={agentLink()}>Show this record</a> : <a href="/">Back home</a>}</div></section>{children}</>;
+      {original?.agentActivity ? <a className="o-chip" href={agentLink()}>Show this record</a> : <a className="o-chip" href="/">Back home</a>}</div></section>{children}</>;
 }
 
 // Up to this width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
@@ -75,7 +75,7 @@ const narrow = matchMedia('(max-width: 1180px)');
 const watchNarrow = (listener: () => void) => { narrow.addEventListener('change', listener); return () => narrow.removeEventListener('change', listener); };
 
 function LostProject() {
-  return usePanel(state => state.waiting) ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><p><a href="/">See all projects</a></p></div>;
+  return usePanel(state => state.waiting) ? <Skeleton/> : <div className="o-calm"><h3>This project is unavailable</h3><a className="o-chip" href="/">See all projects</a></div>;
 }
 
 function Shell() {
@@ -140,7 +140,7 @@ function App() {
   const leave = () => navigate(behind ?? '/');
   return <Context.Provider value={value}><Heard/>
     {data ? <DeskProvider><Shell/></DeskProvider> :
-      error ? <div className="o-calm" role="main"><h3>Could not load projects</h3><p><a href={location.href}>Retry</a></p></div> : <Loading/>}
+      error ? <div className="o-calm" role="main"><h3>Could not load projects</h3><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
     <Modal title="Settings" open={view === 'settings'} onClose={leave}>
       <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={leave}><X size={18}/></button><Settings/></Modal>
   </Context.Provider>;

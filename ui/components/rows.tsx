@@ -155,8 +155,8 @@ function Subtasks({item, list}: {item: RecordItem; list: RecordItem[]}) {
 // Open subtasks first, the first few of a long list; finished ones stay folded.
 function SubtaskList({list, owner}: {list: RecordItem[]; owner?: string}) {
   const [all, setAll] = useState(false);
-  const [finished, setFinished] = useState(false);
   const open = list.filter(i => !closed(i));
+  const [finished, setFinished] = useState(!open.length);
   const done = list.filter(closed);
   const line = (i: RecordItem) => <a key={recordPath(i)} className="option" href={recordPath(i)}>
     <Status value={i.status}/><span>{i.title}<span className="sr-only">, {i.status}</span></span>

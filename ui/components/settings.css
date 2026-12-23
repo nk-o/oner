@@ -35,7 +35,7 @@ main.settings-page {
 #category { display: none; width: auto; }
 .settings-page .actions, #bar, .skill-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .settings-page h1, .settings-page h2, .settings-page h3, .settings-page p { margin: 0; }
-main.settings-page h2 { font-size: 19px; font-weight: 590; line-height: 1.5; letter-spacing: -.03em; margin-bottom: 6px; }
+main.settings-page h2 { color: inherit; font-size: 18px; font-weight: 590; line-height: 1.5; letter-spacing: -.03em; margin-bottom: 6px; }
 .settings-page h3 { font-weight: 560; font-size: 15px; margin-top: 16px; }
 .settings-page * + h2 { margin-top: 28px; }
 .settings-page :is(p:not([role="alert"]), small, footer, summary, .pref-note) { color: var(--quiet); font-size: 14px; font-weight: 400; }
@@ -134,6 +134,7 @@ main.settings-page h2 { font-size: 19px; font-weight: 590; line-height: 1.5; let
 }
 @media (max-width: 600px) {
   .settings-scroll { padding: 16px 18px 40px; }
+  .settings-side h1 { flex: none; font-size: 24px; }
   :is(.settings-page, .add-file) input:not([type="checkbox"]) { font-size: 16px; }
   #settings { grid-template-columns: minmax(0, 1fr); }
   #bar { padding: 6px; }

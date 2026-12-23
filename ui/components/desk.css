@@ -26,6 +26,8 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-bar { position: absolute; z-index: 3; inset: 0 0 auto; height: 72px; padding: 0 18px; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(min-content,1fr); align-items: center; gap: 12px; background: linear-gradient(var(--page) 70%, #fdfdfd00); pointer-events: none; }
 .o-bar > * { pointer-events: auto; }
 .o-from, .o-to { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* The tabs move toward the page when notes take room, so the project's name gives way to them. */
+.o-from { max-width: calc(100% - var(--room) / 2); }
 .o-to { justify-content: flex-end; }
 .o-round, .o-search #search, .o-pill { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 18px; background: #fff; box-shadow: var(--lift); color: #3f3f45; transition: background-color .12s, color .12s; }
 :is(.o-round,.o-search #search,.o-pill):hover, :is(.o-round,.o-pill)[data-popup-open] { background: var(--fill1); color: var(--ink); }
@@ -223,10 +225,11 @@ a.o-bubble:hover { background: var(--fill2); }
 /* Backlog */
 .o-types { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .o-types > div { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -8px; }
-.o-types button { gap: 7px; min-height: 36px; padding: 0 11px 0 7px; border-radius: 18px; font-size: 14px; transition: background-color .1s, opacity .12s; }
+.o-types button { gap: 7px; min-height: 36px; padding: 0 11px 0 7px; border-radius: 18px; font-size: 14px; transition: background-color .1s; }
+.o-types .badge { transition: opacity .12s; }
 .o-types button small { font-size: 14px; color: var(--quiet2); font-variant-numeric: tabular-nums; }
 .o-types button[aria-pressed=true] { background: var(--fill2); }
-.o-types > div:has([aria-pressed=true]) button[aria-pressed=false]:not(:hover) { opacity: .45; }
+.o-types > div:has([aria-pressed=true]) button[aria-pressed=false]:not(:hover) .badge { opacity: .45; }
 .o-types .o-view { padding-inline: 11px; margin-right: -10px; color: var(--quiet2); flex: none; }
 .o-types .o-view:is(:hover,[data-popup-open]) { background: var(--fill1); color: var(--ink); }
 .o-types .o-view .lucide { stroke-width: 1.8; }
@@ -254,6 +257,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-calm h3 { font-size: 20px; font-weight: 595; letter-spacing: -.03em; }
 .o-calm p { margin-top: 5px; color: var(--quiet2); }
 .o-calm .o-chip { margin: 16px auto 0; }
+a.o-chip { display: inline-flex; align-items: center; }
 
 /* History */
 .o-said > a > p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 1px; font-size: 14px; line-height: 20px; color: var(--quiet2); overflow-wrap: anywhere; }
@@ -293,6 +297,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-notes .o-more { min-height: 30px; margin: 2px 0 0; padding: 0 8px; font-size: 13.5px; }
 /* The page makes room for the card when there is room to give; elsewhere the card lies over it. */
 @container main (min-width: 940px) { [data-notes] > * { --room: 312px; } }
+@container main (max-width: 1240px) { [data-notes] > .o-bar:has(.unsaved) { --room: 0px; } }
 
 /* A task lies on its own card */
 .o-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 10px 10px 10px 0; border-radius: 22px; background: #fff; box-shadow: 0 0 0 1px #0000000f, 0 6px 22px #0000000a; overflow: hidden; animation: enter .2s cubic-bezier(.2,.8,.2,1); }
@@ -320,7 +325,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-pop { width: min(300px, 100vw - 24px); max-height: var(--available-height); overflow: auto; padding: 10px; border-radius: 20px; background: #fff; box-shadow: var(--shadow-menu); outline: none; }
 .o-pop, .menu { transition: opacity .12s, transform .12s; transform-origin: var(--transform-origin); }
 :is(.o-pop,.menu):is([data-starting-style],[data-ending-style]) { opacity: 0; transform: scale(.98); }
-.o-pop :is(h2,h3,h4,p) { margin: 0; }
+.o-pop :is(h2,h3,h4,p):not(.info *) { margin: 0; }
 .o-switch input { flex: 1; min-height: 38px; padding: 0 13px; border-radius: 12px; background: var(--fill1); outline: none; }
 .o-switch input:focus-visible { box-shadow: 0 0 0 1.5px #a89bd6; background: #fff; outline: none; }
 .o-menu p { margin: 6px 9px 2px; font-size: 13px; color: var(--quiet2); }
@@ -359,17 +364,23 @@ a.o-bubble:hover { background: var(--fill2); }
 #results .name small { flex: none; max-width: 40%; margin: 0; font-size: 13.5px; }
 #results .name:has(.found) { flex-wrap: wrap; row-gap: 0; }
 #results .name .found { flex-basis: 100%; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 640px) {
+  #results .name { flex-wrap: wrap; row-gap: 0; }
+  #results .name > span { flex-basis: 100%; }
+  #results .name small { max-width: 100%; }
+}
 .o-slip.o-pop { padding: 0; }
 
 /* One card at a time */
-.o-sorter { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; padding: 40px 28px; background: var(--page); overflow: auto; animation: fade .14s ease-out; }
+.o-sorter { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-columns: minmax(0,1fr); place-items: center; padding: 40px 28px; background: var(--page); overflow: auto; animation: fade .14s ease-out; }
 @keyframes fade { from { opacity: 0; } }
 .o-sorter > .o-round { position: absolute; top: 18px; right: 18px; }
 .o-deal { width: min(100%, 560px); animation: deal .18s ease-out; }
 @keyframes deal { from { opacity: 0; transform: translateX(18px); } }
 .o-line-up { display: flex; align-items: center; gap: 9px; margin-bottom: 24px; }
 .o-line-up > .o-art { margin-right: 12px; }
-.o-line-up small { margin-left: auto; font-variant-numeric: tabular-nums; }
+.o-line-up small { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) { .o-line-up > :nth-child(n+5):not(small) { display: none; } }
 .o-deal h1 { display: block; margin: 0; font-size: 28px; line-height: 1.22; font-weight: 600; letter-spacing: -.04em; overflow-wrap: anywhere; text-wrap: balance; }
 .o-deal > p { display: flex; align-items: center; gap: 9px; margin-top: 13px; font-size: 14.5px; }
 .o-deal > p span:not(.project-mark) { color: var(--quiet2); }
@@ -399,7 +410,7 @@ a.o-bubble:hover { background: var(--fill2); }
 @media (prefers-reduced-motion: reduce) { .o-app *, .o-pop, .menu { transition: none !important; animation: none !important; } .o-spin { animation: working 6s linear infinite !important; } }
 
 /* Beside an open record the bar has no room for a notice, the faces and the project's name. */
-@container main (min-width: 600.02px) and (max-width: 720px) { .o-to:has(.unsaved) .o-people { display: none; } }
+@container main ((max-width: 420px) or ((min-width: 600.02px) and (max-width: 720px))) { .o-to:has(.unsaved) .o-people { display: none; } }
 /* On a page too narrow for the project's name beside the tabs its logo stands for it. */
 @media (max-width: 760px) { @container main (min-width: 600.02px) and (max-width: 690px) { .o-pill > span:not(.project-mark) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } } }
 @container main (max-width: 600px) {
@@ -407,6 +418,7 @@ a.o-bubble:hover { background: var(--fill2); }
   .o-place > :is(.logo,.project-mark):last-child { display: inline-grid; }
   .o-place > .logo:last-child { display: block; }
   .o-end { gap: 9px; }
+  .o-row > :is(a,.o-name) > span { -webkit-line-clamp: 3; }
   .o-bar { height: 108px; padding: 8px 14px 0; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: 46px 46px; gap: 0 8px; background: linear-gradient(var(--page) 88%, #fdfdfd00); }
   .o-bar .o-tabs { grid-row: 2; grid-column: 1/-1; justify-self: stretch; }
   .o-bar .o-tabs a { flex: 1; justify-content: center; padding: 0 4px; }
@@ -420,10 +432,17 @@ a.o-bubble:hover { background: var(--fill2); }
   .o-bulk b { margin-right: 0; }
   .o-bulk :is(.o-chip, .trigger) { padding-inline: 9px; }
 }
+/* Where the choices would squeeze the words, they stand under them. */
+@container dock (max-width: 560px) {
+  .o-composer[data-active]:has(.o-type) { flex-wrap: wrap; }
+  .o-composer[data-active]:has(.o-type) textarea { order: -1; flex-basis: 100%; }
+  .o-composer[data-active]:not(.o-bulk) .project { flex: 1 1 60px; min-width: 0; }
+  .o-composer .project .trigger { max-width: 100%; }
+}
 @container dock (min-width: 456px) and (max-width: 680px) { .o-bulk b:has(small) { flex: 1 0 calc(100% - 44px); } }
 @media (max-width: 1180px) {
   .o-side[data-task] { grid-template-columns: var(--side) minmax(0,1fr); }
-  .o-panel { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(520px, 100% - 20px); }
+  .o-panel { position: absolute; z-index: 6; inset: 0 0 0 auto; width: clamp(400px, 100% - var(--side) - 10px, 520px); }
 }
 @media (max-width: 760px) {
   .o-side, .o-side[data-task] { grid-template-columns: minmax(0,1fr); }
@@ -442,9 +461,6 @@ a.o-bubble:hover { background: var(--fill2); }
   .o-dock { bottom: 12px; width: calc(100% - 20px); }
   /* Empty, the input is one line; the choices come with the first word, under it. */
   .o-composer:not([data-active]):not(.o-bulk) :is(.trigger, .o-face-btn + .o-type) { display: none; }
-  .o-composer[data-active]:has(.o-type) { flex-wrap: wrap; }
-  .o-composer[data-active]:has(.o-type) textarea { order: -1; flex-basis: 100%; }
-  .o-composer[data-active] .o-send { margin-left: auto; }
   .o-job-line:has(.o-chip) { flex-wrap: wrap; }
   .o-job-line:has(.o-chip) > span { flex-basis: calc(100% - 44px); }
   .o-job-line > .o-chip ~ .o-act { margin-left: auto; }
@@ -495,10 +511,12 @@ a.o-fact:hover { background: var(--fill2); }
 .o-fields .copy button { background: #fff; box-shadow: var(--lift); border-radius: 17px; min-height: 34px; margin-top: 6px; }
 .o-missing > header { justify-content: flex-end; }
 .o-missing > div { padding: 0 24px; }
+.o-missing .o-chip { margin-top: 14px; }
 .o-panel .skeleton, .o-col .skeleton { padding: 24px; }
 .o-task .skeleton { padding: 6px 0; }
 .o-task .skeleton > i { height: 13px; margin: 0 0 13px; }
 .o-slip .info { padding: 18px; }
+.o-slip .info > h2 { margin-top: 0; }
 .o-pop .new-project { margin-top: 0; }
 
 /* Settings lie in a window over the page */

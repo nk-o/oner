@@ -329,6 +329,22 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   assert.deepEqual(await page.locator('.info .rule').allInnerTexts(),
     ['Required Run the tests\ndeveloper · before a pull request', 'Advice Ask first\nAll roles']);
   await page.getByText('In progress · nk-o/oner', { exact: true }).waitFor();
+  // A slow answer keeps the form from sending twice, and a refusal stands in it.
+  let sent = 0, answer;
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent++;
+    answer = () => route.fulfill({ status: 409, json: { error: 'The team changed.' } });
+  });
+  await page.getByRole('button', { name: 'Change access' }).click();
+  await page.locator('.info').getByRole('button', { name: 'Save' }).click();
+  const saving = page.getByRole('button', { name: 'Saving…' });
+  await saving.waitFor();
+  assert.equal(await saving.isDisabled(), true);
+  await page.locator('.info form').evaluate(form => form.requestSubmit());
+  await answer();
+  await page.locator('.info [role=alert]', { hasText: 'The team changed.' }).waitFor();
+  assert.equal(sent, 1);
   // A repository the cloud cannot turn into a link still shows, once.
   assert.deepEqual(await page.locator('.info code').allTextContents(), ['git@github.com:acme/site.git']);
 
@@ -401,7 +417,7 @@ test('Projects distinguishes matching projects and people across connected works
 });
 
 // Each case starts from the same two questions and two tasks and keeps what the page saved.
-async function deskPage(t, size) {
+async function deskPage(t, size, cloudUrl = 'https://app.oner.so') {
   const ask = (id, text, labels) => ({ id: 'c-' + id, text, choices: labels.map(label => ({ label, status: 'To do' })), author: 'Rae', executor: 'Amp · Claude Opus 5.5', askedAt: '2026-12-01T10:00:00.000Z' });
   const item = (id, title, extra) => ({ id, uuid: 'u-' + id, project: 'personal', title, kind: 'task', bucket: 'work', status: 'To do', description: 'What it is about.', comments: [], ...extra });
   const items = [
@@ -410,7 +426,7 @@ async function deskPage(t, size) {
     item('A-2', 'Second question', { question: ask('A-2', 'And this?', ['Yes', 'No']), updatedAt: '2026-12-02T10:00:00.000Z' }),
     item('B-1', 'Plain task'), item('B-2', 'Another task'),
   ];
-  const page = await projectsPage(t, { items, projects: [{ id: 'personal', name: 'Studio' }], people: ['Rae', 'Sam'], workspaces: {}, projectAliases: {}, next: [], notes: [] });
+  const page = await projectsPage(t, { cloudUrl, items, projects: [{ id: 'personal', name: 'Studio' }], people: ['Rae', 'Sam'], workspaces: {}, projectAliases: {}, next: [], notes: [] });
   await page.setViewportSize(size);
   const writes = [];
   await page.route('**/api/projects', route => {
@@ -464,15 +480,15 @@ test('a double click answers one question, not the next one that takes its place
   assert.deepEqual(writes.map(w => w.uuid), ['u-A-2', 'u-A-3']);
 });
 
-test('a change the server never took goes back and says why', chromiumTest, async t => {
-  const { page } = await deskPage(t, { width: 1280, height: 870 });
+for (const [where, cloudUrl, words] of [['on this computer', undefined, 'Oner isn’t answering'], ['on Oner Cloud', '', 'No connection to Oner']]) test('a change the server never took goes back and says why ' + where, chromiumTest, async t => {
+  const { page } = await deskPage(t, { width: 1280, height: 870 }, cloudUrl);
   await page.goto(origin + '?item=u-B-1');
   const status = page.getByRole('combobox', { name: 'Status' });
   await status.waitFor();
   await page.route('**/api/**', route => route.abort());
   await status.click();
   await page.getByRole('option', { name: 'In progress' }).click();
-  await page.locator('.o-toast[role=alert]', { hasText: 'Oner isn’t answering' }).waitFor();
+  await page.locator('.o-toast[role=alert]', { hasText: words }).waitFor();
   assert.equal(await status.innerText(), 'To do');
 });
 

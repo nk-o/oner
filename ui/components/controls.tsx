@@ -7,6 +7,19 @@ import { Dialog } from '@base-ui/react/dialog';
 
 const chevron = <ChevronDown size={14}/>;
 
+/** A form's way to the server: what it sends cannot be sent twice, and a refusal stands in the form. */
+export function useSend() {
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  async function send(run: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try { await run(); } catch (problem) { setError((problem as Error).message); } finally { setBusy(false); }
+  }
+  return {busy, error, send};
+}
+
 export function Summary({children}: {children: ReactNode}) {
   return <summary>{children}<ChevronDown size={14}/></summary>;
 }
