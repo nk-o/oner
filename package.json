@@ -63,6 +63,9 @@
       "ui/components/NOTICES.txt"
     ],
     "asar": false,
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "mac": {
       "target": [
         {
@@ -90,6 +93,11 @@
       ],
       "category": "Office",
       "icon": "desktop/icon.png"
+    },
+    "appImage": {
+      "executableArgs": [
+        "--no-sandbox"
+      ]
     },
     "protocols": [
       {
