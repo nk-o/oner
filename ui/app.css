@@ -825,6 +825,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-menu .option > .lucide:first-child { color: #55555b; }
 .o-menu .option > .lucide-chevron-right { margin-left: auto; color: var(--quiet2); }
 .o-menu .option > small { margin-left: auto; }
+.o-menu .option[aria-haspopup] > span { flex: none; }
+.o-menu .option[aria-haspopup] > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-menu .option > small + .lucide-chevron-right { margin-left: -4px; }
 .o-menu .option[data-danger] { color: var(--danger); }
 .o-menu .option[data-danger][data-highlighted] { background: #ad302a12; }
@@ -939,7 +941,10 @@ a.o-bubble:hover { background: var(--fill2); }
   .o-props, .o-task article { padding-inline: 18px; }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
-  .o-bulk { border-radius: 22px; padding: 10px 12px; justify-content: flex-start; flex-wrap: wrap; }
+  .o-bulk { border-radius: 22px; padding: 10px 12px 10px 8px; justify-content: flex-start; flex-wrap: wrap; }
+  .o-bulk .o-act { order: -1; }
+  .o-bulk b { margin-right: 0; }
+  .o-bulk :is(.o-chip, .trigger) { padding-inline: 9px; }
   .o-composer textarea, :is(.o-write input,.o-write textarea), .o-notes textarea { font-size: 16px; }
 }
 /* Touch has no hover: the menu is always there and the shortcuts beside it live inside it. */

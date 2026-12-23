@@ -44,6 +44,8 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
   const {draft, store, recovery} = useDraft(undefined, 'composer', project);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const latest = useRef(store);
+  latest.current = store;
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
   const [to, setTo] = useState('backlog');
   // A kind chosen before the first word waits for it.
@@ -86,9 +88,8 @@ function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
     }
     if (!target || stale) return;
     setBusy(true);
-    const from = place.project;
-    // Undo gives the words back where they were written, unless something else is being written there by then.
-    const undone = () => { if (place.project === from && input.current && !input.current.value) store({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
+    // Undo gives the words back wherever the input is by then, still bound for their project, unless something else is being written.
+    const undone = () => { if (!input.current?.value) latest.current({values: {...values, mode: kind, projectId: target.id, uuid: crypto.randomUUID()}}); };
     if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone)) {
       if (!place.project) kept('composer-project', target.id);
       store(null);

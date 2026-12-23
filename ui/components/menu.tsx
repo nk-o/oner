@@ -15,7 +15,7 @@ const line = <Menu.Separator className="o-line"/>;
 
 function Choose({label, value, options, icon, set}: {label: string; value: string; options: Record<string, string>; icon?: (value: string) => ReactNode; set: (value: string) => void}) {
   return <Menu.SubmenuRoot>
-    <Menu.SubmenuTrigger className="option" openOnHover delay={80}>{label}<small>{options[value]}</small><ChevronRight size={15}/></Menu.SubmenuTrigger>
+    <Menu.SubmenuTrigger className="option" openOnHover delay={80}><span>{label}</span><small>{options[value]}</small><ChevronRight size={15}/></Menu.SubmenuTrigger>
     <Menu.Portal><Menu.Positioner className="overlay" sideOffset={4} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu options">
       <Menu.RadioGroup value={value} onValueChange={set}>{Object.entries(options).map(([key, name]) => <Menu.RadioItem key={key} className="option" value={key} label={name} closeOnClick>
         {icon?.(key)}<span>{name}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup>
