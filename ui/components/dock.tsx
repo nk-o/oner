@@ -1,0 +1,121 @@
+// The input at the bottom, what it says back, and the actions for several picked records.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUp, Plus, X } from 'lucide-react';
+import { Menu } from '@base-ui/react/menu';
+import { kinds, priorities } from '../project-model.mjs';
+import { AgentMenu, agentNames, Jobs, useAgent } from './agent';
+import { Picker } from './controls';
+import { useDesk } from './desk';
+import { useDraft } from './forms';
+import { TypeMark, typeOf } from './list';
+import { cap, choices, kept, place, recordPath, useProjects, type Values } from './model';
+import { Initial, ProjectPicker } from './rows';
+
+export function Toast() {
+  const {toast, show} = useDesk();
+  return <div className="o-toast" role={toast?.alert ? 'alert' : 'status'} data-alert={toast?.alert || undefined} hidden={!toast}>{toast && <><span>{toast.text}</span>
+    {toast.href && <a href={toast.href} onClick={() => show(null)}>Open</a>}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}
+    {toast.alert && <button type="button" onClick={() => show(null)}>Close</button>}</>}</div>;
+}
+
+function Bulk() {
+  const {items, roster} = useProjects();
+  const {chosen, clear, toNext, patch, family, isMe} = useDesk();
+  const list = items.filter(i => chosen.has(recordPath(i)));
+  const inside = family(list).length - list.length;
+  // People differ between workspaces, so only those every picked record can be given to are offered.
+  const names = list.map(i => roster(i.scope)).reduce((shared, names) => shared.filter(name => names.includes(name)), roster(list[0]?.scope));
+  const act = (values: Values, done: string, all = list) => { void patch(all, values, list.length + ' ' + done); clear(); };
+  return <div className="o-composer o-bulk" role="toolbar" aria-label="Change selected"><b>{list.length} selected{inside > 0 && <small> and {inside} open subtasks</small>}</b>
+    <button type="button" className="o-chip" onClick={() => { void toNext(list); clear(); }}>Do next</button>
+    <Picker label="Priority" value="" missing="Priority" options={choices(priorities)} onChange={value => act({priority: value}, 'set to ' + value)}/>
+    {!!names.length && <Picker label="Assign" value="" missing="Assign" options={choices(names.toSorted((a, b) => Number(isMe(b)) - Number(isMe(a))))}
+      icon={name => name && <Initial name={name} scope={list[0]?.scope}/>} onChange={value => act({assignee: value}, 'given to ' + value)}/>}
+    <button type="button" className="o-chip" data-danger onClick={() => act({status: 'Canceled'}, 'dropped', family(list))}>Drop</button>
+    <button type="button" className="o-act" aria-label="Clear selection" onClick={clear}><X size={17}/></button></div>;
+}
+
+// One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
+function Composer({agency}: {agency: ReturnType<typeof useAgent>}) {
+  const {projectFor, workspace, project} = useProjects();
+  const {create, addNotes, named, unprefixed, home, writable, show} = useDesk();
+  const {draft, store, recovery} = useDraft(undefined, 'composer', project);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const text = draft?.values.text ?? '', values = draft?.values ?? {};
+  const [to, setTo] = useState('backlog');
+  // A kind chosen before the first word waits for it.
+  const [mode, setMode] = useState('');
+  const agent = agency.name && agentNames[agency.name];
+  const picked = values.mode ?? mode;
+  const kind = kinds.includes(picked) ? picked : place.tab === 'documents' ? 'document' : 'task';
+  const [title, ...lines] = unprefixed(text).trim().split('\n');
+  const type = typeOf({kind, title});
+  const target = writable.find(p => p.id === values.projectId) ?? (projectFor(place.project ?? '') ? home : named(text) ?? home);
+  const team = workspace(target?.scope);
+  // Text begun under one account is not sent as another.
+  const stale = !!target?.scope && !!values.version && values.version !== team?.version;
+  const note = !agent && to === 'note', unplaced = !agent && !note && !target;
+  const edit = (next: Record<string, string>) => {
+    const merged: Record<string, string> = {...(mode && {mode}), ...values, ...next};
+    store(merged.text ? {values: {...merged, uuid: values.uuid ?? crypto.randomUUID(), ...(!values.version && team && {version: team.version})}} : null);
+  };
+  useLayoutEffect(() => {
+    if (!input.current) return;
+    input.current.style.height = 'auto';
+    input.current.style.height = Math.min(160, input.current.scrollHeight) + 'px';
+  }, [text]);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'n' || event.metaKey || event.ctrlKey || event.altKey || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+      event.preventDefault();
+      input.current?.focus();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+  async function submit() {
+    if (busy || !text.trim()) return;
+    if (agent) { agency.send(text.trim()); return store(null); }
+    if (note) {
+      setBusy(true);
+      if (!(await addNotes([text.trim()])).length) { store(null); show({text: 'Added to your notes'}); }
+      return setBusy(false);
+    }
+    if (!target || stale) return;
+    setBusy(true);
+    if (await create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'})) {
+      if (!place.project) kept('composer-project', target.id);
+      store(null);
+      setMode('');
+    }
+    setBusy(false);
+  }
+  return <>{recovery}
+    {text && unplaced && <small className="o-ask" id="choose-project">Choose a project for this {kind}</small>}
+    {text && stale && !agent && !note && <small className="o-ask" role="alert">The account changed. Copy your text and reload the page.</small>}
+    <form className="o-composer" data-active={text ? '' : undefined} inert={busy} aria-busy={busy} onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <AgentMenu agency={agency}/>
+      {agent ? null : note ? <span className="o-type"><i className="o-dot"/></span> : <Menu.Root modal={false}><Menu.Trigger className="o-type" aria-label={'Kind: ' + cap(kind)}>
+        {text || picked ? <TypeMark key={type} type={type} size={27}/> : <Plus size={19}/>}</Menu.Trigger>
+        <Menu.Portal><Menu.Positioner className="overlay" align="start" side="top" sideOffset={12} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={input}>
+          {kinds.map(name => <Menu.Item key={name} className="option" onClick={() => { setMode(name); edit({mode: name}); }}><TypeMark type={typeOf({kind: name, title: ''})} size={22}/>{cap(name)}</Menu.Item>)}
+        </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}
+      <textarea ref={input} name="text" rows={1} aria-label={agent ? 'Tell ' + agent + ' what needs doing' : 'New record'}
+        placeholder={agent ? 'Tell ' + agent + ' what needs doing…' : note ? 'Write yourself a note…' : 'Add ' + (kind === 'idea' ? 'an ' : 'a ') + kind + '…'} value={text}
+        aria-describedby={text && unplaced ? 'choose-project' : undefined} onChange={event => edit({text: event.target.value})}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
+          if (event.key === 'Escape') event.currentTarget.blur();
+        }}/>
+      {!agent && !note && <ProjectPicker value={target?.id ?? ''} onChange={projectId => edit({projectId, version: workspace(projectFor(projectId)?.scope)?.version ?? ''})}/>}
+      {!agent && <Picker label="Add to" value={to} options={{backlog: place.tab === 'documents' ? 'Documents' : 'Backlog', next: 'Next', note: 'My notes'}} onChange={setTo}/>}
+      <button type="submit" className="o-send" aria-label={agent ? 'Send' : 'Add'} disabled={busy || !text.trim() || unplaced || stale && !agent && !note}><ArrowUp size={19}/></button>
+    </form></>;
+}
+
+export function Dock({toast}: {toast: boolean}) {
+  const {chosen} = useDesk();
+  const agency = useAgent();
+  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency}/></>}</div>;
+}

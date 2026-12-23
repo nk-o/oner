@@ -1,0 +1,273 @@
+// What the lists show and what a person does to records from them: answer, order, tick, sort, undo.
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { closed, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
+import type { Plan, Ref } from './agent';
+import { archived, kept, place, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
+import { change, saveMine, type Mine } from './store';
+
+export const day = 864e5;
+export const time = (date?: string | null) => Date.parse(date ?? '') || 0;
+export function age(date?: string | null) {
+  const days = Math.max(0, Date.now() - time(date)) / day;
+  if (days < 1 / 24) return Math.max(1, Math.round(days * 1440)) + ' min';
+  if (days < 1) return Math.round(days * 24) + ' h';
+  if (days < 30) return Math.round(days) + ' d';
+  return days < 365 ? Math.round(days / 30) + ' mo' : Math.floor(days / 365) + ' y';
+}
+
+// When this person was last here, on this device: a pause of four hours starts a new visit.
+export const lastVisit = (() => {
+  const now = Date.now();
+  let visit = {since: now - day, last: now};
+  try {
+    const saved = JSON.parse(localStorage.getItem('oner:visit') ?? 'null');
+    if (saved) visit = {since: now - saved.last > 4 * 36e5 ? saved.last : saved.since, last: now};
+    const keep = () => localStorage.setItem('oner:visit', JSON.stringify({...visit, last: Date.now()}));
+    keep();
+    document.addEventListener('visibilitychange', () => { try { keep(); } catch {} });
+  } catch {}
+  return visit.since;
+})();
+
+export const open = (i: RecordItem) => !closed(i) && !archived(i);
+export const paper = (i: RecordItem) => isDocument(i.kind);
+/** Where the note being written is kept, the same on every page. */
+export const newNote = {id: 'notes'};
+const waits = (status: string) => status === 'Needs decision' || status === 'In review';
+export const waiting = (i: RecordItem) => open(i) && (!!i.question || waits(i.status));
+export const working = (i: RecordItem) => open(i) && !waiting(i) && (!!i.working || i.status === 'In progress');
+export const isLive = (i: RecordItem) => open(i) && !!i.working;
+export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
+
+type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean} | null;
+type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null};
+const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
+export const useDesk = () => useContext(DeskContext);
+
+const stored = (item: RecordItem, key: string) =>
+  key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;
+const edited = (item: RecordItem, values: Values): RecordItem => ({...item, updatedAt: new Date().toISOString(),
+  ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === 'priority' ? priorityOf(value) : value ?? undefined])),
+  ...('status' in values && {statusType: undefined})});
+const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordItem>): Snapshot =>
+  ({...data, items: data.items.map(i => next.get(recordPath(i))?.(i) ?? i)});
+
+function useDeskState() {
+  const ctx = useProjects();
+  const {items, projects, save, subtasks, fold, projectFor, workspace, workspaces, me, address, drafts, warning} = ctx;
+  const [toast, setToast] = useState<Toast>(null);
+  const [chosen, setChosen] = useState(new Set<string>());
+  const [sorting, sort] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function show(next: Toast) {
+    clearTimeout(timer.current);
+    setToast(next);
+    if (next) timer.current = window.setTimeout(() => setToast(null), next.alert ? 12000 : 6000);
+  }
+  const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
+
+  // One order for the page: records that closed, wait or run since leave it by themselves.
+  const order = new Map((ctx.next ?? []).map((n, at) => [recordPath(n), at]));
+  const isNext = (i: RecordItem) => order.has(recordPath(i)) && open(i) && !waiting(i) && !working(i);
+  const next = items.filter(isNext).sort((a, b) => order.get(recordPath(a))! - order.get(recordPath(b))!);
+  const backlog = (i: RecordItem) => open(i) && !paper(i) && !waiting(i) && !working(i) && !order.has(recordPath(i));
+  const unsorted = (i: RecordItem) => backlog(i) && i.bucket === 'review';
+  const here = (i: RecordItem) => !place.project || i.project === ctx.project?.id;
+  const theirs = (i: RecordItem) => !place.person || i.assignee === place.person && (!place.scope || i.scope === place.scope);
+  const pile = (test: (i: RecordItem) => boolean) => fold(items.filter(i => test(i) && here(i) && theirs(i)));
+  const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
+  const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
+  // A dropped main task takes the open work inside it along.
+  const family = (list: RecordItem[]) => [...new Set(list.flatMap(i => [i, ...subtasks(i).filter(open)]))].filter(canEdit);
+
+  // Saves the same fields on several records and says what did not save. Returns those that did.
+  async function edit(list: RecordItem[], values: Values | ((i: RecordItem) => Values)) {
+    const edits = list.flatMap(item => {
+      const wanted = Object.entries(typeof values === 'function' ? values(item) : values).filter(([key, value]) => stored(item, key) !== value);
+      return wanted.length ? [{item, changes: Object.fromEntries(wanted), before: Object.fromEntries(wanted.map(([key]) => [key, stored(item, key)]))}] : [];
+    });
+    const done: typeof edits = [], errors: Error[] = [], refused = new Set<object>();
+    if (edits.length) await change(data => withItems(data, new Map(edits.filter(e => !refused.has(e)).map(e => [recordPath(e.item), i => edited(i, e.changes)]))), async () => {
+      for (let at = 0; at < edits.length; at += 6) await Promise.all(edits.slice(at, at + 6).map(e =>
+        save({action: 'edit', uuid: e.item.uuid, changes: e.changes, before: e.before}, e.item).then(() => { done.push(e); }, error => { refused.add(e); errors.push(error); })));
+    });
+    if (errors.length) failed(errors.length === 1 && edits.length === 1 ? errors[0] : new Error(errors.length + ' of ' + edits.length + ' did not save. ' + errors[0].message));
+    return {done, ok: !errors.length};
+  }
+  const restore = (done: Awaited<ReturnType<typeof edit>>['done']) =>
+    void edit(done.map(e => edited(e.item, e.changes)), i => done.find(e => recordPath(e.item) === recordPath(i))!.before);
+  async function patch(list: RecordItem[], values: Values, text?: string) {
+    const {done, ok} = await edit(list.filter(canEdit), values);
+    if (ok && text && done.length) show({text, undo: () => { show(null); restore(done); }});
+  }
+
+  const moveNext = (list: {uuid: string; scope?: string}[], body: Pick<Mine & {action: 'next'}, 'after' | 'remove'>) => change(data => {
+    const ids = new Set(list.map(recordPath));
+    const rest = (data.next ?? []).filter(n => !ids.has(recordPath(n)));
+    if (body.remove) return {...data, next: rest};
+    const at = body.after === null ? rest.findIndex(n => n.scope === list[0].scope) : body.after ? rest.findIndex(n => n.uuid === body.after && n.scope === list[0].scope) + 1 : rest.length;
+    return {...data, next: rest.toSpliced(at < 0 ? rest.length : at, 0, ...list.map(({uuid, scope}) => ({uuid, scope})))};
+  }, async () => { for (const {uuid, scope} of list) await saveMine({action: 'next', uuid, ...body}, scope); });
+  async function toNext(list: RecordItem[]) {
+    try {
+      await moveNext(list, {});
+      const {done, ok} = await edit(list.filter(canEdit), i => ({...(['Backlog', 'Paused'].includes(i.status) && {status: 'To do'}), ...(i.bucket === 'review' && {bucket: 'work'})}));
+      if (ok) show({text: list.length > 1 ? list.length + ' added to Next' : 'Added to Next', undo: () => { show(null); restore(done); void moveNext(list, {remove: true}).catch(failed); }});
+    } catch (error) { failed(error); }
+  }
+  async function fromNext(item: RecordItem) {
+    const at = next.filter(i => i.scope === item.scope), after = at[at.indexOf(item) - 1]?.uuid ?? null;
+    try {
+      await moveNext([item], {remove: true});
+      show({text: 'Moved to the backlog', undo: () => { show(null); void moveNext([item], {after}).catch(failed); }});
+    } catch (error) { failed(error); }
+  }
+  // Local and team records keep separate orders, so a record moves among its own.
+  function reorder(from: RecordItem, to: RecordItem) {
+    const list = next.filter(i => i.scope === from.scope), a = list.indexOf(from), b = list.indexOf(to);
+    if (a < 0 || b < 0 || a === b) return;
+    list.splice(b, 0, ...list.splice(a, 1));
+    moveNext([from], {after: list[b - 1]?.uuid ?? null}).catch(failed);
+  }
+
+  // The answer is a comment on the record. Its own words, or a choice without a status, hand the record back to work.
+  const answered = useRef(0);
+  async function answer(item: RecordItem, text: string, choice?: Choice) {
+    // The next question opens under the pointer, so the second half of a double click is not its answer.
+    if (Date.now() - answered.current < 500) return false;
+    answered.current = Date.now();
+    const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status);
+    try {
+      // Own words stay in their field until they are saved, so a refusal does not lose them.
+      await change(data => choice ? withItems(data, new Map([[recordPath(item), i => ({...edited(i, {status}), question: null})]])) : data, async () => {
+        await save({action: 'comment', uuid: item.uuid, id: crypto.randomUUID(), text, answerTo: item.question!.id, ...(choice && {choice: choice.label})}, item);
+        if (!choice?.status && status !== item.status) await save({action: 'edit', uuid: item.uuid, changes: {status}, before: {status: item.status}}, item);
+      });
+      show({text: status === 'Done' ? 'Closed' : status === 'Canceled' ? 'Dropped' : status === 'Paused' ? 'Paused' :
+        item.working ? item.working.executor.split(' · ')[0] + ' reads your answer when it checks in' : 'Answer saved in the task for the next agent', href: recordPath(item)});
+      return true;
+    } catch (error) { answered.current = 0; failed(error); return false; }
+  }
+
+  // The uuid comes from the caller, so a retry after a lost answer finds the record instead of adding another.
+  async function put({uuid, title, project, kind, description = '', next, priority}: NewRecord) {
+    const target = projectFor(project);
+    if (!target) throw new Error('This project is no longer here.');
+    const scope = target.shared ? target.scope : undefined;
+    await save({action: 'create', uuid, project, kind, title, description}, target);
+    if (priority) await save({action: 'edit', uuid, changes: {priority}, before: {priority: null}}, target);
+    if (next) await moveNext([{uuid, scope}], {});
+    return {uuid, scope};
+  }
+  async function create(record: NewRecord) {
+    const {next, kind} = record;
+    try {
+      const {uuid, scope} = await put(record);
+      show({text: next ? 'Added to Next' : isDocument(kind) ? 'Added to documents' : 'Added to the backlog', href: recordPath({uuid, scope})});
+      return {uuid, scope};
+    } catch (error) { failed(error); }
+  }
+  const file = (project: string, plan: Plan) => put({...plan, uuid: plan.id, project});
+  // A repeat adds the person's words to the record that is already there.
+  async function addTo({uuid, scope}: Ref, plan: Plan) {
+    const item = items.find(i => i.uuid === uuid && i.scope === scope);
+    if (!item) throw new Error('This task is no longer here.');
+    await save({action: 'comment', uuid, id: plan.id, text: plan.description || plan.title}, item);
+    if (plan.priority) await patch([item], {priority: plan.priority});
+    return {uuid, scope};
+  }
+
+  // Notes follow the person between devices once they are signed in; until then they stay on this one.
+  const notes = ctx.notes ?? [];
+  const notesScope = Object.entries(workspaces).find(([, w]) => w.members && !w.readOnly)?.[0];
+  // Returns how many of the changes were saved, so the card can keep the words of the others.
+  async function writeNotes(apply: (list: Note[]) => Note[], bodies: [Mine, string?][]) {
+    let saved = 0;
+    try { await change(data => ({...data, notes: apply(data.notes ?? [])}), async () => { for (const [body, scope] of bodies) { await saveMine(body, scope); saved++; } }); }
+    catch (error) { failed(error); }
+    return saved;
+  }
+  // A note sent again after a lost reply keeps its id, so it is not stored twice.
+  const unsent = useRef<{id: string; text: string}[]>([]);
+  // Words that were not saved go back to the new note: to its field while the card is open, else to the device, where the card finds them.
+  const noteField = useRef<((words: string) => void) | null>(null);
+  function offer(words: string[]) {
+    if (!words.length) return;
+    if (noteField.current) return noteField.current(words.join('\n'));
+    const key = address(newNote, 'note');
+    try { drafts.save(key, {values: {text: [...words, drafts.read(key)?.values.text].filter(Boolean).join('\n')}}); } catch {}
+  }
+  // A note deleted elsewhere leaves the words this device could not save to it.
+  const listed = useRef(notes), dropped = useRef(new Set<string>());
+  useEffect(() => {
+    // With a warning some notes may only be out of reach.
+    if (warning) return;
+    const gone = listed.current.filter(n => !notes.some(({id}) => id === n.id) && !dropped.current.has(n.id));
+    listed.current = notes;
+    for (const {id, scope} of gone) {
+      const key = address({uuid: id, scope}, 'note'), words = drafts.read(key)?.values.text.trim();
+      if (!words) continue;
+      offer([words]);
+      drafts.save(key, null);
+    }
+  }, [notes]);
+  async function addNotes(lines: string[]) {
+    const again = (text: string) => {
+      const at = unsent.current.findIndex(n => n.text === text);
+      return at < 0 ? undefined : unsent.current.splice(at, 1)[0].id;
+    };
+    const added = lines.map(text => ({id: again(text) ?? crypto.randomUUID(), text, done: false, createdAt: new Date().toISOString(), scope: notesScope}));
+    // The newest lies on top, so several lines are saved from the last one up.
+    const saved = await writeNotes(list => [...added, ...list.filter(n => !added.some(a => a.id === n.id))], added.toReversed().map(n => [{action: 'note', id: n.id, text: n.text, add: true}, n.scope]));
+    unsent.current.push(...added.slice(0, added.length - saved));
+    return lines.slice(0, lines.length - saved);
+  }
+  const editNote = (note: Note, next: Partial<Pick<Note, 'text' | 'done'>>) =>
+    writeNotes(list => list.map(n => n.id === note.id ? {...n, ...next} : n), [[{action: 'note', id: note.id, ...next}, note.scope]]);
+  async function dropNote(note: Note) {
+    dropped.current.add(note.id);
+    const gone = await writeNotes(list => list.filter(n => n.id !== note.id), [[{action: 'note', id: note.id, remove: true}, note.scope]]);
+    if (!gone) dropped.current.delete(note.id);
+    return gone;
+  }
+  function removeNote(note: Note) {
+    const gone = dropNote(note);
+    // It comes back as it was, in its old place; when that is refused, its words go back to the field.
+    const {id, text, done, createdAt, scope} = note;
+    show({text: 'Note deleted', undo: async () => { show(null); const back = await writeNotes(list => {
+      const at = list.findIndex(n => time(n.createdAt) < time(createdAt));
+      return list.some(n => n.id === id) ? list : list.toSpliced(at < 0 ? list.length : at, 0, note);
+    }, [[{action: 'note', id, text, done, createdAt, add: true}, scope]]); if (back) dropped.current.delete(id); else if (await gone) { unsent.current.push({id, text}); offer([text]); } }});
+    return gone;
+  }
+  // "Ghost Kit: sticky column" belongs to Ghost Kit, and the name leaves its title.
+  const mentions = (text: string, name: string) =>
+    new RegExp('(?<![\\p{L}\\p{N}])' + name.replace(/[^\p{L}\p{N}\s]/gu, c => '\\u{' + c.codePointAt(0)!.toString(16) + '}') + '(?![\\p{L}\\p{N}])', 'iu').test(text);
+  const named = (text: string) => writable.filter(p => mentions(text, p.name)).sort((a, b) => b.name.length - a.name.length)[0];
+  const unprefixed = (text: string) => {
+    const name = named(text)?.name;
+    return name && text.toLowerCase().startsWith(name.toLowerCase() + ':') ? text.slice(name.length + 1).trim() || text : text;
+  };
+  // Where a new record goes when nothing names a project: the open one, else the last one used.
+  const home = writable.find(p => p.id === ctx.project?.id) ?? writable.find(p => p.id === kept('composer-project')) ?? (writable.length === 1 ? writable[0] : undefined);
+  const noteProject = (note: Note) => named(note.text) ?? home ?? writable.find(p => p.id === 'personal');
+  async function noteToTask(note: Note) {
+    const project = noteProject(note);
+    if (!project) { show({text: 'Open a project, or name it in the note', alert: true}); return 0; }
+    const [title, ...lines] = unprefixed(note.text).split('\n');
+    return await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')}) ? dropNote(note) : 0;
+  }
+
+  const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
+  const isMe = (name: string) => name === me || Object.values(workspaces).some(w => w.writer === name);
+
+  return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
+    choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
+    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, toNext, fromNext, reorder, answer, create, file, addTo,
+    notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+}
+
+export function DeskProvider({children}: {children: ReactNode}) {
+  return <DeskContext.Provider value={useDeskState()}>{children}</DeskContext.Provider>;
+}

@@ -77,7 +77,7 @@ test('Projects CLI shows the values an edit accepts before the edit', t => {
   for (const [field, values] of Object.entries(allowed)) {
     for (const value of values) assert.equal(set(field, value).state, 'confirmed', field + ': ' + value);
   }
-  const readOnly = ['uuid', 'project', 'id', 'creator', 'comments', 'createdAt', 'updatedAt', 'working'];
+  const readOnly = ['uuid', 'project', 'id', 'creator', 'comments', 'createdAt', 'updatedAt', 'working', 'question'];
   const open = ['title', 'description', 'assignee', 'executor', 'plan'];
   assert.deepEqual(Object.keys(item).sort(), [...readOnly, ...open, ...Object.keys(allowed)].sort());
   for (const field of open) assert.equal(set(field, 'Anything').state, 'confirmed', field);

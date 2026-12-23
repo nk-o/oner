@@ -91,9 +91,12 @@ test('any number of --open runs leave one server and open the browser each time'
   assert.equal(/const panelId = "([0-9a-f]+)"/.exec(credentials)?.[1], (await (await fetch(url('/api/panel'))).json()).panelId);
 });
 
-async function choose(page, selector, name) {
-  await page.click(selector);
-  await page.getByRole('option', { name, exact: true }).click();
+async function until(check) {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  assert.fail('Timed out: ' + check);
 }
 
 const projectsPath = '/api/projects';
@@ -186,17 +189,16 @@ test('one application links project work and settings', {
   assert.equal(await page.locator('meta[name=draft-profile]').getAttribute('content'), (await (await fetch(url('/api/panel'))).json()).panelId);
   await page.reload();
   await page.waitForSelector('#settings-location');
-  await page.getByRole('link', { name: 'Oner home' }).click();
-  await page.waitForSelector('footer textarea');
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await page.waitForSelector('.o-composer textarea');
   assert.equal(page.url(), url('/'));
   // Moving between pages keeps the document: the page shows them from what it already loaded.
   await page.evaluate(() => { window.stayed = true; });
-  await page.getByRole('link', { name: 'Projects', exact: true }).click();
-  await page.waitForSelector('main a.row');
-  assert.equal(page.url(), url('/projects?view=projects'));
-  assert.equal(await page.title(), 'Projects · Oner');
+  await page.getByRole('navigation', { name: 'Projects' }).getByRole('link', { name: 'Personal', exact: true }).click();
+  await page.waitForFunction(() => document.title === 'Personal · Today · Oner');
+  assert.equal(page.url(), url('/projects?project=personal'));
   await page.goBack();
-  await page.waitForFunction(() => document.title === 'Home · Oner');
+  await page.waitForFunction(() => document.title === 'Today · Oner');
   assert.equal(await page.evaluate(() => window.stayed), true);
   assert.deepEqual(external, []);
 });
@@ -207,7 +209,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   const description = 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)\r\n' +
     '[Field guide](https://example.test/guide)\r\n~~~js\r\nconst x = 1;\r\n~~~';
   seed([{ ...sourceItem, kind: 'task', bucket: 'work', description, status: 'In progress',
-    comments: [...sourceItem.comments, { author: 'Sam', client: 'Amp', body: 'Watered the beds' }, { author: 'Sam', client: 'Amp', executor: 'Amp · Claude Opus 5.5', body: 'Agent checklist\n\nhttps://github.com/example/app/pull/7', agentActivity: true }] },
+    comments: [...sourceItem.comments, { author: 'Sam', client: 'Amp', body: 'Watered the beds' }, { author: 'Sam', client: 'Amp', executor: 'Amp · Claude Opus 5.5', body: 'Agent checklist\n\nhttps://github.com/example/app/pull/7', agentActivity: true, createdAt: new Date().toISOString() }] },
     { ...sourceItem, uuid: 'agent', id: 'TEST-43', title: 'Agent summary', agentActivity: true }]);
   writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
@@ -218,10 +220,8 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await context.route('https://**', route => { external.push(route.request().url()); return route.abort(); });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
-  await page.goto(url('/'));
-  await page.waitForSelector('footer textarea');
   await page.goto(url('/projects'));
-  await page.waitForSelector('footer textarea');
+  await page.waitForSelector('.o-composer textarea');
   await page.keyboard.press('Control+k');
   const search = page.locator('[role=dialog] input');
   await search.fill('Agent');
@@ -240,17 +240,21 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await page.waitForSelector('article');
   assert.equal(page.url(), url('/projects?item=sample-uuid'));
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.getByRole('button', { name: 'More details' }).click();
   await page.click('.copy button');
   assert.equal(await page.inputValue('.copy textarea'),
     'Study TEST-42 and start implementation.\n' + page.url() + '\nhttps://example.test/guide');
+  await page.keyboard.press('Escape');
+  await page.locator('.copy').waitFor({ state: 'detached' });
   const other = await context.newPage();
   await other.goto(page.url());
-  await page.fill('textarea[name=text]', 'Keep this draft');
+  const comment = page.getByRole('textbox', { name: 'Comment' });
+  await comment.fill('Keep this draft');
   assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
   assert.equal(await page.getByText('Agent checklist').count(), 0);
   // An agent comment from before models were stored names the agent alone.
   assert.equal(await page.locator('.comment:has-text("Watered the beds") .line').innerText(), 'Amp\nfor Sam');
-  await page.locator('.links a[href="https://github.com/example/app/pull/7"]').waitFor();
+  await page.locator('.o-props a[href="https://github.com/example/app/pull/7"]').waitFor();
   const body = page.getByRole('textbox', { name: 'Description' });
   await body.focus();
   await page.keyboard.press('Control+Home');
@@ -280,8 +284,8 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await body.press('Control+Enter');
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   assert.equal(await page.locator('article .prose a').nth(1).getAttribute('href'), 'https://example.test/Redwood_(tree)');
-  assert.equal(await page.inputValue('textarea[name=text]'), 'Keep this draft');
-  await page.fill('textarea[name=text]', '');
+  assert.equal(await comment.inputValue(), 'Keep this draft');
+  await comment.fill('');
   for (const [tab, title] of [[page, 'First draft'], [other, 'Other draft']]) {
     await tab.fill('textarea[name=title]', title);
   }
@@ -297,25 +301,22 @@ test('project pages link to search results, protect drafts and copy a stable pro
   assert.equal(await page.isVisible('a:text-is("Compare in a new tab")'), true);
   assert.equal((await current()).title, 'Other draft');
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.click('.metadata > summary');
   const assignee = page.getByRole('button', { name: 'Assignee', exact: true });
   await assignee.click();
   const options = page.getByRole('textbox', { name: 'Search Assignee' });
   await options.fill('Alex');
   await options.press('Enter');
-  await page.getByRole('button', { name: 'Save details' }).click();
-  await page.waitForSelector('.metadata [role=status]:text-is("Saved on this device")');
-  assert.equal((await current()).assignee, 'Alex');
-  await other.getByRole('button', { name: 'Pause', exact: true }).click();
-  await other.waitForSelector('button:text-is("Continue")');
-  assert.equal((await current()).status, 'Paused');
-  await other.click('button:text-is("Continue")');
-  await other.waitForSelector('button:text-is("Pause")');
-  assert.equal((await current()).status, 'In progress');
+  await until(async () => (await current()).assignee === 'Alex');
+  for (const status of ['Paused', 'In progress']) {
+    await other.getByRole('combobox', { name: 'Status' }).click();
+    await other.getByRole('option', { name: status, exact: true }).click();
+    await until(async () => (await current()).status === status);
+  }
+  const today = new Date().toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
   await other.evaluate(() => { window.article = document.querySelector('article'); });
   await other.getByRole('button', { name: 'Show agent notes' }).click();
   await other.getByText('Agent checklist').waitFor();
-  assert.equal(await other.locator('.comment:has-text("Agent checklist") .line').innerText(), 'Amp · Claude Opus 5.5\nfor Sam\nNote');
+  assert.equal(await other.locator('.comment:has-text("Agent checklist") .line').innerText(), 'Amp · Claude Opus 5.5\nfor Sam\n' + today + '\nNote');
   assert.ok(await other.evaluate(() => window.article.isConnected), 'agent comments open without rebuilding the page');
   await other.getByRole('button', { name: 'Hide agent notes' }).click();
   await other.getByText('Agent checklist').waitFor({ state: 'detached' });
@@ -326,7 +327,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await other.locator('[role=dialog] input').fill('Agent summary');
   assert.equal(await other.locator('#results a').getAttribute('href'), '/projects?item=agent&agents=1');
   await other.goto(url('/projects?project=visual-portfolio&bucket=activity&agents=1'));
-  await other.locator('main .row small').getByText(/^Sam · Amp · /).first().waitFor();
+  await other.locator('.o-said', { hasText: 'Agent checklist' }).locator('[title="Sam · Amp · Claude Opus 5.5"]').waitFor();
   assert.deepEqual(external, []);
 });
 
@@ -342,29 +343,27 @@ test('project capture keeps its scope, retries once and searches only visible an
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   page.setDefaultTimeout(5000);
   await page.goto(url('/projects?project=visual-portfolio&bucket=library'));
-  const input = page.locator('footer textarea');
-  const mode = page.getByRole('combobox', { name: 'Action' });
-  assert.equal(await mode.textContent(), 'Document');
-  await mode.click();
-  await page.getByRole('option', { name: 'Ask', exact: true }).click();
-  await input.fill('Maple');
-  await input.press('Enter');
-  await page.locator('#answer a').waitFor();
-  assert.equal(await page.locator('#answer a').textContent(), long);
-  await mode.click();
-  await page.getByRole('option', { name: 'Bug', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'New record' });
   await input.fill('Wrong caption\nOn a small screen');
+  await page.getByRole('button', { name: 'Kind: Document' }).click();
+  await page.getByRole('menuitem', { name: 'Bug' }).click();
   await page.route('**/api/projects', async route => {
     await route.fetch();
     await route.abort();
   }, { times: 1 });
   await input.press('Enter');
-  await page.locator('footer [role=alert]:visible').waitFor();
+  await page.locator('.o-toast[role=alert]').waitFor();
   assert.equal(await input.inputValue(), 'Wrong caption\nOn a small screen');
   await input.press('Enter');
-  await page.waitForSelector('article .prose');
+  await page.locator('.o-toast[role=status]', { hasText: 'Added to the backlog' }).waitFor();
+  assert.equal(await input.inputValue(), '');
   const created = (await getProjects()).items.filter(i => i.title === 'Wrong caption');
   assert.deepEqual(created.map(i => [i.project, i.kind, i.description]), [['visual-portfolio', 'bug', 'On a small screen']]);
+  // Search finds words that only the text holds and shows the line they are on.
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('searchbox', { name: 'Search projects' }).fill('Maple');
+  assert.equal(await page.locator('#results .row .found').innerText(), 'Maple season');
+  await page.keyboard.press('Escape');
   await page.goto(url('/projects?item=large-document#discussion'));
   const article = page.locator('article');
   await article.locator('.prose[contenteditable]').waitFor();
@@ -375,10 +374,10 @@ test('project capture keeps its scope, retries once and searches only visible an
   const width = await article.evaluate(e => e.clientWidth);
   await article.hover();
   assert.equal(await article.evaluate(e => e.clientWidth), width);
-  await page.locator('footer textarea').fill('Review the notes');
-  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Comment' }).fill('Review the notes');
+  await page.getByRole('button', { name: 'Send comment' }).click();
   await article.locator('.comment').getByText('Review the notes', { exact: true }).waitFor();
-  assert.ok(await article.evaluate(el => el.querySelector('.comment:last-child').getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom));
+  await page.waitForFunction(() => { const el = document.querySelector('article'); return el.querySelector('.comment:last-child').getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom; });
   const comments = (await getProjects()).items.find(i => i.uuid === 'large-document').comments;
   assert.equal(comments.at(-1).body, 'Review the notes');
 });
@@ -393,11 +392,11 @@ test('a priority set in the task panel is saved and survives a reload', {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(5000);
   await page.goto(url('/projects?item=ranked'));
-  const picker = page.locator('.metadata').getByRole('combobox', { name: 'Priority', exact: true });
-  assert.match(await picker.innerText(), /None/);
-  await choose(page, '.metadata [role=combobox][aria-label=Priority]', 'High');
-  await page.getByRole('button', { name: 'Save details' }).click();
-  await page.waitForFunction(() => !document.querySelector('.metadata form[data-dirty]'));
+  const picker = page.locator('.o-props').getByRole('combobox', { name: 'Priority', exact: true });
+  assert.equal(await picker.innerText(), 'Priority');
+  await picker.click();
+  await page.getByRole('option', { name: 'High' }).click();
+  await until(async () => (await getProjects()).items.find(i => i.uuid === 'ranked').priority?.value === 2);
   assert.deepEqual((await getProjects()).items.find(i => i.uuid === 'ranked').priority, { value: 2, name: 'High' });
   await page.reload();
   assert.match(await picker.innerText(), /High/);
@@ -413,15 +412,9 @@ test('Home asks where a new task goes and then offers the project used last', {
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(url('/'));
-  const input = page.locator('footer textarea');
-  await choose(page, 'footer [role=combobox]', 'Ask');
-  await input.fill('HOME-1');
-  await input.press('Enter');
-  await page.locator('#answer a', { hasText: 'Answer from Home' }).waitFor();
-  assert.match(await page.locator('#answer').textContent(), /All projects/);
-  await choose(page, 'footer [role=combobox]', 'Task');
-  const picker = page.locator('footer').getByRole('button', { name: /^Project/ });
-  const create = page.getByRole('button', { name: 'Create', exact: true });
+  const input = page.getByRole('textbox', { name: 'New record' });
+  const picker = page.locator('.o-composer').getByRole('button', { name: /^Project/ });
+  const create = page.getByRole('button', { name: 'Add', exact: true });
   // A browser with storage switched off still shows the composer.
   await page.evaluate(() => { Storage.prototype.getItem = () => { throw new Error('Storage is off'); }; });
   await input.fill('Refund webhook retries');
@@ -431,7 +424,7 @@ test('Home asks where a new task goes and then offers the project used last', {
   await picker.click();
   await page.locator('.menu').getByRole('button').filter({ hasNotText: 'Personal' }).first().click();
   await input.press('Enter');
-  await page.waitForSelector('article');
+  await page.locator('.o-toast', { hasText: 'Added to the backlog' }).waitFor();
   const created = (await getProjects()).items.find(i => i.title === 'Refund webhook retries');
   assert.equal(created.project, 'visual-portfolio');
   t.after(() => post(projectsPath, { uuid: created.uuid, action: 'edit', before: { status: 'To do' }, changes: { status: 'Canceled' } }));
@@ -740,12 +733,9 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   assert.equal(await page.inputValue('[name=description]'), '# **Plan**\n- **Detail**\n~~~json\n{"linear-image":"example"}\n~~~');
   assert.equal(await body.locator('.embedded').count(), 0);
-  await page.locator('.metadata > summary').tap();
-  await page.getByRole('button', { name: 'Assignee' }).tap();
-  await page.getByRole('button', { name: 'Unassigned' }).tap();
-  await page.getByRole('button', { name: 'Save details' }).tap();
-  await page.waitForSelector('.metadata [role=status]:text-is("Saved on this device")');
-  assert.equal((await current()).assignee, null);
+  await page.getByRole('button', { name: 'Assignee: Outside team' }).tap();
+  await page.getByRole('button', { name: 'Nobody' }).tap();
+  await until(async () => (await current()).assignee === null);
 });
 
 
@@ -772,22 +762,22 @@ test('current work stays separate from closed work and exact search opens an arc
   const project = '/projects?project=visual-portfolio';
   const visible = async path => {
     await page.goto(url(path));
-    await page.waitForSelector('main a[href*="item=record-"]');
+    await page.waitForSelector('.o-page a[href*="item=record-"]');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
-    return page.locator('main a[href*="item=record-"]').evaluateAll(rows => rows.map(a => new URL(a.href).searchParams.get('item')));
+    return page.locator('.o-page a[href*="item=record-"]').evaluateAll(rows => rows.map(a => new URL(a.href).searchParams.get('item')));
   };
-  for (const path of ['/', '/projects?view=people', project,
-    ...['plans', 'people', 'activity'].map(bucket => project + '&bucket=' + bucket)]) {
+  // Addresses saved before the lists were tabs open the same lists.
+  for (const path of ['/', '/projects?view=people', '/projects?person=Robin', project, project + '&tab=backlog', project + '&bucket=plans']) {
     assert.deepEqual(await visible(path), ['record-0'], path);
   }
-  assert.deepEqual(await visible(project + '&bucket=library'), ['record-4']);
-  assert.deepEqual(await visible('/projects?person=Robin'), ['record-4', 'record-0']);
   for (const path of [project, '/projects?person=Robin']) {
+    assert.deepEqual(await visible(path + '&bucket=library'), ['record-4']);
     assert.deepEqual(await visible(path + '&bucket=completed'), ['record-3', 'record-2', 'record-1']);
-    await page.getByRole('link', { name: 'Archive 2' }).tap();
-    await page.locator('main a[href*="item=record-6"]').waitFor();
+    await page.getByRole('link', { name: /^Archive/ }).tap();
+    await page.locator('.o-page a[href*="item=record-6"]').waitFor();
     assert.deepEqual(await visible(path + '&bucket=archive'), ['record-6', 'record-5']);
   }
+  await page.getByRole('button', { name: 'Projects', exact: true }).tap();
   await page.getByRole('button', { name: 'Search', exact: true }).tap();
   const search = page.getByRole('searchbox', { name: 'Search projects' });
   await search.waitFor();
@@ -816,18 +806,17 @@ test('current work stays separate from closed work and exact search opens an arc
   await search.press('Enter');
   await page.waitForSelector('article');
   assert.equal(await page.inputValue('[name=title]'), 'Archived gallery');
-  assert.equal(await page.locator('.crumbs > span').innerText(), 'TEST-15 · Archived');
-  await page.locator('.metadata > summary').tap();
+  assert.equal(await page.locator('.o-id').innerText(), 'TEST-15 · Archived');
   await page.getByRole('button', { name: 'Restore', exact: true }).tap();
-  await page.locator('.crumbs > span').getByText('TEST-15', { exact: true }).waitFor();
-  assert.equal((await getProjects()).items.find(i => i.uuid === 'record-5').bucket, 'library');
+  await until(async () => (await getProjects()).items.find(i => i.uuid === 'record-5').bucket === 'library');
+  assert.equal(await page.locator('.o-id').innerText(), 'TEST-15');
   const picker = page.getByRole('button', { name: 'Assignee', exact: true });
   await picker.tap();
   await page.getByLabel('Search Assignee').press('Escape');
   await page.locator('.menu').waitFor({ state: 'detached' });
   assert.equal(await picker.evaluate(node => document.activeElement === node), true);
-  assert.equal(await page.locator('.metadata').evaluate(node => node.open), true);
-  await page.locator('.metadata > summary').tap();
+  assert.equal(await page.locator('.o-id').isVisible(), true);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('button', { name: 'Search', exact: true }).focus();
   await page.keyboard.press('Enter');
   await search.fill('test-11');
@@ -836,7 +825,7 @@ test('current work stays separate from closed work and exact search opens an arc
   assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
 });
 
-test('picker shortcuts cannot submit an edit and new work follows a moved record', {
+test('a picker takes a keyboard choice and an unsent comment follows a moved record', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   seed([{ ...sourceItem, uuid: 'movable' }]);
@@ -847,25 +836,21 @@ test('picker shortcuts cannot submit an edit and new work follows a moved record
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(url('/projects?item=movable&project=unknown'));
-  await choose(page, 'footer [role=combobox]', 'Task');
-  await page.locator('footer textarea').fill('Already drafted');
-  await page.getByRole('button', { name: 'Project', exact: true }).click();
+  const comment = page.getByRole('textbox', { name: 'Comment' });
+  await comment.fill('Already drafted');
+  const moved = async () => (await getProjects()).items.find(i => i.uuid === 'movable');
+  await page.locator('.o-props').getByRole('button', { name: 'Project', exact: true }).click();
   await page.getByRole('button', { name: 'Personal', exact: true }).click();
+  await until(async () => (await moved()).project === 'personal');
   await page.getByRole('button', { name: 'Assignee', exact: true }).click();
   const input = page.getByLabel('Search Assignee');
   await input.fill('Alex');
   await input.press('Control+Enter');
-  await page.getByRole('button', { name: 'Save details' }).click();
-  await page.waitForSelector('.crumbs a[href*="project=personal"]');
-  assert.equal((await getProjects()).items.find(i => i.uuid === 'movable').assignee, 'Alex');
-  assert.equal(await page.getByRole('button', { name: 'Create', exact: true }).isDisabled(), true);
-  assert.equal(await page.locator('footer textarea').isEditable(), true);
-  await page.getByRole('button', { name: 'Use Personal' }).click();
-  assert.equal(await page.locator('footer textarea').inputValue(), 'Already drafted');
-  await page.locator('footer textarea').fill('Follow up on the move');
-  await page.locator('footer textarea').press('Enter');
-  await page.waitForURL(/item=(?!movable)/);
-  assert.equal((await getProjects()).items.find(i => i.title === 'Follow up on the move').project, 'personal');
+  await until(async () => (await moved()).assignee === 'Alex');
+  assert.equal(await comment.inputValue(), 'Already drafted');
+  await comment.press('Enter');
+  await page.locator('.comment', { hasText: 'Already drafted' }).waitFor();
+  assert.equal((await moved()).comments.at(-1).body, 'Already drafted');
 });
 
 test('a forged Host is refused, and a write needs the token', async () => {

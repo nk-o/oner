@@ -3,6 +3,7 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { buckets, closed, homeBucket, isMedia, kinds, priorities, priorityLevel, priorityOf, statuses } from '../ui/project-model.mjs';
+import { changeDesk, readDesk } from './desk.mjs';
 import { archiveMark, archiveState, fileRecords, storedBucket } from './project-archive.mjs';
 import { changeImage, imageAction, privateImages, privateLogo } from './project-images.mjs';
 import { mediaTypes, saveProjectMedia } from './project-media.mjs';
@@ -42,6 +43,17 @@ function invalidParent(items, parentId, project, child) {
   }
 }
 
+const isQuestion = question => Array.isArray(question?.choices) && question.choices.length > 0 && question.choices.length <= 6 &&
+  question.choices.every(c => present(c?.label) && c.label.length <= 200 && (c.status === undefined || statuses.includes(c.status))) &&
+  new Set(question.choices.map(c => c.label.trim())).size === question.choices.length;
+
+// The question a record waits on: its newest one, until a comment answers it or the record closes.
+function openQuestion(item) {
+  const asked = item.comments.findLast(c => c.question);
+  if (!asked || closed(item) || item.comments.some(c => c.answerTo === asked.id)) return null;
+  return { id: asked.id, text: asked.body, choices: asked.question.choices, author: asked.author, executor: asked.executor ?? null, askedAt: asked.createdAt };
+}
+
 function invalidEditField(key, value) {
   if (Object.hasOwn(fields, key) && fields[key](value)) return;
   return key === 'status' ? { status: 400, reason: 'status', error: `Choose a status: ${statuses.join(', ')}.` }
@@ -76,9 +88,24 @@ function apply(body, items, local, available, roster) {
     const comments = edit?.comments ?? [];
     const saved = comments.find(c => c.id === body.id);
     if (saved) return saved.body === body.text ? { uuid } : conflict;
+    const { question, answerTo, choice } = body;
+    if (question !== undefined && (!isQuestion(question) || body.agentActivity || answerTo !== undefined)) {
+      return { status: 400, reason: 'invalid', error: 'Give a visible question 1 to 6 choices, each with its own label.' };
+    }
+    const asked = answerTo === undefined ? undefined : item.comments.find(c => c.id === answerTo && c.question);
+    const picked = asked?.question.choices.find(c => c.label === choice);
+    if (answerTo !== undefined && !asked || choice !== undefined && !picked) {
+      return { status: 400, reason: 'invalid', error: 'Answer a question on this record with one of its choices or your own text.' };
+    }
+    // A page left open cannot settle a newer question it does not show.
+    if (asked && (item.comments.some(c => c.answerTo === answerTo) || item.comments.findLast(c => c.question) !== asked)) {
+      return { status: 409, reason: 'answered', error: 'This question was already answered or replaced.' };
+    }
+    if (picked?.status && !closed(item)) patch.status = picked.status;
     patch.comments = [...comments, { id: body.id, author: roster?.me ?? 'Me', ...(present(body.client) && { client: body.client }),
       ...(present(body.client) && present(body.executor) && { executor: body.executor }),
-      ...(body.agentActivity === true && { agentActivity: true }), body: body.text, createdAt: updatedAt }];
+      ...(body.agentActivity === true && { agentActivity: true }), ...(question && { question }), ...(asked && { answerTo }),
+      body: body.text, createdAt: updatedAt }];
   } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
     const conflicts = {};
     for (const [key, value] of Object.entries(body.changes)) {
@@ -238,9 +265,15 @@ export function projects(body) {
   if (!body) {
     const me = roster?.me ?? 'Me';
     const work = liveWork(me);
-    return { projects, aliases, avatar, people: roster?.people ?? [], me, items: items.map(item => ({ ...item, working: work.get(item.uuid) ?? null })), warning: warnings.join(' ') || undefined };
+    const desk = readDesk(warnings);
+    const open = new Set(items.filter(item => !closed(item) && item.bucket !== 'archive').map(item => item.uuid));
+    return { projects, aliases, avatar, people: roster?.people ?? [], me,
+      items: items.map(item => ({ ...item, working: work.get(item.uuid) ?? null, question: openQuestion(item) })),
+      next: desk.next.filter(uuid => open.has(uuid)).map(uuid => ({ uuid })), notes: desk.notes, warning: warnings.join(' ') || undefined };
   }
   if (body.scope !== undefined) return changed;
+  if (body.action === 'note' && requestId(body.id)) return changeDesk(body);
+  if (body.action === 'next') return items.some(item => item.uuid === body.uuid) ? changeDesk(body) : missing;
   if (['project', 'person', 'me'].includes(body.action)) {
     const result = organize(body, local, projects, roster);
     if (result.error) return result;

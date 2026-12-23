@@ -131,13 +131,18 @@ const tools = {
     },
   },
   comment_record: {
-    summary: 'Add a comment to a record. With agentActivity true it is a note for agents: the app hides it from people, and read_record returns it to the next agent. A comment a person asked you to write, a question, or a result stays visible',
+    summary: 'Add a comment to a record. To ask a person something, give `question` with ready answers: the record then waits at the top of their Today until they answer, and report_work or read_record returns the answer. With agentActivity true it is a note for agents: the app hides it from people, and read_record returns it to the next agent. A comment a person asked you to write, a question, or a result stays visible',
     input: object({ id: string('Record id or uuid'), operation, text: string('Markdown text'), agentActivity: { type: 'boolean' },
-      executor: string('Who writes, as "Agent · Model", such as "Amp · Claude Opus 5.5"; required from an agent') }, ['id', 'text']),
-    run: ({ id, operation: op = randomUUID(), text, agentActivity, executor }) => {
+      executor: string('Who writes, as "Agent · Model", such as "Amp · Claude Opus 5.5"; required from an agent'),
+      question: { ...object({ choices: { type: 'array', minItems: 1, maxItems: 6, items: object({ label: string('The answer'),
+        status: string('The status the record takes when a person picks this answer', { enum: statuses }) }, ['label']) } }, ['choices']),
+        description: 'Makes the comment a question; a person picks a choice or writes their own' },
+      answerTo: string('The id of the question this comment answers'),
+      choice: string('The label of the picked choice, whose status the record then takes') }, ['id', 'text']),
+    run: ({ id, operation: op = randomUUID(), text, agentActivity, executor, question, answerTo, choice }) => {
       if (client && !executor?.trim()) refuse('Give an executor, such as "Amp · Claude Opus 5.5".');
       const { uuid } = record(local(), id);
-      written(local({ action: 'comment', operation: op, uuid, id: op, text, client, agentActivity, executor: client && executor.trim() }));
+      written(local({ action: 'comment', operation: op, uuid, id: op, text, client, agentActivity, executor: client && executor.trim(), question, answerTo, choice }));
       renewWork(uuid, client);
       return record(local(), uuid);
     },
@@ -162,15 +167,25 @@ const tools = {
     },
   },
   report_work: {
-    summary: 'Keep your work session live; call it at least every few minutes while you work',
+    summary: 'Keep your work session live; call it at least every few minutes while you work. `answers` holds every answer people gave to questions on the record, oldest first',
     input: object({ session: string('The id start_work returned') }, ['session']),
-    run: ({ session }) => answer(changeWork(sessions => {
-      const found = sessions.find(s => s.id === session) ?? refuse('No such work session.');
-      // A silent session stays ended: Working must not come back for a session that died.
-      if (!isLive(found)) refuse('This work session ended. Call start_work again.');
-      found.seenAt = new Date().toISOString();
-      return found;
-    })),
+    run: ({ session }) => {
+      const work = changeWork(sessions => {
+        const found = sessions.find(s => s.id === session) ?? refuse('No such work session.');
+        // A silent session stays ended: Working must not come back for a session that died.
+        if (!isLive(found)) refuse('This work session ended. Call start_work again.');
+        found.seenAt = new Date().toISOString();
+        return found;
+      });
+      const comments = local().items.find(item => item.uuid === work.record)?.comments ?? [];
+      return { ...answer(work), answers: comments.filter(c => c.answerTo).map(c => ({
+        question: comments.find(asked => asked.id === c.answerTo)?.body ?? '', text: c.body, author: c.author, at: c.createdAt })) };
+    },
+  },
+  list_next: {
+    summary: 'The local records this person put in Next, first to do first, as uuids for read_record',
+    input: object({}),
+    run: () => ({ next: local().next.map(({ uuid }) => uuid) }),
   },
   end_work: {
     summary: 'End your work session when the work is done, paused or stopped',

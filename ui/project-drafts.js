@@ -51,7 +51,7 @@ export async function projectDrafts(profile) {
           if (owner[2] !== address[2] && !(unavailable && value.values.bookmark === address[2])) return [];
           if (owner[3] !== address[3] && !unavailable && !value.privateCopy) return [];
           const own = includeOwn && key === keyFor(owner);
-          return [{ ...value, previousConnection: owner[1] !== address[1], ...(own && { ownedAddress: owner }) }];
+          return [{ ...value, slot: key, previousConnection: owner[1] !== address[1], ...(own && { ownedAddress: owner }) }];
         } catch { return []; }
       }).sort((a, b) => b.time - a.time);
     },
@@ -65,6 +65,12 @@ export async function projectDrafts(profile) {
         localStorage.removeItem(key);
         recent.delete(JSON.stringify(address));
       }
+    },
+    // A recovered draft leaves its old place, unless the tab that wrote it is still open.
+    take(slot) {
+      void navigator.locks?.request(prefix + slot.slice(slot.lastIndexOf(':') + 1), { ifAvailable: true }, lock => {
+        if (lock) localStorage.removeItem(slot);
+      });
     },
     saveCopy(address, id, value) {
       localStorage.setItem(keyFor(address, 'copy-' + id), JSON.stringify({ ...value, privateCopy: true, time: Date.now() }));

@@ -1,89 +1,91 @@
 # Oner design
 
-The application lives in `ui/components/`. Use the tokens in `style.css` and the
+The application lives in `ui/components/`. Use the tokens in `style.css` and `desk.css` and the
 shared controls in `controls.tsx` for work and settings.
 
 ## Direction
 
-- Keep one light surface, local Geist at 15px with a 1.5 line height, and system
-  monospace for paths and code. Use dark ink, quiet secondary text, thin neutral
-  borders and an open reading column. Reserve color for identity, work kind,
-  status, danger and focus.
-- Keep the header visible and align the reading column and bottom input. Home
-  uses the narrower Stacks layout with two rows per project and an explicit
-  expansion control. Lead with the kind, then the title, then the status.
-  Project marks, round person initials and status icons have separate meanings.
-- Use the same row for the same record in search, lists and filtered views.
-  Row content aligns with its heading. Extend the hover fill equally on both
-  sides. Hover, focus, selection and a visible scrollbar never move the text.
-  Use transparent tracks and show thumbs only on hovered scrollable panes.
-- Match T3 Codex elevation. Use `--shadow-sm` on controls, `--shadow-md` on a
-  raised pane, `--shadow-menu` on menus and `--shadow-lg` on dialogs. Keep resting lists flat.
+- Keep one light surface, local Geist at 15px and system monospace for paths and code. Dark ink,
+  quiet secondary text, almost no lines: space, section titles and soft fills separate things.
+  Reserve color for the type of work, status, live work, what waits on a person, danger and focus.
+- A person opens Oner now and then to see what matters. Today answers that; everything else is one
+  step away and says so with a count, never with a pile.
+- Every list uses the same row (`Row` in `list.tsx`): 42px high, 27px type artwork first, the title
+  on one line, and at the end only what this list needs. No caption under a title. A row never
+  repeats what its section already says.
+- Hover, focus, selection and a visible scrollbar never move the text. A row's actions replace its
+  end on hover and stay in view on touch.
+- Section titles are 18px and dark, with a quiet count.
+- `--lift` raises small controls, `--float` the input, cards and notes, `--shadow-menu` menus and
+  `--shadow-lg` dialogs. Resting lists stay flat.
 
-## Projects
+## Layout
 
-Open records on their own pages. Put the editable title, description, materials
-and discussion in the reading column. Keep status and ownership in a collapsible
-right inspector with aligned values. Use the same pane for a project's purpose,
-links, repositories and related projects. Fold provenance and relationships.
-Collapse the pane on small screens. Keep the formatting tools off the page until
-the reader selects text. Focus must not add a stripe or change the text inset.
+The sidebar lists projects: those that wait, run or are next lead, then the ones touched in the
+last two weeks, and the rest fold behind a count. The order holds while the person works. It has no
+border; its edge shows only under the pointer, drags between 208 and 380px, and past the smallest
+width becomes a rail of logos. A red count means the project waits on a person, a blue dot that an
+agent works in it. Below 760px the sidebar is a drawer.
 
-Finished work leaves Completed for the archive 30 days after it closed. Keep the archive
-one quiet link with a count beside Completed's first heading. Offer Restore on an archived
-record and archive through Filed in. Search lists the archive last.
+Four tabs hold every list, for one project or all: Today, Backlog, Documents, History. The faces
+beside them narrow any list to one person. The project's name opens its details: logo, access,
+links, rules for agents, and the move to Oner Cloud.
 
-Use workspace names to distinguish matching project or person names, or to identify
-the workspace involved in an action or group when several are connected.
+A record opens on a card beside its list, and Settings in a window over it. Both keep the list they
+were opened from, and the cross or Escape returns to it. Fields on the card save at once. Title and
+description keep Save changes and a draft. More details holds the rest.
 
-Projects is the one list of projects: a group per Oner Cloud workspace, then On this
-computer, in a project's task-list layout with the same title, group headings with a
-count, and rows that hold the project mark and name only. Who can see a project shows in
-its details. Signed out, a quiet sign-in panel stands in for team projects. A team project's details add its rules for agents, required
-first, and its open agent tasks.
+## Today, Backlog, History
+
+- Waiting on you leads: questions first, then Needs decision, then In review. One question lies open
+  at a time with its ready answers, and an answer opens the next one.
+- In progress shows a small spinner and the time only while an agent's session is live.
+- Next is the person's own order, sorted by dragging or from the row's menu.
+- When nothing waits, Today offers four tasks from the backlog instead of an empty page.
+- The backlog is never a table. It filters by type artwork, groups by project, type, plan, assignee
+  or status, or stands in columns by type. A row ends with a priority only when it is High or Urgent
+  and with a status only when it is unusual. New records to sort wait behind one line and are dealt
+  one at a time.
+- Picking the artwork selects a row, and the input turns into actions for the picked ones.
+- Every change made from a list offers Undo.
+- History shows the last 30 days by day. The archive is one quiet link with a count at its end, and
+  Restore stands on an archived record. Search lists the archive last.
+
+Lists show main tasks. A subtask folds into a main task listed with it and stays a row of its own
+only when it waits on a person or someone else owns it. The main task shows a small ring with
+done/total that opens its subtasks, and stays in reach while the row's actions show.
+
+## The input and the agent
+
+One input stays at the bottom. Without an agent the person picks the type, the project and the
+place; a project named in the text files it. With their own agent connected they only type. The
+agent reads and proposes, the page saves. Each request gets a card above the input: what it is
+doing, a question with ready answers, or what it did and why, with the project, priority and place
+to correct and Undo. A finished card leaves by itself after 20 seconds unless it is in use. A
+failed one keeps the words and offers Try again and Add as is.
+
+## Notes
+
+Notes are private, on a small card in the corner. It opens and closes with its button or its cross,
+has no pin, and is still there after a reload. A record or the columns take its place for a while.
 
 ## Unsaved edits
 
-One header line names what did not save on every page. It opens a list over the page
-and never moves content. Below 645px of header width it keeps the icon and the number.
-Use `--danger` only on its icon. Stay quiet while edits are offline and waiting, and show
-nothing for an edit on its way. The line says All saved for a moment, then leaves.
-
-Each entry names the record, what did not save, why, and one action that can help.
-Offer Retry only when repeating can succeed. Discard waits six seconds for Undo and then
-keeps the text as a draft on the record. Choosing the team version keeps the writer's text
-the same way. Add a new sync state to this list. Never put a notice above the content.
+A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
+an ended session, and opens a list over the page. Never put a notice above the content. A change
+that did not save goes back and says why in the toast, and text that did not save stays in its form.
 
 ## Controls
 
-Use the searchable picker for people and projects and the short select for
-fixed choices. Use Base UI portals for floating controls, short delayed tooltips
-and named actions. Keep a visible keyboard focus, a touch path for each action
-and Escape scoped to the innermost open control. Long menus scroll within the
-viewport. Keep the submit action visible above the software keyboard.
+Use the searchable picker for people and projects and the short select for fixed choices. Use Base
+UI portals for floating controls, short delayed tooltips and named actions. Keep a visible keyboard
+focus, a touch path for each action and Escape scoped to the innermost open control. Long menus
+scroll within the viewport. Keep the submit action visible above the software keyboard.
 
-## Project rows and actions
+Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Only
+Done has a solid fill. Show an unknown status by name with the neutral icon. Use workspace names
+only to tell matching projects or people apart, or to name the workspace an action involves when
+several are connected.
 
-Use a 560px Home column with 22px between stacks. Give project links and
-expansion counts neutral 36px pills with a 5px gap before the chevron. Rotate
-the expansion chevron when the list opens. Use 31px type artwork and 17px
-titles in 50px Home rows, 21px artwork and 15px titles in 48px project rows.
-Keep a 14px gap and a 10px hover extension on both sides. On narrow screens
-reduce the artwork and gap before reducing the touch target.
-
-Work type leads. A 21px status icon ends the row. Keep its name available
-on hover, keyboard focus and to screen readers. Use text alongside the icon
-in pickers and details. A plan or date never substitutes for status. Only
-Done has a solid fill. Needs decision and then In review lead Home and a project's
-lists, because both wait on a person. Show an unknown status by name with the neutral icon.
-
-Lists show main tasks. A subtask folds into a main task listed with it and stays a row of
-its own only when it needs a decision or someone else owns it, with "Part of" and the main
-task under its title. The main task shows an ink progress ring with done/total before the
-assignee, counting every level. Hover, focus or a tap opens its open subtasks over the page;
-finished ones stay folded.
-
-Use Hugeicons for actions and Lucide for arrows, chevrons and angular symbols.
-Center vectors with the text and adjacent tools, including the block picker
-in the editor. Keep the composer round with a 28px radius, 7px inset and a
-39px send button. Its shadow stays lighter than a floating menu.
+Use Hugeicons for actions and Lucide for arrows, chevrons and angular symbols. Center vectors with
+the text and adjacent tools.

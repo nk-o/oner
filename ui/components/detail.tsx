@@ -1,13 +1,12 @@
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Status, statusOptions } from './status';
+import { ChevronDown } from 'lucide-react';
+import { Status } from './status';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { buckets, closed, contentLink, homeBucket, isDocument, kinds, mediaPath, priorities, priorityLevel, relatedItem } from '../project-model.mjs';
+import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs';
 import { bareLink } from './link';
-import { Picker, Summary } from './controls';
 import { Description } from './editor';
 import { DraftCopy, Edit } from './forms';
-import { agents, archived, cap, choices, clean, completed, Context, current, path, recordPath, useProjects, when, type RecordItem } from './model';
-import { Agent, External, Initial, ItemRow, Kind, Mark, ProjectPicker, ProjectRow } from './rows';
+import { agents, clean, Context, recordPath, useProjects, when, type RecordItem } from './model';
+import { Agent, External, Initial, ItemRow } from './rows';
 
 function TextBlock({text,item}: {text:string; item:RecordItem}) {
   return <div className="prose">{clean(text).split('\n').map((line,i) => {
@@ -34,7 +33,7 @@ function TextBlock({text,item}: {text:string; item:RecordItem}) {
   })}</div>;
 }
 
-function CopyPrompt({item}: {item: RecordItem}) {
+export function CopyPrompt({item}: {item: RecordItem}) {
   const [copied,setCopied] = useState(false);
   const [manual,setManual] = useState('');
   return <div className="copy">
@@ -47,100 +46,6 @@ function CopyPrompt({item}: {item: RecordItem}) {
     {manual ? <label>Select and copy the prompt<textarea aria-label="Copy manually" readOnly value={manual}
       autoFocus onFocus={event => event.currentTarget.select()}/></label> : copied && <span role="status">Copied</span>}
   </div>;
-}
-
-const labels = {status:'Status',assignee:'Assignee',executor:'Executor',project:'Project',bucket:'Filed in',kind:'Kind',plan:'Plan',priority:'Priority',parentId:'Main task'};
-type Key = keyof typeof labels;
-// An archived main task would take its open subtasks out of sight.
-const {archive,...openBuckets} = buckets;
-
-// Pull requests named anywhere on the record: its source, files, text and discussion.
-const pulls = (item: RecordItem) => [...new Set([item.url, ...(item.attachments ?? []).map(a => a.url), item.description, ...item.comments.map(c => c.body)]
-  .join('\n').matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g))].map(m => ({url: m[0], title: m[1] + '#' + m[2]}))
-  .filter((pr,i,list) => list.findIndex(other => other.url === pr.url) === i);
-
-export function Properties({item}: {item: RecordItem}) {
-  const {roster,workspaceLabel,items,projects,projectFor,originals,original,subtasks,parentOf} = useProjects();
-  const names = roster(item.scope);
-  const scoped = items.filter(i => i.scope === item.scope && current(i));
-  const executors = ['Codex','Claude Code','Grok',...scoped.flatMap(i => i.executor || [])];
-  const plans = scoped.flatMap(i => i.project === item.project && i.plan || []);
-  // A main task comes from the same project and is never this record or one below it.
-  const below = new Set(subtasks(item));
-  const main = parentOf(item);
-  const mains: RecordItem[] = scoped.filter(i => i.project === item.project && i !== item && !below.has(i) && !closed(i) && !isDocument(i.kind));
-  if (main && !mains.includes(main)) mains.push(main);
-  const options = {
-    status:statusOptions(item.status),assignee:{'':'Unassigned',...Object.fromEntries(names.map(name => [name,name]))},
-    executor:{'':'None',...choices(executors)},bucket:item.openSubtasks ? openBuckets : buckets,kind:choices(kinds),plan:{'':'None',...choices(plans)},
-    priority:{'':'None',...choices(priorities)},parentId:{'':'None',...Object.fromEntries(mains.map(i => [i.id,i.title]))},
-  };
-  const keys = Object.keys(labels) as Key[];
-  const fields = Object.fromEntries(keys.map(key => [key,(key === 'priority' ? priorityLevel(item.priority) : item[key]) ?? '']));
-  const teamName = workspaceLabel(item.scope);
-  const extra: Record<string,ReactNode> = {Topic:item.groupTitle,Area:item.area,Milestone:item.milestone,Labels:item.labels?.join(', '),
-    Creator:item.creator,Updated:when(item.updatedAt),'Import note':item.reason};
-  if (item.assignee && !names.includes(item.assignee)) extra['Original assignee'] = item.assignee;
-  if (item.url) extra.Source = <External url={item.url} title={item.id} item={item}/>;
-  // The main task and subtasks have their own places, so Related keeps the rest.
-  const links = new Map<string,{id:string; other?:RecordItem}>();
-  for (const id of item.related ?? []) {
-    const other = relatedItem(originals,id,item);
-    links.set(other ? recordPath(other) : id,{id,other});
-  }
-  // Agents name their pull requests in hidden notes; the person still needs the links.
-  const requests = pulls(original ?? item);
-  const connections = projects.filter(p => item.relatedProjects?.includes(p.id));
-  const field = (key: Key, node: ReactNode) => <div key={key} className="field"><small>{labels[key]}</small>{node}</div>;
-  return <>
-    <div className="identity"><Kind item={item} size={42}/><strong>{cap(item.kind)} · {item.id}</strong>
-      <small>{item.readOnly ? [teamName, 'Read only'].filter(Boolean).join(' · ') :
-        item.shared ? 'Shared with ' + (teamName ?? 'your team') : 'Edits stay on this device'}</small>
-    </div>
-    {item.readOnly ? <>
-      <div className="quick"><CopyPrompt item={item}/></div>
-      <DraftCopy item={item} surface="Save details" label="Unsaved details"/>
-      <div className="sheet">{keys.map(key => field(key, key === 'project' ? projectFor(item.project)?.name :
-        key === 'status' ? <span className="status"><Status value={item.status}/>{item.status}</span> :
-        key === 'bucket' ? buckets[item.bucket as keyof typeof buckets] :
-        key === 'kind' ? cap(item.kind) : key === 'priority' ? priorityLevel(item.priority) ?? 'None' : key === 'executor' && item.executor ? <span className="status"><Agent name={item.executor} size={16}/>{item.executor}</span> :
-        key === 'parentId' ? main ? <a href={recordPath(main)}>{main.title}</a> : 'None' :
-        item[key] || (key === 'assignee' ? 'Unassigned' : 'None')))}</div>
-    </> : <Edit item={item} fields={fields} label="Save details">{(values,edit,dirty) => <>
-      <div className="quick">
-        {['In progress','Paused'].includes(values.status) && <button type="button" disabled={dirty}
-          onClick={() => edit('status',values.status === 'Paused' ? 'In progress' : 'Paused',true)}>
-          {values.status === 'Paused' ? 'Continue' : 'Pause'}
-        </button>}
-        {archived(item) && values.bucket === 'archive' && <button type="button" disabled={dirty}
-          onClick={() => edit('bucket',homeBucket(item.kind),true)}>Restore</button>}
-        <CopyPrompt item={item}/>
-      </div>
-      <div className="sheet">{keys.map(key => field(key, key === 'project' ?
-        <ProjectPicker value={values.project} item={item} onChange={value => edit(key,value)}/> :
-        <Picker label={labels[key]} value={values[key]} options={options[key]}
-          separateAt={key === 'status' ? 'Backlog' : undefined}
-          onChange={value => edit(key,value)}
-          searchable={['assignee','executor','plan','parentId'].includes(key)} custom={['executor','plan'].includes(key)}
-          searchText={key === 'parentId' ? id => id : undefined}
-          missing={key === 'assignee' ? 'Outside team' : key === 'parentId' ? values.parentId : undefined}
-          icon={key === 'assignee' ? name => name && names.includes(name) && <Initial name={name} scope={item.scope}/> :
-            key === 'status' ? value => <Status value={value}/> :
-            key === 'parentId' ? id => { const task = mains.find(i => i.id === id); return task && <Status value={task.status}/>; } :
-            key === 'executor' ? value => value && <Agent name={value} size={16}/> : undefined}/>))}</div>
-    </>}</Edit>}
-    {Object.values(extra).some(Boolean) && <details><Summary>Source and details</Summary>
-      {Object.entries(extra).map(([key,value]) => value && <div key={key} className="field"><small>{key}</small>{value}</div>)}
-    </details>}
-    {!!(links.size + connections.length) && <details><Summary>Related · {links.size + connections.length}</Summary>
-      {connections.map(p => <ProjectRow project={p} key={p.id}/>)}
-      {[...links].map(([href,{id,other}]) => <p key={href}>{other ?
-        <a href={href}>{id} · {other.agentActivity && !agents ? 'Agent record' : other.title}</a> : id}</p>)}
-    </details>}
-    {!!requests.length && <div className="sheet links"><div className="field"><small>Pull requests</small><div>
-      {requests.map(pr => <a key={pr.url} href={pr.url} target="_blank" rel="noreferrer">{pr.title}</a>)}
-    </div></div></div>}
-  </>;
 }
 
 function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
@@ -218,9 +123,7 @@ function Subtasks({item}: {item: RecordItem}) {
 }
 
 export function Article({item}: {item: RecordItem}) {
-  const {projectFor,projectLabel,original,parentOf} = useProjects();
-  const main = parentOf(item);
-  const project = projectFor(item.project);
+  const {original} = useProjects();
   const discussion = useRef<HTMLDivElement>(null);
   const follow = useRef(location.hash === '#discussion');
   // Notes open in place: a new address would rebuild the page and lose the reader's place.
@@ -232,16 +135,13 @@ export function Article({item}: {item: RecordItem}) {
   return <article onScroll={event => {
     if (discussion.current) follow.current = discussion.current.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().bottom;
   }}>
-    <div className="crumbs"><a href={path({project:item.project,bucket:completed(item) ? 'completed' : item.bucket})}><Mark id={item.project}/>
-      <span>{project ? projectLabel(project) : 'Unavailable project'}</span></a>
-      {main && <><ChevronRight size={14}/><a href={recordPath(main)}><span>{main.title}</span></a></>}
-      <ChevronRight size={14}/><span>{item.id}{item.agentActivity && ' · Agent record'}{archived(item) && ' · Archived'}</span><div className="editor-actions"/></div>
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
       <h1>{item.title}</h1><Description ready={ready} value={item.description} item={item}/></> :
       <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit,dirty,busy) => <>
         <Title value={values.title} edit={value => edit('title',value)}/>
         <Description ready={ready} busy={busy} item={item} value={values.description} onChange={value => edit('description',value)}/>
       </>}</Edit>}
+    {!item.readOnly && <div className="editor-actions"/>}
     <Subtasks item={item}/>
     {!!item.attachments?.length && <h2>Materials</h2>}
     {item.attachments?.map(({localFile,url,title,mediaScope},i) => {

@@ -101,6 +101,27 @@ test('sign-in from Settings, then team projects, records and comments come from 
   assert.equal(comment.status, 200);
   assert.equal((await state()).records[recordSeed.uuid].comments.at(-1).author, 'Alex Member');
 
+  const answered = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'Ship it', answerTo: 'c-1', choice: 'Ship it', project: team, team: version });
+  assert.equal(answered.status, 200);
+  const { answerTo, choice } = (await state()).records[recordSeed.uuid].comments.at(-1);
+  assert.deepEqual([answerTo, choice], ['c-1', 'Ship it']);
+
+  // Next and notes hold what each side keeps: team entries in the cloud, local ones on this computer.
+  const mine = { uuid: 'bbbbbbbb-0000-4000-8000-000000000002' };
+  const note = randomUUID();
+  await post('/api/projects', { action: 'next', ...mine });
+  await post('/api/projects', { action: 'next', uuid: created, team: version });
+  await post('/api/projects', { action: 'next', uuid: recordSeed.uuid, after: null, team: version });
+  await post('/api/projects', { action: 'note', id: randomUUID(), add: true, text: 'Local' });
+  await post('/api/projects', { action: 'note', id: note, add: true, text: 'Team', team: version });
+  await post('/api/projects', { action: 'note', id: note, done: true, team: version });
+  const desk = await read();
+  assert.deepEqual(desk.next, [{ uuid: recordSeed.uuid, scope }, { uuid: created, scope }, mine]);
+  assert.deepEqual(desk.notes.map(n => [n.text, n.done, n.scope]), [['Team', true, scope], ['Local', false, undefined]]);
+  await post('/api/projects', { action: 'next', uuid: created, remove: true, team: version });
+  await post('/api/projects', { action: 'note', id: note, remove: true, team: version });
+  assert.deepEqual([(await state()).next, (await state()).notes], [[recordSeed.uuid], []]);
+
   const stale = await post('/api/projects', { action: 'edit', uuid: recordSeed.uuid, project: team, team: version, before: { status: 'Backlog' }, changes: { status: 'Done' } });
   assert.equal(stale.status, 409);
   assert.deepEqual(stale.body.conflicts, { status: 'To do' });
@@ -144,13 +165,16 @@ test('a project limited to chosen members, and a personal project moved to the c
   local.items.push(
     row(seedling, 'Order seeds', { description: `Like this ![seed](/project-media/personal/${picture})`, status: 'In progress', assignee: 'Me', executor: 'Amp', priority: { value: 2, name: 'High' },
       comments: [{ id: 'dddddddd-0000-4000-8000-000000000004', author: 'Me', body: 'Tomatoes first', createdAt: '2026-11-02T10:00:00.000Z' },
-        { id: 'dddddddd-0000-4000-8000-000000000006', author: 'Me', client: 'Amp', agentActivity: true, body: 'Next: order from the second shop', createdAt: '2026-11-02T11:00:00.000Z' }] }),
+        { id: 'dddddddd-0000-4000-8000-000000000006', author: 'Me', client: 'Amp', agentActivity: true, body: 'Next: order from the second shop', createdAt: '2026-11-02T11:00:00.000Z' },
+        { id: 'dddddddd-0000-4000-8000-000000000007', author: 'Me', client: 'Amp', body: 'Red or yellow?', question: { choices: [{ label: 'Red' }] }, createdAt: '2026-11-02T12:00:00.000Z' },
+        { id: 'dddddddd-0000-4000-8000-000000000008', author: 'Me', body: 'Red', answerTo: 'dddddddd-0000-4000-8000-000000000007', createdAt: '2026-11-02T13:00:00.000Z' }] }),
     row(recordSeed.uuid, 'Copied team record', { createdAt: '2026-11-03T10:00:00.000Z' }),
     // Local text admits what the cloud refuses; the record still moves.
     row('eeeeeeee-0000-4000-8000-000000000005', 'Imported odd one', { status: 'Triage', plan: 'p'.repeat(300), createdAt: '2026-11-04T10:00:00.000Z' }));
   writeFileSync(join(work, 'local.json'), JSON.stringify(local));
   assert.ok((await read()).projects.some(p => p.id === 'l-aaaaaaaaaaaa'));
 
+  for (const uuid of [recordSeed.uuid, seedling]) assert.equal((await post('/api/projects', { action: 'next', uuid })).status, 200);
   const move = await post('/api/projects', { action: 'move', operation: randomUUID(), project: 'l-aaaaaaaaaaaa', team: version });
   assert.equal(move.status, 200, JSON.stringify(move.body));
   const cloudData = await state();
@@ -164,7 +188,10 @@ test('a project limited to chosen members, and a personal project moved to the c
   assert.ok(cloudData.files[picture]);
   assert.deepEqual([seeds.status, seeds.assignee, seeds.executor], ['In progress', 'Alex Member', 'Amp']);
   // An agent's note moves as a note, so the next agent still finds the handoff.
-  assert.deepEqual(seeds.comments.map(c => [c.body, c.agentActivity]), [['Tomatoes first', false], ['Next: order from the second shop', true]]);
+  assert.deepEqual(seeds.comments.map(c => [c.body, c.agentActivity]), [['Tomatoes first', false], ['Next: order from the second shop', true], ['Red or yellow?', false], ['Red', false]]);
+  // A question keeps its choices and its answer, and Next keeps its order.
+  assert.deepEqual([seeds.comments[2].question, seeds.comments[3].answerTo], [{ choices: [{ label: 'Red' }] }, seeds.comments[2].id]);
+  assert.deepEqual(cloudData.next.slice(-2), [moved[1].uuid, seedling]);
   assert.deepEqual([seeds.priority, moved[2].priority ?? null], [{ value: 2, name: 'High' }, null]);
   // The team record keeps its own project and text; the copy became a record of its own.
   assert.equal(cloudData.records[recordSeed.uuid].project, projectSeed.id);

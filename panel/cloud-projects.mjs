@@ -45,8 +45,8 @@ export async function cloudProjects({ item, activity } = {}) {
   if (status === 'expired') return { status, warning: expired };
   try {
     const query = { ...(item && { item, scope: cloudScope() }), ...(cloudId(activity) && { activity }) };
-    const { projects, items, workspaces } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' } });
-    return { status, projects, items, workspaces };
+    const { projects, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' } });
+    return { status, projects, items, workspaces, next, notes };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
@@ -83,6 +83,20 @@ export async function cloudWrite(body) {
       await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { members: body.members } });
       return { id: body.project };
     }
+    if (body.action === 'next') {
+      if (!present(body.uuid)) return invalid;
+      if (body.remove) await api('DELETE', `/api/next/${record}`);
+      else await api('POST', '/api/next', { body: { record: body.uuid, after: body.after } });
+      return { uuid: body.uuid };
+    }
+    if (body.action === 'note') {
+      if (!present(body.id)) return invalid;
+      const note = `/api/notes/${encodeURIComponent(body.id)}`;
+      if (body.remove) await api('DELETE', note);
+      else if (body.add) await api('POST', '/api/notes', { body: { operation: body.id, text: body.text, done: body.done, createdAt: body.createdAt } });
+      else await api('PATCH', note, { body: { text: body.text, done: body.done } });
+      return { id: body.id };
+    }
   } catch (error) {
     return refusal(error);
   }
@@ -95,7 +109,7 @@ export async function cloudWrite(body) {
     }
     if (body.action === 'comment') {
       if (!present(body.text) || !present(body.id)) return invalid;
-      await api('POST', `/api/records/${record}/comments`, { body: { operation: body.id, text: body.text } });
+      await api('POST', `/api/records/${record}/comments`, { body: { operation: body.id, text: body.text, answerTo: body.answerTo, choice: body.choice } });
       return { uuid: body.uuid, state: 'confirmed' };
     }
     if (body.action === 'edit') {

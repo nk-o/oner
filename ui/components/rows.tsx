@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { Status } from './status';
 import { closed, contentLink, isDocument } from '../project-model.mjs';
-import { cap, path, projectSearchText, recordPath, useProjects, when, type Project, type RecordItem } from './model';
+import { cap, path, projectSearchText, recordPath, useProjects, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
 import { Icon, type IconName } from './icons';
 
@@ -18,7 +18,7 @@ const shapes: Record<string, [number,string,string,string]> = {
   document: [2,'','M3 9Q3 4 8 4H24Q29 4 29 9V24Q29 29 24 29H8Q3 29 3 24Z','M11 11h10M11 16h10m-10 5h6'],
 };
 
-function artworkKind({kind, title}: Pick<RecordItem,'kind'|'title'>) {
+export function artworkKind({kind, title}: Pick<RecordItem,'kind'|'title'>) {
   if (kind !== 'task') return kind === 'idea' ? 'preview' : kind === 'reference' ? 'document' : kind;
   const action = title.replace(/^(?:в |in )?[\p{L}\d]+\s*[:·]\s*/iu, '');
   if (/^(?:fix\b|prevent\b|repair\b|resolve\b|исправ|почин|устран|предотврат)/i.test(action)) return 'bug';
@@ -26,7 +26,8 @@ function artworkKind({kind, title}: Pick<RecordItem,'kind'|'title'>) {
   if (/^(?:preview\b|предпросмотр|предварительн)/i.test(action)) return 'preview';
   if (/^(?:export\b|share\b|экспорт|выгруз|поделит)/i.test(action)) return 'export';
   if (/^(?:add\b|show\b|restore\b|build\b|create\b|добав|показ|восстанов|реализ|созда)/i.test(action)) return 'feature';
-  return 'task';
+  if (/^(?:allow|support|improve|enhance|better|new|more|redesign|make|enable|сдела|улучш|сдвин)(?![\p{L}])/iu.test(action) || /\b(?:option|support|settings?)\b/i.test(action)) return 'feature';
+  return /\b(?:not work|doesn'?t|don'?t|can'?t|cannot|error|broken|wrong|conflict|missing|fails?|problem|issue)\b/i.test(action) ? 'bug' : 'task';
 }
 
 export function Kind({item, size}: {item: Pick<RecordItem,'kind'|'title'>; size: number}) {
@@ -90,7 +91,7 @@ export function ProjectRow({project}: {project: Project}) {
   return <a className="row" href={path({project: project.id})}><Mark id={project.id}/>{project.name}{suffix && <small>{suffix}</small>}</a>;
 }
 
-export function ItemRow({item, context = false, compact = false, activity = false, folded = false}: {item: RecordItem; context?: boolean; compact?: boolean; activity?: boolean; folded?: boolean}) {
+export function ItemRow({item, context = false, folded = false, found}: {item: RecordItem; context?: boolean; folded?: boolean; found?: string}) {
   const {projectFor, projectLabel, workspaceLabel, roster, subtasks, parentOf} = useProjects();
   const [onProgress, setOnProgress] = useState(false);
   const project = projectFor(item.project);
@@ -98,20 +99,20 @@ export function ItemRow({item, context = false, compact = false, activity = fals
     item.scope ? workspaceLabel(item.scope) ?? 'Oner Cloud' : 'Local';
   const urgent = item.priority && item.priority.value > 0 && item.priority.value <= 2 && item.priority.name;
   const main = folded && parentOf(item);
-  const meta = [urgent, context ? project && projectLabel(project) : !compact && item.executor, scope, item.agentActivity && 'Agent',
-    activity && when(item.updatedAt), main && 'Part of ' + main.title].filter(Boolean).join(' · ');
+  const meta = [urgent, context ? project && projectLabel(project) : item.executor, scope, item.agentActivity && 'Agent',
+    main && 'Part of ' + main.title].filter(Boolean).join(' · ');
   const assignee = item.assignee && roster(item.scope).includes(item.assignee) && item.assignee;
   const status = !isDocument(item.kind) && item.status;
   // A live session names who works now; the record's executor names who did the work.
   const executor = item.working?.executor ?? item.executor;
   const parts = folded ? subtasks(item) : [];
   const content = (title: ReactNode) => <>
-    <Kind item={item} size={compact ? 31 : 21}/>
-    <span className="name flex-1 min-w-0"><span>{title}</span>{meta && <small>{meta}</small>}</span>
-    {executor && <span className="agent"><Agent name={executor} labeled={context || compact || executor !== item.executor}/>
+    <Kind item={item} size={21}/>
+    <span className="name flex-1 min-w-0"><span>{title}</span>{meta && <small>{meta}</small>}{found && <small className="found">{found}</small>}</span>
+    {executor && <span className="agent"><Agent name={executor} labeled={context || executor !== item.executor}/>
       {item.working && <small className="working">Working</small>}</span>}
     {!!parts.length && <Subtasks item={item} list={parts}/>}
-    {!compact && assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee} scope={item.scope}/></span>}
+    {assignee && <span className="assignee" role="img" aria-label={assignee}><Initial name={assignee} scope={item.scope}/></span>}
     {status && <Status value={status} standalone/>}
   </>;
   // A row with subtasks holds a button, which a link cannot contain, so its title link covers the row instead.
@@ -120,6 +121,11 @@ export function ItemRow({item, context = false, compact = false, activity = fals
     {content(<a className="cover" href={recordPath(item)}>{item.title}</a>)}
   </div> : <a className="row" href={recordPath(item)}>{content(item.title)}</a>;
   return <Tip disabled={onProgress} label={[status, item.id, assignee, executor && (item.working ? 'Working: ' : 'by ') + executor].filter(Boolean).join(' · ')}>{row}</Tip>;
+}
+
+export function SubtaskCount({item}: {item: RecordItem}) {
+  const list = useProjects().subtasks(item);
+  return list.length ? <Subtasks item={item} list={list}/> : null;
 }
 
 function Subtasks({item, list}: {item: RecordItem; list: RecordItem[]}) {
@@ -159,10 +165,6 @@ function SubtaskList({list, owner}: {list: RecordItem[]; owner?: string}) {
     {!!done.length && <button className="fold" aria-expanded={finished} onClick={() => setFinished(!finished)}>{done.length} done<ChevronDown size={14}/></button>}
     {finished && done.map(line)}
   </>;
-}
-
-export function List({items, context, compact}: {items: RecordItem[]; context?: boolean; compact?: boolean}) {
-  return <div className="list">{items.map(item => <ItemRow key={recordPath(item)} item={item} context={context} compact={compact} folded/>)}</div>;
 }
 
 export function External({url, title, item}: {url?: string; title?: string; item?: RecordItem}) {

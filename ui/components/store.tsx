@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
-import { agents, params, projectData, readLocation, type Data, type Drafts, type Save, type Snapshot, type Values } from './model';
+import type { Plan } from './agent';
+import { agents, behind, isOver, params, path, place, projectData, readLocation, type Data, type Drafts, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -18,12 +19,14 @@ export async function renewToken() {
 
 export type Refusal = Error & {status?: number; reason?: string; conflicts?: Values};
 
-async function post(path: string, body: object) {
+async function post(path: string, body: object, signal?: AbortSignal) {
   const send = () => fetch(path, {
-    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
+    method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
     body: JSON.stringify(body),
   });
-  let response = await send();
+  let response = await send().catch(error => {
+    throw signal?.aborted ? error : new Error('Oner isn’t answering. Check that it is running.');
+  });
   if (response.status === 403) {
     await renewToken();
     response = await send();
@@ -72,7 +75,7 @@ let pending = false;
 let team: Pick<Snapshot, 'projects'|'items'|'workspaces'> | undefined;
 async function update() {
   const id = ++request;
-  const activity = agents && params.get('bucket') === 'activity' && params.get('project');
+  const activity = agents && place.tab === 'history' && place.project;
   const url = new URL('/api/projects', location.origin);
   if (activity) url.searchParams.set('activity', activity);
   if (params.has('item') && params.has('scope')) {
@@ -85,15 +88,15 @@ async function update() {
     const response = await fetch(url, {headers});
     if (!response.ok) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
     const result: Snapshot = await response.json();
-    if (request !== id) return;
+    if (request !== id || pendingChanges.length) return;
     if (result.cloud !== 'signed_in') team = undefined;
     else if (!result.cloudUnavailable) {
       team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces};
     } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
       Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces});
     }
-    latest = result;
-    publish({data: projectData(result), lost: false, waiting: false, ...(!result.cloudUnavailable && {whole: page})});
+    latest = saved = result;
+    publish({data: readData(), lost: false, waiting: false, ...(!result.cloudUnavailable && {whole: page})});
   } catch (error) {
     // A newer request answers for the page on screen.
     if (request === id) throw error;
@@ -107,19 +110,61 @@ export async function wake() {
 }
 
 let latest: Snapshot | undefined;
-const settingsView = (url: URL) => url.searchParams.get('view') === 'settings';
-// Settings keep their own history of sections, and a page with unsaved work asks before it goes,
-// so those still load a new document.
+// What the panel last answered with, and the changes shown over it until each is saved or refused.
+let saved: Snapshot | undefined;
+const pendingChanges: ((data: Snapshot) => Snapshot)[] = [];
+function showChanges() {
+  latest = pendingChanges.reduce((data, apply) => apply(data), saved!);
+  publish({data: projectData(latest)});
+}
+let turn: Promise<unknown> = Promise.resolve();
+// Shows a change at once and takes it back when it was refused, also while the panel is gone. Changes
+// are sent one at a time in the order they were made, so an Undo cannot overtake what it undoes.
+export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>) {
+  pendingChanges.push(apply);
+  showChanges();
+  const sent = turn.then(send);
+  turn = sent.catch(() => {});
+  try {
+    const result = await sent;
+    saved = apply(saved!);
+    return result;
+  } finally {
+    pendingChanges.splice(pendingChanges.indexOf(apply), 1);
+    showChanges();
+    if (!pendingChanges.length) void wake();
+  }
+}
+
+// This person's Next and notes: kept beside the local records, or in Oner Cloud for a team's.
+export type Mine = {action: 'next'; uuid: string; after?: string | null; remove?: boolean} |
+  {action: 'note'; id: string; text?: string; done?: boolean; createdAt?: string; add?: boolean; remove?: boolean};
+export const saveMine = (body: Mine, scope?: string) =>
+  post('/api/projects', {...body, ...(scope && {team: state.data!.workspace(scope)?.version})});
+
+// The person's own agent reads one request and answers where it belongs; nothing is saved by it.
+export const askAgent = (body: {agent: string; text: string; project?: string; asked?: string; answer?: string}, signal: AbortSignal): Promise<{plans: Omit<Plan, 'id'>[]}> =>
+  post('/api/agent', body, signal);
+
+// A record opened by its own link shows over its project.
+function readData() {
+  const data = projectData(latest!);
+  if (!data.item || behind) return data;
+  history.replaceState({...history.state, behind: path({project: data.item.project})}, '');
+  readLocation();
+  return projectData(latest!);
+}
+
+// A page with unsaved work asks before it goes, so it still loads a new document.
 function routable(url: URL) {
   const here = new URL(location.href);
-  return !!latest && url.origin === here.origin && ['/','/projects'].includes(url.pathname) && !settingsView(url) &&
-    !settingsView(here) && !document.querySelector('[data-dirty]') &&
+  return !!latest && url.origin === here.origin && ['/','/projects'].includes(url.pathname) && !document.querySelector('[data-dirty]') &&
     !(url.hash && url.pathname + url.search === here.pathname + here.search);
 }
 
 function show() {
   readLocation();
-  publish({data: projectData(latest!), waiting: true, page: location.pathname + location.search + location.hash});
+  publish({data: readData(), waiting: true, page: location.pathname + location.search + location.hash});
   update().catch(error => {
     // Oner Cloud answers 401 once the session ends; loading the address shows its sign-in page, as a link did.
     if (error.status === 401) location.reload();
@@ -132,13 +177,15 @@ let index = history.state?.index ?? 0;
 history.replaceState({...history.state, index}, '');
 let leaving: string | undefined;
 // A link to a place on the same page adds an entry without state; it belongs to that page.
-addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index}, ''); });
+addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index, behind}, ''); });
 
 export function navigate(href: string) {
   const url = new URL(href, location.href);
   if (!routable(url)) return location.assign(url);
-  if (url.href === location.href) history.replaceState({index}, '', url);
-  else history.pushState({index: ++index}, '', url);
+  // A record or Settings opens over the list it was opened from, and one after another keeps that list.
+  const list = !isOver(url.searchParams) ? undefined : isOver(params) ? behind : location.pathname + location.search;
+  if (url.href === location.href) history.replaceState({index, behind: list}, '', url);
+  else history.pushState({index: ++index, behind: list}, '', url);
   show();
 }
 
@@ -158,7 +205,7 @@ addEventListener('popstate', () => {
     return location.assign(target);
   }
   const next = history.state?.index ?? 0;
-  if (settingsView(new URL(location.href)) || !latest) return;
+  if (!latest) return;
   if (state.page.split('#')[0] === location.pathname + location.search) {
     index = next;
     return;
@@ -194,7 +241,8 @@ export async function load() {
     } catch { publish({lost:true}); }
   }, 1500);
   addEventListener('beforeunload', event => {
-    if (document.querySelector('[data-dirty]')) event.preventDefault();
+    // Of several changes only the first is on its way; the rest would be lost.
+    if (pendingChanges.length > 1 || document.querySelector('[data-dirty],[data-busy]')) event.preventDefault();
   });
 }
 

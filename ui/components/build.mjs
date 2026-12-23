@@ -5,7 +5,7 @@ import { compile } from 'tailwindcss';
 const sources = readdirSync('.').filter(file => /\.tsx$/.test(file)).sort();
 const candidates = sources.flatMap(file => [...readFileSync(file, 'utf8').matchAll(/className="([^"]+)"/g)].flatMap(match => match[1].split(' ')));
 const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
-const css = ['style.css', 'settings.css'].map(file => readFileSync(file, 'utf8')).join('\n');
+const css = ['style.css', 'settings.css', 'desk.css'].map(file => readFileSync(file, 'utf8')).join('\n');
 writeFileSync('../app.css', compiler.build(candidates) + css);
 
 const result = await build({

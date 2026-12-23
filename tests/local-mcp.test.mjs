@@ -89,6 +89,85 @@ test('an agent works on local projects over MCP, and the app reads the same reco
     [['Plant tomatoes', 'Done', project, null, null], ['Water the beds', 'To do', project, me, 'Amp · Claude Opus 5.5']]);
 });
 
+test('a question waits for one answer from the app, which moves the record and reaches the agent', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-ask-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { rpc, call, env } = connect(t, home);
+  const { execFileSync } = await import('node:child_process');
+  const app = body => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+    `import { projects } from './panel/projects.mjs'; console.log(JSON.stringify(projects(${body ? JSON.stringify(body) : ''})))`], { env }));
+  await rpc('initialize', { clientInfo: { name: 'Amp' } });
+  const executor = 'Amp · Claude Opus 5.5';
+  const { id: project } = await call('create_project', { name: 'Garden' });
+  const { uuid } = await call('create_record', { project, title: 'Plant tomatoes' });
+  const { session } = await call('start_work', { id: uuid, executor });
+  const choices = [{ label: 'Plant now', status: 'In progress' }, { label: 'Wait' }];
+  assert.match((await call('comment_record', { id: uuid, text: 'When?', executor, question: { choices: [] } })).error, /choices/);
+  assert.match((await call('comment_record', { id: uuid, text: 'When?', executor, question: { choices: [{ label: 'Wait' }, { label: ' Wait ' }] } })).error, /label/);
+  const old = await call('comment_record', { id: uuid, text: 'Old question?', executor, question: { choices } });
+  const asked = await call('comment_record', { id: uuid, text: 'When?', executor, question: { choices } });
+  assert.deepEqual([asked.question.text, asked.question.choices], ['When?', choices]);
+  assert.deepEqual((await call('report_work', { session })).answers, []);
+
+  const reply = { action: 'comment', uuid, id: randomUUID(), text: 'Plant now', answerTo: asked.question.id, choice: 'Plant now' };
+  assert.equal(app({ ...reply, choice: 'Never' }).status, 400);
+  // A page that still shows the replaced question neither answers it nor moves the record.
+  assert.equal(app({ ...reply, id: randomUUID(), answerTo: old.question.id }).status, 409);
+  assert.equal(app().items[0].question.id, asked.question.id);
+  // The answer comes while the agent is away; its next session gets it, whoever worked in between.
+  await call('end_work', { session, outcome: 'paused' });
+  assert.deepEqual(app(reply), { uuid });
+  await call('start_work', { id: uuid, executor: 'Codex · GPT-5.6' });
+  const { session: next } = await call('start_work', { id: uuid, executor });
+  const [item] = app().items;
+  assert.deepEqual([item.question, item.status], [null, 'In progress']);
+  const { answers } = await call('report_work', { session: next });
+  assert.deepEqual(answers.map(({ question, text }) => [question, text]), [['When?', 'Plant now']]);
+  await call('edit_record', { id: uuid, before: { status: 'In progress' }, changes: { status: 'In review' } });
+  app(reply);
+  assert.equal(app().items[0].status, 'In review');
+  assert.equal(app({ ...reply, id: randomUUID(), text: 'Wait', choice: 'Wait' }).reason, 'answered');
+});
+
+test('Next keeps its order and drops finished work, and notes stay as written', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-desk-'));
+  const before = process.env.ONER_WORKSPACE;
+  process.env.ONER_WORKSPACE = home;
+  t.after(() => {
+    if (before === undefined) delete process.env.ONER_WORKSPACE;
+    else process.env.ONER_WORKSPACE = before;
+    rmSync(home, { recursive: true, force: true });
+  });
+  const { projects } = await import('../panel/projects.mjs');
+  const [a, b, c] = ['A', 'B', 'C'].map(title => {
+    const uuid = randomUUID();
+    projects({ action: 'create', uuid, project: 'personal', title, kind: 'task' });
+    projects({ action: 'next', uuid });
+    return uuid;
+  });
+  const next = () => projects().next.map(({ uuid }) => uuid);
+  assert.deepEqual(next(), [a, b, c]);
+  projects({ action: 'next', uuid: c, after: a });
+  assert.deepEqual(next(), [a, c, b]);
+  projects({ action: 'next', uuid: b, after: null });
+  assert.deepEqual(next(), [b, a, c]);
+  projects({ action: 'next', uuid: a, after: a });
+  assert.deepEqual(next(), [b, a, c]);
+  projects({ action: 'next', uuid: b, remove: true });
+  projects({ action: 'edit', uuid: a, before: { status: 'To do' }, changes: { status: 'Done' } });
+  assert.deepEqual(next(), [c]);
+  assert.equal(projects({ action: 'next', uuid: randomUUID() }).status, 404);
+
+  const id = randomUUID();
+  projects({ action: 'note', id, add: true, text: 'Позвонить в банк' });
+  projects({ action: 'note', id, add: true, text: 'Позвонить в банк' });
+  projects({ action: 'note', id, done: true });
+  assert.deepEqual(projects().notes.map(({ text, done }) => [text, done]), [['Позвонить в банк', true]]);
+  assert.equal(projects({ action: 'note', id: randomUUID(), done: true }).status, 404);
+  projects({ action: 'note', id, remove: true });
+  assert.deepEqual(projects().notes, []);
+});
+
 test('agents search local records by words in any order, title matches first', async t => {
   const home = mkdtempSync(join(tmpdir(), 'oner-mcp-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
