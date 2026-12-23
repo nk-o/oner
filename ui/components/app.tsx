@@ -102,12 +102,13 @@ function Shell() {
   return <div className="o-app o-side" data-moving={size.moving || undefined} data-task={opened ? '' : undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark}/>
     <div className="o-main" role="main" data-notes={shown && !covered || undefined}>
-      <header className="o-bar"><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
+      <div className="o-bar"><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
           {project && <Pop label="About this project" align="start" className="o-slip" state={about} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <ProjectInfo project={project}/></Pop>}</span>
         <Tabs/><span className="o-to"><Unsaved/><People/>
-          <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></header>
+          <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></div>
       <div className="o-page" key={here}><div className={wall ? 'o-wall' : 'o-col'}>
+        <h1 className="sr-only">{[place.person, place.project ? project?.name : 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
       <Dock toast={!onTop}/></div>

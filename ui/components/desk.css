@@ -440,6 +440,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-composer .project .trigger { max-width: 100%; }
 }
 @container dock (min-width: 456px) and (max-width: 680px) { .o-bulk b:has(small) { flex: 1 0 calc(100% - 44px); } }
+@container dock (min-width: 456px) and (max-width: 540px) { .o-bulk b { flex: 1 0 calc(100% - 44px); } }
 @media (max-width: 1180px) {
   .o-side[data-task] { grid-template-columns: var(--side) minmax(0,1fr); }
   .o-panel { position: absolute; z-index: 6; inset: 0 0 0 auto; width: clamp(400px, 100% - var(--side) - 10px, 520px); }
