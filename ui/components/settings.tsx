@@ -36,7 +36,7 @@ export function Settings() {
     scroller.current?.scrollTo(0, 0);
   }
   return <div className="settings-page" id="view-settings">
-    <PanelUpdate editing={false}/>
+    <PanelUpdate/>
     <div className="settings-scroll" ref={scroller}>
       <div id="settings">
         <div className="settings-side">

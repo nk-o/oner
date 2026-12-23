@@ -88,7 +88,7 @@ function SignIn() {
   return <Tip label={label}><a className="o-proj o-quiet" href="/?view=settings&section=cloud" aria-label={label}><i className="o-all"><CloudOff size={16}/></i><span>{label}</span></a></Tip>;
 }
 
-export const railWidth = 64, least = 208, most = 380;
+const railWidth = 64, least = 208, most = 380;
 export function useSideWidth() {
   const [width, set] = useState(() => {
     const saved = Number(kept('side'));

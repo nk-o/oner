@@ -42,8 +42,8 @@ export function useDraft(target: DraftTarget | undefined, surface: string, forme
   return {draft,store,recovery,changed};
 }
 
-export function DraftCopy({item, surface, label, onDiscard, unavailable = false}: {
-  item: DraftTarget; surface: string; label: string; onDiscard?: () => void; unavailable?: boolean;
+export function DraftCopy({item, surface, label, unavailable = false}: {
+  item: DraftTarget; surface: string; label: string; unavailable?: boolean;
 }) {
   const {drafts,address} = useProjects();
   const [confirm,setConfirm] = useState(false);
@@ -67,7 +67,6 @@ export function DraftCopy({item, surface, label, onDiscard, unavailable = false}
           <button type="button" className="primary" onClick={() => {
             try {
               drafts.save(own.ownedAddress,null);
-              onDiscard?.();
             } catch { setError('Could not discard the draft on this device.'); }
             setConfirm(false);
           }}>Discard</button>
@@ -79,7 +78,7 @@ export function DraftCopy({item, surface, label, onDiscard, unavailable = false}
 
 export function Edit({item, fields, label, children}: {
   item: RecordItem; fields: Fields; label: string;
-  children: (values: Fields, edit: (key:string,value:string,submit?:boolean) => void, dirty:boolean, busy:boolean) => ReactNode;
+  children: (values: Fields, edit: (key:string,value:string) => void, busy:boolean) => ReactNode;
 }) {
   const {workspaceLabel} = useProjects();
   const {write} = useDesk();
@@ -93,15 +92,13 @@ export function Edit({item, fields, label, children}: {
   const initial = submitted?.item === item ? {...fields,...submitted.fields} : fields;
   const values = {...(focused ?? initial), ...draft?.values};
   const form = useRef<HTMLFormElement>(null);
-  function edit(key:string,value:string,submit = false) {
+  function edit(key:string,value:string) {
     const next = {...draft?.values,[key]:value};
     const before = {...draft?.before,[key]:draft?.before?.[key] ?? (focused ?? initial)[key]};
     if (before[key] === value) { delete next[key]; delete before[key]; }
-    const patch = Object.keys(next).length ? {values:next,before} : null;
-    store(patch);
+    store(Object.keys(next).length ? {values:next,before} : null);
     setMessage('');
     setManual('');
-    if (submit && patch) void send(patch);
   }
   async function send(patch: Draft) {
     if (busy) return;
@@ -143,7 +140,7 @@ export function Edit({item, fields, label, children}: {
       }
     }}
     onSubmit={event => { event.preventDefault(); if (draft) void send(draft); }}>
-    {children(values,edit,!!draft,busy)}
+    {children(values,edit,busy)}
     <div className="actions">
       {draft && <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
       {message && <span role="status">{message}</span>}

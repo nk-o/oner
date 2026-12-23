@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Switch } from '@base-ui/react/switch';
+import { useSend } from './controls';
 
 type Update = { state: 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error'; version?: string; progress?: number; error?: string };
 type Preferences = { version: string; checkForUpdates: boolean; restoreSession: boolean; openAtLogin?: boolean; update: Update };
@@ -35,21 +36,24 @@ function Toggle({ id, label, note, checked, onChange }: { id: string; label: str
 
 export function DesktopSettings() {
   const [prefs, setPrefs] = useState<Preferences>();
+  const { error, send } = useSend();
   useEffect(() => {
-    void desktop!.settings().then(setPrefs);
+    void send(() => desktop!.settings().then(setPrefs));
     return desktop!.onUpdate(update => setPrefs(prefs => prefs && { ...prefs, update }));
   }, []);
-  if (!prefs) return null;
-  const set = (key: string) => (value: boolean) => desktop!.setSetting(key, value).then(setPrefs);
+  const refused = error && <p role="alert">{error}</p>;
+  if (!prefs) return refused || null;
+  const set = (key: string) => (value: boolean) => void send(() => desktop!.setSetting(key, value).then(setPrefs));
   const { update } = prefs;
   const busy = update.state === 'checking' || update.state === 'downloading';
   const action = update.state === 'ready' ? 'Restart to update' : update.state === 'available' ? `Download Oner ${update.version}` : 'Check for updates';
   return <>
+    {refused}
     <h2>Updates</h2>
     <div className="setting-row">
       <p id="update-status" role="status">{status(update, prefs.version)}</p>
       <button id="update-action" className={update.state === 'ready' || update.state === 'available' ? 'primary' : undefined} disabled={busy}
-        onClick={() => update.state === 'ready' || update.state === 'available' ? desktop!.installUpdate() : desktop!.checkForUpdates()}>{action}</button>
+        onClick={() => void send(() => update.state === 'ready' || update.state === 'available' ? desktop!.installUpdate() : desktop!.checkForUpdates())}>{action}</button>
     </div>
     <Toggle id="check-updates" label="Check for updates automatically" note="Oner checks GitHub every six hours and downloads new versions in the background."
       checked={prefs.checkForUpdates} onChange={set('checkForUpdates')}/>

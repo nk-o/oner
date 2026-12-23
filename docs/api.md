@@ -24,7 +24,7 @@ The page reads its token from `<meta name="token">` and its profile from
 | `POST /api/project-media?uuid=&project=` | A file body (image or video up to 50 MiB). `?team=<version>` sends it to Oner Cloud. Answers `{ href }`. |
 | `GET /project-media/personal/<sha256>.<ext>`, `GET /cloud-files/<key>` | A local or team file, with range requests. |
 | `GET /api/cloud`, `POST /api/cloud {action: login|logout}` | `{ status: signed_in|signed_out|expired, address, member, signing? }`. |
-| `GET /api/workspace` | `{ path, cloud, team: { projects } | null }`. `path` is empty in Oner Cloud. |
+| `GET /api/workspace` | `{ path }`, where personal data lives. Empty in Oner Cloud. |
 | `GET /api/workspace?project=<team id>` | `{ purpose, repos, rules, tasks }` of a team project. |
 | `POST /api/agent {agent: claude|codex, text, project?, asked?, answer?}` | Local only. The person's own agent reads `text` with the open records and answers `{ plans }`, below. It saves nothing. |
 | `GET /api/panel` | `{ app: "oner-panel", panelId, pid, revision, outdated }`, so an open page notices a restart. |
@@ -120,7 +120,7 @@ loopback redirect; the authorization server describes itself at
 | --- | --- |
 | `GET /api/me`, `GET /api/members` | The signed-in member and the workspace's people. |
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
-| `GET /api/projects?item=&scope=&activity=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole and `activity`'s open tasks. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
+| `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |

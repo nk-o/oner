@@ -12,9 +12,9 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 
-export const feed = 'https://api.github.com/repos/nk-o/oner/releases/latest';
+const feed = 'https://api.github.com/repos/nk-o/oner/releases/latest';
 // The public half of UPDATE_SIGNING_KEY. Replacing it makes every installed copy refuse updates signed with the old key.
-export const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHG3KVWAAg99Bn0RxsIqevUHY9QyJ4IxndJX04TIVFlq oner-updates';
+const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHG3KVWAAg99Bn0RxsIqevUHY9QyJ4IxndJX04TIVFlq oner-updates';
 const namespace = 'oner-update';
 
 // SSH wire strings: a 4-byte length, then the bytes.
@@ -71,7 +71,7 @@ export function newer(version, than) {
 }
 
 // electron-builder's names: Oner-0.5.0-arm64-mac.zip and Oner-0.5.0-mac.zip, Oner-0.5.0.AppImage and Oner-0.5.0-arm64.AppImage.
-export function assetName(version, platform, arch) {
+function assetName(version, platform, arch) {
   const suffix = arch === 'x64' ? '' : '-' + arch;
   if (platform === 'darwin') return `Oner-${version}${suffix}-mac.zip`;
   if (platform === 'linux') return `Oner-${version}${suffix}.AppImage`;
@@ -150,7 +150,7 @@ const codesign = args => run('codesign', args).then(({ stdout, stderr }) => stdo
 
 /** Refuses an update that the developer who signed the running app did not sign, the check Squirrel.Mac makes.
  * An unsigned or ad-hoc signed app has no developer to match, so its updates rest on the release digest alone. */
-export async function checkSigner(current, next) {
+async function checkSigner(current, next) {
   const details = await codesign(['-d', '--verbose=2', current]).catch(() => '');
   if (!/^Authority=/m.test(details)) return;
   const requirement = /^designated => (.+)$/m.exec(await codesign(['-d', '-r-', current]))?.[1];

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
-import { agents, behind, isOver, params, path, place, projectData, readLocation, recordPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
+import { behind, isOver, params, path, projectData, readLocation, recordPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -22,7 +22,7 @@ export const onCloud = () => !!state.data && !state.data.cloudUrl;
 
 export type Refusal = Error & {status?: number; reason?: string; conflicts?: Values};
 
-async function post(path: string, body: object, signal?: AbortSignal) {
+export async function post(path: string, body: object, signal?: AbortSignal) {
   const send = () => fetch(path, {
     method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
     body: JSON.stringify(body),
@@ -131,11 +131,9 @@ function foresee(event: Event) {
 
 async function update() {
   const id = ++request;
-  const activity = agents && place.tab === 'history' && place.project;
   // The page asks for its first snapshot while this script is on its way; the same address picks up that answer.
-  const early = !saved && !activity && document.querySelector<HTMLLinkElement>('link[as=fetch]')?.href;
+  const early = !saved && document.querySelector<HTMLLinkElement>('link[as=fetch]')?.href;
   const url = new URL(early || '/api/projects', location.origin);
-  if (activity) url.searchParams.set('activity', activity);
   pending = true;
   void readText(id);
   try {
