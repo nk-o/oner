@@ -1,4 +1,5 @@
-@font-face { font-family: Geist; font-weight: 100 900; src: url(/geist.woff2) format('woff2'); }
+/* Geist draws a few Greek letters and Japanese marks only, so those scripts come whole from the system font. */
+@font-face { font-family: Geist; font-weight: 100 900; src: url(/geist.woff2) format('woff2'); unicode-range: U+0-36F, U+400-2FFF; }
 :root { color-scheme: light; --quiet: #707074; --line: #ebebec; --soft: #f6f6f7; --hover: #f6f6f7; --danger: #ad302a; }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 body { margin: 0; color: #19191b; font: 15px/1.53 Geist,system-ui,sans-serif; letter-spacing: -.012em; -webkit-font-smoothing: antialiased; }
