@@ -1,7 +1,7 @@
 // The Oner desktop app: the local server (panel/server.mjs) runs in this process and the interface
 // opens in windows with tabs. Data stays where the CLI keeps it, in ~/.oner, so both see the same projects.
 // The app's own settings and its open windows are kept in its user data folder.
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, net, screen, shell, clipboard } from 'electron';
+import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, net, screen, session, shell, clipboard } from 'electron';
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -383,8 +383,11 @@ if (primary) app.whenReady().then(async () => {
   if (app.isPackaged) app.setAsDefaultProtocolClient('oner');
   try {
     const { serve } = await import('../panel/server.mjs');
+    const { cookie } = await import('../panel/access.mjs');
     const { port } = await serve(4739, 40);
-    origin = `http://127.0.0.1:${port}`;
+    const address = `http://127.0.0.1:${port}`;
+    await session.defaultSession.cookies.set({ url: address, ...cookie(), httpOnly: true, sameSite: 'lax' });
+    origin = address;
   } catch (error) {
     dialog.showErrorBox('Oner could not start', String(error?.message ?? error));
     app.exit(1);

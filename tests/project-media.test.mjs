@@ -8,6 +8,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
+import { fetchWith, launch, letIn } from './let-in.mjs';
 
 const first = randomUUID();
 const image = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
@@ -33,7 +34,8 @@ function temporary() {
 
 async function client(t, root, workspacePath) {
   const workspace = workspacePath ?? join(root, 'workspace');
-  let server, base, credentials;
+  let server, base, credentials, cookie;
+  const fetch = fetchWith(() => cookie);
   async function stop() {
     if (server?.exitCode === null && server.signalCode === null) {
       server.kill();
@@ -51,14 +53,15 @@ async function client(t, root, workspacePath) {
     });
     let log = '';
     server.stderr.on('data', chunk => { log += chunk; });
-    base = await new Promise((resolve, reject) => {
+    const printed = await new Promise((resolve, reject) => {
       server.once('error', reject);
       server.once('exit', () => reject(new Error('Panel exited: ' + log)));
       server.stdout.on('data', chunk => {
-        const match = /Oner: (http:\/\/127\.0\.0\.1:\d+)\//.exec(chunk.toString());
-        if (match) resolve(match[1]);
+        if (/Oner: \S+/.test(chunk)) resolve(chunk.toString());
       });
     });
+    cookie = await letIn(printed);
+    base = /http:\/\/[^/]+/.exec(printed)[0];
     const page = await get('/').then(res => res.text());
     credentials = {
       'X-Token': /<meta name="token" content="([^"]+)"/.exec(page)[1],
@@ -78,7 +81,7 @@ async function client(t, root, workspacePath) {
   const data = async () => get('/api/projects').then(res => res.json());
   t.after(stop);
   await start();
-  return { get, post, upload, data, workspace, start, stop, get base() { return base; } };
+  return { get, post, upload, data, workspace, start, stop, get base() { return base; }, get cookie() { return cookie; } };
 }
 
 test('personal uploads are authenticated, preserve Markdown and survive a panel restart', async t => {
@@ -110,7 +113,7 @@ test('logo preview stays private until saved and another tab cannot replace it f
 }, async t => {
   const c = await client(t, temporary());
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, c.cookie);
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
   const a = await context.newPage(), b = await context.newPage();
@@ -159,7 +162,7 @@ test('a private image change reaches another panel sharing the same workspace', 
   const a = await client(t, join(root, 'a'), workspace);
   const b = await client(t, join(root, 'b'), workspace);
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
+  const browser = await launch(chromium, a.cookie, b.cookie);
   t.after(() => browser.close());
   const pageA = await browser.newPage();
   const pageB = await browser.newPage();

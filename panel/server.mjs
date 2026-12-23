@@ -1,7 +1,8 @@
 // The Oner app's local server: serves ui/ on 127.0.0.1 with personal projects from this computer
 // and team projects from Oner Cloud. Local only: it binds to loopback, checks the Host header
-// against DNS rebinding, and a write must carry the token the page was served with, so another
-// site open in the browser cannot post. The CLI (bin/ui.mjs) and the desktop app both start it.
+// against DNS rebinding, answers only a browser this account let in (access.mjs), and a write must
+// carry the token the page was served with, so another site open in the browser cannot post. The
+// CLI (bin/ui.mjs) and the desktop app both start it.
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { admitted, cookieHeader, proof, useLink } from './access.mjs';
 import { askAgent, installedAgents } from './agent.mjs';
 import { cloudUrl } from './cloud.mjs';
 import { cloudAction, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
@@ -27,6 +29,7 @@ const asset = path => readFileSync(join(repo, 'ui', path));
 const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2', '/icon.svg'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
   .replaceAll('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replaceAll('__DRAFT_PROFILE__', panelId);
+const locked = readFileSync(join(repo, 'panel', 'locked.html'));
 
 // The packaged desktop app is no checkout, and on macOS without developer tools git opens an install dialog.
 const checkout = existsSync(join(repo, '.git'));
@@ -106,6 +109,22 @@ function handler(port) {
     try {
       const url = new URL(req.url, `http://${req.headers.host}`);
       const path = url.pathname;
+      const isPage = req.method === 'GET' && (path === '/' || path === '/projects');
+      const { ok, renew } = admitted(req);
+      if (renew) res.setHeader('Set-Cookie', cookieHeader());
+      if (isPage && url.searchParams.has('key')) {
+        if (!ok && useLink(port, req, url.searchParams.get('key'))) res.setHeader('Set-Cookie', cookieHeader());
+        url.searchParams.delete('key');
+        return res.writeHead(303, { Location: path + url.search, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
+      }
+      // The files of the interface are public, and /api/panel tells `oner` which server this is.
+      if (!ok && path !== '/api/panel' && !(assets.has(path) && !path.endsWith('.html'))) {
+        if (!isPage) return send(res, 401, { error: 'Run oner in a terminal to open Oner in this browser again.' });
+        // Links open 127.0.0.1, and a browser keeps the cookie of localhost apart.
+        if (req.headers.host.startsWith('localhost')) return res.writeHead(303, { Location: `http://127.0.0.1:${port}${path}${url.search}`, 'Cache-Control': 'no-store' }).end();
+        res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+        return send(res, 401, locked, 'text/html; charset=utf-8');
+      }
       if (path === '/api/projects' &&
           req.headers['x-profile'] !== undefined && req.headers['x-profile'] !== panelId) {
         return send(res, 409, { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' });
@@ -169,7 +188,7 @@ function handler(port) {
         return send(res, result.error ? 400 : 200, result);
       }
       if (req.method === 'GET') {
-        if (path === '/' || path === '/projects') {
+        if (isPage) {
           if (['today', 'machine'].includes(url.searchParams.get('view')) || url.searchParams.has('range')) {
             return send(res, 404, { error: 'Not found.' });
           }
@@ -196,7 +215,11 @@ function handler(port) {
           const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2', '/icon.svg': 'image/svg+xml' }[path];
           return sendTagged(req, res, assets.get(path), type ?? 'text/javascript; charset=utf-8', 'no-cache');
         }
-        if (path === '/api/panel') return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: outdated() });
+        if (path === '/api/panel') {
+          const nonce = url.searchParams.get('nonce');
+          // A launcher from before the cookie asks without a nonce and would open an address without a link, so it is told to replace this server.
+          return send(res, 200, { app: 'oner-panel', repo, panelId, pid: process.pid, revision: startedAt, outdated: (!ok && !nonce) || outdated(), ...(nonce && { proof: proof({ port, pid: process.pid }, nonce) }) });
+        }
         if (path === '/api/workspace') {
           try {
             const project = url.searchParams.get('project');
