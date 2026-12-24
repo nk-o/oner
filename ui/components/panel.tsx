@@ -5,7 +5,7 @@ import { kept } from './model';
 
 // Shares of the room between the top bar and the input's lower edge.
 const steps = [.58, .78, 1], names = ['Half', 'Two thirds', 'Whole'], lowest = .36;
-const leaving = 240;
+const leaving = 170;
 // The last 90 ms of a drag, from the place it was at when they began: a busy page may report a whole flick as one move.
 const recent = (path: {y: number; time: number}[], now: number) => path.slice(Math.max(0, path.findLastIndex(p => now - p.time >= 90)));
 
@@ -85,7 +85,7 @@ export function Panel({open, page, size: {step, setStep}, close, cleared, childr
     return () => removeEventListener('keydown', key);
   });
 
-  const start = useRef<{y: number; tall: number; room: number; path: {y: number; time: number}[]}>(null);
+  const start = useRef<{y: number; tall: number; room: number; held?: number; path: {y: number; time: number}[]}>(null);
   function grab(event: PointerEvent<HTMLElement>) {
     if (event.button) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -96,17 +96,18 @@ export function Panel({open, page, size: {step, setStep}, close, cleared, childr
     const at = start.current;
     if (!at) return;
     at.path = [...recent(at.path, event.timeStamp), {y: event.clientY, time: event.timeStamp}];
-    hold(Math.min(1, Math.max(.12, at.tall + (at.y - event.clientY) / at.room)));
+    hold(at.held = Math.min(1, Math.max(.12, at.tall + (at.y - event.clientY) / at.room)));
   }
   function release(event: PointerEvent) {
     const at = start.current;
     if (!at) return;
     start.current = null;
     setMoving(false);
-    if (held === undefined) return;
+    // Taken from the drag itself: the release can come before the last move is drawn.
+    if (at.held === undefined) return;
     // A flick goes on in its direction; a slow drag, or one that rested first, settles at the nearest step.
     const [a] = recent(at.path, event.timeStamp), speed = (a.y - at.path.at(-1)!.y) / Math.max(1, event.timeStamp - a.time);
-    const aim = held + speed * 180 / at.room;
+    const aim = at.held + speed * 180 / at.room;
     if (aim < lowest) return close();
     setStep(steps.reduce((best, tall, i) => Math.abs(tall - aim) < Math.abs(steps[best] - aim) ? i : best, 0));
     hold(undefined);
