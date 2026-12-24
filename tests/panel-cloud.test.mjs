@@ -752,6 +752,37 @@ test('a member starts from the team’s order and keeps only what they change', 
   await until(async () => assert.deepEqual([(await read()).groups, Object.keys((await state()).order)], [[], bare('Gum')]), 'both are saved');
   await page.reload();
   await lists('Birch Cedar Fig Date Hop Gum Ash');
+
+  // The owner sorted inside a group for themselves: its projects keep that order in the owner's list when it goes.
+  const roots = async (name, ...inside) => { ({ id: id[name] } = await write({ action: 'group', name, projects: inside, team })); names[bare(name)[0]] = name; };
+  await roots('Roots', id.Hop, id.Ash, id.Gum);
+  await write({ action: 'order', share: true, order: { [id.Roots]: 7, [id.Hop]: 7.1, [id.Ash]: 7.2, [id.Gum]: 7.3 }, groups: Object.fromEntries(['Hop', 'Ash', 'Gum'].map(name => [id[name], id.Roots])), team });
+  await page.reload();
+  await row('Roots').click();
+  await menu('Gum', 'Move up');
+  await lists('Birch Cedar Fig Date Roots Hop Gum Ash');
+  const drop = async name => { await menu(name, 'Group settings'); await settings.getByRole('button', { name: 'Delete group' }).click(); await settings.getByRole('button', { name: 'Delete', exact: true }).click(); };
+  await drop('Roots');
+  await until(async () => assert.deepEqual([(await read()).groups, Object.keys((await state()).order).sort()], [[], bare('Hop', 'Gum', 'Ash')]), 'Roots is deleted, and the order in it is kept');
+  await page.reload();
+  await lists('Birch Cedar Fig Date Hop Gum Ash');
+
+  // A move that is saved only after its group was deleted offers no Undo: there is no group to go back to.
+  await roots('Later', id.Fig);
+  await write({ action: 'order', order: { [id.Later]: 4 }, team });
+  await page.reload();
+  await lists('Birch Cedar Later Date Hop Gum Ash');
+  let moved;
+  const slow = new Promise(done => { moved = done; });
+  await page.route('**/api/projects', async route => { if (route.request().postDataJSON()?.action === 'regroup') await slow; await route.fallback(); });
+  await menu('Birch', 'Move to group', 'Later');
+  await lists('Cedar Later Date Hop Gum Ash');
+  await drop('Later');
+  await lists('Cedar Fig Birch Date Hop Gum Ash');
+  moved();
+  await until(async () => assert.deepEqual((await read()).groups, []), 'Later is deleted');
+  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+  await lists('Cedar Fig Birch Date Hop Gum Ash');
 });
 
 test('an expired session shows no team data and asks to sign in again', async () => {

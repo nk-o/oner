@@ -109,6 +109,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     Object.assign(state.teamOrder, body.order);
     for (const id of [...Object.keys(body.order), ...Object.values(body.groups)]) if (state.groups[id]) delete state.groups[id].personal;
     for (const [id, group] of Object.entries(body.groups)) {
+      if (!(id in state.places) && group !== (state.projects[id].group ?? null)) { delete state.order[id]; delete state.standing[id]; }
       state.projects[id].group = group;
       delete state.places[id];
     }
@@ -132,10 +133,12 @@ function api(method, url, body, bytes, type, headers, origin) {
       const place = state.teamOrder[m[1]], inside = Object.values(state.projects).filter((p) => p.group === m[1]);
       if (place !== undefined) {
         const rank = (p) => (typeof state.teamOrder[p.id] === 'number' ? state.teamOrder[p.id] : Infinity);
+        const steps = [...new Set(inside.map(rank))].sort((a, b) => a - b), places = inside.map((p) => [p.id, steps.indexOf(rank(p))]);
         const step = Math.min(1 / 1024, (Math.min(...[...Object.entries(state.teamOrder), ...Object.entries(state.order)].filter(([id, at]) => at > place && !inside.some((p) => p.id === id)).map(([, at]) => at)) - place) / inside.length);
-        inside.sort((a, b) => (rank(a) === rank(b) ? a.name.localeCompare(b.name) : rank(a) - rank(b)));
-        inside.forEach((p, i) => { state.teamOrder[p.id] = place === 'more' ? place : place + i * step; });
+        for (const [id, i] of places) state.teamOrder[id] = place === 'more' ? place : place + i * step;
       }
+      // A rank given inside it says nothing of the list its projects go to.
+      if (!group.personal) for (const p of Object.values(state.projects)) if (homeOf(p) === m[1]) { delete state.order[p.id]; delete state.standing[p.id]; }
       delete state.groups[m[1]];
       delete state.teamOrder[m[1]];
       delete state.order[m[1]];

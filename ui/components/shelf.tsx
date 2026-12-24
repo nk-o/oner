@@ -69,7 +69,7 @@ export const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
 function useShelfState() {
   const data = useProjects(), {items, projects, project, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
   const {show} = useDesk();
-  const held = useRef<string[]>([]);
+  const held = useRef<string[]>([]), deletions = useRef(0);
   const [settings, set] = useState<string>();
   const queued = new Set(next.map(n => (n.scope ?? '') + n.uuid));
   const byProject = Map.groupBy(items, i => i.project);
@@ -135,7 +135,9 @@ function useShelfState() {
     const was = Object.fromEntries(Object.keys({...next.still, ...next.order}).filter(id => id !== next.make?.id).map(id => [id, order[id] === undefined || follows(data, id) ? null : order[id]]));
     const back: Move = {...placing(was, [...chosen, ...Object.keys(was).filter(id => was[id] === null)]), drop: next.make?.id,
       into: (next.into ?? []).filter(([id]) => !next.make || projectFor(id)?.group || projectFor(id)?.teamGroup).map(([id]) => [id, projectFor(id)?.group ?? null])};
-    send(next).then(() => text && show({text, undo: () => { show(null); send(back).catch(failed); }}), failed);
+    // Once a group is deleted, a move into it or out of it has nowhere to go back to, also one that is saved only then.
+    const before = deletions.current;
+    send(next).then(() => text && before === deletions.current && show({text, undo: () => { show(null); send(back).catch(failed); }}), failed);
   }
   // The ranks in a group start from its own, so projects that leave it when its owner deletes it stay near its place.
   const inGroup = (group: Node, list: string[], loose: string[]) => ranked(list, loose, ranks, typeof ranks[group.id] === 'number' ? Number(ranks[group.id]) : 1e6, 1 / (list.length + 1));
@@ -187,24 +189,25 @@ function useShelfState() {
     if (list.includes(id) && target) put(id, target, by < 0 ? 'before' : 'after');
   }
   // Where Oner Cloud puts the team's projects of a group that goes, for everyone. A move made before it answers counts from here,
-  // so the numbers are those of `groups.remove` there.
+  // so the numbers are those of `groups.remove` there. Those without a rank share one, where the list goes by name as the group did.
   function heirs(id: string): Record<string, Rank> {
     const place = teamOrder[id], at = (id: string) => typeof teamOrder[id] === 'number' ? teamOrder[id] : Infinity;
-    const inside = projects.filter(p => p.teamGroup === id).sort((a, b) => at(a.id) - at(b.id) || a.name.localeCompare(b.name)).map(p => p.id);
+    const inside = projects.filter(p => p.teamGroup === id).map(p => p.id), steps = [...new Set(inside.map(at))].sort((a, b) => a - b);
     if (typeof place !== 'number') return place ? Object.fromEntries(inside.map(project => [project, place])) : {};
     const later = [...Object.entries(teamOrder), ...Object.entries(order)].filter(([one, rank]) => scopeOf(one) === scopeOf(id) && !inside.includes(one) && Number(rank) > place).map(([, rank]) => Number(rank));
     const step = Math.min(1 / 1024, (Math.min(...later) - place) / inside.length);
-    return Object.fromEntries(inside.map((project, i) => [project, place + i * step]));
+    return Object.fromEntries(inside.map(project => [project, place + steps.indexOf(at(project)) * step]));
   }
   /** Deletes a group; its projects go back to the group the team keeps them in, or take its place in the list. The form that asked
    * for it goes with the group, so the message says when it was refused. */
   function remove(id: string) {
     const {list} = nodeOf(id)!, at = ids.indexOf(id), [home, out] = [true, false].map(back => list.filter(p => (!!p.teamGroup && p.teamGroup !== id) === back).map(p => p.id));
     const all = (inside: string[], place: Rank | null) => Object.fromEntries(inside.map(project => [project, place])), back = all(home, null);
-    const places: Order = at < 0 ? all(out, 'more') : placed.length ? ranked(ids.toSpliced(at, 1, ...out), out, ranks) : all(out, null);
+    // Each gets its place anew, also one whose rank from inside the group would do: that goes with the group.
+    const places: Order = at < 0 ? all(out, 'more') : placed.length ? {...Object.fromEntries(out.map(project => [project, ranks[project]])), ...ranked(ids.toSpliced(at, 1, ...out), out, ranks)} : all(out, null);
     // The owner follows the places everyone gets, unless they kept something here another way.
     const {still, order: own} = placing(places, out), team = heirs(id), same = out.every(one => one in team) && [id, ...out].every(one => follows(data, one));
-    // Undo of a move into this group or out of it has nowhere to go back to.
+    deletions.current++;
     show(null);
     return send({drop: id, team, still, order: {...own, ...back, ...(same && all(out, null))}}).catch(error => { failed(error); throw error; });
   }
