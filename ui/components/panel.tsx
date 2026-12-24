@@ -5,7 +5,7 @@ import { kept } from './model';
 
 // Shares of the room between the top bar and the input's lower edge.
 const steps = [.58, .78, 1], names = ['Half', 'Two thirds', 'Whole'], lowest = .36;
-const leaving = 240;
+const leaving = 170;
 // The last 90 ms of a drag, from the place it was at when they began: a busy page may report a whole flick as one move.
 const recent = (path: {y: number; time: number}[], now: number) => path.slice(Math.max(0, path.findLastIndex(p => now - p.time >= 90)));
 

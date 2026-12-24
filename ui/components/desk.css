@@ -17,7 +17,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-side[data-moving]:has([data-rail]) { transition: grid-template-columns .16s ease-out; }
 .o-main { container: main / inline-size; position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr); --room: 0px; --bar: 72px; }
 .o-main::after { content: ''; position: absolute; z-index: 1; inset: auto 0 0; height: 108px; background: linear-gradient(#fdfdfd00, var(--page) 58%); pointer-events: none; }
-.o-page { grid-area: 1/1; overflow: auto; overscroll-behavior: contain; padding: 92px 32px 132px calc(32px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 84px 0 110px; transition: padding-left .22s cubic-bezier(.2,.8,.2,1), padding-bottom .22s cubic-bezier(.3,0,.6,1); }
+.o-page { grid-area: 1/1; overflow: auto; overscroll-behavior: contain; padding: 92px 32px 132px calc(32px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 84px 0 110px; transition: padding-left .22s cubic-bezier(.2,.8,.2,1), padding-bottom .15s cubic-bezier(.3,.2,.6,1); }
 :is(.o-page,.o-task article,.o-left nav,.o-switch .o-list,.o-notes-list):hover { scrollbar-color: #0003 transparent; }
 .o-col { width: min(100%, 720px); margin: 0 auto; }
 
@@ -281,7 +281,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-face { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: #efeff1; }
 
 /* Notes: a light card that stays until its cross is pressed. It stands beside its button, above the input where the two would meet. */
-.o-notes { position: absolute; z-index: 6; left: 8px; bottom: 86px; width: 280px; max-width: calc(100% - 24px); padding-bottom: 7px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px #0000000f, 0 8px 28px #0000000f; animation: appear .16s ease-out; transform-origin: 0 100%; }
+.o-notes { position: absolute; z-index: 6; left: 8px; bottom: 86px; width: 264px; max-width: calc(100% - 24px); padding-bottom: 7px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px #0000000f, 0 8px 28px #0000000f; animation: appear .16s ease-out; transform-origin: 0 100%; }
 @keyframes appear { from { opacity: 0; transform: scale(.97); } }
 .o-notes header { display: flex; align-items: center; justify-content: space-between; height: 46px; padding: 0 7px 0 16px; }
 .o-notes h2 { font-size: 15px; font-weight: 590; letter-spacing: -.02em; color: var(--ink); }
@@ -311,22 +311,23 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-notes .recovery { flex-basis: 100%; margin: 0 16px 6px; }
 .o-notes .o-more { min-height: 30px; margin: 2px 0 0; padding: 0 8px; font-size: 13.5px; }
 /* The page moves only by what the card would cover, which is nothing from 1376px on, so a wide page stays where it is.
-   Below 1080px there is no room to give, and the card lies over the page. */
-@container main (min-width: 1080px) {
+   Below 1100px there is no room to give, and the card lies over the page. */
+@container main (min-width: 1100px) {
   .o-notes { bottom: 12px; }
-  [data-notes] > * { --room: clamp(0px, 1376px - 100cqi, 296px); }
+  [data-notes] > * { --room: max(0px, 1376px - 100cqi); }
 }
 @container main (max-width: 1240px) { [data-notes] > .o-bar:has(.unsaved) { --room: 0px; } }
 
-/* A record lies on a panel drawn 10px around the input. The sheet and what is on it rise from behind the input by the same
+/* A record lies on a panel around the input, 32px wider at each side where there is room, which sets it off from the
+   list, while its text keeps the list's edges. The sheet and what is on it rise from behind the input by the same
    transform, laid out in full from the first frame, so nothing on the page or in the record moves by itself on the way. The
    window around the content ends behind the input, so no text passes below it. */
-.o-panel { position: absolute; z-index: 4; inset: auto 0 10px var(--room); margin-inline: auto; width: calc(min(740px, 100% - 44px - var(--room)) + 20px); height: calc(var(--tall) * (100% - var(--bar) - 20px)); --round: 37px; --pad: 20px; outline: none; visibility: hidden; transition: visibility 0s .22s, height .26s cubic-bezier(.2,.8,.2,1), left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
+.o-panel { position: absolute; z-index: 4; inset: auto 0 10px var(--room); margin-inline: auto; --side: clamp(10px, 50cqi - 382px, 32px); width: calc(min(740px, 100% - 44px - var(--room)) + 2 * var(--side)); height: calc(var(--tall) * (100% - var(--bar) - 20px)); --round: 37px; --pad: calc(var(--side) + 10px); outline: none; visibility: hidden; transition: visibility 0s .15s, height .2s cubic-bezier(.2,.8,.2,1), left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
 .o-panel > i { position: absolute; inset: 0; border-radius: var(--round); background: #fff; box-shadow: 0 0 0 1px #0000000f, 0 4px 14px #0000000a, 0 18px 60px #0000001a; }
 .o-panel > div { position: absolute; inset: 0 0 37px; overflow: clip; border-radius: var(--round) var(--round) 0 0; }
-:is(.o-panel > i,.o-panel-in) { opacity: 0; transform: translateY(calc(100% - 54px)); transition: transform .22s cubic-bezier(.3,0,.6,1), opacity .08s .14s; }
+:is(.o-panel > i,.o-panel-in) { opacity: 0; transform: translateY(calc(100% - 54px)); transition: transform .15s cubic-bezier(.3,.2,.6,1), opacity .05s .1s; }
 .o-panel[data-open] { visibility: visible; transition-delay: 0s; }
-.o-panel[data-open] > i, .o-panel[data-open] .o-panel-in { opacity: 1; transform: none; transition: transform .3s cubic-bezier(.2,.8,.2,1); }
+.o-panel[data-open] > i, .o-panel[data-open] .o-panel-in { opacity: 1; transform: none; transition: transform .2s cubic-bezier(.2,.8,.2,1); }
 /* Chrome also shows the ring at the first key pressed after a mouse opened the record, so it waits for data-keys. */
 .o-panel[data-keys]:is(:focus-visible,:has(article:focus-visible)) > i { box-shadow: 0 0 0 1.5px #8b79cf, 0 4px 14px #0000000a, 0 18px 60px #0000001a; }
 .o-panel[data-moving] { transition: none; }
@@ -337,7 +338,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-pull:is(:hover,:active)::after { background: #55555b; }
 .o-pull:focus-visible::after { background: #6b54b5; }
 .o-task { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-.o-task > header { display: flex; align-items: center; gap: 5px; flex: none; height: 56px; padding: 0 12px 0 var(--pad); }
+.o-task > header { display: flex; align-items: center; gap: 5px; flex: none; height: 56px; padding: 0 calc(var(--side) + 2px) 0 var(--pad); }
 .o-id { display: flex; align-items: center; gap: 9px; min-width: 0; margin-right: auto; font-variant-numeric: tabular-nums; }
 .o-id small { white-space: nowrap; }
 .o-props { flex: none; display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; padding: 2px var(--pad) 12px; }
