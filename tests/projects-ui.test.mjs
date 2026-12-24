@@ -19,7 +19,7 @@ test('a record address names its id and title, and tells personal records from t
   assert.equal(team('Résumé für Zoë'), '/task/ON-1/resume-fuer-zoe');
   assert.equal(team('Починить вход в iOS'), '/task/ON-1/pochinit-vkhod-v-ios');
   assert.equal(team('修复登录'), '/task/ON-1');
-  assert.equal(team('Z' + '\u0301'.repeat(200)), '/task/ON-1');
+  assert.equal(team('Z' + '\u0301'.repeat(200)), '/task/ON-1/z');
   assert.equal(team('word '.repeat(40)), '/task/ON-1/' + 'word-'.repeat(12).slice(0, -1));
   assert.equal(recordAddress({ kind: 'document', scope: alpha }, 'ON-1', 'plan'), '/doc/ON-1/plan');
   assert.equal(recordAddress({ kind: 'task' }, 'ON-1', 'plan'), '/local/task/ON-1/plan');
