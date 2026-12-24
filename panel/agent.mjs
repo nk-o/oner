@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { accessSync, constants, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { closed, isDocument, kinds, priorities, priorityLevel } from '../ui/project-model.mjs';
+import { closed, isDocument, kinds, priorities, priorityLevel, ruling } from '../ui/project-model.mjs';
 
 const agents = { claude: 'Claude', codex: 'Codex' };
 const patience = 180_000;
@@ -60,7 +60,7 @@ function brief(data, here) {
   const records = new Map(), lines = [];
   for (const [id, project] of projects) {
     const list = data.items.filter(i => i.project === project.id && !i.readOnly && !i.agentActivity && !closed(i) && i.bucket !== 'archive');
-    const about = [project, data.groups?.find(g => g.id === project.group)].flatMap(p => p?.description ? p.description.replace(/\s+/g, ' ').slice(0, 160) : []).join(' · ');
+    const about = [project, data.groups?.find(g => g.id === ruling(project))].flatMap(p => p?.description ? p.description.replace(/\s+/g, ' ').slice(0, 160) : []).join(' · ');
     lines.push(`${id} ${project.name}${project.id === here ? ' (open on screen)' : ''}${about && ': ' + about}`);
     for (const item of list) {
       const id = 'r' + (records.size + 1);

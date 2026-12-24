@@ -23,22 +23,27 @@ shared controls in `controls.tsx` for work and settings.
 
 ## Layout
 
-The sidebar lists projects in the person's own order, sorted by dragging or from a row's menu. Until
-the first move it sorts itself: projects that wait, run or are next lead, then the ones touched in the
-last two weeks. After it the list stays as the person left it, only a project they have not placed yet
-joins its end, and the rest is kept under More. It starts as a 64px rail of logos and has no border; its
+The sidebar lists projects in the team's order, which the workspace's owner sets, with what the person
+moved for themselves by dragging or from a row's menu. It is one list, never the team's beside their own,
+so no project stands in it twice. A move is only the person's: setting the order for everyone, and going
+back to the team's, are in the menu under their face while there is a difference, and ask first. With no
+order set, the list sorts itself until the first move: projects that wait, run or are next lead, then the
+ones touched in the last two weeks. After it the list stays as it was left, only a project that has no
+place yet joins its end, and the rest is kept under More. It starts as a 64px rail of logos and has no border; its
 edge shows only under the pointer and drags out to names, between 208 and 380px. Every item of the rail,
 a group, the notes button and the person's face included, is the same 40px square, 2px from the next. A
 red dot means the project waits on a person, a blue ring that an agent works in it; the tooltip says how
 many wait, never the list. A group and More carry the mark of what is inside them, so nothing out of
 sight waits unheard. Below 760px the sidebar is a drawer.
 
-A group keeps projects together for everyone who works in them. It shows its own logo or the first ones
+A group keeps projects together, a new one only for the person who made it, until the owner sets their
+order for the team. It shows its own logo or the first ones
 inside it, over the edge of a second tile, and opens beside the rail, or in place where names show. A
 project dropped on a group goes in; dropped on another project it makes a group only after resting there,
-because teammates see it too. A group's settings hold its logo, name, description and rules for agents.
-The last two hold for every project in it and stand in each one's details. A group never changes who sees
-a project.
+so a move past it does not. A group's settings hold its logo, name, description and rules for agents. The
+last two hold for every project the team keeps in it, wherever a person moved it, and stand in each one's
+details. A group only one person sees has no rules, and the team's is read-only to all but the owner. A
+group never changes who sees a project.
 
 Four tabs hold every list, for one project or all: Today, Backlog, Documents, History. The faces
 beside them narrow any list to one person. The project's name opens its details: logo, access,

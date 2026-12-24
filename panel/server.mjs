@@ -99,7 +99,7 @@ async function snapshot(params) {
   return {
     ...rest, agents: installedAgents(), next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
     imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])],
-    groups: [...personal.groups, ...(cloud.groups ?? [])], order: { ...cloud.order, ...personal.order }, items, projectAliases: aliases,
+    groups: [...personal.groups, ...(cloud.groups ?? [])], order: { ...cloud.order, ...personal.order }, teamOrder: cloud.teamOrder, items, projectAliases: aliases,
     workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUrl: cloudUrl(), cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
   };
 }

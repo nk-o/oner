@@ -70,6 +70,9 @@ export function relatedItem(items, id, source) {
 
 export const sharedDestination = target => Boolean(target?.scope);
 
+/** The group whose description and rules hold for a project: the team's, wherever this person keeps the project. */
+export const ruling = project => project.teamGroup === undefined ? project.group : project.teamGroup;
+
 export function composerDraftVersion(target, workspace, draft) {
   if (target && !target.scope) return;
   return draft ? draft.version : workspace?.version;

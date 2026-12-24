@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Picker, useSend } from './controls';
 import { ImageButton } from './images';
 import { cap, placePath, useProjects, type Project, type Rule, type Workspace } from './model';
+import { ruling } from '../project-model.mjs';
 import { External, Mark, ProjectRow } from './rows';
 import { request } from './settings-api';
 import { Cover, seat, useShelf, type Node } from './shelf';
@@ -143,32 +144,37 @@ function DeleteGroup({node, team, close}: {node: Node; team?: string; close: () 
   const {busy, error, send} = useSend();
   if (!open) return <button className="edit-project remove-image" onClick={() => setOpen(true)}>Delete group</button>;
   return <form className="edit-project" onSubmit={event => { event.preventDefault(); void send(async () => { await remove(node.id); close(); if (document.activeElement === document.body) seat(...node.list.map(p => p.id))?.focus(); }); }}>
-    <p>Its projects go back to the list. The logo, description and rules of the group are deleted{team ? ' for everyone in ' + team : ''}.</p>
+    <p>{node.list.some(p => p.teamGroup && p.teamGroup !== node.id) ? 'Its projects go back to where the team keeps them.' : 'Its projects go back to the list.'}
+      {node.group!.personal ? ' The logo and description of the group are deleted.' : ` The logo, description and rules of the group are deleted${team ? ' for everyone in ' + team : ''}.`}</p>
     <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Deleting…' : 'Delete'}</button></div>
     {error && <p role="alert">{error}</p>}
   </form>;
 }
 
-// A group's settings: what its projects share, and with them everyone and every agent working there.
+// A group's settings: what its projects share, and with them everyone and every agent working there. A group only one person
+// sees says nothing to agents, or those of two people would work on one project by different rules.
 export function GroupInfo({node, close}: {node: Node; close: () => void}) {
   const {workspace} = useProjects(), {edit, canMove} = useShelf();
-  const group = node.group!, team = workspace(group.scope)?.name, writable = canMove(group.scope);
+  const group = node.group!, space = workspace(group.scope), team = space?.name, writable = canMove(group.scope) && (!group.scope || !!group.mine);
+  const guests = node.list.filter(p => ruling(p) !== group.id).map(p => p.name);
   const [rule,setRule] = useState<string>();
   const rules = byForce(Object.entries(group.rules).map(([key,rule]) => ({key, ...rule})));
   const form = (key: string) => <EditRule key={key} rule={group.rules[key]} save={next => edit(group.id, {rules: {[key]: next}})} close={() => setRule(undefined)}/>;
   return <div className="info">
     <h2><Cover node={node}/>{group.name}</h2>
-    <small>{team ? 'Shared with everyone in ' + team + ' who sees a project in it' : 'Only on this device'}</small>
-    <ImageButton group={group} action="logo" current={group.logo} name={group.name}/>
+    <small>{!team ? 'Only on this device' : group.personal ? 'Only you see it' + (space!.owner === space!.memberId ? ' until you set your order for the team' : '') :
+      'Shared with everyone in ' + team + ' who sees a project in it' + (writable ? '' : `. Only ${space!.members?.find(m => m.id === space!.owner)?.name ?? 'its owner'} can change it`)}</small>
+    {writable && <ImageButton group={group} action="logo" current={group.logo} name={group.name}/>}
     {group.description && <p>{group.description}</p>}
     {writable && <EditAbout kind="group" hint="What these projects are for" name={group.name} description={group.description} fresh={group.name === 'New group'}
       save={(name, description, was) => edit(group.id, {...(name.trim() !== was.name && {name: name.trim()}), ...(description !== was.description && {description})})}/>}
-    <h3>Rules for agents in every project here</h3>
+    {!group.personal && (writable || !!rules.length) && <h3>Rules for agents in every project here</h3>}
     {rules.map(({key, ...said}) => rule === key ? form(key) : writable ? <button key={key} className="rule" onClick={() => setRule(key)}><span><RuleText rule={said}/></span></button> :
       <div key={key} className="rule"><RuleText rule={said}/></div>)}
-    {writable && (rule !== undefined && !Object.hasOwn(group.rules, rule) ? form(rule) : <button className="image-action" onClick={() => setRule('r-' + crypto.randomUUID().slice(0, 8))}>Add a rule</button>)}
-    {writable && (!group.scope || group.mine) && <DeleteGroup node={node} team={team} close={close}/>}
+    {!group.personal && !!(rules.length || group.description) && !!guests.length && <small>Not for {guests.join(', ')}: only you keep {guests.length === 1 ? 'it' : 'them'} here.</small>}
+    {writable && !group.personal && (rule !== undefined && !Object.hasOwn(group.rules, rule) ? form(rule) : <button className="image-action" onClick={() => setRule('r-' + crypto.randomUUID().slice(0, 8))}>Add a rule</button>)}
+    {writable && <DeleteGroup node={node} team={team} close={close}/>}
   </div>;
 }
 
@@ -204,7 +210,7 @@ export function ProjectInfo({project}: {project:Project}) {
   const cloud = useCloud();
   const team = project.scope ? workspace(project.scope) : undefined;
   const access = accessLabel(project, team);
-  const group = groups?.find(g => g.id === project.group), shared = Object.entries(group?.rules ?? {});
+  const group = groups?.find(g => g.id === ruling(project)), shared = Object.entries(group?.rules ?? {});
   const related = projects.filter(p => p.scope === project.scope && (project.related?.includes(p.id) || p.related?.includes(project.id)));
   return <div className="info">
     <h2><Mark id={project.id}/>{project.name}</h2>

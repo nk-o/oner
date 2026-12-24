@@ -1,8 +1,9 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { overlaid, Pop, Tip } from './controls';
+import { Modal, overlaid, Pop, Tip, useSend } from './controls';
+import { useDesk } from './desk';
 import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
 import { Search } from './search';
@@ -45,16 +46,41 @@ function agentToggle() {
   return url.pathname + url.search;
 }
 
+type Asked = {scope: string; what: 'share' | 'reset'};
+// Both change more than one move can put back, so they ask first.
+function TeamOrder({scope, what, close}: Asked & {close: () => void}) {
+  const {workspace, groups} = useProjects(), {share, reset} = useShelf(), {show} = useDesk();
+  const {busy, error, send} = useSend();
+  const [mine] = useState(() => groups?.filter(g => g.scope === scope && g.personal).map(g => '“' + g.name + '”') ?? []);
+  return <form className="add-file" onSubmit={event => { event.preventDefault(); void send(async () => {
+    await (what === 'share' ? share : reset)(scope);
+    close();
+    show({text: what === 'share' ? 'Everyone starts from this order now' : 'Back to the team’s order'});
+  }); }}>
+    <p>{what === 'share' ? `Everyone in ${workspace(scope)!.name} will start from your order and your groups. What people moved for themselves stays where they put it.` :
+      'Your list goes back to the team’s order.' + (!mine.length ? '' : mine.length === 1 ? ` Your group ${mine[0]} is deleted; its projects stay.` : ` Your groups ${mine.join(', ')} are deleted; their projects stay.`)}</p>
+    {error && <p role="alert">{error}</p>}
+    <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
+      {/* Not disabled while it works: that would drop the focus, and a second press does nothing. */}
+      <button type="submit" className="primary" aria-busy={busy}>{busy ? 'Saving…' : what === 'share' ? 'Set for the team' : 'Go back'}</button></div>
+  </form>;
+}
+
 function Me() {
-  const {me, workspaces} = useProjects();
+  const {me, workspaces, workspaceLabel} = useProjects(), {own} = useShelf();
+  const [asked, ask] = useState<Asked>();
   const [team] = Object.entries(workspaces).filter(([, w]) => w.writer);
   const name = team?.[1].writer ?? me;
-  return <Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={team?.[0]}/><span>{name}</span></Menu.Trigger>
+  return <><Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={team?.[0]}/><span>{name}</span></Menu.Trigger>
     <Menu.Portal><Menu.Positioner className="overlay" side="top" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
       <Menu.LinkItem closeOnClick href={settingsPath()} className="option">Settings</Menu.LinkItem>
+      {own.map(({scope, leads, back}) => { const team = workspaceLabel(scope) ?? 'the team'; return <Fragment key={scope}>
+        {leads && <Menu.Item className="option" onClick={() => ask({scope, what: 'share'})}>Set my order for {team}</Menu.Item>}
+        {back && <Menu.Item className="option" onClick={() => ask({scope, what: 'reset'})}>Back to {team}’s order</Menu.Item>}</Fragment>; })}
       {team && <Menu.Item className="option" onClick={() => void wake()}>Refresh team projects</Menu.Item>}
       <Menu.LinkItem closeOnClick href={agentToggle()} className="option">{agents ? 'Hide agent activity' : 'Show agent activity'}</Menu.LinkItem>
-    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
+    <Modal title={asked?.what === 'reset' ? 'Back to the team’s order' : 'Set my order for the team'} open={!!asked} onClose={() => ask(undefined)}>{asked && <TeamOrder {...asked} close={() => ask(undefined)}/>}</Modal></>;
 }
 
 function SignIn() {
@@ -87,6 +113,16 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, [drawer]);
+  // In the drawer the message lies under the group's settings, which end above the whole of it, with its Undo.
+  const {toast} = useDesk(), [tall, setTall] = useState(0);
+  useLayoutEffect(() => {
+    const box = document.querySelector<HTMLElement>('.o-side > .o-toast');
+    if (!box) return;
+    const measure = () => setTall(box.offsetHeight), size = new ResizeObserver(measure);
+    measure();
+    size.observe(box);
+    return () => size.disconnect();
+  }, [toast, drawer]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
   const rail = width === railWidth && !drawer;
   const start = useRef<{x: number; width: number} | null>(null);
@@ -118,8 +154,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
-    {/* In the drawer the message lies under them, with its Undo. */}
-    {about?.group && <Pop label="Group settings" above={drawer ? 62 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
+    {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
   </aside>
   {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!unsaved()) close(); }}/>}</>;

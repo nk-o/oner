@@ -39,7 +39,8 @@ export const working = (i: RecordItem) => open(i) && !waiting(i) && (!!i.working
 export const isLive = (i: RecordItem) => open(i) && !!i.working;
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
-type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean} | null;
+/** `about` names the projects and groups an Undo needs. */
+type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]} | null;
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
 const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
 export const useDesk = () => useContext(DeskContext);
