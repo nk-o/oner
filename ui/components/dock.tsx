@@ -40,16 +40,14 @@ function Bulk() {
     <button type="button" className="o-act" aria-label="Clear selection" onClick={clear}><X size={17}/></button></div>;
 }
 
+type Kept = [string, (next: string) => void];
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
-function Composer({agency, written, start}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; start: ReactNode}) {
+function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; start: ReactNode; to: Kept; mode: Kept}) {
   const {projectFor, workspace, address, drafts} = useProjects();
   const {create, hold, addNotes, named, unprefixed, home, writable, show} = useDesk();
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
-  const [to, setTo] = useState('backlog');
-  // A kind chosen before the first word waits for it.
-  const [mode, setMode] = useState('');
   const agent = agency.name && agentNames[agency.name];
   const picked = values.mode ?? mode;
   const kind = kinds.includes(picked) ? picked : place.tab === 'documents' ? 'document' : 'task';
@@ -158,9 +156,9 @@ export function Dock({toast}: {toast: boolean}) {
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
-  // An open record ends where the input begins, however many lines are written in it.
+  // An open record ends where the input, or the agent's cards above it, begins.
   useLayoutEffect(() => {
-    const box = line.current!, watch = new ResizeObserver(() => box.closest<HTMLElement>('.o-main')!.style.setProperty('--line', box.offsetHeight + 'px'));
+    const box = line.current!, watch = new ResizeObserver(() => box.closest<HTMLElement>('.o-main')!.style.setProperty('--dock', box.offsetHeight + 'px'));
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
@@ -168,7 +166,11 @@ export function Dock({toast}: {toast: boolean}) {
   // Before 0.20 Today also opened at /projects?view=projects, which kept its own draft.
   const draft = useDraft(undefined, 'composer', project ?? {id: 'projects'}), written = useRef(draft);
   written.current = draft;
+  // Where new words go, and a kind chosen before the first of them, outlive it too.
+  const to = useState('backlog'), mode = useState('');
+  // The input belongs to an open record; the actions for picked rows come back once it closes.
+  const picked = !!chosen.size && !opened;
   const start = about ? <Turn adding={adding} turn={turn} agent={agency.name}/> : <AgentMenu agency={agency}/>;
-  return <div className="o-dock">{toast && <Toast/>}{!chosen.size && <Jobs agency={agency}/>}
-    <div className="o-line" ref={line}>{chosen.size ? <Bulk/> : adding ? <Composer agency={agency} written={written} start={start}/> : <CommentBox key={page} item={about} start={start}/>}</div></div>;
+  return <div className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked && <Jobs agency={agency}/>}
+    <div className="o-line">{picked ? <Bulk/> : adding ? <Composer agency={agency} written={written} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
 }

@@ -97,12 +97,12 @@ function Shell() {
   const about = useState(false);
   const opened = !!address, here = JSON.stringify([place, agents]);
   const phone = useMedia('(max-width: 760px)'), record = useRecordStep(phone), [, cleared] = useReducer(n => n + 1, 0);
-  // At its full height on a phone the record leaves nothing of the list in sight, and the keyboard stays on it.
-  const under = phone && opened && record.step === 2;
   // A message never covers the answers to a question, so it lies above them.
   const asks = opened && !!item?.question;
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
   const lost = !!place.project && !project;
+  // At its full height the record leaves nothing of the list in sight, only columns beside it, and the keyboard stays on it.
+  const under = opened && record.step === 2 && (phone || !wall);
   // Open notes stay until their cross is pressed. The columns, and a record where there is no room beside it, take their
   // place for a while; the button brings them over the page. desk.css finds that room at the same width.
   const roomy = useMedia(`(min-width: ${size.width + 1080}px)`);
@@ -116,13 +116,13 @@ function Shell() {
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark} notes={phone ? undefined : {shown, set: setNotes}}/>
-    <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined}>
-      <div className="o-bar" inert={under}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
+    <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined} style={{'--tall': record.tall} as CSSProperties}>
+      <div className="o-bar" inert={under && phone}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
           {project && <Pop label="About this project" align="start" className="o-slip" state={about} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <ProjectInfo project={project}/></Pop>}</span>
         <Tabs/><span className="o-to"><Unsaved/><People/>
           {phone && <button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button>}</span></div>
-      <div className="o-page" key={here} inert={under} style={{'--tall': record.tall} as CSSProperties}><div className={wall ? 'o-wall' : 'o-col'}>
+      <div className="o-page" key={here} inert={under}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}

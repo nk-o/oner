@@ -15,8 +15,11 @@ after(() => rmSync(home, { recursive: true, force: true }));
 test('a record opens over its list and nothing beside it moves', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const { page, open, add, until } = await openToday(t, chromium, 8820 + process.pid % 160);
+  const { page, open, add, until, write, projects } = await openToday(t, chromium, 8820 + process.pid % 160);
   for (let i = 1; i <= 24; i++) add('Task ' + i);
+  const task = title => projects().items.find(i => i.title === title);
+  // The other tests run without motion, and this one is about it.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await open();
   await page.getByRole('link', { name: 'Backlog' }).click();
@@ -29,13 +32,13 @@ test('a record opens over its list and nothing beside it moves', {
   const record = page.getByRole('region', { name: 'Record' }), title = record.getByRole('textbox', { name: 'Title' });
   const box = locator => locator.evaluate(e => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height }; });
   const click = async name => { const { x, y } = await box(row(name)); await page.mouse.click(x + 40, y + 14); };
-  const rests = async () => { let last; await until(async () => { const now = (await box(record)).y; const same = now === last; last = now; return same; }, 'the panel rests'); return last; };
-  const drag = async to => {
+  const rests = async () => { let last; await until(async () => { const now = (await box(record.locator('.o-task'))).y; const same = now === last; last = now; return same; }, 'the panel rests'); return last; };
+  const drag = async (to, rest = 120) => {
     const { x, y, width } = await box(page.getByRole('slider', { name: 'Height of the record' }));
     await page.mouse.move(x + width / 2, y + 9);
     await page.mouse.down();
     await page.mouse.move(x + width / 2, to, { steps: 12 });
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(rest);
     await page.mouse.up();
   };
 
@@ -58,6 +61,28 @@ test('a record opens over its list and nothing beside it moves', {
   assert.equal(await page.evaluate(() => seen.size), 1);
   assert.equal(new URL(page.url()).pathname, '/backlog');
 
+  // The second click of a double click lands on the record that came under the pointer, and changes nothing there.
+  await click(one);
+  await rests();
+  const done = await box(record.getByRole('button', { name: 'Mark done', exact: true }));
+  await page.keyboard.press('Escape');
+  await title.waitFor({ state: 'detached' });
+  const at = [done.x + 20, done.y + 20], under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.o-row').querySelector('a').innerText, at);
+  const status = task(under).status;
+  await page.mouse.click(...at);
+  await page.waitForTimeout(400);
+  await page.mouse.move(...at);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await until(async () => (await page.title()).startsWith(under));
+  await page.waitForTimeout(200);
+  assert.equal(task(under).status, status);
+  // A click of its own does what the button says.
+  await page.mouse.click(...at);
+  await until(() => task(under).status === 'Done');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(() => task(under).status === status);
+
   // The one input comments on the record and adds something new; words wait on the record they were written for.
   await page.evaluate(() => { window.stayed = true; });
   const comment = page.getByRole('textbox', { name: 'Comment' }), fresh = page.getByRole('textbox', { name: 'New record' });
@@ -72,6 +97,16 @@ test('a record opens over its list and nothing beside it moves', {
   await until(async () => await comment.inputValue() === 'Half a thought');
   assert.equal(await fresh.count(), 0);
   assert.equal(await page.evaluate(() => window.stayed), true);
+  // A note for the person alone is still one after a look at the comment.
+  await page.getByRole('button', { name: 'Add something new' }).click();
+  await page.getByRole('combobox', { name: 'Add to' }).click();
+  await page.getByRole('option', { name: 'My notes' }).click();
+  await fresh.fill('Only for me');
+  await page.getByRole('button', { name: 'Write a comment' }).click();
+  await comment.waitFor();
+  await page.getByRole('button', { name: 'Add something new' }).click();
+  await fresh.press('Enter');
+  await until(() => projects().notes.some(n => n.text === 'Only for me'));
 
   // The edge drags to a height that is kept, and all the way down closes the record.
   const before = await rests();
@@ -81,9 +116,25 @@ test('a record opens over its list and nothing beside it moves', {
   await page.reload();
   await title.waitFor();
   assert.equal(await rests(), tallest);
+  // Held still at the lowest height, it stays there however fast it came.
+  await drag(480, 500);
+  assert.ok(await rests() > before);
+  assert.equal(await title.count(), 1);
   await drag(880);
   await title.waitFor({ state: 'detached' });
   assert.equal(new URL(page.url()).pathname, '/backlog');
+
+  // Picked rows wait while a record has the input, and picking one closes the record.
+  const actions = page.getByRole('toolbar', { name: 'Change selected' });
+  await page.getByRole('button', { name: 'Select ' + one, exact: true }).click();
+  await actions.waitFor();
+  await click(two);
+  await comment.waitFor();
+  assert.equal(await actions.count(), 0);
+  await page.getByRole('button', { name: 'Select ' + two, exact: true }).click();
+  await page.getByText('2 selected').waitFor();
+  await title.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Clear selection' }).click();
 
   // Every item of the rail is the same square, and notes lie beside a wide page.
   const squares = await page.locator('.o-left nav .o-proj, .o-left footer > *').evaluateAll(all => all.map(e => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height, radius: getComputedStyle(e).borderRadius }; }));
@@ -99,4 +150,17 @@ test('a record opens over its list and nothing beside it moves', {
   await page.waitForTimeout(300);
   assert.deepEqual(await box(page.locator('.o-col')), column);
   assert.ok(notes.x + notes.width < column.x);
+
+  // A comment opens from History at its place in the record, and the window stays where it is.
+  write({ action: 'comment', operation: crypto.randomUUID(), uuid: task(one).uuid, id: crypto.randomUUID(), text: 'Said once', client: 'Amp', executor: 'Amp · Claude Opus 5.5' });
+  await page.getByRole('link', { name: 'History' }).click();
+  await page.evaluate(() => {
+    window.tops = new Set();
+    const tick = () => { tops.add(document.querySelector('.o-main').getBoundingClientRect().y); requestAnimationFrame(tick); };
+    tick();
+  });
+  await page.locator('.o-said a', { hasText: 'Said once' }).click();
+  await title.waitFor();
+  await rests();
+  assert.deepEqual(await page.evaluate(() => [...tops]), [0]);
 });

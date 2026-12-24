@@ -1,5 +1,5 @@
 // An open record lies on a panel that rises from behind the input. The input and the list keep their places.
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { overlaid } from './controls';
 import { kept } from './model';
 
@@ -32,18 +32,30 @@ export function Panel({open, page, size: {step, setStep}, close, cleared, childr
   }, [open, page]);
   // Words a record leaves behind as it goes, such as an unsaved subtask, are offered by the input after this.
   useEffect(() => { if (gone) cleared(); }, [gone]);
-  // Closing a record gives the keyboard back to the row it was opened from. A row the pointer opened is only where Tab goes
-  // on from: Chrome draws a ring on any focus that follows Escape and ignores focusVisible: false.
-  const from = useRef<{row: HTMLElement; keyboard: boolean}>(undefined);
+  // The keyboard goes with the record opened from a row, and back to that row once it closes. A row the pointer opened is
+  // only where Tab goes on from: Chrome draws a ring on any focus that follows Escape and ignores focusVisible: false.
+  const from = useRef<{row: HTMLElement; record?: string; keyboard: boolean}>(undefined);
   useLayoutEffect(() => {
     const at = document.activeElement!, row = at.closest<HTMLElement>('.o-page a'), back = from.current;
-    if (open && row) from.current = {row, keyboard: row.matches(':focus-visible')};
+    if (open && row) {
+      from.current = {row, record: row.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: row.matches(':focus-visible')};
+      panel.current!.focus({preventScroll: true});
+    }
     if (open || !back) return;
     from.current = undefined;
     if (at !== document.body && at !== back.row && !panel.current!.contains(at)) return;
-    back.row.focus({preventScroll: true});
-    if (!back.keyboard) back.row.blur();
+    // The title of a folded question is a link only while a record is open.
+    const to = back.row.isConnected || !back.record ? back.row : document.querySelector<HTMLElement>(`.o-page [data-record="${CSS.escape(back.record)}"] :is(a,.o-name)`);
+    to?.focus({preventScroll: true});
+    if (!back.keyboard) to?.blur();
   }, [open, page]);
+  // The second click of a double click on a row lands on the record that came under the pointer, and does nothing there.
+  const begun = useRef(false);
+  useLayoutEffect(() => { begun.current = false; }, [open, page]);
+  function second(event: MouseEvent) {
+    if (event.detail > 1 && !begun.current) { event.preventDefault(); event.stopPropagation(); }
+    else if (event.type === 'mousedown') begun.current = true;
+  }
   useEffect(() => {
     if (!open) return;
     const key = (event: KeyboardEvent) => {
@@ -66,14 +78,15 @@ export function Panel({open, page, size: {step, setStep}, close, cleared, childr
     at.path = [...at.path.filter(p => event.timeStamp - p.time < 90), {y: event.clientY, time: event.timeStamp}];
     hold(Math.min(1, Math.max(.12, at.tall + (at.y - event.clientY) / at.room)));
   }
-  function release() {
+  function release(event: PointerEvent) {
     const at = start.current;
     if (!at) return;
     start.current = null;
     setMoving(false);
     if (held === undefined) return;
-    // A flick goes on in its direction; a slow drag settles at the nearest step.
-    const [a] = at.path, b = at.path.at(-1)!, speed = b.time > a.time ? (a.y - b.y) / (b.time - a.time) : 0;
+    // A flick goes on in its direction; a slow drag, or one that rested first, settles at the nearest step.
+    const path = at.path.filter(p => event.timeStamp - p.time < 90), a = path[0], b = path.at(-1);
+    const speed = a && b && b.time > a.time ? (a.y - b.y) / (b.time - a.time) : 0;
     const aim = held + speed * 180 / at.room;
     if (aim < lowest) return close();
     setStep(steps.reduce((best, tall, i) => Math.abs(tall - aim) < Math.abs(steps[best] - aim) ? i : best, 0));
@@ -81,7 +94,8 @@ export function Panel({open, page, size: {step, setStep}, close, cleared, childr
   }
   const move = (by: number) => step + by < 0 ? close() : setStep(Math.min(2, step + by));
 
-  return <section ref={panel} className="o-panel" aria-label="Record" data-open={open || undefined} data-moving={moving || undefined} inert={!open} style={{'--tall': held ?? steps[step]} as CSSProperties}><i/><div><div className="o-panel-in">
+  return <section ref={panel} className="o-panel" tabIndex={-1} aria-label="Record" data-open={open || undefined} data-moving={moving || undefined} inert={!open} style={{'--tall': held ?? steps[step]} as CSSProperties}
+    onMouseDownCapture={second} onClickCapture={second} onDoubleClickCapture={second}><i/><div><div className="o-panel-in">
     <div className="o-pull" role="slider" tabIndex={0} aria-orientation="vertical" aria-label="Height of the record" aria-valuemin={0} aria-valuemax={2} aria-valuenow={step} aria-valuetext={names[step]}
       onKeyDown={event => { const by = {ArrowUp: 1, ArrowDown: -1}[event.key]; if (by) { event.preventDefault(); move(by); } }}
       onDoubleClick={() => move(step === 2 ? -1 : 1)} onPointerDown={grab} onPointerMove={drag} onLostPointerCapture={release}/>

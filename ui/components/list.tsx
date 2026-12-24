@@ -4,8 +4,9 @@ import { ArrowUp, Check, ChevronDown, GripVertical } from 'lucide-react';
 import { Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { RowMenu } from './menu';
-import { recordKey, recordPath, useProjects, type RecordItem } from './model';
+import { opened as address, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { artworkKind, Initial, Kind, Mark, SubtaskCount } from './rows';
+import { leave } from './store';
 
 export type Type = 'feature' | 'bug' | 'check' | 'preview' | 'export' | 'task' | 'document';
 export const typeNames: Record<Type, string> = {bug: 'Bugs', feature: 'Features', check: 'Checks', preview: 'Ideas', export: 'Exports', task: 'Tasks', document: 'Documents'};
@@ -57,6 +58,8 @@ export function Row({item, end, order, plain, home}: {item: RecordItem; end?: Re
     const from = event.shiftKey ? ids.indexOf(anchor) : -1, to = ids.indexOf(id);
     choose(from < 0 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1), !on);
     anchor = id;
+    // The actions for picked rows take the input's place, so an open record gives way to them.
+    if (address && !on) leave(opened);
   };
   return <div className="o-row" data-record={id} data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordKey(opened) === id || undefined}
     draggable={order || undefined}

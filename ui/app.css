@@ -441,7 +441,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
   --lift: 0 0 0 1px #0000000d, 0 1px 2px #0000000d; --float: 0 0 0 1px #0000000d, 0 2px 6px #0000000a, 0 10px 30px #0000000f; }
 .o-app { font-size: 15px; }
 .o-app ::selection, .o-pop ::selection { background: #d9d3f1; }
-.o-app { position: relative; height: 100%; display: grid; background: var(--page); overflow: hidden; isolation: isolate; }
+.o-app { position: relative; height: 100%; display: grid; background: var(--page); overflow: clip; isolation: isolate; }
 .o-app :where(h1,h2,h3,h4,p,ul):where(:not(article *)) { margin: 0; padding: 0; }
 .o-app :where(ul):where(:not(article *)) { list-style: none; }
 .o-app .initial { font-size: 11px; }
@@ -506,7 +506,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 /* A project that waits on a person has a dot, one an agent works in a ring. How many wait is on its page. */
 .o-sign { flex: none; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #dd4a6b; }
 .o-sign[data-live] { width: 8px; height: 8px; margin-right: 4.5px; border: 1.8px solid #1f6fe5; background: none; animation: breathe 2s ease-in-out infinite; }
-.o-left .o-more { align-self: flex-start; margin: 0; padding-inline: 11px; }
+.o-left .o-more { min-height: 40px; margin: 0; padding-inline: 11px; border-radius: 12px; }
 .o-left[data-rail] > header { padding-inline: 12px; }
 .o-left[data-rail] .o-search #search { width: 40px; height: 40px; border-radius: 12px; background: none; box-shadow: none; }
 .o-left[data-rail] .o-search #search:hover { background: #0000000a; }
@@ -609,6 +609,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-dock { container: dock / inline-size; position: absolute; z-index: 5; inset: auto 0 20px var(--room); margin-inline: auto; width: min(740px, 100% - 44px - var(--room)); transition: left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
 .o-main:not([data-opened]) > .o-dock:has(.o-jobs)::before { content: ''; position: absolute; z-index: -1; inset: -36px -12px -22px; background: linear-gradient(#fdfdfd00, var(--page) 44px); pointer-events: none; }
 .o-composer { width: 100%; min-height: 54px; display: flex; align-items: flex-end; gap: 4px; padding: 7px; border-radius: 27px; background: #fff; box-shadow: var(--float); transition: box-shadow .15s; }
+.o-composer textarea:placeholder-shown { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .o-composer textarea { flex: 1; min-width: 0; resize: none; outline: none; padding: 9px 6px 9px 8px; line-height: 22px; font-size: 15px; max-height: 160px; field-sizing: content; }
 .o-face-btn, .o-type { position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; background: var(--fill1); color: #55555b; }
 :is(.o-face-btn,.o-type):is(:hover,[data-popup-open]) { background: var(--fill2); }
@@ -620,7 +621,6 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-turn[data-adding]::before { transform: translateX(34px); }
 .o-turn > button { position: relative; display: grid; place-items: center; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 17px; background: none !important; color: var(--quiet2); }
 .o-turn > button:is(:hover,[aria-pressed=true]) { color: var(--ink); }
-.o-turn > button[aria-pressed=false]:not(:hover) .agent-logo { opacity: .6; }
 .o-dot { width: 17px; height: 17px; border-radius: 50%; box-shadow: inset 0 0 0 1.6px #b3b3ba; }
 .o-face-btn > i { position: absolute; right: 1px; bottom: 1px; width: 10px; height: 10px; border-radius: 50%; background: #0cad80; box-shadow: 0 0 0 2px #fff; }
 .o-composer .trigger { width: auto; max-width: 170px; min-height: 40px; border-radius: 20px; font-size: 14px; color: var(--quiet2); }
@@ -640,11 +640,15 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-over { position: relative; z-index: 1; flex: none; height: 0; }
 .o-over > .o-toast { position: absolute; z-index: 1; bottom: 0; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-/* The end of the list stays reachable above the agent's cards and above an open record. The room for a record comes at once and
-   leaves with it, so a list scrolled into that room follows the panel down rather than drops. */
+/* The end of the list stays reachable above the agent's cards and above an open record. That room follows the panel, so a list
+   scrolled into it glides along rather than drops. */
 .o-main:has(.o-job) > .o-page.o-page { padding-bottom: 330px; }
-.o-main[data-opened] > .o-page.o-page { --under: calc(var(--tall) * (100dvh - var(--bar) - 20px) + 10px); padding-bottom: calc(var(--under) + 32px); scroll-padding-bottom: calc(var(--under) + 8px); transition: padding-left .22s cubic-bezier(.2,.8,.2,1); }
+.o-main[data-opened] > * { --under: calc(var(--tall) * (100dvh - var(--bar) - 20px) + 10px); }
+.o-main[data-opened] > .o-page.o-page { padding-bottom: calc(var(--under) + 32px); scroll-padding-bottom: calc(var(--under) + 8px); }
 .o-jobs { max-height: min(56vh, 460px); overflow-y: auto; margin-inline: -14px; padding: 4px 14px 14px; display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-bottom: 8px; }
+/* On an open record the cards and the words being written leave room for the record. */
+.o-main[data-opened] .o-jobs { max-height: calc(var(--under) * .3); }
+.o-main[data-opened] .o-composer textarea { max-height: min(160px, var(--under) * .25); }
 .o-job { outline: none; border-radius: 22px; padding: 7px; background: #fff; box-shadow: var(--float); font-size: 15px; animation: rise .2s ease-out; }
 .o-job-line { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 2px 3px 2px 12px; }
 .o-job-line > span { flex: 1; min-width: 0; }
@@ -752,18 +756,19 @@ a.o-chip { display: inline-flex; align-items: center; }
 /* A record lies on a panel drawn 10px around the input. The sheet and what is on it rise from behind the input by the same
    transform, laid out in full from the first frame, so nothing on the page or in the record moves by itself on the way. The
    window around the content ends behind the input, so no text passes below it. */
-.o-panel { position: absolute; z-index: 4; inset: auto 0 10px var(--room); margin-inline: auto; width: calc(min(740px, 100% - 44px - var(--room)) + 20px); height: calc(var(--tall) * (100% - var(--bar) - 20px)); --round: 37px; --pad: 20px; visibility: hidden; transition: visibility 0s .22s, height .26s cubic-bezier(.2,.8,.2,1), left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
+.o-panel { position: absolute; z-index: 4; inset: auto 0 10px var(--room); margin-inline: auto; width: calc(min(740px, 100% - 44px - var(--room)) + 20px); height: calc(var(--tall) * (100% - var(--bar) - 20px)); --round: 37px; --pad: 20px; outline: none; visibility: hidden; transition: visibility 0s .22s, height .26s cubic-bezier(.2,.8,.2,1), left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
 .o-panel > i { position: absolute; inset: 0; border-radius: var(--round); background: #fff; box-shadow: 0 0 0 1px #0000000f, 0 4px 14px #0000000a, 0 18px 60px #0000001a; }
 .o-panel > div { position: absolute; inset: 0 0 37px; overflow: clip; border-radius: var(--round) var(--round) 0 0; }
 :is(.o-panel > i,.o-panel-in) { opacity: 0; transform: translateY(calc(100% - 54px)); transition: transform .22s cubic-bezier(.3,0,.6,1), opacity .08s .14s; }
 .o-panel[data-open] { visibility: visible; transition-delay: 0s; }
-.o-panel[data-open] > i, .o-panel[data-open] .o-panel-in { opacity: 1; transform: none; transition: transform .3s cubic-bezier(.2,.8,.2,1), opacity .08s; }
+.o-panel[data-open] > i, .o-panel[data-open] .o-panel-in { opacity: 1; transform: none; transition: transform .3s cubic-bezier(.2,.8,.2,1); }
+.o-panel:focus-visible > i { box-shadow: 0 0 0 1.5px #8b79cf, 0 4px 14px #0000000a, 0 18px 60px #0000001a; }
 .o-panel[data-moving] { transition: none; }
 .o-panel:not([data-open]) .o-toast { display: none; }
-.o-panel-in { position: relative; height: calc(100% + 37px); padding: 14px 0 calc(var(--line, 54px) + 18px); }
+.o-panel-in { position: relative; height: calc(100% + 37px); padding: 14px 0 calc(var(--dock, 54px) + 18px); }
 .o-pull { position: absolute; z-index: 1; inset: 0 0 auto; height: 24px; cursor: ns-resize; touch-action: none; outline: none; }
-.o-pull::after { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #0000001f; transition: background-color .12s; }
-.o-pull:is(:hover,:active)::after { background: #00000052; }
+.o-pull::after { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #8d8d94; transition: background-color .12s; }
+.o-pull:is(:hover,:active)::after { background: #55555b; }
 .o-pull:focus-visible::after { background: #6b54b5; }
 .o-task { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .o-task > header { display: flex; align-items: center; gap: 5px; flex: none; height: 56px; padding: 0 12px 0 var(--pad); }
@@ -782,7 +787,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-task article .add-subtask:hover { background: var(--fill1); }
 .o-foot { flex: none; margin: 0 var(--pad) 8px; }
 .o-foot .o-bubble { max-height: min(135px, var(--tall) * 15dvh); overflow-y: auto; }
-.o-foot.o-talk { max-height: max(37%, 160px); overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(var(--pad) - 4px); padding: 15px 4px 6px; background: linear-gradient(#ebebec 0 0) 4px 0 / calc(100% - 8px) 1px no-repeat; animation: none; }
+.o-foot.o-talk { flex-shrink: 1; max-height: max(37%, 160px); overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(var(--pad) - 4px); padding: 15px 4px 6px; background: linear-gradient(#ebebec 0 0) 4px 0 / calc(100% - 8px) 1px no-repeat; animation: none; }
 
 /* Popovers and menus */
 .o-pop { width: min(300px, 100vw - 24px); max-height: var(--available-height); overflow: auto; padding: 10px; border-radius: 20px; background: #fff; box-shadow: var(--shadow-menu); outline: none; }
@@ -917,7 +922,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-side { grid-template-columns: minmax(0,1fr); }
   .o-left { position: absolute; z-index: 7; inset: 0 auto 0 0; width: min(300px, 84vw); visibility: hidden; transform: translateX(-100%); transition: transform .2s ease-out, visibility .2s; }
   .o-left[data-open] { visibility: visible; transform: none; box-shadow: var(--float); }
-  .o-proj { min-height: 44px; }
+  .o-left :is(.o-proj,.o-me,.o-more) { min-height: 44px; }
   .o-edge { display: none; }
   .o-shade { display: block; position: absolute; inset: 0; z-index: 6; min-height: 0; border-radius: 0; background: #15151b33 !important; animation: fade .2s; }
   .o-burger { display: inline-flex; }
@@ -938,7 +943,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-main > * { --bar: 0px; }
   .o-panel { inset: auto 0 0; width: 100%; height: calc(var(--tall) * (100% - 10px)); --round: 26px; --pad: 18px; }
   .o-panel > i { border-radius: 26px 26px 0 0; }
-  .o-panel-in { padding-bottom: calc(var(--line, 54px) + 20px); }
+  .o-panel-in { padding-bottom: calc(var(--dock, 54px) + 20px); }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
   .o-composer textarea, :is(.o-write input,.o-write textarea), .o-notes textarea { font-size: 16px; }

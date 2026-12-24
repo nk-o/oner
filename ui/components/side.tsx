@@ -122,7 +122,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     const to = {ArrowLeft: width <= least ? railWidth : Math.max(least, width - 24), ArrowRight: width === railWidth ? least : Math.min(most, width + 24), Home: railWidth, End: most}[event.key];
     if (to) { event.preventDefault(); setWidth(to); }
   }
-  const entry = (p: Entry) => <Tip key={p.id} disabled={!rail} side="right" label={[p.name, told(p)].filter(Boolean).join(' · ')}><a className="o-proj" data-project={p.id} href={placePath({project: p.id, tab: 'today'})}
+  const entry = (p: Entry) => <Tip key={p.id} disabled={!rail && !told(p)} side="right" label={[rail && p.name, told(p)].filter(Boolean).join(' · ')}><a className="o-proj" data-project={p.id} href={placePath({project: p.id, tab: 'today'})}
     aria-label={p.name} aria-current={p.id === project?.id ? 'page' : undefined}><Mark id={p.id}/><span>{p.name}</span><Sign project={p}/></a></Tip>;
   return <><aside className="o-left" data-open={drawer || undefined} data-rail={rail || undefined} aria-label="Projects"
     onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}>
