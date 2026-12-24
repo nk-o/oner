@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import test from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { isPage } from '../ui/project-model.mjs';
 
 const chromiumTest = {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 };
 
-async function projectsPage(t, data) {
-  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const context = await browser.newContext({ viewport: { width: 1280, height: 870 } });
+let browser;
+async function projectsPage(t, data, reducedMotion = 'reduce') {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 870 }, reducedMotion });
+  t.after(() => context.close());
   context.setDefaultTimeout(5000);
   await context.route('**/*', route => {
     const path = new URL(route.request().url()).pathname;
@@ -24,6 +23,11 @@ async function projectsPage(t, data) {
 }
 
 const origin = 'http://127.0.0.1/projects';
+
+// Every page answers from its own context, so the tests share one browser and run side by side.
+describe('projects', { concurrency: 4, ...chromiumTest }, () => {
+before(async () => { browser = await createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE).chromium.launch(); });
+after(() => browser.close());
 
 test('a title is drawn in one font, Geist where it has the whole script', chromiumTest, async t => {
   const titles = ['Verify renewal', 'Перевірити оплату: її ґанок', 'Zażółć gęślą jaźń', 'Kiểm tra việc gia hạn', 'k\ua78ciche\ua78c', 'Συνδρομής', '\u2126μέγα'];
@@ -441,7 +445,7 @@ test('Projects distinguishes matching projects and people across connected works
 });
 
 // Each case starts from the same two questions and two tasks and keeps what the page saved.
-async function deskPage(t, size, cloudUrl = 'https://app.oner.so') {
+async function deskPage(t, size, cloudUrl = 'https://app.oner.so', reducedMotion) {
   const ask = (id, text, labels) => ({ id: 'c-' + id, text, choices: labels.map(label => ({ label, status: 'To do' })), author: 'Rae', executor: 'Amp · Claude Opus 5.5', askedAt: '2026-12-01T10:00:00.000Z' });
   const item = (id, title, extra) => ({ id, uuid: 'u-' + id, project: 'personal', title, kind: 'task', bucket: 'work', status: 'To do', description: 'What it is about.', comments: [], ...extra });
   const items = [
@@ -450,7 +454,7 @@ async function deskPage(t, size, cloudUrl = 'https://app.oner.so') {
     item('A-2', 'Second question', { question: ask('A-2', 'And this?', ['Yes', 'No']), updatedAt: '2026-12-02T10:00:00.000Z' }),
     item('B-1', 'Plain task'), item('B-2', 'Another task'),
   ];
-  const page = await projectsPage(t, { cloudUrl, items, projects: [{ id: 'personal', name: 'Studio' }], people: ['Rae', 'Sam'], workspaces: {}, projectAliases: {}, next: [], notes: [] });
+  const page = await projectsPage(t, { cloudUrl, items, projects: [{ id: 'personal', name: 'Studio' }], people: ['Rae', 'Sam'], workspaces: {}, projectAliases: {}, next: [], notes: [] }, reducedMotion);
   await page.setViewportSize(size);
   const writes = [];
   await page.route('**/api/projects', route => {
@@ -698,7 +702,8 @@ test('History keeps finished work of any age', chromiumTest, async t => {
 
 test('a refusal shows beside a question without covering its answers or the page', chromiumTest, async t => {
   for (const size of [{ width: 1440, height: 900 }, { width: 1180, height: 800 }, { width: 390, height: 844 }]) {
-    const { page } = await deskPage(t, size);
+    // With the motion people see, which moves what this measures.
+    const { page } = await deskPage(t, size, undefined, 'no-preference');
     await page.goto(origin + '?item=u-A-3');
     await page.locator('.o-task .o-replies .o-chip').first().waitFor();
     await page.route('**/api/**', route => route.abort());
@@ -907,4 +912,5 @@ test('an image an agent put in a description or a comment shows as an image', ch
   await shown.nth(1).waitFor({ state: 'attached' });
   assert.deepEqual(await shown.evaluateAll(all => all.map(img => new URL(img.src).pathname)),
     Array(2).fill('/project-media/team/' + scope + '/' + 'c'.repeat(64) + '.png'));
+});
 });

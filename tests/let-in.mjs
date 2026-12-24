@@ -6,7 +6,8 @@ export async function letIn(output) {
 
 export const fetchWith = cookie => (url, init) => fetch(url, { ...init, headers: { ...init?.headers, Cookie: cookie() } });
 
-// Starts Chromium with the cookies in every page it opens.
+// Starts Chromium with the cookies in every page it opens. Pages ask for reduced motion, because Playwright waits for
+// an element to stop moving before each click; project-media.test.mjs keeps the motion people see.
 export async function launch(chromium, ...cookies) {
   const browser = await chromium.launch();
   const storageState = { origins: [], cookies: cookies.map(cookie => {
@@ -15,7 +16,7 @@ export async function launch(chromium, ...cookies) {
   }) };
   for (const open of ['newPage', 'newContext']) {
     const original = browser[open].bind(browser);
-    browser[open] = options => original({ storageState, ...options });
+    browser[open] = options => original({ storageState, reducedMotion: 'reduce', ...options });
   }
   return browser;
 }

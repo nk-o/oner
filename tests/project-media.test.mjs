@@ -115,7 +115,7 @@ test('logo preview stays private until saved and another tab cannot replace it f
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await launch(chromium, c.cookie);
   t.after(() => browser.close());
-  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, reducedMotion: 'no-preference' });
   const a = await context.newPage(), b = await context.newPage();
   for (const page of [a, b]) page.setDefaultTimeout(5000);
   const file = { name:'image.png', mimeType:'image/png',
