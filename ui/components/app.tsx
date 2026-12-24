@@ -106,7 +106,7 @@ function Shell() {
   const roomy = useMedia(`(min-width: ${size.width + 1100}px)`);
   // At its full height the record leaves nothing of the list in sight, and the keyboard stays on it. Columns stay in use
   // while at least 45px of them show at each side.
-  const beside = useMedia(`(min-width: ${size.width + 894}px)`), under = opened && record.step === 2 && !(wall && beside);
+  const beside = useMedia(`(min-width: ${size.width + 958}px)`), under = opened && record.step === 2 && !(wall && beside);
   const [notes, keepNotes] = useState(() => kept('notes') === 'on');
   const [over, setOver] = useState(false);
   const covered = wall || opened && !roomy, shown = notes && (!covered || over);
