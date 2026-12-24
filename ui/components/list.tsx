@@ -58,8 +58,8 @@ export function Row({item, end, order, plain, home}: {item: RecordItem; end?: Re
     const from = event.shiftKey ? ids.indexOf(anchor) : -1, to = ids.indexOf(id);
     choose(from < 0 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1), !on);
     anchor = id;
-    // The actions for picked rows take the input's place, so an open record gives way to them, unless words in it are not saved yet.
-    if (address && !on && !document.querySelector('[data-dirty],.subtask-form input:not(:placeholder-shown)')) leave(opened);
+    // The actions for picked rows take the input's place, so an open record gives way to them, unless words are being written in it.
+    if (address && !on && !document.querySelector('[data-dirty],:is(.subtask-form input,.o-dock textarea):not(:placeholder-shown)')) leave(opened);
   };
   return <div className="o-row" data-record={id} data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordKey(opened) === id || undefined}
     draggable={order || undefined}

@@ -37,17 +37,20 @@ export function Panel({open, page, size: {step, setStep}, close, cleared, childr
   // The keyboard goes with the record opened from a row, and back to that row once it closes. A row the pointer opened is
   // only where Tab goes on from: Chrome draws a ring on any focus that follows Escape and ignores focusVisible: false.
   const from = useRef<{row: HTMLElement; record?: string; keyboard: boolean}>(undefined);
+  // The last press, and whether it opened or closed a record.
+  const press = useRef({pointer: true, moved: false});
   // It stands on the text, which the scroll keys then move, and again on the text that takes the place of that one.
   const text = useRef<HTMLElement>(null);
-  const read = () => { text.current = panel.current!.querySelector('article') ?? panel.current!; text.current.focus({preventScroll: true}); };
+  function read() {
+    text.current = panel.current!.querySelector('article') ?? panel.current!;
+    panel.current!.toggleAttribute('data-keys', !press.current.pointer);
+    text.current.focus({preventScroll: true});
+  }
   useLayoutEffect(() => { if (open && text.current && !text.current.isConnected && document.activeElement === document.body) read(); });
   useLayoutEffect(() => {
     const at = document.activeElement!, row = at.closest<HTMLElement>('.o-page a'), back = from.current;
-    if (open && row) {
-      from.current = {row, record: row.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: row.matches(':focus-visible')};
-      panel.current!.toggleAttribute('data-keys', from.current.keyboard);
-      read();
-    }
+    if (open && row) from.current = {row, record: row.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !press.current.pointer};
+    if (open && (row || at === document.body)) read();
     if (open || !back) return;
     from.current = undefined;
     if (at !== document.body && at !== back.row && !panel.current!.contains(at)) return;
@@ -58,12 +61,13 @@ export function Panel({open, page, size: {step, setStep}, close, cleared, childr
   }, [open, page]);
   // The second click of a double click does nothing once the first has opened or closed a record: it lands on what came
   // under the pointer. Two quick taps on neighbouring controls count as a double click too, and both of them act.
-  const press = useRef({pointer: false, moved: false}), was = useRef(open);
+  const was = useRef(open);
   useEffect(() => {
     const kinds = ['mousedown', 'click', 'dblclick', 'keydown'] as const;
     const note = (event: UIEvent) => {
-      if (event.detail > 1 && press.current.moved) { event.preventDefault(); event.stopPropagation(); }
-      else if (event.detail < 2 && event.type !== 'click') press.current = {pointer: event.type === 'mousedown', moved: false};
+      if (event.type === 'keydown') press.current.pointer = false;
+      else if (event.detail > 1 && press.current.moved) { event.preventDefault(); event.stopPropagation(); }
+      else if (event.detail < 2 && event.type === 'mousedown') press.current = {pointer: true, moved: false};
     };
     for (const kind of kinds) addEventListener(kind, note, true);
     return () => { for (const kind of kinds) removeEventListener(kind, note, true); };

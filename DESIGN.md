@@ -66,7 +66,7 @@ title and fields while its text is read.
   and with a status only when it is unusual. New records to sort wait behind one line and are dealt
   one at a time.
 - Picking the artwork selects a row, and the input turns into actions for the picked ones. They wait
-  while a record is open, and picking a row closes it unless words in it are not saved yet.
+  while a record is open, and picking a row closes it unless words are being written in it.
 - A right click on a record opens the same short menu as its button: what to do next, status,
   priority, assignee, project, links, Drop. On one of several picked rows it changes them all. Rare
   fields stay in More details. A project in the sidebar has its own menu. Text, inputs and other
