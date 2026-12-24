@@ -23,11 +23,10 @@ function Calm({title, text}: {title: string; text?: string}) {
 function Waiting({list, home}: {list: RecordItem[]; home: boolean}) {
   // Undefined means nobody has chosen yet, so the first question lies open; an answer opens the next one.
   const [chosen, choose] = useState<string | null>();
-  const {item} = useProjects();
   const asked = list.filter(i => i.question), id = (i?: RecordItem) => i && recordKey(i);
   const at = chosen === null || asked.some(i => id(i) === chosen) ? chosen : id(asked[0]);
   return <Section title="Waiting on you" count={list.length}><Fold items={list} shown={5}>{i => i.question ?
-    <Asked key={id(i)} item={i} home={home} shown={id(i) === at && id(i) !== id(item)} show={on => choose(on ? id(i)! : null)}/> :
+    <Asked key={id(i)} item={i} home={home} shown={id(i) === at} show={on => choose(on ? id(i)! : null)}/> :
     <Row key={id(i)} item={i} home={home} end={<small>{i.status}</small>}/>}</Fold></Section>;
 }
 

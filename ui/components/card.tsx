@@ -1,16 +1,16 @@
-// One record on its card beside the list: its fields, text, discussion, and the question or a comment at the end.
+// One record on its panel: its fields, text, discussion and question. A comment on it is written in the input below.
 import { ArrowUp, ChevronRight, Ellipsis, GitPullRequest, X } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { buckets, closed, composerDraftVersion, homeBucket, isDocument, kinds, priorities, priorityLevel, relatedItem } from '../project-model.mjs';
-import { overlaid, Picker, Pop, Summary } from './controls';
+import { Picker, Pop, Summary } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { Article, Comment, CopyPrompt } from './detail';
 import { DraftCopy, useDraft } from './forms';
 import { Art, Replies } from './list';
-import { agents, archived, behind, choices, current, isOpen, placePath, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, archived, choices, current, isOpen, recordPath, useProjects, when, type RecordItem } from './model';
 import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
 import { Status, statusOptions } from './status';
-import { navigate, readAgain, usePanel } from './store';
+import { leave, readAgain, usePanel } from './store';
 
 // Pull requests named anywhere on the record: its source, files, text and discussion.
 const pulls = (item: RecordItem) => [...new Map([...[item.url, ...(item.attachments ?? []).map(a => a.url), item.description, ...item.comments.map(c => c.body)]
@@ -58,7 +58,7 @@ function Fields({item}: {item: RecordItem}) {
   </div>;
 }
 
-function CommentBox({item}: {item: RecordItem}) {
+export function CommentBox({item, start}: {item: RecordItem; start: ReactNode}) {
   const {workspace, address, drafts} = useProjects();
   const {say, hold, show} = useDesk();
   const {draft, store, recovery, changed} = useDraft(item, 'composer');
@@ -73,12 +73,13 @@ function CommentBox({item}: {item: RecordItem}) {
   // The person's own comment lands at the end of the discussion; bring it into view.
   useEffect(() => {
     if (!posted || !item.comments.some(c => c.id === posted)) return;
-    const article = box.current?.closest('.o-task')?.querySelector('article');
+    const article = document.querySelector('.o-panel article');
     article?.scrollTo({top: article.scrollHeight, behavior: 'smooth'});
     setPosted('');
   }, [posted, item.comments]);
-  return <div className="o-foot">{recovery}
-    <form ref={box} className="o-write" data-dirty={text ? '' : undefined} onSubmit={async event => {
+  return <>{recovery}
+    {(error || text && stale) && <small className="o-ask" role="alert">{error || 'The account changed. Copy your text and reload the page.'}</small>}
+    <form ref={box} className="o-composer" onSubmit={async event => {
       event.preventDefault();
       if (!text.trim() || stale) return;
       setError('');
@@ -96,21 +97,19 @@ function CommentBox({item}: {item: RecordItem}) {
         if (box.current) setError((error as Error).message);
         else show({text: 'Your comment was not saved and waits on its record. ' + (error as Error).message, alert: true, href: recordPath(item)});
       }
-    }}>
+    }}>{start}
       <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text}
         onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: !draft || draft.values.tried ? crypto.randomUUID() : draft.values.uuid, ...(version && {version})}} : null)}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } }}/>
-      <button type="submit" className="o-send" aria-label="Send comment" disabled={stale || !text.trim()}><ArrowUp size={17}/></button>
-    </form>
-    {(error || text && stale) && <p role="alert">{error || 'The account changed. Copy your text and reload the page.'}</p>}
-  </div>;
+        onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } if (event.key === 'Escape') event.currentTarget.blur(); }}/>
+      <button type="submit" className="o-send" aria-label="Send comment" disabled={stale || !text.trim()}><ArrowUp size={19}/></button>
+    </form></>;
 }
 
 // A team record in the list comes without its text and discussion; its title and fields show while those are read,
 // and so does a comment just written.
 function Unread({item}: {item: RecordItem}) {
   const failed = usePanel(state => state.unread);
-  return <article aria-busy={!failed}><h1>{item.title}</h1>{failed ?
+  return <article tabIndex={-1} aria-busy={!failed}><h1>{item.title}</h1>{failed ?
     <><p role="alert">Could not load the text.</p><button type="button" className="o-chip" onClick={() => void readAgain()}>Retry</button></> :
     <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div>}
     {!!item.comments.length && <div className="discussion">{item.comments.map(comment => <Comment key={comment.id} comment={comment} item={item}/>)}</div>}</article>;
@@ -124,14 +123,6 @@ function Stale() {
 export function Card({item, children}: {item: RecordItem; children?: ReactNode}) {
   const {roster, original, projectFor, parentOf} = useProjects();
   const {patch, set: change, toNext, canEdit, backlog, isNext} = useDesk();
-  const close = () => navigate(behind ?? placePath({project: item.project, tab: 'today'}));
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !overlaid() && !(event.target as Element).closest?.('input,textarea,[contenteditable],.toolbar')) close();
-    };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  });
   const editable = canEdit(item), main = parentOf(item), paper = isDocument(item.kind);
   const set = (key: string) => (value: string) => void change([item], key, value);
   // These buttons leave the card once they did their work, so the keyboard moves on to the one that stays.
@@ -144,7 +135,7 @@ export function Card({item, children}: {item: RecordItem; children?: ReactNode})
         {!closed(item) && <button type="button" className="o-chip" onClick={event => act(event, patch([item], {status: 'Done'}, 'Done'))}>Mark done</button>}
       </>)}
       <Pop label="More details" trigger={<button type="button" className="o-act" aria-label="More details"><Ellipsis size={19}/></button>}><Fields item={item}/></Pop>
-      <button type="button" className="o-act" aria-label="Close" onClick={close}><X size={19}/></button></header>
+      <button type="button" className="o-act" aria-label="Close" onClick={() => leave(item)}><X size={19}/></button></header>
     <div className="o-props">{editable ? <>
       <ProjectPicker value={item.project} item={item} onChange={set('project')}/>
       <Picker label="Status" value={item.status} options={statusOptions(item.status)} separateAt="Backlog" icon={value => <Status value={value}/>} onChange={set('status')}/>
@@ -160,6 +151,6 @@ export function Card({item, children}: {item: RecordItem; children?: ReactNode})
     {item.shared && item.whole && <Stale/>}
     {children && <div className="o-over">{children}</div>}
     {item.question && open(item) && editable && <div className="o-foot o-talk"><p className="o-bubble">{item.question.text}</p><Replies item={item}/></div>}
-    {item.readOnly ? <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div> : <CommentBox item={item}/>}
+    {item.readOnly && <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div>}
   </section>;
 }

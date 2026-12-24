@@ -24,18 +24,31 @@ shared controls in `controls.tsx` for work and settings.
 ## Layout
 
 The sidebar lists projects: those that wait, run or are next lead, then the ones touched in the
-last two weeks, and the rest fold behind a count. The order holds while the person works. It has no
-border; its edge shows only under the pointer, drags between 208 and 380px, and past the smallest
-width becomes a rail of logos. A red count means the project waits on a person, a blue dot that an
-agent works in it. Below 760px the sidebar is a drawer.
+last two weeks, and the rest fold behind a count. The order holds while the person works. It starts
+as a 64px rail of logos and has no border; its edge shows only under the pointer and drags out to
+names, between 208 and 380px. Every item of the rail, the notes button and the person's face
+included, is the same 40px square, 2px from the next. A red dot means the project waits on a
+person, a blue ring that an agent works in it; the tooltip says how many wait, never the list.
+Below 760px the sidebar is a drawer.
 
 Four tabs hold every list, for one project or all: Today, Backlog, Documents, History. The faces
 beside them narrow any list to one person. The project's name opens its details: logo, access,
 links, rules for agents, and the move to Oner Cloud.
 
-A record opens on a card beside its list, and Settings in a window over it. Both keep the list they
-were opened from, and the cross or Escape returns to it. Fields on the card save at once. Title and
-description keep Save changes and a draft. More details holds the rest.
+A record opens on a panel that rises from behind the input, over its list, and Settings in a window.
+Both keep the list they were opened from, and the cross or Escape returns to it. Fields on the panel
+save at once. Title and description keep Save changes and a draft. More details holds the rest.
+
+People open records all day, so nothing else moves when one opens, gives way to another or closes:
+the rows, the scroll position, the tabs and the input keep their pixels, and the record is laid out
+in full before its first frame. Only `transform` and `opacity` play, 0.3s up and 0.22s down. Another
+record takes the place of the open one at once. The list gets room at its end instead of scrolling
+to the open row; one scrolled into that room glides down as the panel lowers or closes. The panel's
+edge drags between three heights, kept on the device, and all the way down closes it. On a phone it
+starts at its full height and covers the list. The keyboard goes to the record's text, which the
+scroll keys move, and back to its row. The second click of a double click never reaches what came
+under the pointer as a record opened or closed. Where room is short, a question's text scrolls and
+its answers stay in sight.
 
 Every action answers at once. A change, a new record or a comment shows before it is saved; a
 refusal takes it back, says why and returns the words to their form. A team record opens with its
@@ -52,7 +65,8 @@ title and fields while its text is read.
   or status, or stands in columns by type. A row ends with a priority only when it is High or Urgent
   and with a status only when it is unusual. New records to sort wait behind one line and are dealt
   one at a time.
-- Picking the artwork selects a row, and the input turns into actions for the picked ones.
+- Picking the artwork selects a row, and the input turns into actions for the picked ones. They wait
+  while a record is open, and picking a row closes it unless words are being written in it.
 - A right click on a record opens the same short menu as its button: what to do next, status,
   priority, assignee, project, links, Drop. On one of several picked rows it changes them all. Rare
   fields stay in More details. A project in the sidebar has its own menu. Text, inputs and other
@@ -67,7 +81,9 @@ done/total that opens its subtasks, and stays in reach while the row's actions s
 
 ## The input and the agent
 
-One input stays at the bottom. Without an agent the person picks the type, the project and the
+One input stays at the bottom of every page. On an open record it comments, and the switch at its
+start, `N` or `C` turns it between a comment and something new. Its buttons stay at its lower edge
+while the text grows, and the record ends above the agent's cards. Without an agent the person picks the type, the project and the
 place; a project named in the text files it. With their own agent connected they only type. The
 agent reads and proposes, the page saves. Each request gets a card above the input: what it is
 doing, a question with ready answers, or what it did and why, with the project, priority and place
@@ -77,8 +93,10 @@ the words and offers Try again and Add as is.
 
 ## Notes
 
-Notes are private, on a small card in the corner. It opens and closes with its button or its cross,
-has no pin, and is still there after a reload. A record or the columns take its place for a while.
+Notes are private, on a small card at the lower left, beside its button above the person's face; on
+a phone the button is in the top bar. The card opens and closes with its button or its cross, has no
+pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
+page stays where it is; under 1080px there is no room to give and the card lies over it. The columns, or a record on a narrow page, take its place for a while.
 
 ## Unsaved edits
 

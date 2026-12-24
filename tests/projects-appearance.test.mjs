@@ -338,7 +338,7 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   assert.equal(await page.title(), 'Today · Oner');
   assert.deepEqual(await list.getByRole('link').allTextContents(), ['All projects', 'SStudio']);
   await page.getByRole('button', { name: '3 more' }).click();
-  assert.deepEqual(await list.locator('section').evaluateAll(groups => groups.map(group =>
+  assert.deepEqual(await page.locator('.o-switch section').evaluateAll(groups => groups.map(group =>
     [group.querySelector('h3').textContent, ...[...group.querySelectorAll('a')].map(a => a.textContent)])),
   [['Team', 'LLibrary'], ['On this computer', 'LLibrary', 'PPersonal']]);
   await page.getByRole('button', { name: 'Settings and tools' }).click();
@@ -431,7 +431,7 @@ test('Projects distinguishes matching projects and people across connected works
 
   await page.goto(origin);
   await page.getByRole('button', { name: '3 more' }).click();
-  assert.deepEqual(await page.locator('nav[aria-label=Projects] h3').allTextContents(), ['default', 'Field', 'On this computer']);
+  assert.deepEqual(await page.locator('.o-switch h3').allTextContents(), ['default', 'Field', 'On this computer']);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search projects' }).fill('Alex');
   assert.deepEqual(await page.locator('#results section').filter({ has: page.getByRole('heading', { name: 'People' }) })
@@ -487,7 +487,7 @@ test('a record that covers a phone keeps the keyboard, and closing it gives the 
   await page.keyboard.press('Enter');
   await page.locator('.o-task .ProseMirror').waitFor();
   assert.equal(await page.getByRole('main').getByRole('textbox', { name: 'Title' }).count(), 1);
-  const place = () => page.evaluate(() => !!document.activeElement.closest('.o-main'));
+  const place = () => page.evaluate(() => !!document.activeElement.closest('.o-page, .o-bar'));
   for (let i = 0; i < 20; i++) {
     await page.keyboard.press('Tab');
     assert.equal(await place(), false, 'Tab ' + (i + 1));
@@ -495,6 +495,7 @@ test('a record that covers a phone keeps the keyboard, and closing it gives the 
   assert.equal(await page.locator('h1').count(), 1);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   assert.equal(await row.evaluate(el => el === document.activeElement), true);
+  await page.locator('.o-task').waitFor({ state: 'detached' });
   assert.equal(await page.locator('h1').count(), 1);
 });
 
@@ -797,7 +798,7 @@ test('a team record, a comment and a new task show before the server answers, an
   assert.match(await said.innerText(), /Rae[\s\S]*It rounds down/);
   assert.equal(await box.inputValue(), '');
   await answer(false);
-  await page.locator('.o-foot [role=alert]', { hasText: 'The shop is closed.' }).waitFor();
+  await page.locator('.o-line [role=alert]', { hasText: 'The shop is closed.' }).waitFor();
   assert.deepEqual([await said.count(), await box.inputValue()], [0, 'It rounds down']);
   // Words typed meanwhile stay, and the refused ones wait beside them.
   await box.press('Enter');
@@ -806,11 +807,13 @@ test('a team record, a comment and a new task show before the server answers, an
   await said.waitFor({ state: 'detached' });
   assert.equal(await box.inputValue(), 'Another thought');
   await box.fill('');
-  await page.locator('.o-foot .recovery summary').click();
-  await page.locator('.o-foot .recovery button').click();
+  await page.locator('.o-line .recovery summary').click();
+  await page.locator('.o-line .recovery button').click();
   assert.equal(await box.inputValue(), 'It rounds down');
   await box.fill('');
 
+  // The same input adds something new once it is switched.
+  await page.getByRole('button', { name: 'Add something new' }).click();
   const input = page.getByRole('textbox', { name: 'New record' });
   await input.fill('Paint the door');
   await input.press('Enter');
@@ -862,8 +865,8 @@ test('refused and overtaken words stay with the person', chromiumTest, async t =
   await page.locator('.o-toast', { hasText: 'The shop is closed.' }).waitFor();
   assert.equal(await box.inputValue(), 'Another thought');
   await box.fill('');
-  await page.locator('.o-foot .recovery summary').click();
-  await page.locator('.o-foot .recovery button').click();
+  await page.locator('.o-line .recovery summary').click();
+  await page.locator('.o-line .recovery button').click();
   assert.equal(await box.inputValue(), 'It rounds down');
 });
 
@@ -874,13 +877,13 @@ test('words on their way or refused outlive the card and the page', chromiumTest
   await first.getByRole('textbox', { name: 'Comment' }).fill('It rounds down');
   await first.getByRole('textbox', { name: 'Comment' }).press('Enter');
   assert.match(await first.locator('.comment').innerText(), /Rae[\s\S]*It rounds down/);
-  assert.equal(await first.locator('.o-foot .recovery').count(), 0);
+  assert.equal(await first.locator('.o-line .recovery').count(), 0);
   // The tab goes before the answer comes, and the next one offers the words.
   const page = await first.context().newPage(), opened = first.url();
   await first.close();
   held.reads = false;
   await page.goto(opened);
-  const box = page.getByRole('textbox', { name: 'Comment' }), kept = page.locator('.o-foot .recovery');
+  const box = page.getByRole('textbox', { name: 'Comment' }), kept = page.locator('.o-line .recovery');
   await kept.locator('summary').click();
   await kept.locator('button').click();
   assert.equal(await box.inputValue(), 'It rounds down');

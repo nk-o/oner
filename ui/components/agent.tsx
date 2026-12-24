@@ -23,6 +23,7 @@ export const agentNames = {claude: 'Claude', codex: 'Codex'};
 type Name = keyof typeof agentNames;
 const words = (plan: Plan) => plan.record ? plan.description || plan.title : [plan.title, plan.description].filter(Boolean).join('\n');
 const logos = {claude: 'Claude Code · Claude', codex: 'Codex · GPT'};
+export const AgentLogo = ({name}: {name: Name}) => <Agent name={logos[name]} size={21}/>;
 
 // Requests that are not finished survive a reload of this tab, with the accounts they were sent under.
 const shelf = 'oner:requests';
@@ -133,7 +134,7 @@ export function AgentMenu({agency: {name, installed, choose}}: {agency: Agency})
   if (!installed) return null;
   const list = Object.keys(agentNames) as Name[];
   return <Pop label="Agent" align="start" className="o-agents" trigger={<button type="button" className="o-face-btn" aria-label={name ? 'Agent: ' + agentNames[name] : 'Connect your agent'}>
-    {name ? <><Agent name={logos[name]} size={21}/><i/></> : <Plug size={19}/>}</button>}>{close => <>
+    {name ? <><AgentLogo name={name}/><i/></> : <Plug size={19}/>}</button>}>{close => <>
       <div className="o-lift"><h4>{name ? 'Who files your requests' : 'Connect your agent'}</h4>
         <p>It runs on this computer with the sign-in you already have there. It is sent the names of your projects and open tasks to find the right place.</p></div>
       {list.map(key => { const here = installed.includes(key); return <button key={key} type="button" className="o-choice" aria-pressed={name === key} disabled={!here} onClick={() => { choose(key); close(); }}>

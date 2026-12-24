@@ -4,7 +4,7 @@ import { Check, ChevronDown, Code, Plus } from 'lucide-react';
 import { Icon } from './icons';
 import { Menu } from '@base-ui/react/menu';
 import { contentLink, sharedDestination } from '../project-model.mjs';
-import { renewToken } from './store';
+import { loadMarkdown, markdownModule, renewToken } from './store';
 import { Modal, overlaid, Tip } from './controls';
 import { useProjects, type RecordItem } from './model';
 
@@ -80,8 +80,7 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
       const bounds = host.getBoundingClientRect();
       const viewport = window.visualViewport;
       const top = Math.max(bounds.top, panel.top, viewport?.offsetTop ?? 0);
-      const footer = document.querySelector('footer')?.getBoundingClientRect();
-      const bottom = Math.min(footer?.top ?? panel.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+      const bottom = Math.min(panel.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight);
       bar.hidden = false;
       if (editor.state.selection !== selection) return;
       const start = editor.view.coordsAtPos(selection.from);
@@ -250,7 +249,7 @@ export function Description({item,value,onChange,ready,busy}: {busy?:boolean; it
   useLayoutEffect(() => {
     let disposed = false;
     let instance: Editor | undefined;
-    import('./markdown.js').then(({markdown}) => {
+    Promise.resolve(markdownModule ?? loadMarkdown()).then(({markdown}) => {
       if (disposed) return;
       instance = markdown(host.current, active.current.value, (text:string) => {
         active.current.value = text;

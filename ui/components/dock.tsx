@@ -1,17 +1,20 @@
 // The input at the bottom, what it says back, and the actions for several picked records.
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowUp, Plus, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
+import { ArrowUp, MessageCircle, Plus, X } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { kinds, priorities } from '../project-model.mjs';
-import { AgentMenu, agentNames, Jobs, useAgent } from './agent';
-import { Picker } from './controls';
+import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
+import { CommentBox } from './card';
+import { Picker, Tip } from './controls';
 import { useDesk } from './desk';
 import { useDraft } from './forms';
 import { TypeMark, typeOf } from './list';
 import { useShared } from './menu';
-import { cap, choices, kept as keep, place, recordKey, useProjects } from './model';
+import { cap, choices, kept as keep, opened, place, recordKey, useProjects } from './model';
 import { Initial, ProjectPicker } from './rows';
 import { Status, statusOptions } from './status';
+import { usePanel } from './store';
 
 export function Toast() {
   const {toast, show} = useDesk();
@@ -37,16 +40,14 @@ function Bulk() {
     <button type="button" className="o-act" aria-label="Clear selection" onClick={clear}><X size={17}/></button></div>;
 }
 
+type Kept = [string, (next: string) => void];
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
-function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>}) {
+function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; start: ReactNode; to: Kept; mode: Kept}) {
   const {projectFor, workspace, address, drafts} = useProjects();
   const {create, hold, addNotes, named, unprefixed, home, writable, show} = useDesk();
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
-  const [to, setTo] = useState('backlog');
-  // A kind chosen before the first word waits for it.
-  const [mode, setMode] = useState('');
   const agent = agency.name && agentNames[agency.name];
   const picked = values.mode ?? mode;
   const kind = kinds.includes(picked) ? picked : place.tab === 'documents' ? 'document' : 'task';
@@ -72,15 +73,6 @@ function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; writt
     watch.observe(field.parentElement!);
     return () => watch.disconnect();
   }, [text]);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'n' || event.metaKey || event.ctrlKey || event.altKey || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
-      event.preventDefault();
-      input.current?.focus();
-    };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, []);
   // The input is free for the next thought at once. Words that were not saved come back to it, or wait under
   // Recover a draft while something else is being written.
   function giveBack(words: Record<string, string>) {
@@ -111,7 +103,7 @@ function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; writt
     {text && unplaced && <small className="o-ask" id="choose-project">Choose a project for this {kind}</small>}
     {text && stale && !agent && !note && <small className="o-ask" role="alert">The account changed. Copy your text and reload the page.</small>}
     <form className="o-composer" data-active={text ? '' : undefined} onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <AgentMenu agency={agency}/>
+      {start}
       {agent ? null : note ? <span className="o-type"><i className="o-dot"/></span> : <Menu.Root modal={false}><Menu.Trigger className="o-type" aria-label={'Kind: ' + cap(kind)}>
         {text || picked ? <TypeMark key={type} type={type} size={27}/> : <Plus size={19}/>}</Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="overlay" align="start" side="top" sideOffset={12} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={input}>
@@ -130,13 +122,55 @@ function Composer({agency, written}: {agency: ReturnType<typeof useAgent>; writt
     </form></>;
 }
 
+// On a record the input comments on it or adds something new.
+function Turn({adding, turn, agent}: {adding: boolean; turn: (adding: boolean) => void; agent: ReturnType<typeof useAgent>['name']}) {
+  const add = agent ? 'Tell ' + agentNames[agent] + ' what needs doing' : 'Add something new';
+  const side = (label: string, to: boolean, icon: ReactNode) =>
+    <Tip label={label}><button type="button" aria-label={label} aria-pressed={adding === to} onClick={() => turn(to)}>{icon}</button></Tip>;
+  return <span className="o-turn" role="group" aria-label="What to write" data-adding={adding || undefined}>
+    {side('Write a comment', false, <MessageCircle size={18}/>)}{side(add, true, agent ? <AgentLogo name={agent}/> : <Plus size={19}/>)}</span>;
+}
+
 export function Dock({toast}: {toast: boolean}) {
   const {chosen} = useDesk();
-  const {project} = useProjects();
+  const {project, item} = useProjects();
   const agency = useAgent();
+  const page = usePanel(state => state.page), line = useRef<HTMLDivElement>(null);
+  // A record opens on its own discussion; a switch to adding holds until another one opens.
+  const [asked, ask] = useState('');
+  const about = opened && item && !item.readOnly ? item : undefined, adding = !about || asked === page;
+  function turn(adding: boolean) {
+    // The field is there at once, so letters typed right after the switch land in it.
+    flushSync(() => ask(adding ? page : ''));
+    line.current?.querySelector('textarea')?.focus({preventScroll: true});
+  }
+  const keys = useRef<Record<string, () => void>>({});
+  keys.current = {n: () => turn(true), ...(about && {c: () => turn(false)})};
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      const act = keys.current[event.key.toLowerCase()];
+      if (!act || event.metaKey || event.ctrlKey || event.altKey || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+      event.preventDefault();
+      act();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+  // An open record ends where the input, or the agent's cards above it, begins.
+  useLayoutEffect(() => {
+    const box = line.current!, watch = new ResizeObserver(() => box.closest<HTMLElement>('.o-main')!.style.setProperty('--dock', box.offsetHeight + 'px'));
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   // The draft outlives the input, which gives its place to the actions for picked rows.
   // Before 0.20 Today also opened at /projects?view=projects, which kept its own draft.
   const draft = useDraft(undefined, 'composer', project ?? {id: 'projects'}), written = useRef(draft);
   written.current = draft;
-  return <div className="o-dock">{toast && <Toast/>}{chosen.size ? <Bulk/> : <><Jobs agency={agency}/><Composer agency={agency} written={written}/></>}</div>;
+  // Where new words go, and a kind chosen before the first of them, outlive it too.
+  const to = useState('backlog'), mode = useState('');
+  // The input belongs to an open record; the actions for picked rows come back once it closes.
+  const picked = !!chosen.size && !opened;
+  const start = about ? <Turn adding={adding} turn={turn} agent={agency.name}/> : <AgentMenu agency={agency}/>;
+  return <div className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked && <Jobs agency={agency}/>}
+    <div className="o-line">{picked ? <Bulk/> : adding ? <Composer agency={agency} written={written} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
 }
