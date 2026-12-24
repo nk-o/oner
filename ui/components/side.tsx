@@ -115,7 +115,14 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
   }, [drawer]);
   // In the drawer the message lies under the group's settings, which end above the whole of it, with its Undo.
   const {toast} = useDesk(), [tall, setTall] = useState(0);
-  useLayoutEffect(() => setTall(document.querySelector<HTMLElement>('.o-side > .o-toast')?.offsetHeight ?? 0), [toast, drawer]);
+  useLayoutEffect(() => {
+    const box = document.querySelector<HTMLElement>('.o-side > .o-toast');
+    if (!box) return;
+    const measure = () => setTall(box.offsetHeight), size = new ResizeObserver(measure);
+    measure();
+    size.observe(box);
+    return () => size.disconnect();
+  }, [toast, drawer]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
   const rail = width === railWidth && !drawer;
   const start = useRef<{x: number; width: number} | null>(null);
