@@ -1,5 +1,5 @@
 // Moves a personal project to Oner Cloud: a new project only the member sees, with its records,
-// comments, files, logo and place in Next. Every write carries an id derived from the local one, so a move that
+// comments, files, logo and places in Next and in the list of projects. Every write carries an id derived from the local one, so a move that
 // stopped halfway resumes where it stopped. The local copy stays in local.json, hidden.
 import { createHash } from 'node:crypto';
 import { api, CloudRefusal, fileRequest, sessionStatus, signedInMember } from './cloud.mjs';
@@ -104,6 +104,8 @@ export async function moveProject(body) {
       }
     }
     for (const { uuid } of local.next) if (moved.has(uuid)) await api('POST', '/api/next', { body: { record: moved.get(uuid) } });
+    const place = local.order[project.id];
+    if (place !== undefined) await api('POST', '/api/order', { body: { order: { [cloud.id]: place } } });
     // A record changed in another tab meanwhile would hide here without its change in the cloud.
     const now = projects();
     if (fingerprint(now.items, project.id) !== before) {

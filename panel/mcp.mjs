@@ -50,15 +50,22 @@ const tools = {
   list_projects: {
     summary: "List the projects on this computer",
     input: object({}),
-    run: () => ({ projects: local().projects.map(({ id, name, description }) => ({ id, name, purpose: description ?? null })) }),
+    run: () => {
+      const state = local();
+      return { projects: state.projects.map(({ id, name, description, group }) => {
+        const { name: label } = state.groups.find(g => g.id === group) ?? {};
+        return { id, name, purpose: description ?? null, group: label ? { id: group, name: label } : null };
+      }) };
+    },
   },
   read_project: {
-    summary: 'Read a project with its people and open record count',
+    summary: "Read a project with its people, open record count and group, whose purpose and rules hold for the project too",
     input: object({ id: string('Project id') }, ['id']),
     run: ({ id }) => {
       const state = local();
-      const { name, description } = project(state, id);
-      return { id, name, purpose: description ?? null, people: state.people, me: state.me,
+      const { name, description, group: inside } = project(state, id);
+      const group = state.groups.find(g => g.id === inside);
+      return { id, name, purpose: description ?? null, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
         open: state.items.filter(item => item.project === id && current(item)).length };
     },
   },

@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
-const state = { projects: {}, records: {}, tasks: {}, comments: [], next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
+const state = { projects: {}, records: {}, tasks: {}, comments: [], groups: {}, order: {}, next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
 const me = { id: 'm-1', name: 'Alex Member', email: 'alex@example.test' };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
@@ -27,7 +27,7 @@ function snapshot(origin, q) {
   const src = (url) => url && { revision: url, src: `/cloud-files/${url.slice('/files/'.length)}` };
   const visible = Object.values(state.projects).filter((p) => !p.members || p.members.includes(me.id));
   const projects = visible.map((p) => ({ id: team(p.id), name: p.name, workspace: 'Oner Cloud', scope, shared: true, logo: src(p.logoUrl) ?? null,
-    members: p.members ?? null, ...(p.purpose && { description: p.purpose }) })).sort((a, b) => a.name.localeCompare(b.name));
+    members: p.members ?? null, ...(p.purpose && { description: p.purpose }), ...(p.group && { group: team(p.group) }) })).sort((a, b) => a.name.localeCompare(b.name));
   const items = Object.values(state.records).filter((r) => visible.some((p) => p.id === r.project)).map((r) => {
     const open = q.scope === scope && q.item === r.uuid;
     return { ...r, scope, shared: true, project: team(r.project), description: open ? r.description : '', comments: open ? r.comments : [] };
@@ -41,6 +41,8 @@ function snapshot(origin, q) {
   const workspace = { name: 'Oner Cloud', version: sha(JSON.stringify([scope, me.id])), people: members.map((m) => m.name),
     members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, writer: me.name, avatars: {} };
   return { body: { cloud: 'signed_in', me: me.name, projects, items, workspaces: { [scope]: workspace },
+    groups: Object.values(state.groups).map(({ purpose, logoUrl, ...g }) => ({ ...g, id: team(g.id), scope, shared: true, description: purpose ?? '', logo: src(logoUrl) ?? null })),
+    order: Object.fromEntries(Object.entries(state.order).map(([id, place]) => [team(id), place])),
     next: state.next.map((uuid) => ({ uuid, scope })), notes: state.notes.map((note) => ({ ...note, scope })) } };
 }
 
@@ -68,10 +70,29 @@ function api(method, url, body, bytes, type, headers, origin) {
     state.files[key] = { type: type ?? 'application/octet-stream', data: bytes.toString('base64') };
     return { body: { key, url: `/files/${key}`, name: url.searchParams.get('name'), contentType: type, size: bytes.length } };
   }
-  if ((m = /^\/api\/projects\/([^/]+)\/logo$/.exec(path))) {
+  if (path === '/api/order' && method === 'POST') {
+    state.order = Object.fromEntries(Object.entries({ ...state.order, ...body.order }).filter(([, place]) => place !== null));
+    return { body: { order: state.order } };
+  }
+  if (path === '/api/groups' && method === 'POST') {
+    const id = `g-${body.operation.replaceAll('-', '')}`;
+    state.groups[id] ??= { id, name: body.name, purpose: body.purpose ?? null, rules: {}, mine: true };
+    for (const project of body.projects) state.projects[project].group = id;
+    return { body: state.groups[id] };
+  }
+  if ((m = /^\/api\/groups\/([^/]+)$/.exec(path))) {
+    const group = state.groups[m[1]];
+    if (!group) return refuse(404, 'not_found', 'No such group');
+    if (method === 'DELETE') {
+      delete state.groups[m[1]];
+      for (const project of Object.values(state.projects)) if (project.group === m[1]) project.group = null;
+    } else Object.assign(group, body, { rules: Object.fromEntries(Object.entries({ ...group.rules, ...body.rules }).filter(([, rule]) => rule)) });
+    return { body: group };
+  }
+  if ((m = /^\/api\/(projects|groups)\/([^/]+)\/logo$/.exec(path))) {
     const key = `${createHash('sha256').update(bytes).digest('hex')}.png`;
     state.files[key] = { type, data: bytes.toString('base64') };
-    state.projects[m[1]].logoUrl = `/files/${key}`;
+    state[m[1]][m[2]].logoUrl = `/files/${key}`;
     return { body: { logoUrl: `/files/${key}` } };
   }
   if (path === '/api/projects/by-repository') {
@@ -97,7 +118,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     return { body: { records: rows } };
   }
   if (path === '/api/records' && method === 'POST') {
-    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null };
+    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
     return { body: state.records[body.operation] };
   }
   if ((m = /^\/api\/records\/([^/]+)\/attachments$/.exec(path))) {

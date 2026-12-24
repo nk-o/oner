@@ -1,5 +1,5 @@
-// The person's own Next order and notes for local projects, in desk.json beside the records. Oner
-// Cloud keeps the same two lists for team projects.
+// The person's own Next, notes and order of projects for local work, in desk.json beside the records.
+// Oner Cloud keeps the same three for team projects.
 import { join } from 'node:path';
 import { commit } from './lock.mjs';
 import { present, read, workFolder } from './project-storage.mjs';
@@ -12,7 +12,8 @@ const missing = { status: 404, reason: 'missing', error: 'Item unavailable. Relo
 function load() {
   const raw = read(file());
   const desk = raw === null ? { next: [], notes: [] } : JSON.parse(raw);
-  if (!Array.isArray(desk.next) || !Array.isArray(desk.notes)) throw new Error('Invalid desk.');
+  desk.order ??= {};
+  if (!Array.isArray(desk.next) || !Array.isArray(desk.notes) || typeof desk.order !== 'object') throw new Error('Invalid desk.');
   return { raw, desk };
 }
 
@@ -21,7 +22,7 @@ export function readDesk(warnings) {
     return load().desk;
   } catch {
     warnings.push('Could not read your notes and Next. Check desk.json and reload.');
-    return { next: [], notes: [] };
+    return { next: [], notes: [], order: {} };
   }
 }
 
@@ -52,11 +53,19 @@ function changeNote(desk, { id, text, done, createdAt, add, remove }) {
   return { id };
 }
 
+// The rank of a project or a group, 'more' for one kept under More, or null to forget its place.
+function changeOrder(desk, { order }) {
+  const places = Object.entries(order ?? {});
+  if (!places.length || places.some(([, place]) => place !== null && place !== 'more' && !Number.isFinite(place))) return invalid;
+  desk.order = Object.fromEntries(Object.entries({ ...desk.order, ...order }).filter(([, place]) => place !== null));
+  return {};
+}
+
 // Retries when another tab or process wrote first, so neither loses its change.
 export function changeDesk(body) {
   for (let tries = 0; tries < 5; tries++) {
     const { raw, desk } = load();
-    const result = body.action === 'next' ? changeNext(desk, body) : changeNote(desk, body);
+    const result = body.action === 'next' ? changeNext(desk, body) : body.action === 'order' ? changeOrder(desk, body) : changeNote(desk, body);
     if (result.error || commit([{ file: file(), raw, next: JSON.stringify(desk) }], [file() + '.lock'])) return result;
   }
   return { status: 409, error: 'Changed in another tab. Try again.' };

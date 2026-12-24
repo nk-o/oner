@@ -145,6 +145,45 @@ test('local projects and people are created once, renamed only from what was rea
   assert.deepEqual(state.items.map(i => [i.project, i.creator, i.assignee]), [[id, 'Robin', 'Sam']]);
 });
 
+test('a group keeps projects and what holds for them, and the order of both stays as the person left it', t => {
+  fixture(t);
+  const write = (body, operation = randomUUID()) => readProjects({ operation, ...body });
+  const [garden, kitchen] = ['Garden', 'Kitchen'].map(name => write({ action: 'project', name }).id);
+  const operation = randomUUID(), make = { action: 'group', name: ' Home ', projects: [garden, 'personal'] };
+  const { id: home } = write(make, operation);
+  assert.equal(home, 'g-' + operation.replaceAll('-', ''));
+  const inside = () => Object.fromEntries(readProjects().projects.map(p => [p.id, p.group]));
+  assert.deepEqual(inside(), { personal: home, [garden]: home, [kitchen]: undefined });
+
+  // One group at a time, and a retry of its creation does not bring back a project that left.
+  const { id: other } = write({ action: 'group', name: 'Rooms', projects: [garden] });
+  write({ action: 'regroup', project: 'personal', group: null });
+  assert.deepEqual(write(make, operation), { id: home });
+  assert.deepEqual(inside(), { personal: undefined, [garden]: other, [kitchen]: undefined });
+  write({ action: 'regroup', project: kitchen, group: other });
+
+  const rule = { text: 'Water in the evening', mandatory: true };
+  write({ action: 'group', id: other, rules: { water: rule, old: { text: 'Old' } } });
+  write({ action: 'group', id: other, description: 'Everything at home', rules: { old: null } });
+  const { groups } = readProjects();
+  assert.deepEqual(groups.find(g => g.id === other), { id: other, name: 'Rooms', description: 'Everything at home', rules: { water: rule }, logo: null });
+  assert.equal(groups.find(g => g.id === home).name, 'Home');
+
+  const order = places => readProjects({ action: 'order', order: places });
+  assert.deepEqual(order({ [other]: 1, personal: 1.5, [garden]: 'more', 'l-000000000000': 3 }), {});
+  order({ personal: 0.5, [garden]: null });
+  assert.deepEqual(readProjects().order, { [other]: 1, personal: 0.5 });
+  for (const bad of [{}, { personal: 'first' }, { personal: '1' }]) assert.equal(order(bad).status, 400);
+
+  for (const bad of [{ action: 'group', name: ' ' }, { action: 'group', id: other, name: '' }, { action: 'group', id: other, rules: { water: { text: ' ' } } }]) {
+    assert.equal(write(bad).status, 400, JSON.stringify(bad));
+  }
+  for (const gone of [{ action: 'group', name: 'New', projects: ['l-000000000000'] }, { action: 'group', id: 'g-000000000000', name: 'New' },
+    { action: 'regroup', project: garden, group: 'g-000000000000' }]) assert.equal(write(gone).status, 404, JSON.stringify(gone));
+  write({ action: 'group', id: other, remove: true });
+  assert.deepEqual([readProjects().groups.map(g => g.id), inside()], [[home], { personal: undefined, [garden]: undefined, [kitchen]: undefined }]);
+});
+
 test('a person removed in local mode stays removed even when roster.json lists them', t => {
   const { put } = fixture(t);
   put('projects/work/roster.json', { version: 1, me: 'Alice', people: ['Bob', 'Carol'] });

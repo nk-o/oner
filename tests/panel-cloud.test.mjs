@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import { fetchWith, letIn } from './let-in.mjs';
+import { fetchWith, launch, letIn } from './let-in.mjs';
 
 const PORT = 5390 + (process.pid % 50);
 const projectSeed = { id: 'p-0123456789', name: 'Shop', purpose: 'Storefront', uses: [], rules: {}, repos: { 'example.test/team/shop': { role: 'site' } } };
@@ -172,6 +173,30 @@ test('a project limited to chosen members, and a personal project moved to the c
   assert.deepEqual(data.projects.find(p => p.id === made.body.id).members, ['m-1', 'm-2']);
   assert.deepEqual([data.workspaces[scope].memberId, data.workspaces[scope].members.map(m => m.id)], ['m-1', ['m-1', 'm-2']]);
 
+  // A group of team projects and their order live in the cloud; the order here holds both kinds together.
+  const shop = `team:${scope}:${projectSeed.id}`, inCloud = body => post('/api/projects', { operation: randomUUID(), team: version, ...body });
+  const { body: { id: group } } = await inCloud({ action: 'group', name: 'Sites', projects: [shop] });
+  await inCloud({ action: 'regroup', project: made.body.id, group });
+  await inCloud({ action: 'group', id: group, description: 'What people open', rules: { a11y: { text: 'Test with a keyboard' } } });
+  const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const { panelId } = await (await fetch(url('/api/panel'))).json();
+  const logo = await fetch(url('/api/projects'), { method: 'POST', headers: { 'X-Token': token, 'X-Profile': panelId, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'logo', team: version, group, uuid: randomUUID(), image: dot, previous: null }) });
+  assert.equal(logo.status, 200, await logo.text());
+  await inCloud({ action: 'order', order: { [group]: 1, [shop]: 'more' } });
+  assert.equal((await inCloud({ action: 'order', order: { personal: 1 } })).status, 400);
+  assert.equal((await post('/api/projects', { action: 'order', order: { personal: 0.5 } })).status, 200);
+  const sorted = await read();
+  assert.deepEqual(sorted.order, { [group]: 1, [shop]: 'more', personal: 0.5 });
+  assert.deepEqual(sorted.projects.filter(p => p.group === group).map(p => p.name), ['Diary', 'Shop']);
+  const [sites] = sorted.groups;
+  assert.deepEqual([sites.id, sites.scope, sites.description, sites.rules], [group, scope, 'What people open', { a11y: { text: 'Test with a keyboard' } }]);
+  assert.match(sites.logo.src, /^\/cloud-files\//);
+  assert.deepEqual((await state()).order, { [group.split(':').at(-1)]: 1, [projectSeed.id]: 'more' });
+  await inCloud({ action: 'regroup', project: shop, group: null });
+  await inCloud({ action: 'group', id: group, remove: true });
+  assert.deepEqual([(await read()).groups, (await read()).projects.some(p => p.group)], [[], false]);
+
   // A local project with a picture in its text, a comment, a status and work assigned to me, and a
   // personal copy of a team record whose uuid the cloud already has.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -198,6 +223,7 @@ test('a project limited to chosen members, and a personal project moved to the c
   assert.ok((await read()).projects.some(p => p.id === 'l-aaaaaaaaaaaa'));
 
   for (const uuid of [recordSeed.uuid, seedling]) assert.equal((await post('/api/projects', { action: 'next', uuid })).status, 200);
+  assert.equal((await post('/api/projects', { action: 'order', order: { 'l-aaaaaaaaaaaa': 2.5 } })).status, 200);
   const move = await post('/api/projects', { action: 'move', operation: randomUUID(), project: 'l-aaaaaaaaaaaa', team: version });
   assert.equal(move.status, 200, JSON.stringify(move.body));
   const cloudData = await state();
@@ -213,6 +239,8 @@ test('a project limited to chosen members, and a personal project moved to the c
   assert.deepEqual([seeds.status, seeds.assignee, seeds.executor], ['In progress', 'Alex Member', 'Amp']);
   // An agent's note moves as a note, so the next agent still finds the handoff.
   assert.deepEqual(seeds.comments.map(c => [c.body, c.agentActivity]), [['Tomatoes first', false], ['Next: order from the second shop', true], ['Red or yellow?', false], ['Red', false]]);
+  // The project stands where it stood in the person's list.
+  assert.equal(cloudData.order[garden.id], 2.5);
   // A question keeps its choices and its answer, and Next keeps its order.
   assert.deepEqual([seeds.comments[2].question, seeds.comments[3].answerTo], [{ choices: [{ label: 'Red' }] }, seeds.comments[2].id]);
   assert.deepEqual(cloudData.next.slice(-2), [moved[1].uuid, seedling]);
@@ -228,6 +256,136 @@ test('a project limited to chosen members, and a personal project moved to the c
   assert.equal(after.projectAliases['l-aaaaaaaaaaaa'], move.body.id);
   // The local copy stays on disk as a backup.
   assert.equal(JSON.parse(readFileSync(join(work, 'local.json'), 'utf8')).items.length, 4);
+});
+
+test('one list holds local and team projects in the order the person drags them to, and groups keep the rest', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const [scope, { version }] = Object.entries((await read()).workspaces)[0], team = { team: version };
+  const write = async body => { const { status, body: answer } = await post('/api/projects', { operation: randomUUID(), uuid: randomUUID(), ...body }); assert.equal(status, 200, JSON.stringify(answer)); return answer; };
+  const before = await read(), id = {};
+  for (const [name, where] of [['Quiet'], ['Blog', team], ['Themes', team], ['Icons', team], ['Fonts', team]]) {
+    ({ id: id[name] } = await write({ action: 'project', name, ...where, ...(where && { members: null }) }));
+    if (where) await write({ action: 'create', project: id[name], kind: 'task', title: 'Work on ' + name, ...where });
+  }
+  // Whatever the other tests left stays under More. These start unsorted, and Personal has a task in Next.
+  for (const where of [undefined, team]) {
+    const others = before.projects.filter(p => !p.scope === !where);
+    await write({ action: 'order', order: Object.fromEntries(others.map(p => [p.id, p.id === 'personal' ? null : 'more'])), ...where });
+  }
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await launch(chromium, cookie);
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  page.setDefaultTimeout(5000);
+  const nav = page.getByRole('navigation', { name: 'Projects' }), row = name => nav.locator(`:is([data-project],[data-group])[aria-label^="${name}"]`), more = nav.getByRole('button', { name: /more project/ });
+  const list = async () => (await nav.locator('[data-project],[data-group]').evaluateAll(all => all.map(e => e.getAttribute('aria-label').split(',')[0]))).join(' ');
+  const until = async (check, what) => { let last; for (let i = 0; i < 100; i++) { try { await check(); return; } catch (error) { last = error; } await new Promise(done => setTimeout(done, 30)); } throw new Error(what, { cause: last }); };
+  const lists = (names, what = names) => until(async () => assert.equal(await list(), names), what);
+  // Drops at a part of the target's height, after resting there.
+  const drag = async (from, to, part, rest = 0) => {
+    const [a, b] = [await from.boundingBox(), await to.boundingBox()], [x, y] = [b.x + 20, b.y + b.height * part];
+    await page.mouse.move(a.x + 20, a.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 5 });
+    for (let at = 0; at <= rest; at += 50) { await page.waitForTimeout(50); await page.mouse.move(x + at / 50 % 2, y); }
+    await page.mouse.up();
+  };
+  const menu = async (name, ...path) => { await row(name).click({ button: 'right' }); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
+  const open = async () => { await page.goto(url('/')); await row('Personal').waitFor(); };
+  const toast = page.locator('.o-toast');
+  await open();
+  // Until the first move the list sorts itself: what is next, then the last changed.
+  await lists('Personal Fonts Icons Themes Blog');
+
+  // Each store keeps its own places, and what lay under More is kept there.
+  await drag(row('Blog'), row('Fonts'), .1);
+  await lists('Personal Blog Fonts Icons Themes');
+  await until(async () => assert.equal((await state()).order[id.Themes.split(':').at(-1)], 5), 'the cloud keeps its places');
+  const { order } = await read();
+  assert.deepEqual([order.personal, order[id.Quiet]], [1, 'more']);
+  assert.equal(Object.keys((await state()).order).some(key => key === 'personal' || key.startsWith('l-')), false);
+
+  // A project dropped on another in passing lands beside it; one that rests there makes a group with it.
+  await drag(row('Blog'), row('Icons'), .45);
+  await lists('Personal Fonts Blog Icons Themes');
+  await drag(row('Themes'), row('Fonts'), .5, 500);
+  await lists('Personal New group Blog Icons');
+  assert.equal(await page.evaluate(() => getSelection().toString()), 'New group');
+  await page.keyboard.type('Looks');
+  await page.keyboard.press('Enter');
+  await lists('Personal Looks Blog Icons');
+  await page.keyboard.press('Escape');
+  await until(async () => assert.deepEqual((await read()).groups.map(g => [g.name, g.scope]), [['Looks', scope]]), 'the group is saved');
+  // Every place in the rail is the same square, a group included.
+  const squares = await nav.locator('.o-proj').evaluateAll(all => all.slice(1).map(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height]; }));
+  assert.deepEqual(squares, squares.map((_, i) => [squares[0][0], squares[0][1] + 42 * i, 40, 40]));
+
+  // A local project stays out of a team's group, a team one goes in, and Undo takes it back.
+  await drag(row('Personal'), row('Looks'), .6, 500);
+  await lists('Looks Personal Blog Icons');
+  await drag(row('Icons'), row('Looks'), .5);
+  await lists('Looks Personal Blog');
+  await toast.getByText('Moved to Looks').waitFor();
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await lists('Looks Personal Blog Icons');
+  await menu('Icons', 'Move to group', 'Looks');
+  await lists('Looks Personal Blog');
+  // The group opens beside the rail, and its own order is sorted there.
+  await row('Looks').click();
+  const inside = page.getByRole('dialog', { name: 'Looks' }), names = () => inside.locator('[data-project]').evaluateAll(all => all.map(e => e.getAttribute('aria-label')).join(' '));
+  assert.equal(await names(), 'Fonts Themes Icons');
+  await drag(inside.locator('[data-project]').last(), inside.locator('[data-project]').first(), .1);
+  await until(async () => assert.equal(await names(), 'Icons Fonts Themes'), 'sorted in the group');
+  await drag(inside.locator('[data-project]').last(), row('Personal'), .9);
+  await lists('Looks Personal Themes Blog');
+  await page.keyboard.press('Escape');
+
+  // Out of sight is still heard of: More has the mark of what waits in a project under it.
+  await drag(row('Themes'), more, .5);
+  await lists('Looks Personal Blog');
+  await until(async () => assert.equal((await read()).order[id.Themes], 'more'), 'kept under More');
+  const work = (await read()).items.find(i => i.title === 'Work on Themes');
+  await write({ action: 'edit', uuid: work.uuid, project: id.Themes, before: { status: 'To do' }, changes: { status: 'Needs decision' }, ...team });
+  await row('Blog').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await lists('Looks Blog Personal');
+  assert.equal(await row('Blog').evaluate(e => e === document.activeElement), true);
+  await until(async () => assert.equal((await read()).order[id.Blog] < (await read()).order.personal, true), 'the keyboard sorts too');
+  await open();
+  await lists('Looks Blog Personal', 'the same after a reload');
+  assert.equal(await more.getByRole('img').getAttribute('aria-label'), '1 waiting on you');
+
+  // What a group says holds for its projects, and their details show it.
+  await menu('Looks', 'Group settings');
+  const settings = page.getByRole('dialog', { name: 'Group settings' });
+  await settings.getByRole('button', { name: 'Add a rule' }).click();
+  await settings.getByRole('textbox', { name: 'Rule' }).fill('Test on a phone');
+  await page.mouse.click(900, 700);
+  await settings.getByRole('checkbox', { name: 'Required' }).check();
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await settings.getByText('Test on a phone').waitFor();
+  await until(async () => assert.deepEqual((await read()).groups.map(g => Object.values(g.rules)), [[{ text: 'Test on a phone', mandatory: true }]]), 'the rule is saved');
+  await page.keyboard.press('Escape');
+  await row('Looks').click();
+  await inside.getByRole('link', { name: 'Fonts' }).click();
+  await page.getByRole('button', { name: 'Fonts', exact: true }).click();
+  await page.getByRole('dialog', { name: 'About this project' }).getByText('Test on a phone').waitFor();
+  await page.keyboard.press('Escape');
+
+  // A move that is refused goes back and says why; a deleted group leaves its projects in its place.
+  await page.route('**/api/projects', route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Try again later' } }) : route.fallback());
+  await drag(row('Personal'), row('Looks'), .1);
+  await toast.getByText('Try again later').waitFor();
+  await lists('Looks Blog Personal');
+  await page.unrouteAll();
+  await menu('Looks', 'Group settings');
+  await settings.getByRole('button', { name: 'Delete group' }).click();
+  await settings.getByRole('button', { name: 'Delete', exact: true }).click();
+  await lists('Icons Fonts Blog Personal');
+  await until(async () => assert.equal((await read()).groups.length, 0), 'the group is deleted');
+  await open();
+  await lists('Icons Fonts Blog Personal');
 });
 
 test('an expired session shows no team data and asks to sign in again', async () => {

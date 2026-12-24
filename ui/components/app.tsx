@@ -13,6 +13,7 @@ import { Panel, useRecordStep } from './panel';
 import { ProjectInfo } from './project';
 import { Initial, Mark } from './rows';
 import { Settings } from './settings';
+import { ShelfProvider } from './shelf';
 import { Side, useSideWidth } from './side';
 import { context, leave, load, navigate, usePanel } from './store';
 import { Unsaved } from './unsaved';
@@ -155,7 +156,7 @@ function App() {
   const data = usePanel(state => state.data), error = usePanel(state => state.error);
   const value = useMemo(() => data ? context(data) : null, [data]);
   return <Context.Provider value={value}><Heard/>
-    {data ? <DeskProvider><Shell/></DeskProvider> :
+    {data ? <DeskProvider><ShelfProvider><Shell/></ShelfProvider></DeskProvider> :
       error ? <div className="o-calm" role="main"><h1>Could not load projects</h1><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
     <Modal title="Settings" open={settings !== undefined} onClose={() => leave()}>
       <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => leave()}><X size={18}/></button><Settings/></Modal>

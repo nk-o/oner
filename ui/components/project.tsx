@@ -2,9 +2,10 @@
 import { useEffect, useState } from 'react';
 import { Picker, useSend } from './controls';
 import { ImageButton } from './images';
-import { placePath, useProjects, type Project, type Workspace } from './model';
+import { cap, placePath, useProjects, type Project, type Rule, type Workspace } from './model';
 import { External, Mark, ProjectRow } from './rows';
 import { request } from './settings-api';
+import { Cover, useShelf, type Node } from './shelf';
 import { navigate, organize } from './store';
 
 // The Oner Cloud workspace this page can write to, when one is signed in.
@@ -95,21 +96,19 @@ function MoveProject({project,cloud}: {project: Project; cloud: Workspace}) {
   </form>;
 }
 
-function EditProject({project}: {project: Project}) {
-  const [open,setOpen] = useState(false);
-  const [name,setName] = useState(project.name);
-  const [description,setDescription] = useState(project.description ?? '');
+// The name and description of a project or a group, `fresh` for one that has only just been made.
+function EditAbout({kind, hint, name: was, description: said = '', save, fresh = false}: {kind: 'project' | 'group'; hint: string; name: string; description?: string; save: (name: string, description: string) => Promise<unknown>; fresh?: boolean}) {
+  const [open,setOpen] = useState(fresh);
+  const [name,setName] = useState(was);
+  const [description,setDescription] = useState(said);
   const {busy, error, send} = useSend();
-  if (!open) return <button className="edit-project image-action" onClick={() => { setName(project.name); setDescription(project.description ?? ''); setOpen(true); }}>Edit project</button>;
+  if (!open) return <button className="edit-project image-action" onClick={() => { setName(was); setDescription(said); setOpen(true); }}>Edit {kind}</button>;
   return <form className="edit-project" onSubmit={event => {
     event.preventDefault();
-    void send(async () => {
-      await organize({action:'project', id:project.id, name, description, before:{name:project.name, description:project.description ?? ''}});
-      setOpen(false);
-    });
+    void send(async () => { await save(name, description); setOpen(false); });
   }}>
-    <input aria-label="Project name" value={name} maxLength={200} required onChange={event => setName(event.target.value)}/>
-    <textarea aria-label="Project description" placeholder="What this project is for" value={description}
+    <input aria-label={cap(kind) + ' name'} value={name} maxLength={200} required autoFocus={fresh} onFocus={event => { if (fresh) event.target.select(); }} onChange={event => setName(event.target.value)}/>
+    <textarea aria-label={cap(kind) + ' description'} placeholder={hint} value={description} maxLength={5000}
       onChange={event => setDescription(event.target.value)}/>
     <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
@@ -117,8 +116,62 @@ function EditProject({project}: {project: Project}) {
   </form>;
 }
 
+const RuleText = ({rule}: {rule: Rule}) => <><span className="tag" data-required={rule.mandatory || undefined}>{rule.mandatory ? 'Required' : 'Advice'}</span>
+  {' '}{rule.text}<small>{[rule.roles?.join(', ') || 'All roles', rule.when].filter(Boolean).join(' · ')}</small></>;
+const byForce = <T extends {mandatory?: boolean}>(rules: T[]) => rules.toSorted((a,b) => Number(b.mandatory ?? false) - Number(a.mandatory ?? false));
+
+function EditRule({rule, save, close}: {rule?: Rule; save: (rule: Rule | null) => Promise<unknown>; close: () => void}) {
+  const [text,setText] = useState(rule?.text ?? '');
+  const [mandatory,setMandatory] = useState(rule?.mandatory ?? false);
+  const {busy, error, send} = useSend();
+  const put = (next: Rule | null) => void send(async () => { await save(next); close(); });
+  return <form className="edit-project" data-dirty={text !== (rule?.text ?? '') ? '' : undefined} onSubmit={event => { event.preventDefault(); put({...rule, text: text.trim(), mandatory}); }}>
+    <textarea aria-label="Rule" placeholder="What agents do in every project here" value={text} maxLength={10000} autoFocus onChange={event => setText(event.target.value)}/>
+    <label className="line"><input type="checkbox" checked={mandatory} onChange={event => setMandatory(event.target.checked)}/>Required</label>
+    <div className="actions">{rule && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}
+      <button type="button" disabled={busy} onClick={close}>Cancel</button>
+      <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
+function DeleteGroup({node, team, close}: {node: Node; team?: string; close: () => void}) {
+  const {remove} = useShelf();
+  const [open,setOpen] = useState(false);
+  const {busy, error, send} = useSend();
+  if (!open) return <button className="edit-project remove-image" onClick={() => setOpen(true)}>Delete group</button>;
+  return <form className="edit-project" onSubmit={event => { event.preventDefault(); void send(async () => { await remove(node.id); close(); }); }}>
+    <p>Its projects go back to the list. The logo, description and rules of the group are deleted{team ? ' for everyone in ' + team : ''}.</p>
+    <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      <button type="submit" className="primary" disabled={busy}>{busy ? 'Deleting…' : 'Delete'}</button></div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
+// A group's settings: what its projects share, and with them everyone and every agent working there.
+export function GroupInfo({node, close}: {node: Node; close: () => void}) {
+  const {workspace} = useProjects(), {edit, canMove} = useShelf();
+  const group = node.group!, team = workspace(group.scope)?.name, writable = canMove(group.scope);
+  const [rule,setRule] = useState<string>();
+  const rules = byForce(Object.entries(group.rules).map(([key,rule]) => ({key, ...rule})));
+  const form = (key: string) => <EditRule key={key} rule={group.rules[key]} save={next => edit(group.id, {rules: {[key]: next}})} close={() => setRule(undefined)}/>;
+  return <div className="info">
+    <h2><Cover node={node}/>{group.name}</h2>
+    <small>{team ? 'Shared with everyone in ' + team + ' who sees a project in it' : 'Only on this device'}</small>
+    <ImageButton group={group} action="logo" current={group.logo} name={group.name}/>
+    {group.description && <p>{group.description}</p>}
+    {writable && <EditAbout kind="group" hint="What these projects are for" name={group.name} description={group.description} fresh={group.name === 'New group'}
+      save={(name, description) => edit(group.id, {name: name.trim(), description})}/>}
+    <h3>Rules for agents in every project here</h3>
+    {rules.map(({key, ...said}) => rule === key ? form(key) : writable ? <button key={key} className="rule" onClick={() => setRule(key)}><span><RuleText rule={said}/></span></button> :
+      <div key={key} className="rule"><RuleText rule={said}/></div>)}
+    {writable && (rule !== undefined && !Object.hasOwn(group.rules, rule) ? form(rule) : <button className="image-action" onClick={() => setRule('r-' + crypto.randomUUID().slice(0, 8))}>Add a rule</button>)}
+    {writable && (!group.scope || group.mine) && <DeleteGroup node={node} team={team} close={close}/>}
+  </div>;
+}
+
 type Guidance = {
-  rules: {mandatory: boolean; roles?: string[]; text: string; when?: string}[];
+  rules: Rule[];
   tasks: {goal: string; repo: string; status: string; next?: string}[];
   repos: {repo: string; role: string}[];
 };
@@ -131,25 +184,25 @@ function ForAgents({project}: {project: Project}) {
   },[project.id]);
   if (data === null) return <><h3>Rules for agents</h3><small role="alert">Could not read them. Refresh to try again.</small></>;
   if (!data) return null;
-  const rules = data.rules.toSorted((a,b) => Number(b.mandatory) - Number(a.mandatory));
+  const rules = byForce(data.rules);
   // A repository the cloud cannot turn into a link, such as an SSH address, is missing from Links.
   const repos = data.repos.filter(r => !project.links?.some(link => link.title === r.repo));
   return <>
     {!!repos.length && !project.links?.length && <h3>Links and repositories</h3>}
     {repos.map(r => <div key={r.repo}><code>{r.repo}</code>{r.role && <small>{r.role}</small>}</div>)}
     {!!rules.length && <h3>Rules for agents</h3>}
-    {rules.map((r,i) => <div className="rule" key={i}><span className="tag" data-required={r.mandatory || undefined}>{r.mandatory ? 'Required' : 'Advice'}</span>
-      {' '}{r.text}<small>{[r.roles?.join(', ') || 'All roles', r.when].filter(Boolean).join(' · ')}</small></div>)}
+    {rules.map((r,i) => <div className="rule" key={i}><RuleText rule={r}/></div>)}
     {!!data.tasks.length && <h3>Agent tasks in progress</h3>}
     {data.tasks.map((t,i) => <div key={i}>{t.goal}<small>{[t.status, t.repo, t.next].filter(Boolean).join(' · ')}</small></div>)}
   </>;
 }
 
 export function ProjectInfo({project}: {project:Project}) {
-  const {projects,workspace,workspaceLabel} = useProjects();
+  const {projects,groups,workspace,workspaceLabel} = useProjects();
   const cloud = useCloud();
   const team = project.scope ? workspace(project.scope) : undefined;
   const access = accessLabel(project, team);
+  const group = groups?.find(g => g.id === project.group), shared = Object.entries(group?.rules ?? {});
   const related = projects.filter(p => p.scope === project.scope && (project.related?.includes(p.id) || p.related?.includes(project.id)));
   return <div className="info">
     <h2><Mark id={project.id}/>{project.name}</h2>
@@ -157,12 +210,15 @@ export function ProjectInfo({project}: {project:Project}) {
       project.shared && !team?.readOnly ? access ?? 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team') : 'Read only'}</small>
     <ImageButton key={project.id} project={project} action="logo" current={project.logo} name={project.name}/>
     {project.description && <p>{project.description}</p>}
-    {editable(project) && <EditProject key={project.id} project={project}/>}
+    {editable(project) && <EditAbout key={project.id} kind="project" hint="What this project is for" name={project.name} description={project.description}
+      save={(name, description) => organize({action:'project', id:project.id, name, description, before:{name:project.name, description:project.description ?? ''}})}/>}
     {access && team && !team.readOnly && <ChangeAccess key={project.id} project={project} cloud={team}/>}
     {cloud && (editable(project) || project.id === 'personal') && <MoveProject key={project.id} project={project} cloud={cloud}/>}
     {!!project.links?.length && <h3>Links and repositories</h3>}
     {project.links?.map(link => <div key={link.url}><External url={link.url} title={link.title}/>{link.role && <small>{link.role}</small>}</div>)}
     {team?.members && <ForAgents key={'agents:' + project.id} project={project}/>}
+    {group && (group.description || !!shared.length) && <><h3>From the group {group.name}</h3>{group.description && <p>{group.description}</p>}
+      {byForce(shared.map(([key,rule]) => ({key, ...rule}))).map(({key, ...rule}) => <div className="rule" key={key}><RuleText rule={rule}/></div>)}</>}
     {!!related.length && <h3>Connected projects</h3>}
     {related.map(p => <ProjectRow key={p.id} project={p}/>)}
   </div>;

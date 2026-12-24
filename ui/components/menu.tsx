@@ -1,4 +1,4 @@
-// What a person can do to a record from its row: the same menu behind its button, a right click, and several picked rows.
+// What a person can do to a record from its row, and to a project in the list: the same menu behind its button, a right click, and several picked rows.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, ChevronRight, Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
@@ -7,6 +7,7 @@ import { open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { archived, choices, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Initial, Mark, projectsFor } from './rows';
+import { Cover, useShelf, type Node } from './shelf';
 import { Status, statusOptions } from './status';
 
 const Act = ({label, run, danger}: {label: string; run: () => void; danger?: boolean}) =>
@@ -77,20 +78,40 @@ export function RowMenu({item}: {item: RecordItem}) {
     <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu"><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
 }
 
-type Spot = {x: number; y: number; row: HTMLElement; record?: string; project?: string};
+// Where a project or a group stands in the person's list. What dragging does, for touch and the keyboard too.
+function Places({id, node}: {id: string; node: Node}) {
+  const {main, rest, siblings, isPlaced, canMove, step, enter, group, leave, keep, hide} = useShelf();
+  if (!canMove(node.scope)) return null;
+  const list = siblings(id), at = list.indexOf(id), whole = node.id === id, inside = !whole && node;
+  const groups = [...main, ...rest].filter(n => n.group && n.scope === node.scope);
+  return <>
+    {at > 0 && <Act label="Move up" run={() => step(id, -1)}/>}
+    {at >= 0 && at < list.length - 1 && <Act label="Move down" run={() => step(id, 1)}/>}
+    {!node.group || inside ? <Menu.SubmenuRoot><Menu.SubmenuTrigger className="option" openOnHover delay={80}><span>Move to group</span><ChevronRight size={15}/></Menu.SubmenuTrigger>
+      <Menu.Portal><Menu.Positioner className="overlay" sideOffset={4} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu options">
+        {groups.filter(n => n !== inside).map(n => <Menu.Item key={n.id} className="option" onClick={() => enter(id, n.id)}><Cover node={n}/><span>{n.name}</span></Menu.Item>)}
+        <Act label="New group" run={() => group([id])}/>
+      </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.SubmenuRoot> : null}
+    {inside ? <Act label={'Take out of ' + inside.name} run={() => leave(id)}/> : isPlaced(id) ? <Act label="Keep under More" run={() => hide(id)}/> :
+      <Act label="Keep in the main list" run={() => keep(id)}/>}
+  </>;
+}
+
+type Spot = {x: number; y: number; row: HTMLElement; record?: string; project?: string; group?: string};
 // One menu for the whole page: it opens at the pointer for the record or the project under it. Text, inputs and other links keep the system's menu.
 export function ContextMenu({about}: {about: (project: string) => void}) {
   const {items, projectFor} = useProjects();
   const {chosen, clear, canEdit} = useDesk();
+  const {nodeOf, setSettings} = useShelf();
   const copy = useCopy(), links = useLinks();
   const [spot, setSpot] = useState<Spot>();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const show = (event: MouseEvent) => {
-      const row = (event.target as Element).closest<HTMLElement>('.o-app [data-record], .o-left [data-project]');
+      const row = (event.target as Element).closest<HTMLElement>('.o-app [data-record], :is(.o-left,.o-fly,.o-switch) :is([data-project],[data-group])');
       if (!row || event.defaultPrevented) return;
       event.preventDefault();
-      setSpot({x: event.clientX, y: event.clientY, row, record: row.dataset.record, project: row.dataset.project});
+      setSpot({x: event.clientX, y: event.clientY, row, record: row.dataset.record, project: row.dataset.project, group: row.dataset.group});
       setOpen(true);
     };
     document.addEventListener('contextmenu', show);
@@ -103,14 +124,15 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
     return () => { delete spot.row.dataset.menu; };
   }, [open, spot]);
   const item = items.find(i => recordKey(i) === spot?.record);
-  const project = spot?.project ? projectFor(spot.project) : undefined;
+  const project = spot?.project ? projectFor(spot.project) : undefined, node = nodeOf(project?.id ?? spot?.group);
   const picks = items.filter(i => chosen.has(recordKey(i)) && canEdit(i));
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
-  return <Menu.Root modal={false} open={open && !!(item || project)} onOpenChange={setOpen}>
+  return <Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
-      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name}>
-        {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : project && <>
-          <Act label="Project details" run={() => about(project.id)}/>{line}
+      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}>
+        {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
+          <Act label="Group settings" run={() => setSettings(node.id)}/>{line}<Places id={node.id} node={node}/></> : node && project && <>
+          <Act label="Project details" run={() => about(project.id)}/>{line}<Places id={project.id} node={node}/>{line}
           <Menu.LinkItem closeOnClick className="option" href={placePath({project: project.id, tab: 'today'})} target="_blank">Open in new tab</Menu.LinkItem>
           <Act label="Copy link" run={() => copy(links.project(project), 'Link copied')}/></>}
       </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
