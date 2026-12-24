@@ -612,7 +612,7 @@ test('an address names the record, opens the one it was made for and follows a n
   const scope = 'a'.repeat(64), team = 'team:' + scope + ':p-aaaaaaaaaa';
   const item = (id, uuid, project, title, extra) => ({ id, uuid, project, title, kind: 'task', bucket: 'work', status: 'To do', comments: [], description: '', updatedAt: new Date().toISOString(), ...extra });
   const data = { cloudUrl: 'https://cloud.test', people: [], projectAliases: { 'l-bbbbbbbbbbbb': team },
-    items: [item('ON-1', 'u-team', team, 'Team task', { scope, shared: true }), item('ON-1', 'u-local', 'personal', 'Local task'), item('Z-1', 'u-twin', 'personal', 'Twin'), item('Z-1', 'u-other', 'personal', 'Other twin')],
+    items: [item('ON-1', 'u-team', team, 'Team task', { scope, shared: true }), item('ON-1', 'u-local', 'personal', 'Local task'), item('ON-2', 'u-russian', 'personal', 'Починить вход'), item('Z-1', 'u-twin', 'personal', 'Twin'), item('Z-1', 'u-other', 'personal', 'Other twin')],
     projects: [{ id: team, scope, shared: true, name: 'Studio' }, { id: 'personal', name: 'Personal' }], workspaces: { [scope]: { name: 'Studio', version: 'test', writer: 'Rae', people: ['Rae'], avatars: {} } } };
   const page = await projectsPage(t, data);
   const asked = [];
@@ -629,6 +629,7 @@ test('an address names the record, opens the one it was made for and follows a n
   assert.equal(asked[0], 'ON-1', 'the text is asked for beside the snapshot');
   await opens('/local/task/ON-1', 'Local task', '/local/task/ON-1/local-task');
   await opens('/projects?item=u-team&scope=' + scope, 'Team task', '/task/ON-1/team-task');
+  await opens('/local/task/ON-2', 'Починить вход', '/local/task/ON-2/pochinit-vkhod');
   await opens('/projects?item=u-twin', 'Twin', '/local/task/u-twin/twin');
   await page.goto('http://127.0.0.1/local/task/Z-1');
   await page.getByRole('heading', { name: 'Item unavailable' }).waitFor();

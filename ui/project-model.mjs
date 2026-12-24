@@ -21,15 +21,9 @@ const lists = ['backlog', 'documents', 'history', 'archive'];
 const pages = new RegExp(`^/(?:projects|${lists.join('|')}|settings(?:/[a-z]+)?|project/[^/]+(?:/(?:${lists.join('|')}))?|(?:local/)?(?:task|doc)/[^/]+(?:/[^/]*)?)?$`);
 export const isPage = pathname => pages.test(pathname);
 
-// The words of a title that an address can show as they are. Letters of other scripts would turn into percent codes.
-export function slug(title) {
-  const words = title.normalize('NFKD').replace(/[\p{M}'’]/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return words.length > 60 ? words.slice(0, 61).replace(/-[^-]*$/, '') : words;
-}
-
-/** A record's address by `ref`, its id or uuid. Personal and team records can have the same id, so a personal one says it is local. */
-export const recordAddress = (item, ref) =>
-  [item.scope ? '' : '/local', isDocument(item.kind) ? 'doc' : 'task', ref, slug(item.title ?? '')].filter((part, at) => !at || part).join('/');
+/** A record's address by `ref`, its id or uuid, and the words of its title. Personal and team records can have the same id, so a personal one says it is local. */
+export const recordAddress = (item, ref, words) =>
+  [item.scope ? '' : '/local', isDocument(item.kind) ? 'doc' : 'task', ref, words].filter((part, at) => !at || part).join('/');
 
 // A project's name may change or repeat, so its address ends with the last digits of its id.
 const digits = id => /^[pl]-([a-f0-9]{10,32})$/.exec(id.split(':').at(-1))?.[1].slice(-12);
@@ -39,9 +33,9 @@ export function findProject(ids, ref) {
 }
 
 /** @param {{ project?: string, tab: string, archive?: boolean, person?: string, team?: string }} place */
-export function placeAddress({ project, tab, archive, person, team }, name = '') {
+export function placeAddress({ project, tab, archive, person, team }, words) {
   const end = project && digits(project);
-  const at = [project && 'project/' + (end ? [slug(name), end].filter(Boolean).join('-') : encodeURIComponent(project)), archive ? 'archive' : tab !== 'today' && tab];
+  const at = [project && 'project/' + (end ? [words, end].filter(Boolean).join('-') : encodeURIComponent(project)), archive ? 'archive' : tab !== 'today' && tab];
   const query = new URLSearchParams({ ...(person && { person, ...(team && { team: team.slice(0, 8) }) }) }).toString();
   return '/' + at.filter(Boolean).join('/') + (query && '?' + query);
 }

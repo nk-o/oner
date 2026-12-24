@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   composerDraftVersion, contentLink, findProject, isPage, mediaPath, placeAddress, projectWrite, readAddress, recordAddress, relatedItem,
 } from '../ui/project-model.mjs';
+import { slug } from '../ui/components/slug.mjs';
 
 const alpha = 'a'.repeat(64);
 const beta = 'b'.repeat(64);
@@ -13,14 +14,16 @@ const second = { ...item, scope: beta, project: 'team:' + beta + ':notes', share
 const read = address => readAddress(new URL(address, 'http://localhost'));
 
 test('a record address names its id and title, and tells personal records from team ones', () => {
-  const team = title => recordAddress({ title, kind: 'task', scope: alpha }, 'ON-1');
+  const team = title => recordAddress({ kind: 'task', scope: alpha }, 'ON-1', slug(title));
   assert.equal(team('Fix login: it’s broken (again)'), '/task/ON-1/fix-login-its-broken-again');
-  assert.equal(team('Résumé für Zoë'), '/task/ON-1/resume-fur-zoe');
-  assert.equal(team('Починить вход'), '/task/ON-1');
+  assert.equal(team('Résumé für Zoë'), '/task/ON-1/resume-fuer-zoe');
+  assert.equal(team('Починить вход в iOS'), '/task/ON-1/pochinit-vkhod-v-ios');
+  assert.equal(team('修复登录'), '/task/ON-1');
+  assert.equal(team('Z' + '\u0301'.repeat(200)), '/task/ON-1');
   assert.equal(team('word '.repeat(40)), '/task/ON-1/' + 'word-'.repeat(12).slice(0, -1));
-  assert.equal(recordAddress({ title: 'Plan', kind: 'document', scope: alpha }, 'ON-1'), '/doc/ON-1/plan');
-  assert.equal(recordAddress({ title: 'Plan', kind: 'task' }, 'ON-1'), '/local/task/ON-1/plan');
-  assert.equal(recordAddress({ scope: alpha }, item.uuid), '/task/' + item.uuid);
+  assert.equal(recordAddress({ kind: 'document', scope: alpha }, 'ON-1', 'plan'), '/doc/ON-1/plan');
+  assert.equal(recordAddress({ kind: 'task' }, 'ON-1', 'plan'), '/local/task/ON-1/plan');
+  assert.equal(recordAddress({ scope: alpha }, item.uuid, ''), '/task/' + item.uuid);
   for (const address of ['/task/ON-1', '/task/ON-1/', '/task/ON-1/another-title', '/doc/ON-1/plan']) {
     assert.ok(isPage(address), address);
     assert.deepEqual(read(address), { record: { ref: 'ON-1', team: true } }, address);
@@ -31,11 +34,11 @@ test('a record address names its id and title, and tells personal records from t
 test('a list address keeps its project after a rename, its tab and its person', () => {
   const ids = ['personal', 'l-aaaaaaaaaaaa', 'team:' + alpha + ':p-cb27921292', 'team:' + alpha + ':p-5e0c1a2b7d3f4c8e9a612f4b8d0e1c01', 'team:' + alpha + ':p-5e0c1a2b7d3f4c8e9a612f4b8d0e1c02'];
   for (const project of ids) for (const [tab, archive] of [['today', false], ['backlog', false], ['history', true]]) for (const [person, team] of [[undefined, undefined], ['Zoë & Co', undefined], ['Rae', 'aaaaaaaa']]) {
-    const address = placeAddress({ project, tab, archive, person, team }, 'Old name'), { place } = read(address);
+    const address = placeAddress({ project, tab, archive, person, team }, 'old-name'), { place } = read(address);
     assert.ok(isPage(new URL(address, 'http://localhost').pathname), address);
     assert.deepEqual({ ...place, project: findProject(ids, place.project) }, { project, tab, archive, person, team }, address);
   }
-  assert.equal(placeAddress({ project: ids[2], tab: 'backlog' }, 'Oner'), '/project/oner-cb27921292/backlog');
+  assert.equal(placeAddress({ project: ids[2], tab: 'backlog' }, 'oner'), '/project/oner-cb27921292/backlog');
   assert.equal(findProject(ids, 'renamed-2f4b8d0e1c02'), ids[4]);
   assert.equal(findProject(ids, 'someone-ffffffffff'), undefined);
   assert.equal(placeAddress({ tab: 'today' }), '/');

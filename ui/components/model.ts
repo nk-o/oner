@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import { closed, findProject, isDocument, placeAddress, readAddress, recordAddress, sharedDestination } from '../project-model.mjs';
+import { slug } from './slug.mjs';
 import type { projectDrafts } from '../project-drafts.js';
 
 export type Drafts = Awaited<ReturnType<typeof projectDrafts>>;
@@ -86,7 +87,7 @@ export function readLocation() {
   place = {tab: 'today', ...list, ...(list?.project && {project: read?.records.resolveProject(list.project) ?? list.project})};
 }
 const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;
-export const placePath = (place: Place) => withAgents(placeAddress(place, read?.records.projectFor(place.project ?? '')?.name));
+export const placePath = (place: Place) => withAgents(placeAddress(place, slug(read?.records.projectFor(place.project ?? '')?.name ?? '')));
 export const settingsPath = (section?: string) => withAgents('/settings' + (section ? '/' + section : ''));
 // What stays between visits: on this device, and only while the browser keeps storage.
 export function kept(key: string, next?: string) {
@@ -103,7 +104,7 @@ export const recordKey = ({uuid, scope}: Ref) => (scope ?? '') + ' ' + uuid;
 // A record that is being saved has no id yet, and imported ones or those of two teams can share one; the uuid names those.
 export function recordPath(item: Ref & Partial<RecordItem>) {
   const {id} = item, named = id && /^[\w-]+$/.test(id) && read?.records.named(id, !!item.scope).length === 1;
-  return withAgents(recordAddress(item, named ? id : item.uuid));
+  return withAgents(recordAddress(item, named ? id : item.uuid, slug(item.title ?? '')));
 }
 export const isNamed = ({ref, team, scope}: Named, item: Ref & {id?: string}) =>
   !!item.scope === team && (!scope || item.scope === scope) && (item.uuid === ref || item.id === ref);

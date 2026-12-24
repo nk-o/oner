@@ -22,7 +22,8 @@ The page has the same addresses on this computer, in Oner Cloud and, after `oner
 | `/settings`, `/settings/<section>` | Settings. |
 
 The words of a name or title only help people read the address: any words, or none, open the same page, which then
-shows the current ones. A title leaves out letters outside a–z, so one in another script gives `/task/<id>` alone.
+shows the current ones. Other scripts are spelled in Latin letters, so
+`Починить вход` gives `pochinit-vkhod`; a title that has no such spelling, as in Chinese, gives `/task/<id>` alone.
 `agents=1` in the query shows agents' notes. Before 0.20 every page was `/projects` with a query, such as
 `?item=<uuid>&scope=<scope>` or `?project=<id>&tab=backlog`; those addresses are in old messages and keep working.
 
