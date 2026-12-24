@@ -50,11 +50,17 @@ export function Panel({open, page, size: {step, setStep}, close, cleared, childr
     if (!back.keyboard) to?.blur();
   }, [open, page]);
   // The second click of a double click on a row lands on the record that came under the pointer, and does nothing there.
-  const begun = useRef(false);
-  useLayoutEffect(() => { begun.current = false; }, [open, page]);
+  // Two quick taps on neighbouring controls count as a double click too, so the first has to be the one that opened it.
+  const press = useRef({pointer: false, opened: false});
+  useEffect(() => {
+    const note = (event: UIEvent) => { if (event.detail < 2) press.current = {pointer: event.type === 'mousedown', opened: false}; };
+    addEventListener('mousedown', note, true);
+    addEventListener('keydown', note, true);
+    return () => { removeEventListener('mousedown', note, true); removeEventListener('keydown', note, true); };
+  }, []);
+  useLayoutEffect(() => { press.current.opened = press.current.pointer; }, [open, page]);
   function second(event: MouseEvent) {
-    if (event.detail > 1 && !begun.current) { event.preventDefault(); event.stopPropagation(); }
-    else if (event.type === 'mousedown') begun.current = true;
+    if (event.detail > 1 && press.current.opened) { event.preventDefault(); event.stopPropagation(); }
   }
   useEffect(() => {
     if (!open) return;

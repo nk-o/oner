@@ -82,6 +82,18 @@ test('a record opens over its list and nothing beside it moves', {
   await until(() => task(under).status === 'Done');
   await page.getByRole('button', { name: 'Undo' }).click();
   await until(() => task(under).status === status);
+  // So does a quick tap that counts as a second click only because another control beside it was tapped just before.
+  await page.keyboard.press('Escape');
+  await title.waitFor({ state: 'detached' });
+  await page.getByRole('link', { name: under }).first().press('Enter');
+  await until(async () => (await page.title()).startsWith(under));
+  await rests();
+  await page.mouse.move(...at);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await until(() => task(under).status === 'Done');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(() => task(under).status === status);
 
   // The one input comments on the record and adds something new; words wait on the record they were written for.
   await page.evaluate(() => { window.stayed = true; });
