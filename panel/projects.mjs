@@ -200,14 +200,51 @@ function readLocal(root, warnings, local) {
 
 export const localProject = id => typeof id === 'string' && /^l-[a-f0-9]{12}$/.test(id);
 const named = value => present(value) && value.trim().length <= 200;
+const described = value => typeof value === 'string' && value.length <= 5000;
+const isRule = rule => rule && present(rule.text) && rule.text.length <= 10_000;
+
+// A group keeps projects of this computer together: `local.groups`, each naming its projects. Its
+// description and rules hold for every one of them.
+function organizeGroup({ id, operation, name, description, rules, projects = [], remove }, local, available) {
+  const groups = local.groups ??= [];
+  if (name !== undefined && !named(name) || description !== undefined && !described(description) ||
+      rules !== undefined && !Object.values(rules ?? [null]).every(rule => rule === null || isRule(rule))) {
+    return { status: 400, reason: 'invalid', error: 'Give the group a name up to 200 characters.' };
+  }
+  if (id === undefined) {
+    const created = 'g-' + operation.replaceAll('-', '');
+    // A retry changes nothing: a project may have left the group since.
+    if (groups.some(g => g.id === created)) return { id: created };
+    if (!name || !Array.isArray(projects) || !projects.every(p => available.has(p))) return missing;
+    for (const group of groups) group.projects = group.projects.filter(p => !projects.includes(p));
+    groups.push({ id: created, name: name.trim(), description: description ?? '', rules: {}, projects, createdAt: new Date().toISOString() });
+    return { id: created };
+  }
+  const group = groups.find(g => g.id === id);
+  if (!group) return missing;
+  if (remove) local.groups = groups.filter(g => g !== group);
+  else Object.assign(group, name !== undefined && { name: name.trim() }, description !== undefined && { description },
+    rules && { rules: Object.fromEntries(Object.entries({ ...group.rules, ...rules }).filter(([, rule]) => rule)) });
+  return { id };
+}
+
+function regroup({ project, group: id }, local, available) {
+  const groups = local.groups ?? [], group = groups.find(g => g.id === id);
+  if (!available.has(project) || id !== null && !group) return missing;
+  for (const other of groups) other.projects = other.projects.filter(p => p !== project);
+  group?.projects.push(project);
+  return { id: project };
+}
 
 // Projects and people of local mode. Each change names an operation, so a retry applies once.
-function organize(body, local, roster) {
+function organize(body, local, roster, available) {
   const { action, operation } = body;
   if (!requestId(operation)) return { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
+  if (action === 'group') return organizeGroup(body, local, available);
+  if (action === 'regroup') return regroup(body, local, available);
   if (action === 'project') {
     const { id, name, description = '' } = body;
-    if (!named(name) || typeof description !== 'string' || description.length > 5000) {
+    if (!named(name) || !described(description)) {
       return { status: 400, reason: 'invalid', error: 'Give the project a name up to 200 characters.' };
     }
     local.projects ??= [];
@@ -261,11 +298,16 @@ function readOrChange(body) {
   const moved = local.moved ?? {};
   const gone = new Set(Object.values(moved).flatMap(entry => entry.records));
   const { projects: all, items: importedItems, roster } = readLocal(root, warnings, local);
-  const projects = all.filter(p => p.id === 'personal' || !moved[p.id]);
+  const groups = local.groups ?? [];
+  const projects = all.filter(p => p.id === 'personal' || !moved[p.id]).map(p => {
+    const group = groups.find(g => g.projects.includes(p.id));
+    return group ? { ...p, group: group.id } : p;
+  });
   if (imageAction(body?.action)) {
     if (body.scope !== undefined || !requestId(body.operation) || !requestId(body.uuid) ||
-        !projects.some(p => p.id === body.project) || body.action === 'avatar' && body.project !== 'personal') return changed;
-    return changeImage(root, body, body.project);
+        !(body.group === undefined ? projects : groups).some(p => p.id === (body.group ?? body.project)) ||
+        body.action === 'avatar' && body.project !== 'personal') return changed;
+    return changeImage(root, body, body.group ?? body.project);
   }
   const avatar = !body && privateImages(root, projects, warnings);
   const available = new Set(projects.map(p => p.id));
@@ -288,15 +330,20 @@ function readOrChange(body) {
     const work = liveWork(me);
     const desk = readDesk(warnings);
     const open = new Set(items.filter(item => !closed(item) && item.bucket !== 'archive').map(item => item.uuid));
-    return { projects, aliases, avatar, people: roster?.people ?? [], me,
+    return { projects, groups: groups.map(({ id, name, description, rules }) => ({ id, name, description, rules, logo: privateLogo(root, id, warnings) })),
+      order: desk.order, aliases, avatar, people: roster?.people ?? [], me,
       items: items.map(item => ({ ...item, working: work.get(item.uuid) ?? null, question: openQuestion(item) })),
       next: desk.next.filter(uuid => open.has(uuid)).map(uuid => ({ uuid })), notes: desk.notes, warning: warnings.join(' ') || undefined };
   }
   if (body.scope !== undefined) return changed;
   if (body.action === 'note' && requestId(body.id)) return changeDesk(body);
+  if (body.action === 'order') {
+    const known = Object.entries(body.order ?? {}).filter(([id]) => available.has(id) || groups.some(g => g.id === id));
+    return changeDesk({ action: 'order', order: Object.fromEntries(known) });
+  }
   if (body.action === 'next') return items.some(item => item.uuid === body.uuid) ? changeDesk(body) : missing;
-  if (['project', 'person', 'me'].includes(body.action)) {
-    const result = organize(body, local, roster);
+  if (['project', 'group', 'regroup', 'person', 'me'].includes(body.action)) {
+    const result = organize(body, local, roster, available);
     if (result.error) return result;
     return saveLocal(root, raw, local) ? result : undefined;
   }

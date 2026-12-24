@@ -12,7 +12,14 @@ export type Project = Target & {
   links?: {title: string; url: string; role?: string}[]; related?: string[];
   /** Ids of the members who may see a team project; null for the whole workspace. */
   members?: string[] | null;
+  /** The id of the group it is kept in. */
+  group?: string;
 };
+export type Rule = {text: string; when?: string; roles?: string[]; mandatory?: boolean};
+/** Projects kept together, and what holds for each of them. `mine` marks a team group this person made. */
+export type Group = Target & {id: string; name: string; description: string; rules: Record<string, Rule>; logo?: ImageRef; mine?: boolean};
+/** Where a project or a group stands in the person's own list: its rank, or out of sight. */
+export type Rank = number | 'more';
 /** `client` names the agent that wrote the comment as its author, such as "Amp"; people write without one. */
 export type Comment = {id?: string; author: string; client?: string | null; executor?: string | null; body: string; agentActivity?: boolean; createdAt?: string;
   question?: {choices: Choice[]} | null; answerTo?: string | null};
@@ -44,16 +51,18 @@ export type Snapshot = {
   projectAliases: Record<string, string>; me: string; warning?: string;
   /** This person's own order of work and notes; an Oner Cloud from before them sends neither. */
   next?: {uuid: string; scope?: string}[]; notes?: Note[];
+  /** The groups of projects, and this person's own place for a project or a group by its id. */
+  groups?: Group[]; order?: Record<string, Rank>;
   /** Agents installed on this computer that can file requests; Oner Cloud's page has none. */
   agents?: string[];
 };
 export type Change = {
   action: 'create' | 'comment' | 'edit' | 'logo' | 'avatar'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
-  kind?: string; project?: string; title?: string; description?: string; parentId?: string;
+  kind?: string; project?: string; group?: string; title?: string; description?: string; parentId?: string;
   changes?: Values; before?: Values; answerTo?: string; choice?: string;
 };
 export type Values = Record<string, string | null>;
-export type Destination = Project | RecordItem;
+export type Destination = Project | Group | RecordItem;
 export type DraftTarget = Pick<Project, 'id'|'scope'> | Pick<RecordItem, 'uuid'|'scope'>;
 export type Save = (change: Change, target: Destination) => Promise<{state?: string}>;
 const agentsShown = () => new URLSearchParams(location.search).get('agents') === '1';

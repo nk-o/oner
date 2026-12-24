@@ -3,60 +3,36 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } fr
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { overlaid, Pop, Tip } from './controls';
-import { day, isLive, open, time, waiting, working } from './desk';
-import { agents, kept, placePath, projectSearchText, settingsPath, useProjects, type Project } from './model';
-import { Initial, Mark } from './rows';
+import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
+import { Initial } from './rows';
 import { Search } from './search';
 import { navigate, wake } from './store';
-import { NewProject } from './project';
-
-type Entry = Project & {asks: number; live: boolean};
-// Projects that wait, run or are next lead, then the ones touched lately; the rest fold.
-function useProjectList() {
-  const {items, projects, project, next = []} = useProjects();
-  const order = useRef<string[]>([]);
-  const queued = new Set(next.map(n => (n.scope ?? '') + n.uuid));
-  const byProject = Map.groupBy(items, i => i.project);
-  const all = projects.map(p => {
-    const list = byProject.get(p.id) ?? [], current = list.filter(open);
-    const asks = current.filter(waiting).length;
-    const weight = (asks ? 4 : 0) + (current.some(working) ? 2 : 0) + (current.some(i => queued.has((i.scope ?? '') + i.uuid)) ? 1 : 0);
-    return {...p, asks, live: current.some(isLive), weight, at: Math.max(0, ...list.map(i => time(i.updatedAt)))};
-  });
-  const active = all.filter(p => p.weight || Date.now() - p.at < 14 * day).sort((a, b) => b.weight - a.weight || b.at - a.at).slice(0, 12);
-  // The list keeps its order while the person works, and an opened quiet project joins its end.
-  for (const p of [...active, ...all.filter(p => p.id === project?.id)]) if (!order.current.includes(p.id)) order.current.push(p.id);
-  const shown = order.current.flatMap(id => all.find(p => p.id === id) ?? []);
-  return {active: shown, rest: all.filter(p => !shown.includes(p)).sort((a, b) => a.name.localeCompare(b.name))};
-}
-
-const told = (p: Entry) => p.asks ? p.asks + ' waiting on you' : p.live ? 'Agent working' : '';
-const Sign = ({project}: {project: Entry}) => told(project) ? <em className="o-sign" data-live={!project.asks || undefined} role="img" aria-label={told(project)}/> : null;
+import { GroupInfo, NewProject } from './project';
+import { Line, ProjectLine, seat, Sign, told, unsaved, useMoreDrop, useShelf, type Node } from './shelf';
 
 function AddProject({children}: {children: ReactElement}) {
   return <Pop label="New project" align="start" trigger={children}>{close => <NewProject done={close}/>}</Pop>;
 }
 
-// Every other project, by workspace when there are several places to keep one.
-function Rest({list, entry}: {list: Entry[]; entry: (project: Entry) => ReactElement}) {
+// What the person keeps out of sight, by workspace when there are several places to keep a project.
+function Rest({list}: {list: Node[]}) {
   const {workspaceLabel, projects} = useProjects();
-  const groups = Map.groupBy(list, p => p.scope ?? '');
-  if (new Set(projects.map(p => p.scope)).size < 2) return <>{list.map(entry)}</>;
-  return <>{[...groups].sort(([a], [b]) => Number(!a) - Number(!b)).map(([scope, group]) => <section key={scope}>
-    <h3>{scope ? workspaceLabel(scope) ?? 'Team' : 'On this computer'}</h3>{group.map(entry)}</section>)}</>;
+  const lines = (list: Node[]) => list.map(n => <Line key={n.id} node={n}/>);
+  if (new Set(projects.map(p => p.scope)).size < 2) return <>{lines(list)}</>;
+  return <>{[...Map.groupBy(list, n => n.scope ?? '')].sort(([a], [b]) => Number(!a) - Number(!b)).map(([scope, list]) => <section key={scope}>
+    <h3>{scope ? workspaceLabel(scope) ?? 'Team' : 'On this computer'}</h3>{lines(list)}</section>)}</>;
 }
 
-function Switcher({active, rest, children}: ReturnType<typeof useProjectList> & {children: ReactElement}) {
-  const {project} = useProjects();
+function Switcher({children, tip}: {children: ReactElement; tip: string}) {
+  const {rest, all} = useShelf();
   const [query, setQuery] = useState('');
-  return <Pop label="Projects" align="start" className="o-switch" trigger={children}>{close => {
-    const line = (p: Entry) => <a key={p.id} className="o-proj" href={placePath({project: p.id, tab: 'today'})} aria-current={p.id === project?.id ? 'page' : undefined}
-      onClick={() => { setQuery(''); close(); }}><Mark id={p.id}/><span>{p.name}</span><Sign project={p}/></a>;
-    const found = [...active, ...rest].filter(p => projectSearchText(p).toLowerCase().includes(query.trim().toLowerCase()));
+  return <Pop label="Projects" side="right" tip={tip} align="start" className="o-switch" trigger={children}>{close => {
+    const found = all.filter(p => projectSearchText(p).toLowerCase().includes(query.trim().toLowerCase()));
     return <>
       <input type="search" aria-label="Find a project" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && found[0]) { close(); setQuery(''); navigate(placePath({project: found[0].id, tab: 'today'})); } }}/>
-      <div className="o-list">{!query ? <Rest list={rest} entry={line}/> : found.length ? found.map(line) : <p>No project with this name</p>}</div>
+      <div className="o-list" onClick={event => { if ((event.target as Element).closest('a[href]')) { setQuery(''); close(); } }}>
+        {!query ? <Rest list={rest}/> : found.length ? found.map(p => <ProjectLine key={p.id} project={p}/>) : <p>No project with this name</p>}</div>
       <AddProject><button type="button" className="o-proj o-add"><i className="o-all"><Plus size={16}/></i><span>New project</span></button></AddProject>
     </>;
   }}</Pop>;
@@ -100,7 +76,9 @@ export function useSideWidth() {
 
 export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<typeof useSideWidth>; drawer: boolean; close: () => void; wordmark: ReactElement; notes?: {shown: boolean; set: (on: boolean) => void}}) {
   const {project} = useProjects();
-  const lists = useProjectList();
+  const {main, rest, nodeOf, settings, setSettings} = useShelf();
+  const drop = useMoreDrop();
+  const kin = rest.flatMap(n => n.list), more = kin.length + (kin.length === 1 ? ' more project' : ' more projects'), about = nodeOf(settings);
   const [all, setAll] = useState(false);
   const {width, setWidth, setMoving} = size;
   useEffect(() => {
@@ -122,8 +100,6 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     const to = {ArrowLeft: width <= least ? railWidth : Math.max(least, width - 24), ArrowRight: width === railWidth ? least : Math.min(most, width + 24), Home: railWidth, End: most}[event.key];
     if (to) { event.preventDefault(); setWidth(to); }
   }
-  const entry = (p: Entry) => <Tip key={p.id} disabled={!rail && !told(p)} side="right" label={[rail && p.name, told(p)].filter(Boolean).join(' · ')}><a className="o-proj" data-project={p.id} href={placePath({project: p.id, tab: 'today'})}
-    aria-label={p.name} aria-current={p.id === project?.id ? 'page' : undefined}><Mark id={p.id}/><span>{p.name}</span><Sign project={p}/></a></Tip>;
   return <><aside className="o-left" data-open={drawer || undefined} data-rail={rail || undefined} aria-label="Projects"
     onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}>
     <header><a className="brand" href={placePath({tab: 'today'})} aria-label="Oner home">{wordmark}</a><span className="o-search"><Search/></span>
@@ -131,17 +107,20 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <nav aria-label="Projects">
       <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!project ? 'page' : undefined}>
         <i className="o-all"><Layers size={17}/></i><span>All projects</span></a></Tip>
-      <hr/>{lists.active.map(entry)}
-      {rail && !lists.rest.length && <AddProject><button type="button" className="o-proj" aria-label="New project"><i className="o-all"><Plus size={18}/></i></button></AddProject>}
-      {!!lists.rest.length && (rail ? <Switcher {...lists}><button type="button" className="o-proj" aria-label={lists.rest.length + ' more projects'}><i className="o-all"><ChevronDown size={18}/></i></button></Switcher> :
-        <><button type="button" className="o-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : lists.rest.length + ' more'}<ChevronDown size={14}/></button>
-          {all && <Rest list={lists.rest} entry={entry}/>}</>)}
+      <hr/>{main.map(n => <Line key={n.id} node={n} rail={rail}/>)}
+      {rail && !rest.length && <AddProject><button type="button" className="o-proj" aria-label="New project"><i className="o-all"><Plus size={18}/></i></button></AddProject>}
+      {!!rest.length && (rail ? <Switcher tip={[more, told(kin)].filter(Boolean).join(' · ')}><button type="button" className="o-proj o-rest" aria-label={[more, told(kin)].filter(Boolean).join(', ')} {...drop}><i className="o-all"><ChevronDown size={18}/></i><Sign list={kin}/></button></Switcher> :
+        <><Tip disabled={all || !told(kin)} side="right" label={told(kin)}><button type="button" className="o-more o-rest" aria-expanded={all} onClick={() => setAll(!all)} {...drop}>{all ? 'Show fewer' : kin.length + ' more'}<ChevronDown size={14}/>{!all && <Sign list={kin}/>}</button></Tip>
+          {all && <Rest list={rest}/>}</>)}
     </nav>
     <footer><SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
       <i className="o-all"><StickyNote size={17}/></i><span>Notes</span></button></Tip>}<Me/></footer>
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
+    {/* In the drawer the message lies under them, with its Undo. */}
+    {about?.group && <Pop label="Group settings" above={drawer ? 62 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
+      anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
   </aside>
-  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={close}/>}</>;
+  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!unsaved()) close(); }}/>}</>;
 }

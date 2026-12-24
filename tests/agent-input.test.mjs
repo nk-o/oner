@@ -40,7 +40,8 @@ const call = () => JSON.parse(readFileSync(join(home, 'call.json'), 'utf8'));
 const scope = 'a'.repeat(64);
 const record = (uuid, project, title, extra) => ({ uuid, id: uuid.toUpperCase(), project, title, kind: 'task', bucket: 'work', status: 'To do', ...extra });
 const data = {
-  projects: [{ id: 'closed', name: 'Not mine', readOnly: true }, { id: 'team', name: 'Garden', scope, shared: true, description: 'Beds and paths' }, { id: 'personal', name: 'Personal' }],
+  projects: [{ id: 'closed', name: 'Not mine', readOnly: true }, { id: 'team', name: 'Garden', scope, shared: true, description: 'Beds and paths', group: 'g-1' }, { id: 'personal', name: 'Personal' }],
+  groups: [{ id: 'g-1', name: 'Home', description: 'Outside work' }],
   workspaces: { [scope]: { name: 'Studio' } },
   items: [record('g-1', 'team', 'Water the roses', { scope }), record('g-2', 'team', 'Finished work', { scope, status: 'Done' }), record('g-3', 'closed', 'Someone else’s'), record('on-1', 'personal', 'Buy soil')],
 };
@@ -65,7 +66,7 @@ test('an agent sees only open records in projects the person can write to, and i
     ], agent);
     assert.equal(plans[0].why, 'Работа в саду.');
     const { stdin, args, cwd } = call();
-    assert.match(stdin, /p1 Garden: Beds and paths\n {2}r1 G-1 Water the roses \[To do\]\np2 Personal/);
+    assert.match(stdin, /p1 Garden: Beds and paths · Outside work\n {2}r1 G-1 Water the roses \[To do\]\np2 Personal/);
     assert.doesNotMatch(stdin, /Finished work|Someone else|Not mine/);
     // The agent gets no tools and an empty folder of its own, which is gone afterwards.
     assert.ok(agent === 'claude' ? args[args.indexOf('--tools') + 1] === '' && args.includes('--safe-mode') :

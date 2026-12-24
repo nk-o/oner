@@ -81,12 +81,20 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   assert.equal((await call('end_work', { session: next.session })).live, false);
   assert.equal((await call('read_record', { id: owned.operation })).working, null);
 
-  const script = "import { projects } from './panel/projects.mjs'; console.log(JSON.stringify(projects()))";
   const { execFileSync } = await import('node:child_process');
-  const app = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env }));
+  const inApp = body => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+    `import { projects } from './panel/projects.mjs'; console.log(JSON.stringify(projects(${body ? JSON.stringify({ operation: randomUUID(), ...body }) : ''})))`], { env }));
+  const app = inApp();
   assert.deepEqual(app.projects.map(p => p.name), ['Personal', 'Garden']);
   assert.deepEqual(app.items.map(i => [i.title, i.status, i.project, i.assignee, i.executor]),
     [['Plant tomatoes', 'Done', project, null, null], ['Water the beds', 'To do', project, me, 'Amp · Claude Opus 5.5']]);
+
+  // What a person writes on a project's group reaches the agent with the project.
+  const { id: group } = inApp({ action: 'group', name: 'Home', description: 'Outside work', projects: [project] });
+  const rules = { water: { text: 'Water in the evening', mandatory: true } };
+  inApp({ action: 'group', id: group, rules });
+  assert.deepEqual((await call('read_project', { id: project })).group, { id: group, name: 'Home', purpose: 'Outside work', rules });
+  assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [null, { id: group, name: 'Home' }]);
 });
 
 test('a question waits for one answer from the app, which moves the record and reaches the agent', async t => {

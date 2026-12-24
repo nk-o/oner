@@ -80,7 +80,7 @@ export function projectWrite(body, target, workspace) {
   if (!target.shared || target.readOnly || !workspace?.version || workspace.readOnly) {
     throw new Error('Refresh before saving to Oner Cloud.');
   }
-  return { ...body, team: workspace.version, project: target.project ?? target.id };
+  return { ...body, team: workspace.version, ...(!body.group && { project: target.project ?? target.id }) };
 }
 
 export function mediaPath(item, file, mediaScope) {

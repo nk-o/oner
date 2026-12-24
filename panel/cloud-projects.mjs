@@ -33,8 +33,8 @@ export async function cloudProjects({ item } = {}) {
   if (status === 'expired') return { status, warning: expired };
   try {
     const query = item && { item, scope: cloudScope() };
-    const { projects, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
-    return { status, projects, items, workspaces, next, notes };
+    const { projects, groups, order, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
+    return { status, projects, groups, order, items, workspaces, next, notes };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
@@ -84,6 +84,33 @@ export async function cloudWrite(body) {
       await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { members: body.members } });
       return { id: body.project };
     }
+    // The person's own order of team projects and groups.
+    if (body.action === 'order') {
+      const places = Object.entries(body.order ?? {}).map(([id, place]) => [cloudId(id), place]);
+      if (!places.length || places.some(([id]) => !id)) return invalid;
+      await api('POST', '/api/order', { body: { order: Object.fromEntries(places) } });
+      return {};
+    }
+    // A group of team projects: made with them, changed for everyone, or deleted.
+    if (body.action === 'group') {
+      const { operation, name, description: purpose, rules } = body;
+      if (body.id === undefined) {
+        const created = await api('POST', '/api/groups', { body: { operation, name, purpose, projects: (body.projects ?? []).map(id => cloudId(id) ?? '') } });
+        return { id: teamId(created.id) };
+      }
+      const group = cloudId(body.id);
+      if (!group) return invalid;
+      const address = `/api/groups/${encodeURIComponent(group)}`;
+      if (body.remove) await api('DELETE', address);
+      else await api('PATCH', address, { body: { name, purpose, rules } });
+      return { id: body.id };
+    }
+    if (body.action === 'regroup') {
+      const group = body.group === null ? null : cloudId(body.group);
+      if (!project || group === undefined) return invalid;
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { group } });
+      return { id: body.project };
+    }
     if (body.action === 'next') {
       if (!present(body.uuid)) return invalid;
       if (body.remove) await api('DELETE', `/api/next/${record}`);
@@ -101,7 +128,8 @@ export async function cloudWrite(body) {
   } catch (error) {
     return refusal(error);
   }
-  if (!project || !present(body.uuid)) return invalid;
+  const group = body.action === 'logo' ? cloudId(body.group) : undefined;
+  if (!(project || group) || !present(body.uuid)) return invalid;
   try {
     if (body.action === 'create') {
       await api('POST', '/api/records', { body: { operation: body.uuid, project, title: body.title, description: body.description ?? '', kind: body.kind,
@@ -130,7 +158,7 @@ export async function cloudWrite(body) {
       if (body.image === null) return { status: 400, reason: 'image', error: 'Oner Cloud keeps a team logo until another one replaces it.' };
       const bytes = decodeImage(body.image);
       if (!bytes) return { status: 400, reason: 'image', error: 'Choose a PNG up to 1 MiB and 2048 pixels per side.' };
-      const response = await fileRequest('POST', `/api/projects/${encodeURIComponent(project)}/logo?name=logo.png`, { headers: { 'content-type': 'image/png' }, body: bytes });
+      const response = await fileRequest('POST', `/api/${group ? 'groups' : 'projects'}/${encodeURIComponent(group ?? project)}/logo?name=logo.png`, { headers: { 'content-type': 'image/png' }, body: bytes });
       if (!response.ok) return { status: response.status, reason: 'image', error: (await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the logo.' };
       return { uuid: body.uuid, state: 'confirmed' };
     }

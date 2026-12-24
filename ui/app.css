@@ -173,6 +173,7 @@ article h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
 .logo { border-radius: 0; object-fit: contain; }
 :is(img,canvas).initial { object-fit: cover; background: transparent; }
 .image-action { border: 1px solid #0002; background: white; box-shadow: var(--shadow-sm); flex: none; }
+.info { overflow-wrap: anywhere; }
 .info .image-action { margin-top: 12px; }
 .dialog:has(.image-editor) { max-width: 400px; padding: 22px; overflow-wrap: anywhere; }
 .image-editor h2 { color: inherit; margin: 0 0 3px; font-size: 19px; font-weight: 580; }
@@ -298,7 +299,13 @@ form.edit-project p { margin: 0; }
 form.edit-project :is(input, textarea) { padding: 8px 10px; background: var(--soft); border-radius: 9px; }
 form.edit-project textarea { min-height: 90px; resize: vertical; }
 .info button.edit-project { margin-top: 8px; display: flex; }
+.info button.edit-project.remove-image { margin-left: -10px; }
 .info .tag { margin-right: 2px; padding: 1px 6px; border-radius: 6px; background: var(--soft); color: var(--quiet); font-size: 12px; font-weight: 520; }
+.info button.rule { display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 8px 10px; text-align: left; font-size: inherit; font-weight: inherit; }
+.info button.rule:hover { background: var(--soft); }
+.info .rule { white-space: pre-line; }
+form.edit-project input[type=checkbox] { accent-color: #27272b; }
+.info button.rule small { display: block; }
 .info .tag[data-required] { color: #19191b; background: var(--line); }
 .skeleton { animation: skeleton-in .2s .12s both; }
 .skeleton i, .skeleton b { display: block; background: var(--line); border-radius: 7px; animation: skeleton 1.4s ease-in-out infinite; }
@@ -507,6 +514,35 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-sign { flex: none; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #dd4a6b; }
 .o-sign[data-live] { width: 8px; height: 8px; margin-right: 4.5px; border: 1.8px solid #1f6fe5; background: none; animation: breathe 2s ease-in-out infinite; }
 .o-left .o-more { min-height: 40px; margin: 0; padding-inline: 11px; border-radius: 12px; }
+.o-more > .o-sign { margin: 0 0 0 3px; }
+/* The edge of a second tile under its logo tells a group from a project. */
+.o-cover { position: relative; display: grid; flex: none; font-style: normal; }
+.o-cover::after { content: ''; position: absolute; inset: auto 4px -3px; height: 2px; border-radius: 0 0 3px 3px; background: #7c7c85; }
+.o-logos { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 2px; width: 24px; height: 24px; padding: 3px; border-radius: 7px; background: #e6e6ea; }
+.o-left .o-logos { width: 26px; height: 26px; }
+.option .o-logos { width: 19px; height: 19px; gap: 1px; padding: 2px; border-radius: 5.5px; }
+.o-logos.o-logos.o-logos > :is(.logo,.project-mark) { width: 100%; height: auto; aspect-ratio: 1; margin: 0; border-radius: 2.5px; font-size: 0; }
+.o-logos > .project-mark { background: #b9b9c1; }
+.o-proj[data-here] { background: #0000000a; }
+.o-item { position: relative; display: flex; }
+.o-item > .o-proj > * { pointer-events: none; }
+.o-item > .o-act { position: absolute; top: calc(50% - 16px); right: 4px; opacity: 0; pointer-events: none; }
+.o-nest > .o-item > .o-act { right: 28px; }
+.o-item:is(:hover,:has(> .o-act:focus-visible)) > .o-act { opacity: 1; pointer-events: auto; }
+.o-item:is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj > .o-sign { opacity: 0; animation: none; }
+.o-item:is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj > span:not(.project-mark) { mask-image: linear-gradient(90deg, #000 calc(100% - 44px), #0000 calc(100% - 26px)); }
+.o-nest, .o-nest > [role=group] { display: flex; flex-direction: column; gap: 2px; }
+.o-nest > [role=group] .o-proj { padding-left: 21px; }
+.o-nest .lucide-chevron-right { flex: none; color: var(--quiet2); transition: rotate .15s; }
+.o-nest [aria-expanded=true] > .lucide-chevron-right { rotate: 90deg; }
+.o-bare { padding: 9px 10px; font-size: 14px; color: var(--quiet2); }
+.o-nest .o-bare { padding-left: 21px; }
+/* Where a dragged project or group lands: a line beside a row, a fill inside it. */
+[data-over=into]:is(.o-proj,.o-rest) { background: #e4dffa; box-shadow: inset 0 0 0 1.5px #8b79cf; }
+.o-proj:is([data-over=before],[data-over=after])::before { content: ''; position: absolute; inset: -2px 6px auto; height: 2px; border-radius: 1px; background: #6b54b5; }
+.o-proj[data-over=after]::before { inset: auto 6px -2px; }
+/* Below the last project of an unfolded group both places are open: the line starts where the row would. */
+.o-nest > [role=group] .o-proj::before { left: 21px; }
 .o-left[data-rail] > header { padding-inline: 12px; }
 .o-left[data-rail] .o-search #search { width: 40px; height: 40px; border-radius: 12px; background: none; box-shadow: none; }
 .o-left[data-rail] .o-search #search:hover { background: #0000000a; }
@@ -637,6 +673,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast button { flex: none; min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
+.o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; max-width: calc(100% - 20px); margin: 0; }
 .o-over { position: relative; z-index: 1; flex: none; height: 0; }
 .o-over > .o-toast { position: absolute; z-index: 1; bottom: 0; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -843,6 +880,9 @@ a.o-chip { display: inline-flex; align-items: center; }
   #results .name small { max-width: 100%; }
 }
 .o-slip.o-pop { padding: 0; }
+.o-fly.o-pop { width: 248px; padding: 8px; }
+.o-fly header { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 2px 4px 10px; }
+.o-fly h2 { flex: 1; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 590; letter-spacing: -.015em; color: var(--ink); }
 
 /* One card at a time */
 .o-sorter { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-columns: minmax(0,1fr); place-items: center; padding: 40px 28px; background: var(--page); overflow: auto; animation: fade .14s ease-out; }
@@ -880,7 +920,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-choice > :first-child { width: 18px; justify-content: center; }
 .o-choice > small { font-size: 13px; color: var(--quiet2); }
 .o-choice:disabled { opacity: .5; cursor: default; }
-@media (prefers-reduced-motion: reduce) { .o-app *, .o-pop, .menu { transition: none !important; animation: none !important; } .o-spin { animation: working 6s linear infinite !important; } }
+@media (prefers-reduced-motion: reduce) { .o-app *, .o-pop, .o-pop *, .menu { transition: none !important; animation: none !important; } .o-spin { animation: working 6s linear infinite !important; } }
 
 /* A narrow bar has no room for a notice, the faces and the project's name. */
 @container main (max-width: 420px) { .o-to:has(.unsaved) .o-people { display: none; } }
@@ -950,7 +990,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-panel-in { padding-bottom: calc(var(--dock, 54px) + 20px); }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
-  .o-composer textarea, :is(.o-write input,.o-write textarea), .o-notes textarea { font-size: 16px; }
+  .o-composer textarea, :is(.o-write input,.o-write textarea), .o-notes textarea, form.edit-project :is(input,textarea) { font-size: 16px; }
 }
 /* Touch has no hover: the menu is always there and the shortcuts beside it live inside it. */
 @media (hover: none) {
@@ -958,6 +998,9 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-acts > :first-child:not(:last-child) { display: none; }
   .o-row .o-end.o-end { visibility: visible; min-width: 0; }
   .o-grip { display: none; }
+  .o-item.o-item > .o-act { right: 4px; opacity: 1; pointer-events: auto; }
+  .o-item:has(> .o-act) > .o-proj.o-proj { padding-right: 40px; }
+  .o-item.o-item:has(> .o-act) > .o-proj > * { opacity: 1; mask-image: none; }
   .o-notes li > span { position: static; opacity: 1; pointer-events: auto; padding: 0; background: none; }
 }
 

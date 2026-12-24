@@ -63,7 +63,9 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
 {
   cloud: 'signed_in' | 'signed_out' | 'expired'; cloudUrl?: string; cloudUnavailable?: string; warning?: string;
   me: string; people: string[]; avatar: { revision, src? } | null; imageRevision: string;
-  projects: { id, name, description?, scope?, shared?, logo?, links?, related?, members? }[];
+  projects: { id, name, description?, scope?, shared?, logo?, links?, related?, members?, group? }[];
+  groups?: { id, name, description, scope?, shared?, mine?, logo?, rules: Record<string, { text, mandatory?, when?, roles? }> }[];
+  order?: Record<string, number | 'more'>;
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
            executor?, priority?, plan?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
   workspaces: Record<scope, { name, version, people, readOnly?, writer?, members?, memberId? }>;
@@ -105,6 +107,18 @@ Oner 0.15 has no answer buttons; the question stays open.
 Oner Cloud keeps them per member for team records, and `desk.json` beside the local records keeps
 them on this computer. A server from before they existed leaves both out.
 
+`groups` holds the groups projects are kept in. A project names its own as `group` and is in one at
+most, of its own workspace or of this computer. A group belongs to everyone who works there: its
+`description` and `rules` hold for every project in it, and `read_project` gives them to an agent as
+`group`, apart from the project's own `rules`. A group changes nobody's access. A member sees a group
+when they see a project in it or made it; `mine` marks the team groups they made and so may delete.
+
+`order` is the person's own place for projects and groups by id, the lowest rank first; `more` keeps
+one out of sight, and one without a place has not been sorted yet. Like Next it belongs to the person
+alone: Oner Cloud keeps the places of team projects and groups per member, and `desk.json` those of
+this computer. Both use the same ranks, so a list that shows them together sorts by them. A rank inside
+a group compares only with the others in it. A server from before groups leaves both fields out.
+
 A personal record has no `scope`. A team record has the cloud's `scope`, the SHA-256 of its
 address, and its project id reads `team:<scope>:<cloud project id>`. A team project's `members` lists the ids of the members who
 may see it, or is `null` when the whole workspace may; a workspace's `members` holds
@@ -126,7 +140,10 @@ Changes to `POST /api/projects`:
 | `attach` | `operation`, `uuid`, `title`, `localFile`: lists a file already uploaded to `/api/project-media` among the record's `attachments`; sent by `oner mcp` and `oner projects` | local only |
 | `next` | `uuid`, and `after`: the uuid to stand behind, `null` for the top, left out for the end; `remove: true` takes the record out | both |
 | `note` | `id` with `text` and `add: true` for a new note, plus its `done` and `createdAt` to bring back a deleted one, `text` or `done` to change one, `remove: true` to delete it | both |
-| `logo`, `avatar` | `project`, `image` (base64 PNG) or `null`, `previous`, `operation` | both; `avatar` local only |
+| `order` | `order`: a rank, `more` or `null` (no place) by the id of a project or group; the others keep theirs. Ids of a team and of this computer go in separate changes | both |
+| `group` | `operation`, `name`, `description?`, `projects?` makes a group and answers its `id`, which ends in `g-` and the digits of `operation`. With `id` it changes `name`, `description` or `rules`, where a rule given by its name is added or replaced and `null` removes it. `remove: true` deletes the group and leaves its projects; in a team only the member who made it may | both |
+| `regroup` | `project`, and `group`: the group to put it in, or `null` to take it out | both |
+| `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; `avatar` local only |
 | `project` | `operation`, `name`, `description`; with `id` and `before` it renames. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both; renaming local only |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
 | `move` | `team`, `project`: copies a personal project to Oner Cloud for the writer only, with its records, comments, files and logo, hides the local copy and answers the team `id`; a retry resumes | local only |
@@ -152,8 +169,11 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
 | `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
-| `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
+| `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members?, group? }` changes; `group` is a group's id or `null`. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
+| `GET /api/groups`, `POST /api/groups` | The groups the member sees; `{ operation, name, purpose?, projects? }` makes one. |
+| `PATCH /api/groups/{id}`, `DELETE /api/groups/{id}`, `POST /api/groups/{id}/logo?name=logo.png` | `{ name?, purpose?, rules? }` changes a group, `rules` by name with `null` for one to remove; the member who made it deletes it; a PNG body replaces its logo. |
+| `GET /api/order`, `POST /api/order` | The member's own `{ order }`; the write changes the places it names, `null` forgetting one. |
 | `GET /api/records?project=&query=&all=true` | Record summaries, each with `priority` as `{ value, name }` or `null` and `link`, the record's page in the app. Every record answer carries `link`. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
 | `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. |

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Modal, useSend } from './controls';
-import { useProjects, type ImageRef, type Project } from './model';
+import { useProjects, type Group, type ImageRef, type Project } from './model';
 import { Portrait } from './rows';
 import { organize, usePanel } from './store';
 
@@ -18,11 +18,12 @@ async function preview(file: Blob, canvas: HTMLCanvasElement) {
   } finally { bitmap.close(); }
 }
 
-type Target = { project: Project; action: 'logo' | 'avatar'; name: string; current?: ImageRef };
+type Target = { project?: Project; group?: Group; action: 'logo' | 'avatar'; name: string; current?: ImageRef };
 
-export function ImageButton({project, action, name, current}: Target) {
+export function ImageButton({project, group, action, name, current}: Target) {
+  const target = (project ?? group)!;
   const {workspace, workspaceLabel, save} = useProjects();
-  const team = workspace(project.scope);
+  const team = workspace(target.scope);
   const [dialog, setDialog] = useState<{previous:string|null; version?:string; writer?:string}>();
   const [image, setImage] = useState<string|null>();
   const [busy, setBusy] = useState('');
@@ -31,12 +32,12 @@ export function ImageButton({project, action, name, current}: Target) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const logo = action === 'logo';
-  const destination = workspaceLabel(project.scope) ?? team?.name;
+  const destination = workspaceLabel(target.scope) ?? team?.name;
   const label = logo ? current?.src ? 'Change logo' : 'Add logo' :
     current?.src ? 'Change avatar' : 'Add avatar';
   const stale = dialog && (dialog.version !== team?.version || dialog.writer !== team?.writer ||
     dialog.previous !== (current?.revision ?? null));
-  if (project.scope && (!project.shared || !team || team.readOnly)) return null;
+  if (target.scope && (!target.shared || !team || team.readOnly)) return null;
 
   function close() {
     setDialog(undefined);
@@ -57,7 +58,7 @@ export function ImageButton({project, action, name, current}: Target) {
     setBusy('Saving…');
     setError('');
     try {
-      await save({ action, project:project.id, uuid:crypto.randomUUID(), image, previous:dialog.previous }, project);
+      await save({ action, project:project?.id, group:group?.id, uuid:crypto.randomUUID(), image, previous:dialog.previous }, target);
       close();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(''); }

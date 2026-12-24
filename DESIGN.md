@@ -23,13 +23,22 @@ shared controls in `controls.tsx` for work and settings.
 
 ## Layout
 
-The sidebar lists projects: those that wait, run or are next lead, then the ones touched in the
-last two weeks, and the rest fold behind a count. The order holds while the person works. It starts
-as a 64px rail of logos and has no border; its edge shows only under the pointer and drags out to
-names, between 208 and 380px. Every item of the rail, the notes button and the person's face
-included, is the same 40px square, 2px from the next. A red dot means the project waits on a
-person, a blue ring that an agent works in it; the tooltip says how many wait, never the list.
-Below 760px the sidebar is a drawer.
+The sidebar lists projects in the person's own order, sorted by dragging or from a row's menu. Until
+the first move it sorts itself: projects that wait, run or are next lead, then the ones touched in the
+last two weeks. After it the list stays as the person left it, only a project they have not placed yet
+joins its end, and the rest is kept under More. It starts as a 64px rail of logos and has no border; its
+edge shows only under the pointer and drags out to names, between 208 and 380px. Every item of the rail,
+a group, the notes button and the person's face included, is the same 40px square, 2px from the next. A
+red dot means the project waits on a person, a blue ring that an agent works in it; the tooltip says how
+many wait, never the list. A group and More carry the mark of what is inside them, so nothing out of
+sight waits unheard. Below 760px the sidebar is a drawer.
+
+A group keeps projects together for everyone who works in them. It shows its own logo or the first ones
+inside it, over the edge of a second tile, and opens beside the rail, or in place where names show. A
+project dropped on a group goes in; dropped on another project it makes a group only after resting there,
+because teammates see it too. A group's settings hold its logo, name, description and rules for agents.
+The last two hold for every project in it and stand in each one's details. A group never changes who sees
+a project.
 
 Four tabs hold every list, for one project or all: Today, Backlog, Documents, History. The faces
 beside them narrow any list to one person. The project's name opens its details: logo, access,
@@ -104,6 +113,7 @@ page stays where it is; under 1100px there is no room to give and the card lies 
 A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
 an ended session, and opens a list over the page. Never put a notice above the content. A change
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
+On a phone the toast lies over the open sidebar.
 
 ## Controls
 
