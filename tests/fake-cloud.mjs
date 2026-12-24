@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
-const state = { projects: {}, records: {}, tasks: {}, comments: [], groups: {}, order: {}, next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
+const state = { projects: {}, records: {}, tasks: {}, comments: [], groups: {}, order: {}, teamOrder: {}, places: {}, owner: 'm-1', next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
 const me = { id: 'm-1', name: 'Alex Member', email: 'alex@example.test' };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
@@ -12,6 +12,8 @@ const key = (repo) => lower(repo).replace(/^([^/]+):(?:22|80|443)\//, '$1/');
 const detail = (p) => ({ logoUrl: null, members: null, ...p, recordPrefix: null });
 // As the cloud stores a member list: known ids, each once, always with the member who sets it.
 const access = (ids) => (ids === null || ids === undefined ? null : [...new Set([me.id, ...ids])].sort());
+// Where the member keeps a project: their own place, else the workspace's group.
+const homeOf = (p) => (p.id in state.places ? state.places[p.id] : p.group) ?? null;
 const taskOut = (task) => ({ ...task, history: [] });
 
 const seed = JSON.parse(process.argv[2] ?? '{}');
@@ -27,7 +29,7 @@ function snapshot(origin, q) {
   const src = (url) => url && { revision: url, src: `/cloud-files/${url.slice('/files/'.length)}` };
   const visible = Object.values(state.projects).filter((p) => !p.members || p.members.includes(me.id));
   const projects = visible.map((p) => ({ id: team(p.id), name: p.name, workspace: 'Oner Cloud', scope, shared: true, logo: src(p.logoUrl) ?? null,
-    members: p.members ?? null, ...(p.purpose && { description: p.purpose }), ...(p.group && { group: team(p.group) }) })).sort((a, b) => a.name.localeCompare(b.name));
+    members: p.members ?? null, ...(p.purpose && { description: p.purpose }), ...(homeOf(p) && { group: team(homeOf(p)) }), teamGroup: p.group ? team(p.group) : null })).sort((a, b) => a.name.localeCompare(b.name));
   const items = Object.values(state.records).filter((r) => visible.some((p) => p.id === r.project)).map((r) => {
     const open = q.scope === scope && q.item === r.uuid;
     return { ...r, scope, shared: true, project: team(r.project), description: open ? r.description : '', comments: open ? r.comments : [] };
@@ -39,10 +41,11 @@ function snapshot(origin, q) {
   }
   const members = [me, { id: 'm-2', name: 'Robin Member' }];
   const workspace = { name: 'Oner Cloud', version: sha(JSON.stringify([scope, me.id])), people: members.map((m) => m.name),
-    members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, writer: me.name, avatars: {} };
+    members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, owner: state.owner, writer: me.name, avatars: {} };
+  const places = (order) => Object.fromEntries(Object.entries(order).map(([id, place]) => [team(id), place]));
   return { body: { cloud: 'signed_in', me: me.name, projects, items, workspaces: { [scope]: workspace },
-    groups: Object.values(state.groups).map(({ purpose, logoUrl, ...g }) => ({ ...g, id: team(g.id), scope, shared: true, description: purpose ?? '', logo: src(logoUrl) ?? null })),
-    order: Object.fromEntries(Object.entries(state.order).map(([id, place]) => [team(id), place])),
+    groups: Object.values(state.groups).map(({ purpose, logoUrl, ...g }) => ({ ...g, ...((g.personal || state.owner === me.id) && { mine: true }), id: team(g.id), scope, shared: true, description: purpose ?? '', logo: src(logoUrl) ?? null })),
+    order: places({ ...state.teamOrder, ...state.order }), teamOrder: places(state.teamOrder),
     next: state.next.map((uuid) => ({ uuid, scope })), notes: state.notes.map((note) => ({ ...note, scope })) } };
 }
 
@@ -70,21 +73,48 @@ function api(method, url, body, bytes, type, headers, origin) {
     state.files[key] = { type: type ?? 'application/octet-stream', data: bytes.toString('base64') };
     return { body: { key, url: `/files/${key}`, name: url.searchParams.get('name'), contentType: type, size: bytes.length } };
   }
+  // The member's own places, of which only what differs from the workspace's is kept.
   if (path === '/api/order' && method === 'POST') {
-    state.order = Object.fromEntries(Object.entries({ ...state.order, ...body.order }).filter(([, place]) => place !== null));
-    return { body: { order: state.order } };
+    state.order = Object.fromEntries(Object.entries({ ...state.order, ...body.order }).filter(([id, place]) => place !== null && (!(id in (body.order ?? {})) || place !== state.teamOrder[id])));
+    for (const [id, group] of Object.entries(body.groups ?? {})) {
+      if (group === (state.projects[id].group ?? null)) delete state.places[id];
+      else state.places[id] = group;
+    }
+    return { body: {} };
+  }
+  if (path === '/api/order' && method === 'DELETE') {
+    state.order = {};
+    state.places = {};
+    state.groups = Object.fromEntries(Object.entries(state.groups).filter(([, group]) => !group.personal));
+    return { body: {} };
+  }
+  if (path === '/api/order/team' && method === 'POST') {
+    if (state.owner !== me.id) return refuse(403, 'forbidden', 'Only the owner of the workspace can set the order for everyone');
+    Object.assign(state.teamOrder, body.order);
+    for (const id of [...Object.keys(body.order), ...Object.values(body.groups)]) if (state.groups[id]) delete state.groups[id].personal;
+    for (const [id, group] of Object.entries(body.groups)) {
+      state.projects[id].group = group;
+      delete state.places[id];
+    }
+    for (const id of Object.keys(body.order)) delete state.order[id];
+    return { body: {} };
   }
   if (path === '/api/groups' && method === 'POST') {
     const id = `g-${body.operation.replaceAll('-', '')}`;
-    state.groups[id] ??= { id, name: body.name, purpose: body.purpose ?? null, rules: {}, mine: true };
-    for (const project of body.projects) state.projects[project].group = id;
+    state.groups[id] ??= { id, name: body.name, purpose: body.purpose ?? null, rules: {}, personal: true };
+    for (const project of body.projects) state.places[project] = id;
     return { body: state.groups[id] };
   }
   if ((m = /^\/api\/groups\/([^/]+)$/.exec(path))) {
     const group = state.groups[m[1]];
     if (!group) return refuse(404, 'not_found', 'No such group');
+    if (!group.personal && state.owner !== me.id) return refuse(403, 'forbidden', 'Only the owner of the workspace can change its groups');
+    if (body?.rules && group.personal) return refuse(400, 'invalid_input', 'rules: only a group of the workspace has rules');
     if (method === 'DELETE') {
       delete state.groups[m[1]];
+      delete state.teamOrder[m[1]];
+      delete state.order[m[1]];
+      state.places = Object.fromEntries(Object.entries(state.places).filter(([, home]) => home !== m[1]));
       for (const project of Object.values(state.projects)) if (project.group === m[1]) project.group = null;
     } else Object.assign(group, body, { rules: Object.fromEntries(Object.entries({ ...group.rules, ...body.rules }).filter(([, rule]) => rule)) });
     return { body: group };
@@ -194,6 +224,7 @@ const server = createServer(async (req, res) => {
   const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
   if (url.pathname === '/__state') return send(200, { ...state, operations: [...state.operations], tokens: undefined, codes: undefined, refreshes: undefined });
   if (url.pathname === '/__old') { state.old = Boolean(url.searchParams.get('on')); return send(200, {}); }
+  if (url.pathname === '/__owner') { state.owner = url.searchParams.get('id'); return send(200, {}); }
   if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
   const origin = `http://127.0.0.1:${server.address().port}`;
   if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`, revocation_endpoint: `${origin}/revoke` });

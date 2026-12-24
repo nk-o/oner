@@ -9,8 +9,9 @@ keyboard, and runs on your own computer without an account.
 
 - **Projects and records.** Tasks, bugs, ideas, documents and references, sorted into Work, To
   sort and Library, with statuses, assignees, plans, comments, images and video.
-- **Your own list of projects.** Drag projects into your order, and keep the rest in groups. A
-  group's description and rules for agents hold for every project in it.
+- **Your own list of projects.** Drag projects into your order, and keep the rest in groups. A team
+  starts from the order its owner sets, and each person changes it for themselves. A group's description
+  and rules for agents hold for every project in it.
 - **Today.** What waits on you, what is in progress, and what you put next, for one project or all
   of them. Agents ask with ready answers, and your answer reaches the agent through the task.
 - **Backlog and notes.** Group, filter and sort the backlog, sort new records one at a time, and

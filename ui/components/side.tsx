@@ -1,8 +1,9 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { overlaid, Pop, Tip } from './controls';
+import { Modal, overlaid, Pop, Tip, useSend } from './controls';
+import { useDesk } from './desk';
 import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
 import { Search } from './search';
@@ -45,16 +46,40 @@ function agentToggle() {
   return url.pathname + url.search;
 }
 
+type Asked = {scope: string; what: 'share' | 'reset'};
+// Both change more than one move can put back, so they ask first.
+function TeamOrder({scope, what, close}: Asked & {close: () => void}) {
+  const {workspace, groups} = useProjects(), {share, reset} = useShelf(), {show} = useDesk();
+  const {busy, error, send} = useSend();
+  const [mine] = useState(() => groups?.filter(g => g.scope === scope && g.personal).map(g => g.name) ?? []);
+  return <form className="add-file" onSubmit={event => { event.preventDefault(); void send(async () => {
+    await (what === 'share' ? share : reset)(scope);
+    close();
+    show({text: what === 'share' ? 'Everyone starts from this order now' : 'Back to the team’s order'});
+  }); }}>
+    <p>{what === 'share' ? `Everyone in ${workspace(scope)!.name} will start from your order and your groups. What people moved for themselves stays where they put it.` :
+      'Your list goes back to the team’s order.' + (!mine.length ? '' : mine.length === 1 ? ` Your group ${mine[0]} is deleted; its projects stay.` : ` Your groups ${mine.join(', ')} are deleted; their projects stay.`)}</p>
+    {error && <p role="alert">{error}</p>}
+    <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
+      <button type="submit" className="primary" disabled={busy}>{what === 'share' ? 'Set for the team' : 'Go back'}</button></div>
+  </form>;
+}
+
 function Me() {
-  const {me, workspaces} = useProjects();
+  const {me, workspaces, workspaceLabel} = useProjects(), {own} = useShelf();
+  const [asked, ask] = useState<Asked>();
   const [team] = Object.entries(workspaces).filter(([, w]) => w.writer);
   const name = team?.[1].writer ?? me;
-  return <Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={team?.[0]}/><span>{name}</span></Menu.Trigger>
+  return <><Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={team?.[0]}/><span>{name}</span></Menu.Trigger>
     <Menu.Portal><Menu.Positioner className="overlay" side="top" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
       <Menu.LinkItem closeOnClick href={settingsPath()} className="option">Settings</Menu.LinkItem>
+      {own.map(({scope, leads, back}) => { const team = workspaceLabel(scope) ?? 'the team'; return <Fragment key={scope}>
+        {leads && <Menu.Item className="option" onClick={() => ask({scope, what: 'share'})}>Set my order for {team}</Menu.Item>}
+        {back && <Menu.Item className="option" onClick={() => ask({scope, what: 'reset'})}>Back to {team}’s order</Menu.Item>}</Fragment>; })}
       {team && <Menu.Item className="option" onClick={() => void wake()}>Refresh team projects</Menu.Item>}
       <Menu.LinkItem closeOnClick href={agentToggle()} className="option">{agents ? 'Hide agent activity' : 'Show agent activity'}</Menu.LinkItem>
-    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
+    <Modal title={asked?.what === 'reset' ? 'Back to the team’s order' : 'Set my order for the team'} open={!!asked} onClose={() => ask(undefined)}>{asked && <TeamOrder {...asked} close={() => ask(undefined)}/>}</Modal></>;
 }
 
 function SignIn() {

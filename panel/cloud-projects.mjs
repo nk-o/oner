@@ -33,8 +33,8 @@ export async function cloudProjects({ item } = {}) {
   if (status === 'expired') return { status, warning: expired };
   try {
     const query = item && { item, scope: cloudScope() };
-    const { projects, groups, order, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
-    return { status, projects, groups, order, items, workspaces, next, notes };
+    const { projects, groups, order, teamOrder, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
+    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
@@ -84,14 +84,22 @@ export async function cloudWrite(body) {
       await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { members: body.members } });
       return { id: body.project };
     }
-    // The person's own order of team projects and groups.
+    // The person's own order of team projects and groups. The owner makes it everyone's with `share`, and
+    // `reset` goes back to that one.
     if (body.action === 'order') {
+      if (body.reset) {
+        await api('DELETE', '/api/order');
+        return {};
+      }
       const places = Object.entries(body.order ?? {}).map(([id, place]) => [cloudId(id), place]);
-      if (!places.length || places.some(([id]) => !id)) return invalid;
-      await api('POST', '/api/order', { body: { order: Object.fromEntries(places) } });
+      const homes = Object.entries(body.share && body.groups || {}).map(([id, group]) => [cloudId(id), group && cloudId(group)]);
+      if (!places.length || places.some(([id]) => !id) || homes.some(([id, group]) => !id || group === undefined)) return invalid;
+      const order = Object.fromEntries(places);
+      if (body.share) await api('POST', '/api/order/team', { body: { order, groups: Object.fromEntries(homes) } });
+      else await api('POST', '/api/order', { body: { order } });
       return {};
     }
-    // A group of team projects: made with them, changed for everyone, or deleted.
+    // A group of team projects: made with them, changed, or deleted.
     if (body.action === 'group') {
       const { operation, name, description: purpose, rules } = body;
       if (body.id === undefined) {
@@ -105,10 +113,11 @@ export async function cloudWrite(body) {
       else await api('PATCH', address, { body: { name, purpose, rules } });
       return { id: body.id };
     }
+    // Into a group in the person's own list, or out of one with null.
     if (body.action === 'regroup') {
       const group = body.group === null ? null : cloudId(body.group);
       if (!project || group === undefined) return invalid;
-      await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { group } });
+      await api('POST', '/api/order', { body: { groups: { [project]: group } } });
       return { id: body.project };
     }
     if (body.action === 'next') {

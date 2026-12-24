@@ -12,12 +12,14 @@ export type Project = Target & {
   links?: {title: string; url: string; role?: string}[]; related?: string[];
   /** Ids of the members who may see a team project; null for the whole workspace. */
   members?: string[] | null;
-  /** The id of the group it is kept in. */
+  /** The id of the group this person keeps it in. */
   group?: string;
+  /** The group a team keeps its project in, or null; a project of this computer has none. */
+  teamGroup?: string | null;
 };
 export type Rule = {text: string; when?: string; roles?: string[]; mandatory?: boolean};
-/** Projects kept together, and what holds for each of them. `mine` marks a team group this person made. */
-export type Group = Target & {id: string; name: string; description: string; rules: Record<string, Rule>; logo?: ImageRef; mine?: boolean};
+/** Projects kept together, and what holds for each of them. In a team, `mine` marks one this person may change, and `personal` one that only they see. */
+export type Group = Target & {id: string; name: string; description: string; rules: Record<string, Rule>; logo?: ImageRef; mine?: boolean; personal?: boolean};
 /** Where a project or a group stands in the person's own list: its rank, or out of sight. */
 export type Rank = number | 'more';
 /** `client` names the agent that wrote the comment as its author, such as "Amp"; people write without one. */
@@ -40,7 +42,9 @@ export type RecordItem = Target & {
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
 export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string;
-  members?: {id: string; name: string}[]; memberId?: string};
+  members?: {id: string; name: string}[]; memberId?: string;
+  /** The id of the member who sets the order and the groups everyone starts from. */
+  owner?: string};
 export type Snapshot = {
   avatar: ImageRef;
   cloud: 'signed_in' | 'signed_out' | 'expired';
@@ -51,8 +55,8 @@ export type Snapshot = {
   projectAliases: Record<string, string>; me: string; warning?: string;
   /** This person's own order of work and notes; an Oner Cloud from before them sends neither. */
   next?: {uuid: string; scope?: string}[]; notes?: Note[];
-  /** The groups of projects, and this person's own place for a project or a group by its id. */
-  groups?: Group[]; order?: Record<string, Rank>;
+  /** The groups of projects, and where a project or a group stands for this person by its id: their own place, else the team's. */
+  groups?: Group[]; order?: Record<string, Rank>; teamOrder?: Record<string, Rank>;
   /** Agents installed on this computer that can file requests; Oner Cloud's page has none. */
   agents?: string[];
 };
