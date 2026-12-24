@@ -578,18 +578,21 @@ test('one list holds local and team projects in the order the person drags them 
   await page.keyboard.press('Escape');
   await menu('Blog', 'Move to group', 'Open source packages our plugins and themes are built on');
   await toast.getByText('Moved to Open source').waitFor();
-  await page.route('**/api/projects', route => route.request().postDataJSON()?.remove ? route.fulfill({ status: 409, json: { error: 'The group is in use' } }) : route.fallback());
+  await page.route('**/api/projects', route => route.request().postDataJSON()?.remove ? route.fulfill({ status: 409, json: { error: 'The group is in use by somebody else, so it was not deleted' } }) : route.fallback());
   await menu('Open source', 'Group settings');
   await settings.getByRole('button', { name: 'Delete group' }).click();
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
-  await toast.getByText('The group is in use. Moved to Open source').waitFor();
+  await toast.getByText('it was not deleted. Moved to Open source').waitFor();
   await settings.waitFor();
-  // A phone that is turned makes the message taller while it is there.
-  for (const size of [{ width: 390, height: 600 }, { width: 320, height: 568 }]) {
-    await page.setViewportSize(size);
+  // A phone that is turned makes the message taller while it is there, and the group can stand last in a long list.
+  for (const [width, height, before] of [[390, 600, 0], [320, 568, 0], [320, 568, 600]]) {
+    await page.setViewportSize({ width, height });
+    await nav.evaluate((list, before) => { list.style.paddingTop = before ? before + 'px' : ''; }, before);
+    await row('Open source').evaluate(line => line.scrollIntoView({ block: 'end' }));
     await until(async () => { const [box, form] = [await toast.boundingBox(), await settings.boundingBox()];
-      assert.ok(box.height > 62 && form.y >= 0 && form.y + form.height <= box.y, JSON.stringify([size, box, form])); }, 'the settings end above the message');
+      assert.ok(box.height > 62 && form.y >= 0 && form.y + form.height <= box.y, JSON.stringify([width, height, before, box, form])); }, 'the settings end above the message');
   }
+  await nav.evaluate(list => { list.style.paddingTop = ''; });
   await page.unrouteAll();
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Icons Open source packages our plugins and themes are built on Blog Personal');
