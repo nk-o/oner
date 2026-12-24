@@ -7,6 +7,7 @@ on:
     tags: ['v*']
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -45,11 +46,19 @@ jobs:
           (cd release && sha256sum ui-* > ui-SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Oner $GITHUB_REF_NAME" --generate-notes release/*
 
+  # Builds beside the interface job, and signs the updates and uploads only after that job has passed.
   desktop:
-    needs: interface
     strategy:
+      # One failed platform leaves the others in the release.
+      fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        include:
+          - os: macos-latest
+            target: --mac dmg:arm64 zip:arm64
+          - os: macos-latest
+            target: --mac dmg:x64 zip:x64
+          - os: ubuntu-latest
+            target: --linux
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -58,6 +67,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           require-lockfile: true
+          install: false
+      # Only what packages the app; the interface is built already, and its icon set alone has 24,000 files.
+      - run: pnpm install --frozen-lockfile --filter oner
       # With the Developer ID secrets the macOS app is signed and notarized, so it opens without a warning and
       # updates only to builds signed by the same developer. Without them it builds unsigned, as before.
       - name: Build
@@ -79,10 +91,24 @@ jobs:
             echo "::error::The app is signed but cannot be notarized without APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID."
             exit 1
           fi
-          pnpm exec electron-builder --publish never
+          pnpm run dist ${{ matrix.target }}
           if [ "$RUNNER_OS" = macOS ] && [ -n "${CSC_LINK:-}" ]; then
             for app in dist/mac*/Oner.app; do spctl --assess --type execute -vv "$app"; done
           fi
+      # Asked about this run, since a release of this tag may be left from an earlier one.
+      - name: The interface job has passed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while true; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "interface") | .conclusion // ""') || result=
+            case $result in
+              success) exit 0 ;;
+              '') sleep 5 ;;
+              *) echo "::error::The interface job ended with $result."; exit 1 ;;
+            esac
+          done
       # Installed apps take an update only with a signature from this key that matches desktop/updates.mjs. The
       # `.v2.sig` one names the file, and with it the version. Apps up to 0.17.0 read the `.sig` one, which does not.
       - name: Sign the updates

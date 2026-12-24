@@ -23,7 +23,7 @@
   "scripts": {
     "start": "node bin/oner.mjs",
     "desktop": "electron .",
-    "dist": "electron-builder",
+    "dist": "ELECTRON_BUILDER_COMPRESSION_LEVEL=6 electron-builder --publish never",
     "test": "node --test tests/"
   },
   "devDependencies": {
@@ -85,6 +85,10 @@
       ],
       "category": "public.app-category.productivity",
       "icon": "desktop/icon.png"
+    },
+    "dmg": {
+      "format": "ULFO",
+      "writeUpdateInfo": false
     },
     "linux": {
       "target": [

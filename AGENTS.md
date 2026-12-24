@@ -15,7 +15,7 @@ projects; [docs/api.md](docs/api.md) is the contract between them.
   `panel/cloud.mjs` and does nothing while signed out.
 - For one test file, run `node --test tests/panel-workspace.test.mjs` (0.2 s). For a browser case in an Amp orb, run `PLAYWRIGHT_CORE="$HOME/.cache/oner-playwright/node_modules/playwright-core" node --test --test-name-pattern='subtasks fold' tests/projects-appearance.test.mjs` (1 s).
 - For the full suite, run `node --test tests/` with the same `PLAYWRIGHT_CORE` path in an orb (16 s). Without it, browser tests skip. The desktop test (`tests/desktop.test.mjs`, 3 s) needs the dependencies installed.
-- `pnpm exec electron-builder --linux --publish never` packages the desktop app into `dist/` (1.5 min in an orb, plus about 2 min the first time to download its AppImage tools).
+- `pnpm dist --linux` packages the desktop app into `dist/` (25 s in an orb, plus the first download of its AppImage tools).
 
 ## Releases
 
