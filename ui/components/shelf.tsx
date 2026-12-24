@@ -136,7 +136,9 @@ function useShelfState() {
   };
   /** Shows a move of the `chosen` ones at once. With words for it the message offers Undo, which puts back what this move changed. */
   function move(chosen: string[], {order: places, ...rest}: Move, text?: string) {
-    const next = {...rest, ...placing({...standing, ...places}, chosen)};
+    // Among other projects a place that fits as it is must be saved too, or it would go on following the team's.
+    const fitting = Object.fromEntries((rest.into ?? []).filter(([id]) => ranks[id] !== undefined).map(([id]) => [id, ranks[id]]));
+    const next = {...rest, ...placing({...standing, ...fitting, ...places}, chosen)};
     // What followed the team's order goes back to following it, wherever its owner has put it meanwhile.
     const was = Object.fromEntries(Object.keys({...next.still, ...next.order}).filter(id => id !== next.make?.id).map(id => [id, order[id] === undefined || follows(data, id) ? null : order[id]]));
     const back: Move = {...placing(was, [...chosen, ...Object.keys(was).filter(id => was[id] === null)]), drop: next.make?.id,

@@ -909,6 +909,19 @@ test('a member starts from the team’s order and keeps only what they change', 
   await menu('Ash', 'Move up');
   await lists('Fig Ash Birch Cedar Hop Date Gum');
   await own({});
+
+  // A project whose place already fits the group it goes to keeps that place as their own, whatever the team's becomes.
+  await everyone({ Fig: 1, Ash: 2, Birch: 3, Cedar: 4 });
+  await roots('Den', id.Fig, id.Ash);
+  await write({ action: 'order', order: { [id.Den]: .5, [id.Fig]: 1, [id.Ash]: 2 }, team });
+  await page.reload();
+  await lists('Den Birch Cedar Hop Date Gum');
+  await menu('Birch', 'Move to group', 'Den');
+  await lists('Den Cedar Hop Date Gum');
+  await own({ Den: .5, Fig: 1, Ash: 2, Birch: 3 }, { Fig: 'Den', Ash: 'Den', Birch: 'Den' });
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await lists('Den Birch Cedar Hop Date Gum');
+  await own({ Den: .5, Fig: 1, Ash: 2 }, { Fig: 'Den', Ash: 'Den' });
 });
 
 test('an expired session shows no team data and asks to sign in again', async () => {
