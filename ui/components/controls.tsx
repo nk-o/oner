@@ -51,8 +51,8 @@ export function Modal({ title, open, onClose, children }: {
 export const overlaid = (popups = '[role=dialog],.menu') =>
   [...document.querySelectorAll(popups)].some(popup => !popup.hasAttribute('data-closed') && popup.checkVisibility());
 
-/** Without a trigger it opens by `state` beside the element `anchor` finds. It ends this far `above` the bottom of the window. */
-export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state, above = 12}: {
+/** Without a trigger it opens by `state` beside the element `anchor` finds. With `above` it ends that far from the bottom of the window, and lies over the page where there is no room beside it. */
+export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state, above}: {
   state?: [boolean, (open: boolean) => void]; trigger?: ReactElement; tip?: string; anchor?: () => Element | null; label: string; children: ReactNode | ((close: () => void) => ReactNode);
   side?: 'right'; align?: 'start' | 'end'; className?: string; above?: number;
 }) {
@@ -61,7 +61,7 @@ export function Pop({trigger, tip, anchor, label, children, side, align = 'end',
   // A dialog or a row's menu opened from here, such as the logo editor, lies outside the popover and must not close it.
   return <Popover.Root open={open} onOpenChange={next => { if (next || !overlaid('.dialog,.menu')) setOpen(next); }}>
     {button && tip ? <Tip disabled={open} side={side} label={tip}>{button}</Tip> : button}
-    <Popover.Portal><Popover.Positioner className="overlay" anchor={anchor} side={side} align={align} sideOffset={8} collisionPadding={{top: 12, left: 12, right: 12, bottom: above}}>
+    <Popover.Portal><Popover.Positioner className="overlay" anchor={anchor} side={side} align={align} sideOffset={8} collisionPadding={{top: 12, left: 12, right: 12, bottom: above ?? 12}} {...(above && {collisionAvoidance: {side: 'shift', align: 'shift'}})}>
       <Popover.Popup className={'o-pop ' + className} aria-label={label} finalFocus={anchor && (() => anchor() as HTMLElement | null)}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;

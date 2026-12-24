@@ -8,7 +8,7 @@ import { Initial } from './rows';
 import { Search } from './search';
 import { navigate, wake } from './store';
 import { GroupInfo, NewProject } from './project';
-import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useShelf, type Node } from './shelf';
+import { Line, ProjectLine, seat, Sign, told, unsaved, useMoreDrop, useShelf, type Node } from './shelf';
 
 function AddProject({children}: {children: ReactElement}) {
   return <Pop label="New project" align="start" trigger={children}>{close => <NewProject done={close}/>}</Pop>;
@@ -122,5 +122,5 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     {about?.group && <Pop label="Group settings" above={drawer ? 62 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
   </aside>
-  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={close}/>}</>;
+  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!unsaved()) close(); }}/>}</>;
 }

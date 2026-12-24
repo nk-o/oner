@@ -387,6 +387,14 @@ test('one list holds local and team projects in the order the person drags them 
   await page.mouse.click(900, 700);
   assert.equal(await settings.getByRole('checkbox', { name: 'Required' }).isChecked(), false);
   await settings.getByRole('button', { name: 'Cancel' }).click();
+  // A teammate's change to the rule is not the person's: the form nobody typed in closes.
+  await settings.getByRole('button', { name: /Test on a phone/ }).click();
+  const [{ id: looks, rules }] = (await read()).groups, [[key, rule]] = Object.entries(rules);
+  await write({ action: 'group', id: looks, rules: { [key]: { ...rule, mandatory: false } }, ...team });
+  await Promise.all([page.waitForResponse(answer => answer.request().method() === 'GET' && answer.url().endsWith('/api/projects') && answer.ok()), page.evaluate(() => dispatchEvent(new Event('focus')))]);
+  await page.mouse.click(900, 700);
+  await settings.waitFor({ state: 'detached' });
+  await menu('Looks', 'Group settings');
   // A teammate changes one thing while the person has the form open for another, and both stay.
   const rename = async name => { await settings.getByRole('textbox', { name: 'Group name' }).fill(name); await settings.getByRole('button', { name: 'Save' }).click(); await settings.getByRole('heading', { name, exact: true }).waitFor(); };
   await settings.getByRole('button', { name: 'Edit group' }).click();
@@ -421,7 +429,14 @@ test('one list holds local and team projects in the order the person drags them 
   await write({ action: 'regroup', project: id.Blog, group: null, ...team });
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await lists('Looks Blog Personal');
+  // A refused deletion says why, though its form went away with the group.
+  await page.route('**/api/projects', route => route.request().postDataJSON()?.remove ? route.fulfill({ status: 409, json: { error: 'The group is in use' } }) : route.fallback());
   await menu('Looks', 'Group settings');
+  await settings.getByRole('button', { name: 'Delete group' }).click();
+  await settings.getByRole('button', { name: 'Delete', exact: true }).click();
+  await toast.getByText('The group is in use').waitFor();
+  await lists('Looks Blog Personal');
+  await page.unrouteAll();
   await settings.getByRole('button', { name: 'Delete group' }).click();
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
   await lists('Icons Fonts Blog Personal');
@@ -453,8 +468,13 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Icons New group First Personal');
   assert.equal(await word.inputValue(), 'First of all');
   await menu('New group', 'Group settings');
-  await toast.getByText('First has unsaved changes').waitFor();
+  await toast.getByText('Unsaved changes in First').waitFor();
   assert.equal(await word.inputValue(), 'First of all');
+  // The menu gives the focus to the place a project went to, also beside the settings of another group.
+  await menu('Personal', 'Keep under More');
+  await until(async () => assert.equal(await more.evaluate(e => e === document.activeElement), true), 'the focus is on More');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await lists('Icons New group First Personal');
   await word.press('Enter');
   await lists('Icons New group First of all Personal');
   await settings.getByRole('button', { name: 'Edit group' }).waitFor();
@@ -488,8 +508,13 @@ test('one list holds local and team projects in the order the person drags them 
   await page.setViewportSize({ width: 390, height: 600 });
   await menu('Fonts', 'Move to group', 'New group');
   await toast.getByText('Group made').waitFor();
-  const said = await toast.boundingBox(), form = await settings.boundingBox();
-  assert.deepEqual([said.x >= 10, said.x + said.width <= 380, form.y + form.height <= said.y], [true, true, true], JSON.stringify([said, form]));
+  const said = await toast.boundingBox(), form = await settings.boundingBox(), save = await settings.getByRole('button', { name: 'Save' }).boundingBox();
+  assert.ok(save.y + save.height <= form.y + form.height, 'the whole Save is in sight: ' + JSON.stringify([save, form]));
+  assert.deepEqual([said.x >= 10, said.x + said.width <= 380, form.y + form.height <= said.y, await toast.locator('span').evaluate(e => e.scrollWidth <= e.clientWidth)], [true, true, true, true], JSON.stringify([said, form]));
+  // A tap beside the list leaves it open under words that are not saved.
+  await settings.getByRole('textbox', { name: 'Group name' }).fill('Draft');
+  await page.mouse.click(385, 300);
+  assert.equal(await page.locator('.o-left[data-open]').count(), 1);
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Icons Fonts Blog Personal');
 

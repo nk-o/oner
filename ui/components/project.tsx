@@ -124,9 +124,10 @@ const byForce = <T extends {mandatory?: boolean}>(rules: T[]) => rules.toSorted(
 function EditRule({rule, save, close}: {rule?: Rule; save: (rule: Rule | null) => Promise<unknown>; close: () => void}) {
   const [text,setText] = useState(rule?.text ?? '');
   const [mandatory,setMandatory] = useState(rule?.mandatory ?? false);
+  const [was] = useState({text, mandatory});
   const {busy, error, send} = useSend();
   const put = (next: Rule | null) => void send(async () => { await save(next); close(); });
-  return <form className="edit-project" data-dirty={text !== (rule?.text ?? '') || mandatory !== (rule?.mandatory ?? false) ? '' : undefined} onSubmit={event => { event.preventDefault(); put({...rule, text: text.trim(), mandatory}); }}>
+  return <form className="edit-project" data-dirty={text !== was.text || mandatory !== was.mandatory ? '' : undefined} onSubmit={event => { event.preventDefault(); put({...rule, text: text.trim(), mandatory}); }}>
     <textarea aria-label="Rule" placeholder="What agents do in every project here" value={text} maxLength={10000} autoFocus onChange={event => setText(event.target.value)}/>
     <label className="line"><input type="checkbox" checked={mandatory} onChange={event => setMandatory(event.target.checked)}/>Required</label>
     <div className="actions">{rule && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}

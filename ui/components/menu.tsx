@@ -132,7 +132,7 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   return <Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
       anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}
-        finalFocus={node && (() => away() ? false : spot!.row.isConnected || !settings && seat(project?.id ?? node.id, project?.group))}>
+        finalFocus={node && (() => away() ? false : spot!.row.isConnected || settings !== node.id && seat(project?.id ?? node.id, project?.group))}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
           <Act label="Group settings" run={() => setSettings(node.id)}/>{line}<Places id={node.id} node={node}/></> : node && project && <>
           <Act label="Project details" run={() => about(project.id)}/>{line}<Places id={project.id} node={node}/>{line}

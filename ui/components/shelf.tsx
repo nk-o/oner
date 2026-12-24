@@ -37,7 +37,8 @@ const moved = (data: Snapshot, {order, into = [], make, drop}: Move): Snapshot =
     projects: data.projects.map(p => groups.has(p.id) ? {...p, group: groups.get(p.id) ?? undefined} : drop && p.group === drop ? {...p, group: undefined} : p)};
 };
 
-const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
+/** Whether the open settings of a group hold words that are not saved. */
+export const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
 
 function useShelfState() {
   const {items, projects, project, projectFor, workspace, next = [], groups = [], order = {}} = useProjects();
@@ -74,7 +75,7 @@ function useShelfState() {
   /** Opens a group's settings, or closes them. While they hold words that are not saved, they stay. */
   function setSettings(id?: string) {
     if (id === settings || !unsaved()) return set(id);
-    if (id) show({text: nodeOf(settings)!.name + ' has unsaved changes'});
+    if (id) show({text: 'Unsaved changes in ' + nodeOf(settings)!.name});
   }
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;
   const write = (body: object, id: string) => post('/api/projects', {operation: crypto.randomUUID(), ...body, ...(scopeOf(id) && {team: workspace(scopeOf(id))!.version})});
@@ -131,12 +132,11 @@ function useShelfState() {
   }
   /** A new group of these projects in the place of the first; its settings open to name it. */
   function group(list: string[]) {
-    const [first] = list, scope = scopeOf(first), space = workspace(scope), from = nodeOf(first)!;
+    const [first] = list, scope = scopeOf(first), from = nodeOf(first)!;
     const id = (scope ? 'team:' + scope + ':' : '') + 'g-' + crypto.randomUUID().replaceAll('-', '');
     const left = ids.filter(other => !list.includes(other)), at = ids.filter(other => other === from.id || !list.includes(other)).indexOf(from.id);
     move({make: {id, name: 'New group', scope, shared: !!scope, description: '', rules: {}, mine: true}, into: list.map(project => [project, id]),
-      order: {...ranked(left.toSpliced(at < 0 ? left.length : from.id === first ? at : at + 1, 0, id), id, ranks), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}},
-      (space?.members?.length ?? 0) > 1 ? 'Group made. Everyone in ' + space!.name + ' who sees these projects sees it' : 'Group made');
+      order: {...ranked(left.toSpliced(at < 0 ? left.length : from.id === first ? at : at + 1, 0, id), id, ranks), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}}, 'Group made');
     if (!unsaved()) set(id);
   }
   /** Takes a project out of its group, to the place after it. */
@@ -150,12 +150,12 @@ function useShelfState() {
     const list = siblings(id), target = list[list.indexOf(id) + by];
     if (list.includes(id) && target) put(id, target, by < 0 ? 'before' : 'after');
   }
-  /** Deletes a group; its projects take its place in the list. */
+  /** Deletes a group; its projects take its place in the list. The form that asked for it goes with the group, so the message says when it was refused. */
   function remove(id: string) {
     const node = nodeOf(id)!, inside = node.list.map(p => p.id), at = ids.indexOf(id);
     const list = ids.toSpliced(at, 1, ...inside);
     return send({drop: id, order: at < 0 || !placed.length ? Object.fromEntries(inside.map(project => [project, at < 0 ? 'more' : null])) :
-      Object.fromEntries(list.map((other, i) => [other, i + 1]))});
+      Object.fromEntries(list.map((other, i) => [other, i + 1]))}).catch(error => { failed(error); throw error; });
   }
   /** Changes what a group says for its projects; a rule given as null goes. */
   const edit = (id: string, {rules, ...said}: {name?: string; description?: string; rules?: Record<string, Rule | null>}) => change(data => ({...data, groups: data.groups?.map(g => g.id !== id ? g :
