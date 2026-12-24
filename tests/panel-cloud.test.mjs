@@ -834,7 +834,7 @@ test('a member starts from the team’s order and keeps only what they change', 
   await lists('Fig Personal Nook Date Hop Gum Cedar');
   await drop('Nook');
   await lists('Fig Personal Ash Birch Date Hop Gum Cedar');
-  await until(async () => assert.deepEqual((await read()).groups, []), 'Nook is deleted again');
+  await until(async () => { const { groups, order } = await read(); assert.deepEqual([groups, order.personal < order[id.Ash]], [[], true]); }, 'Nook is deleted, and Personal made room');
   await page.reload();
   await lists('Fig Personal Ash Birch Date Hop Gum Cedar');
   await write({ action: 'order', order: { personal: 'more' } });
