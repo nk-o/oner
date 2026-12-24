@@ -132,11 +132,10 @@ test('a record opens over its list and nothing beside it moves', {
   await drag(480, 500);
   assert.ok(await rests() > before);
   assert.equal(await title.count(), 1);
-  // A flick closes it, also when a busy page reports the whole of it as one move.
+  // A flick closes it, also when a busy page gets the whole of it at once and has drawn none of it at the release.
   const hand = await page.context().newCDPSession(page), edge = await box(page.getByRole('slider', { name: 'Height of the record' })), now = Date.now();
-  for (const [type, down, at, buttons] of [['mousePressed', 0, 0, 1], ['mouseMoved', 120, 70, 1], ['mouseReleased', 120, 98, 0]]) {
-    await hand.send('Input.dispatchMouseEvent', { type, x: edge.x + edge.width / 2, y: edge.y + 9 + down, button: 'left', buttons, clickCount: 1, timestamp: (now + at) / 1000 });
-  }
+  await Promise.all([['mousePressed', 0, 0, 1], ['mouseMoved', 120, 70, 1], ['mouseReleased', 120, 98, 0]].map(([type, down, at, buttons]) =>
+    hand.send('Input.dispatchMouseEvent', { type, x: edge.x + edge.width / 2, y: edge.y + 9 + down, button: 'left', buttons, clickCount: 1, timestamp: (now + at) / 1000 })));
   await title.waitFor({ state: 'detached' });
   await click(one);
   await rests();
