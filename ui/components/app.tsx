@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, PanelLeft, StickyNote, X } from 'lucide-react';
 import { Card } from './card';
@@ -7,13 +7,14 @@ import { DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
 import { ContextMenu } from './menu';
-import { agents, behind, Context, kept, opened as address, place, placePath, settings, tabs, useProjects } from './model';
+import { agents, Context, kept, opened as address, place, placePath, settings, tabs, useProjects, type RecordItem } from './model';
 import { Notes } from './notes';
+import { Panel, useRecordStep } from './panel';
 import { ProjectInfo } from './project';
 import { Initial, Mark } from './rows';
 import { Settings } from './settings';
 import { Side, useSideWidth } from './side';
-import { context, load, navigate, usePanel } from './store';
+import { context, leave, load, navigate, usePanel } from './store';
 import { Unsaved } from './unsaved';
 import { Sorter, Tabs, useGrouping, View } from './views';
 
@@ -67,13 +68,14 @@ function agentLink() {
   return url.href;
 }
 
-function Opened({children}: {children: ReactNode}) {
-  const {item, original} = useProjects();
+// The panel keeps the last of these while it goes down, when the address no longer names the record.
+function Opened({item, at, children}: {item?: RecordItem; at: NonNullable<typeof address>; children: ReactNode}) {
+  const {original} = useProjects();
   const waiting = usePanel(state => state.waiting);
-  const {uuid, scope} = original ?? {uuid: address!.ref, scope: address!.scope};
+  const {uuid, scope} = original ?? {uuid: at.ref, scope: at.scope};
   if (item) return <Card item={item}>{children}</Card>;
   if (waiting) return <><Skeleton/>{children}</>;
-  return <><section className="o-task o-missing"><header><button type="button" className="o-act" aria-label="Close" onClick={() => navigate(behind ?? '/')}><X size={19}/></button></header>
+  return <><section className="o-task o-missing"><header><button type="button" className="o-act" aria-label="Close" onClick={() => leave()}><X size={19}/></button></header>
     <div><h1>{original?.agentActivity ? 'Agent record' : 'Item unavailable'}</h1>
       <DraftCopy unavailable item={{uuid, scope}} surface="Save changes" label="Unsaved record text"/>
       <DraftCopy unavailable item={{uuid, scope}} surface="composer" label="Unsaved comment"/>
@@ -94,40 +96,38 @@ function Shell() {
   const [drawer, setDrawer] = useState(false);
   const about = useState(false);
   const opened = !!address, here = JSON.stringify([place, agents]);
-  // Up to the first width an open record lies over the page, as desk.css lays it out, so what the page says shows on the record.
-  // Up to the second it leaves nothing of the page in sight, and the keyboard stays on it.
-  const onTop = useMedia('(max-width: 1180px)') && opened;
-  const under = useMedia(`(max-width: ${Math.max(760, size.width + 530)}px)`) && opened;
-  useLayoutEffect(() => {
-    if (!under) return;
-    const row = document.activeElement?.closest<HTMLElement>('.o-main a');
-    return () => row?.focus({preventScroll: true});
-  }, [under]);
+  const phone = useMedia('(max-width: 760px)'), record = useRecordStep(phone), [, cleared] = useReducer(n => n + 1, 0);
+  // At its full height on a phone the record leaves nothing of the list in sight, and the keyboard stays on it.
+  const under = phone && opened && record.step === 2;
+  // A message never covers the answers to a question, so it lies above them.
+  const asks = opened && !!item?.question;
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
   const lost = !!place.project && !project;
-  // Open notes stay until their cross is pressed. A record or the columns take their place for a while; the button brings them over the page.
+  // Open notes stay until their cross is pressed. The columns, and a record where there is no room beside it, take their
+  // place for a while; the button brings them over the page. desk.css finds that room at the same width.
+  const roomy = useMedia(`(min-width: ${size.width + 1080}px)`);
   const [notes, keepNotes] = useState(() => kept('notes') === 'on');
   const [over, setOver] = useState(false);
-  const covered = opened || wall, shown = notes && (!covered || over);
+  const covered = wall || opened && !roomy, shown = notes && (!covered || over);
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
   useEffect(() => setOver(false), [covered, page]);
   useEffect(() => { clear(); sort(false); }, [here]);
   const title = settings !== undefined ? 'Settings' : item?.title ?? [place.person, project?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
-  return <div className="o-app o-side" data-moving={size.moving || undefined} data-task={opened ? '' : undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
-    <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark}/>
-    <div className="o-main" role={under ? undefined : 'main'} inert={under} data-notes={shown && !covered || undefined}>
-      <div className="o-bar"><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
+  return <div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
+    <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark} notes={phone ? undefined : {shown, set: setNotes}}/>
+    <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined}>
+      <div className="o-bar" inert={under}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
           {project && <Pop label="About this project" align="start" className="o-slip" state={about} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <ProjectInfo project={project}/></Pop>}</span>
         <Tabs/><span className="o-to"><Unsaved/><People/>
-          <Tip label={shown ? 'Close notes' : 'Notes'}><button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button></Tip></span></div>
-      <div className="o-page" key={here}><div className={wall ? 'o-wall' : 'o-col'}>
+          {phone && <button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button>}</span></div>
+      <div className="o-page" key={here} inert={under} style={{'--tall': record.tall} as CSSProperties}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
-      <Dock toast={!onTop}/></div>
-    {opened && <aside className="o-panel" role={under ? 'main' : undefined} aria-label="Record" key={page}><Opened>{onTop && <Toast/>}</Opened></aside>}
+      <Panel open={opened} page={page} size={record} close={() => leave(item)} cleared={cleared}>{address && <Opened item={item} at={address}>{asks && <Toast/>}</Opened>}</Panel>
+      <Dock toast={!asks}/></div>
     {sorting && <Sorter/>}
     <ContextMenu about={id => { if (id !== project?.id) navigate(placePath({project: id, tab: 'today'})); setDrawer(false); about[1](true); }}/>
   </div>;
@@ -153,12 +153,11 @@ function Heard() {
 function App() {
   const data = usePanel(state => state.data), error = usePanel(state => state.error);
   const value = useMemo(() => data ? context(data) : null, [data]);
-  const leave = () => navigate(behind ?? '/');
   return <Context.Provider value={value}><Heard/>
     {data ? <DeskProvider><Shell/></DeskProvider> :
       error ? <div className="o-calm" role="main"><h1>Could not load projects</h1><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
-    <Modal title="Settings" open={settings !== undefined} onClose={leave}>
-      <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={leave}><X size={18}/></button><Settings/></Modal>
+    <Modal title="Settings" open={settings !== undefined} onClose={() => leave()}>
+      <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => leave()}><X size={18}/></button><Settings/></Modal>
   </Context.Provider>;
 }
 

@@ -306,14 +306,16 @@ test('questions, Next and notes work on one page and stay after a reload', {
   await section('Next').waitFor();
   assert.equal(await notes.count(), 0);
 
-  // The edge drags into a rail of logos and stays there.
-  const edge = await page.getByRole('separator', { name: 'Sidebar width' }).boundingBox();
-  await page.mouse.move(edge.x + edge.width / 2, 400);
-  await page.mouse.down();
-  await page.mouse.move(40, 400, { steps: 8 });
-  await page.mouse.up();
+  // The edge drags the rail of logos out to a list of names and back, and it stays where it was left.
   const side = page.getByRole('complementary', { name: 'Projects' });
-  await until(async () => (await side.boundingBox()).width === 64);
-  await page.reload();
-  await until(async () => (await side.boundingBox()).width === 64);
+  for (const [to, width] of [[300, 300], [40, 64]]) {
+    const edge = await page.getByRole('separator', { name: 'Sidebar width' }).boundingBox();
+    await page.mouse.move(edge.x + edge.width / 2, 400);
+    await page.mouse.down();
+    await page.mouse.move(to, 400, { steps: 8 });
+    await page.mouse.up();
+    await until(async () => Math.abs((await side.boundingBox()).width - width) < 8, width + ' px');
+    await page.reload();
+    await until(async () => Math.abs((await side.boundingBox()).width - width) < 8, width + ' px after a reload');
+  }
 });

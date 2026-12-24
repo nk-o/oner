@@ -276,6 +276,9 @@ export function navigate(href: string) {
   show();
 }
 
+/** Back to the list a record or Settings was opened over. */
+export const leave = (item?: RecordItem) => navigate(behind ?? (item ? placePath({project: item.project, tab: 'today'}) : '/'));
+
 addEventListener('click', event => {
   if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const link = (event.target as Element).closest?.('a[href]') as HTMLAnchorElement | null;
@@ -305,6 +308,10 @@ addEventListener('popstate', () => {
   show();
 });
 
+// import() answers a frame late even once the module is here, and a record would show without its text for that frame.
+export let markdownModule: typeof import('./markdown.js') | undefined;
+export const loadMarkdown = async () => markdownModule = await import('./markdown.js');
+
 export async function load() {
   try {
     drafts = await projectDrafts(profile);
@@ -315,7 +322,7 @@ export async function load() {
   }
   const resume = () => void wake();
   // The editor is ready before the first record opens.
-  setTimeout(() => void import('./markdown.js'), 300);
+  setTimeout(() => void loadMarkdown(), 300);
   addEventListener('pointerover', foresee);
   addEventListener('pointerdown', foresee);
   addEventListener('focus', resume);

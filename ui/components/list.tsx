@@ -83,7 +83,8 @@ export function Row({item, end, order, plain, home}: {item: RecordItem; end?: Re
   </div>;
 }
 
-// A question opens in place, one at a time. Its title then leads to the record, where the same question stands.
+// A question opens in place, one at a time. Its title then leads to the record, where the same question stands, and
+// so does every title while a record is open.
 export function Asked({item, shown, show, home}: {item: RecordItem; shown: boolean; show: (on: boolean) => void; home?: boolean}) {
   const {canEdit} = useDesk();
   const {item: opened} = useProjects();
@@ -91,7 +92,7 @@ export function Asked({item, shown, show, home}: {item: RecordItem; shown: boole
   return <div className="o-question" data-open={shown || undefined}>
     <div className="o-row" data-record={recordKey(item)} data-current={current || undefined}>
       <button type="button" className="o-pick" aria-expanded={shown} aria-label={(shown ? 'Fold ' : 'Unfold ') + item.title} onClick={() => show(!shown)}><Art item={item}/></button>
-      {shown || current ? <a href={recordPath(item)}><span>{item.title}</span></a> :
+      {shown || opened ? <a href={recordPath(item)}><span>{item.title}</span></a> :
         <button type="button" className="o-name" aria-expanded={false} onClick={() => show(true)}><span>{item.title}</span></button>}
       <span className="o-end">{home && <Place item={item}/>}</span>
       {canEdit(item) && <span className="o-acts">{!current && <Quick label={shown ? 'Fold' : 'Answer'} title={item.title} run={() => show(!shown)}
