@@ -132,6 +132,14 @@ test('a record opens over its list and nothing beside it moves', {
   await drag(480, 500);
   assert.ok(await rests() > before);
   assert.equal(await title.count(), 1);
+  // A flick closes it, also when a busy page reports the whole of it as one move.
+  const hand = await page.context().newCDPSession(page), edge = await box(page.getByRole('slider', { name: 'Height of the record' })), now = Date.now();
+  for (const [type, down, at, buttons] of [['mousePressed', 0, 0, 1], ['mouseMoved', 120, 70, 1], ['mouseReleased', 120, 98, 0]]) {
+    await hand.send('Input.dispatchMouseEvent', { type, x: edge.x + edge.width / 2, y: edge.y + 9 + down, button: 'left', buttons, clickCount: 1, timestamp: (now + at) / 1000 });
+  }
+  await title.waitFor({ state: 'detached' });
+  await click(one);
+  await rests();
   await drag(880);
   await title.waitFor({ state: 'detached' });
   assert.equal(new URL(page.url()).pathname, '/backlog');
@@ -143,7 +151,17 @@ test('a record opens over its list and nothing beside it moves', {
   await click(two);
   await comment.waitFor();
   assert.equal(await actions.count(), 0);
-  await page.getByRole('button', { name: 'Select ' + two, exact: true }).click();
+  // A record with words that are not saved yet stays, and the row is picked all the same.
+  const pick = page.getByRole('button', { name: 'Select ' + two, exact: true }), part = record.getByRole('textbox', { name: 'New subtask' });
+  await record.getByRole('button', { name: 'Add a subtask' }).click();
+  await part.fill('Half a step');
+  await pick.click();
+  await until(async () => await pick.getAttribute('aria-pressed') === 'true');
+  assert.equal(await part.inputValue({ timeout: 1000 }), 'Half a step');
+  assert.equal(new URL(page.url()).pathname.includes(task(two).id), true);
+  await part.fill('');
+  await pick.click();
+  await pick.click();
   await page.getByText('2 selected').waitFor();
   await title.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Clear selection' }).click();
@@ -175,4 +193,24 @@ test('a record opens over its list and nothing beside it moves', {
   await title.waitFor();
   await rests();
   assert.deepEqual(await page.evaluate(() => [...tops]), [0]);
+
+  // The scroll keys move the text of a record the pointer opened, and a double click on its cross only closes it.
+  write({ action: 'edit', uuid: task(one).uuid, before: { description: '' }, changes: { description: 'A long story.\n\n'.repeat(60) } });
+  await page.goto(new URL('/backlog', page.url()).href);
+  await row(one).waitFor();
+  await click(one);
+  await page.locator('.o-panel article', { hasText: 'A long story.' }).waitFor();
+  await rests();
+  await page.keyboard.press('PageDown');
+  await until(() => page.locator('.o-panel article').evaluate(e => e.scrollTop > 40), 'the text scrolls');
+  const cross = await box(record.getByRole('button', { name: 'Close', exact: true })), over = [cross.x + cross.width / 2, cross.y + cross.height / 2];
+  await page.evaluate(() => { window.struck = 0; document.querySelector('.o-page').addEventListener('mousedown', () => struck++); });
+  await page.mouse.click(...over);
+  await page.waitForTimeout(300);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await title.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => struck), 0);
+  await page.mouse.click(...over);
+  assert.equal(await page.evaluate(() => struck), 1);
 });

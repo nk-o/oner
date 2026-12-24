@@ -109,7 +109,7 @@ export function CommentBox({item, start}: {item: RecordItem; start: ReactNode}) 
 // and so does a comment just written.
 function Unread({item}: {item: RecordItem}) {
   const failed = usePanel(state => state.unread);
-  return <article aria-busy={!failed}><h1>{item.title}</h1>{failed ?
+  return <article tabIndex={-1} aria-busy={!failed}><h1>{item.title}</h1>{failed ?
     <><p role="alert">Could not load the text.</p><button type="button" className="o-chip" onClick={() => void readAgain()}>Retry</button></> :
     <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div>}
     {!!item.comments.length && <div className="discussion">{item.comments.map(comment => <Comment key={comment.id} comment={comment} item={item}/>)}</div>}</article>;

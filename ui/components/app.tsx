@@ -101,11 +101,11 @@ function Shell() {
   const asks = opened && !!item?.question;
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
   const lost = !!place.project && !project;
-  // At its full height the record leaves nothing of the list in sight, only columns beside it, and the keyboard stays on it.
-  const under = opened && record.step === 2 && (phone || !wall);
   // Open notes stay until their cross is pressed. The columns, and a record where there is no room beside it, take their
   // place for a while; the button brings them over the page. desk.css finds that room at the same width.
   const roomy = useMedia(`(min-width: ${size.width + 1080}px)`);
+  // At its full height the record leaves nothing of the list in sight, only columns where there is room, and the keyboard stays on it.
+  const under = opened && record.step === 2 && !(wall && roomy);
   const [notes, keepNotes] = useState(() => kept('notes') === 'on');
   const [over, setOver] = useState(false);
   const covered = wall || opened && !roomy, shown = notes && (!covered || over);

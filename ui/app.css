@@ -762,7 +762,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 :is(.o-panel > i,.o-panel-in) { opacity: 0; transform: translateY(calc(100% - 54px)); transition: transform .22s cubic-bezier(.3,0,.6,1), opacity .08s .14s; }
 .o-panel[data-open] { visibility: visible; transition-delay: 0s; }
 .o-panel[data-open] > i, .o-panel[data-open] .o-panel-in { opacity: 1; transform: none; transition: transform .3s cubic-bezier(.2,.8,.2,1); }
-.o-panel:focus-visible > i { box-shadow: 0 0 0 1.5px #8b79cf, 0 4px 14px #0000000a, 0 18px 60px #0000001a; }
+/* Chrome also shows the ring at the first key pressed after a mouse opened the record, so it waits for data-keys. */
+.o-panel[data-keys]:is(:focus-visible,:has(article:focus-visible)) > i { box-shadow: 0 0 0 1.5px #8b79cf, 0 4px 14px #0000000a, 0 18px 60px #0000001a; }
 .o-panel[data-moving] { transition: none; }
 .o-panel:not([data-open]) .o-toast { display: none; }
 .o-panel-in { position: relative; height: calc(100% + 37px); padding: 14px 0 calc(var(--dock, 54px) + 18px); }
@@ -778,7 +779,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-props .trigger { width: auto; max-width: 200px; min-height: 32px; padding: 4px 9px; gap: 6px; border-radius: 16px; background: var(--fill1); font-size: 13.5px; font-weight: 490; transition: background-color .1s; }
 .o-props .trigger > svg:last-child { display: none; }
 .o-props .trigger:is(:hover,[data-popup-open]) { background: var(--fill2); }
-.o-task article { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px var(--pad) 28px; margin: 0; scrollbar-gutter: auto; mask-image: linear-gradient(#000 calc(100% - 20px), #0000); }
+.o-task article { position: relative; flex: 1; min-height: 0; outline: none; overflow: auto; overscroll-behavior: contain; padding: 8px var(--pad) 28px; margin: 0; scrollbar-gutter: auto; mask-image: linear-gradient(#000 calc(100% - 20px), #0000); }
 .o-task article h1 { font-size: 23px; line-height: 1.26; font-weight: 595; margin-bottom: 10px; }
 .o-task article h2 { font-size: 16px; font-weight: 595; letter-spacing: -.02em; color: var(--ink); border: 0; margin: 26px 0 8px; padding: 0; }
 .o-task article h2 small { letter-spacing: 0; }
@@ -786,8 +787,10 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-task article .subtask-list.empty { margin-top: 0; padding-top: 0; border: 0; }
 .o-task article .add-subtask:hover { background: var(--fill1); }
 .o-foot { flex: none; margin: 0 var(--pad) 8px; }
-.o-foot .o-bubble { max-height: min(135px, var(--tall) * 15dvh); overflow-y: auto; }
-.o-foot.o-talk { flex-shrink: 1; max-height: max(37%, 160px); overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(var(--pad) - 4px); padding: 15px 4px 6px; background: linear-gradient(#ebebec 0 0) 4px 0 / calc(100% - 8px) 1px no-repeat; animation: none; }
+/* Where room is short the question scrolls and its answers stay in sight. */
+.o-foot .o-bubble { flex: 0 1 auto; min-height: 44px; max-height: min(135px, var(--tall) * 15dvh); overflow-y: auto; }
+.o-foot .o-replies { flex: none; }
+.o-foot.o-talk { display: flex; flex-direction: column; flex-shrink: 1; max-height: max(37%, 160px); overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(var(--pad) - 4px); padding: 15px 4px 6px; background: linear-gradient(#ebebec 0 0) 4px 0 / calc(100% - 8px) 1px no-repeat; animation: none; }
 
 /* Popovers and menus */
 .o-pop { width: min(300px, 100vw - 24px); max-height: var(--available-height); overflow: auto; padding: 10px; border-radius: 20px; background: #fff; box-shadow: var(--shadow-menu); outline: none; }

@@ -45,8 +45,10 @@ in full before its first frame. Only `transform` and `opacity` play, 0.3s up and
 record takes the place of the open one at once. The list gets room at its end instead of scrolling
 to the open row; one scrolled into that room glides down as the panel lowers or closes. The panel's
 edge drags between three heights, kept on the device, and all the way down closes it. On a phone it
-starts at its full height and covers the list. The keyboard goes with the record and back to its
-row, and the second click of a double click never reaches what came under the pointer.
+starts at its full height and covers the list. The keyboard goes to the record's text, which the
+scroll keys move, and back to its row. The second click of a double click never reaches what came
+under the pointer as a record opened or closed. Where room is short, a question's text scrolls and
+its answers stay in sight.
 
 Every action answers at once. A change, a new record or a comment shows before it is saved; a
 refusal takes it back, says why and returns the words to their form. A team record opens with its
@@ -64,7 +66,7 @@ title and fields while its text is read.
   and with a status only when it is unusual. New records to sort wait behind one line and are dealt
   one at a time.
 - Picking the artwork selects a row, and the input turns into actions for the picked ones. They wait
-  while a record is open, and picking a row closes it.
+  while a record is open, and picking a row closes it unless words in it are not saved yet.
 - A right click on a record opens the same short menu as its button: what to do next, status,
   priority, assignee, project, links, Drop. On one of several picked rows it changes them all. Rare
   fields stay in More details. A project in the sidebar has its own menu. Text, inputs and other

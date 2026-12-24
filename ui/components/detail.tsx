@@ -172,7 +172,7 @@ export function Article({item}: {item: RecordItem}) {
   const ready = () => {
     if (follow.current && !document.querySelector('article .recovery[data-dirty]')) discussion.current?.scrollIntoView();
   };
-  return <article onScroll={event => {
+  return <article tabIndex={-1} onScroll={event => {
     if (discussion.current) follow.current = discussion.current.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().bottom;
   }}>
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
