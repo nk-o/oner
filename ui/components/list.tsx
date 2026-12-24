@@ -4,7 +4,7 @@ import { ArrowUp, Check, ChevronDown, GripVertical } from 'lucide-react';
 import { Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { RowMenu } from './menu';
-import { recordPath, useProjects, type RecordItem } from './model';
+import { recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { artworkKind, Initial, Kind, Mark, SubtaskCount } from './rows';
 
 export type Type = 'feature' | 'bug' | 'check' | 'preview' | 'export' | 'task' | 'document';
@@ -50,7 +50,7 @@ let anchor = '';
 export function Row({item, end, order, plain, home}: {item: RecordItem; end?: ReactNode; order?: boolean; plain?: boolean; home?: boolean}) {
   const {chosen, choose, toNext, patch, reorder, next, isNext, canEdit, writer} = useDesk();
   const {item: opened} = useProjects();
-  const id = recordPath(item), on = chosen.has(id), editable = canEdit(item);
+  const id = recordKey(item), on = chosen.has(id), editable = canEdit(item);
   const others = item.assignee && item.assignee !== writer(item.scope) && item.assignee;
   const pick = (event: MouseEvent) => {
     const ids = [...(event.currentTarget.closest('.o-page') ?? document).querySelectorAll<HTMLElement>('[data-id]')].map(row => row.dataset.id!);
@@ -58,20 +58,20 @@ export function Row({item, end, order, plain, home}: {item: RecordItem; end?: Re
     choose(from < 0 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1), !on);
     anchor = id;
   };
-  return <div className="o-row" data-record={id} data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordPath(opened) === id || undefined}
+  return <div className="o-row" data-record={id} data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordKey(opened) === id || undefined}
     draggable={order || undefined}
     onDragStart={event => { event.dataTransfer.setData('text/oner', id); event.dataTransfer.effectAllowed = 'move'; }}
     onDragOver={event => { if (order && event.dataTransfer.types.includes('text/oner')) { event.preventDefault(); event.currentTarget.dataset.over = ''; } }}
     onDragLeave={event => { delete event.currentTarget.dataset.over; }}
     onDrop={event => {
       delete event.currentTarget.dataset.over;
-      const from = next.find(i => recordPath(i) === event.dataTransfer.getData('text/oner'));
+      const from = next.find(i => recordKey(i) === event.dataTransfer.getData('text/oner'));
       if (order && from) { event.preventDefault(); reorder(from, item); }
     }}>
     {order && <i className="o-grip" aria-hidden="true"><GripVertical size={14}/></i>}
     {editable && !plain ? <button type="button" className="o-pick" aria-pressed={on} aria-label={'Select ' + item.title} onClick={pick}>
       <Art item={item}/><b><Check size={15} strokeWidth={2.6}/></b></button> : <span className="o-pick"><Art item={item}/></span>}
-    <a href={id}><span>{item.title}</span></a>
+    <a href={recordPath(item)}><span>{item.title}</span></a>
     {!plain && <SubtaskCount item={item}/>}
     <span className="o-end">{item.agentActivity && <small>Agent</small>}{home && <Place item={item}/>}{end}
       {!plain && others && <span role="img" aria-label={others} title={others}><Initial name={others} scope={item.scope}/></span>}</span>
@@ -87,9 +87,9 @@ export function Row({item, end, order, plain, home}: {item: RecordItem; end?: Re
 export function Asked({item, shown, show, home}: {item: RecordItem; shown: boolean; show: (on: boolean) => void; home?: boolean}) {
   const {canEdit} = useDesk();
   const {item: opened} = useProjects();
-  const current = !!opened && recordPath(opened) === recordPath(item);
+  const current = !!opened && recordKey(opened) === recordKey(item);
   return <div className="o-question" data-open={shown || undefined}>
-    <div className="o-row" data-record={recordPath(item)} data-current={current || undefined}>
+    <div className="o-row" data-record={recordKey(item)} data-current={current || undefined}>
       <button type="button" className="o-pick" aria-expanded={shown} aria-label={(shown ? 'Fold ' : 'Unfold ') + item.title} onClick={() => show(!shown)}><Art item={item}/></button>
       {shown || current ? <a href={recordPath(item)}><span>{item.title}</span></a> :
         <button type="button" className="o-name" aria-expanded={false} onClick={() => show(true)}><span>{item.title}</span></button>}

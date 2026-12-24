@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Picker, useSend } from './controls';
 import { ImageButton } from './images';
-import { path, useProjects, type Project, type Workspace } from './model';
+import { placePath, useProjects, type Project, type Workspace } from './model';
 import { External, Mark, ProjectRow } from './rows';
 import { request } from './settings-api';
 import { navigate, organize } from './store';
@@ -38,7 +38,7 @@ export function NewProject({done}: {done: () => void}) {
     if (name.trim()) void send(async () => {
       const {id} = await organize({action:'project', name, ...(cloud && {team: cloud.version, members})});
       done();
-      navigate(path({project:id!}));
+      navigate(placePath({project:id!, tab:'today'}));
     });
   }}>
     <input aria-label="New project name" placeholder="Project name" value={name} maxLength={200}
@@ -84,7 +84,7 @@ function MoveProject({project,cloud}: {project: Project; cloud: Workspace}) {
     event.preventDefault();
     void send(async () => {
       const {id} = await organize({action:'move', project:project.id, team:cloud.version});
-      navigate(path({project:id!}));
+      navigate(placePath({project:id!, tab:'today'}));
     });
   }}>
     <p>Only you will see it in {cloud.name}, and you can share it there later. Its records, comments and files move with it; labels,

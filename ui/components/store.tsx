@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import { projectWrite } from '../project-model.mjs';
+import { isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
-import { behind, isOver, params, path, projectData, readLocation, recordPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
+import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -82,12 +82,11 @@ let answered: {tag: string; data: Snapshot} | undefined;
 // A team record comes in the snapshot without its text and discussion. What was read of it stays for
 // this visit, so a record opened again shows at once while it is read anew.
 const texts = new Map<string, Pick<RecordItem, 'description'|'comments'|'attachments'|'relatedProjects'|'labels'|'creator'|'url'|'milestone'|'reason'|'related'>>();
-const isOpen = (item: Pick<RecordItem, 'uuid'|'scope'>) => item.uuid === params.get('item') && item.scope === params.get('scope');
 function keepText({description, comments, attachments, relatedProjects, labels, creator, url, milestone, reason, related, ...item}: RecordItem) {
-  texts.set(recordPath(item), {description, comments, attachments, relatedProjects, labels, creator, url, milestone, reason, related});
+  texts.set(recordKey(item), {description, comments, attachments, relatedProjects, labels, creator, url, milestone, reason, related});
 }
 function withText(data: Snapshot): Snapshot {
-  const text = params.has('scope') && texts.get(recordPath({uuid: params.get('item')!, scope: params.get('scope')!}));
+  const item = opened?.team && data.items.find(isOpen), text = item && texts.get(recordKey(item));
   return text ? {...data, items: data.items.map(i => isOpen(i) && i.shared ? {...i, ...text, whole: true} : i)} : data;
 }
 function showText() {
@@ -97,18 +96,17 @@ function showText() {
   latest = pendingChanges.reduce((data, apply) => apply(data), saved);
 }
 const reading = new Map<string, Promise<RecordItem | undefined>>();
-function fetchText(uuid: string, scope: string) {
-  const query = new URLSearchParams({record: uuid, scope}).toString();
+function fetchText(ref: string, scope?: string) {
+  const query = new URLSearchParams({record: ref, ...(scope && {scope})}).toString();
   let read = reading.get(query);
   if (!read) reading.set(query, read = fetch('/api/projects?' + query, {headers}).then(async response => response.ok ? (await response.json()).item : undefined)
     .catch(() => undefined).finally(() => { if (reading.get(query) === read) reading.delete(query); }));
   return read;
 }
 async function readText(id: number) {
-  const uuid = params.get('item'), scope = params.get('scope');
-  const item = uuid && scope ? await fetchText(uuid, scope) : undefined;
+  const team = opened?.team, item = team ? await fetchText(opened!.ref, opened!.scope) : undefined;
   if (request !== id || pendingChanges.length) return;
-  if (!item) return publish({unread: !!scope});
+  if (!item) return publish({unread: !!team});
   keepText(item);
   if (!saved) return;
   showText();
@@ -120,12 +118,14 @@ let resting = 0;
 let written = 0;
 function foresee(event: Event) {
   clearTimeout(resting);
-  const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href*="item="]');
-  const query = link && new URL(link.href).searchParams, uuid = query?.get('item'), scope = query?.get('scope');
-  if (!uuid || !scope || texts.has(recordPath({uuid, scope}))) return;
+  const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
+  const record = link?.origin === location.origin ? addressOf(new URL(link.href)).record : undefined;
+  const item = record && saved?.items.find(i => isNamed(record, i));
+  if (!item?.scope || texts.has(recordKey(item))) return;
+  const {uuid, scope} = item;
   resting = window.setTimeout(async () => {
     const at = written, item = await fetchText(uuid, scope);
-    if (item && at === written && !texts.has(recordPath(item))) keepText(item);
+    if (item && at === written && !texts.has(recordKey(item))) keepText(item);
   }, event.type === 'pointerdown' ? 0 : 60);
 }
 
@@ -191,12 +191,12 @@ export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () =>
   turn = sent.catch(() => {});
   try {
     const result = await sent;
-    const before = new Map(saved!.items.map(i => [recordPath(i), i]));
+    const before = new Map(saved!.items.map(i => [recordKey(i), i]));
     saved = apply(saved!);
     // What was read of a record whose card has closed since is no longer what it says.
     for (const item of saved.items) {
-      const old = before.get(recordPath(item));
-      if (item !== old && (item.description !== old?.description || item.comments !== old.comments)) texts.delete(recordPath(item));
+      const old = before.get(recordKey(item));
+      if (item !== old && (item.description !== old?.description || item.comments !== old.comments)) texts.delete(recordKey(item));
     }
     const open = saved.items.find(isOpen);
     if (open?.whole) keepText(open);
@@ -221,23 +221,34 @@ export const saveMine = (body: Mine, scope?: string) =>
 export const askAgent = (body: {agent: string; text: string; project?: string; asked?: string; answer?: string}, signal: AbortSignal): Promise<{plans: Omit<Plan, 'id'>[]}> =>
   post('/api/agent', body, signal);
 
-// A record opened by its own link shows over its project.
+const at = () => location.pathname + location.search;
+// The address of the page on screen. `page` keeps the one it was opened by, so a new title does not start it anew.
+let shown = at();
+// The address reads as the page does now, also after an old link, a new title or a move. A record opened by its
+// own link shows over its project. The entry keeps the record's uuid, which finds its draft once the record is gone.
 function readData() {
-  const data = projectData(latest!);
-  if (!data.item || behind) return data;
-  history.replaceState({...history.state, behind: path({project: data.item.project})}, '');
+  projectData(latest!);
   readLocation();
+  const {item, project} = projectData(latest!);
+  const now = item ? recordPath(item) : opened || place.project && !project ? at() : settings === undefined ? placePath(place) : settingsPath(settings);
+  if (now !== at() || item && !history.state?.record) {
+    const entry = item && {behind: behind ?? placePath({project: item.project, tab: 'today'}), record: {uuid: item.uuid, scope: item.scope}};
+    history.replaceState({...history.state, ...entry}, '', now + location.hash);
+    shown = at();
+    readLocation();
+  }
   return projectData(latest!);
 }
 
 // A page with unsaved work asks before it goes, so it still loads a new document.
 function routable(url: URL) {
   const here = new URL(location.href);
-  return !!latest && url.origin === here.origin && ['/','/projects'].includes(url.pathname) && !document.querySelector('[data-dirty]') &&
+  return !!latest && url.origin === here.origin && isPage(url.pathname) && !document.querySelector('[data-dirty]') &&
     !(url.hash && url.pathname + url.search === here.pathname + here.search);
 }
 
 function show() {
+  shown = at();
   readLocation();
   showText();
   publish({data: readData(), waiting: true, unread: false, page: location.pathname + location.search + location.hash});
@@ -253,13 +264,13 @@ let index = history.state?.index ?? 0;
 history.replaceState({...history.state, index}, '');
 let leaving: string | undefined;
 // A link to a place on the same page adds an entry without state; it belongs to that page.
-addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index, behind}, ''); });
+addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index, behind, record: found}, ''); });
 
 export function navigate(href: string) {
   const url = new URL(href, location.href);
   if (!routable(url)) return location.assign(url);
   // A record or Settings opens over the list it was opened from, and one after another keeps that list.
-  const list = !isOver(url.searchParams) ? undefined : isOver(params) ? behind : location.pathname + location.search;
+  const list = !isOver(addressOf(url)) ? undefined : isOver(addressOf(new URL(location.href))) ? behind : at();
   if (url.href === location.href) history.replaceState({index, behind: list}, '', url);
   else history.pushState({index: ++index, behind: list}, '', url);
   show();
@@ -282,7 +293,7 @@ addEventListener('popstate', () => {
   }
   const next = history.state?.index ?? 0;
   if (!latest) return;
-  if (state.page.split('#')[0] === location.pathname + location.search) {
+  if (shown === at()) {
     index = next;
     return;
   }

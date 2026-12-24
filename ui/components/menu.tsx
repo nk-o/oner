@@ -5,7 +5,7 @@ import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket, priorities, priorityLevel } from '../project-model.mjs';
 import { open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
-import { archived, choices, placePath, recordPath, useProjects, type RecordItem } from './model';
+import { archived, choices, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Initial, Mark, projectsFor } from './rows';
 import { Status, statusOptions } from './status';
 
@@ -102,9 +102,9 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
     spot.row.dataset.menu = '';
     return () => { delete spot.row.dataset.menu; };
   }, [open, spot]);
-  const item = items.find(i => recordPath(i) === spot?.record);
+  const item = items.find(i => recordKey(i) === spot?.record);
   const project = spot?.project ? projectFor(spot.project) : undefined;
-  const picks = items.filter(i => chosen.has(recordPath(i)) && canEdit(i));
+  const picks = items.filter(i => chosen.has(recordKey(i)) && canEdit(i));
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
   return <Menu.Root modal={false} open={open && !!(item || project)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}

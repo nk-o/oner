@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
-import { archived, clean, completed, current, participants, personPath, projectSearchText, recordPath, resource, useProjects, type RecordItem } from './model';
+import { archived, clean, completed, current, participants, placePath, projectSearchText, recordKey, resource, useProjects, type RecordItem } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { searchWords, titleFirst } from '../project-model.mjs';
 import { Modal, overlaid } from './controls';
@@ -61,7 +61,7 @@ export function Search() {
     if (shown.length) groups.push(<section key={title}><h2>{title}</h2>{shown.map(render)}</section>);
   }
   if (open) {
-    const render = (i:typeof items[number]) => <ItemRow key={recordPath(i)} item={i} context found={foundIn(i)}/>;
+    const render = (i:typeof items[number]) => <ItemRow key={recordKey(i)} item={i} context found={foundIn(i)}/>;
     const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
     if (exact && exact.length) { group('Records',exact.filter(i => !archived(i)),render); group('Archive',exact.filter(archived),render); }
     else {
@@ -71,7 +71,7 @@ export function Search() {
       const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})));
       group('People',people.filter(({scope,name}) => matches([name,workspace(scope)?.name])),({scope,name}) => {
         const suffix = personSuffix(name, scope);
-        return <a className="row" key={personPath(name,scope)} href={personPath(name,scope)}><Initial name={name} scope={scope}/>{name}{suffix && <small>{suffix}</small>}</a>;
+        return <a className="row" key={(scope ?? '') + ' ' + name} href={placePath({person: name, team: scope, tab: 'today'})}><Initial name={name} scope={scope}/>{name}{suffix && <small>{suffix}</small>}</a>;
       });
       group('Current work',found.filter(i => current(i) && !resource(i)),render);
       group('Ideas and documents',found.filter(i => current(i) ? resource(i) : term && !completed(i) && !archived(i)),render);

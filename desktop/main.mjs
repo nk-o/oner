@@ -265,7 +265,7 @@ function buildMenu() {
   const check = { label: 'Check for Updates…', click: showUpdates };
   if (update.state === 'ready') Object.assign(check, { label: `Restart to Update to ${update.version}`, click: installUpdate });
   if (update.state === 'downloading') check.label = `Downloading Oner ${update.version}…`;
-  const settingsItem = { label: mac ? 'Settings…' : 'Settings', accelerator: 'CmdOrCtrl+,', click: () => go('/?view=settings') };
+  const settingsItem = { label: mac ? 'Settings…' : 'Settings', accelerator: 'CmdOrCtrl+,', click: () => go('/settings') };
   const about = { label: 'About Oner', click: () => app.showAboutPanel() };
   const contents = () => currentContents();
   Menu.setApplicationMenu(Menu.buildFromTemplate([

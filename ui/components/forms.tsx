@@ -2,13 +2,13 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Modal, Summary } from './controls';
 import { useDesk } from './desk';
 import type { Refusal } from './store';
-import { useProjects, type Destination, type DraftTarget, type RecordItem, type Values } from './model';
+import { useProjects, type DraftTarget, type RecordItem, type Values } from './model';
 
 type Fields = Record<string, string>;
 type Draft = {values: Fields; before?: Fields; time?: number; previousConnection?: boolean; ownedAddress?: unknown[]; slot?: string};
 
 // `former` is where an older version kept the same text; it is offered here and leaves that place once taken.
-export function useDraft(target: DraftTarget | undefined, surface: string, former?: Destination) {
+export function useDraft(target: DraftTarget | undefined, surface: string, former?: DraftTarget) {
   const {address, drafts} = useProjects();
   const current = address(target, surface);
   const [key,setKey] = useState(current);

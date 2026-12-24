@@ -4,7 +4,7 @@ import { ChevronDown, CloudOff, Layers, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { overlaid, Pop, Tip } from './controls';
 import { day, isLive, open, time, waiting, working } from './desk';
-import { agents, kept, path, placePath, projectSearchText, useProjects, type Project } from './model';
+import { agents, kept, placePath, projectSearchText, settingsPath, useProjects, type Project } from './model';
 import { Initial, Mark } from './rows';
 import { Search } from './search';
 import { navigate, wake } from './store';
@@ -75,7 +75,7 @@ function Me() {
   const name = team?.[1].writer ?? me;
   return <Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={team?.[0]}/><span>{name}</span></Menu.Trigger>
     <Menu.Portal><Menu.Positioner className="overlay" side="top" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
-      <Menu.LinkItem closeOnClick href="/?view=settings" className="option">Settings</Menu.LinkItem>
+      <Menu.LinkItem closeOnClick href={settingsPath()} className="option">Settings</Menu.LinkItem>
       {team && <Menu.Item className="option" onClick={() => void wake()}>Refresh team projects</Menu.Item>}
       <Menu.LinkItem closeOnClick href={agentToggle()} className="option">{agents ? 'Hide agent activity' : 'Show agent activity'}</Menu.LinkItem>
     </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
@@ -85,7 +85,7 @@ function SignIn() {
   const {cloud, projectFor} = useProjects();
   if (cloud === 'signed_in' || !projectFor('personal')) return null;
   const label = cloud === 'expired' ? 'Sign in again' : 'Sign in for team projects';
-  return <Tip label={label}><a className="o-proj o-quiet" href="/?view=settings&section=cloud" aria-label={label}><i className="o-all"><CloudOff size={16}/></i><span>{label}</span></a></Tip>;
+  return <Tip label={label}><a className="o-proj o-quiet" href={settingsPath('cloud')} aria-label={label}><i className="o-all"><CloudOff size={16}/></i><span>{label}</span></a></Tip>;
 }
 
 const railWidth = 64, least = 208, most = 380;
@@ -126,7 +126,7 @@ export function Side({size, drawer, close, wordmark}: {size: ReturnType<typeof u
     aria-label={p.name} aria-current={p.id === project?.id ? 'page' : undefined}><Mark id={p.id}/><span>{p.name}</span><Sign project={p}/></a></Tip>;
   return <><aside className="o-left" data-open={drawer || undefined} data-rail={rail || undefined} aria-label="Projects"
     onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}>
-    <header><a className="brand" href={agents ? path({}) : '/'} aria-label="Oner home">{wordmark}</a><span className="o-search"><Search/></span>
+    <header><a className="brand" href={placePath({tab: 'today'})} aria-label="Oner home">{wordmark}</a><span className="o-search"><Search/></span>
       <AddProject><button type="button" className="o-round o-plus" aria-label="New project"><Plus size={18}/></button></AddProject></header>
     <nav aria-label="Projects">
       <Tip disabled={!rail} label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!project ? 'page' : undefined}>

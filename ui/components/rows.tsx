@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { Status } from './status';
 import { closed, contentLink, isDocument } from '../project-model.mjs';
-import { cap, path, projectSearchText, recordPath, useProjects, type Project, type RecordItem } from './model';
+import { cap, placePath, projectSearchText, recordKey, recordPath, useProjects, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
 import { Icon, type IconName } from './icons';
 
@@ -91,7 +91,7 @@ export function ProjectPicker({value, onChange, item}: {value: string; onChange:
 
 export function ProjectRow({project}: {project: Project}) {
   const suffix = useProjects().projectSuffix(project);
-  return <a className="row" href={path({project: project.id})}><Mark id={project.id}/>{project.name}{suffix && <small>{suffix}</small>}</a>;
+  return <a className="row" href={placePath({project: project.id, tab: 'today'})}><Mark id={project.id}/>{project.name}{suffix && <small>{suffix}</small>}</a>;
 }
 
 export function ItemRow({item, context = false, folded = false, found}: {item: RecordItem; context?: boolean; folded?: boolean; found?: string}) {
@@ -120,9 +120,9 @@ export function ItemRow({item, context = false, folded = false, found}: {item: R
   </>;
   // A row with subtasks holds a button, which a link cannot contain, so its title link covers the row instead.
   const hold = (event: {target: EventTarget}) => setOnProgress(!!(event.target as Element).closest('.progress'));
-  const row = parts.length ? <div className="row" data-record={recordPath(item)} onPointerOver={hold} onFocus={hold}>
+  const row = parts.length ? <div className="row" data-record={recordKey(item)} onPointerOver={hold} onFocus={hold}>
     {content(<a className="cover" href={recordPath(item)}>{item.title}</a>)}
-  </div> : <a className="row" data-record={recordPath(item)} href={recordPath(item)}>{content(item.title)}</a>;
+  </div> : <a className="row" data-record={recordKey(item)} href={recordPath(item)}>{content(item.title)}</a>;
   return <Tip disabled={onProgress} label={[status, item.id, assignee, executor && (item.working ? 'Working: ' : 'by ') + executor].filter(Boolean).join(' · ')}>{row}</Tip>;
 }
 
@@ -158,7 +158,7 @@ function SubtaskList({list, owner}: {list: RecordItem[]; owner?: string}) {
   const open = list.filter(i => !closed(i));
   const [finished, setFinished] = useState(!open.length);
   const done = list.filter(closed);
-  const line = (i: RecordItem) => <a key={recordPath(i)} className="option" href={recordPath(i)}>
+  const line = (i: RecordItem) => <a key={recordKey(i)} className="option" href={recordPath(i)}>
     <Status value={i.status}/><span>{i.title}<span className="sr-only">, {i.status}</span></span>
     {i.assignee && i.assignee !== owner && <span className="assignee" role="img" aria-label={i.assignee}><Initial name={i.assignee} scope={i.scope}/></span>}
   </a>;

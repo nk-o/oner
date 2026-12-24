@@ -7,7 +7,7 @@ import { age, open, useDesk, working } from './desk';
 import { Article, Comment, CopyPrompt } from './detail';
 import { DraftCopy, useDraft } from './forms';
 import { Art, Replies } from './list';
-import { agents, archived, behind, choices, current, params, placePath, recordPath, useProjects, when, type RecordItem } from './model';
+import { agents, archived, behind, choices, current, isOpen, placePath, recordPath, useProjects, when, type RecordItem } from './model';
 import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
 import { Status, statusOptions } from './status';
 import { navigate, readAgain, usePanel } from './store';
@@ -91,7 +91,7 @@ function CommentBox({item}: {item: RecordItem}) {
         // opened anew holds words this one does not see. The answer may be what was lost, so words changed since
         // are another comment.
         const kept = {values: {...values, tried: '1'}};
-        if (box.current ? !typed.current : params.get('item') !== item.uuid && !drafts.read(key)) store(kept);
+        if (box.current ? !typed.current : !isOpen(item) && !drafts.read(key)) store(kept);
         else try { drafts.saveCopy(key, values.uuid, kept); } catch {}
         if (box.current) setError((error as Error).message);
         else show({text: 'Your comment was not saved and waits on its record. ' + (error as Error).message, alert: true, href: recordPath(item)});

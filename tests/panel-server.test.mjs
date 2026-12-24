@@ -212,7 +212,7 @@ test('one application links project work and settings', {
   await page.evaluate(() => { window.stayed = true; });
   await page.getByRole('navigation', { name: 'Projects' }).getByRole('link', { name: 'Personal', exact: true }).click();
   await page.waitForFunction(() => document.title === 'Personal · Today · Oner');
-  assert.equal(page.url(), url('/projects?project=personal'));
+  assert.equal(page.url(), url('/project/personal'));
   await page.goBack();
   await page.waitForFunction(() => document.title === 'Today · Oner');
   assert.equal(await page.evaluate(() => window.stayed), true);
@@ -246,7 +246,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   assert.equal(await page.textContent('#results'), 'No matches');
   await search.fill('redwoods guide');
   const result = page.locator('#results a');
-  assert.equal(await result.getAttribute('href'), '/projects?item=sample-uuid');
+  assert.equal(await result.getAttribute('href'), '/local/task/TEST-42/field-guide');
   await search.press('Escape');
   await page.locator('[role=dialog]').waitFor({ state: 'detached' });
   await page.keyboard.press('Control+k');
@@ -254,7 +254,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await search.press('ArrowDown');
   await search.press('Enter');
   await page.waitForSelector('article');
-  assert.equal(page.url(), url('/projects?item=sample-uuid'));
+  assert.equal(page.url(), url('/local/task/TEST-42/field-guide'));
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.getByRole('button', { name: 'More details' }).click();
   await page.click('.copy button');
@@ -341,7 +341,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await other.waitForURL(/agents=1/);
   await other.keyboard.press('Control+k');
   await other.locator('[role=dialog] input').fill('Agent summary');
-  assert.equal(await other.locator('#results a').getAttribute('href'), '/projects?item=agent&agents=1');
+  assert.equal(await other.locator('#results a').getAttribute('href'), '/local/doc/TEST-43/agent-summary?agents=1');
   await other.goto(url('/projects?project=visual-portfolio&bucket=activity&agents=1'));
   await other.locator('.o-said', { hasText: 'Agent checklist' }).locator('[title="Sam · Amp · Claude Opus 5.5"]').waitFor();
   assert.deepEqual(external, []);
@@ -780,9 +780,9 @@ test('current work stays separate from closed work and exact search opens an arc
   const project = '/projects?project=visual-portfolio';
   const visible = async path => {
     await page.goto(url(path));
-    await page.waitForSelector('.o-page a[href*="item=record-"]');
+    await page.waitForSelector('.o-page a[href*="/TEST-"]');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
-    return page.locator('.o-page a[href*="item=record-"]').evaluateAll(rows => rows.map(a => new URL(a.href).searchParams.get('item')));
+    return page.locator('.o-page a[href*="/TEST-"]').evaluateAll(rows => rows.map(a => 'record-' + (a.pathname.split('/')[3].slice(5) - 10)));
   };
   // Addresses saved before the lists were tabs open the same lists.
   for (const path of ['/', '/projects?view=people', '/projects?person=Robin', project, project + '&tab=backlog', project + '&bucket=plans']) {
@@ -792,18 +792,18 @@ test('current work stays separate from closed work and exact search opens an arc
     assert.deepEqual(await visible(path + '&bucket=library'), ['record-4']);
     assert.deepEqual(await visible(path + '&bucket=completed'), ['record-3', 'record-2', 'record-1']);
     await page.getByRole('link', { name: /^Archive/ }).tap();
-    await page.locator('.o-page a[href*="item=record-6"]').waitFor();
+    await page.locator('.o-page a[href*="/TEST-16/"]').waitFor();
     assert.deepEqual(await visible(path + '&bucket=archive'), ['record-6', 'record-5']);
   }
   await page.getByRole('button', { name: 'Projects', exact: true }).tap();
   await page.getByRole('button', { name: 'Search', exact: true }).tap();
   const search = page.getByRole('searchbox', { name: 'Search projects' });
   await search.waitFor();
-  const hits = page.locator('#results .row[href*="item=record-"]');
+  const hits = page.locator('#results .row[href*="/TEST-"]');
   assert.equal(await hits.count(), 1);
   await search.fill('gallery');
   assert.equal(await hits.count(), 7);
-  assert.equal(await hits.first().getAttribute('href'), '/projects?item=record-0');
+  assert.equal(await hits.first().getAttribute('href'), '/local/task/TEST-10/current-gallery');
   const order = ['record-0', 'record-4', 'record-3', 'record-2', 'record-1', 'record-6', 'record-5'];
   const keys = ['ArrowUp', 'ArrowDown', 'Control+k'];
   for (const first of keys) {
@@ -813,7 +813,7 @@ test('current work stays separate from closed work and exact search opens an arc
       for (const key of [first, second]) {
         await search.press(key);
         if (key !== 'Control+k') index = (index + (key === 'ArrowUp' ? -1 : 1) + order.length) % order.length;
-        await page.locator('#results .current[href="/projects?item=' + order[index] + '"]').waitFor();
+        await page.locator('#results .current[href*="/TEST-1' + order[index].at(-1) + '/"]').waitFor();
         assert.equal(await page.locator('[role=dialog]').count(), 1);
       }
       await search.fill('test-15');
@@ -887,7 +887,7 @@ test('a forged Host is refused, and a write needs the token', async () => {
 
 test('without the cookie another account on this computer gets no data, no token and no write', async () => {
   const stranger = (path, init) => globalThis.fetch(url(path), { redirect: 'manual', ...init });
-  for (const path of ['/', '/index.html', '/projects?item=x', '/api/projects', '/api/projects?images=1', '/api/cloud', '/api/workspace',
+  for (const path of ['/', '/index.html', '/projects?item=x', '/local/task/ON-1/plan', '/settings/cloud', '/api/projects', '/api/projects?images=1', '/api/cloud', '/api/workspace',
     '/project-images/x', '/project-media/personal/x.png', '/cloud-files/x', '//']) {
     const answer = await stranger(path);
     assert.ok([401, 500].includes(answer.status), path + ' ' + answer.status);
@@ -978,13 +978,13 @@ test('a browser without the cookie learns what to do and continues where it was 
   await page.locator('.o-page').first().waitFor();
   assert.equal(snapshots.filter(address => !address.includes('images=')).length, 1, 'The preloaded snapshot is used: ' + snapshots);
   await waiting.getByRole('dialog', { name: 'Settings' }).waitFor();
-  assert.equal(waiting.url(), url('/projects?view=settings'));
+  await waiting.waitForURL(url('/settings'));
   // A link clicked on another site, such as a chat, opens too.
   const site = await context.newPage();
   await site.route('https://chat.test/', route => route.fulfill({ contentType: 'text/html', body: `<a href="${url('/projects?view=people')}">Link</a>` }));
   await site.goto('https://chat.test/');
   await site.getByRole('link').click();
-  await site.waitForURL(url('/projects?view=people'));
+  await site.waitForURL(url('/'));
   assert.equal(await site.locator('meta[name=token]').getAttribute('content'), token);
 });
 

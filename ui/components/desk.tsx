@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { buckets, closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
-import { archived, cap, kept, place, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
+import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
 import { change, saveMine, usePanel, type Mine } from './store';
 
 export const day = 864e5;
@@ -50,7 +50,7 @@ const edited = (item: RecordItem, values: Values): RecordItem => ({...item, upda
   ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === 'priority' ? priorityOf(value) : value ?? undefined])),
   ...('status' in values && {statusType: undefined})});
 const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordItem>): Snapshot =>
-  ({...data, items: data.items.map(i => next.get(recordPath(i))?.(i) ?? i)});
+  ({...data, items: data.items.map(i => next.get(recordKey(i))?.(i) ?? i)});
 
 function useDeskState() {
   const ctx = useProjects();
@@ -69,13 +69,13 @@ function useDeskState() {
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
 
   // One order for the page: records that closed, wait or run since leave it by themselves.
-  const order = new Map((ctx.next ?? []).map((n, at) => [recordPath(n), at]));
-  const isNext = (i: RecordItem) => order.has(recordPath(i)) && open(i) && !waiting(i) && !working(i);
-  const next = items.filter(isNext).sort((a, b) => order.get(recordPath(a))! - order.get(recordPath(b))!);
-  const backlog = (i: RecordItem) => open(i) && !paper(i) && !waiting(i) && !working(i) && !order.has(recordPath(i));
+  const order = new Map((ctx.next ?? []).map((n, at) => [recordKey(n), at]));
+  const isNext = (i: RecordItem) => order.has(recordKey(i)) && open(i) && !waiting(i) && !working(i);
+  const next = items.filter(isNext).sort((a, b) => order.get(recordKey(a))! - order.get(recordKey(b))!);
+  const backlog = (i: RecordItem) => open(i) && !paper(i) && !waiting(i) && !working(i) && !order.has(recordKey(i));
   const unsorted = (i: RecordItem) => backlog(i) && i.bucket === 'review';
   const here = (i: RecordItem) => !place.project || i.project === ctx.project?.id;
-  const theirs = (i: RecordItem) => !place.person || i.assignee === place.person && (!place.scope || i.scope === place.scope);
+  const theirs = (i: RecordItem) => !place.person || i.assignee === place.person && (!place.team || !!i.scope?.startsWith(place.team));
   const pile = (test: (i: RecordItem) => boolean) => fold(items.filter(i => test(i) && here(i) && theirs(i)));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
   const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
@@ -89,7 +89,7 @@ function useDeskState() {
       return wanted.length ? [{item, changes: Object.fromEntries(wanted), before: Object.fromEntries(wanted.map(([key]) => [key, stored(item, key)]))}] : [];
     });
     const done: typeof edits = [], errors: Error[] = [], refused = new Set<object>();
-    if (edits.length) await change(data => withItems(data, new Map(edits.filter(e => !refused.has(e)).map(e => [recordPath(e.item), i => edited(i, e.changes)]))), async () => {
+    if (edits.length) await change(data => withItems(data, new Map(edits.filter(e => !refused.has(e)).map(e => [recordKey(e.item), i => edited(i, e.changes)]))), async () => {
       for (let at = 0; at < edits.length; at += 6) await Promise.all(edits.slice(at, at + 6).map(e =>
         save({action: 'edit', uuid: e.item.uuid, changes: e.changes, before: e.before}, e.item).then(() => { done.push(e); }, error => { refused.add(e); errors.push(error); })));
     }, edits.length > 6);
@@ -97,7 +97,7 @@ function useDeskState() {
     return {done, ok: !errors.length};
   }
   const restore = (done: Awaited<ReturnType<typeof edit>>['done']) =>
-    void edit(done.map(e => edited(e.item, e.changes)), i => done.find(e => recordPath(e.item) === recordPath(i))!.before);
+    void edit(done.map(e => edited(e.item, e.changes)), i => done.find(e => recordKey(e.item) === recordKey(i))!.before);
   async function patch(list: RecordItem[], values: Values, text?: string, queued: RecordItem[] = []) {
     const {done, ok} = await edit(list.filter(canEdit), values);
     const left = ok ? queued : queued.filter(i => done.some(e => e.item === i));
@@ -119,13 +119,13 @@ function useDeskState() {
   async function set(list: RecordItem[], key: string, value: string) {
     try {
       // A task sent to the backlog leaves Next too, where it would stay on top of the work.
-      await patch(list, {[key]: value || null}, told(list, key, value), key === 'status' && value === 'Backlog' ? list.filter(i => order.has(recordPath(i))) : []);
+      await patch(list, {[key]: value || null}, told(list, key, value), key === 'status' && value === 'Backlog' ? list.filter(i => order.has(recordKey(i))) : []);
     } catch (error) { failed(error); }
   }
 
   const moveNext = (list: {uuid: string; scope?: string}[], body: Pick<Mine & {action: 'next'}, 'after' | 'remove'>) => change(data => {
-    const ids = new Set(list.map(recordPath));
-    const rest = (data.next ?? []).filter(n => !ids.has(recordPath(n)));
+    const ids = new Set(list.map(recordKey));
+    const rest = (data.next ?? []).filter(n => !ids.has(recordKey(n)));
     if (body.remove) return {...data, next: rest};
     const at = body.after === null ? rest.findIndex(n => n.scope === list[0].scope) : body.after ? rest.findIndex(n => n.uuid === body.after && n.scope === list[0].scope) + 1 : rest.length;
     return {...data, next: rest.toSpliced(at < 0 ? rest.length : at, 0, ...list.map(({uuid, scope}) => ({uuid, scope})))};
@@ -139,7 +139,7 @@ function useDeskState() {
   }
   // Takes records out of Next and returns what puts each back behind the one it followed, also one the page hides while it waits or runs.
   async function unqueue(list: RecordItem[]) {
-    const spots = list.toSorted((a, b) => order.get(recordPath(a))! - order.get(recordPath(b))!).map(item => {
+    const spots = list.toSorted((a, b) => order.get(recordKey(a))! - order.get(recordKey(b))!).map(item => {
       const mine = (ctx.next ?? []).filter(n => n.scope === item.scope);
       return {item, after: mine[mine.findIndex(n => n.uuid === item.uuid) - 1]?.uuid ?? null};
     });
@@ -169,7 +169,7 @@ function useDeskState() {
     const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status);
     try {
       // Own words stay in their field until they are saved, so a refusal does not lose them.
-      await change(data => choice ? withItems(data, new Map([[recordPath(item), i => ({...edited(i, {status}), question: null})]])) : data, async () => {
+      await change(data => choice ? withItems(data, new Map([[recordKey(item), i => ({...edited(i, {status}), question: null})]])) : data, async () => {
         await save({action: 'comment', uuid: item.uuid, id: crypto.randomUUID(), text, answerTo: item.question!.id, ...(choice && {choice: choice.label})}, item);
         if (!choice?.status && status !== item.status) await save({action: 'edit', uuid: item.uuid, changes: {status}, before: {status: item.status}}, item);
       });
@@ -203,12 +203,12 @@ function useDeskState() {
   }
   const say = (item: RecordItem, id: string, text: string) => {
     const said = {id, author: writer(item.scope) ?? 'Me', body: text, createdAt: new Date().toISOString()};
-    return change(data => withItems(data, new Map([[recordPath(item), i => i.comments.some(c => c.id === id) ? i : {...i, comments: [...i.comments, said]}]])),
+    return change(data => withItems(data, new Map([[recordKey(item), i => i.comments.some(c => c.id === id) ? i : {...i, comments: [...i.comments, said]}]])),
       () => save({action: 'comment', uuid: item.uuid, id, text}, item), true);
   };
   // The title and text of a record, saved from its card.
   const write = (item: RecordItem, changes: Values, before: Values) =>
-    change(data => withItems(data, new Map([[recordPath(item), i => edited(i, changes)]])), () => save({action: 'edit', uuid: item.uuid, changes, before}, item));
+    change(data => withItems(data, new Map([[recordKey(item), i => edited(i, changes)]])), () => save({action: 'edit', uuid: item.uuid, changes, before}, item));
   // `undone` gets the words back once the record is taken away again.
   async function create(record: NewRecord, undone?: () => void) {
     const {uuid, next, kind, project} = record;
@@ -219,7 +219,7 @@ function useDeskState() {
         show(null);
         try {
           // The list may not have the record yet, so what it was created with stands for what it holds.
-          await change(data => withItems(data, new Map([[recordPath(ref), i => edited(i, gone)]])),
+          await change(data => withItems(data, new Map([[recordKey(ref), i => edited(i, gone)]])),
             () => save({action: 'edit', uuid, changes: gone, before: {status: 'To do', bucket: homeBucket(kind)}}, target));
           undone?.();
         } catch (error) { failed(error); }
