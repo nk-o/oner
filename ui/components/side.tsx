@@ -51,7 +51,7 @@ type Asked = {scope: string; what: 'share' | 'reset'};
 function TeamOrder({scope, what, close}: Asked & {close: () => void}) {
   const {workspace, groups} = useProjects(), {share, reset} = useShelf(), {show} = useDesk();
   const {busy, error, send} = useSend();
-  const [mine] = useState(() => groups?.filter(g => g.scope === scope && g.personal).map(g => g.name) ?? []);
+  const [mine] = useState(() => groups?.filter(g => g.scope === scope && g.personal).map(g => '“' + g.name + '”') ?? []);
   return <form className="add-file" onSubmit={event => { event.preventDefault(); void send(async () => {
     await (what === 'share' ? share : reset)(scope);
     close();
@@ -61,7 +61,8 @@ function TeamOrder({scope, what, close}: Asked & {close: () => void}) {
       'Your list goes back to the team’s order.' + (!mine.length ? '' : mine.length === 1 ? ` Your group ${mine[0]} is deleted; its projects stay.` : ` Your groups ${mine.join(', ')} are deleted; their projects stay.`)}</p>
     {error && <p role="alert">{error}</p>}
     <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
-      <button type="submit" className="primary" disabled={busy}>{what === 'share' ? 'Set for the team' : 'Go back'}</button></div>
+      {/* Not disabled while it works: that would drop the focus, and a second press does nothing. */}
+      <button type="submit" className="primary" aria-busy={busy}>{busy ? 'Saving…' : what === 'share' ? 'Set for the team' : 'Go back'}</button></div>
   </form>;
 }
 

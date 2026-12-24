@@ -172,7 +172,7 @@ export function GroupInfo({node, close}: {node: Node; close: () => void}) {
     {!group.personal && (writable || !!rules.length) && <h3>Rules for agents in every project here</h3>}
     {rules.map(({key, ...said}) => rule === key ? form(key) : writable ? <button key={key} className="rule" onClick={() => setRule(key)}><span><RuleText rule={said}/></span></button> :
       <div key={key} className="rule"><RuleText rule={said}/></div>)}
-    {!!rules.length && !!guests.length && <small>Not for {guests.join(', ')}: only you keep {guests.length === 1 ? 'it' : 'them'} here.</small>}
+    {!group.personal && !!(rules.length || group.description) && !!guests.length && <small>Not for {guests.join(', ')}: only you keep {guests.length === 1 ? 'it' : 'them'} here.</small>}
     {writable && !group.personal && (rule !== undefined && !Object.hasOwn(group.rules, rule) ? form(rule) : <button className="image-action" onClick={() => setRule('r-' + crypto.randomUUID().slice(0, 8))}>Add a rule</button>)}
     {writable && <DeleteGroup node={node} team={team} close={close}/>}
   </div>;

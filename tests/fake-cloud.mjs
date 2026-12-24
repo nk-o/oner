@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
-const state = { projects: {}, records: {}, tasks: {}, comments: [], groups: {}, order: {}, teamOrder: {}, places: {}, owner: 'm-1', next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
+const state = { projects: {}, records: {}, tasks: {}, comments: [], groups: {}, order: {}, standing: {}, teamOrder: {}, places: {}, owner: 'm-1', next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
 const me = { id: 'm-1', name: 'Alex Member', email: 'alex@example.test' };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
@@ -14,6 +14,15 @@ const detail = (p) => ({ logoUrl: null, members: null, ...p, recordPrefix: null 
 const access = (ids) => (ids === null || ids === undefined ? null : [...new Set([me.id, ...ids])].sort());
 // Where the member keeps a project: their own place, else the workspace's group.
 const homeOf = (p) => (p.id in state.places ? state.places[p.id] : p.group) ?? null;
+// A place that is the workspace's too, or that nobody chose where the workspace has one, is not the member's. In another group it is.
+const forget = () => {
+  for (const [id, home] of Object.entries(state.places)) if (home === (state.projects[id].group ?? null)) delete state.places[id];
+  for (const id of Object.keys(state.order)) {
+    if (id in state.places || !(id in state.teamOrder) || !state.standing[id] && state.order[id] !== state.teamOrder[id]) continue;
+    delete state.order[id];
+    delete state.standing[id];
+  }
+};
 const taskOut = (task) => ({ ...task, history: [] });
 
 const seed = JSON.parse(process.argv[2] ?? '{}');
@@ -75,15 +84,22 @@ function api(method, url, body, bytes, type, headers, origin) {
   }
   // The member's own places, of which only what differs from the workspace's is kept.
   if (path === '/api/order' && method === 'POST') {
-    state.order = Object.fromEntries(Object.entries({ ...state.order, ...body.order }).filter(([id, place]) => place !== null && (!(id in (body.order ?? {})) || place !== state.teamOrder[id])));
-    for (const [id, group] of Object.entries(body.groups ?? {})) {
-      if (group === (state.projects[id].group ?? null)) delete state.places[id];
-      else state.places[id] = group;
+    for (const [id, place] of Object.entries(body.order ?? {})) {
+      state.order[id] = place;
+      if (place === null) delete state.order[id];
+      delete state.standing[id];
     }
+    for (const [id, place] of Object.entries(body.standing ?? {})) {
+      if (!(id in state.order)) state.standing[id] = true;
+      state.order[id] = place;
+    }
+    Object.assign(state.places, body.groups);
+    forget();
     return { body: {} };
   }
   if (path === '/api/order' && method === 'DELETE') {
     state.order = {};
+    state.standing = {};
     state.places = {};
     state.groups = Object.fromEntries(Object.entries(state.groups).filter(([, group]) => !group.personal));
     return { body: {} };
@@ -97,6 +113,7 @@ function api(method, url, body, bytes, type, headers, origin) {
       delete state.places[id];
     }
     for (const id of Object.keys(body.order)) delete state.order[id];
+    forget();
     return { body: {} };
   }
   if (path === '/api/groups' && method === 'POST') {
@@ -111,11 +128,20 @@ function api(method, url, body, bytes, type, headers, origin) {
     if (!group.personal && state.owner !== me.id) return refuse(403, 'forbidden', 'Only the owner of the workspace can change its groups');
     if (body?.rules && group.personal) return refuse(400, 'invalid_input', 'rules: only a group of the workspace has rules');
     if (method === 'DELETE') {
+      // The workspace's projects in it take its place for everyone.
+      const place = state.teamOrder[m[1]], inside = Object.values(state.projects).filter((p) => p.group === m[1]);
+      if (place !== undefined) {
+        const rank = (p) => (typeof state.teamOrder[p.id] === 'number' ? state.teamOrder[p.id] : Infinity);
+        const step = Math.min(1 / 1024, (Math.min(...[...Object.entries(state.teamOrder), ...Object.entries(state.order)].filter(([id, at]) => at > place && !inside.some((p) => p.id === id)).map(([, at]) => at)) - place) / inside.length);
+        inside.sort((a, b) => (rank(a) === rank(b) ? a.name.localeCompare(b.name) : rank(a) - rank(b)));
+        inside.forEach((p, i) => { state.teamOrder[p.id] = place === 'more' ? place : place + i * step; });
+      }
       delete state.groups[m[1]];
       delete state.teamOrder[m[1]];
       delete state.order[m[1]];
       state.places = Object.fromEntries(Object.entries(state.places).filter(([, home]) => home !== m[1]));
       for (const project of Object.values(state.projects)) if (project.group === m[1]) project.group = null;
+      forget();
     } else Object.assign(group, body, { rules: Object.fromEntries(Object.entries({ ...group.rules, ...body.rules }).filter(([, rule]) => rule)) });
     return { body: group };
   }

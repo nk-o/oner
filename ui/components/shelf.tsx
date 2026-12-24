@@ -12,8 +12,9 @@ export type Entry = Project & {asks: number; live: boolean};
 export type Node = {id: string; scope?: string; name: string; list: Entry[]; group?: Group};
 type Where = 'before' | 'after' | 'into';
 type Order = Record<string, Rank | null>;
-/** Projects change groups in `into`; `make` adds a group and `drop` deletes one, each with its projects staying. `team` holds places for everyone, which only the owner gives. */
-type Move = {order?: Order; team?: Record<string, Rank>; into?: [project: string, group: string | null][]; make?: Group; drop?: string};
+/** Projects change groups in `into`; `make` adds a group and `drop` deletes one, each with its projects staying. `still` places what the
+ * person did not move, until the team has a place for it; `team` shows the places everyone gets as a group of the team goes. */
+type Move = {order?: Order; still?: Order; team?: Record<string, Rank>; into?: [project: string, group: string | null][]; make?: Group; drop?: string};
 
 // The ranks that put the `loose` ones where they stand in `list`. The others keep theirs, because a rank given to a team's
 // project is this person's own from then on; only those that leave no room beside a loose one get new ones too.
@@ -45,9 +46,15 @@ const scopeOf = (id: string) => /^team:([^:]+):/.exec(id)?.[1];
 const inTeam = (scope: string) => (id: string) => scopeOf(id) === scope;
 // A new group's id ends in the digits of the operation that makes it, so the page can show it before it is saved.
 const operationOf = (group: string) => group.slice(-32).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+// A project has the team's place only in the team's group: in another one the same rank stands among other projects.
+const follows = ({order = {}, teamOrder = {}, projects}: Pick<Snapshot, 'order'|'teamOrder'|'projects'>, id: string) => {
+  const p = projects.find(p => p.id === id);
+  return order[id] === teamOrder[id] && (p?.group ?? null) === (p?.teamGroup ?? null);
+};
 // A place given up is the team's again, and so is the group of a project whose own one went.
-const moved = (data: Snapshot, {order, team, into = [], make, drop}: Move): Snapshot => {
-  const groups = new Map(into), teamOrder = {...data.teamOrder, ...team}, places = Object.entries({...data.order, ...team, ...order}).map(([id, place]) => [id, place ?? teamOrder[id]]);
+const moved = (data: Snapshot, {order, still, team, into = [], make, drop}: Move): Snapshot => {
+  const groups = new Map(into), teamOrder = {...data.teamOrder, ...team}, follow = Object.keys(team ?? {}).filter(id => follows(data, id)).map(id => [id, null]);
+  const places = Object.entries<Rank | null>({...data.order, ...Object.fromEntries(follow), ...still, ...order}).map(([id, place]) => [id, place ?? teamOrder[id]]);
   return {...data, teamOrder, order: Object.fromEntries(places.filter((entry): entry is [string, Rank] => entry[1] !== undefined)),
     groups: [...(data.groups ?? []).filter(g => g.id !== drop && g.id !== make?.id), ...(make ? [make] : [])],
     projects: data.projects.map(p => {
@@ -60,7 +67,7 @@ const moved = (data: Snapshot, {order, team, into = [], make, drop}: Move): Snap
 export const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
 
 function useShelfState() {
-  const {items, projects, project, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = useProjects();
+  const data = useProjects(), {items, projects, project, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
   const {show} = useDesk();
   const held = useRef<string[]>([]);
   const [settings, set] = useState<string>();
@@ -99,15 +106,16 @@ function useShelfState() {
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;
   const write = (body: object, id: string) => post('/api/projects', {operation: crypto.randomUUID(), ...body, ...(scopeOf(id) && {team: workspace(scopeOf(id))!.version})});
   const send = (next: Move) => {
-    const {make, drop, into = [], order = {}, team = {}} = next, bodies: [object, string][] = [];
+    const {make, drop, into = [], order = {}, still = {}} = next, bodies: [object, string][] = [];
     if (make) bodies.push([{action: 'group', operation: operationOf(make.id), name: make.name, projects: into.map(([id]) => id)}, make.id]);
     if (drop) bodies.push([{action: 'group', id: drop, remove: true}, drop]);
     if (!make) for (const [project, group] of into) bodies.push([{action: 'regroup', project, group}, project]);
-    const [first] = Object.keys(team);
-    if (first) bodies.push([{action: 'order', share: true, order: team, groups: {}}, first]);
     // Each place is kept where its project is: on this computer, or in the person's Oner Cloud. They go last: when
     // the rest is refused, the list stays as it was.
-    for (const places of Map.groupBy(Object.entries(order).filter(([id]) => canMove(scopeOf(id))), ([id]) => scopeOf(id)).values()) bodies.push([{action: 'order', order: Object.fromEntries(places)}, places[0][0]]);
+    for (const [scope, ids] of Map.groupBy(Object.keys({...order, ...still}), scopeOf)) {
+      const here = (places: Order) => Object.fromEntries(ids.filter(id => id in places).map(id => [id, places[id]]));
+      if (canMove(scope)) bodies.push([{action: 'order', ...(scope ? {order: here(order), standing: here(still)} : {order: here({...still, ...order})})}, ids[0]]);
+    }
     return change(data => moved(data, next), async () => { for (const body of bodies) try { await write(...body); } catch (error) {
       throw body === bodies[0] ? error : new Error('Only a part of this was saved. ' + (error as Error).message); } }, bodies.length > 1);
   };
@@ -115,15 +123,22 @@ function useShelfState() {
   const standing: Order = placed.length ? {} : Object.fromEntries([...rest.map(n => [n.id, 'more']), ...ids.map((id, i) => [id, i + 1])]);
   const ranks = {...order, ...standing} as Record<string, Rank>;
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
-  /** Shows a move at once. With words for it the message offers Undo, which puts back what this move changed. */
-  function move({order: places, ...rest}: Move, text?: string) {
-    const next = {...rest, order: {...standing, ...places}};
-    const back: Move = {order: Object.fromEntries(Object.keys(next.order).filter(id => id !== next.make?.id).map(id => [id, order[id] ?? null])), drop: next.make?.id,
+  // What the person did not move is no choice of theirs, unless it makes room at another place than the team's.
+  const placing = (places: Order, chosen: string[]) => {
+    const [still, order] = [true, false].map(side => Object.fromEntries(Object.entries(places).filter(([id]) => (!chosen.includes(id) && teamOrder[id] === undefined) === side)));
+    return {still, order};
+  };
+  /** Shows a move of the `chosen` ones at once. With words for it the message offers Undo, which puts back what this move changed. */
+  function move(chosen: string[], {order: places, ...rest}: Move, text?: string) {
+    const next = {...rest, ...placing({...standing, ...places}, chosen)};
+    // What followed the team's order goes back to following it, wherever its owner has put it meanwhile.
+    const was = Object.fromEntries(Object.keys({...next.still, ...next.order}).filter(id => id !== next.make?.id).map(id => [id, order[id] === undefined || follows(data, id) ? null : order[id]]));
+    const back: Move = {...placing(was, [...chosen, ...Object.keys(was).filter(id => was[id] === null)]), drop: next.make?.id,
       into: (next.into ?? []).filter(([id]) => !next.make || projectFor(id)?.group || projectFor(id)?.teamGroup).map(([id]) => [id, projectFor(id)?.group ?? null])};
     send(next).then(() => text && show({text, undo: () => { show(null); send(back).catch(failed); }}), failed);
   }
   // The ranks in a group start from its own, so projects that leave it when its owner deletes it stay near its place.
-  const inGroup = (group: Node, list: string[], id: string) => ranked(list, [id], ranks, typeof ranks[group.id] === 'number' ? Number(ranks[group.id]) : 1e6, 1 / (list.length + 1));
+  const inGroup = (group: Node, list: string[], loose: string[]) => ranked(list, loose, ranks, typeof ranks[group.id] === 'number' ? Number(ranks[group.id]) : 1e6, 1 / (list.length + 1));
   const siblings = (id: string) => { const node = nodeOf(id); return node && node.id !== id ? node.list.map(p => p.id) : ids; };
   const beside = (list: string[], id: string, target: string, where: Where) => {
     const others = list.filter(other => other !== id), at = others.indexOf(target);
@@ -144,42 +159,54 @@ function useShelfState() {
     if (target === 'more') return hide(id);
     const from = nodeOf(id)!, to = nodeOf(target)!, left = from.id !== id && from;
     if (where === 'into') return to.group ? enter(id, to.id) : group([target, id]);
-    if (to.id !== target) return move({order: inGroup(to, beside(to.list.map(p => p.id), id, target, where), id), into: to === left ? [] : [[id, to.id]]}, to === left ? undefined : 'Moved to ' + to.name);
-    move({order: ranked(beside(ids, id, target, where), [id], ranks), into: left ? [[id, null]] : []}, left ? 'Taken out of ' + left.name : undefined);
+    if (to.id !== target) return move([id], {order: inGroup(to, beside(to.list.map(p => p.id), id, target, where), [id]), into: to === left ? [] : [[id, to.id]]}, to === left ? undefined : 'Moved to ' + to.name);
+    move([id], {order: ranked(beside(ids, id, target, where), [id], ranks), into: left ? [[id, null]] : []}, left ? 'Taken out of ' + left.name : undefined);
   }
   function enter(id: string, target: string) {
     const to = nodeOf(target)!;
-    move({order: inGroup(to, [...to.list.map(p => p.id), id], id), into: [[id, target]]}, 'Moved to ' + to.name);
+    move([id], {order: inGroup(to, [...to.list.map(p => p.id), id], [id]), into: [[id, target]]}, 'Moved to ' + to.name);
   }
   /** A new group of these projects in the place of the first, in this person's own list; its settings open to name it. */
   function group(list: string[]) {
     const [first] = list, scope = scopeOf(first), from = nodeOf(first)!;
     const id = (scope ? 'team:' + scope + ':' : '') + 'g-' + crypto.randomUUID().replaceAll('-', '');
     const left = ids.filter(other => !list.includes(other)), at = ids.filter(other => other === from.id || !list.includes(other)).indexOf(from.id);
-    move({make: {id, name: 'New group', scope, shared: !!scope, description: '', rules: {}, mine: true, personal: !!scope}, into: list.map(project => [project, id]),
+    move([id, ...list], {make: {id, name: 'New group', scope, shared: !!scope, description: '', rules: {}, mine: true, personal: !!scope}, into: list.map(project => [project, id]),
       order: {...ranked(left.toSpliced(at < 0 ? left.length : from.id === first ? at : at + 1, 0, id), [id], ranks), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}}, 'Group made');
     if (!unsaved()) set(id);
   }
   /** Takes a project out of its group, to the place after it. */
   function leave(id: string) {
     const from = nodeOf(id)!;
-    move({order: ranked(beside(ids, id, from.id, 'after'), [id], ranks), into: [[id, null]]}, 'Taken out of ' + from.name);
+    move([id], {order: ranked(beside(ids, id, from.id, 'after'), [id], ranks), into: [[id, null]]}, 'Taken out of ' + from.name);
   }
-  const keep = (id: string) => move({order: ranked([...ids, id], [id], ranks)});
-  function hide(id: string) { move({order: {[id]: 'more'}}, 'Kept under More'); }
+  const keep = (id: string) => move([id], {order: ranked([...ids, id], [id], ranks)});
+  function hide(id: string) { move([id], {order: {[id]: 'more'}}, 'Kept under More'); }
   function step(id: string, by: -1 | 1) {
     const list = siblings(id), target = list[list.indexOf(id) + by];
     if (list.includes(id) && target) put(id, target, by < 0 ? 'before' : 'after');
   }
-  /** Deletes a group; its projects go back to the group the team keeps them in, or take its place in the list, for everyone when
-   * the group was everyone's. The form that asked for it goes with the group, so the message says when it was refused. */
+  // Where Oner Cloud puts the team's projects of a group that goes, for everyone. A move made before it answers counts from here,
+  // so the numbers are those of `groups.remove` there.
+  function heirs(id: string): Record<string, Rank> {
+    const place = teamOrder[id], at = (id: string) => typeof teamOrder[id] === 'number' ? teamOrder[id] : Infinity;
+    const inside = projects.filter(p => p.teamGroup === id).sort((a, b) => at(a.id) - at(b.id) || a.name.localeCompare(b.name)).map(p => p.id);
+    if (typeof place !== 'number') return place ? Object.fromEntries(inside.map(project => [project, place])) : {};
+    const later = [...Object.entries(teamOrder), ...Object.entries(order)].filter(([one, rank]) => scopeOf(one) === scopeOf(id) && !inside.includes(one) && Number(rank) > place).map(([, rank]) => Number(rank));
+    const step = Math.min(1 / 1024, (Math.min(...later) - place) / inside.length);
+    return Object.fromEntries(inside.map((project, i) => [project, place + i * step]));
+  }
+  /** Deletes a group; its projects go back to the group the team keeps them in, or take its place in the list. The form that asked
+   * for it goes with the group, so the message says when it was refused. */
   function remove(id: string) {
-    const {list, group, scope} = nodeOf(id)!, at = ids.indexOf(id), [home, out] = [true, false].map(back => list.filter(p => (!!p.teamGroup && p.teamGroup !== id) === back).map(p => p.id));
+    const {list} = nodeOf(id)!, at = ids.indexOf(id), [home, out] = [true, false].map(back => list.filter(p => (!!p.teamGroup && p.teamGroup !== id) === back).map(p => p.id));
     const all = (inside: string[], place: Rank | null) => Object.fromEntries(inside.map(project => [project, place])), back = all(home, null);
     const places: Order = at < 0 ? all(out, 'more') : placed.length ? ranked(ids.toSpliced(at, 1, ...out), out, ranks) : all(out, null);
-    const next: Move = scope && !group!.personal && Object.keys(teamOrder).some(inTeam(scope)) ?
-      {order: {...places, ...back, ...all(out, null)}, team: Object.fromEntries(out.map(project => [project, places[project] ?? ranks[project]]))} : {order: {...places, ...back}};
-    return send({drop: id, ...next}).catch(error => { failed(error); throw error; });
+    // The owner follows the places everyone gets, unless they kept something here another way.
+    const {still, order: own} = placing(places, out), team = heirs(id), same = out.every(one => one in team) && [id, ...out].every(one => follows(data, one));
+    // Undo of a move into this group or out of it has nowhere to go back to.
+    show(null);
+    return send({drop: id, team, still, order: {...own, ...back, ...(same && all(out, null))}}).catch(error => { failed(error); throw error; });
   }
   /** Changes what a group says for its projects; a rule given as null goes. */
   const edit = (id: string, {rules, ...said}: {name?: string; description?: string; rules?: Record<string, Rule | null>}) => change(data => ({...data, groups: data.groups?.map(g => g.id !== id ? g :
@@ -192,9 +219,10 @@ function useShelfState() {
     .map(scope => ({scope, leads: workspace(scope)!.owner === workspace(scope)!.memberId, back: Object.keys(teamOrder).some(inTeam(scope)) || projects.some(p => p.scope === scope && p.teamGroup)}));
   /** Makes the list as it stands here the one everyone starts from. */
   function share(scope: string) {
-    const places = {...ranks, ...ranked(ids, ids.filter(id => Number.isNaN(Number(ranks[id]))), ranks)}, team = nodes.filter(n => n.scope === scope);
-    const next = Object.fromEntries([...team.flatMap(n => n.group ? n.list.flatMap(p => order[p.id] === undefined ? [] : [[p.id, order[p.id]]]) : []),
-      ...team.map(n => [n.id, ids.includes(n.id) ? places[n.id] : 'more'])]) as Record<string, Rank>;
+    const bare = (list: string[]) => list.filter(id => Number.isNaN(Number(ranks[id]))), team = nodes.filter(n => n.scope === scope);
+    // A project in a group gets a place too, or whoever moves one there would have to place the others for themselves.
+    const places = {...ranks, ...ranked(ids, bare(ids), ranks), ...Object.assign({}, ...team.filter(n => n.group).map(n => { const inside = n.list.map(p => p.id); return inGroup(n, inside, bare(inside)); }))};
+    const next = Object.fromEntries(team.flatMap(n => [[n.id, ids.includes(n.id) ? places[n.id] : 'more'], ...(n.group ? n.list.map(p => [p.id, places[p.id]]) : [])])) as Record<string, Rank>;
     const homes = Object.fromEntries(entries.filter(p => p.scope === scope).map(p => [p.id, p.group ?? null]));
     return change(data => ({...data, order: {...data.order, ...next}, teamOrder: {...data.teamOrder, ...next}, groups: data.groups?.map(g => g.scope === scope ? {...g, personal: undefined} : g),
       projects: data.projects.map(p => p.id in homes ? {...p, teamGroup: homes[p.id]} : p)}), () => write({action: 'order', share: true, order: next, groups: homes}, team[0].id));

@@ -326,7 +326,10 @@ test('one list holds local and team projects in the order the person drags them 
   // Each store keeps its own places, and what lay under More is kept there.
   await drag(row('Blog'), row('Fonts'), .1);
   await lists('Personal Blog Fonts Icons Themes');
-  await until(async () => assert.equal((await state()).order[id.Themes.split(':').at(-1)], 4), 'the cloud keeps its places');
+  // Blog is the one they moved. The others of the team only stand still, until the team has an order.
+  const bare = name => id[name].split(':').at(-1);
+  await until(async () => { const { order, standing } = await state();
+    assert.deepEqual([order[bare('Themes')], ['Blog', 'Fonts', 'Icons', 'Themes'].map(name => !!standing[bare(name)])], [4, [false, true, true, true]]); }, 'the cloud keeps its places');
   await until(async () => assert.deepEqual(await places('personal', id.Quiet), [1, 'more']), 'this computer keeps its places');
   assert.equal(Object.keys((await state()).order).some(key => key === 'personal' || key.startsWith('l-')), false);
 
@@ -396,7 +399,14 @@ test('one list holds local and team projects in the order the person drags them 
   const tools = async (...path) => { await page.getByRole('button', { name: 'Settings and tools' }).click(); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
   await tools('Set my order for the team');
   const ask = page.getByRole('dialog', { name: 'Set my order for the team' });
-  await ask.getByRole('button', { name: 'Set for the team' }).click();
+  // Refused, it says why and stays where the person can try again.
+  const set = ask.getByRole('button', { name: 'Set for the team' });
+  await page.route('**/api/projects', route => route.request().postDataJSON()?.share ? route.fulfill({ status: 409, json: { error: 'Try again later' } }) : route.fallback());
+  await set.click();
+  await ask.getByText('Try again later').waitFor();
+  assert.equal(await set.evaluate(e => e === document.activeElement), true);
+  await page.unrouteAll();
+  await set.click();
   await toast.getByText('Everyone starts from this order now').waitFor();
   await ask.waitFor({ state: 'detached' });
   await lists('Looks Blog Personal');
@@ -464,24 +474,27 @@ test('one list holds local and team projects in the order the person drags them 
   await write({ action: 'regroup', project: id.Blog, group: null, ...team });
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await lists('Looks Blog Personal');
-  // A refused deletion says why, though its form went away with the group.
-  const rest = await places(id.Blog, 'personal');
+  // A project only this person keeps in the group. A refused deletion says why, though its form went away with the group.
+  await menu('Blog', 'Move to group', 'Looks');
+  await lists('Looks Personal');
+  await until(async () => assert.equal((await state()).places[id.Blog.split(':').at(-1)] !== undefined, true), 'kept there');
+  const { teamOrder: stands, order: { personal } } = await read();
   await page.route('**/api/projects', route => route.request().postDataJSON()?.remove ? route.fulfill({ status: 409, json: { error: 'The group is in use' } }) : route.fallback());
   await menu('Looks', 'Group settings');
   await settings.getByRole('button', { name: 'Delete group' }).click();
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
   await toast.getByText('The group is in use').waitFor();
-  await lists('Looks Blog Personal');
+  await lists('Looks Personal');
   await page.unrouteAll();
   await settings.getByRole('button', { name: 'Delete group' }).click();
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
   await lists('Icons Fonts Blog Personal');
   await focused('Icons');
   await until(async () => { const { order, groups } = await read(), at = [id.Icons, id.Fonts, id.Blog, 'personal'].map(one => order[one]);
-    assert.deepEqual([groups, at, at.slice(2)], [[], at.toSorted((a, b) => a - b), rest]); }, 'the group is deleted, and the others keep their places');
-  // It was the team's, so its projects take its place for everyone.
-  const { order: mine, teamOrder: everyone } = await read();
-  assert.deepEqual([id.Icons, id.Fonts].map(one => everyone[one]), [id.Icons, id.Fonts].map(one => mine[one]));
+    assert.deepEqual([groups, at, at.at(-1)], [[], at.toSorted((a, b) => a - b), personal]); }, 'the group is deleted, and the others keep their places');
+  // It was the team's, so its projects take its place for everyone. Where the person kept another one stays their own.
+  const { teamOrder: everyone } = await read();
+  assert.deepEqual([everyone[id.Icons], everyone[id.Fonts] > everyone[id.Icons], everyone[id.Blog]], [stands[looks], true, stands[id.Blog]]);
   await open();
   await lists('Icons Fonts Blog Personal');
 
@@ -612,6 +625,19 @@ test('a member starts from the team’s order and keeps only what they change', 
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Ash Birch Cedar Date Trees');
   await own({ Date: 3.5 });
+  // What followed the team follows it after Undo too, also when its owner has moved it meanwhile.
+  const owner = member => fetch(cloudUrl + '/__owner?id=' + member);
+  await menu('Cedar', 'Keep under More');
+  await toast.getByRole('button', { name: 'Undo' }).waitFor();
+  await owner('m-1');
+  await write({ action: 'order', share: true, order: { [id.Cedar]: 3.2 }, groups: {}, team });
+  await owner('m-2');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await lists('Ash Birch Cedar Date Trees');
+  await own({ Date: 3.5 });
+  await owner('m-1');
+  await write({ action: 'order', share: true, order: { [id.Cedar]: 3 }, groups: {}, team });
+  await owner('m-2');
   // The team's order moved under it: at the same place as another, it still goes where it is put, and only it is theirs.
   await write({ action: 'order', order: { [id.Date]: 3 }, team });
   await page.reload();
@@ -674,11 +700,58 @@ test('a member starts from the team’s order and keeps only what they change', 
   assert.equal(await page.getByRole('menuitem', { name: /Set my order/ }).count(), 0);
   await page.getByRole('menuitem', { name: 'Back to the team’s order' }).click();
   const ask = page.getByRole('dialog', { name: 'Back to the team’s order' });
-  await ask.getByText('Your group Reading is deleted; its projects stay.').waitFor();
+  await ask.getByText('Your group “Reading” is deleted; its projects stay.').waitFor();
   await ask.getByRole('button', { name: 'Go back' }).click();
   await lists('Ash Birch Cedar Trees Elm Fig Date');
   await own({});
   assert.deepEqual((await read()).order.personal, 'more');
+
+  // The owner took a project out for themselves. When they delete its group, everyone still finds each in its place.
+  await owner('m-1');
+  await page.goto(url('/'));
+  await menu('Elm', 'Take out of Trees');
+  await menu('Elm', 'Keep under More');
+  await lists('Ash Birch Cedar Trees Fig Date');
+  await own({ Elm: 'more' }, { Elm: null });
+  await menu('Trees', 'Group settings');
+  await settings.getByRole('button', { name: 'Delete group' }).click();
+  await settings.getByRole('button', { name: 'Delete', exact: true }).click();
+  await lists('Ash Birch Cedar Fig Date');
+  await own({ Elm: 'more' });
+  const everyones = async (...list) => { const { teamOrder } = await read(); return list.map(name => teamOrder[id[name]]); };
+  assert.deepEqual(await everyones('Elm', 'Fig'), [4, 4 + 1 / 1024]);
+
+  // Whoever stands still in a group around the one they move there follows the team once it has a place for them.
+  for (const name of ['Gum', 'Hop']) ({ id: id[name] } = await write({ action: 'project', name, members: null, team }));
+  ({ id: id.Herbs } = await write({ action: 'group', name: 'Herbs', projects: [id.Gum, id.Hop], team }));
+  await write({ action: 'order', share: true, order: { [id.Herbs]: 6 }, groups: { [id.Gum]: id.Herbs, [id.Hop]: id.Herbs }, team });
+  await page.reload();
+  await menu('Ash', 'Move to group', 'Herbs');
+  await lists('Birch Cedar Fig Date Herbs');
+  const bare = (...list) => list.map(name => id[name].split(':').at(-1)).sort();
+  await until(async () => { const { order, standing } = await state();
+    assert.deepEqual([Object.keys(order).sort(), Object.keys(standing).sort()], [bare('Elm', 'Ash', 'Gum', 'Hop'), bare('Gum', 'Hop')]); }, 'only the moved one is chosen');
+  await page.getByRole('button', { name: 'Settings and tools' }).click();
+  await page.getByRole('menuitem', { name: 'Set my order for the team' }).click();
+  await page.getByRole('button', { name: 'Set for the team' }).click();
+  await toast.getByText('Everyone starts from this order now').waitFor();
+  await own({});
+  assert.deepEqual((await everyones('Gum', 'Hop', 'Ash', 'Elm')).map(place => typeof place), ['number', 'number', 'number', 'string']);
+
+  // A deleted group shows its projects in their places before the cloud answers, and a move made meanwhile stays where it was put.
+  let answer;
+  const held = new Promise(done => { answer = done; });
+  await page.route('**/api/projects', async route => { if (route.request().postDataJSON()?.remove) await held; await route.fallback(); });
+  await menu('Herbs', 'Group settings');
+  await settings.getByRole('button', { name: 'Delete group' }).click();
+  await settings.getByRole('button', { name: 'Delete', exact: true }).click();
+  await lists('Birch Cedar Fig Date Gum Hop Ash');
+  await menu('Gum', 'Move down');
+  await lists('Birch Cedar Fig Date Hop Gum Ash');
+  answer();
+  await until(async () => assert.deepEqual([(await read()).groups, Object.keys((await state()).order)], [[], bare('Gum')]), 'both are saved');
+  await page.reload();
+  await lists('Birch Cedar Fig Date Hop Gum Ash');
 });
 
 test('an expired session shows no team data and asks to sign in again', async () => {
