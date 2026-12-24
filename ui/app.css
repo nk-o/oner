@@ -517,7 +517,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-more > .o-sign { margin: 0 0 0 3px; }
 /* The edge of a second tile under its logo tells a group from a project. */
 .o-cover { position: relative; display: grid; flex: none; font-style: normal; }
-.o-cover::after { content: ''; position: absolute; inset: auto 4px -3px; height: 2px; border-radius: 0 0 3px 3px; background: #8a8a93; }
+.o-cover::after { content: ''; position: absolute; inset: auto 4px -3px; height: 2px; border-radius: 0 0 3px 3px; background: #7c7c85; }
 .o-logos { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 2px; width: 24px; height: 24px; padding: 3px; border-radius: 7px; background: #e6e6ea; }
 .o-left .o-logos { width: 26px; height: 26px; }
 .option .o-logos { width: 19px; height: 19px; gap: 1px; padding: 2px; border-radius: 5.5px; }
@@ -673,7 +673,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast button { flex: none; min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
-.o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; margin: 0; }
+.o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; max-width: calc(100% - 20px); margin: 0; }
 .o-over { position: relative; z-index: 1; flex: none; height: 0; }
 .o-over > .o-toast { position: absolute; z-index: 1; bottom: 0; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }

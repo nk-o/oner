@@ -118,8 +118,8 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
-    {/* Words that are not saved yet keep them open. */}
-    {about?.group && <Pop label="Group settings" side="right" align="start" className="o-slip" state={[true, () => { if (!document.querySelector('.o-slip [data-dirty]')) setSettings(undefined); }]}
+    {/* In the drawer the message lies under them, with its Undo. */}
+    {about?.group && <Pop label="Group settings" above={drawer ? 62 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
   </aside>
   {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={close}/>}</>;

@@ -98,6 +98,8 @@ function Places({id, node}: {id: string; node: Node}) {
 }
 
 type Spot = {x: number; y: number; row: HTMLElement; record?: string; project?: string; group?: string};
+// Base UI returns the focus to an element named by a function even when the person has clicked into a field meanwhile.
+const away = () => document.activeElement !== document.body && !document.activeElement?.closest('.menu');
 // One menu for the whole page: it opens at the pointer for the record or the project under it. Text, inputs and other links keep the system's menu.
 export function ContextMenu({about}: {about: (project: string) => void}) {
   const {items, projectFor} = useProjects();
@@ -130,7 +132,7 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   return <Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
       anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}
-        finalFocus={() => !node || spot!.row.isConnected || !settings && seat(project?.id ?? node.id, project?.group)}>
+        finalFocus={node && (() => away() ? false : spot!.row.isConnected || !settings && seat(project?.id ?? node.id, project?.group))}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
           <Act label="Group settings" run={() => setSettings(node.id)}/>{line}<Places id={node.id} node={node}/></> : node && project && <>
           <Act label="Project details" run={() => about(project.id)}/>{line}<Places id={project.id} node={node}/>{line}

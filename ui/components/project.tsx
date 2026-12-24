@@ -103,7 +103,8 @@ function EditAbout({kind, hint, save, fresh = false, ...now}: {kind: 'project' |
   const [description,setDescription] = useState(now.description ?? '');
   const {busy, error, send} = useSend();
   if (!was) return <button className="edit-project image-action" onClick={() => { setName(now.name); setDescription(now.description ?? ''); setWas(now); }}>Edit {kind}</button>;
-  return <form className="edit-project" data-dirty={name !== was.name || description !== (was.description ?? '') ? '' : undefined} onSubmit={event => {
+  // A project's details close at a click beside them, so only a group's words are ever left open.
+  return <form className="edit-project" data-dirty={kind === 'group' && (name !== was.name || description !== (was.description ?? '')) ? '' : undefined} onSubmit={event => {
     event.preventDefault();
     void send(async () => { await save(name, description, was); setWas(undefined); });
   }}>
@@ -125,7 +126,7 @@ function EditRule({rule, save, close}: {rule?: Rule; save: (rule: Rule | null) =
   const [mandatory,setMandatory] = useState(rule?.mandatory ?? false);
   const {busy, error, send} = useSend();
   const put = (next: Rule | null) => void send(async () => { await save(next); close(); });
-  return <form className="edit-project" data-dirty={text !== (rule?.text ?? '') ? '' : undefined} onSubmit={event => { event.preventDefault(); put({...rule, text: text.trim(), mandatory}); }}>
+  return <form className="edit-project" data-dirty={text !== (rule?.text ?? '') || mandatory !== (rule?.mandatory ?? false) ? '' : undefined} onSubmit={event => { event.preventDefault(); put({...rule, text: text.trim(), mandatory}); }}>
     <textarea aria-label="Rule" placeholder="What agents do in every project here" value={text} maxLength={10000} autoFocus onChange={event => setText(event.target.value)}/>
     <label className="line"><input type="checkbox" checked={mandatory} onChange={event => setMandatory(event.target.checked)}/>Required</label>
     <div className="actions">{rule && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}

@@ -37,11 +37,13 @@ const moved = (data: Snapshot, {order, into = [], make, drop}: Move): Snapshot =
     projects: data.projects.map(p => groups.has(p.id) ? {...p, group: groups.get(p.id) ?? undefined} : drop && p.group === drop ? {...p, group: undefined} : p)};
 };
 
+const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
+
 function useShelfState() {
   const {items, projects, project, projectFor, workspace, next = [], groups = [], order = {}} = useProjects();
   const {show} = useDesk();
   const held = useRef<string[]>([]);
-  const [settings, setSettings] = useState<string>();
+  const [settings, set] = useState<string>();
   const queued = new Set(next.map(n => (n.scope ?? '') + n.uuid));
   const byProject = Map.groupBy(items, i => i.project);
   const entries = projects.map(p => {
@@ -69,6 +71,11 @@ function useShelfState() {
   const rest = nodes.filter(n => !shown.includes(n)).sort((a, b) => a.name.localeCompare(b.name));
   const ids = main.map(n => n.id);
 
+  /** Opens a group's settings, or closes them. While they hold words that are not saved, they stay. */
+  function setSettings(id?: string) {
+    if (id === settings || !unsaved()) return set(id);
+    if (id) show({text: nodeOf(settings)!.name + ' has unsaved changes'});
+  }
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;
   const write = (body: object, id: string) => post('/api/projects', {operation: crypto.randomUUID(), ...body, ...(scopeOf(id) && {team: workspace(scopeOf(id))!.version})});
   const send = (next: Move) => {
@@ -79,7 +86,8 @@ function useShelfState() {
     // Each place is kept where its project is: on this computer, or in the person's Oner Cloud. They go last: when
     // the rest is refused, the list stays as it was.
     for (const places of Map.groupBy(Object.entries(order).filter(([id]) => canMove(scopeOf(id))), ([id]) => scopeOf(id)).values()) bodies.push([{action: 'order', order: Object.fromEntries(places)}, places[0][0]]);
-    return change(data => moved(data, next), async () => { for (const body of bodies) await write(...body); }, bodies.length > 1);
+    return change(data => moved(data, next), async () => { for (const body of bodies) try { await write(...body); } catch (error) {
+      throw body === bodies[0] ? error : new Error('Only a part of this was saved. ' + (error as Error).message); } }, bodies.length > 1);
   };
   // The first move keeps the list as it stands: from then on nothing comes or goes in it by itself.
   const standing: Order = placed.length ? {} : Object.fromEntries([...rest.map(n => [n.id, 'more']), ...ids.map((id, i) => [id, i + 1])]);
@@ -129,7 +137,7 @@ function useShelfState() {
     move({make: {id, name: 'New group', scope, shared: !!scope, description: '', rules: {}, mine: true}, into: list.map(project => [project, id]),
       order: {...ranked(left.toSpliced(at < 0 ? left.length : from.id === first ? at : at + 1, 0, id), id, ranks), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}},
       (space?.members?.length ?? 0) > 1 ? 'Group made. Everyone in ' + space!.name + ' who sees these projects sees it' : 'Group made');
-    setSettings(id);
+    if (!unsaved()) set(id);
   }
   /** Takes a project out of its group, to the place after it. */
   function leave(id: string) {
