@@ -98,7 +98,7 @@ function Shell() {
   const about = useState(false);
   const opened = !!address, here = JSON.stringify([place, agents]);
   const phone = useMedia('(max-width: 760px)'), record = useRecordStep(phone), [, cleared] = useReducer(n => n + 1, 0);
-  // A message never covers the answers to a question, so it lies above them.
+  // A message never covers the answers to a question, so it lies above them. The open drawer covers the page, so it lies over that.
   const asks = opened && !!item?.question;
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
   const lost = !!place.project && !project;
@@ -128,8 +128,9 @@ function Shell() {
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
-      <Panel open={opened} page={page} size={record} close={() => leave(item)} cleared={cleared}>{address && <Opened item={item} at={address}>{asks && <Toast/>}</Opened>}</Panel>
-      <Dock toast={!asks}/></div>
+      <Panel open={opened} page={page} size={record} close={() => leave(item)} cleared={cleared}>{address && <Opened item={item} at={address}>{asks && !drawer && <Toast/>}</Opened>}</Panel>
+      <Dock toast={!asks && !drawer}/></div>
+    {drawer && <Toast/>}
     {sorting && <Sorter/>}
     <ContextMenu about={id => { if (id !== project?.id) navigate(placePath({project: id, tab: 'today'})); setDrawer(false); about[1](true); }}/>
   </div>;

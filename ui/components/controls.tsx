@@ -62,7 +62,7 @@ export function Pop({trigger, tip, anchor, label, children, side, align = 'end',
   return <Popover.Root open={open} onOpenChange={next => { if (next || !overlaid('.dialog,.menu')) setOpen(next); }}>
     {button && tip ? <Tip disabled={open} side={side} label={tip}>{button}</Tip> : button}
     <Popover.Portal><Popover.Positioner className="overlay" anchor={anchor} side={side} align={align} sideOffset={8} collisionPadding={12}>
-      <Popover.Popup className={'o-pop ' + className} aria-label={label}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</Popover.Popup>
+      <Popover.Popup className={'o-pop ' + className} aria-label={label} finalFocus={anchor && (() => anchor() as HTMLElement | null)}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;
 }

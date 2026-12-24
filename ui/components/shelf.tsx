@@ -74,25 +74,26 @@ function useShelfState() {
   const send = (next: Move) => {
     const {make, drop, into = [], order = {}} = next, bodies: [object, string][] = [];
     if (make) bodies.push([{action: 'group', operation: operationOf(make.id), name: make.name, projects: into.map(([id]) => id)}, make.id]);
-    // Each place is kept where its project is: on this computer, or in the person's Oner Cloud. Places go first: if
-    // the rest is lost on the way, nothing has changed for teammates.
-    for (const places of Map.groupBy(Object.entries(order).filter(([id]) => canMove(scopeOf(id))), ([id]) => scopeOf(id)).values()) bodies.push([{action: 'order', order: Object.fromEntries(places)}, places[0][0]]);
     if (drop) bodies.push([{action: 'group', id: drop, remove: true}, drop]);
     if (!make) for (const [project, group] of into) bodies.push([{action: 'regroup', project, group}, project]);
+    // Each place is kept where its project is: on this computer, or in the person's Oner Cloud. They go last: when
+    // the rest is refused, the list stays as it was.
+    for (const places of Map.groupBy(Object.entries(order).filter(([id]) => canMove(scopeOf(id))), ([id]) => scopeOf(id)).values()) bodies.push([{action: 'order', order: Object.fromEntries(places)}, places[0][0]]);
     return change(data => moved(data, next), async () => { for (const body of bodies) await write(...body); }, bodies.length > 1);
   };
+  // The first move keeps the list as it stands: from then on nothing comes or goes in it by itself.
+  const standing: Order = placed.length ? {} : Object.fromEntries([...rest.map(n => [n.id, 'more']), ...ids.map((id, i) => [id, i + 1])]);
+  const ranks = {...order, ...standing} as Record<string, Rank>;
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
   /** Shows a move at once. With words for it the message offers Undo, which puts back what this move changed. */
-  function move(next: Move, text?: string) {
-    const back: Move = {order: Object.fromEntries(Object.keys(next.order ?? {}).filter(id => id !== next.make?.id).map(id => [id, order[id] ?? null])), drop: next.make?.id,
+  function move({order: places, ...rest}: Move, text?: string) {
+    const next = {...rest, order: {...standing, ...places}};
+    const back: Move = {order: Object.fromEntries(Object.keys(next.order).filter(id => id !== next.make?.id).map(id => [id, order[id] ?? null])), drop: next.make?.id,
       into: (next.into ?? []).map(([id]): [string, string | null] => [id, projectFor(id)?.group ?? null]).filter(([, group]) => group || !next.make)};
     send(next).then(() => text && show({text, undo: () => { show(null); send(back).catch(failed); }}), failed);
   }
-  // The first move keeps the list as it stands: from then on nothing comes or goes in it by itself.
-  const inMain = (list: string[], id: string): Order =>
-    ({...(!placed.length && Object.fromEntries(rest.map(n => [n.id, 'more']))), ...ranked(list, id, order)});
   // The ranks in a group start from its own, so projects that leave it when a teammate deletes it stay near its place.
-  const inGroup = (group: Node, list: string[], id: string) => ranked(list, id, order, rank(group.id) < Infinity ? rank(group.id) : 1e6, 1 / (list.length + 1));
+  const inGroup = (group: Node, list: string[], id: string) => ranked(list, id, ranks, typeof ranks[group.id] === 'number' ? Number(ranks[group.id]) : 1e6, 1 / (list.length + 1));
   const siblings = (id: string) => { const node = nodeOf(id); return node && node.id !== id ? node.list.map(p => p.id) : ids; };
   const beside = (list: string[], id: string, target: string, where: Where) => {
     const others = list.filter(other => other !== id), at = others.indexOf(target);
@@ -114,7 +115,7 @@ function useShelfState() {
     const from = nodeOf(id)!, to = nodeOf(target)!, left = from.id !== id && from;
     if (where === 'into') return to.group ? enter(id, to.id) : group([target, id]);
     if (to.id !== target) return move({order: inGroup(to, beside(to.list.map(p => p.id), id, target, where), id), into: to === left ? [] : [[id, to.id]]}, to === left ? undefined : 'Moved to ' + to.name);
-    move({order: inMain(beside(ids, id, target, where), id), into: left ? [[id, null]] : []}, left ? 'Taken out of ' + left.name : undefined);
+    move({order: ranked(beside(ids, id, target, where), id, ranks), into: left ? [[id, null]] : []}, left ? 'Taken out of ' + left.name : undefined);
   }
   function enter(id: string, target: string) {
     const to = nodeOf(target)!;
@@ -126,16 +127,16 @@ function useShelfState() {
     const id = (scope ? 'team:' + scope + ':' : '') + 'g-' + crypto.randomUUID().replaceAll('-', '');
     const left = ids.filter(other => !list.includes(other)), at = ids.filter(other => other === from.id || !list.includes(other)).indexOf(from.id);
     move({make: {id, name: 'New group', scope, shared: !!scope, description: '', rules: {}, mine: true}, into: list.map(project => [project, id]),
-      order: {...inMain(left.toSpliced(at < 0 ? left.length : from.id === first ? at : at + 1, 0, id), id), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}},
+      order: {...ranked(left.toSpliced(at < 0 ? left.length : from.id === first ? at : at + 1, 0, id), id, ranks), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}},
       (space?.members?.length ?? 0) > 1 ? 'Group made. Everyone in ' + space!.name + ' who sees these projects sees it' : 'Group made');
     setSettings(id);
   }
   /** Takes a project out of its group, to the place after it. */
   function leave(id: string) {
     const from = nodeOf(id)!;
-    move({order: inMain(beside(ids, id, from.id, 'after'), id), into: [[id, null]]}, 'Taken out of ' + from.name);
+    move({order: ranked(beside(ids, id, from.id, 'after'), id, ranks), into: [[id, null]]}, 'Taken out of ' + from.name);
   }
-  const keep = (id: string) => move({order: inMain([...ids, id], id)});
+  const keep = (id: string) => move({order: ranked([...ids, id], id, ranks)});
   function hide(id: string) { move({order: {[id]: 'more'}}, 'Kept under More'); }
   function step(id: string, by: -1 | 1) {
     const list = siblings(id), target = list[list.indexOf(id) + by];
@@ -164,6 +165,9 @@ export function told(list: Entry[]) {
   const asks = list.reduce((sum, p) => sum + p.asks, 0);
   return asks ? asks + ' waiting on you' : list.some(p => p.live) ? 'Agent working' : '';
 }
+/** Where a project or a group is in the page, the first of these ids that is there, else More: for the focus and for what opens beside it. */
+export const seat = (...ids: (string | undefined)[]) => [...ids.map(id => document.querySelector<HTMLElement>(`.o-left :is([data-project="${id}"],[data-group="${id}"])`)),
+  document.querySelector<HTMLElement>('.o-left .o-rest')].find(row => row) ?? null;
 export const Sign = ({list}: {list: Entry[]}) => told(list) ? <em className="o-sign" data-live={!list.some(p => p.asks) || undefined} role="img" aria-label={told(list)}/> : null;
 
 /** A group's own logo, or the first logos inside it; with hardly any, its letter tells more than grey squares. */
@@ -245,13 +249,13 @@ function GroupLine({node, rail}: {node: Node; rail?: boolean}) {
   const [unfolded, unfold] = useState(() => kept('group:' + node.id) === 'open');
   const drag = useDrag(node.id, !rail && unfolded);
   const count = node.list.length + (node.list.length === 1 ? ' project' : ' projects'), here = node.list.some(p => p.id === project?.id);
-  const face = (shut: boolean) => ({type: 'button' as const, className: 'o-proj', 'data-group': node.id, 'data-here': here && shut || undefined, 'aria-label': node.name + ', ' + count, ...drag});
+  const face = (shut: boolean) => ({type: 'button' as const, className: 'o-proj', 'data-group': node.id, 'data-here': here && shut || undefined, 'aria-label': [node.name, count, told(node.list)].filter(Boolean).join(', '), ...drag});
   if (rail) return <Item><Pop side="right" align="start" className="o-fly" label={node.name} tip={[node.name, told(node.list) || count].join(' · ')}
     trigger={<button {...face(true)}><Cover node={node}/><Sign list={node.list}/></button>}>{close => <div onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}>
       <header><h2>{node.name}</h2><button type="button" className="o-act" aria-label="Group settings" onClick={() => { close(); setSettings(node.id); }}><Settings2 size={17}/></button></header>
       <div className="o-list"><Inside node={node}/></div></div>}</Pop></Item>;
-  return <div className="o-nest"><Item name={node.name}><button {...face(!unfolded)} aria-expanded={unfolded} onClick={() => { kept('group:' + node.id, unfolded ? '' : 'open'); unfold(!unfolded); }}>
-    <Cover node={node}/><span>{node.name}</span>{!unfolded && <Sign list={node.list}/>}<ChevronRight size={15}/></button></Item>
+  return <div className="o-nest"><Item name={node.name}><Tip disabled={unfolded || !told(node.list)} side="right" label={told(node.list)}><button {...face(!unfolded)} aria-expanded={unfolded} onClick={() => { kept('group:' + node.id, unfolded ? '' : 'open'); unfold(!unfolded); }}>
+    <Cover node={node}/><span>{node.name}</span>{!unfolded && <Sign list={node.list}/>}<ChevronRight size={15}/></button></Tip></Item>
     {unfolded && <div role="group" aria-label={node.name}><Inside node={node}/></div>}</div>;
 }
 

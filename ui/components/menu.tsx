@@ -7,7 +7,7 @@ import { open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { archived, choices, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Initial, Mark, projectsFor } from './rows';
-import { Cover, useShelf, type Node } from './shelf';
+import { Cover, seat, useShelf, type Node } from './shelf';
 import { Status, statusOptions } from './status';
 
 const Act = ({label, run, danger}: {label: string; run: () => void; danger?: boolean}) =>
@@ -102,7 +102,7 @@ type Spot = {x: number; y: number; row: HTMLElement; record?: string; project?: 
 export function ContextMenu({about}: {about: (project: string) => void}) {
   const {items, projectFor} = useProjects();
   const {chosen, clear, canEdit} = useDesk();
-  const {nodeOf, setSettings} = useShelf();
+  const {nodeOf, settings, setSettings} = useShelf();
   const copy = useCopy(), links = useLinks();
   const [spot, setSpot] = useState<Spot>();
   const [open, setOpen] = useState(false);
@@ -129,7 +129,8 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
   return <Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
-      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}>
+      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}
+        finalFocus={() => !node || spot!.row.isConnected || !settings && seat(project?.id ?? node.id, project?.group)}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
           <Act label="Group settings" run={() => setSettings(node.id)}/>{line}<Places id={node.id} node={node}/></> : node && project && <>
           <Act label="Project details" run={() => about(project.id)}/>{line}<Places id={project.id} node={node}/>{line}

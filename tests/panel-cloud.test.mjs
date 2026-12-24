@@ -223,8 +223,10 @@ test('a project limited to chosen members, and a personal project moved to the c
   assert.ok((await read()).projects.some(p => p.id === 'l-aaaaaaaaaaaa'));
 
   for (const uuid of [recordSeed.uuid, seedling]) assert.equal((await post('/api/projects', { action: 'next', uuid })).status, 200);
-  assert.equal((await post('/api/projects', { action: 'order', order: { 'l-aaaaaaaaaaaa': 2.5 } })).status, 200);
-  const move = await post('/api/projects', { action: 'move', operation: randomUUID(), project: 'l-aaaaaaaaaaaa', team: version });
+  const place = rank => post('/api/projects', { action: 'order', order: { 'l-aaaaaaaaaaaa': rank } });
+  assert.equal((await place(7)).status, 200);
+  // Another tab sorts the project while it moves.
+  const [move] = await Promise.all([post('/api/projects', { action: 'move', operation: randomUUID(), project: 'l-aaaaaaaaaaaa', team: version }), place(2.5)]);
   assert.equal(move.status, 200, JSON.stringify(move.body));
   const cloudData = await state();
   const garden = Object.values(cloudData.projects).find(p => p.name === 'Garden');
@@ -239,7 +241,7 @@ test('a project limited to chosen members, and a personal project moved to the c
   assert.deepEqual([seeds.status, seeds.assignee, seeds.executor], ['In progress', 'Alex Member', 'Amp']);
   // An agent's note moves as a note, so the next agent still finds the handoff.
   assert.deepEqual(seeds.comments.map(c => [c.body, c.agentActivity]), [['Tomatoes first', false], ['Next: order from the second shop', true], ['Red or yellow?', false], ['Red', false]]);
-  // The project stands where it stood in the person's list.
+  // The project stands where the person last put it in the list.
   assert.equal(cloudData.order[garden.id], 2.5);
   // A question keeps its choices and its answer, and Next keeps its order.
   assert.deepEqual([seeds.comments[2].question, seeds.comments[3].answerTo], [{ choices: [{ label: 'Red' }] }, seeds.comments[2].id]);
@@ -293,17 +295,23 @@ test('one list holds local and team projects in the order the person drags them 
   };
   const menu = async (name, ...path) => { await row(name).click({ button: 'right' }); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
   const open = async () => { await page.goto(url('/')); await row('Personal').waitFor(); };
-  const toast = page.locator('.o-toast');
+  const toast = page.locator('.o-toast'), places = async (...ids) => { const { order } = await read(); return ids.map(id => order[id]); };
   await open();
   // Until the first move the list sorts itself: what is next, then the last changed.
   await lists('Personal Fonts Icons Themes Blog');
+  // Hiding one is a first move as well: the rest stays as it stands. Undo lets the list sort itself again.
+  await menu('Blog', 'Keep under More');
+  await lists('Personal Fonts Icons Themes');
+  await until(async () => assert.deepEqual(await places('personal', id.Fonts, id.Icons, id.Themes, id.Blog), [1, 2, 3, 4, 'more']), 'the rest keeps its places');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await lists('Personal Fonts Icons Themes Blog');
+  await until(async () => assert.deepEqual((await places('personal', id.Fonts, id.Icons, id.Themes, id.Blog)).filter(Boolean), []), 'nothing is placed');
 
   // Each store keeps its own places, and what lay under More is kept there.
   await drag(row('Blog'), row('Fonts'), .1);
   await lists('Personal Blog Fonts Icons Themes');
-  await until(async () => assert.equal((await state()).order[id.Themes.split(':').at(-1)], 5), 'the cloud keeps its places');
-  const { order } = await read();
-  assert.deepEqual([order.personal, order[id.Quiet]], [1, 'more']);
+  await until(async () => assert.equal((await state()).order[id.Themes.split(':').at(-1)], 4), 'the cloud keeps its places');
+  await until(async () => assert.deepEqual(await places('personal', id.Quiet), [1, 'more']), 'this computer keeps its places');
   assert.equal(Object.keys((await state()).order).some(key => key === 'personal' || key.startsWith('l-')), false);
 
   // A project dropped on another in passing lands beside it; one that rests there makes a group with it.
@@ -313,9 +321,15 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Personal New group Blog Icons');
   assert.equal(await page.evaluate(() => getSelection().toString()), 'New group');
   await page.keyboard.type('Looks');
-  await page.keyboard.press('Enter');
+  // A click beside the settings keeps them open while they hold words that are not saved.
+  await page.mouse.click(900, 700);
+  assert.equal(await page.getByRole('textbox', { name: 'Group name' }).inputValue(), 'Looks');
+  await page.getByRole('textbox', { name: 'Group name' }).press('Enter');
   await lists('Personal Looks Blog Icons');
+  await page.getByRole('button', { name: 'Edit group' }).waitFor();
   await page.keyboard.press('Escape');
+  const focused = name => until(async () => assert.equal(await row(name).evaluate(e => e === document.activeElement), true), 'the focus is on ' + name);
+  await focused('Looks');
   await until(async () => assert.deepEqual((await read()).groups.map(g => [g.name, g.scope]), [['Looks', scope]]), 'the group is saved');
   // Every place in the rail is the same square, a group included.
   const squares = await nav.locator('.o-proj').evaluateAll(all => all.slice(1).map(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height]; }));
@@ -331,6 +345,7 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Looks Personal Blog Icons');
   await menu('Icons', 'Move to group', 'Looks');
   await lists('Looks Personal Blog');
+  await focused('Looks');
   // The group opens beside the rail, and its own order is sorted there.
   await row('Looks').click();
   const inside = page.getByRole('dialog', { name: 'Looks' }), names = () => inside.locator('[data-project]').evaluateAll(all => all.map(e => e.getAttribute('aria-label')).join(' '));
@@ -366,6 +381,16 @@ test('one list holds local and team projects in the order the person drags them 
   await settings.getByRole('button', { name: 'Save' }).click();
   await settings.getByText('Test on a phone').waitFor();
   await until(async () => assert.deepEqual((await read()).groups.map(g => Object.values(g.rules)), [[{ text: 'Test on a phone', mandatory: true }]]), 'the rule is saved');
+  // A teammate changes one thing while the person has the form open for another, and both stay.
+  const rename = async name => { await settings.getByRole('textbox', { name: 'Group name' }).fill(name); await settings.getByRole('button', { name: 'Save' }).click(); await settings.getByRole('heading', { name, exact: true }).waitFor(); };
+  await settings.getByRole('button', { name: 'Edit group' }).click();
+  await write({ action: 'group', id: (await read()).groups[0].id, description: 'Type and icons', ...team });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await settings.getByText('Type and icons').waitFor();
+  await rename('Looks 2');
+  await until(async () => assert.deepEqual((await read()).groups.map(g => [g.name, g.description]), [['Looks 2', 'Type and icons']]), 'both changes stay');
+  await settings.getByRole('button', { name: 'Edit group' }).click();
+  await rename('Looks');
   await page.keyboard.press('Escape');
   await row('Looks').click();
   await inside.getByRole('link', { name: 'Fonts' }).click();
@@ -373,18 +398,40 @@ test('one list holds local and team projects in the order the person drags them 
   await page.getByRole('dialog', { name: 'About this project' }).getByText('Test on a phone').waitFor();
   await page.keyboard.press('Escape');
 
-  // A move that is refused goes back and says why; a deleted group leaves its projects in its place.
-  await page.route('**/api/projects', route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Try again later' } }) : route.fallback());
-  await drag(row('Personal'), row('Looks'), .1);
+  // A refused move goes back whole and says why; a deleted group leaves its projects in its place.
+  const { order: stood } = await read();
+  await page.route('**/api/projects', route => route.request().postDataJSON()?.action === 'regroup' ? route.fulfill({ status: 409, json: { error: 'Try again later' } }) : route.fallback());
+  await drag(row('Blog'), row('Looks'), .5);
   await toast.getByText('Try again later').waitFor();
   await lists('Looks Blog Personal');
+  assert.deepEqual((await read()).order, stood);
   await page.unrouteAll();
   await menu('Looks', 'Group settings');
   await settings.getByRole('button', { name: 'Delete group' }).click();
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
   await lists('Icons Fonts Blog Personal');
-  await until(async () => assert.equal((await read()).groups.length, 0), 'the group is deleted');
+  await focused('Icons');
+  await until(async () => assert.deepEqual([(await read()).groups, await places(id.Icons, id.Fonts, id.Blog, 'personal')], [[], [1, 2, 3, 4]]), 'the group is deleted');
   await open();
+  await lists('Icons Fonts Blog Personal');
+
+  // A group made from the menu asks for its name at once, and Undo takes it back.
+  await menu('Blog', 'Move to group', 'New group');
+  await page.locator('.menu').first().waitFor({ state: 'detached' });
+  await page.keyboard.type('Alone');
+  await page.keyboard.press('Enter');
+  await lists('Icons Fonts Alone Personal');
+  await page.getByRole('button', { name: 'Edit group' }).waitFor();
+  await page.keyboard.press('Escape');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await lists('Icons Fonts Blog Personal');
+
+  // On a phone the message lies over the open list, so Undo is in reach.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await menu('Fonts', 'Keep under More');
+  await lists('Icons Blog Personal');
+  await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Icons Fonts Blog Personal');
 });
 

@@ -261,7 +261,8 @@ form.edit-project textarea { min-height: 90px; resize: vertical; }
 .info .tag { margin-right: 2px; padding: 1px 6px; border-radius: 6px; background: var(--soft); color: var(--quiet); font-size: 12px; font-weight: 520; }
 .info button.rule { display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 8px 10px; text-align: left; font-size: inherit; font-weight: inherit; }
 .info button.rule:hover { background: var(--soft); }
-.info button.rule > span { white-space: pre-line; }
+.info .rule { white-space: pre-line; }
+form.edit-project input[type=checkbox] { accent-color: #27272b; }
 .info button.rule small { display: block; }
 .info .tag[data-required] { color: #19191b; background: var(--line); }
 .skeleton { animation: skeleton-in .2s .12s both; }

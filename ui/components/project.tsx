@@ -5,7 +5,7 @@ import { ImageButton } from './images';
 import { cap, placePath, useProjects, type Project, type Rule, type Workspace } from './model';
 import { External, Mark, ProjectRow } from './rows';
 import { request } from './settings-api';
-import { Cover, useShelf, type Node } from './shelf';
+import { Cover, seat, useShelf, type Node } from './shelf';
 import { navigate, organize } from './store';
 
 // The Oner Cloud workspace this page can write to, when one is signed in.
@@ -96,21 +96,21 @@ function MoveProject({project,cloud}: {project: Project; cloud: Workspace}) {
   </form>;
 }
 
-// The name and description of a project or a group, `fresh` for one that has only just been made.
-function EditAbout({kind, hint, name: was, description: said = '', save, fresh = false}: {kind: 'project' | 'group'; hint: string; name: string; description?: string; save: (name: string, description: string) => Promise<unknown>; fresh?: boolean}) {
-  const [open,setOpen] = useState(fresh);
-  const [name,setName] = useState(was);
-  const [description,setDescription] = useState(said);
+// The name and description of a project or a group, `fresh` for one that has only just been made. `was` is what the form opened with.
+function EditAbout({kind, hint, save, fresh = false, ...now}: {kind: 'project' | 'group'; hint: string; name: string; description?: string; save: (name: string, description: string, was: {name: string; description?: string}) => Promise<unknown>; fresh?: boolean}) {
+  const [was,setWas] = useState(fresh ? now : undefined);
+  const [name,setName] = useState(now.name);
+  const [description,setDescription] = useState(now.description ?? '');
   const {busy, error, send} = useSend();
-  if (!open) return <button className="edit-project image-action" onClick={() => { setName(was); setDescription(said); setOpen(true); }}>Edit {kind}</button>;
-  return <form className="edit-project" onSubmit={event => {
+  if (!was) return <button className="edit-project image-action" onClick={() => { setName(now.name); setDescription(now.description ?? ''); setWas(now); }}>Edit {kind}</button>;
+  return <form className="edit-project" data-dirty={name !== was.name || description !== (was.description ?? '') ? '' : undefined} onSubmit={event => {
     event.preventDefault();
-    void send(async () => { await save(name, description); setOpen(false); });
+    void send(async () => { await save(name, description, was); setWas(undefined); });
   }}>
     <input aria-label={cap(kind) + ' name'} value={name} maxLength={200} required autoFocus={fresh} onFocus={event => { if (fresh) event.target.select(); }} onChange={event => setName(event.target.value)}/>
     <textarea aria-label={cap(kind) + ' description'} placeholder={hint} value={description} maxLength={5000}
       onChange={event => setDescription(event.target.value)}/>
-    <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+    <div className="actions"><button type="button" disabled={busy} onClick={() => setWas(undefined)}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
     {error && <p role="alert">{error}</p>}
   </form>;
@@ -140,7 +140,7 @@ function DeleteGroup({node, team, close}: {node: Node; team?: string; close: () 
   const [open,setOpen] = useState(false);
   const {busy, error, send} = useSend();
   if (!open) return <button className="edit-project remove-image" onClick={() => setOpen(true)}>Delete group</button>;
-  return <form className="edit-project" onSubmit={event => { event.preventDefault(); void send(async () => { await remove(node.id); close(); }); }}>
+  return <form className="edit-project" onSubmit={event => { event.preventDefault(); void send(async () => { await remove(node.id); close(); if (document.activeElement === document.body) seat(...node.list.map(p => p.id))?.focus(); }); }}>
     <p>Its projects go back to the list. The logo, description and rules of the group are deleted{team ? ' for everyone in ' + team : ''}.</p>
     <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Deleting…' : 'Delete'}</button></div>
@@ -161,7 +161,7 @@ export function GroupInfo({node, close}: {node: Node; close: () => void}) {
     <ImageButton group={group} action="logo" current={group.logo} name={group.name}/>
     {group.description && <p>{group.description}</p>}
     {writable && <EditAbout kind="group" hint="What these projects are for" name={group.name} description={group.description} fresh={group.name === 'New group'}
-      save={(name, description) => edit(group.id, {name: name.trim(), description})}/>}
+      save={(name, description, was) => edit(group.id, {...(name.trim() !== was.name && {name: name.trim()}), ...(description !== was.description && {description})})}/>}
     <h3>Rules for agents in every project here</h3>
     {rules.map(({key, ...said}) => rule === key ? form(key) : writable ? <button key={key} className="rule" onClick={() => setRule(key)}><span><RuleText rule={said}/></span></button> :
       <div key={key} className="rule"><RuleText rule={said}/></div>)}

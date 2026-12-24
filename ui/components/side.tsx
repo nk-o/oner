@@ -8,7 +8,7 @@ import { Initial } from './rows';
 import { Search } from './search';
 import { navigate, wake } from './store';
 import { GroupInfo, NewProject } from './project';
-import { Line, ProjectLine, Sign, told, useMoreDrop, useShelf, type Node } from './shelf';
+import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useShelf, type Node } from './shelf';
 
 function AddProject({children}: {children: ReactElement}) {
   return <Pop label="New project" align="start" trigger={children}>{close => <NewProject done={close}/>}</Pop>;
@@ -109,8 +109,8 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
         <i className="o-all"><Layers size={17}/></i><span>All projects</span></a></Tip>
       <hr/>{main.map(n => <Line key={n.id} node={n} rail={rail}/>)}
       {rail && !rest.length && <AddProject><button type="button" className="o-proj" aria-label="New project"><i className="o-all"><Plus size={18}/></i></button></AddProject>}
-      {!!rest.length && (rail ? <Switcher tip={[more, told(kin)].filter(Boolean).join(' · ')}><button type="button" className="o-proj o-rest" aria-label={more} {...drop}><i className="o-all"><ChevronDown size={18}/></i><Sign list={kin}/></button></Switcher> :
-        <><button type="button" className="o-more o-rest" aria-expanded={all} onClick={() => setAll(!all)} {...drop}>{all ? 'Show fewer' : kin.length + ' more'}<ChevronDown size={14}/>{!all && <Sign list={kin}/>}</button>
+      {!!rest.length && (rail ? <Switcher tip={[more, told(kin)].filter(Boolean).join(' · ')}><button type="button" className="o-proj o-rest" aria-label={[more, told(kin)].filter(Boolean).join(', ')} {...drop}><i className="o-all"><ChevronDown size={18}/></i><Sign list={kin}/></button></Switcher> :
+        <><Tip disabled={all || !told(kin)} side="right" label={told(kin)}><button type="button" className="o-more o-rest" aria-expanded={all} onClick={() => setAll(!all)} {...drop}>{all ? 'Show fewer' : kin.length + ' more'}<ChevronDown size={14}/>{!all && <Sign list={kin}/>}</button></Tip>
           {all && <Rest list={rest}/>}</>)}
     </nav>
     <footer><SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
@@ -118,9 +118,9 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
-    {/* A rule that is not saved yet keeps them open. */}
+    {/* Words that are not saved yet keep them open. */}
     {about?.group && <Pop label="Group settings" side="right" align="start" className="o-slip" state={[true, () => { if (!document.querySelector('.o-slip [data-dirty]')) setSettings(undefined); }]}
-      anchor={() => document.querySelector(`.o-left [data-group="${about.id}"]`) ?? document.querySelector('.o-left .o-rest')}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
+      anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
   </aside>
   {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={close}/>}</>;
 }

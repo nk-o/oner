@@ -60,7 +60,8 @@ function brief(data, here) {
   const records = new Map(), lines = [];
   for (const [id, project] of projects) {
     const list = data.items.filter(i => i.project === project.id && !i.readOnly && !i.agentActivity && !closed(i) && i.bucket !== 'archive');
-    lines.push(`${id} ${project.name}${project.id === here ? ' (open on screen)' : ''}${project.description ? ': ' + project.description.replace(/\s+/g, ' ').slice(0, 160) : ''}`);
+    const about = [project, data.groups?.find(g => g.id === project.group)].flatMap(p => p?.description ? p.description.replace(/\s+/g, ' ').slice(0, 160) : []).join(' · ');
+    lines.push(`${id} ${project.name}${project.id === here ? ' (open on screen)' : ''}${about && ': ' + about}`);
     for (const item of list) {
       const id = 'r' + (records.size + 1);
       records.set(id, item);

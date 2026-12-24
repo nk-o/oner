@@ -104,13 +104,13 @@ export async function moveProject(body) {
       }
     }
     for (const { uuid } of local.next) if (moved.has(uuid)) await api('POST', '/api/next', { body: { record: moved.get(uuid) } });
-    const place = local.order[project.id];
-    if (place !== undefined) await api('POST', '/api/order', { body: { order: { [cloud.id]: place } } });
     // A record changed in another tab meanwhile would hide here without its change in the cloud.
     const now = projects();
     if (fingerprint(now.items, project.id) !== before) {
       return { status: 409, reason: 'conflict', error: 'This project changed during the move. Move it again to send the changes.' };
     }
+    const place = now.order[project.id];
+    if (place !== undefined) await api('POST', '/api/order', { body: { order: { [cloud.id]: place } } });
     const left = now.items.filter(item => item.project === project.id).map(item => item.uuid);
     if (!markMoved(project.id, teamId(cloud.id), left)) {
       return { status: 409, error: 'Changed in another tab. Reload and move the project again.' };
