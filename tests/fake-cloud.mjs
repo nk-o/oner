@@ -84,16 +84,20 @@ function api(method, url, body, bytes, type, headers, origin) {
   }
   // The member's own places, of which only what differs from the workspace's is kept.
   if (path === '/api/order' && method === 'POST') {
+    Object.assign(state.places, body.groups);
+    // A rank given in a group the project has left since is left out.
+    const left = (id) => id in (body.within ?? {}) && body.within[id] !== homeOf(state.projects[id]);
     for (const [id, place] of Object.entries(body.order ?? {})) {
+      if (place !== null && left(id)) continue;
       state.order[id] = place;
       if (place === null) delete state.order[id];
       delete state.standing[id];
     }
     for (const [id, place] of Object.entries(body.standing ?? {})) {
+      if (left(id)) continue;
       if (!(id in state.order)) state.standing[id] = true;
       state.order[id] = place;
     }
-    Object.assign(state.places, body.groups);
     forget();
     return { body: {} };
   }
@@ -134,8 +138,8 @@ function api(method, url, body, bytes, type, headers, origin) {
       if (place !== undefined) {
         const rank = (p) => (typeof state.teamOrder[p.id] === 'number' ? state.teamOrder[p.id] : Infinity);
         const steps = [...new Set(inside.map(rank))].sort((a, b) => a - b), places = inside.map((p) => [p.id, steps.indexOf(rank(p))]);
-        const step = Math.min(1 / 1024, (Math.min(...[...Object.entries(state.teamOrder), ...Object.entries(state.order)].filter(([id, at]) => at > place && !inside.some((p) => p.id === id)).map(([, at]) => at)) - place) / inside.length);
-        for (const [id, i] of places) state.teamOrder[id] = place === 'more' ? place : place + i * step;
+        const step = Math.min(2 ** -20, (place - Math.max(...[...Object.entries(state.teamOrder), ...Object.entries(state.order)].filter(([id, at]) => at < place && !inside.some((p) => p.id === id)).map(([, at]) => at))) / (inside.length + 1));
+        for (const [id, i] of places) state.teamOrder[id] = place === 'more' ? place : place - (inside.length - i) * step;
       }
       // A rank given inside it says nothing of the list its projects go to.
       if (!group.personal) for (const p of Object.values(state.projects)) if (homeOf(p) === m[1]) { delete state.order[p.id]; delete state.standing[p.id]; }

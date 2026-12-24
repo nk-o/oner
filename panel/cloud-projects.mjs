@@ -85,18 +85,19 @@ export async function cloudWrite(body) {
       return { id: body.project };
     }
     // The person's own order of team projects and groups. The owner makes it everyone's with `share`, and
-    // `reset` goes back to that one. `standing` holds the places of those the person did not move.
+    // `reset` goes back to that one. `standing` holds the places of those the person did not move,
+    // `within` the group each rank of a project was given in.
     if (body.action === 'order') {
       if (body.reset) {
         await api('DELETE', '/api/order');
         return {};
       }
       const [places, still] = [body.order, body.standing].map(given => Object.entries(given ?? {}).map(([id, place]) => [cloudId(id), place]));
-      const homes = Object.entries(body.share && body.groups || {}).map(([id, group]) => [cloudId(id), group && cloudId(group)]);
+      const homes = Object.entries((body.share ? body.groups : body.within) ?? {}).map(([id, group]) => [cloudId(id), group && cloudId(group)]);
       if (!places.length && !still.length || [...places, ...still].some(([id]) => !id) || homes.some(([id, group]) => !id || group === undefined)) return invalid;
       const order = Object.fromEntries(places);
       if (body.share) await api('POST', '/api/order/team', { body: { order, groups: Object.fromEntries(homes) } });
-      else await api('POST', '/api/order', { body: { order, standing: Object.fromEntries(still) } });
+      else await api('POST', '/api/order', { body: { order, standing: Object.fromEntries(still), within: Object.fromEntries(homes) } });
       return {};
     }
     // A group of team projects: made with them, changed, or deleted.
