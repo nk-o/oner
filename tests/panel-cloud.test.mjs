@@ -570,6 +570,32 @@ test('one list holds local and team projects in the order the person drags them 
   assert.equal(await page.locator('.o-left[data-open]').count(), 1);
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Icons Fonts Blog Personal');
+  // A refused deletion says more, and the settings that come back leave all of it in sight.
+  await menu('Fonts', 'Move to group', 'New group');
+  await settings.getByRole('textbox', { name: 'Group name' }).fill('Open source packages our plugins and themes are built on');
+  await page.keyboard.press('Enter');
+  await settings.getByRole('button', { name: 'Edit group' }).waitFor();
+  await page.keyboard.press('Escape');
+  await menu('Blog', 'Move to group', 'Open source packages our plugins and themes are built on');
+  await toast.getByText('Moved to Open source').waitFor();
+  await page.route('**/api/projects', route => route.request().postDataJSON()?.remove ? route.fulfill({ status: 409, json: { error: 'The group is in use' } }) : route.fallback());
+  for (const size of [{ width: 390, height: 600 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(size);
+    if (!await settings.count()) await menu('Open source', 'Group settings');
+    await settings.getByRole('button', { name: 'Delete group' }).click();
+    await settings.getByRole('button', { name: 'Delete', exact: true }).click();
+    await toast.getByText('The group is in use. Moved to Open source').waitFor();
+    await settings.waitFor();
+    await until(async () => { const [box, form] = [await toast.boundingBox(), await settings.boundingBox()];
+      assert.ok(box.height > 62 && form.y >= 0 && form.y + form.height <= box.y, JSON.stringify([size, box, form])); }, 'the settings end above the message');
+  }
+  await page.unrouteAll();
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await lists('Icons Open source packages our plugins and themes are built on Blog Personal');
+  await menu('Open source', 'Group settings');
+  await settings.getByRole('button', { name: 'Delete group' }).click();
+  await settings.getByRole('button', { name: 'Delete', exact: true }).click();
+  await lists('Icons Fonts Blog Personal');
 
   // A tap beside a project's details closes them, and the page it opens does not ask about them.
   const touch = await browser.newPage({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference' }), asked = [];
@@ -800,6 +826,19 @@ test('a member starts from the team’s order and keeps only what they change', 
   await until(async () => assert.deepEqual((await read()).groups, []), 'Nook is deleted');
   await page.reload();
   await lists('Fig Ash Birch Cedar Date Hop Gum');
+  // So does one of this computer that stands closer to the group than Oner Cloud knows.
+  await roots('Nook', id.Ash, id.Birch);
+  await everyone({ Fig: 1, Nook: 2, Ash: 2.1, Birch: 2.2, Cedar: 9, Date: 3, Hop: 4, Gum: 5, Elm: 'more' }, 'Nook', 'Ash', 'Birch');
+  await write({ action: 'order', order: { personal: 2 - 2 ** -21 } });
+  await page.reload();
+  await lists('Fig Personal Nook Date Hop Gum Cedar');
+  await drop('Nook');
+  await lists('Fig Personal Ash Birch Date Hop Gum Cedar');
+  await until(async () => assert.deepEqual((await read()).groups, []), 'Nook is deleted again');
+  await page.reload();
+  await lists('Fig Personal Ash Birch Date Hop Gum Cedar');
+  await write({ action: 'order', order: { personal: 'more' } });
+  await write({ action: 'order', order: { [id.Cedar]: 2 }, team });
   // The order set for everyone has no two at one rank, so nobody else finds them another way round.
   await write({ action: 'order', order: { [id.Date]: 4 }, team });
   await page.reload();
@@ -850,8 +889,19 @@ test('a member starts from the team’s order and keeps only what they change', 
   await own({});
   await page.unrouteAll();
 
+  // Once the group is gone the message offers no Undo, also when the places after it were refused.
+  await menu('Birch', 'Move to group', 'Nest');
+  await toast.getByText('Moved to Nest', { exact: true }).waitFor();
+  await until(async () => assert.equal(Object.keys((await state()).places).length, 1), 'the move is saved');
+  await page.route('**/api/projects', route => route.request().postDataJSON()?.action === 'order' ? route.fulfill({ status: 409, json: { error: 'Try again later' } }) : route.fallback());
+  await drop('Nest');
+  await toast.getByText('Only a part of this was saved. Try again later', { exact: true }).waitFor();
+  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+  await page.unrouteAll();
+  await until(async () => assert.deepEqual((await read()).groups, []), 'Nest is deleted');
+  await roots('Nest', id.Fig);
   // Sorted inside a group that its owner has deleted meanwhile, a project stays where everyone finds it.
-  await everyone({ Fig: 1, Ash: 1.5 }, 'Nest', 'Fig', 'Ash');
+  await everyone({ Nest: 1, Fig: 1, Ash: 1.5 }, 'Nest', 'Fig', 'Ash');
   await page.reload();
   await row('Nest').click();
   await lists('Nest Fig Ash Birch Cedar Hop Date Gum');

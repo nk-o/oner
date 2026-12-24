@@ -1,5 +1,5 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { Modal, overlaid, Pop, Tip, useSend } from './controls';
@@ -113,6 +113,9 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, [drawer]);
+  // In the drawer the message lies under the group's settings, which end above the whole of it, with its Undo.
+  const {toast} = useDesk(), [tall, setTall] = useState(0);
+  useLayoutEffect(() => setTall(document.querySelector<HTMLElement>('.o-side > .o-toast')?.offsetHeight ?? 0), [toast, drawer]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
   const rail = width === railWidth && !drawer;
   const start = useRef<{x: number; width: number} | null>(null);
@@ -144,8 +147,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
-    {/* In the drawer the message lies under them, with its Undo. */}
-    {about?.group && <Pop label="Group settings" above={drawer ? 62 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
+    {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
   </aside>
   {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!unsaved()) close(); }}/>}</>;

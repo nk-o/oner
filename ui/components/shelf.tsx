@@ -123,7 +123,7 @@ function useShelfState() {
       if (canMove(scope)) bodies.push([{action: 'order', ...(scope ? {order: here(order), standing: here(still), within} : {order: here({...still, ...order})})}, ids[0]]);
     }
     return change(data => moved(data, next), async () => { for (const body of bodies) try { await write(...body); } catch (error) {
-      throw body === bodies[0] ? error : new Error('Only a part of this was saved. ' + (error as Error).message); } }, bodies.length > 1);
+      throw body === bodies[0] ? error : Object.assign(new Error('Only a part of this was saved. ' + (error as Error).message), {partly: true}); } }, bodies.length > 1);
   };
   // The first move keeps the list as it stands: from then on nothing comes or goes in it by itself.
   const standing: Order = placed.length ? {} : Object.fromEntries([...rest.map(n => [n.id, 'more']), ...ids.map((id, i) => [id, i + 1])]);
@@ -217,11 +217,14 @@ function useShelfState() {
     const places: Order = at < 0 ? all(out, 'more') : placed.length ? {...Object.fromEntries(out.map(project => [project, ranks[project]])), ...ranked(ids.toSpliced(at, 1, ...out), out, ranks)} : all(out, null);
     // The owner follows the places everyone gets, unless they kept something here another way.
     const {still, order: own} = placing(places, out), team = heirs(id), same = out.every(one => one in team) && [id, ...out].every(one => follows(data, one));
+    // Oner Cloud does not know what stands here from elsewhere, so whatever is closer before the group than its projects land makes room.
+    const first = Math.min(...out.map(one => Number(team[one]))), close = same && at > 0 ? ids.slice(0, at).filter(one => scopeOf(one) !== scopeOf(id) && Number(ranks[one]) >= first) : [];
+    const room = placing(close.length ? ranked(ids.toSpliced(at, 1, ...out), close, {...ranks, ...team}) : {}, close);
     if (toast?.about?.includes(id)) show(null); else last.current = undefined;
     leaving.current.add(id);
-    return send({drop: id, team, still, order: {...own, ...back, ...(same && all(out, null))}}).catch(error => {
-      // The group stays, so a move of it, into it or out of it can be undone after all.
-      const move = last.current?.about.includes(id) ? last.current : undefined;
+    return send({drop: id, team, still: {...still, ...room.still}, order: {...own, ...back, ...(same && all(out, null)), ...room.order}}).catch(error => {
+      // Refused, the group stays, so a move of it, into it or out of it can be undone after all.
+      const move = !error.partly && last.current?.about.includes(id) ? last.current : undefined;
       show({text: move ? error.message.replace(/\.?$/, '. ') + move.text : error.message, alert: true, undo: move?.undo, about: [id, ...(move?.about ?? [])]});
       throw error;
     }).finally(() => leaving.current.delete(id));
