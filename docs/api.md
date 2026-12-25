@@ -145,7 +145,22 @@ member who opened a session can renew or end it, and only on a record they can s
 and takes an archived task out of the archive. While another session on the record is live it is refused:
 Oner Cloud answers the code `held` with `details` `{ executor, holder, expiresAt }`. A retry with the same `operation`
 returns the same session and changes nothing on the record. An agent that gives the same `link` as its own
-live session starts again over it, so a thread that lost its session id is not locked out.
+live session starts again over it, so a thread that lost its session id is not locked out. Its answer has
+`brief: { record, project }`, what `read_record` and `read_project` answer.
+
+`end_work` takes `{ session, outcome?, result?, question? }` and needs a `result`, text with a link, or a
+`question: { text, choices }`; without either it is refused and the session goes on. It writes them as
+comments, sets the status and ends the session together, and answers the session with the record's `status`.
+
+| Ended with | Comment | Status |
+| --- | --- | --- |
+| `result`, `outcome: "done"` (the default) | for people | `Done`, unless it was `In review` or closed |
+| `result`, `outcome: "paused"` or `"stopped"` | with `agentActivity` | `Paused`, if it was `In progress` |
+| `question`, also with a `result`, which is then a note for agents | for people | `Needs decision`, unless closed |
+
+A document keeps its status, and so does a record that another session took while this one was silent. A retry
+with the same text answers the same and writes nothing; other text for an ended session is refused, in Oner
+Cloud with the code `ended`.
 
 Changes to `POST /api/projects`:
 

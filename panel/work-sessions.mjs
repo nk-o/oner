@@ -47,6 +47,16 @@ export function openWork({ id, record, recordId, client, executor, link }) {
   return { session, change: saving(raw, [...sessions, session]) };
 }
 
+// Ends a session, as a `change` for the caller to commit. `taken` tells that another one has the record.
+export function closeWork(id, outcome) {
+  const { raw, sessions } = load();
+  const session = sessions.find(s => s.id === id);
+  if (!session || session.endedAt) return { session };
+  const taken = sessions.some(s => s !== session && s.record === session.record && live(s));
+  Object.assign(session, { endedAt: new Date().toISOString(), outcome });
+  return { session, taken, change: saving(raw, sessions) };
+}
+
 export function answer(session) {
   const on = live(session);
   return { session: session.id, record: session.recordId, executor: session.executor, live: on,

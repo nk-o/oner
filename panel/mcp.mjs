@@ -6,7 +6,7 @@ import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
 import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { fileIn, openMedia, readUpload } from './project-media.mjs';
-import { attachMedia, mediaFile, projects as local, startWork } from './projects.mjs';
+import { attachMedia, endWork, mediaFile, projects as local, startWork } from './projects.mjs';
 import { answer, changeWork, isLive, renewWork, workTtlMs } from './work-sessions.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -22,6 +22,11 @@ const fields = {
 const operation = string('Optional. Send the same UUID again to retry a write that applies once');
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
+const choices = { type: 'array', minItems: 1, maxItems: 6, items: object({ label: string('The answer'),
+  status: string('The status the record takes when a person picks this answer', { enum: statuses }) }, ['label']) };
+// A web address, or a Markdown link for work that lives only on this computer.
+const linked = /\w:\/\/\S|\]\([^)\s]/;
+
 class Refusal extends Error {}
 const refuse = message => { throw new Refusal(message); };
 const summary = ({ id, uuid, title, status, kind, bucket, assignee, project }) => ({ id, uuid, title, status, kind, bucket, assignee, project });
@@ -29,6 +34,13 @@ const current = item => !item.agentActivity && item.bucket !== 'archive' && (!cl
 
 function project(state, id) {
   return state.projects.find(p => p.id === id) ?? refuse(`No local project ${id}. Use list_projects.`);
+}
+
+function detail(state, id) {
+  const { name, description, group: inside } = project(state, id);
+  const group = state.groups.find(g => g.id === inside);
+  return { id, name, purpose: description ?? null, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
+    open: state.items.filter(item => item.project === id && current(item)).length };
 }
 
 function record(state, id) {
@@ -61,13 +73,7 @@ const tools = {
   read_project: {
     summary: "Read a project with its people, open record count and group, whose purpose and rules hold for the project too",
     input: object({ id: string('Project id') }, ['id']),
-    run: ({ id }) => {
-      const state = local();
-      const { name, description, group: inside } = project(state, id);
-      const group = state.groups.find(g => g.id === inside);
-      return { id, name, purpose: description ?? null, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
-        open: state.items.filter(item => item.project === id && current(item)).length };
-    },
+    run: ({ id }) => detail(local(), id),
   },
   create_project: {
     summary: 'Create a project on this computer',
@@ -156,8 +162,7 @@ const tools = {
     summary: 'Add a comment to a record. To ask a person something, give `question` with ready answers: the record then waits at the top of their Today until they answer, and report_work or read_record returns the answer. With agentActivity true it is a note for agents: the app hides it from people, and read_record returns it to the next agent. A comment a person asked you to write, a question, or a result stays visible',
     input: object({ id: string('Record id or uuid'), operation, text: string('Markdown text'), agentActivity: { type: 'boolean' },
       executor: string('Who writes, as "Agent · Model", such as "Amp · Claude Opus 5.5"; required from an agent'),
-      question: { ...object({ choices: { type: 'array', minItems: 1, maxItems: 6, items: object({ label: string('The answer'),
-        status: string('The status the record takes when a person picks this answer', { enum: statuses }) }, ['label']) } }, ['choices']),
+      question: { ...object({ choices }, ['choices']),
         description: 'Makes the comment a question; a person picks a choice or writes their own' },
       answerTo: string('The id of the question this comment answers'),
       choice: string('The label of the picked choice, whose status the record then takes') }, ['id', 'text']),
@@ -170,7 +175,7 @@ const tools = {
     },
   },
   start_work: {
-    summary: `Take a record to work on now. It sets the status to In progress and the executor, so neither needs an edit, and is refused while another session works on the record. Oner shows Working until you call end_work, or until ${workTtlMs / 60_000} minutes pass without report_work or a write of yours to the record`,
+    summary: `Take a record to work on now. It sets the status to In progress and the executor, so neither needs an edit, and is refused while another session works on the record. Oner shows Working until you call end_work, or until ${workTtlMs / 60_000} minutes pass without report_work or a write of yours to the record. The brief holds the record and its project as read_record and read_project give them: the goal, earlier decisions, answers and notes, and the rules to follow`,
     input: object({ id: string('Record id or uuid'), operation: string('Becomes the session id; a retry returns the same session'),
       executor: fields.executor, link: string('The session doing the work, such as the thread URL; the same one may start again over its own live session') }, ['id', 'executor']),
     run: ({ id, operation: op = randomUUID(), executor, link = null }) => {
@@ -180,7 +185,8 @@ const tools = {
       const { held, session: started } = written(startWork({ id: session, record: uuid, recordId, client, executor: executor.trim(), link }));
       if (held) refuse(`${held.executor} is working on this record. Take another one, or try again after ${answer(held).expiresAt} if that session goes silent.`);
       if (started.record !== uuid) refuse('This operation id belongs to another work session.');
-      return answer(started);
+      const state = local(), found = record(state, uuid);
+      return { ...answer(started), brief: { record: found, project: detail(state, found.project) } };
     },
   },
   report_work: {
@@ -205,13 +211,19 @@ const tools = {
     run: () => ({ next: local().next.map(({ uuid }) => uuid) }),
   },
   end_work: {
-    summary: 'End your work session when the work is done, paused or stopped',
-    input: object({ session: string('The id start_work returned'), outcome: string('How it ended', { enum: ['done', 'paused', 'stopped'] }) }, ['session']),
-    run: ({ session, outcome = 'done' }) => answer(changeWork(sessions => {
-      const found = sessions.find(s => s.id === session) ?? refuse('No such work session.');
-      if (!found.endedAt) Object.assign(found, { endedAt: new Date().toISOString(), outcome });
-      return found;
-    })),
+    summary: 'Finish your work on a record: write what came of it, or ask a person what the work waits on, set the status and end the session, all at once. `done` shows the result to people and sets Done; `paused` and `stopped` leave the record open, keep the result as a note for the next agent and set Paused; a question sets Needs decision. In review and a closed status you set before stay',
+    input: object({ session: string('The id start_work returned'),
+      outcome: string('done when left out, or paused with a question', { enum: ['done', 'paused', 'stopped'] }),
+      result: string('Markdown text with a link to the pull request, release or thread. With done, what people get now; otherwise what is done and what comes next. Required without a question'),
+      question: { ...object({ text: string('Markdown text'), choices }, ['text', 'choices']), description: 'What a person has to decide or do before the work can go on' } }, ['session']),
+    run: ({ session, question, outcome = question ? 'paused' : 'done', result }) => {
+      if (result === undefined && !question) refuse('Say how the work ended: `result`, text with a link to the pull request, release or thread, or `question`, such as { "text": "Ship it?", "choices": [{ "label": "Yes", "status": "Paused" }] }.');
+      if (result !== undefined && !linked.test(result)) refuse('Add a link to the pull request, release or thread to the result.');
+      if (question && outcome === 'done') refuse('Work that waits on a question is paused.');
+      const ended = written(endWork({ id: session, client, outcome, result: result?.trim(),
+        question: question && { ...question, text: String(question.text ?? '').trim() } }));
+      return { ...answer(ended.session), status: ended.status };
+    },
   },
 };
 

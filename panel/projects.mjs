@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { constants, lstatSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { changeImage, imageAction, privateImages, privateLogo } from './project-
 import { mediaTypes, saveProjectMedia, typeOf } from './project-media.mjs';
 import { catalogItems, imported, pilot, present, read, readChanges, readRoster, saveLocal, submissionDigest, workFolder } from './project-storage.mjs';
 import { workspaceRoot } from './workspace.mjs';
-import { liveWork, openWork } from './work-sessions.mjs';
+import { closeWork, liveWork, openWork } from './work-sessions.mjs';
 
 export const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const conflict = { status: 409, error: 'Changed in another tab. Copy your draft and reload to compare.' };
@@ -289,8 +290,8 @@ export function projects(body) {
 
 // Personal projects and records, kept on this computer. Edits a former Git team workspace
 // left for its records are not shown: Oner Cloud holds team records now. Nothing when another
-// process changed local.json meanwhile.
-function readOrChange(body, also) {
+// process changed local.json meanwhile. `more` changes of the same record are saved together with `body`.
+function readOrChange(body, also, more = []) {
   const root = workFolder(workspaceRoot());
   const warnings = [];
   const { raw, changes: local } = readChanges(root);
@@ -360,8 +361,11 @@ function readOrChange(body, also) {
     receipts[body.operation] = digest;
   }
   const localChanges = { ...local, edits: local.edits.filter(edit => !edit.scope) };
-  const result = apply(body, items, localChanges, available, roster);
-  if (result.error) return result;
+  let result;
+  for (const change of [body, ...more]) {
+    result = apply(change, items, localChanges, available, roster);
+    if (result.error) return result;
+  }
   const edit = localChanges.edits.find(row => row.uuid === body.uuid);
   if (edit && !edits.has(body.uuid)) {
     if (importedItems.has(body.uuid)) edit.sourceProject = importedItems.get(body.uuid).project;
@@ -384,6 +388,36 @@ export function startWork(start) {
     const result = readOrChange({ action: 'edit', uuid: item.uuid, before, changes }, [change]);
     if (result && !result.error) return opened;
     if (result && result.status !== 409) return result;
+  }
+  return changed;
+}
+
+// An agent finishes its work on a record. What came of it, the status and the end of the session are
+// saved together, so a retry finds the text it wrote. A status set meanwhile stays, and so does the
+// one of another session that took the record while this one was silent.
+export function endWork({ id, client, outcome, result, question }) {
+  for (let tries = 0; tries < 5; tries++) {
+    const { session, taken, change } = closeWork(id, outcome);
+    if (!session) return { error: 'No such work session.' };
+    const item = projects().items.find(row => row.uuid === session.record);
+    if (!item) return missing;
+    if (!change) {
+      const saved = item.comments.filter(c => c.createdAt >= session.startedAt).map(c => c.body);
+      return [result, question?.text].every(text => text === undefined || saved.includes(text)) ? { session, status: item.status }
+        : { error: 'This work session had already ended, so nothing was written. Call start_work again, then end_work.' };
+    }
+    const comment = { action: 'comment', uuid: item.uuid, client, executor: session.executor };
+    const changes = [
+      ...(result === undefined ? [] : [{ ...comment, id: randomUUID(), text: result, agentActivity: outcome !== 'done' }]),
+      ...(question ? [{ ...comment, id: randomUUID(), text: question.text, question: { choices: question.choices } }] : []),
+    ];
+    const status = question ? 'Needs decision' : outcome === 'done' ? 'Done' : 'Paused';
+    const moves = question ? !closed(item) : outcome === 'done' ? !closed(item) && item.status !== 'In review' : item.status === 'In progress';
+    if (moves && !taken && !isDocument(item.kind)) changes.push({ action: 'edit', uuid: item.uuid, before: { status: item.status }, changes: { status } });
+    const [first, ...more] = changes;
+    const saved = readOrChange(first, [change], more);
+    if (saved && !saved.error) return { session, status: projects().items.find(row => row.uuid === item.uuid).status };
+    if (saved && saved.status !== 409) return saved;
   }
   return changed;
 }
