@@ -1,7 +1,8 @@
-import { Editor } from '@tiptap/core';
-import { Slice } from '@tiptap/pm/model';
+import { Editor, getSchema } from '@tiptap/core';
+import { DOMSerializer, Slice } from '@tiptap/pm/model';
 import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
+import { Transform } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { addRowAfter, addRowBefore, addColumnBefore, addColumnAfter, deleteRow, deleteColumn, deleteTable, selectedRect } from '@tiptap/pm/tables';
 import { bareLink } from './link.js';
@@ -17,10 +18,30 @@ function bareLinks(doc, resolve) {
       const url = bareLink(match[0]);
       const href = resolve(url);
       const from = pos + match.index;
-      if (href) links.push(Decoration.inline(from, from + url.length, { nodeName:'a', href, target:'_blank', rel:'noreferrer' }));
+      if (href) links.push({ from, to: from + url.length, url, href });
     }
   });
-  return DecorationSet.create(doc, links);
+  return links;
+}
+
+let schema, address;
+// The text to read, as plain elements. An editor for each comment would freeze a long discussion, and
+// a selection could not leave the one it began in.
+export function reading(source, resolve) {
+  address = resolve;
+  schema ??= getSchema(extensions((...link) => address(...link)));
+  const doc = schema.nodeFromJSON(parse(source));
+  const linked = new Transform(doc);
+  for (const { from, to, url } of bareLinks(doc, resolve)) linked.addMark(from, to, schema.marks.link.create({ href: url }));
+  const text = DOMSerializer.fromSchema(schema).serializeFragment(linked.doc.content);
+  for (const item of text.querySelectorAll('li[data-checked]')) {
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', disabled: true, checked: item.dataset.checked === 'true' });
+    const words = document.createElement('div');
+    words.append(...item.childNodes);
+    box.setAttribute('aria-label', words.firstChild.textContent || 'Task');
+    item.append(box, words);
+  }
+  return text;
 }
 
 const tableActions = {
@@ -38,7 +59,11 @@ export function markdown(host, source, onChange, resolve, editable, onFiles, ope
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Description', 'aria-multiline': 'true', class: 'prose' },
       decorations({ doc }) {
-        if (last !== doc) { last = doc; cache = bareLinks(doc, resolve); }
+        if (last !== doc) {
+          last = doc;
+          cache = DecorationSet.create(doc, bareLinks(doc, resolve).map(({ from, to, href }) =>
+            Decoration.inline(from, to, { nodeName:'a', href, target:'_blank', rel:'noreferrer' })));
+        }
         return cache;
       },
       clipboardTextSerializer: slice => sourceOf(slice.content),

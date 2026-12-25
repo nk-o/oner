@@ -1,38 +1,25 @@
 import { ChevronDown } from 'lucide-react';
 import { Status } from './status';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs';
-import { bareLink } from './link';
 import { Description } from './editor';
 import { useDesk } from './desk';
 import { DraftCopy, Edit } from './forms';
 import { agents, clean, Context, placePath, recordPath, useProjects, when, type Project, type RecordItem } from './model';
 import { Agent, External, Initial, ItemRow } from './rows';
+import { loadMarkdown, markdownModule } from './store';
 import { desktop } from './settings-desktop';
 
-function TextBlock({text,item}: {text:string; item:RecordItem}) {
-  return <div className="prose">{clean(text).split('\n').map((line,i) => {
-    const heading = /^#{1,6}\s+/.exec(line);
-    const Tag = heading ? 'h3' : 'p';
-    const content = line.slice(heading?.[0].length || 0);
-    const parts: ReactNode[] = [];
-    let at = 0;
-    for (const m of content.matchAll(/!?\[([^\]\n]*)\]\(((?:https?:\/\/|\/project-media\/|\/files\/|\/project\/|\/(?:local\/)?(?:task|doc)\/)[^)\s]+|\/projects(?:[?#](?:[^\s()]|\([^)]*\))+)?)\)|https?:\/\/[^\s<>]+|(?<![\w~/-])(?:\/project-media\/[^\s<>]+|\/projects(?:[?#][^\s<>]+)?(?![\w/-]|\.[\w/-]))|\*\*([^*]+)\*\*|\x60([^\x60]+)\x60/g)) {
-      parts.push(content.slice(at,m.index));
-      if (m[3]) parts.push(<strong key={at}>{m[3]}</strong>);
-      else if (m[4]) parts.push(<code key={at}>{m[4]}</code>);
-      else {
-        const raw = m[2] || bareLink(m[0]);
-        const href = contentLink(raw,item);
-        const image = m[0].startsWith('!') && href?.startsWith('/project-media/') && /\.(png|jpg|webp|gif)(?:[?#]|$)/.test(href);
-        parts.push(!href ? m[0] : image ? <img key={at} src={href} alt={m[1]} loading="lazy"/> :
-          <a key={at} href={href} target="_blank" rel="noreferrer">{m[1] || href}</a>);
-        if (!m[2] && href) parts.push(m[0].slice(raw.length));
-      }
-      at = m.index + m[0].length;
-    }
-    return <Tag key={i}>{parts}{content.slice(at)}</Tag>;
-  })}</div>;
+// A comment reads as it was written until the module that draws it is here, and when that cannot load.
+function CommentText({text,item}: {text:string; item:RecordItem}) {
+  const host = useRef<HTMLDivElement>(null);
+  const body = clean(text);
+  const [ready,setReady] = useState(!!markdownModule);
+  useEffect(() => { if (!ready) loadMarkdown().then(() => setReady(true),() => {}); },[ready]);
+  useLayoutEffect(() => {
+    if (ready) host.current!.replaceChildren(markdownModule!.reading(body,(href:string) => contentLink(href,item)));
+  },[body,ready,item.scope]);
+  return <div className="prose" ref={host}>{ready ? null : body}</div>;
 }
 
 /** Addresses that open elsewhere: team work on the web, where everyone in the team can open it, local work in the app that keeps it. */
@@ -86,7 +73,7 @@ export function Comment({comment,item}: {comment: RecordItem['comments'][number]
       <span className="who">{agent}<small>for {comment.author}</small></span></> :
       <><Initial name={comment.author} scope={item.scope}/><span>{comment.author}</span></>}
       <small>{when(comment.createdAt)}</small>{comment.agentActivity && <span className="note-tag">Note</span>}</div>
-    <TextBlock text={comment.body} item={item}/>
+    <CommentText text={comment.body} item={item}/>
   </section>;
 }
 

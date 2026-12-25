@@ -9,10 +9,12 @@ const html = Object.fromEntries(Object.entries(tags).map(([tag, type]) => [type,
 function inline(value, marks = [], depth = 0) {
   if (depth > 12) return text(value, marks);
   const result = [];
-  const tokens = /<!--[\s\S]*?(?:-->|$)|\\[<\\*_`~[\]()!|#>+.-]|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|(!?)\[((?:\\.|[^\[\]\\])*)\]\([ \t]*(<[^<>\n]+>|(?:[^\s()\\]|\\.|\([^()]*\))+)(?:[ \t]+("[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*\)|<(strong|em|s|u|code)>((?:\\.|[^\\])+?)<\/\7>|<br\s*\/?>|(?<![*_/])(\*{1,3}|(?<!\w)_{1,3}|~~)(?!\s)(.+?)(?<!\s)\9(?![*/_])/gi;
+  // A plain address is read whole, so the _ in it marks nothing.
+  const tokens = /https?:\/\/[^\s<>*~`[\]()\\]+|<!--[\s\S]*?(?:-->|$)|\\[<\\*_`~[\]()!|#>+.-]|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|(!?)\[((?:\\.|[^\[\]\\])*)\]\([ \t]*(<[^<>\n]+>|(?:[^\s()\\]|\\.|\([^()]*\))+)(?:[ \t]+("[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*\)|<(strong|em|s|u|code)>((?:\\.|[^\\])+?)<\/\7>|<br\s*\/?>|(?<![*_/])(\*{1,3}|(?<!\w)_{1,3}|~~)(?!\s)(.+?)(?<!\s)\9(?![*/_])/gi;
   let at = 0;
   for (const match of value.matchAll(tokens)) {
     const [raw, ticks, code, image, label, href, title, tag, body, marker, content] = match;
+    if (/^http/i.test(raw)) continue;
     result.push(...text(value.slice(at, match.index), marks));
     if (ticks) {
       const padded = code.startsWith(' ') && code.endsWith(' ') && code.trim();
