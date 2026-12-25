@@ -23,11 +23,28 @@ export function changeWork(change) {
   for (let tries = 0; tries < 5; tries++) {
     const { raw, sessions } = load();
     const result = change(sessions);
-    // Ended and silent sessions only matter for a day; dropping them keeps the file small.
-    const kept = sessions.filter(s => Date.now() - Date.parse(s.endedAt ?? s.seenAt) < 24 * 60 * 60 * 1000);
-    if (commit([{ file: file(), raw, next: JSON.stringify({ sessions: kept }) }], [file() + '.lock'])) return result;
+    if (commit([saving(raw, sessions)], [file() + '.lock'])) return result;
   }
   throw new Error('Work sessions kept changing. Try again.');
+}
+
+// Ended and silent sessions only matter for a day; dropping them keeps the file small.
+const saving = (raw, sessions) => ({ file: file(), raw, next: JSON.stringify({
+  sessions: sessions.filter(s => Date.now() - Date.parse(s.endedAt ?? s.seenAt) < 24 * 60 * 60 * 1000) }) });
+
+// Opens a session on a record nobody else works on, as a `change` for the caller to commit. A retry
+// finds its own session, and a thread that lost its session id starts again over its live one.
+export function openWork({ id, record, recordId, client, executor, link }) {
+  const { raw, sessions } = load();
+  const found = sessions.find(s => s.id === id);
+  if (found) return { session: found };
+  const others = sessions.filter(s => s.record === record && live(s));
+  const held = others.find(s => !link || s.link !== link || (s.client ?? null) !== client);
+  if (held) return { held };
+  const at = new Date().toISOString();
+  for (const s of others) Object.assign(s, { endedAt: at, outcome: 'stopped' });
+  const session = { id, record, recordId, client, executor, link, startedAt: at, seenAt: at, endedAt: null, outcome: null };
+  return { session, change: saving(raw, [...sessions, session]) };
 }
 
 export function answer(session) {
