@@ -6,7 +6,7 @@ import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
 import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { fileIn, openMedia, readUpload } from './project-media.mjs';
-import { attachMedia, mediaFile, projects as local } from './projects.mjs';
+import { attachMedia, mediaFile, projects as local, startWork } from './projects.mjs';
 import { answer, changeWork, isLive, renewWork, workTtlMs } from './work-sessions.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -170,22 +170,17 @@ const tools = {
     },
   },
   start_work: {
-    summary: `Show that you are working on a record now. Oner shows Working until you call end_work, or until ${workTtlMs / 60_000} minutes pass without report_work or a write of yours to the record`,
+    summary: `Take a record to work on now. It sets the status to In progress and the executor, so neither needs an edit, and is refused while another session works on the record. Oner shows Working until you call end_work, or until ${workTtlMs / 60_000} minutes pass without report_work or a write of yours to the record`,
     input: object({ id: string('Record id or uuid'), operation: string('Becomes the session id; a retry returns the same session'),
-      executor: fields.executor, link: string('The session doing the work, such as the thread URL') }, ['id', 'executor']),
+      executor: fields.executor, link: string('The session doing the work, such as the thread URL; the same one may start again over its own live session') }, ['id', 'executor']),
     run: ({ id, operation: op = randomUUID(), executor, link = null }) => {
       if (!executor?.trim()) refuse('Give an executor, such as "Amp · Claude Opus 5.5".');
       const { uuid, id: recordId } = record(local(), id);
       const session = 'w-' + op.replaceAll('-', '').toLowerCase();
-      return answer(changeWork(sessions => {
-        const found = sessions.find(s => s.id === session);
-        if (found && found.record !== uuid) refuse('This operation id belongs to another work session.');
-        if (found) return found;
-        const at = new Date().toISOString();
-        const created = { id: session, record: uuid, recordId, client, executor: executor.trim(), link, startedAt: at, seenAt: at, endedAt: null, outcome: null };
-        sessions.push(created);
-        return created;
-      }));
+      const { held, session: started } = written(startWork({ id: session, record: uuid, recordId, client, executor: executor.trim(), link }));
+      if (held) refuse(`${held.executor} is working on this record. Take another one, or try again after ${answer(held).expiresAt} if that session goes silent.`);
+      if (started.record !== uuid) refuse('This operation id belongs to another work session.');
+      return answer(started);
     },
   },
   report_work: {

@@ -34,9 +34,10 @@ export function readChanges(folder) {
   return { raw, changes };
 }
 
-export function saveLocal(folder, raw, changes) {
-  const file = join(folder, 'local.json');
-  return commit([{ file, raw, next: JSON.stringify(changes) }], [file + '.lock']);
+// `also` are changes to other files, saved after the records and only with them.
+export function saveLocal(folder, raw, changes, also = []) {
+  const all = [{ file: join(folder, 'local.json'), raw, next: JSON.stringify(changes) }, ...also];
+  return commit(all, all.map(({ file }) => file + '.lock'));
 }
 
 export function read(path) {

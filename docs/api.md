@@ -141,6 +141,12 @@ opens a session with the MCP tool `start_work`, keeps it live with `report_work`
 of its own on the record, and closes it with `end_work`; 15 minutes of silence end it too. Only the
 member who opened a session can renew or end it, and only on a record they can see.
 
+`start_work` also sets the record's `executor` and, except on a document, its status to `In progress`,
+and takes an archived task out of the archive. While another session on the record is live it is refused:
+Oner Cloud answers the code `held` with `details` `{ executor, holder, expiresAt }`. A retry with the same `operation`
+returns the same session and changes nothing on the record. An agent that gives the same `link` as its own
+live session starts again over it, so a thread that lost its session id is not locked out.
+
 Changes to `POST /api/projects`:
 
 | `action` | Fields | Where |

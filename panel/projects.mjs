@@ -2,14 +2,14 @@ import { constants, lstatSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { buckets, closed, homeBucket, isMedia, kinds, priorities, priorityLevel, priorityOf, statuses } from '../ui/project-model.mjs';
+import { buckets, closed, homeBucket, isDocument, isMedia, kinds, priorities, priorityLevel, priorityOf, statuses } from '../ui/project-model.mjs';
 import { changeDesk, readDesk } from './desk.mjs';
 import { archiveMark, archiveState, fileRecords, storedBucket } from './project-archive.mjs';
 import { changeImage, imageAction, privateImages, privateLogo } from './project-images.mjs';
 import { mediaTypes, saveProjectMedia, typeOf } from './project-media.mjs';
 import { catalogItems, imported, pilot, present, read, readChanges, readRoster, saveLocal, submissionDigest, workFolder } from './project-storage.mjs';
 import { workspaceRoot } from './workspace.mjs';
-import { liveWork } from './work-sessions.mjs';
+import { liveWork, openWork } from './work-sessions.mjs';
 
 export const requestId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const conflict = { status: 409, error: 'Changed in another tab. Copy your draft and reload to compare.' };
@@ -290,7 +290,7 @@ export function projects(body) {
 // Personal projects and records, kept on this computer. Edits a former Git team workspace
 // left for its records are not shown: Oner Cloud holds team records now. Nothing when another
 // process changed local.json meanwhile.
-function readOrChange(body) {
+function readOrChange(body, also) {
   const root = workFolder(workspaceRoot());
   const warnings = [];
   const { raw, changes: local } = readChanges(root);
@@ -367,7 +367,25 @@ function readOrChange(body) {
     if (importedItems.has(body.uuid)) edit.sourceProject = importedItems.get(body.uuid).project;
     local.edits.push(edit);
   }
-  return saveLocal(root, raw, local) ? result : undefined;
+  return saveLocal(root, raw, local, also) ? result : undefined;
+}
+
+// An agent takes a record. Its session is saved together with the status and the executor, so of two
+// agents that start at once one gets it, and a retry leaves the record as it is by then.
+export function startWork(start) {
+  for (let tries = 0; tries < 5; tries++) {
+    const { change, ...opened } = openWork(start);
+    if (!change) return opened;
+    const item = projects().items.find(row => row.uuid === start.record);
+    if (!item) return missing;
+    // A document has no progress to show.
+    const changes = { executor: start.executor, ...(!isDocument(item.kind) && { status: 'In progress', ...(item.archivedAt && { bucket: 'work' }) }) };
+    const before = { executor: item.executor ?? null, status: item.status, bucket: item.bucket };
+    const result = readOrChange({ action: 'edit', uuid: item.uuid, before, changes }, [change]);
+    if (result && !result.error) return opened;
+    if (result && result.status !== 409) return result;
+  }
+  return changed;
 }
 
 // Hides a project's records once Oner Cloud holds them. A retry adds the records it moved.
