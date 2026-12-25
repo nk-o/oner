@@ -216,8 +216,8 @@ test('ending work saves the result, the status and the end of the session togeth
 
   // Without a result with a link, or a question, the work goes on and the agent learns what to give.
   const one = await begin();
-  for (const args of [{}, { outcome: 'paused' }, { result: 'All done' }, { outcome: 'done', result, question }, { question: { text: 'Which bed?', choices: [] } }]) {
-    assert.match((await amp.call('end_work', { session: one.session, ...args })).error, /result|question/i, JSON.stringify(args));
+  for (const args of [{}, { outcome: 'paused' }, { result: 'All done' }, { outcome: 'done', result, question }, { outcome: 'completed', result }, { question: { text: 'Which bed?', choices: [] } }]) {
+    assert.match((await amp.call('end_work', { session: one.session, ...args })).error, /result|question|outcome/i, JSON.stringify(args));
   }
   assert.deepEqual([(await read(one.uuid)).status, await notes(one.uuid)], ['In progress', []]);
   assert.equal((await amp.call('report_work', { session: one.session })).live, true);
@@ -248,6 +248,12 @@ test('ending work saves the result, the status and the end of the session togeth
   assert.equal((await amp.call('end_work', { session: slow.session, result })).status, 'In progress');
   assert.equal((await notes(slow.uuid)).length, 1);
   assert.equal((await codex.call('report_work', { session: next })).live, true);
+  const late = await begin();
+  silence(late.session);
+  const between = await codex.call('start_work', { id: late.uuid, executor: 'Codex · GPT-6.2 Sol' });
+  await codex.call('end_work', { session: between.session, question });
+  assert.equal((await amp.call('end_work', { session: late.session, result })).status, 'Needs decision');
+  assert.equal((await read(late.uuid)).question.text, 'Which bed?');
 });
 
 test('Next keeps its order and drops finished work, and notes stay as written', async t => {

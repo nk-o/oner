@@ -24,8 +24,9 @@ const object = (properties, required = []) => ({ type: 'object', properties, req
 
 const choices = { type: 'array', minItems: 1, maxItems: 6, items: object({ label: string('The answer'),
   status: string('The status the record takes when a person picks this answer', { enum: statuses }) }, ['label']) };
+const outcomes = ['done', 'paused', 'stopped'];
 // A web address, or a Markdown link for work that lives only on this computer.
-const linked = /\w:\/\/\S|\]\([^)\s]/;
+const linked = /\w:\/\/\S|\]\([^)\s][^)]*\)/;
 
 class Refusal extends Error {}
 const refuse = message => { throw new Refusal(message); };
@@ -213,12 +214,13 @@ const tools = {
   end_work: {
     summary: 'Finish your work on a record: write what came of it, or ask a person what the work waits on, set the status and end the session, all at once. `done` shows the result to people and sets Done; `paused` and `stopped` leave the record open, keep the result as a note for the next agent and set Paused; a question sets Needs decision. In review and a closed status you set before stay',
     input: object({ session: string('The id start_work returned'),
-      outcome: string('done when left out, or paused with a question', { enum: ['done', 'paused', 'stopped'] }),
+      outcome: string('done when left out, or paused with a question', { enum: outcomes }),
       result: string('Markdown text with a link to the pull request, release or thread. With done, what people get now; otherwise what is done and what comes next. Required without a question'),
       question: { ...object({ text: string('Markdown text'), choices }, ['text', 'choices']), description: 'What a person has to decide or do before the work can go on' } }, ['session']),
     run: ({ session, question, outcome = question ? 'paused' : 'done', result }) => {
       if (result === undefined && !question) refuse('Say how the work ended: `result`, text with a link to the pull request, release or thread, or `question`, such as { "text": "Ship it?", "choices": [{ "label": "Yes", "status": "Paused" }] }.');
       if (result !== undefined && !linked.test(result)) refuse('Add a link to the pull request, release or thread to the result.');
+      if (!outcomes.includes(outcome)) refuse(`Give an outcome of ${outcomes.join(', ')}.`);
       if (question && outcome === 'done') refuse('Work that waits on a question is paused.');
       const ended = written(endWork({ id: session, client, outcome, result: result?.trim(),
         question: question && { ...question, text: String(question.text ?? '').trim() } }));

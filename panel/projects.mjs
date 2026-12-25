@@ -394,7 +394,7 @@ export function startWork(start) {
 
 // An agent finishes its work on a record. What came of it, the status and the end of the session are
 // saved together, so a retry finds the text it wrote. A status set meanwhile stays, and so does the
-// one of another session that took the record while this one was silent.
+// one left by a session that took the record while this one was silent.
 export function endWork({ id, client, outcome, result, question }) {
   for (let tries = 0; tries < 5; tries++) {
     const { session, taken, change } = closeWork(id, outcome);
