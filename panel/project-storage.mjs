@@ -34,9 +34,9 @@ export function readChanges(folder) {
   return { raw, changes };
 }
 
-// `also` are changes to other files, saved together with the records or not at all.
+// `also` are changes to other files, saved after the records and only with them.
 export function saveLocal(folder, raw, changes, also = []) {
-  const all = [...also, { file: join(folder, 'local.json'), raw, next: JSON.stringify(changes) }];
+  const all = [{ file: join(folder, 'local.json'), raw, next: JSON.stringify(changes) }, ...also];
   return commit(all, all.map(({ file }) => file + '.lock'));
 }
 

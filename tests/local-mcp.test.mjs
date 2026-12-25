@@ -170,8 +170,14 @@ test('one agent at a time works on a record, and starting sets its status and ex
   const stored = JSON.parse(readFileSync(file, 'utf8'));
   for (const s of stored.sessions) s.seenAt = new Date(Date.now() - 16 * 60_000).toISOString();
   writeFileSync(file, JSON.stringify(stored));
-  assert.equal((await codex.call('start_work', { id: uuid, executor: gpt })).live, true);
+  const taken = await codex.call('start_work', { id: uuid, executor: gpt });
+  assert.equal(taken.live, true);
   assert.deepEqual(await read(uuid), ['In progress', gpt, gpt]);
+  // An archived task returns to the lists, also when its status stays the same.
+  await codex.call('end_work', { session: taken.session });
+  await codex.call('edit_record', { id: uuid, before: { bucket: 'work' }, changes: { bucket: 'archive' } });
+  await codex.call('start_work', { id: uuid, executor: gpt });
+  assert.equal((await codex.call('read_record', { id: uuid })).bucket, 'work');
 
   // Of agents that start at the same moment one gets the record. A document has no progress to show.
   const { uuid: doc } = await amp.call('create_record', { project: 'personal', title: 'Soil', kind: 'document' });

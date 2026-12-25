@@ -379,8 +379,8 @@ export function startWork(start) {
     const item = projects().items.find(row => row.uuid === start.record);
     if (!item) return missing;
     // A document has no progress to show.
-    const changes = { executor: start.executor, ...(!isDocument(item.kind) && { status: 'In progress' }) };
-    const before = { executor: item.executor ?? null, status: item.status };
+    const changes = { executor: start.executor, ...(!isDocument(item.kind) && { status: 'In progress', ...(item.archivedAt && { bucket: 'work' }) }) };
+    const before = { executor: item.executor ?? null, status: item.status, bucket: item.bucket };
     const result = readOrChange({ action: 'edit', uuid: item.uuid, before, changes }, [change]);
     if (result && !result.error) return opened;
     if (result && result.status !== 409) return result;
