@@ -52,7 +52,7 @@ export function closeWork(id, outcome) {
   const { raw, sessions } = load();
   const session = sessions.find(s => s.id === id);
   if (!session || session.endedAt) return { session };
-  const taken = sessions.some(s => s.record === session.record && s.startedAt > session.startedAt);
+  const taken = sessions.slice(sessions.indexOf(session) + 1).some(s => s.record === session.record);
   Object.assign(session, { endedAt: new Date().toISOString(), outcome });
   return { session, taken, change: saving(raw, sessions) };
 }
