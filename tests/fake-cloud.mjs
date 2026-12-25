@@ -259,6 +259,8 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/__old') { state.old = Boolean(url.searchParams.get('on')); return send(200, {}); }
   if (url.pathname === '/__owner') { state.owner = url.searchParams.get('id'); return send(200, {}); }
   if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
+  if (url.pathname === '/__busy') { state.busy = Boolean(url.searchParams.get('on')); return send(200, {}); }
+  if (state.busy) return send(429, { error: { code: 'too_many_requests', message: 'Too many requests from this client. Wait a minute' } });
   const origin = `http://127.0.0.1:${server.address().port}`;
   if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`, revocation_endpoint: `${origin}/revoke` });
   if (url.pathname === '/revoke') {

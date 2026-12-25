@@ -930,6 +930,15 @@ test('a member starts from the team’s order and keeps only what they change', 
   await own({ Den: .5, Fig: 1, Ash: 2 }, { Fig: 'Den', Ash: 'Den' });
 });
 
+test('a busy minute in the cloud keeps the team data the page has', async () => {
+  await fetch(`${cloudUrl}/__busy?on=1`);
+  const data = await read();
+  await fetch(`${cloudUrl}/__busy`);
+  assert.ok(data.cloudUnavailable);
+  assert.match(data.warning, /Wait a minute/);
+  assert.equal((await read()).cloudUnavailable, undefined);
+});
+
 test('an expired session shows no team data and asks to sign in again', async () => {
   await fetch(`${cloudUrl}/__revoke`);
   const data = await read();

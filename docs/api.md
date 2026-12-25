@@ -227,8 +227,8 @@ loopback redirect; the authorization server describes itself at
 ### Limits
 
 A member's client, such as all their Amp threads together or the app, gets 600 requests a minute at each
-Cloudflare location, MCP messages and API requests counted alike. Requests nobody signed in to, such as
-signing in or a token refresh, get 60 a minute from one address. Past that the answer is 429 with
+Cloudflare location, MCP messages and API requests counted alike. Signing in, registering a client and
+token requests get 60 a minute from one address together. Past that the answer is 429 with
 `Retry-After` and the code `too_many_requests`; an MCP tool answers with the same code as its error, so the
 client keeps its connection. The app keeps the team data it has on screen meanwhile.
 
