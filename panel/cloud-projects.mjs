@@ -38,8 +38,8 @@ export async function cloudProjects({ item } = {}) {
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
-    // An outage keeps what the page last loaded for this account on screen; a refusal does not.
-    const outage = error.code === 'offline' || error.status >= 500;
+    // An outage or a busy minute keeps what the page last loaded for this account on screen; a refusal does not.
+    const outage = error.code === 'offline' || error.status === 429 || error.status >= 500;
     return { status, ...(outage && { unavailable: accountVersion(signedInMember()?.id) }), warning: `Could not load team projects from Oner Cloud: ${error.message}` };
   }
 }

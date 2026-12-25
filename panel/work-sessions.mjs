@@ -5,7 +5,7 @@ import { commit } from './lock.mjs';
 import { read, workFolder } from './project-storage.mjs';
 import { workspaceRoot } from './workspace.mjs';
 
-export const workTtlMs = 15 * 60 * 1000;
+export const workTtlMs = 60 * 60 * 1000;
 
 const file = () => join(workFolder(workspaceRoot()), 'work.json');
 
@@ -19,7 +19,7 @@ function load() {
 const live = (session, now = Date.now()) => !session.endedAt && now - Date.parse(session.seenAt) < workTtlMs;
 
 // Applies `change` to the sessions under the lock and retries when another process wrote first.
-export function changeWork(change) {
+function changeWork(change) {
   for (let tries = 0; tries < 5; tries++) {
     const { raw, sessions } = load();
     const result = change(sessions);
@@ -47,12 +47,26 @@ export function openWork({ id, record, recordId, client, executor, link }) {
   return { session, change: saving(raw, [...sessions, session]) };
 }
 
+// The session's own call keeps it live, or brings it back after a long silent step, unless it ended or
+// another session took the record since.
+export function reportWork(id) {
+  return changeWork(sessions => {
+    const session = sessions.find(s => s.id === id);
+    if (!session) return { missing: true };
+    if (session.endedAt || takenAfter(sessions, session)) return {};
+    session.seenAt = new Date().toISOString();
+    return { work: session };
+  });
+}
+
+const takenAfter = (sessions, session) => sessions.slice(sessions.indexOf(session) + 1).some(s => s.record === session.record);
+
 // Ends a session, as a `change` for the caller to commit. `taken` tells that another one took the record since.
 export function closeWork(id, outcome) {
   const { raw, sessions } = load();
   const session = sessions.find(s => s.id === id);
   if (!session || session.endedAt) return { session };
-  const taken = sessions.slice(sessions.indexOf(session) + 1).some(s => s.record === session.record);
+  const taken = takenAfter(sessions, session);
   Object.assign(session, { endedAt: new Date().toISOString(), outcome });
   return { session, taken, change: saving(raw, sessions) };
 }
@@ -84,5 +98,3 @@ export function renewWork(record, client) {
     for (const s of sessions) if (mine(s)) s.seenAt = at;
   });
 }
-
-export const isLive = live;
