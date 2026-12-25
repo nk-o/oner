@@ -191,11 +191,11 @@ function api(method, url, body, bytes, type, headers, origin) {
     if (!rec.attachments.some((a) => a.id === body.operation)) rec.attachments.push({ id: body.operation, name: body.name, url: body.key ? `/files/${body.key}` : body.url });
     return { body: rec.attachments.find((a) => a.id === body.operation) };
   }
-  if ((m = /^\/api\/records\/([^/]+)(\/comments)?$/.exec(path))) {
+  if ((m = /^\/api\/records\/([^/]+)(\/comments(\/import)?)?$/.exec(path))) {
     const rec = Object.values(state.records).find((r) => r.uuid === lower(m[1]) || r.id === m[1]);
     if (!rec) return refuse(404, 'not_found', 'No such record');
     if (m[2]) {
-      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, client: null, body: body.text, agentActivity: body.agentActivity === true, question: body.question ?? null, answerTo: body.answerTo ?? null, choice: body.choice, createdAt: new Date().toISOString() });
+      if (!rec.comments.some((c) => c.id === body.operation)) rec.comments.push({ id: body.operation, author: me.name, client: m[3] ? body.client : null, executor: m[3] ? body.executor ?? null : null, body: body.text, agentActivity: body.agentActivity === true, question: body.question ?? null, answerTo: body.answerTo ?? null, choice: body.choice, createdAt: new Date().toISOString() });
       return { body: rec.comments.find((c) => c.id === body.operation) };
     }
     if (method === 'PATCH') {

@@ -92,7 +92,10 @@ export async function moveProject(body) {
       }
       for (const [index, comment] of item.comments.entries()) {
         if (!present(comment.body)) continue;
-        await api('POST', `/api/records/${id}/comments`, { body: { operation: own('comment', item.uuid, comment.id ?? index), text: await relink(comment.body),
+        // The app writes as the person; only an import keeps the agent that wrote a comment for them.
+        const client = cut(comment.client, 200);
+        await api('POST', `/api/records/${id}/comments${client ? '/import' : ''}`, { body: { operation: own('comment', item.uuid, comment.id ?? index), text: await relink(comment.body),
+          ...(client && { client, executor: cut(comment.executor, 200) ?? undefined }),
           ...(comment.agentActivity && { agentActivity: true }), question: comment.question,
           ...(comment.answerTo && { answerTo: own('comment', item.uuid, comment.answerTo) }) } });
       }
