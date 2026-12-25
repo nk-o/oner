@@ -238,15 +238,16 @@ database a few rows. A page that is open asks for it every 15 seconds.
 ## MCP answers
 
 Both servers leave out a field that is null, an empty list or an empty object. In `before` of `edit_record`
-such a field is `null`.
+such a field is `null`. A repository without a role has the role `""`.
 
 | Tool | Answer |
 | --- | --- |
-| `find_work` | `{ project, open, done }` for `{ about, repository?, project? }`: up to 6 open records and 3 finished in the last 30 days that share the most telling words with `about`, each `{ id, title, kind, status, project?, working?, about }`. An agent calls it before it starts work a person asked for in a chat. A repository no project has searches every project the member sees. |
+| `find_work` | `{ project, open, done }` for `{ about, repository?, project? }`: up to 6 open records and 3 finished in the last 30 days, archived ones too, that share the most telling words with `about`, each `{ id, title, kind, status, project?, working?, about }`. An agent calls it before it starts work a person asked for in a chat. A repository no project has searches every project the member sees. |
 | `search_records` | A page of `{ id, title, kind, status, project?, assignee?, priority?, parentId?, working?, question?, updatedAt }`, 50 unless `limit` says otherwise, and `next` for `offset` when more follow. `working` is the executor and `question` the text alone. `project` is left out when one was asked for. |
 | `read_record`, and `brief.record` of `start_work` | The record with its newest comments, up to 20,000 characters. `earlierComments` says how many older ones `all: "true"` adds. |
 | `create_record`, `edit_record` | `{ id, uuid, link?, title, status, updatedAt }`. |
-| `comment_record` | The comment's `id`. |
+| `comment_record`, `create_project`, `edit_project` | `{ id }`. |
+| `list_tasks`, only in Oner Cloud | Lines of `{ id, project, repo, outcome?, goal, next?, disposition, attempt?, closed?, updatedAt }`: `attempt` is the state of the latest one, `closed` the day. |
 
 ## Compatibility
 

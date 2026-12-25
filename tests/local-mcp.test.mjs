@@ -307,7 +307,7 @@ test('an agent finds the record a request is about, reads lists in pages and a l
   const cart = await add('Keep the cart after sign-in', 'Корзина пустеет, когда покупатель входит');
   await add("Email receipts in the buyer's language");
   const fixed = await add('Round cart totals to cents');
-  await call('edit_record', { id: fixed, before: { status: 'To do' }, changes: { status: 'Done' } });
+  await call('edit_record', { id: fixed, before: { status: 'To do', bucket: 'work' }, changes: { status: 'Done', bucket: 'archive' } });
   const elsewhere = await add('Paint the cart', '', 'personal');
   const ids = rows => rows.map(({ id }) => id);
 

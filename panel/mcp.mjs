@@ -71,7 +71,7 @@ function detail(state, id) {
 
 function record(state, id) {
   const found = state.items.filter(item => item.uuid === id || item.id === id);
-  if (found.length !== 1) refuse(found.length ? `${id} names several records. Use the uuid.` : `No local record ${id}.`);
+  if (found.length !== 1) refuse(found.length ? `${id} names several records. Use a uuid: ${found.map(item => `${item.uuid} (${item.title})`).join(', ')}.` : `No local record ${id}.`);
   return found[0];
 }
 
@@ -126,10 +126,11 @@ const tools = {
       if (!about?.trim()) refuse('Say what the work is about.');
       const state = local(), owner = id && project(state, id);
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const items = state.items.filter(item => (!id || item.project === id) && !item.agentActivity && item.bucket !== 'archive');
+      const items = state.items.filter(item => (!id || item.project === id) && !item.agentActivity);
       const lines = (found, limit) => bestMatches(about, found, limit).map(({ id: ref, title, kind, status, project: home, working, description }) => ({
         id: ref, title, kind, status, project: id ? null : home, working: working?.executor, about: (description ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) }));
-      return { project: owner ? { id, name: owner.name } : null, open: lines(items.filter(item => !closed(item)), 6),
+      return { project: owner ? { id, name: owner.name } : null, open: lines(items.filter(item => !closed(item) && item.bucket !== 'archive'), 6),
+        // Most finished work is archived within days, and is still finished work.
         done: lines(items.filter(item => item.status === 'Done' && (item.completedAt ?? item.updatedAt) > since), 3) };
     },
   },
