@@ -78,7 +78,7 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   assert.match((await call('report_work', { session: work.session })).error, /ended/);
   const next = await call('start_work', { id: owned.operation, executor: 'Amp · Claude Opus 5.5' });
   assert.equal((await call('report_work', { session: next.session })).live, true);
-  assert.equal((await call('end_work', { session: next.session })).live, false);
+  assert.equal((await call('end_work', { session: next.session, outcome: 'paused', result: 'Beds 1 and 2 are done: [notes](/tmp/beds.md)' })).live, false);
   assert.equal((await call('read_record', { id: owned.operation })).working, null);
 
   const { execFileSync } = await import('node:child_process');
@@ -87,7 +87,7 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   const app = inApp();
   assert.deepEqual(app.projects.map(p => p.name), ['Personal', 'Garden']);
   assert.deepEqual(app.items.map(i => [i.title, i.status, i.project, i.assignee, i.executor]),
-    [['Plant tomatoes', 'Done', project, null, null], ['Water the beds', 'In progress', project, me, 'Amp · Claude Opus 5.5']]);
+    [['Plant tomatoes', 'Done', project, null, null], ['Water the beds', 'Paused', project, me, 'Amp · Claude Opus 5.5']]);
 
   // What a person writes on a project's group reaches the agent with the project.
   const { id: group } = inApp({ action: 'group', name: 'Home', description: 'Outside work', projects: [project] });
@@ -95,6 +95,11 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   inApp({ action: 'group', id: group, rules });
   assert.deepEqual((await call('read_project', { id: project })).group, { id: group, name: 'Home', purpose: 'Outside work', rules });
   assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [null, { id: group, name: 'Home' }]);
+  const { brief } = await call('start_work', { id: owned.operation, executor: 'Codex · GPT-5.6' });
+  assert.deepEqual(brief.project, await call('read_project', { id: project }));
+  assert.deepEqual(brief.record, await call('read_record', { id: owned.operation }));
+  assert.deepEqual(brief.record.comments.map(c => [c.body, c.agentActivity, c.executor]),
+    [['Beds 1 and 2 are done: [notes](/tmp/beds.md)', true, 'Amp · Claude Opus 5.5']]);
 });
 
 test('a question waits for one answer from the app, which moves the record and reaches the agent', async t => {
@@ -123,9 +128,9 @@ test('a question waits for one answer from the app, which moves the record and r
   assert.equal(app({ ...reply, id: randomUUID(), answerTo: old.question.id }).status, 409);
   assert.equal(app().items[0].question.id, asked.question.id);
   // The answer comes while the agent is away; its next session gets it, whoever worked in between.
-  await call('end_work', { session, outcome: 'paused' });
+  await call('end_work', { session, outcome: 'paused', result: 'Asked: https://example.test/thread' });
   assert.deepEqual(app(reply), { uuid });
-  await call('end_work', { session: (await call('start_work', { id: uuid, executor: 'Codex · GPT-5.6' })).session });
+  await call('end_work', { session: (await call('start_work', { id: uuid, executor: 'Codex · GPT-5.6' })).session, outcome: 'paused', result: 'Nothing new: https://example.test/thread' });
   const { session: next } = await call('start_work', { id: uuid, executor });
   const [item] = app().items;
   assert.deepEqual([item.question, item.status], [null, 'In progress']);
@@ -174,7 +179,7 @@ test('one agent at a time works on a record, and starting sets its status and ex
   assert.equal(taken.live, true);
   assert.deepEqual(await read(uuid), ['In progress', gpt, gpt]);
   // An archived task returns to the lists, also when its status stays the same.
-  await codex.call('end_work', { session: taken.session });
+  await codex.call('end_work', { session: taken.session, result: 'Planted: https://example.test/pull/1' });
   await codex.call('edit_record', { id: uuid, before: { bucket: 'work' }, changes: { bucket: 'archive' } });
   await codex.call('start_work', { id: uuid, executor: gpt });
   assert.equal((await codex.call('read_record', { id: uuid })).bucket, 'work');
@@ -185,6 +190,70 @@ test('one agent at a time works on a record, and starting sets its status and ex
   assert.equal(both.filter(answer => answer.live).length, 1, JSON.stringify(both));
   const winner = both[0].live ? opus : gpt;
   assert.deepEqual(await read(doc), ['To do', winner, winner]);
+});
+
+test('ending work saves the result, the status and the end of the session together', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-end-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const [amp, codex] = [connect(t, home), connect(t, home)];
+  await amp.rpc('initialize', { clientInfo: { name: 'Amp' } });
+  await codex.rpc('initialize', { clientInfo: { name: 'Codex' } });
+  const executor = 'Amp · Claude Opus 5.6', result = 'Tomatoes grow: https://example.test/pull/1';
+  const question = { text: 'Which bed?', choices: [{ label: 'North', status: 'Paused' }, { label: 'South' }] };
+  const begin = async kind => {
+    const { uuid } = await amp.call('create_record', { project: 'personal', title: 'Plant tomatoes', kind });
+    return { uuid, session: (await amp.call('start_work', { id: uuid, executor })).session };
+  };
+  const read = id => amp.call('read_record', { id });
+  const notes = async id => (await read(id)).comments.map(c => [c.body, c.agentActivity ?? false, c.client, c.executor]);
+  const file = join(home, '.oner', 'workspace', 'projects', 'work', 'work.json');
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const silence = id => {
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    stored.sessions.find(s => s.id === id).seenAt = new Date(Date.now() - 16 * 60_000).toISOString();
+    writeFileSync(file, JSON.stringify(stored));
+  };
+
+  // Without a result with a link, or a question, the work goes on and the agent learns what to give.
+  const one = await begin();
+  for (const args of [{}, { outcome: 'paused' }, { result: 'All done' }, { outcome: 'done', result, question }, { outcome: 'completed', result }, { question: { text: 'Which bed?', choices: [] } }]) {
+    assert.match((await amp.call('end_work', { session: one.session, ...args })).error, /result|question|outcome/i, JSON.stringify(args));
+  }
+  assert.deepEqual([(await read(one.uuid)).status, await notes(one.uuid)], ['In progress', []]);
+  assert.equal((await amp.call('report_work', { session: one.session })).live, true);
+
+  // Two processes at once and a later retry write the result once; an ended session takes nothing new.
+  const end = { session: one.session, result };
+  const both = await Promise.all([amp.call('end_work', end), codex.call('end_work', end)]);
+  for (const ended of [...both, await amp.call('end_work', end)]) assert.deepEqual([ended.live, ended.status], [false, 'Done']);
+  const [[body, hidden, , by], ...others] = await notes(one.uuid);
+  assert.deepEqual([body, hidden, by, others], [result, false, executor, []]);
+  assert.match((await amp.call('end_work', { ...end, result: result + '2' })).error, /already ended/);
+  assert.equal((await notes(one.uuid)).length, 1);
+
+  // A part of the work with a question: the note is for agents, the question is for a person.
+  const part = await begin();
+  assert.equal((await amp.call('end_work', { session: part.session, result, question })).status, 'Needs decision');
+  assert.deepEqual(await notes(part.uuid), [[result, true, 'Amp', executor], ['Which bed?', false, 'Amp', executor]]);
+  assert.deepEqual((await read(part.uuid)).question.choices, question.choices);
+
+  // A status set during the work stays, a document has none to move, and neither has a record another session took.
+  const review = await begin();
+  await amp.call('edit_record', { id: review.uuid, before: { status: 'In progress' }, changes: { status: 'In review' } });
+  assert.equal((await amp.call('end_work', { session: review.session, result })).status, 'In review');
+  assert.equal((await amp.call('end_work', { session: (await begin('document')).session, result })).status, 'To do');
+  const slow = await begin();
+  silence(slow.session);
+  const { session: next } = await codex.call('start_work', { id: slow.uuid, executor: 'Codex · GPT-6.2 Sol' });
+  assert.equal((await amp.call('end_work', { session: slow.session, result })).status, 'In progress');
+  assert.equal((await notes(slow.uuid)).length, 1);
+  assert.equal((await codex.call('report_work', { session: next })).live, true);
+  const late = await begin();
+  silence(late.session);
+  const between = await codex.call('start_work', { id: late.uuid, executor: 'Codex · GPT-6.2 Sol' });
+  await codex.call('end_work', { session: between.session, question });
+  assert.equal((await amp.call('end_work', { session: late.session, result })).status, 'Needs decision');
+  assert.equal((await read(late.uuid)).question.text, 'Which bed?');
 });
 
 test('Next keeps its order and drops finished work, and notes stay as written', async t => {
