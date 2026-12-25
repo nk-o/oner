@@ -112,6 +112,23 @@ test('rows show the type of work, the backlog what sets a task apart, and the ed
   assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['None', 'Urgent', 'High', 'Medium', 'Low']);
 });
 
+test('a comment shows lists, tables and code to read, and keeps the keys of the page', chromiumTest, async t => {
+  const body = '# Result\n\n- one\n- two\n\n- [x] done\n\n| Page | Time |\n| --- | --- |\n| Home | 300 ms |\n\n```\nlet x = 1\n```\n\n<img src=x onerror=alert(1)> [guide](https://example.test/guide)\n\nhttps://example.test/results?q=_draft_&page=2';
+  const comments = [body, 'First line<br>Second line'].map((body, i) => ({ id: 'c-' + i, author: 'Rae', body, createdAt: '2026-12-01T10:00:00.000Z' }));
+  const page = await projectsPage(t, { items: [{ id: 'Q-1', uuid: 'sample-1', project: 'personal', status: 'To do', kind: 'task', bucket: 'work', title: 'Check the pages', description: '', comments }],
+    projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {} });
+  await page.goto(origin + '?item=sample-1');
+  const [comment, broken] = [0, 1].map(i => page.locator('.comment').nth(i).locator('.prose'));
+  await comment.locator('td', { hasText: '300 ms' }).waitFor();
+  assert.deepEqual(await Promise.all(['h1', 'li', 'td', 'pre', 'img[src=x]', '[contenteditable=true]', 'input:enabled'].map(tag => comment.locator(tag).count())), [1, 3, 2, 1, 0, 0, 0]);
+  assert.deepEqual(await comment.locator('a').evaluateAll(links => links.map(a => a.href)), ['https://example.test/guide', 'https://example.test/results?q=_draft_&page=2']);
+  assert.equal(await page.getByRole('textbox', { name: 'Description' }).count(), 1);
+  assert.equal(await broken.locator('p').evaluate(p => getComputedStyle(p, '::before').content), 'none');
+  await comment.getByRole('link', { name: 'guide' }).focus();
+  await page.keyboard.press('Escape');
+  await page.locator('article').waitFor({ state: 'detached' });
+});
+
 test('work that waits on a person leads its project and keeps its own icon', chromiumTest, async t => {
   const items = ['In progress', 'In review', 'Done', 'Needs decision', 'Awaiting release'].map((status, i) => ({
     id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status, kind: 'task', bucket: 'work',

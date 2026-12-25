@@ -380,6 +380,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-task article h2 { font-size: 16px; font-weight: 595; letter-spacing: -.02em; color: var(--ink); border: 0; margin: 26px 0 8px; padding: 0; }
 .o-task article h2 small { letter-spacing: 0; }
 .o-task article .prose h2 { margin-top: 20px; }
+.o-task article .comment .prose > :first-child { margin-top: 0; }
 .o-task article .subtask-list.empty { margin-top: 0; padding-top: 0; border: 0; }
 .o-task article .add-subtask:hover { background: var(--fill1); }
 .o-foot { flex: none; margin: 0 var(--pad) 8px; }
