@@ -9,10 +9,9 @@ import { CommentBox } from './card';
 import { Picker, Tip } from './controls';
 import { useDesk } from './desk';
 import { useDraft } from './forms';
-import { TypeMark, typeOf } from './list';
 import { useShared } from './menu';
 import { cap, choices, kept as keep, opened, place, recordKey, useProjects } from './model';
-import { Initial, ProjectPicker } from './rows';
+import { Initial, Kind, ProjectPicker } from './rows';
 import { Status, statusOptions } from './status';
 import { usePanel } from './store';
 
@@ -52,7 +51,6 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
   const picked = values.mode ?? mode;
   const kind = kinds.includes(picked) ? picked : place.tab === 'documents' ? 'document' : 'task';
   const [title, ...lines] = unprefixed(text).trim().split('\n');
-  const type = typeOf({kind, title});
   const target = writable.find(p => p.id === values.projectId) ?? (projectFor(place.project ?? '') ? home : named(text) ?? home);
   const team = workspace(target?.scope);
   // Text begun under one account is not sent as another.
@@ -105,9 +103,9 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
     <form className="o-composer" data-active={text ? '' : undefined} onSubmit={event => { event.preventDefault(); void submit(); }}>
       {start}
       {agent ? null : note ? <span className="o-type"><i className="o-dot"/></span> : <Menu.Root modal={false}><Menu.Trigger className="o-type" aria-label={'Kind: ' + cap(kind)}>
-        {text || picked ? <TypeMark key={type} type={type} size={27}/> : <Plus size={19}/>}</Menu.Trigger>
+        {text || picked ? <Kind key={kind} kind={kind} size={27}/> : <Plus size={19}/>}</Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="overlay" align="start" side="top" sideOffset={12} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={input}>
-          {kinds.map(name => <Menu.Item key={name} className="option" onClick={() => { setMode(name); edit({mode: name}); }}><TypeMark type={typeOf({kind: name, title: ''})} size={22}/>{cap(name)}</Menu.Item>)}
+          {kinds.map(name => <Menu.Item key={name} className="option" onClick={() => { setMode(name); edit({mode: name}); }}><Kind kind={name} size={22}/>{cap(name)}</Menu.Item>)}
         </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}
       <textarea ref={input} name="text" rows={1} aria-label={agent ? 'Tell ' + agent + ' what needs doing' : 'New record'}
         placeholder={agent ? 'Tell ' + agent + ' what needs doing…' : note ? 'Write yourself a note…' : 'Add ' + (kind === 'idea' ? 'an ' : 'a ') + kind + '…'} value={text}

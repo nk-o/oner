@@ -5,20 +5,14 @@ import { Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { RowMenu } from './menu';
 import { opened as address, recordKey, recordPath, useProjects, type RecordItem } from './model';
-import { artworkKind, Initial, Kind, Mark, SubtaskCount } from './rows';
+import { Initial, Kind, Mark, SubtaskCount } from './rows';
 import { leave } from './store';
 
-export type Type = 'feature' | 'bug' | 'check' | 'preview' | 'export' | 'task' | 'document';
-export const typeNames: Record<Type, string> = {bug: 'Bugs', feature: 'Features', check: 'Checks', preview: 'Ideas', export: 'Exports', task: 'Tasks', document: 'Documents'};
-export const typeOf = (item: Pick<RecordItem, 'kind' | 'title'>) => artworkKind(item) as Type;
-// The artwork follows the title, so a type is drawn from a title that has it.
-const sample: Record<Type, Pick<RecordItem, 'kind' | 'title'>> = {
-  bug: {kind: 'bug', title: ''}, feature: {kind: 'task', title: 'Add'}, check: {kind: 'task', title: 'Check'}, preview: {kind: 'idea', title: ''},
-  export: {kind: 'task', title: 'Export'}, task: {kind: 'task', title: ''}, document: {kind: 'document', title: ''},
-};
-export const TypeMark = ({type, size}: {type: Type; size: number}) => <Kind item={sample[type]} size={size}/>;
+export type Type = 'bug' | 'idea' | 'task' | 'document';
+export const typeNames: Record<Type, string> = {bug: 'Bugs', idea: 'Ideas', task: 'Tasks', document: 'Documents'};
+export const typeOf = ({kind}: Pick<RecordItem, 'kind'>) => (kind === 'reference' ? 'document' : kind) as Type;
 export const Art = ({item, size = 27}: {item: RecordItem; size?: number}) =>
-  <span className="o-art" style={{width: size, height: size}}><Kind item={item} size={size}/></span>;
+  <span className="o-art" style={{width: size, height: size}}><Kind kind={item.kind} size={size}/></span>;
 export const Spin = () => <i className="o-spin" aria-hidden="true"/>;
 
 // The project closes the row: its name where there is room, its logo where there is not.

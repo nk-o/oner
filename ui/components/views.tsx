@@ -5,9 +5,9 @@ import { Menu } from '@base-ui/react/menu';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid } from './controls';
 import { age, byPriority, day, lastVisit, open, paper, time, useDesk, waiting, working } from './desk';
-import { Art, Asked, Fold, Live, Place, Row, Section, TypeMark, typeNames, typeOf, type Type } from './list';
+import { Art, Asked, Fold, Live, Place, Row, Section, typeNames, typeOf, type Type } from './list';
 import { archived, clean, completed, kept, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
-import { Agent, Initial, Mark } from './rows';
+import { Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
 import { Toast } from './dock';
 
@@ -92,14 +92,14 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
     <Menu.RadioGroup value={value} onValueChange={set}>{options.map(([key, name]) => <Menu.RadioItem key={key} value={key} className="option">{name}
       <Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup></>;
   const pileUp = !type && !!fresh.length && <button type="button" className="o-fresh" onClick={() => sort(true)}>
-    <span className="o-pile">{fresh.slice(0, 4).map(i => <TypeMark key={recordKey(i)} type={typeOf(i)} size={22}/>)}</span>
+    <span className="o-pile">{fresh.slice(0, 4).map(i => <Kind key={recordKey(i)} kind={i.kind} size={22}/>)}</span>
     <span><b>{fresh.length} new to sort</b></span><ArrowRight size={17}/></button>;
   return <>
     {!!all.length && <div className="o-types">
       {/* Columns by type already carry the icons and counts the filter would repeat. */}
       {columns ? pileUp || <span/> : <div role="group" aria-label="Type">{types.filter(t => counts.has(t)).map(t => <button key={t} type="button" aria-pressed={type === t}
         aria-label={typeNames[t] + ', ' + counts.get(t)!.length} onClick={() => setType(type === t ? '' : t)}>
-        <TypeMark type={t} size={22}/>{type === t && <span>{typeNames[t]}</span>}<small>{counts.get(t)!.length}</small></button>)}</div>}
+        <Kind kind={t} size={22}/>{type === t && <span>{typeNames[t]}</span>}<small>{counts.get(t)!.length}</small></button>)}</div>}
       <Menu.Root modal={false}><Menu.Trigger className="o-view" aria-label={'Sort and group: ' + sorts[by][0]}><SlidersHorizontal size={16}/>{sorts[by][0]}</Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
           {radio('Sort', by, next => { kept('sort', next); setBy(next); }, Object.entries(sorts).map(([key, [name]]) => [key, name]))}<Menu.Separator className="o-line"/>
@@ -194,7 +194,7 @@ export function Sorter() {
   return <div className="o-sorter" role="region" aria-label="Sort new tasks">
     <button type="button" className="o-round" autoFocus aria-label="Stop sorting" onClick={() => sort(false)}><X size={18}/></button>
     {item ? <div className="o-deal" key={recordKey(item)}>
-      <div className="o-line-up"><Art item={item} size={72}/>{cards.slice(1, 6).map((i, n) => <span key={recordKey(i)} style={{opacity: .5 - n * .09}}><TypeMark type={typeOf(i)} size={30}/></span>)}<small>{cards.length} left</small></div>
+      <div className="o-line-up"><Art item={item} size={72}/>{cards.slice(1, 6).map((i, n) => <span key={recordKey(i)} style={{opacity: .5 - n * .09}}><Kind kind={i.kind} size={30}/></span>)}<small>{cards.length} left</small></div>
       <h1>{item.title}</h1><p><Mark id={item.project}/>{project && projectLabel(project)}{item.createdAt && <span>Added {age(item.createdAt)} ago</span>}</p>
       {!!inside.length && <ul>{inside.slice(0, 3).map(i => <li key={recordKey(i)}>{i.title}</li>)}{inside.length > 3 && <li>and {inside.length - 3} more inside</li>}</ul>}
       <div className="o-deal-acts"><button type="button" onClick={drop}>Drop<kbd><ArrowLeft size={13}/></kbd></button><button type="button" onClick={keep}>Keep<kbd><ArrowDown size={13}/></kbd></button>
