@@ -131,7 +131,7 @@ const tools = {
         id: ref, title, kind, status, project: id ? null : home, working: working?.executor, about: (description ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) }));
       return { project: owner ? { id, name: owner.name } : null, open: lines(items.filter(item => !closed(item) && item.bucket !== 'archive'), 6),
         // Most finished work is archived within days, and is still finished work.
-        done: lines(items.filter(item => item.status === 'Done' && (item.completedAt ?? item.updatedAt) > since), 3) };
+        done: lines(items.filter(item => item.status === 'Done' && item.closedAt > since), 3) };
     },
   },
   search_records: {

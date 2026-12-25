@@ -332,6 +332,15 @@ test('an agent finds the record a request is about, reads lists in pages and a l
   assert.deepEqual(await bodies({ all: 'true' }), ['first', 'long ', 'next ']);
   await say('huge ' + 'a'.repeat(30_000));
   assert.deepEqual(await bodies(), ['huge ']);
+
+  // A comment today does not make work closed long ago recent.
+  const file = join(home, '.oner', 'workspace', 'projects', 'work', 'local.json');
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const stored = JSON.parse(readFileSync(file, 'utf8'));
+  stored.archive[stored.items.find(({ id }) => id === fixed).uuid].closedAt = new Date(Date.now() - 45 * 864e5).toISOString();
+  writeFileSync(file, JSON.stringify(stored));
+  await call('comment_record', { id: fixed, text: 'Still fine', executor: 'Amp · Claude Opus 5.6' });
+  assert.deepEqual((await call('find_work', { project, about: 'cart totals' })).done, []);
 });
 
 test('agents search local records by words in any order, title matches first', async t => {
