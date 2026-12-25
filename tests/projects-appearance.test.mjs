@@ -71,7 +71,7 @@ test('rows show the type of work, the backlog what sets a task apart, and the ed
   assert.deepEqual(await titles(section('Waiting on you')), ['Sample 6']);
   assert.deepEqual(await titles(section('In progress')), ['Verify renewal']);
   const verify = section('In progress');
-  assert.equal(await verify.locator('.badge').getAttribute('aria-label'), 'Check');
+  assert.equal(await verify.locator('.badge').getAttribute('aria-label'), 'Task');
   assert.equal((await verify.locator('.badge').boundingBox()).width, 27);
   assert.equal((await verify.boundingBox()).height, 42);
   await page.getByRole('link', { name: 'Backlog' }).click();

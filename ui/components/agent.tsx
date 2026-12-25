@@ -4,9 +4,9 @@ import { Check, CircleAlert, Laptop, Plug, X } from 'lucide-react';
 import { priorities, priorityLevel, reveals } from '../project-model.mjs';
 import { Picker, Pop } from './controls';
 import { useDesk } from './desk';
-import { Spin, TypeMark, typeOf } from './list';
+import { Spin } from './list';
 import { choices, kept, place, recordKey, recordPath, useProjects, type RecordItem } from './model';
-import { Agent, ProjectPicker } from './rows';
+import { Agent, Kind, ProjectPicker } from './rows';
 import { askAgent } from './store';
 
 export type Ref = Pick<RecordItem, 'uuid' | 'scope'>;
@@ -179,7 +179,7 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
       <div className="o-replies">{plan.choices!.map(option => <button key={option.label} type="button" className="o-chip" onClick={() => { card.current?.focus(); answer(job, plan, option); }}>{option.label}</button>)}
         {another === plan ? <ProjectPicker value="" onChange={project => answer(job, plan, {label: '', project})}/> :
           <button type="button" className="o-chip" data-quiet onClick={() => setAnother(plan)}>Another…</button>}</div></div>)}
-    {rows.map(({ref, item, how, plan}) => <div key={recordKey(ref) + how} className="o-job-did"><TypeMark type={typeOf(item ?? plan)} size={one ? 30 : 22}/>
+    {rows.map(({ref, item, how, plan}) => <div key={recordKey(ref) + how} className="o-job-did"><Kind kind={(item ?? plan).kind} size={one ? 30 : 22}/>
       <a href={recordPath(item ?? ref)}><span>{item?.title ?? plan.title}</span><small>{one ? plan.why :
         [item && projectFor(item.project)?.name, how === 'repeat' ? 'added to this task' : how === 'match' ? item?.status : item && isNext(item) ? 'Next' : 'Backlog'].filter(Boolean).join(' · ')}</small></a></div>)}
     {finished && !rows.length && <div className="o-job-line"><span><b>{job.why || 'Nothing found'}</b></span>{cancel('Close')}</div>}

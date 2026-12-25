@@ -7,36 +7,20 @@ import { cap, placePath, projectSearchText, recordKey, recordPath, useProjects, 
 import { Picker, Tip } from './controls';
 import { Icon, type IconName } from './icons';
 
-const paints = ['#8060e9', '#0cad80', '#ef8b24', '#eb5372', '#4184ed', '#747780'];
-const shapes: Record<string, [number,string,string,string]> = {
-  bug: [3,'M9 10 5 6m18 4 4-4M7 17H2m23 0h5M9 24l-4 4m18-4 4 4','M16 4C9 4 6 10 6 18s5 12 10 12 10-4 10-12S23 4 16 4','M11 13h10m-5 1v10m-4-5h.2m7.6 0h.2'],
-  check: [4,'','M16 1 28 6Q30 7 29 13Q28 24 18 30Q16 31 14 30Q3 24 3 12Q2 7 4 6Z','M10 15l4 4 8-8'],
-  feature: [1,'','M11 5Q16-2 21 5L28 12Q34 17 27 23L21 29Q16 34 10 28L4 22Q-1 16 5 11Z','M10 16h12m-6-6v12'],
-  preview: [0,'','M1 16Q2 12 7 8Q16 0 25 8Q30 12 31 16Q30 21 24 25Q16 31 8 25Q2 21 1 16','M21 16a5 5 0 1 1-10 0 5 5 0 1 1 10 0'],
-  export: [2,'','M3 9Q3 4 8 4H24Q29 4 29 9V24Q29 29 24 29H8Q3 29 3 24Z','M11 21 21 11m-9 0h9v9'],
-  task: [5,'','M2 16a14 14 0 1 1 28 0 14 14 0 1 1-28 0','M10 16l4 4 8-8'],
-  document: [2,'','M3 9Q3 4 8 4H24Q29 4 29 9V24Q29 29 24 29H8Q3 29 3 24Z','M11 11h10M11 16h10m-10 5h6'],
+const shapes: Record<string, [string,string,string,string]> = {
+  bug: ['#eb5372','M9 10 5 6m18 4 4-4M7 17H2m23 0h5M9 24l-4 4m18-4 4 4','M16 4C9 4 6 10 6 18s5 12 10 12 10-4 10-12S23 4 16 4','M11 13h10m-5 1v10m-4-5h.2m7.6 0h.2'],
+  idea: ['#8060e9','','M1 16Q2 12 7 8Q16 0 25 8Q30 12 31 16Q30 21 24 25Q16 31 8 25Q2 21 1 16','M21 16a5 5 0 1 1-10 0 5 5 0 1 1 10 0'],
+  task: ['#747780','','M2 16a14 14 0 1 1 28 0 14 14 0 1 1-28 0','M10 16l4 4 8-8'],
+  document: ['#ef8b24','','M3 9Q3 4 8 4H24Q29 4 29 9V24Q29 29 24 29H8Q3 29 3 24Z','M11 11h10M11 16h10m-10 5h6'],
 };
+shapes.reference = shapes.document;
 
-export function artworkKind({kind, title}: Pick<RecordItem,'kind'|'title'>) {
-  if (kind !== 'task') return kind === 'idea' ? 'preview' : kind === 'reference' ? 'document' : kind;
-  const action = title.replace(/^(?:в |in )?[\p{L}\d]+\s*[:·]\s*/iu, '');
-  if (/^(?:fix\b|prevent\b|repair\b|resolve\b|исправ|почин|устран|предотврат)/i.test(action)) return 'bug';
-  if (/^(?:verify\b|check\b|test\b|провер|протест|тестир)/i.test(action)) return 'check';
-  if (/^(?:preview\b|предпросмотр|предварительн)/i.test(action)) return 'preview';
-  if (/^(?:export\b|share\b|экспорт|выгруз|поделит)/i.test(action)) return 'export';
-  if (/^(?:add\b|show\b|restore\b|build\b|create\b|добав|показ|восстанов|реализ|созда)/i.test(action)) return 'feature';
-  if (/^(?:allow|support|improve|enhance|better|new|more|redesign|make|enable|сдела|улучш|сдвин)(?![\p{L}])/iu.test(action) || /\b(?:option|support|settings?)\b/i.test(action)) return 'feature';
-  return /\b(?:not work|doesn'?t|don'?t|can'?t|cannot|error|broken|wrong|conflict|missing|fails?|problem|issue)\b/i.test(action) ? 'bug' : 'task';
-}
-
-export function Kind({item, size}: {item: Pick<RecordItem,'kind'|'title'>; size: number}) {
-  const kind = artworkKind(item);
-  const [index, legs, body, line] = shapes[kind] ?? shapes.task;
-  return <svg className="badge shrink-0" width={size} height={size} viewBox="0 0 32 32" role="img" aria-label={cap(item.kind === 'task' ? kind : item.kind)}>
+export function Kind({kind, size}: {kind: string; size: number}) {
+  const [paint, legs, body, line] = shapes[kind] ?? shapes.task;
+  return <svg className="badge shrink-0" width={size} height={size} viewBox="0 0 32 32" role="img" aria-label={cap(kind)}>
     <g transform={'rotate(' + (legs ? 12 : -8) + ' 16 16)'} strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round">
-      {legs && <path stroke={paints[index]} d={legs}/>}
-      <path fill={paints[index]} d={body}/><path fill="none" stroke="white" d={line}/>
+      {legs && <path stroke={paint} d={legs}/>}
+      <path fill={paint} d={body}/><path fill="none" stroke="white" d={line}/>
     </g>
   </svg>;
 }
@@ -110,7 +94,7 @@ export function ItemRow({item, context = false, folded = false, found}: {item: R
   const executor = item.working?.executor ?? item.executor;
   const parts = folded ? subtasks(item) : [];
   const content = (title: ReactNode) => <>
-    <Kind item={item} size={21}/>
+    <Kind kind={item.kind} size={21}/>
     <span className="name flex-1 min-w-0"><span>{title}</span>{meta && <small>{meta}</small>}{found && <small className="found">{found}</small>}</span>
     {executor && <span className="agent"><Agent name={executor} labeled={context || executor !== item.executor}/>
       {item.working && <small className="working">Working</small>}</span>}
