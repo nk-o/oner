@@ -4,10 +4,11 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
-import { buckets, closed, isDocument, kinds, priorities, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
+import { buckets, closed, isDocument, kinds, priorities, priorityLevel, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
+import { bestMatches } from './find-work.mjs';
 import { fileIn, openMedia, readUpload } from './project-media.mjs';
 import { attachMedia, endWork, mediaFile, projects as local, startWork } from './projects.mjs';
-import { answer, changeWork, isLive, renewWork, workTtlMs } from './work-sessions.mjs';
+import { answer, renewWork, reportWork, workTtlMs } from './work-sessions.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const string = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -30,7 +31,31 @@ const linked = /\w:\/\/\S|\]\([^)\s][^)]*\)/;
 
 class Refusal extends Error {}
 const refuse = message => { throw new Refusal(message); };
-const summary = ({ id, uuid, title, status, kind, bucket, assignee, project }) => ({ id, uuid, title, status, kind, bucket, assignee, project });
+
+// What an agent gets costs it context, so a list has short lines, a write answers with a receipt, and
+// fields that say nothing are left out: null, and an empty list or object.
+const isEmpty = value => value === null || value === undefined || typeof value === 'object' && !Object.keys(value).length;
+const clean = value => Array.isArray(value) ? value.map(clean) : typeof value === 'object' && value !== null ? cleanFields(value) : value;
+const cleanFields = fields => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, clean(value)]).filter(([, value]) => !isEmpty(value)));
+// An answer's own lists stay when empty: no matches is an answer too.
+const withoutEmpty = answer => Object.fromEntries(Object.entries(answer).filter(([, value]) => value !== null && value !== undefined).map(([key, value]) => [key, clean(value)]));
+
+const line = ({ id, title, kind, status, project, assignee, priority, parentId, working, question, updatedAt }) => ({ id, title, kind, status, project, assignee,
+  priority: priorityLevel(priority), parentId, working: working?.executor, question: question?.text.slice(0, 200), updatedAt: updatedAt?.slice(0, 10) });
+const receipt = ({ id, uuid, title, status, updatedAt }) => ({ id, uuid, title, status, updatedAt });
+
+// The newest comments whose text fits; a long record's older ones come with `all`.
+const commentBudget = 20_000;
+function forAgent(item, all = false) {
+  let left = commentBudget;
+  const from = item.comments.findLastIndex(({ body }) => (left -= body.length) < 0);
+  // The newest one always comes, however long it is.
+  const comments = all ? item.comments : item.comments.slice(Math.max(0, Math.min(from + 1, item.comments.length - 1)));
+  const earlier = item.comments.length - comments.length;
+  return cleanFields({ ...item, priority: priorityLevel(item.priority), comments: comments.map(({ client: _, ...comment }) => comment),
+    ...(earlier > 0 && { earlierComments: `${earlier} older comments left out; read_record with all: "true" gives them` }) });
+}
+
 const current = item => !item.agentActivity && item.bucket !== 'archive' && (!closed(item) || isDocument(item.kind));
 
 function project(state, id) {
@@ -40,8 +65,8 @@ function project(state, id) {
 function detail(state, id) {
   const { name, description, group: inside } = project(state, id);
   const group = state.groups.find(g => g.id === inside);
-  return { id, name, purpose: description ?? null, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
-    open: state.items.filter(item => item.project === id && current(item)).length };
+  return cleanFields({ id, name, purpose: description ?? null, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
+    open: state.items.filter(item => item.project === id && current(item)).length });
 }
 
 function record(state, id) {
@@ -67,7 +92,7 @@ const tools = {
       const state = local();
       return { projects: state.projects.map(({ id, name, description, group }) => {
         const { name: label } = state.groups.find(g => g.id === group) ?? {};
-        return { id, name, purpose: description ?? null, group: label ? { id: group, name: label } : null };
+        return { id, name, purpose: description, group: label };
       }) };
     },
   },
@@ -93,24 +118,44 @@ const tools = {
         before: { name: before.name, description: before.description ?? '' } }));
     },
   },
+  find_work: {
+    summary: 'Find the record a request is about. Call it once before you start work a person asked for in a chat, so work Oner already tracks does not stay open there. `open` holds the closest open records and `done` those finished in the last 30 days, the closest first; they only share words with yours, so judge by title and `about`. When one is the same work, take it with start_work; when none is, go on without a record',
+    input: object({ about: string('What the work is, in ten to thirty words: the screen, feature or error by name, in English and in the language the records are written in'),
+      repository: string('Where the work happens. Local projects name no repositories, so every one of them is searched'), project: string("A project's id, to search it alone") }, ['about']),
+    run: ({ about, project: id }) => {
+      if (!about?.trim()) refuse('Say what the work is about.');
+      const state = local(), owner = id && project(state, id);
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const items = state.items.filter(item => (!id || item.project === id) && !item.agentActivity && item.bucket !== 'archive');
+      const lines = (found, limit) => bestMatches(about, found, limit).map(({ id: ref, title, kind, status, project: home, working, description }) => ({
+        id: ref, title, kind, status, project: id ? null : home, working: working?.executor, about: (description ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) }));
+      return { project: owner ? { id, name: owner.name } : null, open: lines(items.filter(item => !closed(item)), 6),
+        done: lines(items.filter(item => item.status === 'Done' && (item.completedAt ?? item.updatedAt) > since), 3) };
+    },
+  },
   search_records: {
-    summary: "List a project's records, or find records by words in their id, title or text",
+    summary: "List a project's records, or find records with every one of the words in their id, title or text. A page of short lines: read_record opens one, and `next` is there when more follow. To check whether a request already has a record, use find_work",
     input: object({ project: string('Project id'), query: string('Words to find'), bucket: string('Bucket', { enum: Object.keys(buckets) }),
-      all: string('Include completed, archived and agent records', { enum: ['true', 'false'] }) }),
-    run: ({ project: id, query = '', bucket, all }) => {
+      all: string('Include completed, archived and agent records', { enum: ['true', 'false'] }),
+      limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Lines per page, 50 when left out' },
+      offset: { type: 'integer', minimum: 0, description: '`next` of the page before' } }),
+    run: ({ project: id, query = '', bucket, all, limit = 50, offset = 0 }) => {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) refuse('Give a limit from 1 to 200.');
+      if (!Number.isInteger(offset) || offset < 0) refuse('Give the offset `next` named.');
       const state = local();
       if (id) project(state, id);
       const words = searchWords(query);
       const records = state.items.filter(item => (!id || item.project === id) && (!bucket || item.bucket === bucket) &&
         (all === 'true' || current(item)) &&
         words.every(word => [item.id, item.title, item.description].join(' ').toLowerCase().includes(word)));
-      return { records: titleFirst(records, words).map(summary) };
+      const page = titleFirst(records, words).slice(offset, offset + limit).map(line);
+      return { records: id ? page.map(row => ({ ...row, project: null })) : page, next: records.length > offset + limit ? offset + limit : null };
     },
   },
   read_record: {
-    summary: 'Read a record by its id (such as ON-4) or uuid, with comments and files. Open its images and other files with read_file',
-    input: object({ id: string('Record id or uuid') }, ['id']),
-    run: ({ id }) => record(local(), id),
+    summary: 'Read a record by its id (such as ON-4) or uuid, with comments and files. A field it leaves out is empty: null in `before` of edit_record. Open its images and other files with read_file',
+    input: object({ id: string('Record id or uuid'), all: string('Every comment of a long record, not only the newest', { enum: ['true', 'false'] }) }, ['id']),
+    run: ({ id, all }) => forAgent(record(local(), id), all === 'true'),
   },
   read_file: {
     summary: 'Open a file of a record: an image, screenshot or video. An image up to 3.75 MB comes back as an image to look at, and every file with its path on this computer',
@@ -146,7 +191,7 @@ const tools = {
     run: ({ operation: uuid = randomUUID(), project: id, title, description = '', kind = 'task', assignee = null, executor = null, parentId = null }) => {
       if (executor !== null && !executor?.trim()) refuse('Give an executor, or leave it out.');
       written(local({ action: 'create', uuid, project: id, title, description, kind, parentId, assignee, executor }));
-      return record(local(), uuid);
+      return receipt(record(local(), uuid));
     },
   },
   edit_record: {
@@ -156,7 +201,7 @@ const tools = {
       const { uuid } = record(local(), id);
       written(local({ action: 'edit', operation: op, uuid, before, changes }));
       renewWork(uuid, client);
-      return record(local(), uuid);
+      return receipt(record(local(), uuid));
     },
   },
   comment_record: {
@@ -172,7 +217,7 @@ const tools = {
       const { uuid } = record(local(), id);
       written(local({ action: 'comment', operation: op, uuid, id: op, text, client, agentActivity, executor: client && executor.trim(), question, answerTo, choice }));
       renewWork(uuid, client);
-      return record(local(), uuid);
+      return { id: op };
     },
   },
   start_work: {
@@ -187,20 +232,16 @@ const tools = {
       if (held) refuse(`${held.executor} is working on this record. Take another one, or try again after ${answer(held).expiresAt} if that session goes silent.`);
       if (started.record !== uuid) refuse('This operation id belongs to another work session.');
       const state = local(), found = record(state, uuid);
-      return { ...answer(started), brief: { record: found, project: detail(state, found.project) } };
+      return { ...answer(started), brief: { record: forAgent(found), project: detail(state, found.project) } };
     },
   },
   report_work: {
-    summary: 'Keep your work session live; call it at least every few minutes while you work. `answers` holds every answer people gave to questions on the record, oldest first',
+    summary: 'Keep your work session live. Call it before a step that may take an hour or more, and to see answers; your writes to the record keep the session live too, and after a longer silence this call continues it unless another session took the record. `answers` holds every answer people gave to questions on the record, oldest first',
     input: object({ session: string('The id start_work returned') }, ['session']),
     run: ({ session }) => {
-      const work = changeWork(sessions => {
-        const found = sessions.find(s => s.id === session) ?? refuse('No such work session.');
-        // A silent session stays ended: Working must not come back for a session that died.
-        if (!isLive(found)) refuse('This work session ended. Call start_work again.');
-        found.seenAt = new Date().toISOString();
-        return found;
-      });
+      const { work, missing } = reportWork(session);
+      if (missing) refuse('No such work session.');
+      if (!work) refuse('This work session ended, or another one took the record. Call start_work again.');
       const comments = local().items.find(item => item.uuid === work.record)?.comments ?? [];
       return { ...answer(work), answers: comments.filter(c => c.answerTo).map(c => ({
         question: comments.find(asked => asked.id === c.answerTo)?.body ?? '', text: c.body, author: c.author, at: c.createdAt })) };
@@ -240,7 +281,7 @@ export function handle(message) {
       protocolVersion: versions.includes(asked) ? asked : versions[0],
       capabilities: { tools: {} },
       serverInfo: { name: 'oner-local', version: '1' },
-      instructions: 'Oner local projects on this computer. A record\'s images and videos open with read_file; look at them before working on the record. Team projects are in Oner Cloud\'s MCP server.',
+      instructions: 'Oner local projects on this computer. Before you start work a person asked for in a chat, call find_work once: when a record of that work is already here, take it with start_work and close it with end_work; when there is none, go on without one. A record\'s images and videos open with read_file; look at them before working on the record. Team projects are in Oner Cloud\'s MCP server.',
     });
   }
   if (method === 'ping') return reply({});
@@ -253,7 +294,7 @@ export function handle(message) {
     try {
       // An image goes as its own block, which a client shows to the model; base64 in text it would only read.
       const { image, ...data } = tool.run(params.arguments ?? {});
-      return reply({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }, ...(image ? [{ type: 'image', ...image }] : [])] });
+      return reply({ content: [{ type: 'text', text: JSON.stringify(withoutEmpty(data)) }, ...(image ? [{ type: 'image', ...image }] : [])] });
     } catch (err) {
       if (!(err instanceof Refusal)) throw err;
       return reply({ isError: true, content: [{ type: 'text', text: err.message }] });

@@ -4,7 +4,9 @@ Oner has two HTTP surfaces. The **app API** is what the interface in `ui/` calls
 server (`panel/server.mjs`) answers it on this computer, and Oner Cloud answers the same calls at
 app.oner.so for team projects. The **cloud API** is what the app's cloud client
 (`panel/cloud.mjs`) and the CLI call on Oner Cloud as the signed-in member. Agents use MCP
-instead: `oner mcp` for local projects, mcp.oner.so for team projects, with the same tool names.
+instead: `oner mcp` for local projects, mcp.oner.so for team projects, with the same tool names. What
+an agent reads costs it context, so MCP answers are shorter than the requests here: see
+[MCP answers](#mcp-answers).
 
 All bodies are JSON unless a section says otherwise. Ids that a client creates are lowercase
 UUIDs, and a write that carries an `operation` UUID applies once however often it is retried.
@@ -138,7 +140,8 @@ and `status` are in `ui/project-model.mjs`. An `executor` reads `Agent · Model`
 the app shows the model maker's logo for it. `working` is `{ executor, holder, since, seenAt }` while an
 agent's work session on the record is live, else null, and the app shows Working only then. An agent
 opens a session with the MCP tool `start_work`, keeps it live with `report_work` or any edit or comment
-of its own on the record, and closes it with `end_work`; 15 minutes of silence end it too. Only the
+of its own on the record, and closes it with `end_work`. After 60 minutes of silence Working goes out and
+another agent may take the record; until one does, `report_work` brings the session back. Only the
 member who opened a session can renew or end it, and only on a record they can see.
 
 `start_work` also sets the record's `executor` and, except on a document, its status to `In progress`,
@@ -220,6 +223,30 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/tasks?project=` | Technical tasks of a project and their attempts. |
 | `POST /api/files?name=`, `GET /files/{key}` | Upload and read files by their SHA-256 key. Without a `Content-Type` the name's extension gives it. |
 | `GET /files/{key}?token=`, `PUT /api/upload?token=` | The addresses the MCP tools `read_file` and `upload_file` return. They need no access token, open one file or take one attachment, and end after 10 minutes. |
+
+### Limits
+
+A member's client, such as all their Amp threads together or the app, gets 600 requests a minute at each
+Cloudflare location, MCP messages and API requests counted alike. Requests nobody signed in to, such as
+signing in or a token refresh, get 60 a minute from one address. Past that the answer is 429 with
+`Retry-After` and the code `too_many_requests`; an MCP tool answers with the same code as its error, so the
+client keeps its connection. The app keeps the team data it has on screen meanwhile.
+
+The snapshot's `ETag` stands for a count of changes and the live work sessions, so a 304 costs the
+database a few rows. A page that is open asks for it every 15 seconds.
+
+## MCP answers
+
+Both servers leave out a field that is null, an empty list or an empty object. In `before` of `edit_record`
+such a field is `null`.
+
+| Tool | Answer |
+| --- | --- |
+| `find_work` | `{ project, open, done }` for `{ about, repository?, project? }`: up to 6 open records and 3 finished in the last 30 days that share the most telling words with `about`, each `{ id, title, kind, status, project?, working?, about }`. An agent calls it before it starts work a person asked for in a chat. A repository no project has searches every project the member sees. |
+| `search_records` | A page of `{ id, title, kind, status, project?, assignee?, priority?, parentId?, working?, question?, updatedAt }`, 50 unless `limit` says otherwise, and `next` for `offset` when more follow. `working` is the executor and `question` the text alone. `project` is left out when one was asked for. |
+| `read_record`, and `brief.record` of `start_work` | The record with its newest comments, up to 20,000 characters. `earlierComments` says how many older ones `all: "true"` adds. |
+| `create_record`, `edit_record` | `{ id, uuid, link?, title, status, updatedAt }`. |
+| `comment_record` | The comment's `id`. |
 
 ## Compatibility
 

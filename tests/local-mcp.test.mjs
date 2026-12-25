@@ -54,16 +54,16 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   const comment = randomUUID();
   assert.match((await call('comment_record', { id: created.uuid, text: 'Which model?' })).error, /executor/);
   await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows', executor: 'Amp · Claude Opus 5.5' });
-  const read = await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows', executor: 'Amp · Claude Opus 5.5' });
-  assert.deepEqual(read.comments.map(c => c.body), ['Planted three rows']);
-  const noted = await call('comment_record', { id: created.uuid, text: 'Next: water on Friday', agentActivity: true, executor: 'Amp · GPT-6.2 Sol' });
-  assert.deepEqual(noted.comments.map(c => [c.client, c.executor, c.agentActivity]),
-    [['Amp', 'Amp · Claude Opus 5.5', undefined], ['Amp', 'Amp · GPT-6.2 Sol', true]]);
+  assert.deepEqual(await call('comment_record', { id: created.uuid, operation: comment, text: 'Planted three rows', executor: 'Amp · Claude Opus 5.5' }), { id: comment });
+  await call('comment_record', { id: created.uuid, text: 'Next: water on Friday', agentActivity: true, executor: 'Amp · GPT-6.2 Sol' });
+  assert.deepEqual((await call('read_record', { id: created.id })).comments.map(c => [c.body, c.executor, c.agentActivity]),
+    [['Planted three rows', 'Amp · Claude Opus 5.5', undefined], ['Next: water on Friday', 'Amp · GPT-6.2 Sol', true]]);
   assert.match((await call('read_record', { id: 'ON-99' })).error, /No local record/);
   const { name: me } = await call('read_me', {});
   const owned = { operation: randomUUID(), project, title: 'Water the beds', assignee: me, executor: 'Amp · Claude Opus 5.5' };
   await call('create_record', owned);
-  const again = await call('create_record', owned);
+  assert.deepEqual((await call('create_record', owned)).uuid, owned.operation);
+  const again = await call('read_record', { id: owned.operation });
   assert.deepEqual([again.assignee, again.executor], [me, 'Amp · Claude Opus 5.5']);
 
   const work = await call('start_work', { id: owned.operation, executor: 'Amp · Claude Opus 5.5' });
@@ -72,14 +72,14 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   const workFile = join(home, '.oner', 'workspace', 'projects', 'work', 'work.json');
   const { readFileSync, writeFileSync } = await import('node:fs');
   const stored = JSON.parse(readFileSync(workFile, 'utf8'));
-  stored.sessions[0].seenAt = new Date(Date.now() - 16 * 60_000).toISOString();
+  stored.sessions[0].seenAt = new Date(Date.now() - 61 * 60_000).toISOString();
   writeFileSync(workFile, JSON.stringify(stored));
-  assert.equal((await call('read_record', { id: owned.operation })).working, null);
-  assert.match((await call('report_work', { session: work.session })).error, /ended/);
-  const next = await call('start_work', { id: owned.operation, executor: 'Amp · Claude Opus 5.5' });
-  assert.equal((await call('report_work', { session: next.session })).live, true);
-  assert.equal((await call('end_work', { session: next.session, outcome: 'paused', result: 'Beds 1 and 2 are done: [notes](/tmp/beds.md)' })).live, false);
-  assert.equal((await call('read_record', { id: owned.operation })).working, null);
+  assert.equal((await call('read_record', { id: owned.operation })).working, undefined);
+  // A long silent step does not end the session.
+  assert.equal((await call('report_work', { session: work.session })).live, true);
+  assert.equal((await call('read_record', { id: owned.operation })).working.executor, 'Amp · Claude Opus 5.5');
+  assert.equal((await call('end_work', { session: work.session, outcome: 'paused', result: 'Beds 1 and 2 are done: [notes](/tmp/beds.md)' })).live, false);
+  assert.equal((await call('read_record', { id: owned.operation })).working, undefined);
 
   const { execFileSync } = await import('node:child_process');
   const inApp = body => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
@@ -94,7 +94,7 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   const rules = { water: { text: 'Water in the evening', mandatory: true } };
   inApp({ action: 'group', id: group, rules });
   assert.deepEqual((await call('read_project', { id: project })).group, { id: group, name: 'Home', purpose: 'Outside work', rules });
-  assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [null, { id: group, name: 'Home' }]);
+  assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [undefined, 'Home']);
   const { brief } = await call('start_work', { id: owned.operation, executor: 'Codex · GPT-5.6' });
   assert.deepEqual(brief.project, await call('read_project', { id: project }));
   assert.deepEqual(brief.record, await call('read_record', { id: owned.operation }));
@@ -119,14 +119,15 @@ test('a question waits for one answer from the app, which moves the record and r
   assert.match((await call('comment_record', { id: uuid, text: 'When?', executor, question: { choices: [{ label: 'Wait' }, { label: ' Wait ' }] } })).error, /label/);
   const old = await call('comment_record', { id: uuid, text: 'Old question?', executor, question: { choices } });
   const asked = await call('comment_record', { id: uuid, text: 'When?', executor, question: { choices } });
-  assert.deepEqual([asked.question.text, asked.question.choices], ['When?', choices]);
+  const { question } = await call('read_record', { id: uuid });
+  assert.deepEqual([question.id, question.text, question.choices], [asked.id, 'When?', choices]);
   assert.deepEqual((await call('report_work', { session })).answers, []);
 
-  const reply = { action: 'comment', uuid, id: randomUUID(), text: 'Plant now', answerTo: asked.question.id, choice: 'Plant now' };
+  const reply = { action: 'comment', uuid, id: randomUUID(), text: 'Plant now', answerTo: asked.id, choice: 'Plant now' };
   assert.equal(app({ ...reply, choice: 'Never' }).status, 400);
   // A page that still shows the replaced question neither answers it nor moves the record.
-  assert.equal(app({ ...reply, id: randomUUID(), answerTo: old.question.id }).status, 409);
-  assert.equal(app().items[0].question.id, asked.question.id);
+  assert.equal(app({ ...reply, id: randomUUID(), answerTo: old.id }).status, 409);
+  assert.equal(app().items[0].question.id, asked.id);
   // The answer comes while the agent is away; its next session gets it, whoever worked in between.
   await call('end_work', { session, outcome: 'paused', result: 'Asked: https://example.test/thread' });
   assert.deepEqual(app(reply), { uuid });
@@ -173,10 +174,11 @@ test('one agent at a time works on a record, and starting sets its status and ex
   const file = join(home, '.oner', 'workspace', 'projects', 'work', 'work.json');
   const { readFileSync, writeFileSync } = await import('node:fs');
   const stored = JSON.parse(readFileSync(file, 'utf8'));
-  for (const s of stored.sessions) s.seenAt = new Date(Date.now() - 16 * 60_000).toISOString();
+  for (const s of stored.sessions) s.seenAt = new Date(Date.now() - 61 * 60_000).toISOString();
   writeFileSync(file, JSON.stringify(stored));
   const taken = await codex.call('start_work', { id: uuid, executor: gpt });
   assert.equal(taken.live, true);
+  assert.match((await amp.call('report_work', { session: again })).error, /another one took the record/);
   assert.deepEqual(await read(uuid), ['In progress', gpt, gpt]);
   // An archived task returns to the lists, also when its status stays the same.
   await codex.call('end_work', { session: taken.session, result: 'Planted: https://example.test/pull/1' });
@@ -205,12 +207,12 @@ test('ending work saves the result, the status and the end of the session togeth
     return { uuid, session: (await amp.call('start_work', { id: uuid, executor })).session };
   };
   const read = id => amp.call('read_record', { id });
-  const notes = async id => (await read(id)).comments.map(c => [c.body, c.agentActivity ?? false, c.client, c.executor]);
+  const notes = async id => ((await read(id)).comments ?? []).map(c => [c.body, c.agentActivity ?? false, c.executor]);
   const file = join(home, '.oner', 'workspace', 'projects', 'work', 'work.json');
   const { readFileSync, writeFileSync } = await import('node:fs');
   const silence = id => {
     const stored = JSON.parse(readFileSync(file, 'utf8'));
-    stored.sessions.find(s => s.id === id).seenAt = new Date(Date.now() - 16 * 60_000).toISOString();
+    stored.sessions.find(s => s.id === id).seenAt = new Date(Date.now() - 61 * 60_000).toISOString();
     writeFileSync(file, JSON.stringify(stored));
   };
 
@@ -226,7 +228,7 @@ test('ending work saves the result, the status and the end of the session togeth
   const end = { session: one.session, result };
   const both = await Promise.all([amp.call('end_work', end), codex.call('end_work', end)]);
   for (const ended of [...both, await amp.call('end_work', end)]) assert.deepEqual([ended.live, ended.status], [false, 'Done']);
-  const [[body, hidden, , by], ...others] = await notes(one.uuid);
+  const [[body, hidden, by], ...others] = await notes(one.uuid);
   assert.deepEqual([body, hidden, by, others], [result, false, executor, []]);
   assert.match((await amp.call('end_work', { ...end, result: result + '2' })).error, /already ended/);
   assert.equal((await notes(one.uuid)).length, 1);
@@ -234,7 +236,7 @@ test('ending work saves the result, the status and the end of the session togeth
   // A part of the work with a question: the note is for agents, the question is for a person.
   const part = await begin();
   assert.equal((await amp.call('end_work', { session: part.session, result, question })).status, 'Needs decision');
-  assert.deepEqual(await notes(part.uuid), [[result, true, 'Amp', executor], ['Which bed?', false, 'Amp', executor]]);
+  assert.deepEqual(await notes(part.uuid), [[result, true, executor], ['Which bed?', false, executor]]);
   assert.deepEqual((await read(part.uuid)).question.choices, question.choices);
 
   // A status set during the work stays, a document has none to move, and neither has a record another session took.
@@ -293,6 +295,43 @@ test('Next keeps its order and drops finished work, and notes stay as written', 
   assert.equal(projects({ action: 'note', id: randomUUID(), done: true }).status, 404);
   projects({ action: 'note', id, remove: true });
   assert.deepEqual(projects().notes, []);
+});
+
+test('an agent finds the record a request is about, reads lists in pages and a long record in part', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-find-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { rpc, call } = connect(t, home);
+  await rpc('initialize', { clientInfo: { name: 'Amp' } });
+  const { id: project } = await call('create_project', { name: 'Shop' });
+  const add = async (title, description, home = project) => (await call('create_record', { project: home, title, description })).id;
+  const cart = await add('Keep the cart after sign-in', 'Корзина пустеет, когда покупатель входит');
+  await add("Email receipts in the buyer's language");
+  const fixed = await add('Round cart totals to cents');
+  await call('edit_record', { id: fixed, before: { status: 'To do' }, changes: { status: 'Done' } });
+  const elsewhere = await add('Paint the cart', '', 'personal');
+  const ids = rows => rows.map(({ id }) => id);
+
+  const found = await call('find_work', { project, about: 'The shopping carts get emptied on sign in' });
+  assert.deepEqual([found.project, ids(found.open), ids(found.done)], [{ id: project, name: 'Shop' }, [cart], [fixed]]);
+  assert.deepEqual(found.open[0], { id: cart, title: 'Keep the cart after sign-in', kind: 'task', status: 'To do', about: 'Корзина пустеет, когда покупатель входит' });
+  assert.deepEqual(ids((await call('find_work', { project, about: 'КОРЗИНУ покупателя' })).open), [cart]);
+  assert.deepEqual(await call('find_work', { project, about: 'Dark theme for settings' }), { project: { id: project, name: 'Shop' }, open: [], done: [] });
+  assert.ok(ids((await call('find_work', { repository: 'github.com/example/shop', about: 'paint cart' })).open).includes(elsewhere));
+
+  const page = await call('search_records', { project, all: 'true', limit: 2 });
+  assert.deepEqual([page.records.length, page.next], [2, 2]);
+  const last = await call('search_records', { project, all: 'true', limit: 2, offset: page.next });
+  assert.deepEqual([last.records.length, last.next], [1, undefined]);
+  assert.equal(new Set(ids([...page.records, ...last.records])).size, 3);
+
+  const say = text => call('comment_record', { id: cart, text, executor: 'Amp · Claude Opus 5.6' });
+  const bodies = async args => (await call('read_record', { id: cart, ...args })).comments.map(({ body }) => body.slice(0, 5));
+  for (const text of ['first', 'long ' + 'a'.repeat(15_000), 'next ' + 'a'.repeat(15_000)]) await say(text);
+  assert.deepEqual(await bodies(), ['next ']);
+  assert.match((await call('read_record', { id: cart })).earlierComments, /^2 older/);
+  assert.deepEqual(await bodies({ all: 'true' }), ['first', 'long ', 'next ']);
+  await say('huge ' + 'a'.repeat(30_000));
+  assert.deepEqual(await bodies(), ['huge ']);
 });
 
 test('agents search local records by words in any order, title matches first', async t => {
