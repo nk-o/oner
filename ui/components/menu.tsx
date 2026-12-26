@@ -55,13 +55,17 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
   // The slash keeps sections named by a year in their order: an object lists bare numbers first.
   const section = sections.editable && list.every(i => paper(i) && !archived(i) && i.project === item.project) && <Choose label="Section" value={shared(i => '/' + (i.groupTitle ?? ''))}
     options={{...Object.fromEntries(sections.list.map(name => ['/' + name, name])), '/': 'No section'}} set={value => pick('groupTitle')(value.slice(1))}>{place.project && place.tab === 'documents' && <>{line}<Act label="New section" run={act(() => setNaming({papers: list}))}/></>}</Choose>;
-  if (one && (archived(item) || closed(item))) return <>
+  // What dragging does, for touch and the keyboard. One person's documents stand apart from the rest, so there it would not show.
+  const [above, below] = one && paper(item) && place.project && place.tab === 'documents' && !place.person ? sections.beside(item) : [];
+  const steps = (above || below) && <>{above && <Act label="Move up" run={() => sections.stand(item, above, false)}/>}
+    {below && <Act label="Move down" run={() => sections.stand(item, below, true)}/>}</>;
+  if (one && (archived(item) || closed(item))) return <>{steps}
     {archived(item) ? <Act label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/> :
       <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{section}{line}<Links item={item}/></>;
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
   const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i)), papers = list.some(paper);
   const places = projectsFor(projects, item);
-  return <>
+  return <>{steps}
     {at > 0 && <Act label="Move up" run={() => reorder(item, mine[at - 1])}/>}
     {at >= 0 && at < mine.length - 1 && <Act label="Move down" run={() => reorder(item, mine[at + 1])}/>}
     {one && isNext(item) ? <Act label="Move to the backlog" run={() => void fromNext(item)}/> : !!ready.length && <Act label="Do next" run={act(() => void toNext(ready))}/>}

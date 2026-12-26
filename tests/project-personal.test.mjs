@@ -130,6 +130,40 @@ test('sections of documents are ordered, renamed and deleted without losing a do
   assert.deepEqual(sections(), ['Rules', 'Ideas', 'Reference']);
 });
 
+test('documents keep the places they are given, and their dates', t => {
+  const { put, root } = fixture(t);
+  const paper = (id, more) => ({ ...importedItem(), uuid: randomUUID(), id, kind: 'document', bucket: 'library', groupTitle: 'Guides', updatedAt: '2026-01-02T00:00:00.000Z', ...more });
+  const [first, second, task] = [paper('TEST-1'), paper('TEST-2'), paper('TEST-3', { kind: 'task' })];
+  put(`projects/work/${pilot}.json`, { version: 1, project: { id: pilot }, items: [first, second, task] });
+  const at = ({ uuid }) => readProjects().items.find(i => i.uuid === uuid);
+  const order = places => readProjects({ action: 'documents', project: pilot, places });
+  // A server that keeps places says so with null, and a task has none.
+  assert.deepEqual([at(first).place, 'place' in at(task)], [null, false]);
+  assert.equal(order({ [second.uuid]: 0, 'TEST-1': 1.5 }).error, undefined);
+  assert.deepEqual([at(first).place, at(second).place, at(first).updatedAt], [1.5, 0, first.updatedAt]);
+  const file = join(root, 'projects/work/local.json'), saved = readFileSync(file, 'utf8');
+  for (const places of [{ [first.uuid]: 3, [task.uuid]: 1 }, { [first.uuid]: 3, Nothing: 1 }, { [first.uuid]: '3' }, {}]) assert.equal(order(places).status, 400);
+  assert.equal(readFileSync(file, 'utf8'), saved);
+  // A place holds in its section alone, also under the section's new name.
+  readProjects({ action: 'sections', project: pilot, sections: ['How-to'], renamed: { Guides: 'How-to' } });
+  assert.deepEqual([at(first).place, at(second).place], [1.5, 0]);
+  readProjects({ action: 'edit', uuid: first.uuid, before: { groupTitle: 'How-to' }, changes: { groupTitle: 'Plans' } });
+  assert.deepEqual([at(first).place, at(second).place, at(first).updatedAt], [null, 0, first.updatedAt]);
+  // The section it is in already is no move, and one merged into another or deleted leaves its documents first.
+  readProjects({ action: 'edit', uuid: second.uuid, before: { groupTitle: 'How-to', title: second.title }, changes: { groupTitle: 'How-to', title: 'Renamed' } });
+  assert.equal(at(second).place, 0);
+  readProjects({ action: 'sections', project: pilot, sections: ['Plans'], renamed: { 'How-to': 'Plans' } });
+  assert.deepEqual([at(second).groupTitle, at(second).place], ['Plans', null]);
+  order({ [second.uuid]: 4 });
+  readProjects({ action: 'sections', project: pilot, sections: [], renamed: { Plans: null } });
+  assert.equal(at(second).place, null);
+  // Two sections under one new name are merged too.
+  for (const [{ uuid }, groupTitle] of [[first, 'A'], [second, 'B']]) readProjects({ action: 'edit', uuid, before: { groupTitle: null }, changes: { groupTitle } });
+  order({ [first.uuid]: 1, [second.uuid]: 0 });
+  readProjects({ action: 'sections', project: pilot, sections: ['C'], renamed: { A: 'C', B: 'C' } });
+  assert.deepEqual([at(first).groupTitle, at(first).place, at(second).place], ['C', null, null]);
+});
+
 test('two tabs can retry or arrive out of order without undoing a newer title', t => {
   const { put } = fixture(t);
   const item = importedItem();

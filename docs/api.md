@@ -70,7 +70,7 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
   groups?: { id, name, description, scope?, shared?, mine?, personal?, logo?, rules: Record<string, { text, mandatory?, when?, roles? }> }[];
   order?: Record<string, number | 'more'>; teamOrder?: Record<string, number | 'more'>;
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
-           executor?, priority?, plan?, groupTitle?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
+           executor?, priority?, plan?, groupTitle?, place?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
   workspaces: Record<scope, { name, version, people, avatars, readOnly?, writer?, members?, memberId?, owner? }>;
   projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
 }
@@ -145,6 +145,12 @@ stand last, the latest changed first, until the first write that names a section
 stands. Filing a document in a section, and renaming, ordering or deleting one, leave the document's `updatedAt` alone. A server from before sections could be changed leaves `sections` out, and the page then
 shows the headings without a way to change them.
 
+`place` is where a document or reference stands among those of its section, the lowest first. Those with
+`null` stand before the placed ones, the latest changed first, and so does one that just came to another
+section or project, also with a section that was merged or deleted: that takes its place away. A section's
+new name does not. Ordering leaves `updatedAt` alone. A server from before
+places leaves `place` out, and the page then offers no order within a section.
+
 `avatars` holds the avatars of a workspace's members as `{ revision, src }` by name. A name belongs to one
 member. The signed-in member's name (`writer`) and avatar are the person's everywhere. The app changes them in Oner Cloud.
 Its server gives this computer the account's name as `me`, and keeps the avatar chosen here as the snapshot's own
@@ -198,6 +204,7 @@ Changes to `POST /api/projects`:
 | `group` | `operation`, `name`, `description?`, `projects?` makes a group and answers its `id`, which ends in `g-` and the digits of `operation`. With `id` it changes `name`, `description` or `rules`, where a rule given by its name is added or replaced and `null` removes it. `remove: true` deletes the group and leaves its projects; those of the team's group take its place in `teamOrder`. A new team group is personal; one of the workspace answers 403 to anyone but the owner | both |
 | `regroup` | `project`, and `group`: the group to put it in, or `null` to take it out; in a team, in the member's own list | both |
 | `sections` | `project`, `sections`: every section in its new order, and `renamed`: by the name of each one left out, the section its documents go to or `null` for none. One left out without that, such as a section someone added meanwhile, answers 409 | both |
+| `documents` | `project`, and `places`: a number or `null` by the uuid of a document; the others keep theirs. A document that is not in the project answers 400 and nothing changes | both |
 | `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; an `avatar` in a team is the member's own and takes only `image` |
 | `project` | `operation`, `name`, `description?` creates one, and with `id` it changes either; `before` guards a local one. With `id` it also takes `uses` (a note, which may be empty, by the id of a project it uses), `rules` and `repos` (`{ role? }` by repository, such as `github.com/owner/name`), in a team apart from `name` and `description`: an entry given is added or replaced, `null` removes it and the others stay. A repository given without a `role` keeps the one it has. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
@@ -229,6 +236,7 @@ loopback redirect; the authorization server describes itself at
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `PATCH /api/projects/{id}/entries` | `{ uses?, rules?, repos? }`, each an object by project id, rule name or repository, adds, changes or, with `null`, removes single entries. A repository without a `role` keeps the one it has. Two people changing different ones both keep theirs. A repository another project has answers 409. |
 | `PATCH /api/projects/{id}/sections` | `{ sections, renamed? }`, as the `sections` change above, answers the project with its `sections`. |
+| `PATCH /api/projects/{id}/documents` | `{ places }`, as the `documents` change above, also by a document's id. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/groups`, `POST /api/groups` | The groups the member sees; `{ operation, name, purpose?, projects? }` makes a personal one. |
 | `PATCH /api/groups/{id}`, `DELETE /api/groups/{id}`, `POST /api/groups/{id}/logo?name=logo.png` | `{ name?, purpose?, rules? }` changes a group, `rules` by name with `null` for one to remove; a PNG body replaces its logo. A personal group is its member's to change and takes no `rules`; the workspace's is its owner's. Deleting the workspace's gives its projects its place in the workspace's order, and forgets the ranks members gave inside it. |
@@ -266,13 +274,14 @@ such a field is `null`. A repository without a role has the role `""`.
 | Tool | Answer |
 | --- | --- |
 | `find_work` | `{ project, open, done }` for `{ about, repository?, project? }`: up to 6 open records and 3 finished in the last 30 days, archived ones too, that share the most telling words with `about`, each `{ id, title, kind, status, project?, working?, about }`. An agent calls it before it starts work a person asked for in a chat. A repository no project has searches every project the member sees. |
-| `search_records` | A page of `{ id, title, kind, status, project?, assignee?, priority?, parentId?, groupTitle?, working?, question?, updatedAt }`, 50 unless `limit` says otherwise, and `next` for `offset` when more follow. `working` is the executor and `question` the text alone. `project` is left out when one was asked for. |
+| `search_records` | A page of `{ id, title, kind, status, project?, assignee?, priority?, parentId?, groupTitle?, place?, working?, question?, updatedAt }`, 50 unless `limit` says otherwise, and `next` for `offset` when more follow. `working` is the executor and `question` the text alone. `project` is left out when one was asked for. |
 | `read_record`, and `brief.record` of `start_work` | The record with its newest comments, up to 20,000 characters. `earlierComments` says how many older ones `all: "true"` adds. |
 | `create_record`, `edit_record` | `{ id, uuid, link?, title, status, updatedAt }`. |
 | `comment_record`, `create_project`, `edit_project` | `{ id }`. |
 | `read_project`, and `brief.project` of `start_work` | The project with `uses`, the ids of projects it uses, and `usesFor`, what for by those ids. `edit_project` replaces `uses` and changes the notes `usesFor` names, an empty one removing its note. In Oner Cloud links to projects the member cannot see are left out and stay. |
 | `list_groups`, `create_group`, `edit_group`, `arrange_projects`, only in Oner Cloud | The groups, and changes to them and to the order of the list. |
 | `edit_sections` | `{ id, sections }`. |
+| `order_documents` | `{ id, places }`. |
 | `list_tasks`, only in Oner Cloud | Lines of `{ id, project, repo, outcome?, goal, next?, disposition, attempt?, closed?, updatedAt }`: `attempt` is the state of the latest one, `closed` the day. |
 
 ## Compatibility

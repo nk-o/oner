@@ -156,6 +156,8 @@ function apply(body, items, local, available, roster) {
   if (mark) local.archive[uuid] = mark;
   else delete local.archive[uuid];
   if ('groupTitle' in patch && !patch.project && isDocument(item.kind) && (patch.bucket ?? item.bucket) !== 'archive') keepSections(item.project, patch.groupTitle, items, local);
+  // Its place was among the documents it leaves, so it stands first where it comes.
+  if ('groupTitle' in patch || 'project' in patch) delete edit.place;
   // Filing a document in a section does not change it, so its date stays.
   Object.assign(edit, patch, { updatedAt: isDocument(item.kind) && Object.keys(patch).join() === 'groupTitle' ? item.updatedAt : updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
   return { uuid };
@@ -290,15 +292,32 @@ function organizeSections({ project: id, sections, renamed }, items, local, impo
   (local.sections ??= {})[id] = sections;
   for (const item of items) {
     if (item.project !== id || !isDocument(item.kind) || !moves.has(item.groupTitle)) continue;
-    let edit = local.edits.find(row => row.uuid === item.uuid && !row.scope);
-    if (!edit) {
-      // The document itself did not change, so its date stays.
-      edit = { uuid: item.uuid, comments: [], updatedAt: item.updatedAt, ...(importedItems.has(item.uuid) && { sourceProject: importedItems.get(item.uuid).project }) };
-      local.edits.push(edit);
-    }
-    edit.groupTitle = moves.get(item.groupTitle);
+    const edit = arranged(item, local, importedItems), to = moves.get(item.groupTitle);
+    edit.groupTitle = to;
+    // Under a new name they stay as they stand; among those of another section their places say nothing.
+    if (to === null || current.includes(to) || [...moves.values()].filter(other => other === to).length > 1) delete edit.place;
   }
   return { id, sections };
+}
+
+// The edit of a document that is only put elsewhere: the document itself does not change, so its date stays.
+function arranged(item, local, importedItems) {
+  let edit = local.edits.find(row => row.uuid === item.uuid && !row.scope);
+  if (!edit) {
+    edit = { uuid: item.uuid, comments: [], updatedAt: item.updatedAt, ...(importedItems.has(item.uuid) && { sourceProject: importedItems.get(item.uuid).project }) };
+    local.edits.push(edit);
+  }
+  return edit;
+}
+
+// `places` says by a document's id or uuid where it stands in its section, the lowest first; null stands before them all.
+function organizeDocuments({ project: id, places }, items, local, importedItems) {
+  const papers = items.filter(item => item.project === id && isDocument(item.kind));
+  const wanted = Object.entries(places ?? {}).map(([key, place]) => ({ key, place, item: papers.find(i => i.uuid === key) ?? papers.find(i => i.id === key) }));
+  const wrong = wanted.find(({ item, place }) => !item || place !== null && !Number.isFinite(place));
+  if (wrong || !wanted.length) return { status: 400, reason: 'invalid', error: wrong && !wrong.item ? `No document ${wrong.key} in this project.` : 'Give documents their places as numbers.' };
+  for (const { item, place } of wanted) arranged(item, local, importedItems).place = place;
+  return { id, places };
 }
 
 // The person takes another name, also on their records, comments and in People, so no second person stays
@@ -436,7 +455,7 @@ function readOrChange(body, also, more = []) {
     const open = new Set(items.filter(item => !closed(item) && item.bucket !== 'archive').map(item => item.uuid));
     return { projects: projects.map(p => ({ ...p, sections: sectionsOf(p.id, items, local) })), groups: groups.map(({ id, name, description, rules }) => ({ id, name, description, rules, logo: privateLogo(root, id, warnings) })),
       order: desk.order, aliases, avatar, people: roster?.people ?? [], me,
-      items: items.map(item => ({ ...item, working: work.get(item.uuid) ?? null, question: openQuestion(item) })),
+      items: items.map(item => ({ ...item, ...(isDocument(item.kind) && { place: item.place ?? null }), working: work.get(item.uuid) ?? null, question: openQuestion(item) })),
       next: desk.next.filter(uuid => open.has(uuid)).map(uuid => ({ uuid })), notes: desk.notes, warning: warnings.join(' ') || undefined };
   }
   if (body.scope !== undefined) return changed;
@@ -446,8 +465,8 @@ function readOrChange(body, also, more = []) {
     return changeDesk({ action: 'order', order: Object.fromEntries(known) });
   }
   if (body.action === 'next') return items.some(item => item.uuid === body.uuid) ? changeDesk(body) : missing;
-  if (body.action === 'sections') {
-    const result = available.has(body.project) ? organizeSections(body, items, local, importedItems) : missing;
+  if (body.action === 'sections' || body.action === 'documents') {
+    const result = available.has(body.project) ? (body.action === 'sections' ? organizeSections : organizeDocuments)(body, items, local, importedItems) : missing;
     return result.error || saveLocal(root, raw, local) ? result : undefined;
   }
   if (['project', 'group', 'regroup', 'person', 'me'].includes(body.action)) {

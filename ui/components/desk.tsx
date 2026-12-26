@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { buckets, closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
 import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type Project, type RecordItem, type Snapshot, type Values } from './model';
-import { change, saveMine, usePanel, type Mine } from './store';
+import { change, post, saveMine, usePanel, type Mine } from './store';
 
 export const day = 864e5;
 export const time = (date?: string | null) => Date.parse(date ?? '') || 0;
@@ -51,7 +51,9 @@ const stored = (item: RecordItem, key: string) =>
 // Filing a document in a section does not change it, so its date stays.
 const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(Object.keys(values).join() !== 'groupTitle' && {updatedAt: new Date().toISOString()}),
   ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === 'priority' ? priorityOf(value) : value ?? undefined])),
-  ...('status' in values && {statusType: undefined})});
+  ...('status' in values && {statusType: undefined}),
+  // In another section it stands first until it gets a place there.
+  ...(item.place !== undefined && ('groupTitle' in values || 'project' in values) && {place: null})});
 const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordItem>): Snapshot =>
   ({...data, items: data.items.map(i => next.get(recordKey(i))?.(i) ?? i)});
 
@@ -64,6 +66,10 @@ function useDeskState() {
   const [sorting, sort] = useState(false);
   // The section of documents whose name is being written: `from` its old name, or a new one for `papers`.
   const [naming, setNaming] = useState<Naming>();
+  // The documents a person placed last, which their lists do not fold away.
+  const [landed, setLanded] = useState<string[]>([]);
+  // Counts what a person did to sections and the order in them: only the latest offers its Undo.
+  const writes = useRef(0);
   const timer = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   function show(next: Toast) {
@@ -101,13 +107,53 @@ function useDeskState() {
     if (errors.length) failed(errors.length === 1 && edits.length === 1 ? errors[0] : new Error(errors.length + ' of ' + edits.length + ' did not save. ' + errors[0].message));
     return {done, ok: !errors.length};
   }
-  const restore = (done: Awaited<ReturnType<typeof edit>>['done']) =>
-    void edit(done.map(e => edited(e.item, e.changes)), i => done.find(e => recordKey(e.item) === recordKey(i))!.before);
+  async function restore(done: Awaited<ReturnType<typeof edit>>['done']) {
+    const back = edit(done.map(e => edited(e.item, e.changes)), i => done.find(e => recordKey(e.item) === recordKey(i))!.before);
+    await settle(done.filter(e => e.item.place != null && ('groupTitle' in e.changes || 'project' in e.changes)).map(e => e.item), back);
+  }
+  // Gives documents the places in their sections that they carry here, once `filed`, a move into the section, is saved.
+  // Both show at once, so the document does not stop at the top on its way.
+  // Where the move saves and the places do not, the refusal offers to take the move back.
+  async function settle(papers: RecordItem[], filed?: ReturnType<typeof edit>, move?: () => {text: string; undo?: () => void}) {
+    let refused = false;
+    try {
+      await Promise.all([filed, ...[...Map.groupBy(papers, i => i.project)].map(([project, list]) => {
+        const {scope} = list[0], places = new Map(list.map(i => [recordKey(i), i.place ?? null]));
+        return change(data => withItems(data, new Map(list.map(i => [recordKey(i), now => ({...now, place: places.get(recordKey(i))})]))), async () => {
+          // The move says itself why it was refused.
+          refused = !!filed && !(await filed).ok;
+          if (refused) throw new Error();
+          await post('/api/projects', {action: 'documents', project, places: Object.fromEntries(list.map(i => [i.uuid, i.place ?? null])), ...(scope && {team: workspace(scope)!.version})});
+        });
+      })]);
+      return true;
+    } catch (error) {
+      if (refused) return;
+      const {message} = error as Error, {text, undo} = move?.() ?? {};
+      show({text: text ? message.replace(/\.?$/, '. ') + text : message, alert: true, undo});
+    }
+  }
+  /** Puts a document into a section in the order given, where it stood in or came from another one. */
+  async function arrange(item: RecordItem, order: RecordItem[], section: string) {
+    // An Undo offered for an earlier move knows the order from before this one.
+    show(null);
+    setLanded([recordKey(item)]);
+    const mine = ++writes.current, was = item.groupTitle ?? '', moves = was !== section;
+    const text = moves ? told([item], 'groupTitle', section) : 'Document moved';
+    const back = (papers: RecordItem[]) => () => {
+      show(null);
+      void settle(papers, moves ? edit([{...item, groupTitle: section}], {groupTitle: was || null}) : undefined);
+    };
+    const filed = moves ? edit([item], {groupTitle: section || null}) : undefined;
+    if (await settle(order.map((i, place) => ({...i, place})), filed, moves ? () => ({text, undo: mine === writes.current ? back([item]) : undefined}) : undefined) && mine === writes.current) show({text, undo: back(order)});
+  }
   async function patch(list: RecordItem[], values: Values, text?: string, queued: RecordItem[] = []) {
+    const files = 'groupTitle' in values, mine = files ? ++writes.current : 0;
+    if (files) show(null);
     const {done, ok} = await edit(list.filter(canEdit), values);
     const left = ok ? queued : queued.filter(i => done.some(e => e.item === i));
     const back = left.length ? await unqueue(left) : undefined;
-    if (ok && text && (done.length || back)) show({text, undo: () => { show(null); restore(done); void back?.().catch(failed); }});
+    if (ok && text && (done.length || back) && (!files || mine === writes.current)) show({text, undo: () => { show(null); void restore(done); void back?.().catch(failed); }});
   }
   const fields: Record<string, string> = {status: 'Status', kind: 'Kind', plan: 'Plan', parentId: 'Main task', executor: 'Executor'};
   function told(list: RecordItem[], key: string, value: string) {
@@ -123,6 +169,7 @@ function useDeskState() {
   }
   // One field picked for one or several records, the same from the card, a menu or the bar for picked ones.
   async function set(list: RecordItem[], key: string, value: string) {
+    if (key === 'groupTitle') setLanded(list.map(recordKey));
     try {
       // A task sent to the backlog leaves Next too, where it would stay on top of the work.
       await patch(list, {[key]: value || null}, told(list, key, value), key === 'status' && value === 'Backlog' ? list.filter(i => order.has(recordKey(i))) : []);
@@ -140,7 +187,7 @@ function useDeskState() {
     try {
       await moveNext(list, {});
       const {done, ok} = await edit(list.filter(canEdit), i => ({...(['Backlog', 'Paused'].includes(i.status) && {status: 'To do'}), ...(i.bucket === 'review' && {bucket: 'work'})}));
-      if (ok) show({text: list.length > 1 ? list.length + ' added to Next' : 'Added to Next', undo: () => { show(null); restore(done); void moveNext(list, {remove: true}).catch(failed); }});
+      if (ok) show({text: list.length > 1 ? list.length + ' added to Next' : 'Added to Next', undo: () => { show(null); void restore(done); void moveNext(list, {remove: true}).catch(failed); }});
     } catch (error) { failed(error); }
   }
   // Takes records out of Next and returns what puts each back behind the one it followed, also one the page hides while it waits or runs.
@@ -335,7 +382,7 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
+    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
