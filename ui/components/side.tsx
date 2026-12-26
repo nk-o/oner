@@ -9,7 +9,7 @@ import { Initial } from './rows';
 import { Search } from './search';
 import { navigate, wake } from './store';
 import { GroupInfo, NewProject } from './project';
-import { Line, ProjectLine, seat, Sign, told, unsaved, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
+import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
 function AddProject({children}: {children: ReactElement}) {
   const {group} = useShelf();
@@ -104,7 +104,7 @@ export function useSideWidth() {
 
 export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<typeof useSideWidth>; drawer: boolean; close: () => void; wordmark: ReactElement; notes?: {shown: boolean; set: (on: boolean) => void}}) {
   const {project, group} = useProjects();
-  const {main, rest, nodeOf, settings, setSettings} = useShelf();
+  const {main, rest, nodeOf, settings, setSettings, stays} = useShelf();
   const drop = useMoreDrop(), out = useOutDrop();
   const kin = rest.flatMap(n => n.list), more = kin.length + (kin.length === 1 ? ' more project' : ' more projects'), about = nodeOf(settings);
   const [all, setAll] = useState(false);
@@ -159,5 +159,5 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
   </aside>
-  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!unsaved()) close(); }}/>}</>;
+  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!stays()) close(); }}/>}</>;
 }

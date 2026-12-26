@@ -533,7 +533,8 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-left nav > hr + .o-nest { margin-top: 8px; }
 .o-bare { padding: 8px 10px 8px 9px; font-size: 14px; color: var(--quiet2); }
 /* The name is a link over the whole row; the chevron stands right after it and folds. */
-.o-head { align-items: center; min-height: 30px; border-radius: 10px; transition: background-color .1s; }
+/* The end of a heading is kept for its mark and its menu, so neither ever lies over the chevron. */
+.o-head { align-items: center; min-height: 30px; padding-right: 37px; border-radius: 10px; transition: background-color .1s; }
 .o-head:is(:hover,[data-here],:has([data-menu])) { background: #0000000a; }
 .o-head[data-current] { background: #00000012; }
 .o-head.o-head.o-head > .o-proj { position: static; flex: 0 1 auto; width: auto; min-width: 0; min-height: 30px; padding-right: 2px; border-radius: 10px; font-size: 13px; font-weight: 500; letter-spacing: -.008em; color: var(--quiet); background: none; }
@@ -549,15 +550,16 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-chevron[aria-expanded=true] > svg { rotate: 90deg; }
 .o-chevron[aria-expanded=true]:not(:focus-visible) { opacity: 0; }
 .o-head:hover > .o-chevron.o-chevron { opacity: 1; }
-.o-head > .o-sign { margin: 0 12px 0 auto; pointer-events: none; }
+.o-head > .o-sign { position: absolute; right: 12px; margin: 0; pointer-events: none; }
 .o-head:hover > .o-sign { opacity: 0; }
 .o-left nav .o-tools { color: var(--quiet); }
 .o-tools > .o-all { color: #8b8b93; }
 .o-left[data-rail] nav .o-nest { margin-top: 12px; }
 .o-left[data-rail] nav > hr + .o-nest { margin-top: 4px; }
+.o-left[data-rail] .o-nest[data-here]:not(.o-item) { border-radius: 12px; background: #0000000d; }
 .o-proj[data-here] { background: #0000000a; }
 /* Where a dragged project or group lands: a line beside a row, a fill inside it. */
-[data-over=into]:is(.o-proj,.o-rest):not(.o-head > *), .o-head:has(> [data-over=into]) { background: #e4dffa; box-shadow: inset 0 0 0 1.5px #8b79cf; }
+[data-over=into]:is(.o-proj,.o-rest,.o-bare):not(.o-head > *), .o-head:has(> [data-over=into]) { background: #e4dffa; box-shadow: inset 0 0 0 1.5px #8b79cf; }
 .o-proj:is([data-over=before],[data-over=after])::before { content: ''; position: absolute; inset: -2px 6px auto; height: 2px; border-radius: 1px; background: #6b54b5; }
 .o-proj[data-over=after]::before { inset: auto 6px -2px; }
 .o-left[data-rail] > header { padding-inline: 12px; }
@@ -691,6 +693,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 .o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; max-width: calc(100% - 20px); margin: 0; }
+/* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
+.o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
 .o-over { position: relative; z-index: 1; flex: none; height: 0; }
 .o-over > .o-toast { position: absolute; z-index: 1; bottom: 0; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -900,6 +904,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-slip.o-pop { padding: 0; }
 .o-fly.o-pop { width: 248px; padding: 8px; }
 .o-fly header { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 2px 4px 10px; }
+.o-fly h2 a { display: inline; }
 .o-fly h2 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .o-fly h2 { flex: 1; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 590; letter-spacing: -.015em; color: var(--ink); }
 
@@ -1023,7 +1028,8 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-item.o-item:has(> .o-act) > .o-proj > * { opacity: 1; mask-image: none; }
   .o-chevron[aria-expanded=true]:not(:focus-visible) { opacity: 1; }
   .o-head.o-head > .o-proj.o-proj { padding-right: 2px; }
-  .o-head.o-head > .o-sign { margin-right: 44px; opacity: 1; }
+  .o-head { padding-right: 38px; }
+  .o-head.o-head > .o-sign { position: static; margin: 0 5px 0 auto; opacity: 1; }
   .o-chevron { width: 40px; height: 40px; }
   .o-notes li > span { position: static; opacity: 1; pointer-events: auto; padding: 0; background: none; }
 }
@@ -1082,10 +1088,11 @@ a.o-fact:hover { background: var(--fill2); }
 .o-link > .o-act { position: absolute; right: 2px; top: calc(50% - 16px); width: 32px; height: 32px; min-height: 0; opacity: 0; background: var(--fill1); }
 .o-link:hover > .o-act, .o-link > .o-act:focus-visible { opacity: 1; }
 .o-link:is(:hover,:has(.o-act:focus-visible)):has(.o-act) small { visibility: hidden; }
-.o-repo { gap: 12px; min-height: 36px; padding: 0 8px; border-radius: 10px; font-size: 14px; }
-.o-repo > :is(a,code) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-repo { gap: 12px; min-height: 36px; padding: 6px 8px; border-radius: 10px; font-size: 14px; }
+.o-repo > :is(a,code) { min-width: 0; line-height: 1.35; }
 .o-repo > a:hover { text-decoration: underline; }
-.o-repo small { flex: 1 0 auto; max-width: 45%; }
+.o-repo small { flex: 1 0 auto; max-width: 45%; white-space: normal; }
+.o-pop .o-about [role=alert] { color: var(--danger); }
 .o-none { justify-content: flex-start; width: calc(100% + 16px); min-height: 36px; margin-inline: -8px; padding: 6px 8px; border-radius: 10px; color: var(--quiet); text-align: left; font-size: 14.5px; font-weight: 480; background: none; }
 .o-none:hover { background: var(--fill1); color: var(--ink); }
 .o-find, .o-write-link { margin: 2px -8px 8px; padding: 8px; border-radius: 14px; background: var(--fill1); }
@@ -1105,7 +1112,7 @@ a.o-fact:hover { background: var(--fill2); }
 .o-drop { min-height: 28px; padding: 0 6px; color: var(--danger); font-size: 13.5px; background: none; }
 .o-folds:empty { display: none; }
 .o-folds { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
-.o-told > button { justify-content: flex-start; width: calc(100% + 16px); min-height: 36px; margin-inline: -8px; padding: 0 8px; border-radius: 10px; font-size: 14.5px; font-weight: 480; background: none; }
+.o-told > button { justify-content: flex-start; text-align: left; width: calc(100% + 16px); min-height: 36px; margin-inline: -8px; padding: 0 8px; border-radius: 10px; font-size: 14.5px; font-weight: 480; background: none; }
 .o-told > button:hover { background: var(--fill1); }
 .o-told > button small { font-size: 13px; color: var(--quiet); }
 .o-told > button svg { margin-left: auto; color: var(--quiet2); transition: rotate .15s; }
@@ -1117,10 +1124,18 @@ a.o-fact:hover { background: var(--fill2); }
 .o-back:hover { background: var(--fill1); }
 .o-new-group { justify-content: flex-start; width: 100%; min-height: 36px; margin-top: 6px; padding: 0 8px; border-radius: 10px; font-size: 14.5px; font-weight: 480; color: var(--quiet); background: none; }
 .o-new-group:hover { background: var(--fill1); color: var(--ink); }
-@media (max-width: 760px) { :is(.o-find,.o-write-link) input { font-size: 16px; } }
+@media (max-width: 760px) {
+  :is(.o-find,.o-write-link) input { font-size: 16px; }
+  .o-heard > .o-toast { inset: auto 10px 12px; max-width: calc(100% - 20px); }
+  body:has(> .o-heard > .o-toast:not([hidden])) .o-slip.o-pop.o-pop { max-height: min(var(--available-height), 100dvh - 140px); }
+}
 @media (hover: none) {
-  .o-link > .o-act.o-act { position: static; opacity: 1; background: none; }
-  .o-link.o-link:has(.o-act) small { visibility: visible; }
+  .o-link > .o-act.o-act { position: static; margin-left: auto; opacity: 1; background: none; }
+  .o-link.o-link.o-link.o-link:has(.o-act) small { visibility: visible; }
+  /* No tooltip there, so what does not fit goes on to the next line. */
+  .o-link.o-link > a:has(.logo,.project-mark) { flex-wrap: wrap; row-gap: 0; padding-block: 6px; }
+  .o-link.o-link > a > span:not(.project-mark) { flex: 0 1 auto; max-width: calc(100% - 33px); white-space: normal; }
+  .o-link.o-link > a > small { flex: 1 0 auto; max-width: 100%; white-space: normal; }
   .o-link > a:has(.logo,.project-mark), .o-repo, .o-none, .o-told > button, .o-find button, .o-new-group { min-height: 44px; }
 }
 .o-slip .info { padding: 18px; }

@@ -30,7 +30,7 @@ test('a person arranges projects by hand: a group with a page of its own, what t
 
   // A group starts from the same button as a project, asks for its name at once, and is filled from the menu of a project.
   await page.getByRole('button', { name: 'New project' }).click();
-  await page.getByRole('button', { name: 'New group of projects' }).click();
+  await page.getByRole('button', { name: 'New group of projects' }).dblclick();
   await page.getByRole('textbox', { name: 'Group name' }).waitFor();
   await page.keyboard.type('Plugins');
   await page.keyboard.press('Enter');
@@ -100,6 +100,11 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('button', { name: 'Rules for agents' }).click();
   await about.getByRole('button', { name: 'Add a rule' }).click();
   await about.getByRole('textbox', { name: 'Rule' }).fill('Check on a phone');
+  // What is being written outlives a click beside the card, on a link too, and Escape.
+  await page.keyboard.press('Escape');
+  await nav.getByRole('link', { name: 'Slider' }).click();
+  await toast.getByText('Unsaved changes in Gallery').waitFor();
+  assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
   await about.getByRole('checkbox', { name: 'Required' }).check();
   await about.getByRole('button', { name: 'Save' }).click();
   await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
@@ -113,6 +118,13 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('textbox', { name: 'What it holds' }).fill('Free plugin');
   await about.getByRole('button', { name: 'Save' }).click();
   await about.getByRole('link', { name: 'github.com/acme/gallery' }).waitFor();
+  // Added once more, it keeps what is said about it.
+  await until(() => page.evaluate(() => document.activeElement.textContent === 'Add a repository'), 'the focus is on what adds the next one');
+  await page.keyboard.press('Enter');
+  await repository.fill('https://github.com/acme/gallery');
+  await page.keyboard.press('Enter');
+  await about.getByRole('alert').getByText('already has this repository').waitFor();
+  await about.getByRole('button', { name: 'Cancel' }).click();
   const { rules, links } = saved('Gallery');
   assert.deepEqual([Object.values(rules), links], [[{ text: 'Check on a phone', mandatory: true }], [{ title: 'github.com/acme/gallery', url: 'https://github.com/acme/gallery', role: 'Free plugin' }]]);
 
@@ -150,4 +162,32 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/');
   assert.deepEqual(['Gallery', 'Slider'].map(name => saved(name).group), [undefined, undefined]);
+});
+
+test('on a phone Undo, the settings of a group and its chevron are in reach', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { page, open, until, write, projects } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  // Its details fill the screen, so what they say has to lie over them.
+  const make = name => write({ action: 'project', operation: crypto.randomUUID(), name, description: 'Wooden frames for photos. '.repeat(40) }).id;
+  const [frames, glue] = ['Frames', 'Glue'].map(make), name = 'Open source packages our plugins and themes are built on';
+  write({ action: 'project', operation: crypto.randomUUID(), id: frames, uses: { [glue]: 'Holds the corners' } });
+  write({ action: 'group', operation: crypto.randomUUID(), name, projects: [frames] });
+  await open('/project/' + frames);
+  const nav = page.getByRole('navigation', { name: 'Projects' }), about = page.getByRole('dialog', { name: 'About this project' });
+  await page.locator('.o-pill').tap();
+  await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
+  await about.getByRole('button', { name: 'Remove' }).tap();
+  await page.locator('.o-toast').getByRole('button', { name: 'Undo' }).tap();
+  await until(() => projects().projects.find(p => p.id === frames).usesFor?.[glue] === 'Holds the corners', 'the link is back');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Projects', exact: true }).tap();
+  await nav.getByRole('button', { name: 'Unfold ' + name }).tap();
+  await nav.getByRole('button', { name: 'Fold ' + name }).tap();
+  await nav.getByRole('link', { name }).tap();
+  await page.locator('.o-pill', { hasText: 'Open source' }).tap();
+  await page.getByRole('button', { name: 'Group settings' }).tap();
+  const settings = page.getByRole('dialog', { name: 'Group settings' });
+  await until(async () => { const box = await settings.boundingBox(); return box?.x >= 0 && box.x + box.width <= 390 && box.y >= 0; }, 'the settings are on the screen');
 });

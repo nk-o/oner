@@ -77,11 +77,11 @@ const amended = (p: Project, {uses = {}, rules, repos = {}, ...said}: Said): Pro
   related: [...(p.related ?? []).filter(id => uses[id] !== null), ...Object.keys(uses).filter(id => uses[id] !== null && !p.related?.includes(id))], usesFor: merged(p.usesFor, uses),
   links: [...(p.links ?? []).filter(link => !Object.hasOwn(repos, link.title)), ...Object.entries(repos).flatMap(([title, repo]) => repo ? [{title, url: 'https://' + title, ...repo}] : [])]});
 
-/** Whether the open settings of a group hold words that are not saved. */
-export const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
+/** Whether the open settings of a group, or a project's details, hold words that are not saved. */
+const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
 
 function useShelfState() {
-  const data = useProjects(), {items, projects, project, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
+  const data = useProjects(), {items, projects, project, group: page, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
   const {show, toast} = useDesk();
   // `leaving` holds the groups whose deletion is on its way, `last` the last move that offers Undo.
   const held = useRef<string[]>([]), leaving = useRef(new Set<string>()), last = useRef<{text: string; about: (string | null | undefined)[]; undo: () => void}>(undefined);
@@ -108,7 +108,7 @@ function useShelfState() {
   // It keeps its order while the person works, and an opened quiet project joins its end.
   const active = alone.filter(p => order[p.id] === undefined && (p.weight || Date.now() - p.at < 14 * day))
     .sort((a, b) => b.weight - a.weight || b.at - a.at).slice(0, Math.max(0, 12 - placed.length));
-  const here = nodeOf(project?.id);
+  const here = nodeOf(project?.id ?? page?.id);
   for (const id of [...active.map(p => p.id), ...groups.map(g => g.id), ...(here ? [here.id] : [])]) if (!held.current.includes(id)) held.current.push(id);
   const main = [...placed, ...held.current.flatMap(id => nodes.find(n => n.id === id && order[id] === undefined) ?? [])];
   // One kept under More shows at the end only while it is open.
@@ -118,8 +118,15 @@ function useShelfState() {
 
   /** Opens a group's settings, or closes them. While they hold words that are not saved, they stay. */
   function setSettings(id?: string) {
-    if (id === settings || !unsaved()) return set(id);
-    if (id) show({text: 'Unsaved changes in ' + nodeOf(settings)!.name});
+    if (id === settings || !unsaved()) set(id);
+    else if (id) warn();
+  }
+  const warn = () => show({text: 'Unsaved changes in ' + (nodeOf(settings) ?? project)?.name});
+  /** Whether what is open stays open for the words in it that are not saved. It says so, unless that would take an Undo away. */
+  function stays() {
+    if (!unsaved()) return false;
+    if (!toast?.undo) warn();
+    return true;
   }
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;
   const write = (body: object, id: string) => post('/api/projects', {operation: crypto.randomUUID(), ...body, ...(scopeOf(id) && {team: workspace(scopeOf(id))!.version})});
@@ -278,7 +285,7 @@ function useShelfState() {
     projects: data.projects.map(p => p.scope === scope ? {...p, group: p.teamGroup ?? undefined} : p)}), () => write({action: 'order', reset: true}, 'team:' + scope + ':'));
   // A project outside any group would read as part of the group above it, so those stand first.
   const lines = [...shown.filter(n => !n.group), ...shown.filter(n => n.group)];
-  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, settings, setSettings};
+  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, settings, setSettings, stays};
 }
 
 const ShelfContext = createContext<ReturnType<typeof useShelfState>>(null!);
@@ -291,8 +298,11 @@ export function told(list: Entry[]) {
   return asks ? asks + ' waiting on you' : list.some(p => p.live) ? 'Agent working' : '';
 }
 /** Where a project or a group is in the page, the first of these ids that is there, else More: for the focus and for what opens beside it. */
-export const seat = (...ids: (string | undefined)[]) => [...ids.map(id => document.querySelector<HTMLElement>(`.o-left :is([data-project="${id}"],[data-group="${id}"])`)),
-  document.querySelector<HTMLElement>('.o-left .o-rest')].find(row => row) ?? null;
+export const seat = (...ids: (string | undefined)[]) => {
+  const row = [...ids.map(id => document.querySelector<HTMLElement>(`.o-left :is([data-project="${id}"],[data-group="${id}"])`)), document.querySelector<HTMLElement>('.o-left .o-rest')].find(row => row) ?? null;
+  // On a phone the list is out of sight while its drawer is closed, and the page's own name stands for it.
+  return row?.checkVisibility({visibilityProperty: true}) === false ? document.querySelector<HTMLElement>('.o-bar :is(.o-pill,.o-burger):last-of-type') ?? row : row;
+};
 export const Sign = ({list}: {list: Entry[]}) => told(list) ? <em className="o-sign" data-live={!list.some(p => p.asks) || undefined} role="img" aria-label={told(list)}/> : null;
 
 /** A group's own logo, or its letter. */
@@ -361,13 +371,17 @@ export function ProjectLine({project: p, rail}: {project: Entry; rail?: boolean}
       <Mark id={p.id}/><span>{p.name}</span><Sign list={[p]}/></a></Tip>{!rail && <Dots name={p.name}/>}</div>;
 }
 
-const Inside = ({node}: {node: Node}) => node.list.length ? <>{node.list.map(p => <ProjectLine key={p.id} project={p}/>)}</> : <p className="o-bare">Drag a project here, or move one from its menu</p>;
+function Inside({node}: {node: Node}) {
+  const {fits, put} = useShelf();
+  return node.list.length ? <>{node.list.map(p => <ProjectLine key={p.id} project={p}/>)}</> :
+    <p className="o-bare" {...landing(() => fits(dragged, node.id, 'into') ? 'into' : undefined, () => put(dragged, node.id, 'into'))}>Drag a project here, or move one from its menu</p>;
+}
 const count = (node: Node) => node.list.length + (node.list.length === 1 ? ' project' : ' projects');
 
 /** What the projects of a group share, one step away and without a second place in the list. */
-function Tools({node}: {node: Node}) {
+function Tools({node, rail}: {node: Node; rail?: boolean}) {
   const {projects} = useProjects(), {all} = useShelf(), tools = toolsOf(node.id, projects).flatMap(t => all.find(p => p.id === t.project.id) ?? []);
-  return tools.length ? <Pop side="right" align="start" className="o-fly" label={'Shared tools of ' + node.name} trigger={<button type="button" className="o-proj o-tools"><i className="o-all"><Wrench size={15}/></i><span>Shared tools</span></button>}>{close =>
+  return tools.length ? <Pop side="right" align="start" className="o-fly" label={'Shared tools of ' + node.name} tip={rail ? 'Shared tools' : undefined} trigger={<button type="button" className="o-proj o-tools" aria-label="Shared tools"><i className="o-all"><Wrench size={15}/></i><span>Shared tools</span></button>}>{close =>
     <div onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}><header><h2>Shared tools</h2></header><div className="o-list">{tools.map(p => <ProjectLine key={p.id} project={p}/>)}</div></div>}</Pop> : null;
 }
 
@@ -387,7 +401,7 @@ function GroupLine({node}: {node: Node}) {
 /** In the rail an open group is its logos after a gap, each where it stands beside its name. A folded one opens beside it. */
 function GroupLogos({node}: {node: Node}) {
   const {project, group} = useProjects(), drag = useDrag(node.id);
-  if (kept('group:' + node.id) === 'open' && node.list.length) return <div className="o-nest" role="group" aria-label={node.name} data-group={node.id}>{node.list.map(p => <ProjectLine key={p.id} project={p} rail/>)}</div>;
+  if (kept('group:' + node.id) === 'open' && node.list.length) return <div className="o-nest" role="group" aria-label={node.name} data-group={node.id} data-here={group?.id === node.id || undefined}>{node.list.map(p => <ProjectLine key={p.id} project={p} rail/>)}<Tools node={node} rail/></div>;
   return <div className="o-item o-nest"><Pop side="right" align="start" className="o-fly" label={node.name} tip={[node.name, told(node.list) || count(node)].join(' · ')}
     trigger={<button type="button" className="o-proj" data-group={node.id} data-here={group?.id === node.id || node.list.some(p => p.id === project?.id) || undefined} aria-label={[node.name, count(node), told(node.list)].filter(Boolean).join(', ')} {...drag}><Cover node={node}/><Sign list={node.list}/></button>}>{close =>
     <div onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}><header><h2><a href={placePath({group: node.id, tab: 'today'})}>{node.name}</a></h2></header>

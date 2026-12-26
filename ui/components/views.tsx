@@ -159,6 +159,8 @@ function History() {
 }
 
 export function View(grouping: ReturnType<typeof useGrouping>) {
+  const {group, projects} = useProjects();
+  if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
   return place.tab === 'today' ? <Today/> : place.tab === 'backlog' ? <Backlog {...grouping}/> : place.tab === 'documents' ? <Documents/> : <History/>;
 }
 

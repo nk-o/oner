@@ -127,7 +127,8 @@ page stays where it is; under 1100px there is no room to give and the card lies 
 A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
 an ended session, and opens a list over the page. Never put a notice above the content. A change
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
-On a phone the toast lies over the open sidebar.
+On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
+group, which stay open with a word about it while they hold text that is not saved.
 
 ## Controls
 

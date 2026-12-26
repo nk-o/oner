@@ -624,7 +624,7 @@ test('one list holds local and team projects in the order the person drags them 
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
   await lists('Personal Icons Fonts Blog');
 
-  // A tap beside a project's details closes them, and the page it opens does not ask about them.
+  // Words that are not saved keep a project's details open under a tap on a link beside them.
   const touch = await browser.newPage({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference' }), asked = [];
   touch.on('dialog', dialog => { asked.push(dialog.type()); return dialog.accept(); });
   await touch.goto(url('/project/' + id.Quiet));
@@ -632,6 +632,10 @@ test('one list holds local and team projects in the order the person drags them 
   await touch.getByRole('button', { name: 'Manage project' }).tap();
   await touch.getByRole('button', { name: 'Edit project' }).tap();
   await touch.getByRole('textbox', { name: 'Project description' }).fill('Not saved');
+  await touch.getByRole('link', { name: 'Backlog' }).first().tap();
+  await touch.getByText('Unsaved changes in Quiet').waitFor();
+  assert.equal(await touch.getByRole('textbox', { name: 'Project description' }).inputValue(), 'Not saved');
+  await touch.getByRole('button', { name: 'Cancel' }).tap();
   await touch.getByRole('link', { name: 'Backlog' }).first().tap();
   await touch.waitForURL('**/backlog');
   assert.deepEqual(asked, []);

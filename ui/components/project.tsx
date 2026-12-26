@@ -1,6 +1,6 @@
 // A project's details: who sees it, what it is for, its links, and the rules its agents follow.
 import { useState } from 'react';
-import { Picker, useSend } from './controls';
+import { Picker, useOneForm, useSend } from './controls';
 import { ImageButton } from './images';
 import { cap, place, placePath, useProjects, type Project, type Rule, type Workspace } from './model';
 import { ruling } from '../project-model.mjs';
@@ -94,20 +94,19 @@ function MoveProject({project,cloud}: {project: Project; cloud: Workspace}) {
   </form>;
 }
 
-// The name and description of a project or a group, `fresh` for one that has only just been made. `was` is what the form opened with.
+// The name and description of a project or a group. With `fresh` the form is open at once: a new group is named there, and a project is told what it is for. `was` is what the form opened with.
 function EditAbout({kind, hint, save, fresh = false, ...now}: {kind: 'project' | 'group'; hint: string; name: string; description?: string; save: (name: string, description: string, was: {name: string; description?: string}) => Promise<unknown>; fresh?: boolean}) {
   const [was,setWas] = useState(fresh ? now : undefined);
   const [name,setName] = useState(now.name);
   const [description,setDescription] = useState(now.description ?? '');
   const {busy, error, send} = useSend();
   if (!was) return <button className="edit-project image-action" onClick={() => { setName(now.name); setDescription(now.description ?? ''); setWas(now); }}>Edit {kind}</button>;
-  // A project's details close at a click beside them, so only a group's words are ever left open.
-  return <form className="edit-project" data-dirty={kind === 'group' && (name !== was.name || description !== (was.description ?? '')) ? '' : undefined} onSubmit={event => {
+  return <form className="edit-project" data-dirty={name !== was.name || description !== (was.description ?? '') ? '' : undefined} onSubmit={event => {
     event.preventDefault();
     void send(async () => { await save(name, description, was); setWas(undefined); });
   }}>
-    <input aria-label={cap(kind) + ' name'} value={name} maxLength={200} required autoFocus={fresh} onFocus={event => { if (fresh) event.target.select(); }} onChange={event => setName(event.target.value)}/>
-    <textarea aria-label={cap(kind) + ' description'} placeholder={hint} value={description} maxLength={5000}
+    <input aria-label={cap(kind) + ' name'} value={name} maxLength={200} required autoFocus={fresh && kind === 'group'} onFocus={event => { if (fresh && kind === 'group') event.target.select(); }} onChange={event => setName(event.target.value)}/>
+    <textarea aria-label={cap(kind) + ' description'} placeholder={hint} value={description} maxLength={5000} autoFocus={fresh && kind === 'project'}
       onChange={event => setDescription(event.target.value)}/>
     <div className="actions"><button type="button" disabled={busy} onClick={() => setWas(undefined)}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
@@ -119,11 +118,11 @@ const RuleText = ({rule}: {rule: Rule}) => <>{rule.text}<small>{[!rule.mandatory
 
 /** Rules for agents, the required ones first. With `save` each can be changed, and one added. */
 export function Rules({rules, hint = '', save}: {rules: Record<string, Rule>; hint?: string; save?: (rules: Record<string, Rule | null>) => Promise<unknown>}) {
-  const [editing, edit] = useState<string>();
+  const {editing, edit, adder} = useOneForm();
   const form = (key: string) => <EditRule key={key} rule={rules[key]} hint={hint} save={next => save!({[key]: next})} close={() => edit(undefined)}/>;
   return <>{Object.entries(rules).sort(([, a], [, b]) => Number(b.mandatory ?? false) - Number(a.mandatory ?? false)).map(([key, rule]) => save && editing === key ? form(key) :
       save ? <button key={key} type="button" className="rule" onClick={() => edit(key)}><span><RuleText rule={rule}/></span></button> : <div key={key} className="rule"><RuleText rule={rule}/></div>)}
-    {save && (editing !== undefined && !Object.hasOwn(rules, editing) ? form(editing) : <button type="button" className="o-none" onClick={() => edit('r-' + crypto.randomUUID().slice(0, 8))}>Add a rule</button>)}</>;
+    {save && (editing !== undefined && !Object.hasOwn(rules, editing) ? form(editing) : <button ref={adder} type="button" className="o-none" onClick={() => edit('r-' + crypto.randomUUID().slice(0, 8))}>Add a rule</button>)}</>;
 }
 
 function EditRule({rule, hint, save, close}: {rule?: Rule; hint: string; save: (rule: Rule | null) => Promise<unknown>; close: () => void}) {
@@ -181,7 +180,8 @@ export function GroupInfo({node, close}: {node: Node; close: () => void}) {
 }
 
 // What the person manages of a project rather than reads: its name and purpose, logo, who sees it and where it is kept.
-export function ProjectInfo({project, writable}: {project: Project; writable: boolean}) {
+// With `done` it opens on the words about the project and ends once they are saved.
+export function ProjectInfo({project, writable, done}: {project: Project; writable: boolean; done?: () => void}) {
   const {workspace, workspaceLabel} = useProjects(), {amend} = useShelf(), cloud = useCloud();
   const team = project.scope ? workspace(project.scope) : undefined, access = accessLabel(project, team);
   return <div className="info">
@@ -190,8 +190,8 @@ export function ProjectInfo({project, writable}: {project: Project; writable: bo
       project.shared && !team?.readOnly ? access ?? 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team') : 'Read only'}</small>
     <ImageButton project={project} action="logo" current={project.logo} name={project.name}/>
     {project.description && <p>{project.description}</p>}
-    {writable && <EditAbout kind="project" hint="What this project is for" name={project.name} description={project.description}
-      save={(name, description, was) => amend(project, {...(name.trim() !== was.name && {name: name.trim()}), ...(description !== (was.description ?? '') && {description})}, {name: was.name, description: was.description ?? ''})}/>}
+    {writable && <EditAbout kind="project" hint="What this project is for" name={project.name} description={project.description} fresh={!!done}
+      save={(name, description, was) => amend(project, {...(name.trim() !== was.name && {name: name.trim()}), ...(description !== (was.description ?? '') && {description})}, {name: was.name, description: was.description ?? ''}).then(done)}/>}
     {access && team && !team.readOnly && <ChangeAccess project={project} cloud={team}/>}
     {cloud && !project.scope && (writable || project.id === 'personal') && <MoveProject project={project} cloud={cloud}/>}
   </div>;

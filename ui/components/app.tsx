@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, PanelLeft, StickyNote, X } from 'lucide-react';
 import { About, AboutGroup } from './about';
@@ -13,7 +14,7 @@ import { Notes } from './notes';
 import { Panel, useRecordStep } from './panel';
 import { Initial, Mark } from './rows';
 import { Settings } from './settings';
-import { ShelfProvider } from './shelf';
+import { ShelfProvider, useShelf } from './shelf';
 import { Side, useSideWidth } from './side';
 import { context, leave, load, navigate, usePanel } from './store';
 import { Unsaved } from './unsaved';
@@ -91,7 +92,7 @@ function LostProject() {
 function Shell() {
   const page = usePanel(state => state.page);
   const {item, project, group} = useProjects();
-  const {sorting, sort, clear} = useDesk();
+  const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf();
   const size = useSideWidth();
   const grouping = useGrouping();
   const [drawer, setDrawer] = useState(false);
@@ -102,6 +103,20 @@ function Shell() {
   const asks = opened && !!item?.question;
   const wall = place.tab === 'backlog' && grouping.grouping === 'columns';
   const lost = place.project ? !project : !!place.group && !group;
+  // What a project or a group is lies over the page, and over it what a change made there says, with its Undo.
+  const carded = about[0] && !!(project || group) || !!arranged && !drawer;
+  const card: Pick<ComponentProps<typeof Pop>, 'still'|'align'|'className'|'state'> = {still: true, align: 'start', className: 'o-slip', state: [about[0], on => { if (on || !stays()) about[1](on); }]};
+  // A link beside the card or in it would take the words being written there with the project they are about.
+  useEffect(() => {
+    if (!about[0]) return;
+    const hold = (event: MouseEvent) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target as Element).closest('a[href]:not([target])') || !stays()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener('click', hold, true);
+    return () => document.removeEventListener('click', hold, true);
+  });
   // Open notes stay until their cross is pressed. The columns, and a record where there is no room beside it, take their
   // place for a while; the button brings them over the page. desk.css finds that room at the same width.
   const roomy = useMedia(`(min-width: ${size.width + 1100}px)`);
@@ -120,9 +135,9 @@ function Shell() {
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark} notes={phone ? undefined : {shown, set: setNotes}}/>
     <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined} style={{'--tall': record.tall} as CSSProperties}>
       <div className="o-bar" inert={under && phone}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
-          {project && <Pop label="About this project" align="start" className="o-slip" state={about} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
+          {project && <Pop label="About this project" {...card} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <About project={project}/></Pop>}
-          {group && <Pop key={group.id} label="About this group" align="start" className="o-slip" trigger={<button type="button" className="o-pill"><span>{group.name}</span><ChevronDown size={15}/></button>}>{close =>
+          {group && <Pop key={group.id} label="About this group" {...card} trigger={<button type="button" className="o-pill"><span>{group.name}</span><ChevronDown size={15}/></button>}>{close =>
             <AboutGroup group={group} close={close}/>}</Pop>}</span>
         <Tabs/><span className="o-to"><Unsaved/><People/>
           {phone && <button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button>}</span></div>
@@ -130,11 +145,12 @@ function Shell() {
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : <View {...grouping}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
-      <Panel open={opened} page={page} size={record} close={() => leave(item)} cleared={cleared}>{address && <Opened item={item} at={address}>{asks && !drawer && <Toast/>}</Opened>}</Panel>
-      <Dock toast={!asks && !drawer}/></div>
+      <Panel open={opened} page={page} size={record} close={() => leave(item)} cleared={cleared}>{address && <Opened item={item} at={address}>{asks && !drawer && !carded && <Toast/>}</Opened>}</Panel>
+      <Dock toast={!asks && !drawer && !carded}/></div>
     {drawer && <Toast/>}
+    {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}
     {sorting && <Sorter/>}
-    <ContextMenu about={id => { if (id !== project?.id) navigate(placePath({project: id, tab: 'today'})); setDrawer(false); about[1](true); }}/>
+    <ContextMenu about={id => { if (id !== project?.id && stays()) return; if (id !== project?.id) navigate(placePath({project: id, tab: 'today'})); setDrawer(false); about[1](true); }}/>
   </div>;
 }
 
