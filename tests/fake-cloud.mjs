@@ -194,6 +194,12 @@ function api(method, url, body, bytes, type, headers, origin) {
     for (const r of Object.values(state.records)) if (r.project === project.id && r.groupTitle in renamed) r.groupTitle = renamed[r.groupTitle];
     return { body: detail(project) };
   }
+  if ((m = /^\/api\/projects\/([^/]+)\/documents$/.exec(path)) && method === 'PATCH') {
+    const unknown = Object.keys(body.places).find((uuid) => state.records[uuid]?.project !== m[1]);
+    if (unknown) return refuse(400, 'invalid_input', `places: no document ${unknown} in this project`);
+    for (const [uuid, place] of Object.entries(body.places)) state.records[uuid].place = place;
+    return { body: { id: m[1], places: body.places } };
+  }
   if ((m = /^\/api\/projects\/([^/]+)$/.exec(path))) {
     const project = state.projects[m[1]];
     if (!project) return refuse(404, 'not_found', 'No such project');
@@ -207,7 +213,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     return { body: { records: rows } };
   }
   if (path === '/api/records' && method === 'POST') {
-    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, groupTitle: body.groupTitle ?? null, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
+    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, groupTitle: body.groupTitle ?? null, place: null, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
     return { body: state.records[body.operation] };
   }
   if ((m = /^\/api\/records\/([^/]+)\/attachments$/.exec(path))) {
@@ -231,7 +237,7 @@ function api(method, url, body, bytes, type, headers, origin) {
       if (stale.length) return refuse(409, 'conflict', 'Someone changed this record.', { current: Object.fromEntries(stale.map((k) => [k, now(k)])) });
       state.operations.add(body.operation);
       const levels = ['Urgent', 'High', 'Medium', 'Low'];
-      Object.assign(rec, body.changes, 'priority' in body.changes ? { priority: body.changes.priority && { value: levels.indexOf(body.changes.priority) + 1, name: body.changes.priority } } : {});
+      Object.assign(rec, 'groupTitle' in body.changes || 'project' in body.changes ? { place: null } : {}, body.changes, 'priority' in body.changes ? { priority: body.changes.priority && { value: levels.indexOf(body.changes.priority) + 1, name: body.changes.priority } } : {});
     }
     return { body: rec };
   }

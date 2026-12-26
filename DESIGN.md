@@ -90,7 +90,11 @@ title and fields while its text is read.
 - Documents stand in the project's own sections, in the order people and agents gave them, an empty one
   too. A new section is made once it has a name. It is renamed in place, moved by its heading or from its
   menu, and filled by dropping a document on it or from the document's menu. Deleting one leaves its
-  documents under No section, last. None of this changes when a document was last changed.
+  documents under No section, last. Inside a section the latest changed lead until a person puts a document
+  somewhere, by dragging or from its menu; after that they stay as they were left, and a new one comes on
+  top. None of this changes when a document was last changed.
+- What is dragged in a list goes along as a small chip with its name, and what it leaves behind fades. A
+  line shows where it lands, a filled section that it goes inside. Where it stands already nothing shows.
 - History shows the last 30 days by day. The archive is one quiet link with a count at its end, and
   Restore stands on an archived record. Search lists the archive last.
 

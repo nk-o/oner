@@ -105,6 +105,12 @@ export async function cloudWrite(body) {
       await api('PATCH', `/api/projects/${encodeURIComponent(project)}/sections`, { body: { sections: body.sections, renamed: body.renamed } });
       return { id: body.project };
     }
+    // Where documents stand in their section, by uuid.
+    if (body.action === 'documents') {
+      if (!project) return invalid;
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/documents`, { body: { places: body.places } });
+      return { id: body.project };
+    }
     // The person's own order of team projects and groups. The owner makes it everyone's with `share`, and
     // `reset` goes back to that one. `standing` holds the places of those the person did not move,
     // `within` the group each rank of a project was given in.

@@ -112,6 +112,10 @@ test('an agent files documents into the sections of a project', async t => {
   await call('create_record', { project, kind: 'document', title: 'Sowing', groupTitle: 'Plans' });
   await call('edit_sections', { id: project, sections: ['Instructions', 'Ideas'], renamed: { Plans: 'Ideas' } });
   assert.deepEqual((await call('search_records', { project })).records.map(r => [r.title, r.groupTitle]), [['Sowing', 'Ideas']]);
+  const { id: pruning } = await call('create_record', { project, kind: 'document', title: 'Pruning', groupTitle: 'Ideas' });
+  await call('order_documents', { id: project, places: { [pruning]: 1 } });
+  assert.deepEqual((await call('search_records', { project })).records.map(r => [r.title, r.place]).sort(), [['Pruning', 1], ['Sowing', undefined]]);
+  assert.match((await call('order_documents', { id: project, places: { Nothing: 1 } })).error, /Nothing/);
   assert.match((await call('edit_sections', { id: project, sections: ['Instructions'] })).error, /Ideas/);
   assert.deepEqual((await call('read_project', { id: project })).sections, ['Instructions', 'Ideas']);
 });

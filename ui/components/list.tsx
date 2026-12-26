@@ -1,5 +1,5 @@
 // The one row every list uses, and a question that opens in place.
-import { useDeferredValue, useState, type MouseEvent, type ReactNode } from 'react';
+import { useDeferredValue, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUp, Check, ChevronDown, GripVertical } from 'lucide-react';
 import { Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
@@ -47,9 +47,27 @@ export function Fold({items, shown, children}: {items: RecordItem[]; shown: numb
 const Quick = ({label, title, icon, run}: {label: string; title: string; icon: ReactNode; run: () => void}) =>
   <Tip label={label}><button type="button" className="o-act" aria-label={label + ': ' + title} onClick={run}>{icon}</button></Tip>;
 
+/** What is being dragged, and what the pointer carries meanwhile: its name, where the browser would take its whole width. */
+export let carried = '';
+export function carry(event: DragEvent<HTMLElement>, type: string, id: string, name: string) {
+  carried = id;
+  event.dataTransfer.setData(type, id);
+  event.dataTransfer.effectAllowed = 'move';
+  const from = event.currentTarget, chip = document.createElement('div'), art = from.querySelector('.o-art');
+  chip.className = 'o-carried';
+  if (art) chip.append(art.cloneNode(true));
+  chip.append(Object.assign(document.createElement('span'), {textContent: name}));
+  document.body.append(chip);
+  event.dataTransfer.setDragImage(chip, 18, 18);
+  // The browser takes its picture right after this event.
+  setTimeout(() => chip.remove());
+  from.dataset.carried = '';
+  addEventListener('dragend', () => { carried = ''; delete from.dataset.carried; }, {once: true});
+}
+
 let anchor = '';
 // The type, the title, and at the end only what this list needs. The type turns into a check for picking several.
-// With `order` rows take each other's place; with `loose` one only leaves for another section.
+// With `order` rows take each other's place; with `loose` the section around them takes the one dropped.
 export function Row({item, end, order, loose, plain, home}: {item: RecordItem; end?: ReactNode; order?: boolean; loose?: boolean; plain?: boolean; home?: boolean}) {
   const {chosen, choose, toNext, patch, reorder, next, isNext, canEdit, writer} = useDesk();
   const {item: opened} = useProjects();
@@ -65,14 +83,15 @@ export function Row({item, end, order, loose, plain, home}: {item: RecordItem; e
   };
   return <div className="o-row" data-record={id} data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordKey(opened) === id || undefined}
     draggable={order || loose || undefined}
-    onDragStart={event => { event.dataTransfer.setData('text/oner', id); event.dataTransfer.effectAllowed = 'move'; }}
-    onDragOver={event => { if (order && event.dataTransfer.types.includes('text/oner')) { event.preventDefault(); event.currentTarget.dataset.over = ''; } }}
-    onDragLeave={event => { delete event.currentTarget.dataset.over; }}
-    onDrop={event => {
-      delete event.currentTarget.dataset.over;
-      const from = next.find(i => recordKey(i) === event.dataTransfer.getData('text/oner'));
-      if (order && from) { event.preventDefault(); reorder(from, item); }
-    }}>
+    onDragStart={event => carry(event, 'text/oner', id, item.title)}
+    {...order && {
+      onDragOver: event => { if (event.dataTransfer.types.includes('text/oner')) { event.preventDefault(); event.currentTarget.dataset.over = ''; } },
+      onDragLeave: event => { delete event.currentTarget.dataset.over; },
+      onDrop: event => {
+        delete event.currentTarget.dataset.over;
+        const from = next.find(i => recordKey(i) === event.dataTransfer.getData('text/oner'));
+        if (from) { event.preventDefault(); reorder(from, item); }
+      }}}>
     {order && <i className="o-grip" aria-hidden="true"><GripVertical size={14}/></i>}
     {editable && !plain ? <button type="button" className="o-pick" aria-pressed={on} aria-label={'Select ' + item.title} onClick={pick}>
       <Art item={item}/><b><Check size={15} strokeWidth={2.6}/></b></button> : <span className="o-pick"><Art item={item}/></span>}
