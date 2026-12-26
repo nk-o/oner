@@ -127,6 +127,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-paper:is([data-over=before],[data-over=after])::before { inset: -1px 0 auto; height: 2px; border-radius: 1px; background: #6b54b5; box-shadow: none; }
 .o-paper[data-over=after]::before { inset: auto 0 -1px; }
 .o-section ~ .o-add { margin-top: 6px; }
+.o-calm + .o-add { display: flex; width: fit-content; margin: -20px auto 0; }
 .o-section + .o-section, .o-groups + .o-section { margin-top: 28px; }
 /* The space between two sections of documents belongs to them, so whatever is dropped there lands beside one. */
 .o-paper.o-paper { position: relative; margin: 0; padding: 14px 0; }

@@ -88,8 +88,9 @@ title and fields while its text is read.
   links keep the system's menu.
 - Every change made from a list or a card's field offers Undo, and so does a record just added.
 - Documents stand in the project's own sections, in the order people and agents gave them, an empty one
-  too. A section is renamed in place, moved by its heading or from its menu, and filled by dropping a
-  document on it or from the document's menu. Deleting one leaves its documents under No section, last.
+  too. A new section is made once it has a name. It is renamed in place, moved by its heading or from its
+  menu, and filled by dropping a document on it or from the document's menu. Deleting one leaves its
+  documents under No section, last. None of this changes when a document was last changed.
 - History shows the last 30 days by day. The archive is one quiet link with a count at its end, and
   Restore stands on an archived record. Search lists the archive last.
 

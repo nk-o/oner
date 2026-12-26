@@ -242,6 +242,12 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await shows(['Guides: Start a site', 'Plans: Spring', 'No section: Loose sheet']);
 
   await page.getByRole('button', { name: 'New section' }).click();
+  // Until it has a name of its own nothing is made, and a name that is taken stays in the field.
+  await page.keyboard.type('Plans');
+  await page.keyboard.press('Enter');
+  await page.getByText('There is already a section Plans').waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Section name' }).inputValue(), 'Plans');
+  assert.deepEqual(data.projects[0].sections, ['Guides', 'Plans']);
   await page.getByRole('textbox', { name: 'Section name' }).fill('Rules');
   await page.keyboard.press('Enter');
   await shows(['Guides: Start a site', 'Plans: Spring', 'Rules', 'No section: Loose sheet']);
@@ -254,10 +260,6 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await shows(['Plans: Spring', 'Guides: Start a site', 'Rules: Loose sheet']);
 
   await menu('Guides', 'Rename');
-  await page.keyboard.type('Plans');
-  await page.keyboard.press('Enter');
-  await page.getByText('There is already a section Plans').waitFor();
-  await menu('Guides', 'Rename');
   await page.keyboard.type('Instructions');
   await page.keyboard.press('Enter');
   await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet']);
@@ -267,11 +269,31 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet']);
   assert.deepEqual(data.projects[0].sections, ['Plans', 'Instructions', 'Rules']);
 
+  // A document filed in a new section from its menu can be taken back, and the section stays.
+  await page.locator('.o-row', { hasText: 'Spring' }).hover();
+  await page.getByRole('button', { name: 'More for Spring', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Section' }).hover();
+  await page.getByRole('menuitem', { name: 'New section' }).click();
+  await page.keyboard.type('Ideas');
+  await page.keyboard.press('Enter');
+  await shows(['Plans', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas: Spring']);
+  await page.getByText('Moved to Ideas').waitFor();
+  await undo();
+  await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas']);
+
   // Another server keeps no sections yet: the headings stay and offer nothing it would refuse.
   delete data.projects[0].sections;
   await page.reload();
   await shows(['Instructions: Start a site', 'Plans: Spring', 'Rules: Loose sheet']);
   assert.equal(await page.getByRole('button', { name: /^(More for (Plans|Rules|Instructions)|New section)$/ }).count(), 0);
+
+  // A project with nothing in it can start with a section.
+  Object.assign(data, { items: [], projects: [{ id: 'personal', name: 'Studio', sections: [] }] });
+  await page.reload();
+  await page.getByRole('button', { name: 'New section' }).click();
+  await page.keyboard.type('Rules');
+  await page.keyboard.press('Enter');
+  await shows(['Rules']);
 });
 
 test('a task page lists its open subtasks, adds more and picks its main task', chromiumTest, async t => {

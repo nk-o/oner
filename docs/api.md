@@ -133,9 +133,9 @@ the group was on. A rank inside a group compares only with the others in it. A s
 leaves `groups` and `order` out, and one from before the team's order `teamOrder`, `teamGroup` and `owner`.
 
 `sections` lists the sections of a project's documents in order, empty ones too, and a document or
-reference names its own as `groupTitle`. A name only a document gives, such as one an import brought,
-stands last until someone orders it. Renaming, ordering or deleting a section leaves the dates of its
-documents alone. A server from before sections could be changed leaves `sections` out, and the page then
+reference names its own as `groupTitle`. Names only documents give, such as those an import brought,
+stand last, the latest changed first, and go with their last document; writing the list keeps them. Filing
+a document in a section, and renaming, ordering or deleting one, leave the document's `updatedAt` alone. A server from before sections could be changed leaves `sections` out, and the page then
 shows the headings without a way to change them.
 
 A personal record has no `scope`. A team record has the cloud's `scope`, the SHA-256 of its
@@ -175,7 +175,7 @@ Changes to `POST /api/projects`:
 
 | `action` | Fields | Where |
 | --- | --- | --- |
-| `create` | `uuid`, `project`, `title`, `kind`, `description`, and `groupTitle` from `oner mcp` | both |
+| `create` | `uuid`, `project`, `title`, `kind`, `description`, and optionally `groupTitle` | both |
 | `edit` | `uuid`, `before`, `changes`; a field whose value moved on comes back in `conflicts` with status 409 | both |
 | `comment` | `uuid`, `id`, `text`; an answer adds `answerTo` and, when a ready one was picked, its label as `choice`, whose status an open record then takes; `oner mcp` adds `client`, `executor`, `agentActivity` and `question` | both |
 | `attach` | `operation`, `uuid`, `title`, `localFile`: lists a file already uploaded to `/api/project-media` among the record's `attachments`; sent by `oner mcp` and `oner projects` | local only |

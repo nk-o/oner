@@ -40,6 +40,7 @@ export const isLive = (i: RecordItem) => open(i) && !!i.working;
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
 /** `about` names the projects and groups an Undo needs. */
+export type Naming = {from?: string; papers?: RecordItem[]};
 type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]} | null;
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
 const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
@@ -47,7 +48,8 @@ export const useDesk = () => useContext(DeskContext);
 
 const stored = (item: RecordItem, key: string) =>
   key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;
-const edited = (item: RecordItem, values: Values): RecordItem => ({...item, updatedAt: new Date().toISOString(),
+// Filing a document in a section does not change it, so its date stays.
+const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(Object.keys(values).join() !== 'groupTitle' && {updatedAt: new Date().toISOString()}),
   ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === 'priority' ? priorityOf(value) : value ?? undefined])),
   ...('status' in values && {statusType: undefined})});
 const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordItem>): Snapshot =>
@@ -60,8 +62,8 @@ function useDeskState() {
   const [toast, setToast] = useState<Toast>(null);
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
-  // The section of documents whose name is being written.
-  const [naming, setNaming] = useState<string>();
+  // The section of documents whose name is being written: `from` its old name, or a new one for `papers`.
+  const [naming, setNaming] = useState<Naming>();
   const timer = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   function show(next: Toast) {

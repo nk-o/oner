@@ -44,17 +44,19 @@ function Links({item}: {item: RecordItem}) {
 }
 
 function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
-  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit} = useDesk();
+  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit, setNaming} = useDesk();
   const {projects, projectLabel} = useProjects();
   const names = useShared(list), sections = useSections(list[0].project);
   const [item] = list, one = list.length === 1;
   const act = (run: () => void) => () => { run(); done?.(); };
   if (one && !canEdit(item)) return <Links item={item}/>;
-  if (one && (archived(item) || closed(item))) return <>
-    {archived(item) ? <Act label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/> :
-      <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{line}<Links item={item}/></>;
   const shared = (of: (i: RecordItem) => string) => list.every(i => of(i) === of(item)) ? of(item) : '-';
   const pick = (key: string) => (value: string) => act(() => void set(list, key, value))();
+  const section = sections.editable && list.every(i => paper(i) && !archived(i) && i.project === item.project) && <Choose label="Section" value={shared(i => i.groupTitle ?? '')}
+    options={{...Object.fromEntries(sections.list.map(name => [name, name])), '': 'None'}} set={pick('groupTitle')}>{place.project && place.tab === 'documents' && <>{line}<Act label="New section" run={act(() => setNaming({papers: list}))}/></>}</Choose>;
+  if (one && (archived(item) || closed(item))) return <>
+    {archived(item) ? <Act label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/> :
+      <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{section}{line}<Links item={item}/></>;
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
   const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i)), papers = list.some(paper);
   const places = projectsFor(projects, item);
@@ -69,17 +71,18 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
     <Choose label="Assignee" value={shared(i => i.assignee ?? '')} options={{...choices(names), '': 'Nobody'}} icon={name => name && <Initial name={name} scope={item.scope}/>} set={pick('assignee')}/>
     {list.every(i => i.scope === item.scope) && <Choose label="Project" value={shared(i => i.project)} options={Object.fromEntries(places.map(p => [p.id, projectLabel(p, places)]))}
       icon={id => <Mark id={id}/>} set={pick('project')}/>}
-    {sections.editable && list.every(i => paper(i) && i.project === item.project) && <Choose label="Section" value={shared(i => i.groupTitle ?? '')} options={{...Object.fromEntries(sections.list.map(name => [name, name])), '': 'None'}} set={pick('groupTitle')}>
-      {place.project && <Act label="New section" run={act(() => sections.add(list))}/>}</Choose>}
+    {section}
     {line}{one && <><Links item={item}/>{line}</>}
     {papers ? <Act label="Archive" run={act(() => void patch(list, {bucket: 'archive'}, 'Archived'))}/> :
       <Act danger label="Drop" run={act(() => void patch(family(list), {status: 'Canceled'}, one ? 'Dropped' : list.length + ' dropped'))}/>}
   </>;
 }
 
+// A row that moved to another section has a new button there.
 export function RowMenu({item}: {item: RecordItem}) {
   return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" className="o-act" aria-label={'More for ' + item.title}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={() => !away()}><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu" 
+      finalFocus={() => !away() && (document.querySelector<HTMLElement>(`.o-row[data-record="${CSS.escape(recordKey(item))}"] .o-acts > [aria-haspopup]`) ?? true)}><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
 }
 
 // Where a project or a group stands in the person's list. What dragging does, for touch and the keyboard too.

@@ -69,7 +69,7 @@ function invalidAssignee(name, roster) {
 }
 
 function apply(body, items, local, available, roster) {
-  const { action, uuid, project, title, kind, description = '', parentId = null, assignee = null, executor = null, groupTitle = null } = body;
+  const { action, uuid, project, title, kind, description = '', parentId = null, assignee = null, executor = null } = body, groupTitle = body.groupTitle?.trim?.() ?? body.groupTitle ?? null;
   const item = items.find(row => row.uuid === uuid);
   const updatedAt = new Date().toISOString();
   if (action === 'create' && requestId(uuid) && present(title) && typeof description === 'string' && kinds.includes(kind) && available.has(project)) {
@@ -119,8 +119,8 @@ function apply(body, items, local, available, roster) {
     patch.attached = [...(edit?.attached ?? []), { title: body.title, localFile: body.localFile }];
   } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
     const conflicts = {};
-    for (const [key, value] of Object.entries(body.changes)) {
-      const problem = invalidEditField(key, value);
+    for (const [key, given] of Object.entries(body.changes)) {
+      const problem = invalidEditField(key, given), value = key === 'groupTitle' ? given?.trim?.() ?? null : given;
       if (problem) return problem;
       if (key === 'project' && !available.has(value)) return { status: 400, reason: 'invalid', error: 'Invalid field.' };
       const stored = key === 'priority' ? priorityLevel(item.priority) : item[key] ?? null;
@@ -154,7 +154,8 @@ function apply(body, items, local, available, roster) {
   const mark = archiveMark(item, patch, updatedAt);
   if (mark) local.archive[uuid] = mark;
   else delete local.archive[uuid];
-  Object.assign(edit, patch, { updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
+  // Filing a document in a section does not change it, so its date stays.
+  Object.assign(edit, patch, { updatedAt: Object.keys(patch).join() === 'groupTitle' ? item.updatedAt : updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
   return { uuid };
 }
 
@@ -239,21 +240,23 @@ function regroup({ project, group: id }, local, available) {
 }
 
 // The sections a project's documents stand in: those the person keeps in `local.sections`, in their order and
-// also empty, then those only a document names.
+// also empty, then those only a document names, the latest changed first.
 function sectionsOf(project, items, local) {
-  const named = items.filter(item => item.project === project && isDocument(item.kind) && item.bucket !== 'archive' && item.groupTitle).map(item => item.groupTitle);
-  return [...new Set([...(local.sections?.[project] ?? []), ...named.sort()])];
+  const named = items.filter(item => item.project === project && isDocument(item.kind) && item.bucket !== 'archive' && item.groupTitle)
+    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).map(item => item.groupTitle);
+  return [...new Set([...(local.sections?.[project] ?? []), ...named])];
 }
 
 // `sections` is the whole list anew, and `renamed` says where the documents of each one left out go, null for none.
 function organizeSections({ project: id, sections, renamed }, items, local, importedItems) {
-  const moves = new Map(Object.entries(renamed ?? {}));
-  if (!Array.isArray(sections) || sections.length > 100 || !sections.every(name => named(name) && name === name.trim()) || new Set(sections).size < sections.length ||
+  const moves = new Map(Object.entries(renamed ?? {})), current = sectionsOf(id, items, local);
+  // A name an import brought is taken as it is.
+  if (!Array.isArray(sections) || sections.length > 100 || !sections.every(name => current.includes(name) || named(name) && name === name.trim()) || new Set(sections).size < sections.length ||
       [...moves].some(([from, to]) => sections.includes(from) || to !== null && !sections.includes(to))) {
     return { status: 400, reason: 'invalid', error: 'Give each section its own name, up to 200 characters.' };
   }
   // One added or renamed meanwhile would lose its place, or come back under its old name.
-  const left = sectionsOf(id, items, local).filter(name => !sections.includes(name) && !moves.has(name));
+  const left = current.filter(name => !sections.includes(name) && !moves.has(name));
   if (left.length) return { status: 409, error: `The sections changed meanwhile. Say where these go too: ${left.join(', ')}` };
   (local.sections ??= {})[id] = sections;
   for (const item of items) {

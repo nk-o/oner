@@ -192,7 +192,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     return { body: { records: rows } };
   }
   if (path === '/api/records' && method === 'POST') {
-    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
+    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, groupTitle: body.groupTitle ?? null, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
     return { body: state.records[body.operation] };
   }
   if ((m = /^\/api\/records\/([^/]+)\/attachments$/.exec(path))) {

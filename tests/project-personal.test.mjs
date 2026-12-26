@@ -103,7 +103,8 @@ test('sections of documents are ordered, renamed and deleted without losing a do
   const sections = () => readProjects().projects.find(p => p.id === pilot).sections;
   const at = uuid => readProjects().items.find(i => i.uuid === uuid);
   const write = (names, renamed) => readProjects({ action: 'sections', project: pilot, sections: names, renamed });
-  assert.deepEqual(sections(), ['Guides', 'Plans']);
+  // Names only documents give stand as they always did, the latest changed first.
+  assert.deepEqual(sections(), ['Plans', 'Guides']);
   assert.equal(write(['Rules', 'Plans', 'Guides']).error, undefined);
   assert.deepEqual(sections(), ['Rules', 'Plans', 'Guides']);
 
@@ -119,7 +120,8 @@ test('sections of documents are ordered, renamed and deleted without losing a do
 
   assert.equal(write(['Rules', 'Ideas'], { 'How-to': null }).error, undefined);
   assert.equal(at(guide.uuid).groupTitle ?? null, null);
-  assert.deepEqual(readProjects({ action: 'edit', uuid: guide.uuid, before: { groupTitle: null }, changes: { groupTitle: 'Reference' } }), { uuid: guide.uuid });
+  assert.deepEqual(readProjects({ action: 'edit', uuid: guide.uuid, before: { groupTitle: null }, changes: { groupTitle: ' Reference ' } }), { uuid: guide.uuid });
+  assert.equal(at(guide.uuid).updatedAt, guide.updatedAt);
   assert.deepEqual(sections(), ['Rules', 'Ideas', 'Reference']);
 });
 

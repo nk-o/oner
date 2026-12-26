@@ -31,7 +31,7 @@ function Fields({item}: {item: RecordItem}) {
   if (main && !mains.includes(main)) mains.push(main);
   const field = (name: string, node: ReactNode) => node && <div className="o-field"><small>{name}</small>{node}</div>;
   const pick = (label: string, key: 'kind' | 'plan' | 'groupTitle' | 'parentId' | 'executor' | 'bucket', options: Record<string, string>, more = {}) => field(label, editable ?
-    <Picker label={label} value={item[key] ?? ''} options={options} onChange={set(key)} {...more}/> : item[key] && <span>{options[item[key]] ?? item[key]}</span>);
+    <Picker label={label} value={item[key] ?? ''} options={options} onChange={key === 'groupTitle' ? name => sections.file([item], name) : set(key)} {...more}/> : item[key] && <span>{options[item[key]] ?? item[key]}</span>);
   const text = (name: string, value?: ReactNode) => field(name, value && <span>{value}</span>);
   const links = new Map<string, {id: string; other?: RecordItem}>();
   for (const id of item.related ?? []) {

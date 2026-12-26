@@ -154,8 +154,8 @@ test('sign-in from Settings, then team projects, records and comments come from 
 
   // The sections of its documents are the team's: a page that missed one hears of it instead of dropping it.
   const paper = randomUUID(), inTeam = body => post('/api/projects', { project: team, team: version, ...body });
-  await inTeam({ action: 'create', uuid: paper, kind: 'document', title: 'Checkout', description: '' });
-  assert.equal((await inTeam({ action: 'edit', uuid: paper, before: { groupTitle: null }, changes: { groupTitle: 'Plans' } })).status, 200);
+  await inTeam({ action: 'create', uuid: paper, kind: 'document', title: 'Checkout', description: '', groupTitle: 'Specs' });
+  assert.equal((await inTeam({ action: 'edit', uuid: paper, before: { groupTitle: 'Specs' }, changes: { groupTitle: 'Plans' } })).status, 200);
   assert.equal((await inTeam({ action: 'sections', sections: ['Rules'] })).status, 409);
   assert.equal((await inTeam({ action: 'sections', sections: ['Rules', 'Ideas'], renamed: { Plans: 'Ideas' } })).status, 200);
   const shop = await read();

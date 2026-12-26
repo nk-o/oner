@@ -1,9 +1,9 @@
 // A project's documents in their sections, which people and agents name, order and fill.
-import { useRef, type DragEvent } from 'react';
+import { useEffect, useRef, type DragEvent } from 'react';
 import { Ellipsis, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { away } from './controls';
-import { age, paper, useDesk } from './desk';
+import { age, paper, useDesk, type Naming } from './desk';
 import { Calm, Fold, Row, Section, useBelow } from './list';
 import { archived, place, placePath, recordKey, useProjects, type RecordItem } from './model';
 import { Mark } from './rows';
@@ -11,7 +11,7 @@ import { change, post } from './store';
 
 /** The sections of a project's documents and what a person does to them; none where the server does not keep them. */
 export function useSections(id?: string) {
-  const {items, projectFor, workspace} = useProjects(), {writable, show, set, patch, setNaming} = useDesk();
+  const {items, projectFor, workspace} = useProjects(), {writable, show, set, patch} = useDesk();
   const project = projectFor(id ?? ''), inside = items.filter(i => i.project === id && paper(i));
   // A document just moved to a new section names it before the server does.
   const list = [...new Set([...project?.sections ?? [], ...inside.flatMap(i => !archived(i) && i.groupTitle || [])])];
@@ -25,18 +25,18 @@ export function useSections(id?: string) {
       items: data.items.map(i => i.project === id && paper(i) && i.groupTitle && Object.hasOwn(renamed, i.groupTitle) ? {...i, groupTitle: renamed[i.groupTitle] ?? undefined} : i)}),
       () => post('/api/projects', {action: 'sections', project: id, sections, renamed, ...(project!.scope && {team: workspace(project!.scope)!.version})}));
   }
-  /** A new section at the end, with these documents in it; its name is there to be written over. */
-  function add(papers: RecordItem[] = []) {
-    let name = 'New section';
-    for (let n = 2; list.includes(name); n++) name = 'New section ' + n;
-    write([...list, name]).then(() => { if (papers.length) void set(papers, 'groupTitle', name); }, failed);
-    setNaming(name);
+  /** Files documents in a section. A new one comes last and stays when they leave it. */
+  function file(papers: RecordItem[], to: string) {
+    if (to && !list.includes(to)) write([...list, to]).then(() => papers.length || show({text: to + ' added', undo: () => void write(list, {[to]: null}).catch(failed)}), failed);
+    if (papers.length) void set(papers, 'groupTitle', to);
   }
-  function rename(from: string, to: string) {
-    if (!to || to === from) return;
-    if (list.includes(to)) return show({text: 'There is already a section ' + to, alert: true});
-    const next = list.map(name => name === from ? to : name);
-    write(next, {[from]: to}).then(() => from.startsWith('New section') || show({text: 'Renamed to ' + to, undo: () => void write(list, {[to]: from}).catch(failed)}), failed);
+  /** Takes the name a person wrote for a new section or for `from`, or says why not. */
+  function name({from, papers = []}: Naming, to: string) {
+    if (!to || to === from) return true;
+    if (list.includes(to) && !papers.length) { show({text: 'There is already a section ' + to, alert: true}); return false; }
+    if (from === undefined) file(papers, to);
+    else write(list.map(other => other === from ? to : other), {[from]: to}).then(() => show({text: 'Renamed to ' + to, undo: () => void write(list, {[to]: from}).catch(failed)}), failed);
+    return true;
   }
   function remove(name: string) {
     const papers = inside.filter(i => i.groupTitle === name);
@@ -47,30 +47,31 @@ export function useSections(id?: string) {
   function move(name: string, target: string, after: boolean) {
     const rest = list.filter(other => other !== name);
     const next = rest.toSpliced(rest.indexOf(target) + Number(after), 0, name);
-    if (next.some((other, at) => other !== list[at])) write(next).catch(failed);
+    if (next.some((other, at) => other !== list[at])) write(next).then(() => show({text: name + ' moved', undo: () => void write(list).catch(failed)}), failed);
   }
-  return {list, editable, add, rename, remove, move};
+  return {list, editable, file, name, remove, move};
 }
 type Sections = ReturnType<typeof useSections>;
 
-function Rename({name, rename}: {name: string; rename: Sections['rename']}) {
-  const {setNaming} = useDesk(), left = useRef(false);
-  function leave(to: string) {
+function Name({naming, sections}: {naming: Naming; sections: Sections}) {
+  const {setNaming} = useDesk(), left = useRef(false), {from = ''} = naming;
+  function leave(to: string, stay = false) {
     if (left.current) return;
     left.current = true;
+    // A name that is taken stays in its field to be changed.
+    if (!sections.name(naming, to) && stay) { left.current = false; return; }
     setNaming(undefined);
-    rename(name, to.trim());
     // The field is gone, so the keyboard goes on from the section it named.
     requestAnimationFrame(() => {
       if (document.activeElement !== document.body) return;
-      [name, to.trim()].map(named => document.querySelector<HTMLElement>(`.o-section > h2 > [aria-label="More for ${CSS.escape(named)}"]`)).find(button => button)?.focus();
+      ([from, to].map(named => document.querySelector<HTMLElement>(`.o-section > h2 > [aria-label="More for ${CSS.escape(named)}"]`)).find(button => button) ?? document.querySelector<HTMLElement>('.o-add'))?.focus();
     });
   }
-  return <input className="o-rename" aria-label="Section name" defaultValue={name} maxLength={200} autoFocus onFocus={event => event.target.select()} onBlur={event => leave(event.target.value)}
+  return <input className="o-rename" aria-label="Section name" placeholder="Section name" defaultValue={from} maxLength={200} autoFocus onFocus={event => event.target.select()} onBlur={event => leave(event.target.value.trim())}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
-      if (event.key === 'Enter') leave(event.currentTarget.value);
-      if (event.key === 'Escape') { event.stopPropagation(); leave(name); }
+      if (event.key === 'Enter') leave(event.currentTarget.value.trim(), true);
+      if (event.key === 'Escape') { event.stopPropagation(); leave(from); }
     }}/>;
 }
 
@@ -79,7 +80,7 @@ function SectionMenu({name, sections: {list, remove, move}}: {name: string; sect
   const act = (label: string, run: () => void) => <Menu.Item className="option" onClick={run}>{label}</Menu.Item>;
   return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" className="o-act" aria-label={'More for ' + name}><Ellipsis size={18}/></button>}/>
     <Menu.Portal><Menu.Positioner className="overlay" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={() => !away()}>
-      {act('Rename', () => setNaming(name))}
+      {act('Rename', () => setNaming({from: name}))}
       {at > 0 && act('Move up', () => move(name, list[at - 1], false))}
       {at < list.length - 1 && act('Move down', () => move(name, list[at + 1], true))}
       <Menu.Separator className="o-line"/>{act('Delete section', () => remove(name))}
@@ -90,7 +91,7 @@ const type = 'text/oner-section';
 let dragged = '';
 /** One section: its heading drags it among the others, and a document dropped anywhere on it moves in. */
 function Part({name, papers, sections}: {name: string; papers: RecordItem[]; sections: Sections}) {
-  const {items} = useProjects(), {naming, set} = useDesk(), {list, editable, rename, move} = sections;
+  const {items} = useProjects(), {naming, set} = useDesk(), {list, editable, move} = sections;
   function where(event: DragEvent) {
     if (event.dataTransfer.types.includes('text/oner')) return 'into';
     if (!name || name === dragged || !event.dataTransfer.types.includes(type)) return;
@@ -114,11 +115,11 @@ function Part({name, papers, sections}: {name: string; papers: RecordItem[]; sec
       const item = items.find(i => recordKey(i) === event.dataTransfer.getData('text/oner'));
       if (item) void set([item], 'groupTitle', name);
     }};
-  const named = editable && !!name, writes = named && naming === name;
+  const named = editable && !!name, writes = named && naming?.from === name;
   // The menu stays while the name is written: one that is gone cannot hand the keyboard to it.
   return <section className="o-section o-paper" {...drop}><h2 draggable={named && !writes || undefined} onDragStart={event => { dragged = name; event.dataTransfer.setData(type, name); event.dataTransfer.effectAllowed = 'move'; }}
       onContextMenu={event => { const menu = !writes && event.currentTarget.querySelector('button'); if (menu) { event.preventDefault(); menu.click(); } }}>
-      {writes ? <Rename name={name} rename={rename}/> : <span>{name || (list.length ? 'No section' : 'Documents')}</span>}{!writes && !!papers.length && <small>{papers.length}</small>}{named && <SectionMenu name={name} sections={sections}/>}</h2>
+      {writes ? <Name naming={naming} sections={sections}/> : <span>{name || (list.length ? 'No section' : 'Documents')}</span>}{!writes && !!papers.length && <small>{papers.length}</small>}{named && <SectionMenu name={name} sections={sections}/>}</h2>
     {papers.length ? <Fold items={papers} shown={30}>{i => <Row key={recordKey(i)} item={i} plain loose={editable} end={<small title="Last changed">{age(i.updatedAt)}</small>}/>}</Fold> :
       <p className="o-bare">Drag a document here, or move one from its menu</p>}</section>;
 }
@@ -126,16 +127,22 @@ function Part({name, papers, sections}: {name: string; papers: RecordItem[]; sec
 export function Documents() {
   const below = useBelow();
   const {project, items, projectFor} = useProjects();
-  const {here, theirs} = useDesk();
+  const {here, theirs, naming, setNaming} = useDesk();
   const sections = useSections(project?.id);
   const papers = items.filter(i => paper(i) && !archived(i) && here(i) && (!place.person || theirs(i) || i.creator === place.person));
-  if (!papers.length && !(sections.list.length && !place.person)) return <Calm title="No documents yet" text="Add one below."/>;
+  const id = project?.id, add = sections.editable && !place.person;
+  // A name nobody finished is not waiting on the next page.
+  useEffect(() => () => setNaming(undefined), [id]);
+  const fresh = id && naming && naming.from === undefined && <section className="o-section o-paper"><h2><Name naming={naming} sections={sections}/></h2></section>;
+  const calm = !papers.length && !(sections.list.length && !place.person) && !fresh && <Calm title="No documents yet" text="Add one below."/>;
+  if (calm && !add) return calm;
   if (!project) {
     const groups = [...Map.groupBy(papers, i => i.project)];
     return (below ? groups : groups.slice(0, 8)).map(([id, list]) => <Section key={id} count={list.length} title={<a href={placePath({...place, project: id})}><Mark id={id}/>{projectFor(id)?.name ?? 'Unavailable project'}</a>}>
       <Fold items={list} shown={5}>{i => <Row key={recordKey(i)} item={i} plain end={<small title="Last changed">{age(i.updatedAt)}</small>}/>}</Fold></Section>);
   }
   const inside = Map.groupBy(papers, i => i.groupTitle || '');
-  return <>{[...sections.list, ''].filter(name => inside.has(name) || name && !place.person).map(name => <Part key={name} name={name} papers={inside.get(name) ?? []} sections={sections}/>)}
-    {sections.editable && !place.person && <button type="button" className="o-more o-add" onClick={() => sections.add()}><Plus size={15}/>New section</button>}</>;
+  const part = (name: string) => (inside.has(name) || name && !place.person) && <Part key={name} name={name} papers={inside.get(name) ?? []} sections={sections}/>;
+  return <>{calm}{sections.list.map(part)}{fresh}{part('')}
+    {add && <button type="button" className="o-more o-add" onClick={() => setNaming({})}><Plus size={15}/>New section</button>}</>;
 }
