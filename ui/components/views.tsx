@@ -1,16 +1,16 @@
 // The four lists of one project or of all of them, and the unsorted pile dealt one card at a time.
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid } from './controls';
 import { age, byPriority, day, lastVisit, open, time, useDesk, waiting, working } from './desk';
 import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
-import { archived, clean, completed, kept, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
+import { clean, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
 import { Toast } from './dock';
+import { Above, sorts, types, useEvents, useView } from './view';
 
 const since = Date.now() - lastVisit < 7 * day ? new Date(lastVisit).toLocaleDateString('en', {weekday: 'long'}) : new Date(lastVisit).toLocaleDateString('en', {month: 'long', day: 'numeric'});
 
@@ -31,7 +31,7 @@ function Today() {
   const shown = items.filter(here);
   const rank = (i: RecordItem) => i.question ? 0 : i.status === 'Needs decision' ? 1 : 2;
   // What waits on a person waits on the one reading, whoever it is assigned to.
-  const asks = place.person && !mine ? [] : shown.filter(waiting).sort((a, b) => rank(a) - rank(b) || time(b.updatedAt) - time(a.updatedAt));
+  const asks = place.person && !mine ? [] : shown.filter(i => waiting(i) && theirs(i, place.person)).sort((a, b) => rank(a) - rank(b) || time(b.updatedAt) - time(a.updatedAt));
   const live = shown.filter(i => working(i) && theirs(i)).sort((a, b) => Number(!!b.working) - Number(!!a.working) || time(b.updatedAt) - time(a.updatedAt));
   const queue = next.filter(i => here(i) && theirs(i));
   const done = shown.filter(i => i.status === 'Done' && theirs(i) && time(i.updatedAt) > lastVisit);
@@ -48,31 +48,16 @@ function Today() {
   </>;
 }
 
-const groupings = {project: 'By project', type: 'By type', plan: 'By plan', assignee: 'By assignee', executor: 'By executor', status: 'By status', none: 'One list', columns: 'Columns by type'};
-type Grouping = keyof typeof groupings;
-const sorts: Record<string, [string, (a: RecordItem, b: RecordItem) => number]> = {priority: ['Priority', byPriority],
-  newest: ['Newest', (a, b) => time(b.createdAt) - time(a.createdAt)], oldest: ['Oldest', (a, b) => time(a.createdAt) - time(b.createdAt)]};
-const types = Object.keys(typeNames) as Type[];
-
-export function useGrouping() {
-  const {project} = useProjects();
-  const [picked, set] = useState(kept('group') ?? '');
-  const grouping: Grouping = Object.hasOwn(groupings, picked) && !(project && picked === 'project') ? picked as Grouping : project ? 'type' : 'project';
-  return {grouping, setGrouping: (next: string) => { kept('group', next); set(next); }};
-}
-
-export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>) {
+/** `aside`: the switches stand in the sidebar, so the list goes without its own. */
+export function Backlog({aside}: {aside: boolean}) {
   const {project, projectFor, projectLabel} = useProjects();
   const {pile, backlog, unsorted, sort} = useDesk();
-  const [type, setType] = useState<Type | ''>('');
-  const [picked, setBy] = useState(kept('sort') ?? '');
-  const by = Object.hasOwn(sorts, picked) ? picked : 'priority';
+  const {only: type, by, grouping} = useView();
   const [limit, setLimit] = useState(60);
   const columns = grouping === 'columns', below = useBelow();
   const all = pile(backlog), fresh = pile(unsorted);
-  const counts = Map.groupBy(all, typeOf);
-  const items = all.filter(i => columns || !type || typeOf(i) === type).sort(sorts[by][1]);
-  const key = (i: RecordItem) => grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' : grouping === 'executor' ? i.executor ?? '' :
+  const items = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
+  const key = (i: RecordItem) => grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' :
     grouping === 'status' ? i.status : grouping === 'none' ? '' : typeOf(i);
   const groups = [...Map.groupBy(items, key)].sort(([a, first], [b, second]) => grouping === 'project' ? second.length - first.length :
     grouping === 'type' || columns ? types.indexOf(a as Type) - types.indexOf(b as Type) : Number(!a) - Number(!b));
@@ -81,26 +66,13 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
     by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small>;
   const home = !project && grouping !== 'project';
   const title = (name: string) => grouping === 'project' ? <a href={placePath({...place, project: name})}><Mark id={name}/>{projectFor(name) ? projectLabel(projectFor(name)!) : 'Unavailable project'}</a> :
-    grouping === 'type' || columns ? typeNames[name as Type] : name || {plan: 'No plan', assignee: 'Nobody', executor: 'No executor', status: 'No status'}[grouping as string];
-  const radio = (label: string, value: string, set: (value: string) => void, options: [string, string][]) => <><p>{label}</p>
-    <Menu.RadioGroup value={value} onValueChange={set}>{options.map(([key, name]) => <Menu.RadioItem key={key} value={key} className="option">{name}
-      <Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup></>;
+    grouping === 'type' || columns ? typeNames[name as Type] : name || {plan: 'No plan', assignee: 'Nobody', status: 'No status'}[grouping as string];
   const pileUp = !type && !!fresh.length && <button type="button" className="o-fresh" onClick={() => sort(true)}>
     <span className="o-pile">{fresh.slice(0, 4).map(i => <Kind key={recordKey(i)} kind={i.kind} size={22}/>)}</span>
     <span><b>{fresh.length} new to sort</b></span><ArrowRight size={17}/></button>;
   return <>
-    {!!all.length && <div className="o-types">
-      {/* Columns by type already carry the icons and counts the filter would repeat. */}
-      {columns ? pileUp || <span/> : <div role="group" aria-label="Type">{types.filter(t => counts.has(t)).map(t => <button key={t} type="button" aria-pressed={type === t}
-        aria-label={typeNames[t] + ', ' + counts.get(t)!.length} onClick={() => setType(type === t ? '' : t)}>
-        <Kind kind={t} size={22}/>{type === t && <span>{typeNames[t]}</span>}<small>{counts.get(t)!.length}</small></button>)}</div>}
-      <Menu.Root modal={false}><Menu.Trigger className="o-view" aria-label={'Sort and group: ' + sorts[by][0]}><SlidersHorizontal size={16}/>{sorts[by][0]}</Menu.Trigger>
-        <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
-          {radio('Sort', by, next => { kept('sort', next); setBy(next); }, Object.entries(sorts).map(([key, [name]]) => [key, name]))}<Menu.Separator className="o-line"/>
-          {radio('Group', grouping, setGrouping, Object.entries(groupings).filter(([key]) => !project || key !== 'project'))}
-        </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
-    </div>}
-    {!columns && pileUp}
+    <Aside on={aside}><Above start={columns ? pileUp || <span/> : undefined}/></Aside>
+    {(!columns || aside) && pileUp}
     {grouping === 'none' ? <section className="o-section">{items.slice(0, limit).map(i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>)}
       {items.length > limit && <button type="button" className="o-more" onClick={() => setLimit(limit + 100)}>{items.length - limit} more<ChevronDown size={14}/></button>}</section> :
       <div className="o-groups">{(columns || below ? groups : groups.slice(0, 8)).map(([name, list]) => <Section key={name} count={list.length} title={title(name)}>
@@ -109,28 +81,22 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
   </>;
 }
 
-function History() {
-  const {items, project} = useProjects();
-  const {here, theirs} = useDesk();
+function History({aside}: {aside: boolean}) {
+  const {project} = useProjects(), {filed, done, talk} = useEvents(), {only} = useView();
   const [limit, setLimit] = useState(80), below = useBelow();
-  const mine = items.filter(here), filed = mine.filter(i => archived(i) && theirs(i));
-  const link = filed.length > 0 || place.archive ? <a className="o-more" href={placePath({...place, archive: !place.archive})}>
+  const link = !aside && (filed.length > 0 || place.archive) ? <a className="o-more" href={placePath({...place, archive: !place.archive})}>
     {place.archive ? <><ArrowLeft size={14}/>Back to history</> : <>Archive<small>{filed.length}</small><ArrowRight size={14}/></>}</a> : null;
   if (place.archive) return <>{filed.length ? <Section title="Archive" count={filed.length}>{filed.slice(0, limit).map(i =>
     <Row key={recordKey(i)} item={i} plain home={!project} end={<Status value={i.status} standalone/>}/>)}
     {filed.length > limit && <button type="button" className="o-more" onClick={() => setLimit(limit + 100)}>{filed.length - limit} more<ChevronDown size={14}/></button>}</Section> :
     <Calm title="No archived records"/>}{link}</>;
-  const events = [
-    ...mine.filter(i => completed(i) && theirs(i)).map(item => ({at: item.updatedAt, item, note: undefined})),
-    // Finished work stays for good; talk only while it is news.
-    ...mine.flatMap(item => item.comments.filter(c => (!place.person || c.author === place.person) && Date.now() - time(c.createdAt) < 30 * day).map(note => ({at: note.createdAt, item, note}))),
-  ].sort((a, b) => time(b.at) - time(a.at));
+  const events = [...(only === 'talk' ? [] : done), ...(only === 'done' ? [] : talk)].sort((a, b) => time(b.at) - time(a.at));
   const today = new Date().toDateString(), yesterday = new Date(Date.now() - day).toDateString();
   const label = (at?: string) => {
     const date = new Date(time(at));
     return date.toDateString() === today ? 'Today' : date.toDateString() === yesterday ? 'Yesterday' : date.toLocaleDateString('en', date.getFullYear() === new Date().getFullYear() ? {weekday: 'long', month: 'long', day: 'numeric'} : {month: 'long', day: 'numeric', year: 'numeric'});
   };
-  return <>{[...Map.groupBy(events.slice(0, below ? limit : 30), e => label(e.at))].map(([name, list]) => <Section key={name} title={name}>{list.map(({item, note}, i) => note ?
+  return <><Aside on={aside}><Above/></Aside>{[...Map.groupBy(events.slice(0, below ? limit : 30), e => label(e.at))].map(([name, list]) => <Section key={name} title={name}>{list.map(({item, note}, i) => note ?
     <div key={i} className="o-row o-said"><span className="o-pick" title={[note.author, note.executor ?? note.client].filter(Boolean).join(' · ')}>
       {note.client ? <span className="o-face"><Agent name={note.executor ?? note.client} size={16} labeled/></span> : <Initial name={note.author} scope={item.scope}/>}</span>
       <a href={recordPath(item) + '#discussion'}><span>{item.title}</span><p>{clean(note.body)}</p></a><span className="o-end">{!project && <Place item={item}/>}</span></div> :
@@ -139,10 +105,13 @@ function History() {
     {!events.length && <Calm title="Nothing happened here lately"/>}{link}</>;
 }
 
-export function View(grouping: ReturnType<typeof useGrouping>) {
+/** What gives its place to the sidebar goes as the sidebar comes, so the list glides rather than jumps. */
+const Aside = ({on, children}: {on: boolean; children: ReactNode}) => <div className="o-aside" data-away={on || undefined} inert={on}><div>{children}</div></div>;
+
+export function View({aside}: {aside: boolean}) {
   const {group, projects} = useProjects();
   if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
-  return place.tab === 'today' ? <Today/> : place.tab === 'backlog' ? <Backlog {...grouping}/> : place.tab === 'documents' ? <Documents/> : <History/>;
+  return place.tab === 'today' ? <Today/> : place.tab === 'backlog' ? <Backlog aside={aside}/> : place.tab === 'documents' ? <Documents/> : <History aside={aside}/>;
 }
 
 export function Tabs() {

@@ -1,11 +1,13 @@
 // The person's own agent behind the input: who it is, and a card for each request it works on, asks about or finished.
 import { useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, Laptop, Plug, X } from 'lucide-react';
-import { priorities, priorityLevel, reveals } from '../project-model.mjs';
-import { Picker, Pop } from './controls';
+import { reveals } from '../project-model.mjs';
+import { Chip, Destination } from './choose';
+import { Pop } from './controls';
 import { useDesk } from './desk';
+import { useFields } from './fields';
 import { Spin } from './list';
-import { choices, kept, place, recordKey, recordPath, useProjects, type RecordItem } from './model';
+import { kept, place, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Agent, Kind, ProjectPicker } from './rows';
 import { askAgent } from './store';
 
@@ -143,10 +145,10 @@ export function AgentMenu({agency: {name, installed, choose}}: {agency: Agency})
 }
 
 function Fix({item}: {item: RecordItem}) {
-  const {patch, toNext, fromNext, isNext} = useDesk();
-  return <><ProjectPicker value={item.project} item={item} onChange={project => void patch([item], {project})}/>
-    <Picker label="Priority" value={priorityLevel(item.priority) ?? ''} options={{'': 'No priority', ...choices(priorities)}} onChange={value => void patch([item], {priority: value || null})}/>
-    <Picker label="Place" value={isNext(item) ? 'next' : 'backlog'} options={{next: 'Next', backlog: 'Backlog'}} onChange={value => void (value === 'next' ? toNext([item]) : fromNext(item))}/></>;
+  const {toNext, fromNext, isNext} = useDesk(), {project, priority} = useFields([item]);
+  return <><div className="project"><Chip arrow field={project} name="Project"/></div>
+    <Chip arrow field={{...priority, empty: 'No priority'}} name="Priority"/>
+    <Destination value={isNext(item) ? 'next' : 'backlog'} onChange={value => void (value === 'next' ? toNext([item]) : fromNext(item))}/></>;
 }
 
 function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}: {job: Job; agency: Agency}) {

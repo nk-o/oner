@@ -3,6 +3,7 @@ import { useEffect, useRef, type DragEvent } from 'react';
 import { Ellipsis, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { useAway } from './controls';
+import { Act } from './choose';
 import { age, paper, useDesk, type Naming } from './desk';
 import { Calm, carried, carry, Fold, Row, Section, useBelow } from './list';
 import { archived, place, placePath, recordKey, useProjects, type RecordItem, type Snapshot } from './model';
@@ -116,7 +117,7 @@ function Name({naming, sections}: {naming: Naming; sections: Sections}) {
 
 function SectionMenu({name, sections: {list, remove, move}}: {name: string; sections: Sections}) {
   const {setNaming} = useDesk(), {popup, away} = useAway(), at = list.indexOf(name);
-  const act = (label: string, run: () => void) => <Menu.Item className="option" onClick={run}>{label}</Menu.Item>;
+  const act = (label: string, run: () => void) => <Act label={label} run={run} danger={label === 'Delete section'}/>;
   return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" className="o-act" aria-label={'More for ' + name}><Ellipsis size={18}/></button>}/>
     <Menu.Portal><Menu.Positioner className="overlay" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup ref={popup} className="menu o-menu" finalFocus={() => !away()}>
       {act('Rename', () => setNaming({from: name}))}
@@ -179,20 +180,20 @@ function Part({name, papers, sections}: {name: string; papers: RecordItem[]; sec
       onContextMenu={event => { const menu = !writes && event.currentTarget.querySelector('button'); if (menu) { event.preventDefault(); menu.click(); } }}>
       {writes ? <Name naming={naming} sections={sections}/> : <span>{name || (sections.list.length ? 'No section' : 'Documents')}</span>}{!writes && !!papers.length && <small>{papers.length}</small>}{named && <SectionMenu name={name} sections={sections}/>}</h2>
     {papers.length ? <Fold items={papers} shown={30}>{i => <Row key={recordKey(i)} item={i} plain loose={editable} end={<small title="Last changed">{age(i.updatedAt)}</small>}/>}</Fold> :
-      <p className="o-bare">Drag a document here, or move one from its menu</p>}</section>;
+      <p className="o-bare">{editable ? 'Drag a document here, or move one from its menu' : 'No documents yet'}</p>}</section>;
 }
 
 export function Documents() {
   const below = useBelow();
   const {project, items, projectFor} = useProjects();
-  const {here, theirs, naming, setNaming} = useDesk();
+  const {here, theirs, naming, setNaming, writable} = useDesk();
   const sections = useSections(project?.id);
-  const papers = items.filter(i => paper(i) && !archived(i) && here(i) && (!place.person || theirs(i) || i.creator === place.person));
+  const papers = items.filter(i => paper(i) && !archived(i) && here(i) && (theirs(i) || theirs(i, i.creator)));
   const id = project?.id, add = sections.editable && !place.person;
   // A name nobody finished is not waiting on the next page.
   useEffect(() => () => setNaming(undefined), [id]);
   const fresh = id && naming && naming.from === undefined && <section className="o-section o-paper"><h2><Name naming={naming} sections={sections}/></h2></section>;
-  const calm = !papers.length && !(sections.list.length && !place.person) && !fresh && <Calm title="No documents yet" text="Add one below."/>;
+  const calm = !papers.length && !(sections.list.length && !place.person) && !fresh && <Calm title="No documents yet" text={(project ? writable.includes(project) : writable.length > 0) ? 'Add one below.' : undefined}/>;
   if (calm && !add) return calm;
   if (!project) {
     const groups = [...Map.groupBy(papers, i => i.project)];

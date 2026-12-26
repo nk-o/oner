@@ -1,14 +1,22 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Plus } from 'lucide-react';
 import { Status } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs';
+import { Tip } from './controls';
 import { Description } from './editor';
-import { useDesk } from './desk';
+import { age, day, useDesk } from './desk';
 import { DraftCopy, Edit } from './forms';
+import { Glyph } from './glyphs';
 import { agents, clean, Context, placePath, recordPath, useProjects, when, type Project, type RecordItem } from './model';
+import { scroller } from './overview';
 import { Agent, External, Initial, ItemRow } from './rows';
 import { loadMarkdown, markdownModule } from './store';
 import { desktop } from './settings-desktop';
+
+function ago(date?: string) {
+  if (!date) return '';
+  return Date.now() - Date.parse(date) < 7 * day ? age(date) + ' ago' : when(date).replace(', ' + new Date().getFullYear(), '');
+}
 
 // A comment reads as it was written until the module that draws it is here, and when that cannot load.
 function CommentText({text,item}: {text:string; item:RecordItem}) {
@@ -32,18 +40,9 @@ export function useLinks() {
 }
 
 export function CopyPrompt({item}: {item: RecordItem}) {
-  const links = useLinks();
-  const [copied,setCopied] = useState(false);
-  const [manual,setManual] = useState('');
-  return <div className="copy">
-    <button type="button" onClick={async () => {
-      const text = links.prompt(item);
-      try { await navigator.clipboard.writeText(text); setCopied(true); setManual(''); }
-      catch { setManual(text); }
-    }}>Copy prompt</button>
-    {manual ? <label>Select and copy the prompt<textarea aria-label="Copy manually" readOnly value={manual}
-      autoFocus onFocus={event => event.currentTarget.select()}/></label> : copied && <span role="status">Copied</span>}
-  </div>;
+  const links = useLinks(), {copy} = useDesk();
+  const label = 'Copy prompt for an agent';
+  return <Tip label={label}><button type="button" className="o-round" aria-label={label} onClick={() => copy(links.prompt(item), 'Prompt copied')}><Glyph name="prompt" size={19}/></button></Tip>;
 }
 
 function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
@@ -72,7 +71,7 @@ export function Comment({comment,item}: {comment: RecordItem['comments'][number]
     <div className="line">{agent ? <><span className="model-face"><Agent name={agent} size={15}/></span>
       <span className="who">{agent}<small>for {comment.author}</small></span></> :
       <><Initial name={comment.author} scope={item.scope}/><span>{comment.author}</span></>}
-      <small>{when(comment.createdAt)}</small>{comment.agentActivity && <span className="note-tag">Note</span>}</div>
+      <small title={when(comment.createdAt)}>{ago(comment.createdAt)}</small>{comment.agentActivity && <span className="note-tag">Note</span>}</div>
     <CommentText text={comment.body} item={item}/>
   </section>;
 }
@@ -86,7 +85,7 @@ function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
   // Titles that were not saved: the field offers them again one by one, each under the id it was sent with.
   const [lost,setLost] = useState<{uuid:string; title:string}[]>([]);
   const form = useRef<HTMLFormElement>(null);
-  // Once the card is gone, the words wait in the input at the bottom.
+  // Once the record is closed, the words wait in the input at the bottom.
   const key = address(undefined,'composer');
   const words = ({uuid,title}: {uuid:string; title:string}) => ({text:title,uuid,mode:'task',projectId:item.project,version:workspace(item.scope)?.version ?? ''});
   const keep = (sent: {uuid:string; title:string}) => { try { drafts.saveCopy(key,sent.uuid,{values:{...words(sent),tried:'1'}}); } catch {} };
@@ -94,7 +93,7 @@ function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
   left.current = () => lost.forEach(keep);
   useEffect(() => () => left.current(),[]);
   if (!open) return <button type="button" className="add-subtask" disabled={!item.id} onClick={() => setOpen(true)}>
-    <span aria-hidden="true">+</span>{first ? 'Add a subtask' : 'Add subtask'}</button>;
+    <Plus size={18}/>{first ? 'Add a subtask' : 'Add subtask'}</button>;
   return <form ref={form} className="subtask-form" onSubmit={async event => {
     event.preventDefault();
     if (!title.trim()) return;
@@ -159,9 +158,14 @@ export function Article({item}: {item: RecordItem}) {
   const ready = () => {
     if (follow.current && !document.querySelector('article .recovery[data-dirty]')) discussion.current?.scrollIntoView();
   };
-  return <article tabIndex={-1} onScroll={event => {
-    if (discussion.current) follow.current = discussion.current.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().bottom;
-  }}>
+  useEffect(() => {
+    const page = scroller();
+    if (!page) return;
+    const scroll = () => { if (discussion.current) follow.current = discussion.current.getBoundingClientRect().top < page.getBoundingClientRect().bottom; };
+    page.addEventListener('scroll', scroll);
+    return () => page.removeEventListener('scroll', scroll);
+  }, []);
+  return <article tabIndex={-1}>
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
       <h1>{item.title}</h1><Description ready={ready} value={item.description} item={item}/></> :
       <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit,busy) => <>

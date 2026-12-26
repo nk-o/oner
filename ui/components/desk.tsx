@@ -1,7 +1,8 @@
 // What the lists show and what a person does to records from them: answer, order, tick, sort, undo.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { buckets, closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
+import { closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
+import { Modal } from './controls';
 import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type Project, type RecordItem, type Snapshot, type Values } from './model';
 import { change, post, saveMine, usePanel, type Mine } from './store';
 
@@ -39,8 +40,6 @@ export const working = (i: RecordItem) => open(i) && !waiting(i) && (!!i.working
 export const isLive = (i: RecordItem) => open(i) && !!i.working;
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
-/** Who of a project sees a record, by what `visibleTo` holds. */
-export const seers = {'': 'Everyone', me: 'Only me'};
 /** `about` names the projects and groups an Undo needs. */
 export type Naming = {from?: string; papers?: RecordItem[]};
 type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]} | null;
@@ -64,6 +63,11 @@ function useDeskState() {
   const {items, projects, save, subtasks, fold, projectFor, workspace, workspaces, me, address, drafts, warning} = ctx;
   usePanel(state => state.minute);
   const [toast, setToast] = useState<Toast>(null);
+  const [manual, setManual] = useState('');
+  async function copy(text: string, done: string) {
+    try { await navigator.clipboard.writeText(text); show({text: done}); }
+    catch { setManual(text); }
+  }
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
   // The section of documents whose name is being written: `from` its old name, or a new one for `papers`.
@@ -88,7 +92,7 @@ function useDeskState() {
   const backlog = (i: RecordItem) => open(i) && !paper(i) && !waiting(i) && !working(i) && !order.has(recordKey(i));
   const unsorted = (i: RecordItem) => backlog(i) && i.bucket === 'review';
   const here = (i: RecordItem) => place.project ? i.project === ctx.project?.id : !place.group || projectFor(i.project)?.group === place.group;
-  const theirs = (i: RecordItem) => !place.person || i.assignee === place.person && (!place.team || !!i.scope?.startsWith(place.team));
+  const theirs = (i: RecordItem, name: string | undefined = i.assignee) => !place.person || name === place.person && (!place.team || (i.scope ?? 'local').startsWith(place.team));
   const pile = (test: (i: RecordItem) => boolean) => fold(items.filter(i => test(i) && here(i) && theirs(i)));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
   const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
@@ -159,15 +163,13 @@ function useDeskState() {
     const back = left.length ? await unqueue(left) : undefined;
     if (ok && text && (done.length || back) && (!files || mine === writes.current)) show({text, undo: () => { show(null); void restore(done); void back?.().catch(failed); }});
   }
-  const fields: Record<string, string> = {status: 'Status', kind: 'Kind', plan: 'Plan', parentId: 'Main task', executor: 'Executor'};
   function told(list: RecordItem[], key: string, value: string) {
     const many = list.length > 1 && list.length + ' ';
     if (key === 'assignee') return (many ? many + 'given to ' : 'Given to ') + (value || 'nobody');
     if (key === 'project') return (many ? many + 'moved to ' : 'Moved to ') + (projectFor(value)?.name ?? 'another project');
     if (key === 'groupTitle') return value ? (many ? many + 'moved to ' : 'Moved to ') + value : (many ? many + 'taken' : 'Taken') + ' out of ' + (list.length > 1 ? 'their sections' : list[0].groupTitle);
     if (key === 'visibleTo') return value ? 'Only you see ' + (many ? 'them' : 'it') + ' now' : 'Everyone in the project sees ' + (many ? 'them' : 'it') + ' now';
-    if (key === 'bucket') return 'Filed in ' + buckets[value as keyof typeof buckets];
-    const name = fields[key] ?? cap(key);
+    const name = key === 'parentId' ? 'Main task' : key === 'kind' ? 'Type' : cap(key);
     if (!value) return many ? name + ' cleared on ' + list.length : name + ' cleared';
     if (value === 'Done') return many ? many + 'done' : 'Done';
     return (many || name + ' ') + 'set to ' + (key === 'kind' ? cap(value) : value);
@@ -385,12 +387,19 @@ function useDeskState() {
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
   const isMe = (name: string) => name === me || Object.values(workspaces).some(w => w.writer === name);
 
-  return {writer, isMe, toast, show, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
+  return {writer, isMe, toast, show, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {
-  return <DeskContext.Provider value={useDeskState()}>{children}</DeskContext.Provider>;
+  const desk = useDeskState(), close = () => desk.setManual('');
+  return <DeskContext.Provider value={desk}>{children}
+    <Modal title="Copy manually" open={!!desk.manual} onClose={close}>
+      <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" readOnly value={desk.manual}
+        autoFocus onFocus={event => event.currentTarget.select()}/></label>
+        <div className="actions"><button type="button" onClick={close}>Close</button></div></div>
+    </Modal>
+  </DeskContext.Provider>;
 }

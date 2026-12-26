@@ -251,6 +251,8 @@ function routable(url: URL) {
 
 function show() {
   shown = at();
+  // With the focus still in it, taking the record away makes the browser lay out the page once more while it is half changed.
+  document.querySelector<HTMLElement>('.o-record :focus')?.blur();
   readLocation();
   showText();
   publish({data: readData(), waiting: true, unread: false, page: location.pathname + location.search + location.hash});

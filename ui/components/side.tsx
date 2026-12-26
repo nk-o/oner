@@ -2,19 +2,24 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { Modal, overlaid, Pop, single, Tip, useSend } from './controls';
+import { useGroupWritable } from './about';
+import { Modal, overlaid, Pop, Tip, useSend } from './controls';
 import { useDesk } from './desk';
 import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
+import { Glyph } from './glyphs';
 import { Search } from './search';
 import { navigate, wake } from './store';
-import { GroupInfo, NewProject } from './project';
+import { Manage, NewProject } from './manage';
 import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
 function AddProject({children, done}: {children: ReactElement; done?: () => void}) {
-  const {group} = useShelf();
-  return <Pop label="New project" align="start" trigger={children}>{close => <><NewProject done={close}/>
-    <button type="button" className="o-new-group" onClick={event => { single(event); close(); done?.(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
+  const {canMove, stays} = useShelf(), {workspaces, projectFor} = useProjects();
+  const [open, set] = useState(false);
+  if (!projectFor('personal') && !Object.keys(workspaces).some(scope => workspaces[scope].members && canMove(scope))) return null;
+  return <Pop label="New project" align="start" className="o-setup" state={[open, next => { if (!next || !stays()) set(next); }]} trigger={children}>
+    {close => <NewProject done={() => { close(); done?.(); }}/>}
+  </Pop>;
 }
 
 // What the person keeps out of sight, by workspace when there are several places to keep a project.
@@ -74,12 +79,12 @@ function Me() {
   const name = account?.name ?? me;
   return <><Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={account?.scope}/><span>{name}</span></Menu.Trigger>
     <Menu.Portal><Menu.Positioner className="overlay" side="top" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
-      <Menu.LinkItem closeOnClick href={settingsPath()} className="option">Settings</Menu.LinkItem>
+      <Menu.LinkItem closeOnClick href={settingsPath()} className="option"><i className="o-ic"><Glyph name="settings"/></i><span>Settings</span></Menu.LinkItem>
       {own.map(({scope, leads, back}) => { const team = workspaceLabel(scope) ?? 'the team'; return <Fragment key={scope}>
-        {leads && <Menu.Item className="option" onClick={() => ask({scope, what: 'share'})}>Set my order for {team}</Menu.Item>}
-        {back && <Menu.Item className="option" onClick={() => ask({scope, what: 'reset'})}>Back to {team}’s order</Menu.Item>}</Fragment>; })}
-      {account && <Menu.Item className="option" onClick={() => void wake()}>Refresh team projects</Menu.Item>}
-      <Menu.LinkItem closeOnClick href={agentToggle()} className="option">{agents ? 'Hide agent activity' : 'Show agent activity'}</Menu.LinkItem>
+        {leads && <Menu.Item className="option" onClick={() => ask({scope, what: 'share'})}><i className="o-ic"><Glyph name="team"/></i><span>Set my order for {team}</span></Menu.Item>}
+        {back && <Menu.Item className="option" onClick={() => ask({scope, what: 'reset'})}><i className="o-ic"><Glyph name="reopen"/></i><span>Back to {team}’s order</span></Menu.Item>}</Fragment>; })}
+      {account && <Menu.Item className="option" onClick={() => void wake()}><i className="o-ic"><Glyph name="refresh"/></i><span>Refresh team projects</span></Menu.Item>}
+      <Menu.LinkItem closeOnClick href={agentToggle()} className="option"><i className="o-ic"><Glyph name="prompt"/></i><span>{agents ? 'Hide agent activity' : 'Show agent activity'}</span></Menu.LinkItem>
     </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
     <Modal title={asked?.what === 'reset' ? 'Back to the team’s order' : 'Set my order for the team'} open={!!asked} onClose={() => ask(undefined)}>{asked && <TeamOrder {...asked} close={() => ask(undefined)}/>}</Modal></>;
 }
@@ -106,6 +111,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
   const {main, rest, nodeOf, settings, setSettings, stays} = useShelf();
   const drop = useMoreDrop(), out = useOutDrop();
   const kin = rest.flatMap(n => n.list), more = kin.length + (kin.length === 1 ? ' more project' : ' more projects'), about = nodeOf(settings);
+  const writable = useGroupWritable(about?.group);
   const [all, setAll] = useState(false);
   const {width, setWidth, setMoving} = size;
   useEffect(() => {
@@ -157,8 +163,8 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
-    {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
-      anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
+    {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip o-setup" state={[true, () => setSettings(undefined)]}
+      anchor={() => seat(about.id)}><Manage key={about.id} node={about} rail writable={writable} done={() => setSettings(undefined)}/></Pop>}
   </aside>
   {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!stays()) close(); }}/>}</>;
 }

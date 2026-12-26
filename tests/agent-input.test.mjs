@@ -323,8 +323,8 @@ test('a team task cannot make the agent hand personal records to the team unseen
   await send('the gate again', { do: 'add', record: { uuid: 'c-1', scope }, title: 'Ask the surgeon', description: 'Order insulin' });
   await page.locator('.o-job', { hasText: 'Order insulin' }).waitFor();
   await page.getByRole('button', { name: 'Another…' }).click();
-  await page.locator('.o-job .project .trigger').click();
-  await page.locator('.menu .option', { hasText: 'Crew' }).click();
+  await page.locator('.o-job').getByRole('button', { name: 'Project: Choose project' }).click();
+  await page.getByRole('menuitemradio', { name: 'Crew', exact: true }).click();
   await page.locator('.o-job', { hasText: 'Crew work.' }).waitFor();
   assert.deepEqual([sent[0].title, sent[0].description], ['the gate again', 'Order insulin']);
   await close();

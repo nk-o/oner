@@ -75,7 +75,9 @@ test('rows show the type of work, the backlog what sets a task apart, and the ed
   assert.equal((await verify.locator('.badge').boundingBox()).width, 27);
   assert.equal((await verify.boundingBox()).height, 42);
   await page.getByRole('link', { name: 'Backlog' }).click();
-  await page.locator('.o-types').waitFor();
+  const side = page.getByRole('complementary', { name: 'Details' });
+  await side.getByRole('button', { name: 'Sort by: Priority' }).waitFor();
+  await page.locator('.o-page .o-types').waitFor({ state: 'hidden' });
   assert.deepEqual((await titles(rows)).sort(), ['Preview receipt', 'Sample 2', 'Sample 5', 'Sample 7']);
   // The end of a backlog row holds only what sets it apart: a raised priority and an unusual status.
   assert.match(await rows.filter({ hasText: 'Preview receipt' }).innerText(), /High/);
@@ -83,12 +85,17 @@ test('rows show the type of work, the backlog what sets a task apart, and the ed
   assert.match(await rows.filter({ hasText: 'Sample 5' }).innerText(), /Paused/);
   assert.match(await rows.filter({ hasText: 'Sample 7' }).innerText(), /Custom/);
   await page.goto(origin + '?item=sample-0');
-  const picker = page.getByRole('combobox', { name: 'Status' });
+  const picker = side.getByRole('button', { name: 'Status: In progress' });
   assert.equal(await picker.locator('.status-icon path').first().getAttribute('fill'), '#287BFA');
   await picker.click();
-  await page.getByRole('option').first().waitFor();
-  assert.deepEqual(await page.getByRole('option').allInnerTexts(),
-    ['To do', 'In progress', 'In review', 'Paused', 'Needs decision', 'Done', 'Backlog', 'Canceled', 'Duplicate']);
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(),
+    ['To do', 'In progress', 'In review', 'Done', 'Needs decision', 'Paused', 'Backlog', 'Canceled', 'Duplicate']);
+  assert.equal(await menu.locator('.option .status-icon').count(), 9);
+  assert.deepEqual(await menu.getByRole('separator').evaluateAll(lines => lines.map(line => line.previousElementSibling.innerText)), ['Done', 'Backlog']);
+  const box = await menu.boundingBox();
+  assert.ok(box.x + box.width <= (await picker.boundingBox()).x);
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 360, height: 760 });
   await page.reload();
@@ -105,17 +112,17 @@ test('rows show the type of work, the backlog what sets a task apart, and the ed
   assert.ok(await bar.isVisible());
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(origin + '?item=sample-2');
-  const priority = page.locator('.o-props').getByRole('combobox', { name: 'Priority', exact: true });
+  const priority = side.getByRole('button', { name: 'Priority: Medium' });
   assert.match(await priority.innerText(), /Medium/);
   await priority.click();
-  await page.getByRole('option').first().waitFor();
-  assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['None', 'Urgent', 'High', 'Medium', 'Low']);
+  await menu.waitFor();
+  assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['Urgent', 'High', 'Medium', 'Low', 'No priority']);
 });
 
 test('a comment shows lists, tables and code to read, and keeps the keys of the page', chromiumTest, async t => {
   const body = '# Result\n\n- one\n- two\n\n- [x] done\n\n| Page | Time |\n| --- | --- |\n| Home | 300 ms |\n\n```\nlet x = 1\n```\n\n<img src=x onerror=alert(1)> [guide](https://example.test/guide)\n\nhttps://example.test/results?q=_draft_&page=2';
   const comments = [body, 'First line<br>Second line'].map((body, i) => ({ id: 'c-' + i, author: 'Rae', body, createdAt: '2026-12-01T10:00:00.000Z' }));
-  const page = await projectsPage(t, { items: [{ id: 'Q-1', uuid: 'sample-1', project: 'personal', status: 'To do', kind: 'task', bucket: 'work', title: 'Check the pages', description: '', comments }],
+  const page = await projectsPage(t, { items: [{ id: 'Q-1', uuid: 'sample-1', project: 'personal', status: 'To do', kind: 'task', bucket: 'work', title: 'Check the pages', description: '# Plan', comments }],
     projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {} });
   await page.goto(origin + '?item=sample-1');
   const [comment, broken] = [0, 1].map(i => page.locator('.comment').nth(i).locator('.prose'));
@@ -123,6 +130,9 @@ test('a comment shows lists, tables and code to read, and keeps the keys of the 
   assert.deepEqual(await Promise.all(['h1', 'li', 'td', 'pre', 'img[src=x]', '[contenteditable=true]', 'input:enabled'].map(tag => comment.locator(tag).count())), [1, 3, 2, 1, 0, 0, 0]);
   assert.deepEqual(await comment.locator('a').evaluateAll(links => links.map(a => a.href)), ['https://example.test/guide', 'https://example.test/results?q=_draft_&page=2']);
   assert.equal(await page.getByRole('textbox', { name: 'Description' }).count(), 1);
+  // A heading written in a text or a comment does not pass for the title of the record.
+  const [title, written, said] = await page.locator('.o-task h1').evaluateAll(headings => headings.map(h => parseFloat(getComputedStyle(h).fontSize)));
+  assert.ok(title > written && written > said, [title, written, said].join(', '));
   assert.equal(await broken.locator('p').evaluate(p => getComputedStyle(p, '::before').content), 'none');
   await comment.getByRole('link', { name: 'guide' }).focus();
   await page.keyboard.press('Escape');
@@ -148,30 +158,34 @@ test('work that waits on a person leads its project and keeps its own icon', chr
   assert.deepEqual(await rows.locator('a > span').allInnerTexts(), ['Awaiting release task']);
   await rows.locator('a').click();
   // A status this version does not know keeps its own name.
-  assert.equal(await page.getByRole('combobox', { name: 'Status' }).innerText(), 'Awaiting release');
+  assert.equal(await page.getByRole('button', { name: /^Status:/ }).innerText(), 'Awaiting release');
   await page.goto(origin + '?item=sample-1');
-  const picker = page.getByRole('combobox', { name: 'Status' });
-  await picker.waitFor();
+  await page.locator('.o-beside').getByRole('button', { name: 'Status: In review' }).waitFor();
   await page.setViewportSize({ width: 360, height: 900 });
-  await picker.click();
-  await page.getByRole('option', { name: 'Duplicate' }).waitFor();
-  assert.ok(await page.locator('.menu .options').evaluate(list => list.scrollHeight <= list.clientHeight));
+  await page.locator('.o-lead').getByRole('button', { name: 'Status: In review' }).click();
+  await page.getByRole('menuitemradio', { name: 'Duplicate' }).waitFor();
+  assert.ok(await page.getByRole('menu').evaluate(list => {
+    const box = list.getBoundingClientRect();
+    return list.scrollHeight <= list.clientHeight && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+  }));
 });
 
-test('the search shortcut still opens search after a select was used', chromiumTest, async t => {
+test('the search shortcut still opens search after a status menu was used', chromiumTest, async t => {
   const page = await projectsPage(t, {
     items: [{ id: 'Q-1', uuid: 'sample', project: 'personal', status: 'To do', kind: 'task', bucket: 'work', title: 'Sample', description: '', comments: [] }],
     projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {},
   });
   await page.goto(origin + '?item=sample');
-  await page.getByRole('combobox', { name: 'Status' }).click();
-  await page.getByRole('option', { name: 'Paused' }).waitFor();
+  await page.getByRole('button', { name: 'Status: To do' }).click();
+  const paused = page.getByRole('menuitemradio', { name: 'Paused' });
+  await paused.waitFor();
   const search = page.getByRole('searchbox', { name: 'Search projects' });
-  // While the select is open the shortcut leaves it alone.
+  // While the menu is open the shortcut leaves it alone.
   await page.keyboard.press('ControlOrMeta+k');
   assert.equal(await search.count(), 0);
+  assert.ok(await paused.isVisible());
   await page.keyboard.press('Escape');
-  await page.getByRole('option', { name: 'Paused' }).waitFor({ state: 'hidden' });
+  await paused.waitFor({ state: 'hidden' });
   await page.keyboard.press('ControlOrMeta+k');
   await search.waitFor();
 });
@@ -285,7 +299,6 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   // A document filed in a new section from its menu can be taken back, and the section stays.
   await page.locator('.o-row', { hasText: 'Spring' }).hover();
   await page.getByRole('button', { name: 'More for Spring', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Section' }).hover();
   await page.getByRole('menuitem', { name: 'New section' }).click();
   // The keys come faster than a person's: the menu hands the focus over once it has closed.
   await page.locator('.menu').first().waitFor({ state: 'detached' });
@@ -299,7 +312,7 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
 
   await page.locator('.o-row', { hasText: 'Spring' }).hover();
   await page.getByRole('button', { name: 'More for Spring', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Section' }).hover();
+  await page.getByRole('menuitem', { name: /^Section/ }).hover();
   await page.getByRole('menuitemradio', { name: 'Rules' }).click();
   await shows(['Plans', 'Instructions: Start a site', 'Rules: Spring: Loose sheet', 'Ideas']);
   await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Spring');
@@ -408,7 +421,7 @@ test('documents are dragged or stepped to their place, within a section and into
   const file = async (name, section) => {
     await row(name).hover();
     await page.getByRole('button', { name: 'More for ' + name, exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Section' }).hover();
+    await page.getByRole('menuitem', { name: /^Section/ }).hover();
     await page.getByRole('menuitemradio', { name: section }).click();
   };
   held = [];
@@ -535,23 +548,29 @@ test('a record only this person sees carries a lock, and who sees it changes fro
   await locked(['Server access']);
   const menu = async name => { await page.locator('.o-row', { hasText: name }).hover(); await page.getByRole('button', { name: 'More for ' + name, exact: true }).click(); };
   await menu('Theme checklist');
-  await page.getByRole('menuitem', { name: 'Visible to' }).hover();
-  await page.getByRole('menuitemradio', { name: 'Only me' }).click();
+  await page.getByRole('menuitem', { name: 'More', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Show only to me' }).click();
   await locked(['Server access', 'Theme checklist']);
   await page.getByText('Only you see it now').waitFor();
   await page.getByRole('button', { name: 'Undo' }).click();
   await locked(['Server access']);
   // Oner Cloud says whose choice it is: a list names no creator.
   await menu('Ben wrote this');
+  await page.getByRole('menuitem', { name: 'More', exact: true }).hover();
   await page.getByRole('menuitem', { name: 'Assignee' }).waitFor();
-  assert.equal(await page.getByRole('menuitem', { name: 'Visible to' }).count(), 0);
+  assert.equal(await page.getByRole('menuitem', { name: /Show only to me|Show to everyone/ }).count(), 0);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   await page.locator('.o-row a', { hasText: 'Server access' }).click();
-  await page.locator('.o-task .o-id [title="Only you can see it"]').waitFor();
-  await page.getByRole('button', { name: 'More details' }).click();
-  await page.getByRole('combobox', { name: 'Visible to' }).or(page.getByRole('button', { name: 'Visible to' })).first().waitFor();
-  await page.keyboard.press('Escape');
+  const lock = page.locator('.o-beside .o-ident .o-private');
+  assert.equal(await lock.innerText(), 'Only you see it');
+  await lock.locator('svg').waitFor();
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Show to everyone' }).click();
+  await page.getByText('Everyone in the project sees it now').waitFor();
+  assert.equal(await lock.count(), 0);
+  assert.equal(data.items[0].visibleTo, null);
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('searchbox', { name: 'Search projects' }).fill('install it');
   await page.locator('#results [title="Only you can see it"]').waitFor();
@@ -602,7 +621,7 @@ test('a document placed past the fold of a long section stays in sight', chromiu
   await ends('Paper 29', 'Paper 30');
   await page.locator('.o-row', { hasText: 'Paper 50' }).hover();
   await page.getByRole('button', { name: 'More for Paper 50', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Section' }).hover();
+  await page.getByRole('menuitem', { name: /^Section/ }).hover();
   await page.getByRole('menuitemradio', { name: 'Guides' }).click();
   await ends('Paper 33', 'Paper 50');
   await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Paper 50');
@@ -652,10 +671,9 @@ test('a task page lists its open subtasks, adds more and picks its main task', c
   await section.getByRole('button', { name: 'Show 1 more' }).click();
   await section.getByRole('button', { name: '1 done' }).click();
   assert.deepEqual(await names(), ['Part 2', 'Part 3', 'Part 4', 'Part 5', 'Part 6', 'Part 7', 'Finished part']);
-  await page.getByRole('button', { name: 'More details' }).click();
-  await page.getByText('Related · 1').click();
-  assert.deepEqual(await page.locator('details:has(> summary:has-text("Related")) a').allInnerTexts(), ['S-20 · Linked note']);
-  await page.keyboard.press('Escape');
+  const links = page.locator('.o-beside section', { has: page.getByRole('heading', { name: 'Links' }) }).getByRole('link');
+  assert.deepEqual(await links.allInnerTexts(), ['Linked note']);
+  assert.equal(await links.getAttribute('href'), '/local/task/S-20/linked-note');
   await section.getByRole('button', { name: 'Add subtask' }).click();
   const title = section.getByRole('textbox', { name: 'New subtask' });
   await title.fill('Write the tests');
@@ -667,15 +685,17 @@ test('a task page lists its open subtasks, adds more and picks its main task', c
 
   await page.goto(origin + '?item=u-S-2');
   assert.equal(await page.locator('.o-part').innerText(), 'Part of Main task');
-  await page.getByRole('button', { name: 'More details' }).click();
-  const main = page.getByRole('button', { name: 'Main task', exact: true });
-  assert.match(await main.innerText(), /Main task/);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  const main = page.getByRole('menuitem', { name: /^Main task/ });
+  assert.equal(await main.locator('small').innerText(), 'Main task');
   await main.click();
-  const options = await page.locator('[data-slot=popover-content] .option').allInnerTexts();
-  assert.deepEqual(options.slice(0, 2), ['None', 'Main task']);
+  const choices = page.getByRole('menuitemradio');
+  await choices.first().waitFor();
+  const options = await choices.allInnerTexts();
+  assert.deepEqual([options[0], options.at(-1)], ['Main task', 'No main task']);
   for (const hidden of ['Part 2', 'Deeper part', 'Closed task', 'Elsewhere', 'Finished part']) assert.ok(!options.includes(hidden), hidden);
-  await page.getByRole('textbox', { name: 'Search Main task' }).fill('other');
-  assert.deepEqual(await page.locator('[data-slot=popover-content] .option').allInnerTexts(), ['Other task']);
+  await page.getByLabel('Find: Main task').fill('other');
+  assert.deepEqual(await choices.allInnerTexts(), ['Other task']);
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.o-part')?.innerText === 'Part of Other task');
   const edit = writes.at(-1);
@@ -709,10 +729,10 @@ test('a saved team status is the precondition of the next edit', chromiumTest, a
     return route.fulfill({ json: { uuid: 'sample', state: 'confirmed' } });
   });
   await page.goto(origin + '?item=sample&scope=' + scope);
-  const picker = page.getByRole('combobox', { name: 'Status' });
+  const picker = page.getByRole('button', { name: /^Status:/ });
   for (const [at, name] of ['Paused', 'In progress'].entries()) {
     await picker.click();
-    await page.getByRole('option', { name }).click();
+    await page.getByRole('menuitemradio', { name }).click();
     assert.equal(await picker.innerText(), name);
     for (let i = 0; i < 50 && edits.length <= at; i++) await page.waitForTimeout(20);
   }
@@ -741,13 +761,12 @@ function workspaceLabelsFixture(multiple) {
 test('the sidebar lists team and local projects, and a team project shows its rules for agents', chromiumTest, async t => {
   const { primary, data } = workspaceLabelsFixture(false);
   Object.assign(data.workspaces[primary.scope], { members: [{ id: 'm-1', name: 'Alex' }, { id: 'm-2', name: 'Sam' }], memberId: 'm-1' });
-  Object.assign(primary, { members: ['m-1', 'm-2'], description: 'Shared studio work',
-    links: [{ title: 'github.com/acme/studio', url: 'https://github.com/acme/studio' }] });
+  Object.assign(primary, { members: ['m-1', 'm-2'], description: 'Shared studio work' });
   const page = await projectsPage(t, data);
   const asked = [];
   await page.route('**/api/workspace?*', route => {
     asked.push(new URL(route.request().url()).searchParams.get('project'));
-    return route.fulfill({ json: { purpose: '', repos: [{ repo: 'github.com/acme/studio', role: '' }, { repo: 'git@github.com:acme/site.git', role: 'Website' }], tasks: [{ goal: 'Ship the page', repo: 'nk-o/oner', status: 'In progress' }],
+    return route.fulfill({ json: { purpose: '', repos: [], tasks: [{ goal: 'Ship the page', repo: 'nk-o/oner', status: 'In progress' }],
       rules: [{ key: 'ask', text: 'Ask first', mandatory: false }, { key: 'tests', text: 'Run the tests', mandatory: true, roles: ['developer'], when: 'before a pull request' }] } });
   });
   // The Workspace page's old address opens every project.
@@ -765,21 +784,23 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Settings', 'Refresh team projects', 'Show agent activity']);
   await page.keyboard.press('Escape');
 
-  // A project opens in place, and its name holds what is known about it.
+  // A project opens in place, with its rules beside it.
   await page.evaluate(() => { window.stayed = true; });
   await list.getByRole('link', { name: 'Studio' }).click();
-  await page.locator('.o-pill').click();
-  await page.getByRole('button', { name: 'Rules for agents, 2' }).click();
-  await page.locator('.o-about .rule').first().waitFor();
+  const side = page.getByRole('complementary', { name: 'Details' });
+  await side.getByText('Shared studio work').waitFor();
+  await side.getByRole('button', { name: 'Rules for agents 2' }).click();
+  const rules = page.getByRole('dialog', { name: 'Rules for agents' }).locator('.rule');
+  await rules.first().waitFor();
   assert.equal(await page.evaluate(() => window.stayed), true);
   assert.deepEqual(asked, [primary.id.split(':').at(-1)]);
-  assert.deepEqual(await page.locator('.o-about .rule').allInnerTexts(),
+  assert.deepEqual(await rules.allInnerTexts(),
     ['Run the tests\ndeveloper · before a pull request', 'Ask first\nAdvice']);
-  await page.getByRole('button', { name: 'Agent tasks in progress, 1' }).click();
-  await page.getByText('In progress · nk-o/oner', { exact: true }).waitFor();
-  // A repository the cloud cannot turn into a link still shows, once.
-  await page.getByRole('button', { name: 'Repositories, 2' }).click();
-  assert.deepEqual(await page.locator('.o-repo code').allTextContents(), ['git@github.com:acme/site.git']);
+  await side.getByRole('button', { name: 'Agent tasks 1' }).click();
+  const tasks = page.getByRole('dialog', { name: 'Agent tasks' });
+  await tasks.getByText('In progress · nk-o/oner', { exact: true }).waitFor();
+  assert.match(await tasks.innerText(), /Ship the page/);
+  await page.keyboard.press('Escape');
   // A slow answer keeps the form from sending twice, and a refusal stands in it.
   let sent = 0, answer;
   await page.route('**/api/projects', route => {
@@ -787,16 +808,18 @@ test('the sidebar lists team and local projects, and a team project shows its ru
     sent++;
     answer = () => route.fulfill({ status: 409, json: { error: 'The team changed.' } });
   });
-  await page.getByRole('button', { name: 'Manage project' }).click();
-  await page.getByRole('button', { name: 'Change access' }).click();
-  await page.locator('.info').getByRole('button', { name: 'Save' }).click();
-  const saving = page.getByRole('button', { name: 'Saving…' });
+  await side.getByRole('button', { name: 'Project settings' }).click();
+  const form = side.locator('form.o-managing');
+  await form.getByText('Only me', { exact: true }).click();
+  await form.getByRole('button', { name: 'Save changes' }).click();
+  const saving = form.getByRole('button', { name: 'Saving…' });
   await saving.waitFor();
   assert.equal(await saving.isDisabled(), true);
-  await page.locator('.info form').evaluate(form => form.requestSubmit());
+  await form.evaluate(form => form.requestSubmit());
   await answer();
-  await page.locator('.info [role=alert]', { hasText: 'The team changed.' }).waitFor();
+  await form.getByRole('alert').filter({ hasText: 'The team changed.' }).waitFor();
   assert.equal(sent, 1);
+  assert.ok(await form.getByRole('radio', { name: 'Only me' }).isChecked());
 
   for (const [cloud, action] of [['signed_out', 'Sign in for team projects'], ['expired', 'Sign in again']]) {
     const local = await projectsPage(t, { ...data, cloud, workspaces: {}, projects: data.projects.filter(p => !p.scope) });
@@ -807,27 +830,40 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   }
 });
 
+test('the sidebar lists each repository once and never passes a clone address off as a web link', chromiumTest, async t => {
+  const { primary, data } = workspaceLabelsFixture(false);
+  primary.links = [{ title: 'github.com/acme/studio', url: 'https://github.com/acme/studio' }];
+  const page = await projectsPage(t, data);
+  await page.route('**/api/workspace?*', route => route.fulfill({ json: { purpose: '', rules: [], tasks: [],
+    repos: [{ repo: 'github.com/acme/studio', role: '' }, { repo: 'git@github.com:acme/site.git', role: 'Website' }] } }));
+  await page.goto(origin + '?project=' + primary.id);
+  const repos = page.locator('.o-beside section', { has: page.getByRole('heading', { name: 'Repositories' }) });
+  await repos.getByText('Website', { exact: true }).waitFor();
+  assert.equal(await repos.locator('.o-box > *').count(), 2);
+  assert.equal(await repos.getByRole('link').getAttribute('href'), 'https://github.com/acme/studio');
+  assert.deepEqual(await repos.locator('code').allInnerTexts(), ['git@github.com:acme/site.git']);
+});
+
 test('Projects hides the only workspace name while keeping project and person search', chromiumTest, async t => {
   const { primary, data } = workspaceLabelsFixture(false);
   const page = await projectsPage(t, data);
   await page.goto(origin + '?item=sample&scope=' + primary.scope);
-  const project = page.locator('.o-props').getByRole('button', { name: 'Project', exact: true });
+  const project = page.locator('.o-beside').getByRole('button', { name: 'Project: Studio', exact: true });
   assert.equal(await project.locator('span').last().textContent(), 'Studio');
 
   await page.goto(origin + '?project=' + primary.id);
-  await page.locator('.o-pill').click();
-  await page.getByRole('button', { name: 'Manage project' }).click();
+  await page.getByRole('button', { name: 'Project settings' }).click();
   await page.getByRole('button', { name: 'Add logo' }).click();
   await page.getByText('Shared with default', { exact: true }).waitFor();
   await page.waitForFunction(() => document.activeElement.closest('.dialog'));
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  await page.locator('.o-beside').getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('textbox', { name: 'New record' }).fill('Sample');
   const picker = page.locator('.o-composer').getByRole('button', { name: 'Project', exact: true });
   await picker.click();
-  await page.getByRole('textbox', { name: 'Search Project' }).fill('default');
-  const options = page.locator('.menu .option');
-  assert.deepEqual(await options.locator('span:not([aria-hidden])').allTextContents(), ['Studio', 'Library · Team']);
+  await page.getByLabel('Find: Project').fill('default');
+  const options = page.getByRole('menuitemradio');
+  assert.deepEqual(await options.locator('> span:not(.check)').allTextContents(), ['Studio', 'Library · Team']);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search projects' }).fill('default');
@@ -849,7 +885,7 @@ test('Projects distinguishes matching projects and people across connected works
   const { primary, data } = workspaceLabelsFixture(true);
   const page = await projectsPage(t, data);
   await page.goto(origin + '?item=sample&scope=' + primary.scope);
-  const project = page.locator('.o-props').getByRole('button', { name: 'Project', exact: true });
+  const project = page.locator('.o-beside').getByRole('button', { name: 'Project: Studio', exact: true });
   assert.equal(await project.locator('span').last().textContent(), 'Studio');
 
   await page.goto(origin);
@@ -864,7 +900,13 @@ test('Projects distinguishes matching projects and people across connected works
   await page.waitForFunction(() => document.title === 'Alex · Today · Oner');
   assert.equal(new URL(page.url()).searchParams.get('team'), primary.scope.slice(0, 8));
   assert.deepEqual(await page.locator('.o-page .o-row > a > span').allInnerTexts(), ['Verify renewal']);
-
+  const faces = page.getByRole('group', { name: 'Whose tasks' });
+  await faces.getByRole('link', { name: 'Only Alex · Field' }).click();
+  await page.getByText('Nothing is waiting on you').waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('team'), 'bbbbbbbb');
+  assert.equal(await page.locator('.o-page .o-row').count(), 0);
+  await faces.getByRole('link', { name: 'Only Alex · Field' }).click();
+  await page.getByRole('link', { name: 'Verify renewal' }).waitFor();
 });
 
 // Each case starts from the same two questions and two tasks and keeps what the page saved.
@@ -875,7 +917,7 @@ async function deskPage(t, size, cloudUrl = 'https://app.oner.so', reducedMotion
     item('A-1', 'First question', { question: ask('A-1', 'Which one? '.repeat(80), [1, 2, 3, 4, 5, 6].map(n => `Answer ${n} `.repeat(12).trim())), updatedAt: '2026-12-01T10:00:00.000Z' }),
     item('A-3', 'Third question', { question: ask('A-3', 'And that?', ['Yes', 'No']), updatedAt: '2026-12-02T09:00:00.000Z' }),
     item('A-2', 'Second question', { question: ask('A-2', 'And this?', ['Yes', 'No']), updatedAt: '2026-12-02T10:00:00.000Z' }),
-    item('B-1', 'Plain task'), item('B-2', 'Another task'),
+    item('B-1', 'Plain task'), item('B-2', 'Another task', { priority: { value: 1, name: 'Urgent' } }),
   ];
   const page = await projectsPage(t, { cloudUrl, items, projects: [{ id: 'personal', name: 'Studio' }], people: ['Rae', 'Sam'], workspaces: {}, projectAliases: {}, next: [], notes: [] }, reducedMotion);
   await page.setViewportSize(size);
@@ -891,7 +933,36 @@ async function deskPage(t, size, cloudUrl = 'https://app.oner.so', reducedMotion
   return { page, writes };
 }
 
-test('Undo stays in reach above a record that covers the list', chromiumTest, async t => {
+test('opening a record keeps the list’s text and input in place, and hiding details applies to both pages', chromiumTest, async t => {
+  const { page } = await deskPage(t, { width: 1600, height: 900 });
+  await page.goto(origin + '?tab=backlog');
+  const row = page.locator('.o-page .o-row a', { hasText: 'Plain task' });
+  const side = page.getByRole('complementary', { name: 'Details' });
+  const edges = selector => page.locator(selector).evaluate(el => {
+    const { x, width } = el.getBoundingClientRect();
+    return [x, width];
+  });
+  await side.getByRole('button', { name: 'Sort by: Priority' }).waitFor();
+  const list = await edges('.o-page .o-col'), input = await edges('.o-dock');
+  assert.equal(list[1], 800);
+  await row.press('Enter');
+  await side.getByRole('button', { name: 'Status: To do' }).waitFor();
+  assert.equal(await row.isVisible(), false);
+  assert.deepEqual(await edges('.o-task article h1'), list);
+  assert.deepEqual(await edges('.o-dock'), input);
+  await page.getByRole('button', { name: 'Hide details' }).click();
+  await page.locator('.o-lead').getByRole('button', { name: 'Status: To do' }).waitFor();
+  await page.keyboard.press('Escape');
+  await row.waitFor();
+  assert.ok(await row.evaluate(el => el === document.activeElement));
+  await page.getByRole('button', { name: 'Sort and group: Priority' }).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await side.getByRole('button', { name: 'Sort by: Priority' }).waitFor();
+  await page.getByRole('button', { name: 'Sort and group: Priority' }).waitFor({ state: 'hidden' });
+});
+
+test('Undo stays in reach on a record page', chromiumTest, async t => {
   for (const size of [{ width: 1180, height: 800 }, { width: 390, height: 800 }]) {
     const { page, writes } = await deskPage(t, size);
     await page.goto(origin + '?item=u-B-1');
@@ -902,13 +973,19 @@ test('Undo stays in reach above a record that covers the list', chromiumTest, as
   }
 });
 
-test('a record that covers a phone keeps the keyboard, and closing it gives the list back', chromiumTest, async t => {
-  const { page } = await deskPage(t, { width: 390, height: 800 });
+test('a record on a phone keeps the keyboard, and going back returns it to the same row', chromiumTest, async t => {
+  const { page } = await deskPage(t, { width: 390, height: 800 }, undefined, 'no-preference');
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await page.goto(origin + '?tab=backlog');
   const row = page.locator('.o-page .o-row a', { hasText: 'Plain task' });
+  const details = page.locator('.o-page .o-end', { hasText: 'Urgent' });
+  await details.waitFor();
   await row.focus();
   await page.keyboard.press('Enter');
   await page.locator('.o-task .ProseMirror').waitFor();
+  assert.equal(await row.isVisible(), false);
+  assert.equal(await details.isVisible(), false, 'priorities and faces from the list must not show through the record');
   assert.equal(await page.getByRole('main').getByRole('textbox', { name: 'Title' }).count(), 1);
   const place = () => page.evaluate(() => !!document.activeElement.closest('.o-page, .o-bar'));
   for (let i = 0; i < 20; i++) {
@@ -916,14 +993,16 @@ test('a record that covers a phone keeps the keyboard, and closing it gives the 
     assert.equal(await place(), false, 'Tab ' + (i + 1));
   }
   assert.equal(await page.locator('h1').count(), 1);
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
-  assert.equal(await row.evaluate(el => el === document.activeElement), true);
+  await page.getByRole('button', { name: 'Edit description' }).click();
+  await page.getByRole('menuitem', { name: 'Paragraph' }).waitFor();
+  await page.getByRole('button', { name: 'Back to Backlog' }).click();
   await page.locator('.o-task').waitFor({ state: 'detached' });
+  assert.equal(await row.evaluate(el => el === document.activeElement), true);
   assert.equal(await page.locator('h1').count(), 1);
 });
 
-test('every answer to a long question can be reached beside its record', chromiumTest, async t => {
-  for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) {
+for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) {
+  test('every answer to a long question can be reached on the record at ' + size.width + ' px', chromiumTest, async t => {
     const { page, writes } = await deskPage(t, size);
     await page.goto(origin + '?item=u-A-1');
     const answers = page.locator('.o-task .o-replies .o-chip');
@@ -931,10 +1010,15 @@ test('every answer to a long question can be reached beside its record', chromiu
     assert.ok(await page.locator('.o-task article').evaluate(e => e.clientHeight) >= 180, 'the record keeps room to be read');
     const seen = await answers.first().evaluate(e => { const a = e.getBoundingClientRect(), box = e.closest('.o-foot').getBoundingClientRect(); return a.top >= box.top && a.bottom <= box.bottom; });
     assert.ok(seen, 'the first answer shows without scrolling at ' + size.width + ' px');
+    await page.getByRole('textbox', { name: 'Description' }).fill('A long description. '.repeat(300));
+    await page.locator('.o-record').evaluate(node => node.scrollTop = 0);
+    const save = page.getByRole('button', { name: 'Save changes' });
+    await save.waitFor();
+    assert.ok(await save.evaluate(button => button.getBoundingClientRect().bottom <= document.querySelector('.o-foot').getBoundingClientRect().top), 'answers leave room to save');
     await answers.nth(5).click();
     assert.match(writes[0].text, /^Answer 6/, size.width + ' px');
-  }
-});
+  });
+}
 
 test('a double click answers one question, not the next one that takes its place', chromiumTest, async t => {
   const { page, writes } = await deskPage(t, { width: 1280, height: 870 });
@@ -954,11 +1038,11 @@ test('a double click answers one question, not the next one that takes its place
 for (const [where, cloudUrl, words] of [['on this computer', undefined, 'Oner isn’t answering'], ['on Oner Cloud', '', 'No connection to Oner']]) test('a change the server never took goes back and says why ' + where, chromiumTest, async t => {
   const { page } = await deskPage(t, { width: 1280, height: 870 }, cloudUrl);
   await page.goto(origin + '?item=u-B-1');
-  const status = page.getByRole('combobox', { name: 'Status' });
+  const status = page.getByRole('button', { name: /^Status:/ });
   await status.waitFor();
   await page.route('**/api/**', route => route.abort());
   await status.click();
-  await page.getByRole('option', { name: 'In progress' }).click();
+  await page.getByRole('menuitemradio', { name: 'In progress' }).click();
   await page.locator('.o-toast[role=alert]', { hasText: words }).waitFor();
   assert.equal(await status.innerText(), 'To do');
 });
@@ -968,9 +1052,12 @@ test('a phone offers every action for several picked tasks', chromiumTest, async
   await page.goto(origin + '?tab=backlog');
   for (const title of ['Plain task', 'Another task']) await page.getByRole('button', { name: 'Select ' + title }).click();
   const bar = page.getByRole('toolbar', { name: 'Change selected' });
-  await bar.getByRole('combobox', { name: 'Assign' }).waitFor();
-  await bar.getByRole('combobox', { name: 'Priority' }).click();
-  await page.getByRole('option', { name: 'High' }).click();
+  for (const name of ['Done', 'Do next', 'Status of the picked', 'Priority of the picked', 'Assignee of the picked', 'Project of the picked', 'Drop', 'Clear selection']) {
+    const box = await bar.getByRole('button', { name, exact: true }).boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 800, name);
+  }
+  await bar.getByRole('button', { name: 'Priority of the picked' }).click();
+  await page.getByRole('menuitemradio', { name: 'High' }).click();
   await page.waitForTimeout(200);
   assert.deepEqual(writes.map(w => w.changes.priority), ['High', 'High']);
 });
@@ -1012,8 +1099,8 @@ test('a right click changes one task or every picked one, and Undo follows a cha
   assert.ok(await page.locator('.o-tabs a').first().evaluate(e => e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))));
 
   await page.goto(origin + '?item=u-B-1');
-  await page.getByRole('combobox', { name: 'Status' }).click();
-  await page.getByRole('option', { name: 'In progress' }).click();
+  await page.getByRole('button', { name: 'Status: To do' }).click();
+  await page.getByRole('menuitemradio', { name: 'In progress' }).click();
   await page.getByRole('button', { name: 'Undo' }).click();
   assert.deepEqual(await saved(2, 'status'), [['u-B-1', 'In progress'], ['u-B-1', 'To do']]);
 });
@@ -1082,7 +1169,7 @@ test('an address names the record, opens the one it was made for and follows a n
   await page.locator('.o-task').waitFor({ state: 'detached' });
   await page.goForward();
   await at('/task/ON-1/new-name');
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to Backlog' }).click();
   await at('/project/studio-aaaaaaaaaa/backlog');
 });
 
@@ -1131,30 +1218,49 @@ test('a refusal shows beside a question without covering its answers or the page
     await page.goto(origin + '?item=u-A-3');
     await page.locator('.o-task .o-replies .o-chip').first().waitFor();
     await page.route('**/api/**', route => route.abort());
-    await page.getByRole('combobox', { name: 'Status' }).click();
-    await page.getByRole('option', { name: 'In progress' }).click();
+    await page.getByRole('button', { name: 'Status: To do' }).click();
+    await page.getByRole('menuitemradio', { name: 'In progress' }).click();
     const toast = page.locator('.o-toast[role=alert]');
     await toast.waitFor();
-    await page.locator('.unsaved').waitFor();
+    await page.locator('.o-lead .unsaved').waitFor();
     await page.waitForTimeout(300);
     const wrong = await page.evaluate(() => {
       const box = e => e.getBoundingClientRect(), cross = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
       const toast = document.querySelector('.o-toast'), inner = box(toast.querySelector('button')), outer = box(toast);
+      const notice = box(document.querySelector('.o-lead .unsaved'));
       return [
-        inner.right > outer.right && 'Close leaves the message',
+        inner.right > outer.right && `Close leaves the message by ${inner.right - outer.right}px`,
         [...document.querySelectorAll('.o-task .o-replies button')].some(e => cross(box(e), outer)) && 'the message covers an answer',
-        cross(box(document.querySelector('.unsaved')), box(document.querySelector('.o-tabs'))) && 'the tabs cover the notice',
+        (notice.left < 0 || notice.right > innerWidth) && 'the notice leaves the page',
+        [...document.querySelectorAll('.o-lead button:not(.unsaved), .o-toggle')].some(e => cross(box(e), notice)) && 'the actions cover the notice',
       ].filter(Boolean);
     });
     assert.deepEqual(wrong, [], size.width + ' px');
+    await page.getByRole('button', { name: 'Back to Today' }).click();
+    const notice = await page.locator('.o-bar .unsaved').boundingBox();
+    const tabs = await page.locator('.o-tabs').boundingBox();
+    assert.ok(tabs.x + tabs.width <= notice.x || notice.y + notice.height <= tabs.y, `the tabs cover the notice at ${size.width} px`);
   }
 });
 
-test('Settings on a phone keeps its section picker clear of the cross', chromiumTest, async t => {
+test('Settings on a phone stacks the sections and keeps the title clear of the cross', chromiumTest, async t => {
   const { page } = await deskPage(t, { width: 390, height: 844 });
   await page.goto(origin + '?view=settings');
-  const picker = await page.getByRole('combobox', { name: 'Settings category' }).boundingBox(), cross = await page.getByRole('button', { name: 'Close settings' }).boundingBox();
-  assert.ok(picker.x + picker.width <= cross.x, `${picker.x + picker.width} <= ${cross.x}`);
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const close = dialog.getByRole('button', { name: 'Close settings' });
+  const right = await dialog.getByRole('heading', { name: 'Settings', level: 1 }).evaluate(title => {
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    return range.getBoundingClientRect().right;
+  });
+  const cross = await close.boundingBox();
+  assert.ok(right <= cross.x && cross.x + cross.width <= 390);
+  assert.equal(await dialog.getByRole('combobox', { name: 'Settings category' }).count(), 0);
+  const general = await dialog.locator('[data-category=general]').boundingBox();
+  const cloud = await dialog.locator('[data-category=cloud]').boundingBox();
+  assert.ok(general.x === cloud.x && general.y + general.height <= cloud.y);
+  await close.click();
+  await dialog.waitFor({ state: 'detached' });
 });
 
 // A team page whose writes, and at first its reads of a text, wait until the test lets them go or refuses them.
@@ -1193,7 +1299,7 @@ test('a team record, a comment and a new task show before the server answers, an
   const { page, held, answer, row, text } = await heldPage(t);
   await row('Fix the cart').click();
   assert.equal(await page.locator('.o-task h1').innerText(), 'Fix the cart');
-  assert.equal(await page.getByRole('combobox', { name: 'Status' }).innerText(), 'To do');
+  assert.equal(await page.getByRole('button', { name: /^Status:/ }).innerText(), 'To do');
   assert.equal(await text.count(), 0);
   // A text that did not come says so and can be asked for again.
   await answer(false);
@@ -1202,7 +1308,7 @@ test('a team record, a comment and a new task show before the server answers, an
   await page.locator('.o-task').getByText('Loading text…').waitFor({ state: 'attached' });
   await answer(true);
   await text.filter({ hasText: 'Text of 1' }).waitFor();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to Backlog' }).click();
   await row('Fix the cart').click();
   assert.equal(await text.innerText(), 'Text of 1');
   // Text read before stays when it cannot be read anew, and the card says so.
@@ -1240,8 +1346,9 @@ test('a team record, a comment and a new task show before the server answers, an
   const input = page.getByRole('textbox', { name: 'New record' });
   await input.fill('Paint the door');
   await input.press('Enter');
-  await row('Paint the door').waitFor();
   assert.deepEqual([await input.inputValue(), await input.evaluate(el => el === document.activeElement)], ['', true]);
+  await page.getByRole('button', { name: 'Back to Backlog' }).click();
+  await row('Paint the door').waitFor();
   await answer(false);
   await page.locator('.o-toast', { hasText: 'The shop is closed.' }).waitFor();
   assert.deepEqual([await row('Paint the door').count(), await input.inputValue()], [0, 'Paint the door']);
@@ -1253,9 +1360,10 @@ test('refused and overtaken words stay with the person', chromiumTest, async t =
   await row('Fix the cart').click();
   await answer(true);
   await text.filter({ hasText: 'Text of 1' }).waitFor();
-  await page.getByRole('button', { name: 'More details' }).click();
-  await page.locator('.o-fields', { hasText: 'Paint' }).waitFor();
-  await page.keyboard.press('Escape');
+  const labels = page.locator('.o-beside .o-imported');
+  await labels.getByRole('button', { name: '1 label', expanded: false }).click();
+  await labels.getByText('Paint', { exact: true }).waitFor();
+  await labels.getByRole('button', { name: '1 label', expanded: true }).click();
   // A read begun before the save answers after it with the old text.
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await add(' and more');
@@ -1281,7 +1389,7 @@ test('refused and overtaken words stay with the person', chromiumTest, async t =
   const box = page.getByRole('textbox', { name: 'Comment' });
   await box.fill('It rounds down');
   await box.press('Enter');
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to Backlog' }).click();
   await row('Fix the cart').click();
   await box.fill('Another thought');
   await answer(false);
@@ -1318,7 +1426,7 @@ test('words on their way or refused outlive the card and the page', chromiumTest
   await title.press('Enter');
   for (let i = 0; i < 2; i++) await answer(false, true);
   await page.getByText('“Sand” was not saved.').waitFor();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to Today' }).click();
   await page.locator('.o-dock .recovery summary').click();
   await page.locator('.o-dock .recovery button').click();
   assert.equal(await page.getByRole('textbox', { name: 'New record' }).inputValue(), 'Sand');

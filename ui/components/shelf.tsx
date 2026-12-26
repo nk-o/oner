@@ -78,14 +78,14 @@ const amended = (p: Project, {uses = {}, rules, repos = {}, ...said}: Said): Pro
   links: [...(p.links ?? []).filter(link => !Object.hasOwn(repos, link.title)), ...Object.entries(repos).flatMap(([title, repo]) => repo ? [{...p.links?.find(link => link.title === title), title, url: 'https://' + title, ...repo}] : [])]});
 
 /** Whether the open settings of a group, or a project's details, hold words that are not saved. */
-const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
+const unsaved = () => !!document.querySelector(':is(.o-slip,.o-beside,.o-flyout) [data-dirty]');
 
 function useShelfState() {
   const data = useProjects(), {items, projects, project, group: page, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
   const {show, toast} = useDesk();
   // `leaving` holds the groups whose deletion is on its way, `last` the last move that offers Undo.
   const held = useRef<string[]>([]), leaving = useRef(new Set<string>()), last = useRef<{text: string; about: (string | null | undefined)[]; undo: () => void}>(undefined);
-  const [settings, set] = useState<string>(), [telling, tell] = useState(false);
+  const [settings, set] = useState<string>();
   const queued = new Set(next.map(n => (n.scope ?? '') + n.uuid));
   const byProject = Map.groupBy(items, i => i.project);
   const entries = projects.map(p => {
@@ -116,12 +116,11 @@ function useShelfState() {
   const rest = nodes.filter(n => !shown.includes(n)).sort((a, b) => a.name.localeCompare(b.name));
   const ids = main.map(n => n.id);
 
-  /** Opens a group's settings, with `telling` on what its projects are for, or closes them. While they hold words that are not saved, they stay. */
-  function setSettings(id?: string, telling = false) {
-    if (id === settings || !unsaved()) { set(id); tell(telling); }
+  function setSettings(id?: string) {
+    if (id === settings || !unsaved()) set(id);
     else if (id || !toast?.undo) warn();
   }
-  const warn = () => show({text: 'Unsaved changes in ' + (nodeOf(settings) ?? project)?.name});
+  const warn = () => show({text: 'Unsaved changes in ' + (nodeOf(settings) ?? project ?? page)?.name});
   /** Whether what is open stays open for the words in it that are not saved. It says so, unless that would take an Undo away. */
   function stays() {
     if (!unsaved()) return false;
@@ -204,15 +203,15 @@ function useShelfState() {
     move([id], {order: inGroup(to, [...to.list.map(p => p.id), id], [id]), into: [[id, target]]}, 'Moved to ' + to.name);
   }
   /** A new group of these projects in the place of the first, in this person's own list; its settings open to name it. With none
-   * it stands last, in the team when one is signed in. */
-  function group(list: string[]) {
-    const [first] = list, scope = first ? scopeOf(first) : Object.keys(workspaces).find(scope => workspaces[scope].members && canMove(scope)), from = first ? nodeOf(first) : undefined;
+   * it stands last in the workspace picked in the new project form. */
+  function group(list: string[], scope = list.length ? scopeOf(list[0]) : undefined) {
+    const [first] = list, from = first ? nodeOf(first) : undefined;
     const id = (scope ? 'team:' + scope + ':' : '') + 'g-' + crypto.randomUUID().replaceAll('-', '');
     const left = ids.filter(other => !list.includes(other)), at = ids.filter(other => other === from?.id || !list.includes(other)).indexOf(from?.id ?? '');
     kept('group:' + id, 'open');
     move([id, ...list], {make: {id, name: 'New group', scope, shared: !!scope, description: '', rules: {}, mine: true, personal: !!scope}, into: list.map(project => [project, id]),
       order: {...ranked(left.toSpliced(at < 0 ? left.length : from?.id === first ? at : at + 1, 0, id), [id], ranks), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}}, 'Group made');
-    if (!unsaved()) { set(id); tell(false); }
+    if (!unsaved()) set(id);
   }
   /** Takes a project out of its group, to the place after it. */
   function leave(id: string) {
@@ -290,7 +289,7 @@ function useShelfState() {
     projects: data.projects.map(p => p.scope === scope ? {...p, group: p.teamGroup ?? undefined} : p)}), () => write({action: 'order', reset: true}, 'team:' + scope + ':'));
   // A project outside any group would read as part of the group above it, so those stand first.
   const lines = [...shown.filter(n => !n.group), ...shown.filter(n => n.group)];
-  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, settings, telling, setSettings, stays};
+  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, settings, setSettings, stays};
 }
 
 const ShelfContext = createContext<ReturnType<typeof useShelfState>>(null!);

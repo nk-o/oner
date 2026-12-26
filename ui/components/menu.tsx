@@ -1,90 +1,75 @@
-// What a person can do to a record from its row, and to a project in the list: the same menu behind its button, a right click, and several picked rows.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronRight, Ellipsis } from 'lucide-react';
+// What a person can do to a record from its row, its page or the keyboard, and to a project in the list. Every property comes from fields.tsx.
+import { useEffect, useRef, useState } from 'react';
+import { Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { closed, homeBucket, priorities, priorityLevel } from '../project-model.mjs';
-import { useAway } from './controls';
-import { open, paper, seers, useDesk, working } from './desk';
+import { closed, homeBucket } from '../project-model.mjs';
+import { Act, Asked, letterOf, Line, More, press, Sub } from './choose';
+import { overlaid, useAway } from './controls';
+import { open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { useSections } from './documents';
-import { archived, choices, place, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
-import { Initial, Mark, projectsFor } from './rows';
+import { useFields } from './fields';
+import { Glyph } from './glyphs';
+import { archived, opened, place, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Cover, seat, useShelf, type Node } from './shelf';
-import { Status, statusOptions } from './status';
-
-const Act = ({label, run, danger}: {label: string; run: () => void; danger?: boolean}) =>
-  <Menu.Item className="option" data-danger={danger || undefined} onClick={run}>{label}</Menu.Item>;
-const line = <Menu.Separator className="o-line"/>;
-
-function Choose({label, value, options, icon, set, children}: {label: string; value: string; options: Record<string, string>; icon?: (value: string) => ReactNode; set: (value: string) => void; children?: ReactNode}) {
-  return <Menu.SubmenuRoot>
-    <Menu.SubmenuTrigger className="option" openOnHover delay={80}><span>{label}</span><small>{options[value]}</small><ChevronRight size={15}/></Menu.SubmenuTrigger>
-    <Menu.Portal><Menu.Positioner className="overlay" sideOffset={4} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu options">
-      <Menu.RadioGroup value={value} onValueChange={set}>{Object.entries(options).map(([key, name]) => <Menu.RadioItem key={key} className="option" value={key} label={name} closeOnClick>
-        {icon?.(key)}<span>{name}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup>{children}
-    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.SubmenuRoot>;
-}
-
-/** The people every one of these records can be given to: they differ between workspaces. */
-export function useShared(list: RecordItem[]) {
-  const {roster} = useProjects();
-  return list.map(i => roster(i.scope)).reduce((shared, names) => shared.filter(name => names.includes(name)), roster(list[0]?.scope));
-}
-
-function useCopy() {
-  const {show} = useDesk();
-  return (text: string, done: string) => void navigator.clipboard.writeText(text).then(() => show({text: done}), () => show({text: 'The browser did not let Oner copy this', alert: true}));
-}
 
 function Links({item}: {item: RecordItem}) {
-  const copy = useCopy(), links = useLinks();
-  return <><Menu.LinkItem closeOnClick className="option" href={recordPath(item)} target="_blank">Open in new tab</Menu.LinkItem>
-    <Act label="Copy link" run={() => copy(links.record(item), 'Link copied')}/>
-    <Act label="Copy prompt for an agent" run={() => copy(links.prompt(item), 'Prompt copied')}/></>;
+  const {copy} = useDesk(), links = useLinks();
+  return <><Act icon="prompt" label="Copy prompt for an agent" run={() => copy(links.prompt(item), 'Prompt copied')}/>
+    <Act icon="link" label="Copy link" run={() => copy(links.record(item), 'Link copied')}/>
+    <Menu.LinkItem closeOnClick className="option" href={recordPath(item)} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></Menu.LinkItem></>;
 }
 
-function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
+/** `beside` is for an open record that shows its properties and next steps itself: its menu holds only what is not in sight. */
+function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; beside?: boolean}) {
   const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit, canHide, setNaming} = useDesk();
-  const {projects, projectLabel} = useProjects();
-  const names = useShared(list), sections = useSections(list[0].project);
+  const sections = useSections(list[0].project), fields = useFields(list, done);
   const [item] = list, one = list.length === 1;
   const act = (run: () => void) => () => { run(); done?.(); };
   if (one && !canEdit(item)) return <Links item={item}/>;
-  const shared = (of: (i: RecordItem) => string) => list.every(i => of(i) === of(item)) ? of(item) : '-';
-  const pick = (key: string) => (value: string) => act(() => void set(list, key, value))();
-  // The slash keeps sections named by a year in their order: an object lists bare numbers first.
-  const section = sections.editable && list.every(i => paper(i) && !archived(i) && i.project === item.project) && <Choose label="Section" value={shared(i => '/' + (i.groupTitle ?? ''))}
-    options={{...Object.fromEntries(sections.list.map(name => ['/' + name, name])), '/': 'No section'}} set={value => pick('groupTitle')(value.slice(1))}>{place.project && place.tab === 'documents' && <>{line}<Act label="New section" run={act(() => setNaming({papers: list}))}/></>}</Choose>;
-  const seen = list.every(canHide) && <Choose label="Visible to" value={shared(i => i.visibleTo ?? '')} options={seers} set={pick('visibleTo')}/>;
-  // What dragging does, for touch and the keyboard. One person's documents stand apart from the rest, so there it would not show.
-  const [above, below] = one && paper(item) && place.project && place.tab === 'documents' && !place.person ? sections.beside(item) : [];
-  const steps = (above || below) && <>{above && <Act label="Move up" run={() => sections.stand(item, above, false)}/>}
-    {below && <Act label="Move down" run={() => sections.stand(item, below, true)}/>}</>;
-  if (one && (archived(item) || closed(item))) return <>{steps}
-    {archived(item) ? <Act label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/> :
-      <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{section}{seen}{line}<Links item={item}/></>;
+  const papers = list.some(paper), filed = one && archived(item), over = list.every(closed), work = !papers && !filed;
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
-  const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i)), papers = list.some(paper);
-  const places = projectsFor(projects, item);
-  return <>{steps}
+  const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i));
+  const onShelf = place.project && place.tab === 'documents';
+  // What dragging does, for touch and the keyboard. One person's documents stand apart from the rest, so there it would not show.
+  const [above, below] = one && paper(item) && onShelf && !place.person ? sections.beside(item) : [];
+  const files = fields.section && list.every(i => paper(i) && !archived(i) && i.project === item.project);
+  const archive = !filed && !list.some(i => i.openSubtasks) && <Act icon="archive" label="Archive" run={act(() => void patch(list, {bucket: 'archive'}, one ? 'Archived' : list.length + ' archived'))}/>;
+  const drop = work && !over && <Act danger icon="drop" label="Drop" run={act(() => void patch(family(list), {status: 'Canceled'}, one ? 'Dropped' : list.length + ' dropped'))}/>;
+  const hidden = list.every(i => i.visibleTo);
+  const visibility = list.every(canHide) && <Act icon={hidden ? 'unlock' : 'lock'} label={hidden ? 'Show to everyone' : 'Show only to me'} run={act(() => void set(list, 'visibleTo', hidden ? '' : 'me'))}/>;
+  const rows = [...(papers ? [fields.assignee, fields.priority] : []), fields.plan].flatMap(f => f && !(beside && f.value) ? f : []);
+  const rare = <>{rows.map(field => <Sub key={field.key} field={field}/>)}{!papers && fields.parentId && <Sub field={fields.parentId}/>}<Sub field={fields.kind}/>
+    {(visibility || !papers && !beside && archive) && <Line/>}{visibility}{!papers && !beside && archive}</>;
+  if (beside) return <>
+    {isNext(item) && <><Act icon="back" label="Move to the backlog" run={() => void fromNext(item)}/><Line/></>}
+    {!filed ? <>{rare}<Line/></> : visibility && <>{visibility}<Line/></>}
+    <Links item={item}/>
+    {(archive || drop) && <><Line/>{archive}{drop}</>}</>;
+  const first = <>
+    {filed && <Act icon="restore" label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/>}
+    {one && isNext(item) ? <Act icon="back" label="Move to the backlog" run={() => void fromNext(item)}/> : !!ready.length && <Act icon="up" label="Do next" run={act(() => void toNext(ready))}/>}
+    {work && (over ? <Act icon="reopen" label="Reopen" run={act(() => void patch(list, {status: 'To do'}, one ? 'Reopened' : list.length + ' reopened'))}/> : <Act icon="done" label="Mark done" letter="D" run={act(() => void set(list, 'status', 'Done'))}/>)}
     {at > 0 && <Act label="Move up" run={() => reorder(item, mine[at - 1])}/>}
     {at >= 0 && at < mine.length - 1 && <Act label="Move down" run={() => reorder(item, mine[at + 1])}/>}
-    {one && isNext(item) ? <Act label="Move to the backlog" run={() => void fromNext(item)}/> : !!ready.length && <Act label="Do next" run={act(() => void toNext(ready))}/>}
-    {!papers && <Act label="Mark done" run={act(() => void set(list, 'status', 'Done'))}/>}
-    {!papers && line}
-    {!papers && <Choose label="Status" value={shared(i => i.status)} options={statusOptions(item.status)} icon={value => <Status value={value}/>} set={pick('status')}/>}
-    <Choose label="Priority" value={shared(i => priorityLevel(i.priority) ?? '')} options={{...choices(priorities), '': 'None'}} set={pick('priority')}/>
-    <Choose label="Assignee" value={shared(i => i.assignee ?? '')} options={{...choices(names), '': 'Nobody'}} icon={name => name && <Initial name={name} scope={item.scope}/>} set={pick('assignee')}/>
-    {list.every(i => i.scope === item.scope) && <Choose label="Project" value={shared(i => i.project)} options={Object.fromEntries(places.map(p => [p.id, projectLabel(p, places)]))}
-      icon={id => <Mark id={id}/>} set={pick('project')}/>}
-    {section}{seen}
-    {line}{one && <><Links item={item}/>{line}</>}
-    {papers ? <Act label="Archive" run={act(() => void patch(list, {bucket: 'archive'}, 'Archived'))}/> :
-      <Act danger label="Drop" run={act(() => void patch(family(list), {status: 'Canceled'}, one ? 'Dropped' : list.length + ' dropped'))}/>}
+    {above && <Act label="Move up" run={() => sections.stand(item, above, false)}/>}
+    {below && <Act label="Move down" run={() => sections.stand(item, below, true)}/>}</>;
+  const leads = filed || one && isNext(item) || !!ready.length || work || !!above || !!below;
+  return <>
+    {leads && <>{first}<Line/></>}
+    {work && <Sub field={fields.status}/>}
+    {work && !over && <><Sub field={fields.priority}/><Sub field={fields.assignee}/></>}
+    {files && <Sub field={fields.section!}/>}
+    {list.every(i => i.scope === item.scope) && <Sub field={fields.project}/>}
+    {filed ? visibility : <More icon="more" label="More">{rare}</More>}
+    {files && onShelf && <Act label="New section" run={act(() => setNaming({papers: list}))}/>}
+    {one && <><Line/><Links item={item}/></>}
+    {papers && archive && <><Line/>{archive}</>}
+    {drop && <><Line/>{drop}</>}
   </>;
 }
 
-export function RowMenu({item}: {item: RecordItem}) {
+export function RowMenu({item, label, beside}: {item: RecordItem; label?: string; beside?: boolean}) {
   const trigger = useRef<HTMLButtonElement>(null), {popup, away} = useAway();
   const back = () => {
     if (away()) return false;
@@ -95,8 +80,8 @@ export function RowMenu({item}: {item: RecordItem}) {
     });
     return true;
   };
-  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" ref={trigger} className="o-act" aria-label={'More for ' + item.title}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup ref={popup} className="menu o-menu" finalFocus={back}><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" ref={trigger} className="o-act" aria-label={label ?? 'More for ' + item.title}><Ellipsis size={18}/></button>}/>
+    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup ref={popup} className="menu o-menu o-about-it" finalFocus={back} onKeyDown={press}><Actions list={[item]} beside={beside}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
 }
 
 // Where a project or a group stands in the person's list. What dragging does, for touch and the keyboard too.
@@ -108,23 +93,61 @@ function Places({id, node}: {id: string; node: Node}) {
   return <>
     {at > 0 && <Act label="Move up" run={() => step(id, -1)}/>}
     {at >= 0 && at < list.length - 1 && <Act label="Move down" run={() => step(id, 1)}/>}
-    {!node.group || inside ? <Menu.SubmenuRoot><Menu.SubmenuTrigger className="option" openOnHover delay={80}><span>Move to group</span><ChevronRight size={15}/></Menu.SubmenuTrigger>
-      <Menu.Portal><Menu.Positioner className="overlay" sideOffset={4} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu options">
-        {groups.filter(n => n !== inside).map(n => <Menu.Item key={n.id} className="option" onClick={() => enter(id, n.id)}><Cover node={n}/><span>{n.name}</span></Menu.Item>)}
-        <Act label="New group" run={() => group([id])}/>
-      </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.SubmenuRoot> : null}
-    {inside ? <Act label={'Take out of ' + inside.name} run={() => leave(id)}/> : isPlaced(id) ? <Act label="Keep under More" run={() => hide(id)}/> :
-      <Act label="Keep in the main list" run={() => keep(id)}/>}
+    {!node.group || inside ? <More icon="folder" label="Move to group">{groups.filter(n => n !== inside).map(n => <Act key={n.id} icon={<Cover node={n}/>} label={n.name} run={() => enter(id, n.id)}/>)}
+      {groups.length > (inside ? 1 : 0) && <Line/>}<Act icon="addFolder" label="New group" run={() => group([id])}/></More> : null}
+    {inside ? <Act icon="leaveFolder" label={'Take out of ' + inside.name} run={() => leave(id)}/> : isPlaced(id) ? <Act icon="hide" label="Keep under More" run={() => hide(id)}/> :
+      <Act icon="keep" label="Keep in the main list" run={() => keep(id)}/>}
   </>;
+}
+
+type Letter = 'status' | 'priority' | 'assignee' | 'project';
+const letters: Record<string, Letter> = {s: 'status', p: 'priority', a: 'assignee', m: 'project'};
+type Asking = {key: Letter; list: RecordItem[]; row?: string};
+function Chooser({asking: {key, list, row}, close}: {asking: Asking; close: () => void}) {
+  const fields = useFields(list);
+  return <Asked field={fields[key]} close={close} anchor={() => document.querySelector(row ? `.o-page .o-row[data-record="${CSS.escape(row)}"]` : '.o-lead .o-does')}/>;
+}
+
+/** Changes a record without opening it or a menu: the row under the pointer or the keyboard, the picked ones, or the open record. */
+function Keys() {
+  const {items, item: shown} = useProjects(), {chosen, canEdit, set} = useDesk();
+  const [asking, ask] = useState<Asking>();
+  const run = useRef<(event: KeyboardEvent) => void>(() => {});
+  run.current = event => {
+    const letter = letterOf(event), field = letters[letter];
+    if (!field && letter !== 'd' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || overlaid() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+    const row = document.querySelector<HTMLElement>('.o-page .o-row[data-record]:hover') ?? document.activeElement?.closest<HTMLElement>('.o-page .o-row[data-record]');
+    const list = items.filter(i => canEdit(i) && (chosen.size && !opened ? chosen.has(recordKey(i)) : recordKey(i) === row?.dataset.record));
+    const press = (selector: string) => { const button = [...document.querySelectorAll<HTMLElement>(selector)].find(b => b.checkVisibility({visibilityProperty: true})); if (button) { event.preventDefault(); button.focus({preventScroll: true}); button.click(); } return !!button; };
+    if (letter === 'd') {
+      if (list.length && !list.some(paper)) { event.preventDefault(); void set(list, 'status', 'Done'); } else if (!list.length) press('.o-task [data-do=done]');
+    } else if (chosen.size && !opened) press(`.o-bulk [data-field=${field}]`);
+    // A page with its sidebar closed shows the status alone, so the other lists open by the actions.
+    else if (!list.length) { if (!press(`:is(.o-task,.o-beside) [data-field=${field}]`) && shown && canEdit(shown) && (!paper(shown) || field === 'project')) { event.preventDefault(); ask({key: field, list: [shown]}); } }
+    else if (!paper(list[0]) || field === 'project') { event.preventDefault(); ask({key: field, list, row: row!.dataset.record!}); }
+  };
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => run.current(event);
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+  // The row stays lit while its value is picked, so it is plain what will change.
+  useEffect(() => {
+    const row = asking?.row && document.querySelector<HTMLElement>(`.o-page .o-row[data-record="${CSS.escape(asking.row)}"]`);
+    if (!row) return;
+    row.dataset.menu = '';
+    return () => { delete row.dataset.menu; };
+  }, [asking]);
+  return asking ? <Chooser key={asking.key + (asking.row ?? '')} asking={asking} close={() => ask(undefined)}/> : null;
 }
 
 type Spot = {x: number; y: number; row: HTMLElement; record?: string; project?: string; group?: string};
 // One menu for the whole page: it opens at the pointer for the record or the project under it. Text, inputs and other links keep the system's menu.
 export function ContextMenu({about}: {about: (project: string) => void}) {
   const {items, projectFor} = useProjects();
-  const {chosen, clear, canEdit} = useDesk();
+  const {chosen, clear, canEdit, copy} = useDesk();
   const {nodeOf, settings, setSettings} = useShelf();
-  const copy = useCopy(), links = useLinks();
+  const links = useLinks();
   const [spot, setSpot] = useState<Spot>(), {popup, away} = useAway();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -148,16 +171,16 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   const project = spot?.project ? projectFor(spot.project) : undefined, node = nodeOf(project?.id ?? spot?.group);
   const picks = items.filter(i => chosen.has(recordKey(i)) && canEdit(i));
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
-  return <Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
+  return <><Keys/><Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
-      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup ref={popup} className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}
+      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup ref={popup} className={'menu o-menu' + (item ? ' o-about-it' : '')} aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name} onKeyDown={press}
         finalFocus={node ? () => away() ? false : spot!.row.isConnected || settings !== node.id && seat(project?.id ?? node.id, project?.group) : () => !away()}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
-          <Act label="Group settings" run={() => setSettings(node.id)}/>{line}<Places id={node.id} node={node}/></> : node && project && <>
-          <Act label="Project details" run={() => about(project.id)}/>
+          <Act icon="settings" label="Group settings" run={() => setSettings(node.id)}/><Line/><Places id={node.id} node={node}/></> : node && project && <>
+          <Act icon="info" label="Project details" run={() => about(project.id)}/>
           {/* The rail shows an open group as its logos alone, so this is the way from there to its page. */}
-          {node.group && spot!.row.closest('.o-left[data-rail]') && <Menu.LinkItem closeOnClick className="option" href={placePath({group: node.id, tab: 'today'})}>Open {node.name}</Menu.LinkItem>}{line}<Places id={project.id} node={node}/>{line}
-          <Menu.LinkItem closeOnClick className="option" href={placePath({project: project.id, tab: 'today'})} target="_blank">Open in new tab</Menu.LinkItem>
-          <Act label="Copy link" run={() => copy(links.project(project), 'Link copied')}/></>}
-      </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+          {node.group && spot!.row.closest('.o-left[data-rail]') && <Menu.LinkItem closeOnClick className="option" href={placePath({group: node.id, tab: 'today'})}><i className="o-ic"><Cover node={node}/></i><span>Open {node.name}</span></Menu.LinkItem>}<Line/><Places id={project.id} node={node}/><Line/>
+          <Act icon="link" label="Copy link" run={() => copy(links.project(project), 'Link copied')}/>
+          <Menu.LinkItem closeOnClick className="option" href={placePath({project: project.id, tab: 'today'})} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></Menu.LinkItem></>}
+      </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></>;
 }
