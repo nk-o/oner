@@ -442,6 +442,24 @@ test('documents are dragged or stepped to their place, within a section and into
   await settled;
   await shows('Gamma Beta', 'Delta Echo', 'Alpha');
 
+  // Refused after a later move has begun, it says so and leaves the Undo to that one.
+  held = [];
+  await drag('Gamma', row('Echo'), .8);
+  await sent();
+  held.shift()();
+  await sent();
+  await menu('Delta', 'Move down');
+  refuse = 'documents';
+  held.shift()();
+  await page.getByText('Not now. Moved to Plans').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0);
+  refuse = false;
+  await sent();
+  held.shift()();
+  held = undefined;
+  await page.getByText('Document moved').waitFor();
+  data.items = data.items.map(i => i.title === 'Gamma' ? { ...i, groupTitle: 'Guides' } : i);
+
   // A server from before places still files documents, and offers no order it would not keep.
   data.items = data.items.map(({ place: _, ...i }) => i);
   await page.reload();
@@ -454,7 +472,7 @@ test('documents are dragged or stepped to their place, within a section and into
 });
 
 test('a document placed past the fold of a long section stays in sight', chromiumTest, async t => {
-  const paper = (n, groupTitle) => ({ id: 'S-' + n, uuid: 'u-' + n, title: 'Paper ' + n, project: 'personal', kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], groupTitle, place: n, updatedAt: '2026-01-01T00:00:00.000Z' });
+  const paper = (n, groupTitle) => ({ id: 'S-' + n, uuid: 'u-' + n, title: 'Paper ' + n, project: 'personal', kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], groupTitle, place: null, updatedAt: '2026-01-01T00:00:00.000Z' });
   const data = { items: [...Array.from({ length: 33 }, (_, at) => paper(at + 1, 'Guides')), paper(50, 'Plans')],
     projects: [{ id: 'personal', name: 'Studio', sections: ['Plans', 'Guides'] }], people: ['Rae'], workspaces: {}, projectAliases: {} };
   const page = await projectsPage(t, data);
@@ -483,6 +501,17 @@ test('a document placed past the fold of a long section stays in sight', chromiu
 
   await page.locator('.o-row', { hasText: 'Paper 50' }).dragTo(page.locator('.o-row', { hasText: 'Paper 30' }), { targetPosition: { x: 90, y: 38 } });
   await ends('Paper 30', 'Paper 50');
+
+  // Filed from its menu it stands by its date, here the last one, and is as much in sight.
+  data.items = data.items.map(i => ({ ...i, place: null, groupTitle: i.id === 'S-50' ? 'Plans' : 'Guides' }));
+  await page.reload();
+  await ends('Paper 29', 'Paper 30');
+  await page.locator('.o-row', { hasText: 'Paper 50' }).hover();
+  await page.getByRole('button', { name: 'More for Paper 50', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Section' }).hover();
+  await page.getByRole('menuitemradio', { name: 'Guides' }).click();
+  await ends('Paper 33', 'Paper 50');
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Paper 50');
 });
 
 test('a task page lists its open subtasks, adds more and picks its main task', chromiumTest, async t => {

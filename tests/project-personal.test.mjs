@@ -157,6 +157,11 @@ test('documents keep the places they are given, and their dates', t => {
   order({ [second.uuid]: 4 });
   readProjects({ action: 'sections', project: pilot, sections: [], renamed: { Plans: null } });
   assert.equal(at(second).place, null);
+  // Two sections under one new name are merged too.
+  for (const [{ uuid }, groupTitle] of [[first, 'A'], [second, 'B']]) readProjects({ action: 'edit', uuid, before: { groupTitle: null }, changes: { groupTitle } });
+  order({ [first.uuid]: 1, [second.uuid]: 0 });
+  readProjects({ action: 'sections', project: pilot, sections: ['C'], renamed: { A: 'C', B: 'C' } });
+  assert.deepEqual([at(first).groupTitle, at(first).place, at(second).place], ['C', null, null]);
 });
 
 test('two tabs can retry or arrive out of order without undoing a newer title', t => {
