@@ -44,6 +44,8 @@ export type RecordItem = Target & {
   place?: number | null;
   /** `me` when only this person sees it; an Oner Cloud from before that, and this computer, name nothing. */
   visibleTo?: 'me' | null;
+  /** Whether this person may choose who sees it. */
+  canHide?: boolean;
   groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };

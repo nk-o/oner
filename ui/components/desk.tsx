@@ -39,8 +39,8 @@ export const working = (i: RecordItem) => open(i) && !waiting(i) && (!!i.working
 export const isLive = (i: RecordItem) => open(i) && !!i.working;
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
-/** Who may see a record, by what `visibleTo` holds. */
-export const seers = {'': 'Everyone in the project', me: 'Only me'};
+/** Who of a project sees a record, by what `visibleTo` holds. */
+export const seers = {'': 'Everyone', me: 'Only me'};
 /** `about` names the projects and groups an Undo needs. */
 export type Naming = {from?: string; papers?: RecordItem[]};
 type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]} | null;
@@ -68,6 +68,10 @@ function useDeskState() {
   const [sorting, sort] = useState(false);
   // The section of documents whose name is being written: `from` its old name, or a new one for `papers`.
   const [naming, setNaming] = useState<Naming>();
+  // The document a person placed last, which its list does not fold away.
+  const [landed, setLanded] = useState('');
+  // Counts what a person did to sections and the order in them: only the latest offers its Undo.
+  const writes = useRef(0);
   const timer = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   function show(next: Toast) {
@@ -88,11 +92,8 @@ function useDeskState() {
   const pile = (test: (i: RecordItem) => boolean) => fold(items.filter(i => test(i) && here(i) && theirs(i)));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
   const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
-  // Hiding a record takes it from everyone else, so only who added it or the workspace's owner may.
-  function canHide(i: RecordItem) {
-    const team = workspace(i.scope);
-    return i.visibleTo !== undefined && canEdit(i) && (i.visibleTo === 'me' || i.creator === team?.writer || !!team?.owner && team.owner === team.memberId);
-  }
+  // Oner Cloud says who may: who added the record, and the workspace's owner.
+  const canHide = (i: RecordItem) => !!i.canHide && canEdit(i);
   // A dropped main task takes the open work inside it along.
   const family = (list: RecordItem[]) => [...new Set(list.flatMap(i => [i, ...subtasks(i).filter(open)]))].filter(canEdit);
 
@@ -116,7 +117,8 @@ function useDeskState() {
   }
   // Gives documents the places in their sections that they carry here, once `filed`, a move into the section, is saved.
   // Both show at once, so the document does not stop at the top on its way.
-  async function settle(papers: RecordItem[], filed?: ReturnType<typeof edit>) {
+  // Where the move saves and the places do not, the refusal offers to take the move back.
+  async function settle(papers: RecordItem[], filed?: ReturnType<typeof edit>, move?: {text: string; undo: () => void}) {
     let refused = false;
     try {
       await Promise.all([filed, ...[...Map.groupBy(papers, i => i.project)].map(([project, list]) => {
@@ -129,18 +131,25 @@ function useDeskState() {
         });
       })]);
       return true;
-    } catch (error) { if (!refused) failed(error); }
+    } catch (error) {
+      if (refused) return;
+      const {message} = error as Error;
+      show({text: move ? message.replace(/\.?$/, '. ') + move.text : message, alert: true, undo: move?.undo});
+    }
   }
   /** Puts a document into a section in the order given, where it stood in or came from another one. */
   async function arrange(item: RecordItem, order: RecordItem[], section: string) {
     // An Undo offered for an earlier move knows the order from before this one.
     show(null);
-    const was = item.groupTitle ?? '', moves = was !== section;
-    const filed = moves ? edit([item], {groupTitle: section || null}) : undefined;
-    if (await settle(order.map((i, place) => ({...i, place})), filed)) show({text: moves ? told([item], 'groupTitle', section) : 'Document moved', undo: () => {
+    setLanded(recordKey(item));
+    const mine = ++writes.current, was = item.groupTitle ?? '', moves = was !== section;
+    const text = moves ? told([item], 'groupTitle', section) : 'Document moved';
+    const back = (papers: RecordItem[]) => () => {
       show(null);
-      void settle(order, moves ? edit([{...item, groupTitle: section}], {groupTitle: was || null}) : undefined);
-    }});
+      void settle(papers, moves ? edit([{...item, groupTitle: section}], {groupTitle: was || null}) : undefined);
+    };
+    const filed = moves ? edit([item], {groupTitle: section || null}) : undefined;
+    if (await settle(order.map((i, place) => ({...i, place})), filed, moves ? {text, undo: back([item])} : undefined) && mine === writes.current) show({text, undo: back(order)});
   }
   async function patch(list: RecordItem[], values: Values, text?: string, queued: RecordItem[] = []) {
     const {done, ok} = await edit(list.filter(canEdit), values);
@@ -373,7 +382,7 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, settle, arrange, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
+    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 

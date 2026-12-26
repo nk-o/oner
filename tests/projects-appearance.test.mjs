@@ -256,6 +256,19 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
 
   await menu('Rules', 'Move up');
   await shows(['Guides: Start a site', 'Rules: Loose sheet', 'Plans: Spring']);
+  // Under the section above it Plans would stay where it is, so no line shows there; over that one it moves.
+  const [from, over] = [await heads.filter({ hasText: 'Plans' }).boundingBox(), await page.locator('.o-section', { hasText: 'Rules' }).boundingBox()];
+  await page.mouse.move(from.x + 20, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 30, from.y + 10, { steps: 3 });
+  for (const [y, mark] of [[.2, 'before'], [.8, undefined], [.2, 'before']]) {
+    for (const x of [30, 31]) await page.mouse.move(over.x + x, over.y + over.height * y, { steps: 3 });
+    const now = () => page.evaluate(() => document.querySelector('[data-over]')?.dataset.over);
+    for (let i = 0; i < 50 && await now() !== mark; i++) await page.waitForTimeout(20);
+    assert.equal(await now(), mark);
+  }
+  await page.mouse.move(from.x + 30, from.y + 10, { steps: 3 });
+  await page.mouse.up();
   await heads.filter({ hasText: 'Plans' }).dragTo(heads.filter({ hasText: 'Guides' }));
   await shows(['Plans: Spring', 'Guides: Start a site', 'Rules: Loose sheet']);
 
@@ -332,10 +345,11 @@ test('documents are dragged or stepped to their place, within a section and into
   const data = { items: [paper('S-1', 'Alpha', 'Guides', 5), paper('S-2', 'Beta', 'Guides', 4), paper('S-3', 'Gamma', 'Guides', 3), paper('S-4', 'Delta', 'Plans', 2), paper('S-5', 'Echo', 'Plans', 1)],
     projects: [{ id: 'personal', name: 'Studio', sections: ['Guides', 'Plans', 'Rules'] }], people: ['Rae'], workspaces: {}, projectAliases: {} };
   const page = await projectsPage(t, data);
-  let refuse = false;
-  await page.route('**/api/projects', route => {
+  let refuse = false, held;
+  await page.route('**/api/projects', async route => {
     if (route.request().method() !== 'POST') return route.fulfill({ json: { me: 'Rae', ...data } });
-    if (refuse) return route.fulfill({ status: 409, json: { error: 'Not now' } });
+    if (held) await new Promise(done => held.push(done));
+    if (refuse === true || refuse === route.request().postDataJSON().action) return route.fulfill({ status: 409, json: { error: 'Not now' } });
     const { action, uuid, changes, places } = route.request().postDataJSON();
     data.items = data.items.map(i => action === 'documents' ? i.uuid in places ? { ...i, place: places[i.uuid] } : i : i.uuid === uuid ? { ...i, ...changes, place: null } : i);
     return route.fulfill({ json: { id: 'personal' } });
@@ -343,10 +357,10 @@ test('documents are dragged or stepped to their place, within a section and into
   await page.goto(origin + '?project=personal&tab=documents');
   const now = () => page.locator('.o-page .o-section').evaluateAll(all => all.map(s => [...s.querySelectorAll('.o-row a > span')].map(x => x.textContent).join(' ')));
   // The page shows a change at once, and the server then holds the same.
-  const held = () => data.projects[0].sections.map(name => data.items.filter(i => i.groupTitle === name)
+  const stored = () => data.projects[0].sections.map(name => data.items.filter(i => i.groupTitle === name)
     .sort((a, b) => (a.place ?? -1) - (b.place ?? -1) || b.updatedAt.localeCompare(a.updatedAt)).map(i => i.title).join(' '));
   const shows = async (...list) => {
-    for (const read of [now, held]) {
+    for (const read of [now, stored]) {
       for (let i = 0; i < 100 && (await read()).join('|') !== list.join('|'); i++) await page.waitForTimeout(20);
       assert.deepEqual(await read(), list);
     }
@@ -367,7 +381,23 @@ test('documents are dragged or stepped to their place, within a section and into
     assert.equal(await page.locator('[data-over],[data-carried],.o-carried').count(), 0);
   };
   const undo = () => page.getByRole('button', { name: 'Undo' }).click();
+  const menu = async (name, item) => { await row(name).hover(); await page.getByRole('button', { name: 'More for ' + name, exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
   await shows('Alpha Beta Gamma', 'Delta Echo', '');
+
+  // Of two quick moves only the last one offers its Undo: the first one's knows an older order.
+  held = [];
+  const sent = async () => { for (let i = 0; i < 100 && !held.length; i++) await page.waitForTimeout(20); };
+  await menu('Alpha', 'Move down');
+  await menu('Echo', 'Move up');
+  await sent();
+  held.shift()();
+  await sent();
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0);
+  held.shift()();
+  held = undefined;
+  await undo();
+  await shows('Beta Alpha Gamma', 'Delta Echo', '');
 
   await drag('Alpha', row('Gamma'), .8, [['Gamma', 'after']]);
   await shows('Beta Gamma Alpha', 'Delta Echo', '');
@@ -384,7 +414,6 @@ test('documents are dragged or stepped to their place, within a section and into
   await drag('Alpha', page.locator('.o-section', { hasText: 'Rules' }), .5, [['', 'into']]);
   await shows('Beta Gamma', 'Delta Echo', 'Alpha');
 
-  const menu = async (name, item) => { await row(name).hover(); await page.getByRole('button', { name: 'More for ' + name, exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
   await menu('Gamma', 'Move up');
   await shows('Gamma Beta', 'Delta Echo', 'Alpha');
   await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Gamma');
@@ -402,7 +431,13 @@ test('documents are dragged or stepped to their place, within a section and into
   await drag('Gamma', row('Echo'), .8);
   await page.getByText('Not now').waitFor();
   await shows('Gamma Beta', 'Delta Echo', 'Alpha');
+  // The section saved and the order did not, so the move can still be taken back.
+  refuse = 'documents';
+  await drag('Gamma', row('Echo'), .8);
+  await page.getByText('Not now. Moved to Plans').waitFor();
   refuse = false;
+  await undo();
+  await shows('Gamma Beta', 'Delta Echo', 'Alpha');
 
   // A server from before places still files documents, and offers no order it would not keep.
   data.items = data.items.map(({ place: _, ...i }) => i);
@@ -417,8 +452,8 @@ test('documents are dragged or stepped to their place, within a section and into
 
 test('a record only this person sees carries a lock, and who sees it changes from its menu', chromiumTest, async t => {
   const scope = 'a'.repeat(64), project = 'team:' + scope + ':p-1';
-  const row = (id, title, more) => ({ id, uuid: 'u-' + id, title, project, scope, shared: true, kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], creator: 'Rae', place: null, visibleTo: null, ...more });
-  const data = { cloud: 'signed_in', items: [row('T-1', 'Server access', { visibleTo: 'me' }), row('T-2', 'Theme checklist'), row('T-3', 'Ben wrote this', { creator: 'Ben' }), row('T-4', 'Install it', { kind: 'task', bucket: 'work', visibleTo: 'me' })],
+  const row = (id, title, more) => ({ id, uuid: 'u-' + id, title, project, scope, shared: true, kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], place: null, visibleTo: null, canHide: true, ...more });
+  const data = { cloud: 'signed_in', items: [row('T-1', 'Server access', { visibleTo: 'me' }), row('T-2', 'Theme checklist'), row('T-3', 'Ben wrote this', { canHide: false }), row('T-4', 'Install it', { kind: 'task', bucket: 'work', visibleTo: 'me' })],
     projects: [{ id: project, name: 'Themes', scope, shared: true, members: null, sections: [] }], people: [], projectAliases: {},
     workspaces: { [scope]: { name: 'Team', version: 'v1', people: ['Rae', 'Ben'], members: [{ id: 'm-1', name: 'Rae' }, { id: 'm-2', name: 'Ben' }], memberId: 'm-1', owner: 'm-2', writer: 'Rae', avatars: {} } } };
   const page = await projectsPage(t, data);
@@ -444,15 +479,10 @@ test('a record only this person sees carries a lock, and who sees it changes fro
   await page.getByText('Only you see it now').waitFor();
   await page.getByRole('button', { name: 'Undo' }).click();
   await locked(['Server access']);
-  // Somebody else's record is not this person's to take away, unless the workspace is theirs.
+  // Oner Cloud says whose choice it is: a list names no creator.
   await menu('Ben wrote this');
   await page.getByRole('menuitem', { name: 'Assignee' }).waitFor();
   assert.equal(await page.getByRole('menuitem', { name: 'Visible to' }).count(), 0);
-  await page.keyboard.press('Escape');
-  data.workspaces[scope].owner = 'm-1';
-  await page.reload();
-  await menu('Ben wrote this');
-  await page.getByRole('menuitem', { name: 'Visible to' }).waitFor();
   await page.keyboard.press('Escape');
 
   await page.locator('.o-row a', { hasText: 'Server access' }).click();
@@ -463,6 +493,38 @@ test('a record only this person sees carries a lock, and who sees it changes fro
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('searchbox', { name: 'Search projects' }).fill('install it');
   await page.locator('#results [title="Only you can see it"]').waitFor();
+});
+
+test('a document placed past the fold of a long section stays in sight', chromiumTest, async t => {
+  const paper = (n, groupTitle) => ({ id: 'S-' + n, uuid: 'u-' + n, title: 'Paper ' + n, project: 'personal', kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], groupTitle, place: n, updatedAt: '2026-01-01T00:00:00.000Z' });
+  const data = { items: [...Array.from({ length: 33 }, (_, at) => paper(at + 1, 'Guides')), paper(50, 'Plans')],
+    projects: [{ id: 'personal', name: 'Studio', sections: ['Plans', 'Guides'] }], people: ['Rae'], workspaces: {}, projectAliases: {} };
+  const page = await projectsPage(t, data);
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { me: 'Rae', ...data } });
+    const { action, uuid, changes, places } = route.request().postDataJSON();
+    data.items = data.items.map(i => action === 'documents' ? i.uuid in places ? { ...i, place: places[i.uuid] } : i : i.uuid === uuid ? { ...i, ...changes, place: null } : i);
+    return route.fulfill({ json: { id: 'personal' } });
+  });
+  await page.goto(origin + '?project=personal&tab=documents');
+  const guides = page.locator('.o-section', { hasText: 'Guides' });
+  const ends = async (...names) => {
+    const now = () => guides.locator('.o-row a > span').evaluateAll(all => all.slice(-2).map(x => x.textContent));
+    for (let i = 0; i < 100 && (await now()).join() !== names.join(); i++) await page.waitForTimeout(20);
+    assert.deepEqual(await now(), names);
+  };
+  // Tall enough that dragging does not scroll it.
+  await page.setViewportSize({ width: 1280, height: 2200 });
+  await ends('Paper 29', 'Paper 30');
+  await page.locator('.o-row', { hasText: 'Paper 30' }).hover();
+  await page.getByRole('button', { name: 'More for Paper 30', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Move down', exact: true }).click();
+  await ends('Paper 31', 'Paper 30');
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Paper 30');
+  await page.getByRole('button', { name: '2 more' }).waitFor();
+
+  await page.locator('.o-row', { hasText: 'Paper 50' }).dragTo(page.locator('.o-row', { hasText: 'Paper 30' }), { targetPosition: { x: 90, y: 38 } });
+  await ends('Paper 30', 'Paper 50');
 });
 
 test('a task page lists its open subtasks, adds more and picks its main task', chromiumTest, async t => {

@@ -69,7 +69,7 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
   groups?: { id, name, description, scope?, shared?, mine?, personal?, logo?, rules: Record<string, { text, mandatory?, when?, roles? }> }[];
   order?: Record<string, number | 'more'>; teamOrder?: Record<string, number | 'more'>;
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
-           executor?, priority?, plan?, groupTitle?, place?, visibleTo?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
+           executor?, priority?, plan?, groupTitle?, place?, visibleTo?, canHide?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
   workspaces: Record<scope, { name, version, people, avatars, readOnly?, writer?, members?, memberId?, owner? }>;
   projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
 }
@@ -140,17 +140,19 @@ shows the headings without a way to change them.
 
 `place` is where a document or reference stands among those of its section, the lowest first. Those with
 `null` stand before the placed ones, the latest changed first, and so does one that just came to another
-section or project, which takes its place away. Ordering leaves `updatedAt` alone. A server from before
+section or project, also with a section that was merged or deleted: that takes its place away. A section's
+new name does not. Ordering leaves `updatedAt` alone. A server from before
 places leaves `place` out, and the page then offers no order within a section.
 
 `visibleTo` is `me` on a team record only the signed-in member sees, and `null` on one everyone in its
 project sees. To everyone else, the owner of the workspace included, a private record answers as missing,
 and it is in no list, search or technical task they read. The member who added a record and the workspace's
-owner may hide it, others get 403. Its assignee must still see it, so hiding one that somebody else has
-answers 400. Choosing who sees a record leaves `updatedAt` alone. The name of its section stays private with
-it until someone writes the project's sections. Files are not covered: whoever has the address of one opens
-it. A personal record has no `visibleTo`, and neither has a server from before it; the page then offers no
-such choice.
+owner may hide it, others get 403; `canHide` tells the page whether the reader may, and an agent does not
+get it. A subtask of a private record reads to others with `parentId` as `null`. The assignee of a record
+must still see it, so hiding one that somebody else has answers 400. Choosing who sees a record leaves
+`updatedAt` alone. The name of its section stays private with it until someone writes the project's
+sections. Files are not covered: whoever has the address of one opens it. A personal record has no
+`visibleTo`, and neither has a server from before it; the page then offers no such choice.
 
 `avatars` holds the avatars of a workspace's members as `{ revision, src }` by name. A name belongs to one
 member. The signed-in member's name (`writer`) and avatar are the person's everywhere. The app changes them in Oner Cloud.
