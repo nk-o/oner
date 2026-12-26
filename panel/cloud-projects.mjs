@@ -80,6 +80,15 @@ export async function cloudWrite(body) {
   const record = encodeURIComponent(body.uuid ?? '');
   const members = body.members === null || Array.isArray(body.members) && body.members.every(present);
   try {
+    // What a team project says and which others it uses. A link, a rule or a repository goes with null.
+    if (body.action === 'project' && body.id !== undefined) {
+      const id = cloudId(body.id), address = `/api/projects/${encodeURIComponent(id ?? '')}`, { name, description, uses, rules, repos } = body;
+      const links = Object.entries(uses ?? {}).map(([to, note]) => [cloudId(to), note]);
+      if (!id || links.some(([to]) => !to)) return invalid;
+      if (name !== undefined || description !== undefined) await api('PATCH', address, { body: { name, purpose: description === undefined ? undefined : present(description) ? description : null } });
+      if (uses || rules || repos) await api('PATCH', address + '/entries', { body: { ...(links.length && { uses: Object.fromEntries(links) }), rules, repos } });
+      return { id: body.id };
+    }
     // The member's own name and avatar, the same in every project.
     if (body.action === 'me') return { name: (await api('PATCH', '/api/me', { body: { name: body.name } })).name };
     if (body.action === 'avatar') {
@@ -245,7 +254,7 @@ export async function cloudWorkspace(project) {
     const [p, { tasks }] = await Promise.all([api('GET', `/api/projects/${encodeURIComponent(project)}`), api('GET', '/api/tasks', { query: { project } })]);
     return {
       purpose: p.purpose ?? '', repos: Object.entries(p.repos).map(([repo, { role }]) => ({ repo, role: role ?? '' })),
-      rules: Object.values(p.rules).map(({ text, mandatory, when, roles }) => ({ text, mandatory: Boolean(mandatory), when, roles })),
+      rules: Object.entries(p.rules).map(([key, rule]) => ({ key, ...rule, mandatory: Boolean(rule.mandatory) })),
       tasks: tasks.filter(task => !task.closed).map(({ repo, goal, next, disposition, attempt }) => ({ repo, goal, next: next ?? undefined,
         status: !attempt || attempt.state === 'done' ? disposition ?? 'queued' : attempt.state })),
     };

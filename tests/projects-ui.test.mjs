@@ -42,6 +42,12 @@ test('a list address keeps its project after a rename, its tab and its person', 
   assert.equal(findProject(ids, 'renamed-2f4b8d0e1c02'), ids[4]);
   assert.equal(findProject(ids, 'someone-ffffffffff'), undefined);
   assert.equal(placeAddress({ tab: 'today' }), '/');
+  // A group has a page of the same shape, on its own word.
+  const groups = ['g-5e0c1a2b7d3f4c8e9a612f4b8d0e1c02', 'team:' + alpha + ':g-5e0c1a2b7d3f4c8e9a612f4b8d0e1c03'], address = placeAddress({ group: groups[1], tab: 'documents' }, 'plugins');
+  assert.equal(address, '/group/plugins-2f4b8d0e1c03/documents');
+  assert.ok(isPage(address));
+  const { place } = read(address);
+  assert.deepEqual([place.project, findProject(groups, place.group), place.tab], [undefined, groups[1], 'documents']);
 });
 
 test('addresses from before 0.20 open what they always did', () => {

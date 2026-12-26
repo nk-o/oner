@@ -49,7 +49,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-people:has([aria-current]) a:not([aria-current]):not(:hover) .initial { opacity: .4; }
 
 /* Project list: one layout for every width, so logos stay where they are in the rail. There every item is the same 40px
-   square, 2px from the next; with names it is the same height. */
+   square, 2px from the next; with names a row is 36px. */
 .o-left { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #f5f5f6; }
 .o-left > header { display: flex; align-items: center; gap: 8px; height: 72px; flex: none; padding: 0 14px 0 20px; overflow: hidden; }
 .o-left .wordmark { flex: none; width: 64px; height: auto; margin-right: auto; }
@@ -73,34 +73,56 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-sign[data-live] { width: 8px; height: 8px; margin-right: 4.5px; border: 1.8px solid #1f6fe5; background: none; animation: breathe 2s ease-in-out infinite; }
 .o-left .o-more { min-height: 40px; margin: 0; padding-inline: 11px; border-radius: 12px; }
 .o-more > .o-sign { margin: 0 0 0 3px; }
-/* The edge of a second tile under its logo tells a group from a project. */
-.o-cover { position: relative; display: grid; flex: none; font-style: normal; }
-.o-cover::after { content: ''; position: absolute; inset: auto 4px -3px; height: 2px; border-radius: 0 0 3px 3px; background: #7c7c85; }
-.o-logos { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 2px; width: 24px; height: 24px; padding: 3px; border-radius: 7px; background: #e6e6ea; }
-.o-left .o-logos { width: 26px; height: 26px; }
-.option .o-logos { width: 19px; height: 19px; gap: 1px; padding: 2px; border-radius: 5.5px; }
-.o-logos.o-logos.o-logos > :is(.logo,.project-mark) { width: 100%; height: auto; aspect-ratio: 1; margin: 0; border-radius: 2.5px; font-size: 0; }
-.o-logos > .project-mark { background: #b9b9c1; }
-.o-proj[data-here] { background: #0000000a; }
+/* The lock follows the name, and both make room for the menu. */
+.o-lock { flex: none; margin-left: -6px; color: var(--quiet); }
+.o-proj.o-proj.o-proj > span:has(+ .o-lock) { flex: 0 1 auto; }
+.o-lock + .o-sign { margin-left: auto; }
+.o-item.o-item:is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj.o-proj:has(> .o-lock) { padding-right: 40px; }
+@media (hover: hover) { .o-item:is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj > .o-lock + .o-sign { position: absolute; } }
 .o-item { position: relative; display: flex; }
 .o-item > .o-proj > * { pointer-events: none; }
 .o-item > .o-act { position: absolute; top: calc(50% - 16px); right: 4px; opacity: 0; pointer-events: none; }
-.o-nest > .o-item > .o-act { right: 28px; }
 .o-item:is(:hover,:has(> .o-act:focus-visible)) > .o-act { opacity: 1; pointer-events: auto; }
 .o-item:is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj > .o-sign { opacity: 0; animation: none; }
-.o-item:is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj > span:not(.project-mark) { mask-image: linear-gradient(90deg, #000 calc(100% - 44px), #0000 calc(100% - 26px)); }
+.o-item:not(.o-head):is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj > span:not(.project-mark,:has(+ .o-lock)) { mask-image: linear-gradient(90deg, #000 calc(100% - 44px), #0000 calc(100% - 26px)); }
+.o-left:not([data-rail]) nav .o-proj { min-height: 36px; padding-inline: 9px 7px; gap: 13px; }
+.o-left:not([data-rail]) nav .o-proj > :is(.logo,.project-mark,.o-all) { width: 22px; height: 22px; font-size: 11px; }
+.o-left:not([data-rail]) nav .o-more { min-height: 36px; padding-inline: 9px; }
+/* A group is a name over its projects, on their left edge. Space tells it apart, not a tile, a line or an indent. Folded ones have nothing under them to tell apart, so they stand as close as projects. */
 .o-nest, .o-nest > [role=group] { display: flex; flex-direction: column; gap: 2px; }
-.o-nest > [role=group] .o-proj { padding-left: 21px; }
-.o-nest .lucide-chevron-right { flex: none; color: var(--quiet2); transition: rotate .15s; }
-.o-nest [aria-expanded=true] > .lucide-chevron-right { rotate: 90deg; }
-.o-bare { padding: 9px 10px; font-size: 14px; color: var(--quiet2); }
-.o-nest .o-bare { padding-left: 21px; }
+.o-left:not([data-rail]) nav > :is(.o-nest:has(> [role=group]) + *, .o-item + .o-nest) { margin-top: 14px; }
+.o-left nav > hr + .o-nest { margin-top: 8px; }
+.o-bare { padding: 8px 10px 8px 9px; font-size: 14px; color: var(--quiet2); }
+/* The name is a link over the whole row; the chevron stands right after it and folds. */
+/* The end of a heading is kept for its mark and its menu, so neither ever lies over the chevron. */
+.o-head { align-items: center; min-height: 30px; padding-right: 37px; border-radius: 10px; transition: background-color .1s; }
+.o-head:is(:hover,[data-here],:has([data-menu])) { background: #0000000a; }
+.o-head[data-current] { background: #00000012; }
+.o-head.o-head.o-head > .o-proj { position: static; flex: 0 1 auto; width: auto; min-width: 0; min-height: 30px; padding-right: 2px; border-radius: 10px; font-size: 13px; font-weight: 500; letter-spacing: -.008em; color: var(--quiet); background: none; }
+.o-head > .o-proj::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.o-head > .o-proj:focus-visible { outline: none; }
+.o-head > .o-proj:focus-visible::after { outline: 2px solid #8b79cf; outline-offset: -2px; }
+.o-head:hover > .o-proj.o-proj.o-proj.o-proj, .o-head[data-current] > .o-proj.o-proj.o-proj.o-proj { color: var(--ink); }
+.o-head[data-current] > .o-proj.o-proj.o-proj.o-proj { font-weight: 560; }
+.o-head > .o-act { height: 30px; min-height: 0; top: calc(50% - 15px); }
+.o-chevron { position: relative; flex: none; justify-content: center; width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 7px; color: #8b8b93; background: none; }
+.o-chevron:hover { background: #0000000f; color: var(--ink); }
+.o-chevron > svg { transition: rotate .15s; }
+.o-chevron[aria-expanded=true] > svg { rotate: 90deg; }
+.o-chevron[aria-expanded=true]:not(:focus-visible) { opacity: 0; }
+.o-head:hover > .o-chevron.o-chevron { opacity: 1; }
+.o-head > .o-sign { position: absolute; right: 12px; margin: 0; pointer-events: none; }
+.o-head:hover > .o-sign { opacity: 0; }
+.o-left nav .o-tools { color: var(--quiet); }
+.o-tools > .o-all { color: #8b8b93; }
+.o-left[data-rail] nav > :is([role=group] + *, :not(hr) + [role=group]) { margin-top: 8px; }
+.o-left[data-rail] nav > hr + .o-nest { margin-top: 4px; }
+.o-left[data-rail] .o-nest[data-here]:not(.o-item) { border-radius: 12px; background: #0000000d; }
+.o-proj[data-here] { background: #0000000a; }
 /* Where a dragged project or group lands: a line beside a row, a fill inside it. */
-[data-over=into]:is(.o-proj,.o-rest) { background: #e4dffa; box-shadow: inset 0 0 0 1.5px #8b79cf; }
+[data-over=into]:is(.o-proj,.o-rest,.o-bare):not(.o-head > *), .o-head:has(> [data-over=into]) { background: #e4dffa; box-shadow: inset 0 0 0 1.5px #8b79cf; }
 .o-proj:is([data-over=before],[data-over=after])::before { content: ''; position: absolute; inset: -2px 6px auto; height: 2px; border-radius: 1px; background: #6b54b5; }
 .o-proj[data-over=after]::before { inset: auto 6px -2px; }
-/* Below the last project of an unfolded group both places are open: the line starts where the row would. */
-.o-nest > [role=group] .o-proj::before { left: 21px; }
 .o-left[data-rail] > header { padding-inline: 12px; }
 .o-left[data-rail] .o-search #search { width: 40px; height: 40px; border-radius: 12px; background: none; box-shadow: none; }
 .o-left[data-rail] .o-search #search:hover { background: #0000000a; }
@@ -248,6 +270,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 .o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; max-width: calc(100% - 20px); margin: 0; }
+/* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
+.o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
 .o-over { position: relative; z-index: 1; flex: none; height: 0; }
 .o-over > .o-toast { position: absolute; z-index: 1; bottom: 0; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -457,6 +481,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-slip.o-pop { padding: 0; }
 .o-fly.o-pop { width: 248px; padding: 8px; }
 .o-fly header { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 2px 4px 10px; }
+.o-fly h2 a { display: inline; }
+.o-fly h2 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .o-fly h2 { flex: 1; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 590; letter-spacing: -.015em; color: var(--ink); }
 
 /* One card at a time */
@@ -541,7 +567,8 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-side { grid-template-columns: minmax(0,1fr); }
   .o-left { position: absolute; z-index: 7; inset: 0 auto 0 0; width: min(300px, 84vw); visibility: hidden; transform: translateX(-100%); transition: transform .2s ease-out, visibility .2s; }
   .o-left[data-open] { visibility: visible; transform: none; box-shadow: var(--float); }
-  .o-left :is(.o-proj,.o-me,.o-more) { min-height: 44px; }
+  .o-left:not([data-rail]) :is(nav .o-proj,nav .o-more,.o-proj,.o-me,.o-more) { min-height: 44px; }
+  .o-head.o-head.o-head.o-head > .o-proj { min-height: 44px; }
   .o-edge { display: none; }
   .o-shade { display: block; position: absolute; inset: 0; z-index: 6; min-height: 0; border-radius: 0; background: #15151b33 !important; animation: fade .2s; }
   .o-burger { display: inline-flex; }
@@ -577,6 +604,11 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-item.o-item > .o-act { right: 4px; opacity: 1; pointer-events: auto; }
   .o-item:has(> .o-act) > .o-proj.o-proj { padding-right: 40px; }
   .o-item.o-item:has(> .o-act) > .o-proj > * { opacity: 1; mask-image: none; }
+  .o-chevron[aria-expanded=true]:not(:focus-visible) { opacity: 1; }
+  .o-head.o-head > .o-proj.o-proj { padding-right: 2px; }
+  .o-head { padding-right: 38px; }
+  .o-head.o-head > .o-sign { position: static; margin: 0 5px 0 auto; opacity: 1; }
+  .o-chevron { width: 40px; height: 40px; }
   .o-notes li > span { position: static; opacity: 1; pointer-events: auto; padding: 0; background: none; }
 }
 
@@ -615,6 +647,76 @@ a.o-fact:hover { background: var(--fill2); }
 .o-panel .skeleton, .o-col .skeleton { padding: 24px; }
 .o-task .skeleton { padding: 6px 0; }
 .o-task .skeleton > i { height: 13px; margin: 0 0 13px; }
+/* What a project is: said once, links as rows, long text behind one line each. The card is never taller than the room under
+   the top bar, so opening the rules scrolls inside it and it stays under its button. */
+.o-slip.o-pop:has(.o-about) { width: min(400px, 100vw - 24px); max-height: min(var(--available-height), 100dvh - 84px); }
+.o-about { padding: 18px 18px 10px; font-size: 14.5px; overflow-wrap: anywhere; }
+.o-about > header { display: flex; align-items: center; gap: 11px; }
+.o-about > header > :is(.logo,.project-mark) { flex: none; width: 30px; height: 30px; border-radius: 8.5px; font-size: 14px; }
+.o-about h2 { flex: 1; min-width: 0; display: block; font-size: 18px; font-weight: 590; letter-spacing: -.025em; color: var(--ink); }
+.o-about > header .o-act, .o-about h3 .o-act { margin-right: -7px; }
+.o-pop .o-about > p { margin: 9px 0 0; color: #45454b; line-height: 1.45; white-space: pre-line; }
+.o-pop .o-about section > h3 { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: 14px 0 0; font-size: 13px; font-weight: 500; color: var(--quiet); }
+.o-link { position: relative; display: flex; align-items: center; margin-inline: -8px; }
+.o-link > a:has(.logo,.project-mark) { display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; min-height: 36px; padding: 0 8px; border-radius: 10px; }
+.o-link > a:has(.logo,.project-mark):hover { background: var(--fill1); }
+.o-link > a > span:not(.project-mark) { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 480; }
+.o-link small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 13px; color: var(--quiet); }
+:is(.o-link,.o-find,.o-write-link) :is(.logo,.project-mark) { flex: none; width: 22px; height: 22px; border-radius: 6.5px; font-size: 11px; }
+.o-link > .o-act { position: absolute; right: 2px; top: calc(50% - 16px); width: 32px; height: 32px; min-height: 0; opacity: 0; background: var(--fill1); }
+.o-link:hover > .o-act, .o-link > .o-act:focus-visible { opacity: 1; }
+.o-link:is(:hover,:has(.o-act:focus-visible)):has(.o-act) small { visibility: hidden; }
+.o-repo { gap: 12px; min-height: 36px; padding: 6px 8px; border-radius: 10px; font-size: 14px; }
+.o-repo > :is(a,code) { min-width: 0; line-height: 1.35; }
+.o-repo > a:hover { text-decoration: underline; }
+.o-repo small { flex: 1 0 auto; max-width: 45%; white-space: normal; }
+.o-pop .o-about [role=alert] { color: var(--danger); }
+.o-none { justify-content: flex-start; width: calc(100% + 16px); min-height: 36px; margin-inline: -8px; padding: 6px 8px; border-radius: 10px; color: var(--quiet); text-align: left; font-size: 14.5px; font-weight: 480; background: none; }
+.o-none:hover { background: var(--fill1); color: var(--ink); }
+.o-find, .o-write-link { margin: 2px -8px 8px; padding: 8px; border-radius: 14px; background: var(--fill1); }
+.o-find { padding: 6px; }
+:is(.o-find,.o-write-link) input { width: 100%; min-height: 36px; padding: 0 11px; border-radius: 10px; background: #fff; box-shadow: var(--lift); outline: none; font-size: 14px; }
+:is(.o-find,.o-write-link) input:focus-visible { box-shadow: 0 0 0 1.5px #8b79cf; }
+.o-find button { justify-content: flex-start; width: 100%; gap: 11px; min-height: 34px; padding: 0 8px; border-radius: 9px; font-size: 14.5px; background: none; }
+.o-find button:hover { background: #0000000d; }
+.o-find button > span:not(.project-mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-find input + button { margin-top: 4px; }
+.o-find small { display: block; padding: 10px; color: var(--quiet); }
+.o-write-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.o-write-link > div { grid-column: 1/-1; display: flex; align-items: center; gap: 11px; }
+.o-write-link > p { grid-column: 1/-1; }
+.o-write-link b { flex: 1; min-width: 0; font-weight: 520; }
+.o-write-link .primary { min-height: 36px; padding: 0 14px; border-radius: 18px; }
+.o-drop { min-height: 28px; padding: 0 6px; color: var(--danger); font-size: 13.5px; background: none; }
+.o-folds:empty { display: none; }
+.o-folds { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+.o-told > button { justify-content: flex-start; text-align: left; width: calc(100% + 16px); min-height: 36px; margin-inline: -8px; padding: 0 8px; border-radius: 10px; font-size: 14.5px; font-weight: 480; background: none; }
+.o-told > button:hover { background: var(--fill1); }
+.o-told > button small { font-size: 13px; color: var(--quiet); }
+.o-told > button svg { margin-left: auto; color: var(--quiet2); transition: rotate .15s; }
+.o-told > button[aria-expanded=true] svg { rotate: 90deg; }
+.o-told > div { padding: 2px 0 10px; }
+.o-pop .o-told p { margin: 0 0 10px; font-size: 14px; line-height: 1.5; color: #38383d; }
+.o-told p small { display: block; font-size: 12.5px; color: var(--quiet); }
+.o-back { margin: 10px 10px -8px; min-height: 34px; padding: 0 10px; border-radius: 17px; font-size: 14px; background: none; }
+.o-back:hover { background: var(--fill1); }
+.o-new-group { justify-content: flex-start; width: 100%; min-height: 36px; margin-top: 6px; padding: 0 8px; border-radius: 10px; font-size: 14.5px; font-weight: 480; color: var(--quiet); background: none; }
+.o-new-group:hover { background: var(--fill1); color: var(--ink); }
+@media (max-width: 760px) {
+  :is(.o-find,.o-write-link) input { font-size: 16px; }
+  .o-heard > .o-toast { inset: auto 10px 12px; max-width: calc(100% - 20px); }
+  body:has(> .o-heard > .o-toast:not([hidden])) .o-slip.o-pop.o-pop { max-height: min(var(--available-height), 100dvh - 140px); }
+  body:has(> .o-heard > .o-toast[data-alert]) .o-slip.o-pop.o-pop { max-height: min(var(--available-height), 100dvh - 190px); }
+}
+@media (hover: none) {
+  .o-link > .o-act.o-act { position: static; margin-left: auto; opacity: 1; background: none; }
+  .o-link.o-link.o-link.o-link:has(.o-act) small { visibility: visible; }
+  /* No tooltip there, so what does not fit goes on to the next line. */
+  .o-link.o-link > a:has(.logo,.project-mark) { flex-wrap: wrap; row-gap: 0; padding-block: 6px; }
+  .o-link.o-link > a > span:not(.project-mark) { flex: 0 1 auto; max-width: calc(100% - 33px); white-space: normal; }
+  .o-link.o-link > a > small { flex: 1 0 auto; max-width: 100%; white-space: normal; }
+  .o-link > a:has(.logo,.project-mark), .o-repo, .o-none, .o-told > button, .o-find button, .o-new-group { min-height: 44px; }
+}
 .o-slip .info { padding: 18px; }
 .o-slip .info > h2 { margin-top: 0; }
 .o-pop .new-project { margin-top: 0; }

@@ -2,17 +2,19 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { Modal, overlaid, Pop, Tip, useSend } from './controls';
+import { Modal, overlaid, Pop, single, Tip, useSend } from './controls';
 import { useDesk } from './desk';
 import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
 import { Search } from './search';
 import { navigate, wake } from './store';
 import { GroupInfo, NewProject } from './project';
-import { Line, ProjectLine, seat, Sign, told, unsaved, useMoreDrop, useShelf, type Node } from './shelf';
+import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
-function AddProject({children}: {children: ReactElement}) {
-  return <Pop label="New project" align="start" trigger={children}>{close => <NewProject done={close}/>}</Pop>;
+function AddProject({children, done}: {children: ReactElement; done?: () => void}) {
+  const {group} = useShelf();
+  return <Pop label="New project" align="start" trigger={children}>{close => <><NewProject done={close}/>
+    <button type="button" className="o-new-group" onClick={event => { single(event); close(); done?.(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
 }
 
 // What the person keeps out of sight, by workspace when there are several places to keep a project.
@@ -34,7 +36,7 @@ function Switcher({children, tip}: {children: ReactElement; tip: string}) {
         onKeyDown={event => { if (event.key === 'Enter' && found[0]) { close(); setQuery(''); navigate(placePath({project: found[0].id, tab: 'today'})); } }}/>
       <div className="o-list" onClick={event => { if ((event.target as Element).closest('a[href]')) { setQuery(''); close(); } }}>
         {!query ? <Rest list={rest}/> : found.length ? found.map(p => <ProjectLine key={p.id} project={p}/>) : <p>No project with this name</p>}</div>
-      <AddProject><button type="button" className="o-proj o-add"><i className="o-all"><Plus size={16}/></i><span>New project</span></button></AddProject>
+      <AddProject done={close}><button type="button" className="o-proj o-add"><i className="o-all"><Plus size={16}/></i><span>New project</span></button></AddProject>
     </>;
   }}</Pop>;
 }
@@ -100,9 +102,9 @@ export function useSideWidth() {
 }
 
 export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<typeof useSideWidth>; drawer: boolean; close: () => void; wordmark: ReactElement; notes?: {shown: boolean; set: (on: boolean) => void}}) {
-  const {project} = useProjects();
-  const {main, rest, nodeOf, settings, setSettings} = useShelf();
-  const drop = useMoreDrop();
+  const {project, group} = useProjects();
+  const {main, rest, nodeOf, settings, setSettings, stays} = useShelf();
+  const drop = useMoreDrop(), out = useOutDrop();
   const kin = rest.flatMap(n => n.list), more = kin.length + (kin.length === 1 ? ' more project' : ' more projects'), about = nodeOf(settings);
   const [all, setAll] = useState(false);
   const {width, setWidth, setMoving} = size;
@@ -122,6 +124,8 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     size.observe(box);
     return () => size.disconnect();
   }, [toast, drawer]);
+  // The group whose settings open is in sight, also a new one at the end of a long list.
+  useEffect(() => { if (settings) seat(settings)?.scrollIntoView({block: 'nearest'}); }, [settings]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
   const rail = width === railWidth && !drawer;
   const start = useRef<{x: number; width: number} | null>(null);
@@ -140,7 +144,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <header><a className="brand" href={placePath({tab: 'today'})} aria-label="Oner home">{wordmark}</a><span className="o-search"><Search/></span>
       <AddProject><button type="button" className="o-round o-plus" aria-label="New project"><Plus size={18}/></button></AddProject></header>
     <nav aria-label="Projects">
-      <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!project ? 'page' : undefined}>
+      <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!project && !group ? 'page' : undefined} {...out}>
         <i className="o-all"><Layers size={17}/></i><span>All projects</span></a></Tip>
       <hr/>{main.map(n => <Line key={n.id} node={n} rail={rail}/>)}
       {rail && !rest.length && <AddProject><button type="button" className="o-proj" aria-label="New project"><i className="o-all"><Plus size={18}/></i></button></AddProject>}
@@ -156,5 +160,5 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><GroupInfo key={about.id} node={about} close={() => setSettings(undefined)}/></Pop>}
   </aside>
-  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!unsaved()) close(); }}/>}</>;
+  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!stays()) close(); }}/>}</>;
 }

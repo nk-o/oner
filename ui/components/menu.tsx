@@ -149,7 +149,9 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
         finalFocus={node ? () => away() ? false : spot!.row.isConnected || settings !== node.id && seat(project?.id ?? node.id, project?.group) : () => !away()}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
           <Act label="Group settings" run={() => setSettings(node.id)}/>{line}<Places id={node.id} node={node}/></> : node && project && <>
-          <Act label="Project details" run={() => about(project.id)}/>{line}<Places id={project.id} node={node}/>{line}
+          <Act label="Project details" run={() => about(project.id)}/>
+          {/* The rail shows an open group as its logos alone, so this is the way from there to its page. */}
+          {node.group && spot!.row.closest('.o-left[data-rail]') && <Menu.LinkItem closeOnClick className="option" href={placePath({group: node.id, tab: 'today'})}>Open {node.name}</Menu.LinkItem>}{line}<Places id={project.id} node={node}/>{line}
           <Menu.LinkItem closeOnClick className="option" href={placePath({project: project.id, tab: 'today'})} target="_blank">Open in new tab</Menu.LinkItem>
           <Act label="Copy link" run={() => copy(links.project(project), 'Link copied')}/></>}
       </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;

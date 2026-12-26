@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { launch, letIn } from './let-in.mjs';
 
-export async function openToday(t, chromium, at) {
+export async function openToday(t, chromium, at, screen = { viewport: { width: 1280, height: 860 } }) {
   const { link } = await import('../panel/access.mjs');
   const { projects } = await import('../panel/projects.mjs');
   const { serve } = await import('../panel/server.mjs');
@@ -17,9 +17,9 @@ export async function openToday(t, chromium, at) {
 
   const browser = await launch(chromium, await letIn(link({ port, pid: process.pid })));
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const page = await browser.newPage(screen);
   page.setDefaultTimeout(5000);
-  const open = () => page.goto(`http://127.0.0.1:${port}/`);
+  const open = (path = '/') => page.goto(`http://127.0.0.1:${port}${path}`);
 
   // The next write goes to `act` instead of the server.
   const nextWrite = act => page.route('**/api/projects', route => {

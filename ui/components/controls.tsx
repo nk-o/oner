@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from 'lucide-react';
-import { useState, useRef, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, useRef, type ReactElement, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Select } from '@base-ui/react/select';
 import { Tooltip } from '@base-ui/react/tooltip';
@@ -18,6 +18,16 @@ export function useSend() {
     try { await run(); } catch (problem) { setError((problem as Error).message); } finally { setBusy(false); }
   }
   return {busy, error, send};
+}
+
+/** Which form of a list is open, by its key. Once it closes, the focus goes to the button that adds another. */
+export function useOneForm() {
+  const [editing, edit] = useState<string>(), adder = useRef<HTMLButtonElement>(null), was = useRef(editing);
+  useEffect(() => {
+    if (was.current !== undefined && editing === undefined && document.activeElement?.matches('body,.o-pop')) adder.current?.focus({preventScroll: true});
+    was.current = editing;
+  }, [editing]);
+  return {editing, edit, adder};
 }
 
 export function Summary({children}: {children: ReactNode}) {
@@ -67,18 +77,35 @@ export function useAway() {
   };
 }
 
-/** Without a trigger it opens by `state` beside the element `anchor` finds. With `above` it ends that far from the bottom of the window, however low that element is, and lies over the page where there is no room beside it. */
-export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state, above}: {
+/** Keeps the second press of a double one off whatever the first opens under it. A press at another place, and the keyboard, whose clicks have no count, work at once. */
+export function single({detail, clientX, clientY}: {detail: number; clientX: number; clientY: number}) {
+  if (!detail) return;
+  const stop = new AbortController();
+  let again = false;
+  for (const name of ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'pointerup', 'mouseup', 'click']) addEventListener(name, event => {
+    if (event instanceof PointerEvent && name === 'pointerdown') again = Math.hypot(event.clientX - clientX, event.clientY - clientY) < 24;
+    if (!again) return name === 'pointerdown' ? stop.abort() : undefined;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (name === 'click') stop.abort();
+  }, {capture: true, passive: false, signal: stop.signal});
+  setTimeout(() => stop.abort(), 500);
+}
+
+/** Without a trigger it opens by `state` beside the element `anchor` finds, or the whole row it is in. With `above` it ends that far from the bottom of the window, however low that element is, and lies over the page where there is no room beside it. With `still` the focus starts on the whole of it, so no button answers before the person gets there. */
+export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state, above, still}: {
   state?: [boolean, (open: boolean) => void]; trigger?: ReactElement; tip?: string; anchor?: () => Element | null; label: string; children: ReactNode | ((close: () => void) => ReactNode);
-  side?: 'right'; align?: 'start' | 'end'; className?: string; above?: number;
+  side?: 'right'; align?: 'start' | 'end'; className?: string; above?: number; still?: boolean;
 }) {
-  const own = useState(false), [open,setOpen] = state ?? own;
+  const own = useState(false), [open,setOpen] = state ?? own, popup = useRef<HTMLDivElement>(null);
   const button = trigger && <Popover.Trigger render={trigger}/>;
   // A dialog or a row's menu opened from here, such as the logo editor, lies outside the popover and must not close it.
-  return <Popover.Root open={open} onOpenChange={next => { if (next || !overlaid('.dialog,.menu')) setOpen(next); }}>
+  // Nor does the message with the Undo of what was changed there: over the page it would move away under the press.
+  const said = (event: Event) => [event.target, (event as FocusEvent).relatedTarget].some(at => at instanceof Element && at.closest(anchor ? '.o-heard' : '.o-toast'));
+  return <Popover.Root open={open} onOpenChange={(next, {event}) => { if (next || !overlaid('.dialog,.menu') && !said(event)) setOpen(next); }}>
     {button && tip ? <Tip disabled={open} side={side} label={tip}>{button}</Tip> : button}
-    <Popover.Portal><Popover.Positioner className="overlay" anchor={anchor} side={side} align={align} sideOffset={8} collisionPadding={{top: 12, left: 12, right: 12, bottom: above ?? 12}} {...(above && {sticky: true, collisionAvoidance: {side: 'shift', align: 'shift'}})}>
-      <Popover.Popup className={'o-pop ' + className} aria-label={label} finalFocus={anchor && (() => anchor() as HTMLElement | null)}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</Popover.Popup>
+    <Popover.Portal><Popover.Positioner className="overlay" anchor={anchor && (() => { const at = anchor(); return at?.closest('.o-item') ?? at; })} side={side} align={align} sideOffset={8} collisionPadding={{top: 12, left: 12, right: 12, bottom: above ?? 12}} {...(above && {sticky: true, collisionAvoidance: {side: 'shift', align: 'shift'}})}>
+      <Popover.Popup ref={popup} initialFocus={still ? popup : undefined} className={'o-pop ' + className} aria-label={label} finalFocus={anchor && (() => anchor() as HTMLElement | null)}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;
 }

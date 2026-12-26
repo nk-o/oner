@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { buckets, closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
-import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type RecordItem, type Snapshot, type Values } from './model';
+import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type Project, type RecordItem, type Snapshot, type Values } from './model';
 import { change, saveMine, usePanel, type Mine } from './store';
 
 export const day = 864e5;
@@ -79,7 +79,7 @@ function useDeskState() {
   const next = items.filter(isNext).sort((a, b) => order.get(recordKey(a))! - order.get(recordKey(b))!);
   const backlog = (i: RecordItem) => open(i) && !paper(i) && !waiting(i) && !working(i) && !order.has(recordKey(i));
   const unsorted = (i: RecordItem) => backlog(i) && i.bucket === 'review';
-  const here = (i: RecordItem) => !place.project || i.project === ctx.project?.id;
+  const here = (i: RecordItem) => place.project ? i.project === ctx.project?.id : !place.group || projectFor(i.project)?.group === place.group;
   const theirs = (i: RecordItem) => !place.person || i.assignee === place.person && (!place.team || !!i.scope?.startsWith(place.team));
   const pile = (test: (i: RecordItem) => boolean) => fold(items.filter(i => test(i) && here(i) && theirs(i)));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
@@ -316,7 +316,9 @@ function useDeskState() {
     return name && text.toLowerCase().startsWith(name.toLowerCase() + ':') ? text.slice(name.length + 1).trim() || text : text;
   };
   // Where a new record goes when nothing names a project: the open one, else the last one used.
-  const home = writable.find(p => p.id === ctx.project?.id) ?? writable.find(p => p.id === kept('composer-project')) ?? (writable.length === 1 ? writable[0] : undefined);
+  // Among the projects of an open group, or all of them, the one a task was added to last.
+  const picked = (list: Project[]) => list.find(p => p.id === kept('composer-project')) ?? (place.group || list.length === 1 ? list[0] : undefined);
+  const home = writable.find(p => p.id === ctx.project?.id) ?? picked(place.group ? writable.filter(p => p.group === place.group) : writable);
   const noteProject = (note: Note) => named(note.text) ?? home ?? writable.find(p => p.id === 'personal');
   async function noteToTask(note: Note) {
     const project = noteProject(note);

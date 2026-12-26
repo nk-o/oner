@@ -271,13 +271,12 @@ form.edit-project :is(input, textarea) { padding: 8px 10px; background: var(--so
 form.edit-project textarea { min-height: 90px; resize: vertical; }
 .info button.edit-project { margin-top: 8px; display: flex; }
 .info button.edit-project.remove-image { margin-left: -10px; }
-.info .tag { margin-right: 2px; padding: 1px 6px; border-radius: 6px; background: var(--soft); color: var(--quiet); font-size: 12px; font-weight: 520; }
-.info button.rule { display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 8px 10px; text-align: left; font-size: inherit; font-weight: inherit; }
-.info button.rule:hover { background: var(--soft); }
-.info .rule { white-space: pre-line; }
+button.rule { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 7px 8px; border-radius: 10px; line-height: 1.5; background: none; text-align: left; font-size: inherit; font-weight: inherit; }
+button.rule:hover { background: var(--soft); }
+.rule { font-size: 14px; line-height: 1.5; white-space: pre-line; }
+div.rule { margin-block: 8px; }
 form.edit-project input[type=checkbox] { accent-color: #27272b; }
-.info button.rule small { display: block; }
-.info .tag[data-required] { color: #19191b; background: var(--line); }
+.rule small { display: block; font-size: 12.5px; color: var(--quiet); }
 .skeleton { animation: skeleton-in .2s .12s both; }
 .skeleton i, .skeleton b { display: block; background: var(--line); border-radius: 7px; animation: skeleton 1.4s ease-in-out infinite; }
 .skeleton > i { width: min(240px,60%); height: 26px; border-radius: 9px; margin: 14px 0 30px; }
