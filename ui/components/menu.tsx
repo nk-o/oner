@@ -1,5 +1,5 @@
 // What a person can do to a record from its row, and to a project in the list: the same menu behind its button, a right click, and several picked rows.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronRight, Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket, priorities, priorityLevel } from '../project-model.mjs';
@@ -52,8 +52,9 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
   if (one && !canEdit(item)) return <Links item={item}/>;
   const shared = (of: (i: RecordItem) => string) => list.every(i => of(i) === of(item)) ? of(item) : '-';
   const pick = (key: string) => (value: string) => act(() => void set(list, key, value))();
-  const section = sections.editable && list.every(i => paper(i) && !archived(i) && i.project === item.project) && <Choose label="Section" value={shared(i => i.groupTitle ?? '')}
-    options={{...Object.fromEntries(sections.list.map(name => [name, name])), '': 'None'}} set={pick('groupTitle')}>{place.project && place.tab === 'documents' && <>{line}<Act label="New section" run={act(() => setNaming({papers: list}))}/></>}</Choose>;
+  // The slash keeps sections named by a year in their order: an object lists bare numbers first.
+  const section = sections.editable && list.every(i => paper(i) && !archived(i) && i.project === item.project) && <Choose label="Section" value={shared(i => '/' + (i.groupTitle ?? ''))}
+    options={{...Object.fromEntries(sections.list.map(name => ['/' + name, name])), '/': 'No section'}} set={value => pick('groupTitle')(value.slice(1))}>{place.project && place.tab === 'documents' && <>{line}<Act label="New section" run={act(() => setNaming({papers: list}))}/></>}</Choose>;
   if (one && (archived(item) || closed(item))) return <>
     {archived(item) ? <Act label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/> :
       <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{section}{line}<Links item={item}/></>;
@@ -78,11 +79,21 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
   </>;
 }
 
-// A row that moved to another section has a new button there.
 export function RowMenu({item}: {item: RecordItem}) {
-  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" className="o-act" aria-label={'More for ' + item.title}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu" 
-      finalFocus={() => !away() && (document.querySelector<HTMLElement>(`.o-row[data-record="${CSS.escape(recordKey(item))}"] .o-acts > [aria-haspopup]`) ?? true)}><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const back = () => {
+    if (away()) return false;
+    const was = trigger.current;
+    // A row that moved to another section has a new button there, which the keyboard goes on from. Base UI
+    // knows only the old one and first returns to whatever had the focus before.
+    requestAnimationFrame(() => {
+      const button = document.querySelector<HTMLElement>(`.o-row[data-record="${CSS.escape(recordKey(item))}"] .o-acts > [aria-haspopup]`);
+      if (button !== was && !(document.activeElement instanceof HTMLInputElement)) button?.focus();
+    });
+    return true;
+  };
+  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" ref={trigger} className="o-act" aria-label={'More for ' + item.title}><Ellipsis size={18}/></button>}/>
+    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={back}><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
 }
 
 // Where a project or a group stands in the person's list. What dragging does, for touch and the keyboard too.

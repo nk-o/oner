@@ -9,6 +9,7 @@ import { archived, place, placePath, recordKey, useProjects, type RecordItem } f
 import { Mark } from './rows';
 import { change, post } from './store';
 
+let writes = 0;
 /** The sections of a project's documents and what a person does to them; none where the server does not keep them. */
 export function useSections(id?: string) {
   const {items, projectFor, workspace} = useProjects(), {writable, show, set, patch} = useDesk();
@@ -16,18 +17,23 @@ export function useSections(id?: string) {
   // A document just moved to a new section names it before the server does.
   const list = [...new Set([...project?.sections ?? [], ...inside.flatMap(i => !archived(i) && i.groupTitle || [])])];
   const editable = !!project?.sections && writable.includes(project);
-  const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
-  function write(sections: string[], renamed: Record<string, string | null> = {}) {
-    // An Undo offered earlier knows the sections as they were before this.
+  /** Saves the whole list, then says so and offers to take it back. */
+  async function write(sections: string[], renamed: Record<string, string | null> = {}, text = '', undo?: () => void) {
+    // An Undo offered for an earlier write knows the sections as they were before this one.
     show(null);
-    return change(data => ({...data,
-      projects: data.projects.map(p => p.id === id ? {...p, sections} : p),
-      items: data.items.map(i => i.project === id && paper(i) && i.groupTitle && Object.hasOwn(renamed, i.groupTitle) ? {...i, groupTitle: renamed[i.groupTitle] ?? undefined} : i)}),
-      () => post('/api/projects', {action: 'sections', project: id, sections, renamed, ...(project!.scope && {team: workspace(project!.scope)!.version})}));
+    const mine = ++writes;
+    try {
+      await change(data => ({...data,
+        projects: data.projects.map(p => p.id === id ? {...p, sections} : p),
+        items: data.items.map(i => i.project === id && paper(i) && i.groupTitle && Object.hasOwn(renamed, i.groupTitle) ? {...i, groupTitle: renamed[i.groupTitle] ?? undefined} : i)}),
+        () => post('/api/projects', {action: 'sections', project: id, sections, renamed, ...(project!.scope && {team: workspace(project!.scope)!.version})}));
+      if (text && mine === writes) show({text, undo});
+      return true;
+    } catch (error) { show({text: (error as Error).message, alert: true}); }
   }
   /** Files documents in a section. A new one comes last and stays when they leave it. */
   function file(papers: RecordItem[], to: string) {
-    if (to && !list.includes(to)) write([...list, to]).then(() => papers.length || show({text: to + ' added', undo: () => void write(list, {[to]: null}).catch(failed)}), failed);
+    if (to && !list.includes(to)) void write([...list, to], {}, papers.length ? '' : to + ' added', () => void write(list, {[to]: null}));
     if (papers.length) void set(papers, 'groupTitle', to);
   }
   /** Takes the name a person wrote for a new section or for `from`, or says why not. */
@@ -35,19 +41,19 @@ export function useSections(id?: string) {
     if (!to || to === from) return true;
     if (list.includes(to) && !papers.length) { show({text: 'There is already a section ' + to, alert: true}); return false; }
     if (from === undefined) file(papers, to);
-    else write(list.map(other => other === from ? to : other), {[from]: to}).then(() => show({text: 'Renamed to ' + to, undo: () => void write(list, {[to]: from}).catch(failed)}), failed);
+    else void write(list.map(other => other === from ? to : other), {[from]: to}, 'Renamed to ' + to, () => void write(list, {[to]: from}));
     return true;
   }
   function remove(name: string) {
     const papers = inside.filter(i => i.groupTitle === name);
-    write(list.filter(other => other !== name), {[name]: null}).then(() => show({text: name + ' deleted' + (papers.length ? ', its documents stay' : ''), undo: () =>
-      void write(list).then(() => patch(papers.map(i => ({...i, groupTitle: undefined})), {groupTitle: name})).catch(failed)}), failed);
+    void write(list.filter(other => other !== name), {[name]: null}, name + ' deleted' + (papers.length ? ', its documents stay' : ''),
+      async () => { if (await write(list)) void patch(papers.map(i => ({...i, groupTitle: undefined})), {groupTitle: name}); });
   }
   /** Puts a section right before another one, or after it. */
   function move(name: string, target: string, after: boolean) {
     const rest = list.filter(other => other !== name);
     const next = rest.toSpliced(rest.indexOf(target) + Number(after), 0, name);
-    if (next.some((other, at) => other !== list[at])) write(next).then(() => show({text: name + ' moved', undo: () => void write(list).catch(failed)}), failed);
+    if (next.some((other, at) => other !== list[at])) void write(next, {}, name + ' moved', () => void write(list));
   }
   return {list, editable, file, name, remove, move};
 }
@@ -60,14 +66,23 @@ function Name({naming, sections}: {naming: Naming; sections: Sections}) {
     left.current = true;
     // A name that is taken stays in its field to be changed.
     if (!sections.name(naming, to) && stay) { left.current = false; return; }
-    setNaming(undefined);
+    // A press on New section has opened the next one already.
+    setNaming(now => now === naming ? undefined : now);
     // The field is gone, so the keyboard goes on from the section it named.
     requestAnimationFrame(() => {
       if (document.activeElement !== document.body) return;
       ([from, to].map(named => document.querySelector<HTMLElement>(`.o-section > h2 > [aria-label="More for ${CSS.escape(named)}"]`)).find(button => button) ?? document.querySelector<HTMLElement>('.o-add'))?.focus();
     });
   }
-  return <input className="o-rename" aria-label="Section name" placeholder="Section name" defaultValue={from} maxLength={200} autoFocus onFocus={event => event.target.select()} onBlur={event => leave(event.target.value.trim())}
+  const latest = useRef(leave);
+  latest.current = leave;
+  function blurred(to: string) {
+    if (!document.querySelector(':active')) return leave(to);
+    // Saving moves the page, so what the pointer pressed gets its click first.
+    const press = new AbortController();
+    for (const end of ['mouseup', 'drop', 'dragend']) addEventListener(end, () => { press.abort(); setTimeout(() => latest.current(to)); }, {signal: press.signal});
+  }
+  return <input className="o-rename" aria-label="Section name" placeholder="Section name" defaultValue={from} maxLength={200} autoFocus onFocus={event => event.target.select()} onBlur={event => blurred(event.target.value.trim())}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
       if (event.key === 'Enter') leave(event.currentTarget.value.trim(), true);
@@ -143,6 +158,7 @@ export function Documents() {
   }
   const inside = Map.groupBy(papers, i => i.groupTitle || '');
   const part = (name: string) => (inside.has(name) || name && !place.person) && <Part key={name} name={name} papers={inside.get(name) ?? []} sections={sections}/>;
-  return <>{calm}{sections.list.map(part)}{fresh}{part('')}
-    {add && <button type="button" className="o-more o-add" onClick={() => setNaming({})}><Plus size={15}/>New section</button>}</>;
+  // The field takes the button's place, so nothing moves under a second click.
+  return <>{calm}{sections.list.map(part)}{part('')}
+    {fresh || add && <button type="button" className="o-more o-add" onClick={() => setNaming({})}><Plus size={15}/>New section</button>}</>;
 }

@@ -81,6 +81,7 @@ function apply(body, items, local, available, roster) {
         && (original.parentId ?? null) === parentId;
       return matches ? { uuid } : conflict;
     }
+    if (groupTitle !== null && isDocument(kind)) keepSections(project, groupTitle, items, local);
     local.items.push({
       uuid, project, id: 'ON-' + (local.items.length + 1),
       title, kind, description,
@@ -154,6 +155,7 @@ function apply(body, items, local, available, roster) {
   const mark = archiveMark(item, patch, updatedAt);
   if (mark) local.archive[uuid] = mark;
   else delete local.archive[uuid];
+  if ('groupTitle' in patch && !patch.project && isDocument(item.kind) && (patch.bucket ?? item.bucket) !== 'archive') keepSections(item.project, patch.groupTitle, items, local);
   // Filing a document in a section does not change it, so its date stays.
   Object.assign(edit, patch, { updatedAt: isDocument(item.kind) && Object.keys(patch).join() === 'groupTitle' ? item.updatedAt : updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
   return { uuid };
@@ -245,6 +247,11 @@ function sectionsOf(project, items, local) {
   const named = items.filter(item => item.project === project && isDocument(item.kind) && item.bucket !== 'archive' && item.groupTitle)
     .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).map(item => item.groupTitle);
   return [...new Set([...(local.sections?.[project] ?? []), ...named])];
+}
+
+// From the first document someone files on, the sections stay as they stand, also once one is empty.
+function keepSections(project, name, items, local) {
+  (local.sections ??= {})[project] = [...new Set([...sectionsOf(project, items, local), ...(name ? [name] : [])])];
 }
 
 // `sections` is the whole list anew, and `renamed` says where the documents of each one left out go, null for none.
@@ -405,6 +412,7 @@ function readOrChange(body, also, more = []) {
     result = apply(change, items, localChanges, available, roster);
     if (result.error) return result;
   }
+  if (localChanges.sections) local.sections = localChanges.sections;
   const edit = localChanges.edits.find(row => row.uuid === body.uuid);
   if (edit && !edits.has(body.uuid)) {
     if (importedItems.has(body.uuid)) edit.sourceProject = importedItems.get(body.uuid).project;

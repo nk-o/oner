@@ -134,8 +134,8 @@ leaves `groups` and `order` out, and one from before the team's order `teamOrder
 
 `sections` lists the sections of a project's documents in order, empty ones too, and a document or
 reference names its own as `groupTitle`. Names only documents give, such as those an import brought,
-stand last, the latest changed first, and go with their last document; writing the list keeps them. Filing
-a document in a section, and renaming, ordering or deleting one, leave the document's `updatedAt` alone. A server from before sections could be changed leaves `sections` out, and the page then
+stand last, the latest changed first, until the first write that names a section keeps the list as it
+stands. Filing a document in a section, and renaming, ordering or deleting one, leave the document's `updatedAt` alone. A server from before sections could be changed leaves `sections` out, and the page then
 shows the headings without a way to change them.
 
 A personal record has no `scope`. A team record has the cloud's `scope`, the SHA-256 of its

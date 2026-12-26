@@ -278,8 +278,26 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await page.keyboard.press('Enter');
   await shows(['Plans', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas: Spring']);
   await page.getByText('Moved to Ideas').waitFor();
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Ideas');
   await undo();
   await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas']);
+
+  await page.locator('.o-row', { hasText: 'Spring' }).hover();
+  await page.getByRole('button', { name: 'More for Spring', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Section' }).hover();
+  await page.getByRole('menuitemradio', { name: 'Rules' }).click();
+  await shows(['Plans', 'Instructions: Start a site', 'Rules: Spring: Loose sheet', 'Ideas']);
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Spring');
+  await undo();
+  await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas']);
+
+  // A click that ends the naming still reaches what it was on.
+  await menu('Ideas', 'Rename');
+  await page.keyboard.type('Notes');
+  await page.locator('.o-row a', { hasText: 'Loose sheet' }).click({ delay: 60 });
+  await page.waitForURL(/\/doc\//);
+  await page.goBack();
+  await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet', 'Notes']);
 
   // Another server keeps no sections yet: the headings stay and offer nothing it would refuse.
   delete data.projects[0].sections;

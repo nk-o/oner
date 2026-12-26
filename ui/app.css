@@ -567,6 +567,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-section > h2 > .o-act { opacity: 0; margin-left: -4px; }
 .o-section > h2:is(:hover,:has(:focus-visible),:has([data-popup-open])) > .o-act { opacity: 1; }
 .o-rename { flex: 1; min-width: 0; height: 34px; margin: 0 -10px; padding: 0 10px; border-radius: 10px; font: inherit; letter-spacing: inherit; background: var(--fill1); outline: none; box-shadow: inset 0 0 0 1.5px #8b79cf; }
+.o-rename::placeholder { color: var(--quiet2); }
 .o-rename ~ .o-act { display: none; }
 .o-section > .o-bare { padding: 9px 0; }
 .o-paper[data-over]::before { content: ''; position: absolute; pointer-events: none; inset: 6px -14px; border-radius: 16px; background: #6b54b514; box-shadow: inset 0 0 0 1.5px #8b79cf; }

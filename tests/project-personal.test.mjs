@@ -97,14 +97,19 @@ test('a main task stays in its project and never closes a loop, even through a m
 test('sections of documents are ordered, renamed and deleted without losing a document or its date', t => {
   const { put, root } = fixture(t);
   const guide = { ...importedItem(), kind: 'document', bucket: 'library', groupTitle: 'Guides', updatedAt: '2026-01-02T00:00:00.000Z' };
-  seed(put, guide);
+  const spring = { ...guide, uuid: randomUUID(), id: 'TEST-2', title: 'Spring', groupTitle: 'Plans', updatedAt: '2026-01-03T00:00:00.000Z' }, plan = spring.uuid;
+  put(`projects/work/${pilot}.json`, { version: 1, project: { id: pilot }, items: [guide, spring] });
   const add = (title, groupTitle, kind = 'document') => { const uuid = randomUUID(); assert.deepEqual(readProjects({ action: 'create', uuid, project: pilot, kind, title, groupTitle }), { uuid }); return uuid; };
-  const plan = add('Spring', 'Plans'), task = add('Water the beds', 'Plans', 'task');
+  const task = add('Water the beds', 'Plans', 'task');
   const sections = () => readProjects().projects.find(p => p.id === pilot).sections;
   const at = uuid => readProjects().items.find(i => i.uuid === uuid);
   const write = (names, renamed) => readProjects({ action: 'sections', project: pilot, sections: names, renamed });
   // Names only documents give stand as they always did, the latest changed first.
   assert.deepEqual(sections(), ['Plans', 'Guides']);
+  // Once someone files a document, the one it left stays.
+  readProjects({ action: 'edit', uuid: plan, before: { groupTitle: 'Plans' }, changes: { groupTitle: 'Guides' } });
+  assert.deepEqual(sections(), ['Plans', 'Guides']);
+  readProjects({ action: 'edit', uuid: plan, before: { groupTitle: 'Guides' }, changes: { groupTitle: 'Plans' } });
   assert.equal(write(['Rules', 'Plans', 'Guides']).error, undefined);
   assert.deepEqual(sections(), ['Rules', 'Plans', 'Guides']);
 
