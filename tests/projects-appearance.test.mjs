@@ -594,7 +594,7 @@ test('a document placed past the fold of a long section stays in sight', chromiu
   await page.getByRole('menuitem', { name: 'Move down', exact: true }).click();
   await ends('Paper 33', 'Paper 32');
   await page.getByRole('button', { name: 'Show fewer' }).click();
-  await ends('Paper 30', 'Paper 50');
+  await ends('Paper 29', 'Paper 31');
 
   // Filed from its menu it stands by its date, here the last one, and is as much in sight.
   data.items = data.items.map(i => ({ ...i, place: null, groupTitle: i.id === 'S-50' ? 'Plans' : 'Guides' }));
@@ -606,6 +606,18 @@ test('a document placed past the fold of a long section stays in sight', chromiu
   await page.getByRole('menuitemradio', { name: 'Guides' }).click();
   await ends('Paper 33', 'Paper 50');
   await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Paper 50');
+  await page.getByRole('button', { name: 'Show fewer' }).click();
+  await ends('Paper 29', 'Paper 30');
+  // Folded, it stays so while other documents come and go.
+  await page.locator('.o-row', { hasText: 'Paper 12' }).hover();
+  await page.getByRole('button', { name: 'More for Paper 12', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  await ends('Paper 30', 'Paper 31');
+  await page.getByRole('button', { name: '3 more' }).waitFor();
+  // A list opened later is cut as ever.
+  await page.getByRole('link', { name: 'Backlog' }).or(page.getByRole('tab', { name: 'Backlog' })).first().click();
+  await page.getByRole('link', { name: 'Documents' }).or(page.getByRole('tab', { name: 'Documents' })).first().click();
+  await ends('Paper 30', 'Paper 31');
 });
 
 test('a task page lists its open subtasks, adds more and picks its main task', chromiumTest, async t => {
