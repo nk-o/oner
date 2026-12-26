@@ -17,7 +17,7 @@ const focused = locator => locator.evaluate(e => document.activeElement === e);
 const box = locator => locator.evaluate(e => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height }; });
 
 test('a record takes the page and returns to the same place in the list', browser, async t => {
-  const { page, open, add, until, write, projects } = await openToday(t, chromium, 8820 + process.pid % 160);
+  const { page, open, add, garden, until, write, projects } = await openToday(t, chromium, 8820 + process.pid % 160);
   for (let i = 1; i <= 24; i++) add('Task ' + i);
   const task = title => projects().items.find(i => i.title === title);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -189,12 +189,23 @@ test('a record takes the page and returns to the same place in the list', browse
   await page.mouse.down();
   await page.mouse.up();
   assert.equal(await page.evaluate(() => struck), 1);
+
+  // A record opened from a plan in the sidebar gives the keyboard back to that plan.
+  write({ action: 'edit', uuid: task(two).uuid, before: { plan: null }, changes: { plan: 'Spring' } });
+  await open('/project/' + garden + '/backlog');
+  const plan = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: /^Spring/ });
+  await plan.press('Enter');
+  await page.locator('.o-flyout').getByRole('link', { name: two }).press('Enter');
+  await title.waitFor();
+  await page.keyboard.press('Escape');
+  await title.waitFor({ state: 'detached' });
+  assert.equal(await focused(plan), true);
 });
 
 test('a team record keeps keyboard focus through loading and hides the names of agent records', browser, async t => {
   const { page, open } = await openToday(t, chromium, 8820 + process.pid % 160);
   const scope = 'a'.repeat(64), project = `team:${scope}:p-0123456789`;
-  const task = { id: 'T-1', uuid: crypto.randomUUID(), scope, shared: true, project, title: 'Plant roses', description: '', status: 'To do', kind: 'task', bucket: 'work', comments: [] };
+  const task = { id: 'T-1', uuid: crypto.randomUUID(), scope, shared: true, project, title: 'Plant roses', description: '', status: 'To do', kind: 'task', bucket: 'work', comments: [], createdAt: '2026-12-01T10:00:00.000Z' };
   const agent = { ...task, id: 'T-2', uuid: crypto.randomUUID(), title: 'Private agent work', agentActivity: true };
   const data = { me: 'Rae', cloud: 'signed_in', items: [task, agent], people: ['Rae'], projectAliases: {}, projects: [{ id: project, name: 'Garden', scope, shared: true }],
     workspaces: { [scope]: { name: 'Team', version: 'v1', people: ['Rae'], writer: 'Rae', avatars: {}, readOnly: true } } };
@@ -211,13 +222,20 @@ test('a team record keeps keyboard focus through loading and hides the names of 
   const article = page.locator('.o-record article');
   await article.locator('.skeleton').waitFor();
   assert.equal(await focused(article), true);
+  // What the sidebar already says stays where it is when the text brings the links.
+  const details = page.getByRole('complementary', { name: 'Details' });
+  const lines = () => details.locator('section').locator('a, button, p, .o-line-fact').evaluateAll(all => all.map(e => [e.textContent, e.getBoundingClientRect().top]));
+  const early = await lines();
+  assert.ok(early.length);
   resolve();
   await article.getByText('Notes from the garden').waitFor();
   assert.equal(await focused(article), true);
+  const late = await lines();
+  assert.ok(late.length > early.length);
+  assert.deepEqual(late.filter(([text]) => early.some(([was]) => was === text)), early);
   assert.notEqual(await page.locator('.o-record').evaluate(e => getComputedStyle(e).outlineStyle), 'none');
   assert.equal(await article.getByRole('textbox', { name: 'Title' }).count(), 0);
   assert.equal(await page.getByRole('textbox', { name: 'Comment' }).count(), 0);
-  const details = page.getByRole('complementary', { name: 'Details' });
   await details.getByText('Read only').waitFor();
   await details.getByText('T-3', { exact: true }).waitFor();
   assert.equal(await details.getByText(agent.title).count(), 0);

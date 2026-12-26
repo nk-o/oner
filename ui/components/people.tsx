@@ -30,7 +30,8 @@ export function People({bar}: {bar?: boolean}) {
     if (!scopeOfList && !scope && self) return [];
     const suffix = scopeOfList || self && scope === account?.scope ? undefined : personSuffix(name, scope);
     const team = suffix ? scope ?? 'local' : undefined;
-    const selected = name === place.person && (!place.team || (scope ?? 'local').startsWith(place.team));
+    // An address without a team is the person's own face, not the same name in another team.
+    const selected = name === place.person && (place.team ? (scope ?? 'local').startsWith(place.team) : !suffix || !self);
     const href = placePath({...place, person: selected ? undefined : name, team: selected ? undefined : team});
     return [{name, scope, href, selected, label: suffix ? name + ' · ' + suffix : name}];
   })).sort((a, b) => Number(isMe(b.name)) - Number(isMe(a.name)));

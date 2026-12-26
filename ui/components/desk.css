@@ -102,6 +102,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-head { align-items: center; min-height: 30px; padding-right: 37px; border-radius: 10px; transition: background-color .1s; }
 .o-head:is(:hover,[data-here],:has([data-menu])) { background: #0000000a; }
 .o-head[data-current] { background: #00000012; }
+.o-head[data-here] > .o-proj.o-proj.o-proj.o-proj { color: #626268; }
 .o-head.o-head.o-head > .o-proj { position: static; flex: 0 1 auto; width: auto; min-width: 0; min-height: 30px; padding-right: 2px; border-radius: 10px; font-size: 13px; font-weight: 500; letter-spacing: -.008em; color: var(--quiet); background: none; }
 .o-head > .o-proj::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 .o-head > .o-proj:focus-visible { outline: none; }
@@ -237,7 +238,7 @@ a.o-more { width: fit-content; }
 a.o-bubble { padding: 11px 15px; border-radius: 6px 18px 18px 18px; background: var(--fill1); transition: background-color .1s; }
 a.o-bubble:hover { background: var(--fill2); }
 .o-replies { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-.o-chip { min-height: 34px; padding: 6px 13px; border-radius: 17px; background: #fff; box-shadow: var(--lift); font-size: 14px; line-height: 1.4; font-weight: 490; text-align: left; transition: background-color .1s; }
+.o-chip { min-height: 34px; padding: 6px 13px; border-radius: 17px; background: #fff; box-shadow: var(--lift); font-size: 14px; line-height: 1.4; font-weight: 490; text-align: left; overflow-wrap: anywhere; transition: background-color .1s; }
 .o-chip:enabled:hover { background: var(--fill1); }
 .o-chip:enabled:active { background: var(--fill2); }
 .o-chip[data-quiet] { background: none; box-shadow: none; color: var(--quiet2); }
@@ -299,6 +300,10 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast[data-alert] span { white-space: normal; padding-block: 6px; }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 .o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; max-width: calc(100% - 20px); margin: 0; }
+/* A card beside the sidebar stands over the last 308px of the input, on a wide page 210 or less, so the message keeps to the left of it. */
+.o-dock > .o-toast { transition: translate .2s cubic-bezier(.2,.8,.2,1); }
+body:has(.o-flyout[data-open]) .o-dock > .o-toast { max-width: calc(100cqi - 320px); translate: min(0px, 50cqi - 320px - 50%); }
+@container main (min-width: 1060px) { body:has(.o-flyout[data-open]) .o-dock > .o-toast { max-width: calc(100cqi - 222px); translate: min(0px, 50cqi - 222px - 50%); } }
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
 .o-over { position: relative; z-index: 1; flex: none; height: 0; }
@@ -407,12 +412,12 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-unsaved button:hover { background: var(--fill2); }
 .o-notes .recovery { flex-basis: 100%; margin: 0 16px 6px; }
 .o-notes .o-more { min-height: 30px; margin: 2px 0 0; padding: 0 8px; font-size: 13.5px; }
-/* Notes take only the room their card needs beside the page. With the sidebar on the other side a narrower page still has it. */
+/* Notes take only the room their card needs beside the page. A sidebar on the other side stands only where that room is left, so there they always have it. */
 @container main (min-width: 1100px) {
   .o-notes { bottom: 12px; }
   .o-main[data-notes] > * { --room: clamp(0px, 1456px - 100cqi, 276px); }
 }
-@container main (min-width: 1000px) and (width < 1100px) {
+@container main (width < 1100px) {
   .o-main[data-beside] > .o-notes { bottom: 12px; }
   .o-main[data-notes][data-beside] > * { --room: 276px; }
 }
@@ -440,7 +445,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-type-chip > span { display: none; }
 .o-again { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 560; letter-spacing: -.015em; opacity: 0; transform: translateY(5px); transition: opacity .14s, transform .14s ease-out; }
 .o-again[data-on] { opacity: 1; transform: none; }
-.o-does { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+.o-does { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
+.o-does > * { flex: none; }
+.o-does > .o-stand { flex: 0 1 auto; min-width: 0; }
 .o-does .o-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px 0 11px; border-radius: 18px; }
 .o-does .o-chip svg { color: #55555b; }
 .o-lead .o-does > .o-act { width: 36px; height: 36px; border-radius: 18px; background: #fff; box-shadow: var(--lift); color: #3f3f45; }
@@ -656,22 +663,24 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-flyout .rule small { margin-top: 1px; font-size: 13px; line-height: 18px; }
 .o-flyout :is(.edit-project,.o-write-link,.o-find) { margin: 4px 0; border-radius: 13px; background: var(--fill1); }
 .o-flyout :is(.edit-project,.o-find) { padding: 6px; }
+.o-flyout .edit-project { overflow: clip; }
 .o-flyout .edit-project :is(input:not([type=checkbox]),textarea) { padding: 8px 10px; border-radius: 9px; background: #fff; box-shadow: var(--lift); font-size: 14px; outline: none; }
 .o-flyout .edit-project :is(input:not([type=checkbox]),textarea):focus-visible { box-shadow: 0 0 0 1.5px #8b79cf; }
 .o-flyout .edit-project .line { padding: 2px 4px; }
-.o-flyout .edit-project .actions { justify-content: flex-end; margin: 0; }
+/* In a window a keyboard made low the form is taller than its card, and Save stays in sight at the end of it. */
+.o-flyout .edit-project .actions { position: sticky; bottom: -2px; justify-content: flex-end; margin: 0; background: var(--under,var(--fill1)); box-shadow: 0 3px 0 3px var(--under,var(--fill1)); }
 .o-flyout .edit-project .actions button { min-height: 32px; padding: 4px 11px; font-size: 13.5px; }
 .o-flyout .edit-project .actions .remove-image { margin-right: auto; }
 .o-flyout :is(.o-find,.o-write-link) :is(.logo,.project-mark) { width: 20px; height: 20px; border-radius: 6px; font-size: 10px; }
 .o-find input::-webkit-search-cancel-button { display: none; }
 /* Alone under the title a form needs no ground of its own. */
-.o-flyout > header + .edit-project:last-child { margin-bottom: 0; padding: 4px 0 0; background: none; }
+.o-flyout > header + .edit-project:last-child { --under: #fff; margin-bottom: 0; padding: 4px 0 0; background: none; overflow: visible; }
 .o-flyout > header + .edit-project:last-child :is(input:not([type=checkbox]),textarea):not(:focus-visible) { background: var(--fill1); box-shadow: none; }
 :is(.o-find,.o-write-link) input { width: 100%; min-height: 36px; padding: 0 11px; border-radius: 10px; background: #fff; box-shadow: var(--lift); outline: none; font-size: 14px; }
 :is(.o-find,.o-write-link) input:focus-visible { box-shadow: 0 0 0 1.5px #8b79cf; }
 .o-find button { justify-content: flex-start; width: 100%; gap: 10px; min-height: 34px; padding: 0 8px; border-radius: 9px; font-size: 14px; font-weight: 470; background: none; }
 .o-find button:hover { background: #0000000d; }
-.o-find button > span:not(.project-mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-find button > span:not(.project-mark) { min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .o-find input + button { margin-top: 4px; }
 .o-find small { display: block; padding: 10px; color: var(--quiet); }
 .o-write-link { padding: 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -753,13 +762,23 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-main:not([data-beside]) > .o-page { padding-top: 122px; }
 }
 @container main (max-width: 360px) { .o-row > :is(a,.o-name) > span { -webkit-line-clamp: 6; } }
+/* With the sidebar away the line of a record says more. As the page narrows it leaves to its menu what that holds too, and then says by signs alone what they are enough for. */
+@container main (max-width: 840px) { .o-lead[data-alone] .o-does > [data-do=up] { display: none; } }
+@container main (max-width: 740px) { .o-lead[data-alone] .o-does > .o-round { display: none; } }
+@container main (max-width: 680px) {
+  .o-lead .o-again, .o-lead :is(.o-return,.o-stand,.o-does > .o-chip) > span, .o-lead .o-stand > .lucide { display: none; }
+  .o-lead :is(.o-return,.o-does > .o-chip,.o-stand.trigger,.o-does > .o-act) { width: var(--key,36px); height: var(--key,36px); min-height: 0; padding: 0; justify-content: center; }
+}
+@container main (max-width: 440px) { .o-lead:has(.unsaved) .o-id > small { display: none; } }
 /* What is being written stays above the notes, and their list ends where it begins. */
 .o-main:has(.o-composer[data-active]) > .o-notes { z-index: 2; }
 @container main (max-width: 745px) { .o-main:has(.o-composer[data-active]) .o-notes-list { max-height: max(96px, min(420px, 100dvh - 440px)); } }
 /* Beside notes and on a phone the actions for picked rows take a second line rather than lose their names. */
 @container dock (max-width: 700px) {
   .o-bulk { gap: 2px; border-radius: 22px; padding: 10px 12px 10px 18px; justify-content: flex-start; flex-wrap: wrap; }
-  .o-bulk .o-act { order: -1; }
+  .o-bulk .o-act:last-child { order: -1; }
+  .o-bulk .o-act[data-danger] { display: inline-flex; align-items: center; gap: 6px; width: auto; padding-inline: 10px 12px; font-size: 14px; font-weight: 490; }
+  .o-bulk .o-act[data-danger]::after { content: attr(aria-label); }
 }
 /* Where the choices would squeeze the words, they stand under them and leave Send beside the words. */
 @container dock (max-width: 560px) {
@@ -780,6 +799,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-head.o-head.o-head.o-head > .o-proj { min-height: 44px; }
   .o-edge { display: none; }
   .o-shade { display: block; position: absolute; inset: 0; z-index: 6; min-height: 0; border-radius: 0; background: #15151b33 !important; animation: fade .2s; }
+  .o-app:has(> .o-shade) > .o-toggle { z-index: 5; }
   .o-burger { display: inline-flex; }
   .o-page.o-page { padding: 122px 18px 116px; scrollbar-gutter: auto; }
   .o-notes { inset: 112px 12px auto; width: auto; transform-origin: calc(100% - 18px) 0; }
@@ -794,14 +814,10 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-job-line:has(.o-chip) > span { flex-basis: calc(100% - 44px); }
   .o-job-line > .o-chip ~ .o-act { margin-left: auto; }
   .o-question .o-talk { padding-left: 0; }
-  .o-does .o-chip { font-size: 0; gap: 0; }
   .o-record { padding-inline: 10px; scrollbar-gutter: auto; z-index: 4; }
   .o-main:has(> .o-record)::after { z-index: 4; }
-  .o-record .o-task > .o-lead { --edge: 10px; height: 60px; margin-inline: -10px; gap: 6px; }
+  .o-record .o-task > .o-lead { --edge: 10px; --key: 38px; height: 60px; margin-inline: -10px; gap: 6px; }
   .o-does { gap: 6px; }
-  .o-lead .o-again, .o-lead .o-does > .o-round { display: none; }
-  .o-lead :is(.o-return,.o-does > .o-chip,.o-stand.trigger,.o-does > .o-act) { width: 38px; height: 38px; min-height: 0; padding: 0; justify-content: center; }
-  .o-lead :is(.o-return,.o-stand) > span, .o-lead .o-stand > .lucide, .o-lead .o-does > [data-do=up] { display: none; }
   .o-record .o-task article { padding: 12px 8px 40px; }
   .o-record .o-task .o-part + article { padding-top: 0; }
   .o-record .o-task :is(article,form) > h1 { font-size: 24px; }
@@ -810,6 +826,8 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-app:not(:has(.o-record)) > .o-toggle { top: 12px; right: 14px; width: 36px; height: 36px; border-radius: 18px; }
   .o-main:not([data-beside]) > .o-bar { height: 108px; padding-top: 7px; }
   .o-beside-in > header { height: 60px; }
+  .o-up { position: relative; }
+  .o-up::after { content: ''; position: absolute; inset: -8px -4px; }
   :is(.o-beside,.o-setup) .o-box :is(.trigger,.o-line-fact,.o-tie,.o-now,.o-outline button) { min-height: 42px; }
   .o-beside .o-box .o-tie { padding-block: 11px; }
   .o-flyout :is(.o-tie,.o-line-fact,.o-none,.option,.o-proj) { min-height: 42px; }

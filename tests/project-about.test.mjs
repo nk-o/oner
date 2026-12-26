@@ -89,8 +89,9 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   assert.deepEqual(await page.getByRole('dialog', { name: 'Shared tools of Plugins' }).getByRole('link').allTextContents(), ['TToolkit']);
   await page.keyboard.press('Escape');
 
-  // Removed by mistake, a link comes back with its note. A refused change says why and leaves what was there.
+  // Removed by mistake, a link comes back with its note, in a low window too, where the card reaches down to the message. A refused change says why and leaves what was there.
   await details('Gallery');
+  await page.setViewportSize({ width: 1280, height: 480 });
   await linked();
   const drop = async () => { await about.getByRole('button', { name: 'Edit the link to Toolkit' }).click(); await about.getByRole('button', { name: 'Remove' }).click(); };
   await drop();
@@ -102,6 +103,7 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await toast.getByRole('alert').or(toast).first().waitFor();
   await about.getByRole('link', { name: 'Toolkit' }).waitFor();
   assert.deepEqual(saved('Gallery').related, [ids.Toolkit]);
+  await page.setViewportSize({ width: 1280, height: 860 });
 
   await side.getByRole('button', { name: 'Rules for agents' }).click();
   await about.getByRole('button', { name: 'Add a rule' }).click();
@@ -115,13 +117,16 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await toast.getByText('Unsaved changes in Gallery').waitFor();
   assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
   await about.getByRole('checkbox', { name: 'Required' }).check();
-  // Refused, it says why beside the words.
+  // Refused, it says why beside the words and leaves the keyboard on Save. A window made low, as by the keyboard of a phone, keeps all of it in sight.
+  await page.setViewportSize({ width: 1280, height: 400 });
   await lost();
   await about.getByRole('button', { name: 'Save' }).click();
   await about.locator('form').getByRole('alert').waitFor();
   assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
-  await about.getByRole('button', { name: 'Save' }).click();
+  await until(() => page.evaluate(() => document.activeElement.textContent === 'Save'), 'the keyboard is still on Save');
+  await page.keyboard.press('Enter');
   await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
+  await page.setViewportSize({ width: 1280, height: 860 });
   await side.getByRole('button', { name: 'Add a repository' }).click();
   const repository = about.getByRole('textbox', { name: 'Repository' });
   await repository.fill('gallery');

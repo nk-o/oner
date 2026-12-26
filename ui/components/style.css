@@ -111,7 +111,8 @@ article h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
 .o-menu.o-about-it, .o-choose[data-find] { width: 268px; }
 .o-choose { width: 224px; }
 .o-menu .option { padding: 5px 8px; font-weight: 450; }
-.o-menu .option > span:not(.check), .o-menu .option > small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-menu .option > span:not(.check), .o-menu .option > small { flex: 1; min-width: 0; }
+.o-menu .option > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-menu .option[aria-haspopup]:has(> small) > span { flex: none; }
 .o-menu .option > small { text-align: right; font-size: 13px; }
 .o-menu .option > .lucide-chevron-right { margin: 0 -2px 0 -5px; color: #96969d; }
@@ -129,6 +130,7 @@ article h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
 .o-choose[data-find] { overflow: hidden; }
 .options { overflow-y: auto; overscroll-behavior: contain; }
 .o-seek { flex: none; width: 100%; min-height: 36px; margin: 0 0 5px; padding: 0 11px; border-radius: 11px; background: var(--fill1); outline: none; font-size: 14px; }
+.o-seek::placeholder { color: var(--quiet2); }
 .o-seek::-webkit-search-cancel-button { display: none; }
 @media (max-width: 760px) { .o-menu .option { min-height: 42px; } }
 

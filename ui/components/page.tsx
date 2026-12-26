@@ -15,25 +15,30 @@ import { RowMenu } from './menu';
 import { opened, place, tabs, useProjects, type RecordItem } from './model';
 import { Dates, Imported, Latest, Now, Outline, Private, reach, scroller, Ties, useHeadings, useOutOfSight } from './overview';
 import { Art, Kind } from './rows';
-import { leave } from './store';
+import { leave, usePanel } from './store';
 import { Unsaved } from './unsaved';
+
+// The lines of the sidebar by their place: an open record takes them away, and on the way back they are there anew. What is pressed in a card counts for the line it hangs on.
+const lines = () => [...document.querySelectorAll<HTMLElement>('.o-beside :is(a,button)')];
+const lineOf = (pressed: Element) => lines().findIndex(line => pressed.closest('.o-flyout') ? line.matches('[data-popup-open]') : line.contains(pressed));
 
 /** The list stays mounted and inert while the record has the page. Only the record starts afresh at each address. */
 export function RecordPage({page, children}: {page: string; children: ReactNode}) {
   const {item} = useProjects(), open = !!opened;
   const box = useRef<HTMLElement>(null), text = useRef<HTMLElement>(null), was = useRef(open);
-  const from = useRef<{link: HTMLElement; record?: string; keyboard: boolean}>(undefined);
-  const press = useRef({pointer: true, moved: false});
+  const from = useRef<{link?: HTMLElement | null; line: number; record?: string; keyboard: boolean}>(undefined);
+  const press = useRef({pointer: true, moved: false, line: -1});
   // Only a press that changed the page swallows its second click. Quick taps on neighbouring controls still work.
   useEffect(() => {
     const kinds = ['mousedown', 'click', 'dblclick', 'keydown'] as const;
     const note = (event: UIEvent) => {
       if (event.type === 'keydown') {
-        press.current = {pointer: false, moved: false};
+        press.current = {pointer: false, moved: false, line: -1};
         if ((event as KeyboardEvent).key === 'Tab') box.current?.setAttribute('data-keys', '');
       }
       else if (event.detail > 1 && press.current.moved) { event.preventDefault(); event.stopPropagation(); }
-      else if (event.type === 'mousedown' && event.detail < 2) press.current = {pointer: true, moved: false};
+      else if (event.type === 'mousedown' && event.detail < 2) press.current = {pointer: true, moved: false, line: -1};
+      else if (event.type === 'click') press.current.line = lineOf(event.target as Element);
     };
     for (const kind of kinds) addEventListener(kind, note, true);
     return () => { for (const kind of kinds) removeEventListener(kind, note, true); };
@@ -44,8 +49,8 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     if (!open && !previous) return;
     press.current.moved = press.current.pointer;
     if (open) {
-      const link = document.activeElement?.closest<HTMLElement>('.o-page a') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
-      if (!previous && link) from.current = {link, record: link.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !press.current.pointer};
+      const {pointer, line} = press.current, link = line < 0 ? document.activeElement?.closest<HTMLElement>('.o-page a') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a') : null;
+      if (!previous && (link || line >= 0)) from.current = {link, line, record: link?.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !pointer};
       const node = box.current!;
       node.style.setProperty('--gutter', (node.offsetWidth - node.clientWidth) / 2 + 'px');
       node.toggleAttribute('data-keys', !press.current.pointer);
@@ -61,7 +66,9 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     text.current = null;
     // A folded question changes its link back to a button; a row may also have moved to another section.
     if (back) {
-      const link = back.link.isConnected || !back.record ? back.link : document.querySelector<HTMLElement>(`.o-page [data-record="${CSS.escape(back.record)}"] :is(a,.o-name)`);
+      // A sidebar that lay over the list has gone, and its button brings it back.
+      const line = lines()[back.line], beside = line?.closest('[inert]') ? document.querySelector<HTMLElement>('.o-toggle') : line;
+      const link = beside ?? (back.link?.isConnected || !back.record ? back.link : document.querySelector<HTMLElement>(`.o-page [data-record="${CSS.escape(back.record)}"] :is(a,.o-name)`));
       const row = link?.closest<HTMLElement>('.o-row');
       if (row) {
         row.dataset.back = '';
@@ -125,14 +132,16 @@ function Facts({item, fields, editable}: {item: RecordItem; fields: Fields; edit
   // A line that was cleared stays until the record is left, so nothing under it moves.
   const shown = useRef(new Set<string>()).current;
   const rows = [fields.status, fields.priority, fields.assignee, fields.project, fields.plan].flatMap(f => f && (shown.has(f.key) || says(f) && shown.add(f.key)) ? f : []);
+  // The text of a team record comes a moment after the rest. What is made of it, and what stands below that, waits for it, so no line moves.
+  const unread = usePanel(state => state.unread), late = item.shared && !item.whole && !unread;
   return <>
     {item.working && <section><div className="o-box"><Now working={item.working}/></div></section>}
     {paper && headings.length > 1 && <section><h3>Contents</h3><div className="o-box"><Outline list={headings}/></div></section>}
-    <section><div className="o-box">{rows.map(field => editable ? <Chip key={field.key} field={field} end={field.key === 'plan' && planned.length > 1 && planned.filter(closed).length + ' of ' + planned.length}/> : <Fact key={field.key} field={field}/>)}
-      {!!parts.length && <button type="button" className="o-line-fact" onClick={() => reach(document.querySelector('.o-task .subtask-list'))}><Ring done={ready / parts.length}/><span>Subtasks</span><small>{ready} of {parts.length}</small></button>}</div></section>
-    {far && !item.question && <section><h3>Last comment</h3><div className="o-box"><Latest item={item}/></div></section>}
-    <Ties item={item}/>
-    <section className="o-last"><Dates item={item}/><Imported item={item}/></section>
+    {!(late && paper) && <section><div className="o-box">{rows.map(field => editable ? <Chip key={field.key} field={field} end={field.key === 'plan' && planned.length > 1 && planned.filter(closed).length + ' of ' + planned.length}/> : <Fact key={field.key} field={field}/>)}
+      {!!parts.length && <button type="button" className="o-line-fact" onClick={() => reach(document.querySelector('.o-task .subtask-list'))}><Ring done={ready / parts.length}/><span>Subtasks</span><small>{ready} of {parts.length}</small></button>}</div></section>}
+    {!late && <>{far && !item.question && <section><h3>Last comment</h3><div className="o-box"><Latest item={item}/></div></section>}
+      <Ties item={item}/>
+      <section className="o-last"><Dates item={item}/><Imported item={item}/></section></>}
   </>;
 }
 

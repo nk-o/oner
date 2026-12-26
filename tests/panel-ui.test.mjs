@@ -84,6 +84,15 @@ test('one application links project work and settings', {
   await page.reload();
   await page.waitForSelector('#settings-location');
   await page.getByRole('button', { name: 'Close settings' }).click();
+  // An address of a section leads to it, although what stands there loads after the page.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto(url('/settings/data'));
+  await page.waitForFunction(() => {
+    const place = document.querySelector('#settings-location');
+    return place && place.getBoundingClientRect().bottom <= place.closest('.settings-scroll').getBoundingClientRect().bottom;
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: 'Close settings' }).click();
   await page.waitForSelector('.o-composer textarea');
   assert.equal(page.url(), url('/'));
   // Moving between pages keeps the document: the page shows them from what it already loaded.
@@ -437,6 +446,12 @@ test('current work stays separate from closed work and exact search opens an arc
   await details.getByText('TEST-15', { exact: true }).waitFor();
   await details.getByText('Archived', { exact: true }).waitFor();
   await hide.tap();
+  // The archive keeps every property within reach.
+  await page.getByRole('button', { name: 'More actions' }).tap();
+  await page.getByRole('menuitem', { name: 'More', exact: true }).tap();
+  for (const name of ['Status', 'Assignee', 'Priority', 'Plan']) await page.getByRole('menuitem', { name: new RegExp('^' + name) }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Restore', exact: true }).tap();
   await until(async () => (await getProjects()).items.find(i => i.uuid === 'record-5').bucket === 'library');
   await page.getByRole('button', { name: 'Show details' }).tap();

@@ -936,6 +936,13 @@ test('Projects distinguishes matching projects and people across connected works
   assert.equal(await page.locator('.o-page .o-row').count(), 0);
   await faces.getByRole('link', { name: 'Only Alex · Field' }).click();
   await page.getByRole('link', { name: 'Verify renewal' }).waitFor();
+
+  // One press lights one face, also when the account has the same name in another workspace.
+  Object.assign(data, { me: 'Alex', account: { name: 'Alex', scope: primary.scope } });
+  await page.goto(origin);
+  await faces.getByRole('link', { name: 'Only Alex', exact: true }).click();
+  await faces.locator('[aria-current]').first().waitFor();
+  assert.deepEqual(await faces.locator('[aria-current]').evaluateAll(lit => lit.map(face => face.getAttribute('aria-label'))), ['Only Alex']);
 });
 
 // Each case starts from the same two questions and two tasks and keeps what the page saved.
@@ -987,18 +994,42 @@ test('opening a record keeps the list’s text and input in place, and hiding de
   await page.getByRole('button', { name: 'Sort and group: Priority' }).waitFor();
   await page.reload();
   await page.getByRole('button', { name: 'Show details' }).click();
-  await side.getByRole('button', { name: 'Sort by: Priority' }).waitFor();
+  const sort = side.getByRole('button', { name: 'Sort by: Priority' });
+  await sort.waitFor();
   await page.getByRole('button', { name: 'Sort and group: Priority' }).waitFor({ state: 'hidden' });
+
+  // A window that narrows under an open list keeps the line it belongs to, now over the page.
+  await sort.click();
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.waitForFunction(() => document.querySelector('.menu').getBoundingClientRect().right <= innerWidth);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Sort by: Priority');
 });
 
-test('Undo stays in reach on a record page', chromiumTest, async t => {
-  for (const size of [{ width: 1180, height: 800 }, { width: 390, height: 800 }]) {
-    const { page, writes } = await deskPage(t, size);
+test('what to do with a record and its Undo stay in reach on its page', chromiumTest, async t => {
+  // Beside a wide list of projects a record has a narrow page in a window that is not narrow.
+  for (const [width, list] of [[1180, 64], [900, 300], [390, 64]]) {
+    const { page, writes } = await deskPage(t, { width, height: 800 });
+    await page.addInitScript(list => localStorage.setItem('oner:side', list), String(list));
     await page.goto(origin + '?item=u-B-1');
-    await page.getByRole('button', { name: 'Mark done' }).click();
+    // Reopen comes where Mark done was, and the second click of a double one is not for it.
+    await page.getByRole('button', { name: 'Mark done' }).dblclick();
     await page.getByRole('button', { name: 'Undo' }).click();
     await page.getByRole('button', { name: 'Mark done' }).waitFor();
-    assert.deepEqual(writes.map(w => w.changes.status), ['Done', 'To do'], size.width + ' px');
+    assert.deepEqual(writes.map(w => w.changes.status), ['Done', 'To do'], width + ' px');
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
+  }
+});
+
+test('open notes leave the titles beside them free, with the sidebar and without it', chromiumTest, async t => {
+  const { page } = await deskPage(t, { width: 1600, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('oner:side', '256'));
+  await page.goto(origin + '?tab=backlog');
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  for (const width of [1600, 1500, 1440, 1360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForFunction(() => document.querySelector('.o-notes').getBoundingClientRect().right <= document.querySelector('.o-page .o-col').getBoundingClientRect().left);
   }
 });
 
@@ -1132,6 +1163,27 @@ test('a right click changes one task or every picked one, and Undo follows a cha
   await page.getByRole('menuitemradio', { name: 'In progress' }).click();
   await page.getByRole('button', { name: 'Undo' }).click();
   assert.deepEqual(await saved(2, 'status'), [['u-B-1', 'In progress'], ['u-B-1', 'To do']]);
+
+  // A key changes the row the keyboard is on, not one the pointer was left on, until the pointer moves again.
+  await page.goto(origin + '?tab=backlog');
+  const row = title => page.locator('.o-page .o-row', { hasText: title }), bar = page.getByRole('toolbar', { name: 'Change selected' });
+  await row('Another task').hover();
+  await row('Plain task').getByRole('link').focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('p');
+  await page.getByRole('menuitemradio', { name: 'High' }).click();
+  assert.deepEqual(await saved(1, 'priority'), [['u-B-1', 'High']]);
+  await row('Another task').hover();
+  await page.keyboard.press('p');
+  await page.getByRole('menuitemradio', { name: 'Low' }).click();
+  assert.deepEqual(await saved(1, 'priority'), [['u-B-2', 'Low']]);
+  // D does what Done in the bar does: nothing stays picked for the next change.
+  for (const title of ['Plain task', 'Another task']) await page.getByRole('button', { name: 'Select ' + title }).click();
+  await bar.waitFor();
+  await page.keyboard.press('d');
+  await bar.waitFor({ state: 'detached' });
+  assert.deepEqual((await saved(2, 'status')).sort(), [['u-B-1', 'Done'], ['u-B-2', 'Done']]);
 });
 
 test('a copied link opens team work on the web, where the whole team can read it, and local work here', chromiumTest, async t => {

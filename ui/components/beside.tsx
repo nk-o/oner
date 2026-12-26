@@ -5,36 +5,35 @@ import { PanelRight } from 'lucide-react';
 import { overlaid, Tip } from './controls';
 import { Toast } from './dock';
 import { InSidebar } from './flyout';
-import { kept } from './model';
+import { kept, opened, place, placePath } from './model';
 import { useShelf } from './shelf';
 import { usePanel } from './store';
 
-// Its own width, and the least the page keeps beside it.
-export const besideWidth = 312;
-const least = 700;
+// Its own width, and the least it leaves beside it: the page, and the notes while they are open.
+const width = 312, least = (notes: boolean) => width + (notes ? 900 : 700);
 /** Whether both fit before the page is there to be measured. */
-export const fitsAtFirst = (side: number) => innerWidth - (innerWidth <= 760 ? 0 : side) >= besideWidth + least;
+export const fitsAtFirst = (side: number) => innerWidth - (innerWidth <= 760 ? 0 : side) >= least(kept('notes') === 'on');
 export const wantedAtFirst = () => kept('beside') !== 'off';
 
-function useRoom() {
+function useRoom(notes: boolean) {
   const [fits, set] = useState(false);
   useLayoutEffect(() => {
     const app = document.querySelector<HTMLElement>('.o-app')!, list = app.querySelector<HTMLElement>('.o-left')!;
     // On a phone the project list is a drawer and takes no room.
-    const look = () => set(app.clientWidth - (getComputedStyle(list).position === 'absolute' ? 0 : list.offsetWidth) >= besideWidth + least);
+    const look = () => set(app.clientWidth - (getComputedStyle(list).position === 'absolute' ? 0 : list.offsetWidth) >= least(notes));
     const watch = new ResizeObserver(look);
     look();
     for (const part of [app, list]) watch.observe(part);
     return () => watch.disconnect();
-  }, []);
+  }, [notes]);
   return fits;
 }
 
-export function useBesideState() {
-  const fits = useRoom(), [wanted, want] = useState(wantedAtFirst), [over, setOver] = useState(false), [box, setBox] = useState<HTMLElement | null>(null);
-  // Changing the window or the rail must not hide a form that prevents leaving this page.
+export function useBesideState(notes: boolean) {
+  const fits = useRoom(notes), [wanted, want] = useState(wantedAtFirst), [over, setOver] = useState(false), [box, setBox] = useState<HTMLElement | null>(null);
+  // Changing the window or the rail must not hide a form that prevents leaving this page, nor the line an open list hangs on.
   useLayoutEffect(() => {
-    setOver(!!document.querySelector(':is(.o-beside,.o-flyout) [data-dirty]'));
+    setOver(!!document.querySelector('.o-beside [data-popup-open], :is(.o-beside,.o-flyout) [data-dirty]'));
   }, [fits]);
   const shown = fits && wanted || over;
   function turn(on = !shown) {
@@ -58,8 +57,9 @@ export function InBeside({children}: {children: ReactNode}) {
 export function Beside() {
   const {fits, shown, lifted, turn, lower, setBox} = useBeside(), {stays} = useShelf(), page = usePanel(state => state.page);
   const aside = useRef<HTMLElement>(null), toggle = useRef<HTMLButtonElement>(null), held = useRef(false);
-  // Another page starts at the top of its sidebar, and one that lay over the last page gives way to it.
-  useLayoutEffect(() => { aside.current!.scrollTop = 0; lower(); }, [page]);
+  // Another page starts at the top of its sidebar; whose work a list shows does not make it another. One that lay over the last page gives way to either.
+  useLayoutEffect(() => { aside.current!.scrollTop = 0; }, [opened ? page : placePath({...place, person: undefined, team: undefined})]);
+  useLayoutEffect(lower, [page]);
   // Over the page the sidebar is on its own: the page behind it waits, Escape puts it away and the keyboard goes back to its button.
   useEffect(() => {
     if (!lifted) return;

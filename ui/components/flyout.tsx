@@ -6,8 +6,8 @@ import { useShelf } from './shelf';
 /** Whether something stands in the sidebar. The same list opens under its button elsewhere. */
 export const InSidebar = createContext(false);
 
-/** The place beside the sidebar. A phone has none, and there it opens under the line. What grows while it is open keeps its place and moves up only as far as it must. */
-export const leftOf = (line: RefObject<HTMLElement | null>) => ({side: 'left', align: 'start', sideOffset: 6, alignOffset: -6, collisionPadding: 12, collisionAvoidance: {align: 'shift'}, anchor: () => line.current && {
+/** The place beside the sidebar. A phone has none, and there it opens under the line. What grows while it is open keeps its place and moves up only as far as it must. It stays in the window also when its line leaves it. */
+export const leftOf = (line: RefObject<HTMLElement | null>) => ({side: 'left', align: 'start', sideOffset: 6, alignOffset: -6, collisionPadding: 12, collisionAvoidance: {align: 'shift'}, sticky: true, anchor: () => line.current && {
   contextElement: line.current,
   getBoundingClientRect() {
     const {top, height} = line.current!.getBoundingClientRect(), {left, width} = line.current!.closest('.o-beside-in')!.getBoundingClientRect();

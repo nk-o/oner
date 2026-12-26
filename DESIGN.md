@@ -58,7 +58,9 @@ that out from the links, so nobody keeps a second list. There is no graph and no
 
 Today, Backlog, Documents and History show one project, a group or all projects. Opening a record
 replaces the list with a page. The list, the record and the input share an 800px reading width.
-Align the titles of projects, records and the unsorted pile. Keep a record's actions on one line.
+Align the titles of projects, records and the unsorted pile. Keep a record's actions on one line:
+as its page narrows, in a wide window too, the line leaves to its menu what that also holds, then
+shows signs without words.
 Return to the same list, scroll position and selection on close. The keyboard goes to the text,
 even when it loads later or when a dialog over it closes, then back to the row. Show the focus ring
 only for keyboard navigation.
@@ -67,7 +69,8 @@ text scrolls and its answers stay in sight.
 
 One Details button controls one right sidebar (`beside.tsx`) across lists, archives and records.
 Remember that choice on this device. The sidebar takes 312px when the middle can keep at least
-700px. Otherwise it opens over the page for this visit. Leave 44px beside it on small phones.
+700px, or 900px while notes are open. Otherwise it opens over the page for this visit. Leave 44px
+beside it on small phones.
 Use a sticky 72px header, 16px side padding, 20px between sections and 13px quiet headings. Lines
 are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned to the right.
 
@@ -83,15 +86,19 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
   document outline, priority, assignee, project, plan and subtasks where relevant. A document shows
   its status, priority and assignee only once they say something. A line that is cleared stays until
   the record is left, so nothing under it moves. Offer the last
-  comment when it scrolls out of view, then links, dates and import details. Fold topic, area,
+  comment when it scrolls out of view, then links, dates and import details. What is made of a text
+  that is still loading waits for it, with all that stands below, so no line jumps. Fold topic, area,
   milestone, labels and the import note together. Done by reports the executor. Fields save at
   once. Title and description keep Save changes and a draft.
 - When the sidebar has no column of its own, return the name and filters to the list and the
   record controls to its page. Never show a second copy beside an open column.
 - Open menus and cards to the left of the sidebar at one common edge, level with their trigger.
-  Shift up only to fit. On a phone open below or above. Only status and rows that unfold in place
-  need a down arrow. Dismiss one layer per outside press or Escape. A card or a form with unsaved
-  words stays in sight and blocks other cards and the search, even when the window changes size.
+  Shift up only to fit, and stay in the window with Save in sight when the window gets low. On a
+  phone open below or above. Only status and rows that unfold in place need a down arrow. Dismiss
+  one layer per outside press or Escape. A card or a form with unsaved words stays in sight and
+  blocks other cards and the search, even when the window changes size. An open list keeps its line
+  in sight the same way.
+- A record opened from the sidebar gives the keyboard back to the line that led to it.
 
 Settings opens in a single column up to 560px wide. Fit the content, scroll after 84% of the
 window height, and take a link to a section straight to it. Keep the close button in reach.
@@ -153,7 +160,9 @@ the words and offers Try again and Add as is.
 Notes are private, on a small card at the lower left, beside its button above the person's face; on
 a phone the button is in the top bar. The card opens and closes with its button or its cross, has no
 pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
-page stays where it is; under 1100px there is no room to give and the card lies over it. The columns, or a record on a narrow page, take its place for a while.
+page stays where it is. Notes and the sidebar stand together only where both have room, otherwise the
+sidebar gives way until the notes close. Under 1100px without a sidebar there is no room to give and
+the card lies over the page. The columns, or a record on a narrow page, take its place for a while.
 
 ## Unsaved edits
 
@@ -161,7 +170,8 @@ A quiet pill in the top bar names what stops edits from saving at all, such as a
 an ended session, and opens a list over the page. Never put a notice above the content. A change
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
 On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
-group, which stay open with a word about it while they hold text that is not saved.
+group, which stay open with a word about it while they hold text that is not saved. Beside a card of
+the sidebar it moves to the left, so its text and Undo are never covered.
 
 ## Controls
 
@@ -171,11 +181,12 @@ avatar picks another picture, which shows and saves at once, without a dialog.
 Use one menu list with signs before actions, separators between meanings and a check on the selected
 value. Search projects and long lists of people. The same field supplies the chip, submenu, selection
 bar and keyboard action. Keep shortcuts active without printing them in menus or tooltips. They go
-by the place of the key, whatever the layout, and act on the row under the pointer or the keyboard, a
-subtask too, before the record that is open. Use Base
+by the place of the key, whatever the layout, and act on the row under the pointer or the keyboard,
+whichever moved last, a subtask too, before the record that is open. Use Base
 UI portals for floating controls, short delayed tooltips and named actions. Keep a visible keyboard
 focus, a touch path for each action and Escape scoped to the innermost open control. Long menus
-scroll within the viewport. Keep the submit action visible above the software keyboard.
+scroll within the viewport and long names wrap. Keep the submit action visible above the software
+keyboard. The second press of a double click never lands on what the first one put under it.
 
 Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Group
 To do, In progress, In review and Done first, then Needs decision, Paused and Backlog, then Canceled

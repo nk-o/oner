@@ -15,8 +15,16 @@ function Storage() {
 
 export function Settings() {
   const page = useRef<HTMLDivElement>(null);
-  // An address that names a section, such as the one behind "Sign in", opens the page there.
-  useEffect(() => { if (settings) page.current!.querySelector(`[data-category="${CSS.escape(settings)}"]`)?.scrollIntoView(); }, []);
+  // An address that names a section, such as the one behind "Sign in", opens the page there. The section, or what stands above it, may load later, so the page follows it until the person takes over.
+  useEffect(() => {
+    if (!settings) return;
+    const box = page.current!, reach = () => box.querySelector(`[data-category="${CSS.escape(settings!)}"]`)?.scrollIntoView();
+    const watch = new MutationObserver(reach), hands = new AbortController(), stop = () => { watch.disconnect(); hands.abort(); };
+    reach();
+    watch.observe(box, {childList: true, subtree: true});
+    for (const name of ['wheel', 'pointerdown', 'keydown']) addEventListener(name, stop, {signal: hands.signal, passive: true});
+    return stop;
+  }, []);
   return <div className="settings-page o-settings" id="view-settings"><PanelUpdate/>
     <div className="settings-scroll" ref={page}><h1>Settings</h1>
       <section data-category="general"><Profile/></section>

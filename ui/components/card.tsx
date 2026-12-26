@@ -2,6 +2,7 @@
 import { ArrowUp, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, composerDraftVersion, homeBucket, isDocument } from '../project-model.mjs';
+import { single } from './controls';
 import { open, useDesk, working } from './desk';
 import { Article, Comment } from './detail';
 import { DraftCopy, useDraft } from './forms';
@@ -73,6 +74,8 @@ export function Does({item}: {item: RecordItem}) {
   if (!canEdit(item)) return null;
   const button = (icon: GlyphName, label: string, run: () => Promise<unknown>) =>
     <button type="button" className="o-chip" aria-label={label} data-do={icon} onClick={event => {
+      // Reopen comes where Mark done was, so the second press of a double one would take back what the first did.
+      single(event);
       void run();
       event.currentTarget.parentElement!.querySelector<HTMLElement>('[aria-label="More actions"]')?.focus({preventScroll: true});
     }}><Glyph name={icon} size={17}/><span>{label}</span></button>;

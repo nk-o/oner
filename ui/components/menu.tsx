@@ -44,8 +44,7 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
     {(visibility || !papers && !beside && archive) && <Line/>}{visibility}{!papers && !beside && archive}</>;
   if (beside) return <>
     {isNext(item) && <><Act icon="back" label="Move to the backlog" run={() => void fromNext(item)}/><Line/></>}
-    {!filed ? <>{rare}<Line/></> : visibility && <>{visibility}<Line/></>}
-    <Links item={item}/>
+    {rare}<Line/><Links item={item}/>
     {(archive || drop) && <><Line/>{archive}{drop}</>}</>;
   const first = <>
     {filed && <Act icon="restore" label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/>}
@@ -62,7 +61,7 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
     {work && !over && <><Sub field={fields.priority}/><Sub field={fields.assignee}/></>}
     {files && <Sub field={fields.section!}/>}
     {list.every(i => i.scope === item.scope) && <Sub field={fields.project}/>}
-    {filed ? visibility : <More icon="more" label="More">{rare}</More>}
+    <More icon="more" label="More">{rare}</More>
     {files && onShelf && <Act label="New section" run={act(() => setNaming({papers: list}))}/>}
     {one && <><Line/><Links item={item}/></>}
     {papers && archive && <><Line/>{archive}</>}
@@ -113,19 +112,22 @@ function Chooser({asking: {key, list, row}, close}: {asking: Asking; close: () =
 
 /** Changes a record without opening it or a menu: the row under the pointer or the keyboard, the picked ones, or the open record. */
 function Keys() {
-  const {items, item: shown} = useProjects(), {chosen, canEdit, set} = useDesk();
+  const {items, item: shown} = useProjects(), {chosen, clear, canEdit, set} = useDesk();
   const [asking, ask] = useState<Asking>();
   const run = useRef<(event: KeyboardEvent) => void>(() => {});
+  // Whether the keyboard came to its row after the pointer last moved. A pointer that only rests on another row does not mean that one.
+  const led = useRef(false);
   run.current = event => {
     const letter = letterOf(event), field = letters[letter];
     if (!field && letter !== 'd' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || overlaid() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
-    const picked = chosen.size && !opened, row = picked ? null : document.querySelector<HTMLElement>(rowAt() + ':hover') ?? document.activeElement?.closest<HTMLElement>(rowAt());
+    const held = document.activeElement?.closest<HTMLElement>(rowAt());
+    const picked = chosen.size && !opened, row = picked ? null : led.current && held || (document.querySelector<HTMLElement>(rowAt() + ':hover') ?? held);
     const list = items.filter(i => canEdit(i) && (picked ? chosen.has(recordKey(i)) : recordKey(i) === row?.dataset.record));
     // A subtask that cannot be changed does not pass the key on to the record around it.
     if (row && !list.length) return;
     const press = (selector: string) => { const button = [...document.querySelectorAll<HTMLElement>(selector)].find(b => b.checkVisibility({visibilityProperty: true})); if (button) { event.preventDefault(); button.focus({preventScroll: true}); button.click(); } return !!button; };
     if (letter === 'd') {
-      if (list.length && !list.some(paper)) { event.preventDefault(); void set(list, 'status', 'Done'); } else if (!list.length) press('.o-task [data-do=done]');
+      if (list.length && !list.some(paper)) { event.preventDefault(); void set(list, 'status', 'Done'); if (picked) clear(); } else if (!list.length) press('.o-task [data-do=done]');
     } else if (picked) press(`.o-bulk [data-field=${field}]`);
     // A page with its sidebar closed shows the status alone, so the other lists open by the actions.
     else if (!list.length) { if (!press(`:is(.o-task,.o-beside) [data-field=${field}]`) && shown && canEdit(shown) && (!paper(shown) || field === 'project')) { event.preventDefault(); ask({key: field, list: [shown]}); } }
@@ -133,8 +135,17 @@ function Keys() {
   };
   useEffect(() => {
     const key = (event: KeyboardEvent) => run.current(event);
+    let typed = false;
+    // A list that moves under a pointer that rests also sends it a move, one of no length.
+    const reach = (event: Event) => {
+      if (event.type === 'focusin') led.current = typed;
+      else if (event.type === 'keydown') typed = true;
+      else if (event.type === 'pointerdown' || (event as PointerEvent).movementX || (event as PointerEvent).movementY) led.current = typed = false;
+    };
+    const kinds = ['focusin', 'keydown', 'pointerdown', 'pointermove'];
     addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
+    for (const kind of kinds) addEventListener(kind, reach, true);
+    return () => { removeEventListener('keydown', key); for (const kind of kinds) removeEventListener(kind, reach, true); };
   }, []);
   // The row stays lit while its value is picked, so it is plain what will change.
   useEffect(() => {

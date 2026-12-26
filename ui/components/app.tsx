@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { PanelLeft, StickyNote, X } from 'lucide-react';
-import { Beside, BesideContext, besideWidth, fitsAtFirst, useBesideState, wantedAtFirst } from './beside';
+import { Beside, BesideContext, fitsAtFirst, useBesideState, wantedAtFirst } from './beside';
 import { Modal } from './controls';
 import { DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
@@ -62,14 +62,14 @@ function Shell() {
   const page = usePanel(state => state.page), waiting = usePanel(state => state.waiting);
   const {item, project, group} = useProjects();
   const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf();
-  const size = useSideWidth(), beside = useBesideState();
-  const {grouping} = useView();
+  const {grouping} = useView(), wall = place.tab === 'backlog' && grouping === 'columns';
+  const [notes, keepNotes] = useState(() => kept('notes') === 'on');
+  const size = useSideWidth(), beside = useBesideState(notes && !wall);
   const [drawer, setDrawer] = useState(false);
   const opened = !!address, here = JSON.stringify([place, agents]);
   const phone = useMedia('(max-width: 760px)');
   // A message never covers the answers to a question, so it lies above them. The open drawer covers the page, so it lies over that.
   const asks = opened && !!item?.question;
-  const wall = place.tab === 'backlog' && grouping === 'columns';
   const lost = place.project ? !project : !!place.group && !group;
   // About a page that is not there the sidebar has nothing to say.
   const nothing = !waiting && (opened ? !item : lost), docked = beside.docked && !nothing;
@@ -86,11 +86,10 @@ function Shell() {
     return () => document.removeEventListener('click', hold, true);
   });
   // Open notes stay until their cross is pressed. The columns, and a record where there is no room beside it, take their
-  // place for a while; the button brings them over the page. desk.css finds that room at the same width.
-  const roomy = useMedia(`(min-width: ${size.width + (docked ? besideWidth + 1000 : 1100)}px)`);
-  const [notes, keepNotes] = useState(() => kept('notes') === 'on');
+  // place for a while; the button brings them over the page. desk.css finds that room at the same width, and a sidebar that stands leaves it.
+  const wide = useMedia(`(min-width: ${size.width + 1100}px)`);
   const [over, setOver] = useState(false);
-  const covered = wall || opened && !roomy, shown = notes && (!covered || over);
+  const covered = wall || opened && !docked && !wide, shown = notes && (!covered || over);
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
   useEffect(() => setOver(false), [covered, page]);
   useEffect(() => { clear(); sort(false); }, [here]);

@@ -10,8 +10,17 @@ import type { Option } from './fields';
 export function useSend() {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
+  const pressed = useRef<Element>(null);
+  // A button that waits is disabled and lets go of the keyboard. It comes back to it, or to what holds the form when there is nothing more to save.
+  useEffect(() => {
+    const at = pressed.current;
+    if (busy || !at) return;
+    pressed.current = null;
+    if (document.activeElement === document.body) (at.matches(':disabled') ? at.closest<HTMLElement>('.o-pop,.o-beside,.dialog') : at as HTMLElement)?.focus({preventScroll: true});
+  }, [busy]);
   async function send(run: () => Promise<unknown>) {
     if (busy) return;
+    pressed.current = document.activeElement;
     setBusy(true);
     setError('');
     try { await run(); } catch (problem) { setError((problem as Error).message); } finally { setBusy(false); }
