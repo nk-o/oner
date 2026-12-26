@@ -1,5 +1,5 @@
 // The one row every list uses, and a question that opens in place.
-import { useDeferredValue, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { useDeferredValue, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUp, Check, ChevronDown, GripVertical } from 'lucide-react';
 import { Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
@@ -36,7 +36,11 @@ export function Section({title, count, children}: {title: ReactNode; count?: num
 }
 
 export function Fold({items, shown, children}: {items: RecordItem[]; shown: number; children: (item: RecordItem) => ReactNode}) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), {landed} = useDesk();
+  // The document placed last stays in sight past the cut, until the person folds the list again.
+  const at = items.findIndex(i => recordKey(i) === landed), was = useRef({landed: '', at: -1, shown: 0});
+  if (was.current.at !== at || was.current.landed !== landed) was.current = {landed, at, shown: all ? was.current.shown : Math.max(was.current.shown, at + 1)};
+  shown = Math.max(shown, was.current.shown);
   return <>{(all ? items : items.slice(0, shown)).map(children)}
     {items.length > shown && <button type="button" className="o-more" aria-expanded={all} onClick={() => setAll(!all)}>
       {all ? 'Show fewer' : items.length - shown + ' more'}<ChevronDown size={14}/></button>}</>;

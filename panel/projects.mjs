@@ -294,8 +294,8 @@ function organizeSections({ project: id, sections, renamed }, items, local, impo
     if (item.project !== id || !isDocument(item.kind) || !moves.has(item.groupTitle)) continue;
     const edit = arranged(item, local, importedItems), to = moves.get(item.groupTitle);
     edit.groupTitle = to;
-    // Under a new name they stay as they stand; among other documents their places say nothing.
-    if (to === null || current.includes(to)) delete edit.place;
+    // Under a new name they stay as they stand; among those of another section their places say nothing.
+    if (to === null || current.includes(to) || [...moves.values()].filter(other => other === to).length > 1) delete edit.place;
   }
   return { id, sections };
 }

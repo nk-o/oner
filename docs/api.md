@@ -158,8 +158,9 @@ owner may hide it, others get 403; `canHide` tells the page whether the reader m
 get it. A subtask of a private record reads to others with `parentId` as `null`. The assignee of a record
 must still see it, so hiding one that somebody else has answers 400. Choosing who sees a record leaves
 `updatedAt` alone. The name of its section stays private with it until someone writes the project's
-sections. Files are not covered: whoever has the address of one opens it. A personal record has no
-`visibleTo`, and neither has a server from before it; the page then offers no such choice.
+sections. Deleting that section leaves the document in it, unless the member who sees it does so. Files are
+not covered: whoever has the address of one opens it. A personal record has no `visibleTo`, and neither has
+a server from before it; the page then offers no such choice.
 
 `avatars` holds the avatars of a workspace's members as `{ revision, src }` by name. A name belongs to one
 member. The signed-in member's name (`writer`) and avatar are the person's everywhere. The app changes them in Oner Cloud.
