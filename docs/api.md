@@ -255,7 +255,7 @@ such a field is `null`. A repository without a role has the role `""`.
 | `read_record`, and `brief.record` of `start_work` | The record with its newest comments, up to 20,000 characters. `earlierComments` says how many older ones `all: "true"` adds. |
 | `create_record`, `edit_record` | `{ id, uuid, link?, title, status, updatedAt }`. |
 | `comment_record`, `create_project`, `edit_project` | `{ id }`. |
-| `read_project`, and `brief.project` of `start_work` | The project with `uses`, the ids of projects it uses, and `usesFor`, what for by those ids. In Oner Cloud `edit_project` writes both. |
+| `read_project`, and `brief.project` of `start_work` | The project with `uses`, the ids of projects it uses, and `usesFor`, what for by those ids. `edit_project` replaces `uses` and changes the notes `usesFor` names, an empty one removing its note. In Oner Cloud links to projects the member cannot see are left out and stay. |
 | `list_groups`, `create_group`, `edit_group`, `arrange_projects`, only in Oner Cloud | The groups, and changes to them and to the order of the list. |
 | `list_tasks`, only in Oner Cloud | Lines of `{ id, project, repo, outcome?, goal, next?, disposition, attempt?, closed?, updatedAt }`: `attempt` is the state of the latest one, `closed` the day. |
 

@@ -125,6 +125,23 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByText('Photo layouts').waitFor();
   await page.keyboard.press('Escape');
 
+  // What a group says shows in the details of Personal too, which nobody can edit.
+  const [{ id: group }] = projects().groups;
+  write({ action: 'group', operation: crypto.randomUUID(), id: group, rules: { phone: { text: 'Hold it in one hand' } } });
+  write({ action: 'regroup', operation: crypto.randomUUID(), project: 'personal', group });
+  await page.reload();
+  await details('Personal');
+  await about.getByRole('button', { name: 'From the group Plugins, 1' }).click();
+  await about.getByText('Hold it in one hand').waitFor();
+  await page.keyboard.press('Escape');
+  write({ action: 'regroup', operation: crypto.randomUUID(), project: 'personal', group: null });
+  // In the rail an open group is its logos alone, and the menu of each leads to its page.
+  await page.reload();
+  await page.getByRole('separator', { name: 'Sidebar width' }).press('Home');
+  await menu('Gallery', 'Open Plugins');
+  await page.locator('.o-pill', { hasText: 'Plugins' }).waitFor();
+  await page.getByRole('separator', { name: 'Sidebar width' }).press('End');
+
   // A group that is deleted while its page is open leaves the person on all projects.
   await menu('Plugins', 'Group settings');
   await nav.getByRole('link', { name: 'Plugins, 2 projects' }).click();

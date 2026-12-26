@@ -98,6 +98,12 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   inApp({ action: 'project', id: project, uses: { [tools]: 'Spades and hoses' }, rules: { beds: { text: 'Keep the beds covered' } }, repos: { 'github.com/acme/garden': { role: 'plans' } } });
   const own = await call('read_project', { id: project });
   assert.deepEqual([own.uses, own.usesFor, own.rules, own.repos], [[tools], { [tools]: 'Spades and hoses' }, { beds: { text: 'Keep the beds covered' } }, { 'github.com/acme/garden': { role: 'plans' } }]);
+  await call('edit_project', { id: project, usesFor: { [tools]: 'Spades' } });
+  assert.deepEqual((await call('read_project', { id: project })).usesFor, { [tools]: 'Spades' });
+  assert.match((await call('edit_project', { id: tools, usesFor: { [project]: 'Beds' } })).error, /not in uses/);
+  await call('edit_project', { id: project, uses: [], purpose: 'Vegetables and herbs' });
+  const changed = await call('read_project', { id: project });
+  assert.deepEqual([changed.uses, changed.usesFor, changed.purpose, changed.rules], [undefined, undefined, 'Vegetables and herbs', own.rules]);
   assert.deepEqual((await call('find_work', { repository: 'git@github.com:Acme/garden.git', about: 'water the beds' })).project, { id: project, name: 'Garden' });
   assert.deepEqual((await call('read_project', { id: project })).group, { id: group, name: 'Home', purpose: 'Outside work', rules });
   assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [undefined, 'Home', undefined]);

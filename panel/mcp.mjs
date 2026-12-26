@@ -109,12 +109,18 @@ const tools = {
       written(local({ action: 'project', operation: op, name, description: purpose ?? '' })),
   },
   edit_project: {
-    summary: 'Rename a project on this computer or change its purpose',
-    input: object({ id: string('Project id'), operation, name: string('Name'), purpose: string('Purpose') }, ['id']),
-    run: ({ id, operation: op = randomUUID(), name, purpose }) => {
+    summary: 'Change a project on this computer: its name, purpose, and the projects it uses. `uses` replaces the whole old list; `usesFor` changes only the notes it names, and an empty one removes its note',
+    input: object({ id: string('Project id'), operation, name: string('Name'), purpose: string('Purpose'), uses: { type: 'array', items: { type: 'string' }, description: 'Ids of the projects it uses' },
+      usesFor: { type: 'object', additionalProperties: { type: 'string' }, description: 'What it uses each of them for, by the id in uses, in a few words people read too' } }, ['id']),
+    run: ({ id, operation: op = randomUUID(), name, purpose, uses, usesFor = {} }) => {
       const state = local();
       const before = project(state, id);
       if (id === 'personal') refuse('Personal is built in and keeps its name.');
+      const linked = before.related ?? [], kept = uses ?? linked, stray = Object.keys(usesFor).find(other => !kept.includes(other));
+      if (stray) refuse(`usesFor: ${stray} is not in uses.`);
+      const links = { ...Object.fromEntries([...linked.filter(other => !kept.includes(other)).map(other => [other, null]), ...kept.filter(other => !linked.includes(other)).map(other => [other, ''])]), ...usesFor };
+      if (Object.keys(links).length) written(local({ action: 'project', operation: randomUUID(), id, uses: links }));
+      if (name === undefined && purpose === undefined) return { id };
       return written(local({ action: 'project', operation: op, id, name: name ?? before.name, description: purpose ?? before.description ?? '',
         before: { name: before.name, description: before.description ?? '' } }));
     },

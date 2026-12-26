@@ -1,5 +1,5 @@
 // What a project or a group is, behind its name in the top bar: what it is for, what it stands on, and what agents follow there.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { ArrowLeft, ChevronRight, Ellipsis, Pencil, Plus } from 'lucide-react';
 import { Tip, useSend } from './controls';
 import { useDesk } from './desk';
@@ -16,8 +16,12 @@ export function useWritable(project: Project) {
   return project.scope ? !!project.shared && !project.readOnly && canMove(project.scope) : /^l-[a-f0-9]{12}$/.test(project.id);
 }
 
-const Row = ({to, note, children}: {to: Project; note?: string; children?: ReactNode}) => <div className="o-link"><Tip disabled={!note || note.length < 30} label={note ?? ''}>
-  <a href={placePath({project: to.id, tab: 'today'})}><Mark id={to.id}/><span>{to.name}</span>{note && <small>{note}</small>}</a></Tip>{children}</div>;
+function Row({to, note, children}: {to: Project; note?: string; children?: ReactNode}) {
+  // Words that do not fit are read whole in the tooltip.
+  const [cut, setCut] = useState(false), measure = (event: SyntheticEvent<HTMLElement>) => setCut([...event.currentTarget.children].some(e => e.scrollWidth > e.clientWidth));
+  return <div className="o-link"><Tip disabled={!cut} label={[to.name, note].filter(Boolean).join(' · ')}>
+    <a href={placePath({project: to.id, tab: 'today'})} onPointerEnter={measure} onFocus={measure}><Mark id={to.id}/><span>{to.name}</span>{note && <small>{note}</small>}</a></Tip>{children}</div>;
+}
 
 function Fold({title, count, children}: {title: string; count?: number; children: ReactNode}) {
   const [open, set] = useState(false);
@@ -103,12 +107,12 @@ export function About({project: p}: {project: Project}) {
     {p.description ? <p>{p.description}</p> : writable && <button type="button" className="o-none" onClick={() => manage(true)}>Say what this project is for</button>}
     {/* A library opens with who depends on it, which is what a change there puts at risk. */}
     {!p.related?.length && back}<Uses key="uses" project={p} quiet={!!usedBy.length}/>{!!p.related?.length && back}
-    {(p.scope || writable) && <div className="o-folds">
+    <div className="o-folds">
       {guidance === null ? <p role="alert">Could not read the rules for agents. Reload the page to try again.</p> : (writable || !!ruled) &&
         <Fold title="Rules for agents" count={ruled}>{known && <Rules rules={rules} hint="What agents do in this project" save={writable ? rules => save({rules}) : undefined}/>}</Fold>}
       {group && !!(shared.length || group.description) && <Fold title={'From the group ' + group.name} count={shared.length}>{group.description && <p>{group.description}</p>}<Rules rules={group.rules}/></Fold>}
       {(writable || !!repos.length) && <Fold title="Repositories" count={repos.length}><Repositories list={repos} save={writable ? repos => save({repos}) : undefined}/></Fold>}
-      {!!guidance?.tasks.length && <Fold title="Agent tasks in progress" count={guidance.tasks.length}>{guidance.tasks.map((t, i) => <p key={i}>{t.goal}<small>{[t.status, t.repo, t.next].filter(Boolean).join(' · ')}</small></p>)}</Fold>}</div>}</div>;
+      {!!guidance?.tasks.length && <Fold title="Agent tasks in progress" count={guidance.tasks.length}>{guidance.tasks.map((t, i) => <p key={i}>{t.goal}<small>{[t.status, t.repo, t.next].filter(Boolean).join(' · ')}</small></p>)}</Fold>}</div></div>;
 }
 
 export function AboutGroup({group, close}: {group: Group; close: () => void}) {
