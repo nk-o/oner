@@ -385,13 +385,18 @@ test('one list holds local and team projects in the order the person drags them 
   const focused = name => until(async () => assert.equal(await row(name).evaluate(e => e === document.activeElement), true), 'the focus is on ' + name);
   await focused('Looks');
   await until(async () => assert.deepEqual((await read()).groups.map(g => [g.name, g.scope]), [['Looks', scope]]), 'the group is saved');
-  // Every place in the rail is the same square, those of an open group after a gap.
+  // Every place in the rail is the same square, those of an open group between two gaps. A folded group has none.
   const side = async width => { await page.evaluate(width => localStorage.setItem('oner:side', width), width); await page.reload(); await row('Blog').waitFor(); };
   await side('64');
-  const squares = await nav.locator('.o-proj').evaluateAll(all => all.slice(1).map(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height]; }));
+  const measure = () => nav.locator('.o-proj').evaluateAll(all => all.slice(1).map(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height]; })), squares = await measure();
   const gap = squares[3][1] - squares[2][1] - 42;
   assert.ok(gap > 4 && gap < 24, 'a gap before the group: ' + gap);
-  assert.deepEqual(squares, squares.map((_, i) => [squares[0][0], squares[0][1] + 42 * i + (i > 2 ? gap : 0), 40, 40]));
+  assert.deepEqual(squares, squares.map((_, i) => [squares[0][0], squares[0][1] + 42 * i + (i > 2 ? gap : 0) + (i > 4 ? gap : 0), 40, 40]));
+  const fold = async open => page.evaluate(open => { for (const key of Object.keys(localStorage)) if (key.startsWith('oner:group:')) localStorage.setItem(key, open); }, open);
+  await fold('');
+  await side('64');
+  assert.deepEqual(await measure(), [0, 1, 2, 3, 4].map(i => [squares[0][0], squares[0][1] + 42 * i, 40, 40]));
+  await fold('open');
   await side('260');
 
   // A local project stays out of a team's group, a team one goes in, and Undo takes it back.
