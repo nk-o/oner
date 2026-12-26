@@ -4,7 +4,7 @@ import { Check, ChevronRight, Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket, priorities, priorityLevel } from '../project-model.mjs';
 import { useAway } from './controls';
-import { open, paper, useDesk, working } from './desk';
+import { open, paper, seers, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { useSections } from './documents';
 import { archived, choices, place, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
@@ -44,7 +44,7 @@ function Links({item}: {item: RecordItem}) {
 }
 
 function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
-  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit, setNaming} = useDesk();
+  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit, canHide, setNaming} = useDesk();
   const {projects, projectLabel} = useProjects();
   const names = useShared(list), sections = useSections(list[0].project);
   const [item] = list, one = list.length === 1;
@@ -55,13 +55,14 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
   // The slash keeps sections named by a year in their order: an object lists bare numbers first.
   const section = sections.editable && list.every(i => paper(i) && !archived(i) && i.project === item.project) && <Choose label="Section" value={shared(i => '/' + (i.groupTitle ?? ''))}
     options={{...Object.fromEntries(sections.list.map(name => ['/' + name, name])), '/': 'No section'}} set={value => pick('groupTitle')(value.slice(1))}>{place.project && place.tab === 'documents' && <>{line}<Act label="New section" run={act(() => setNaming({papers: list}))}/></>}</Choose>;
+  const seen = list.every(canHide) && <Choose label="Visible to" value={shared(i => i.visibleTo ?? '')} options={seers} set={pick('visibleTo')}/>;
   // What dragging does, for touch and the keyboard. One person's documents stand apart from the rest, so there it would not show.
   const [above, below] = one && paper(item) && place.project && place.tab === 'documents' && !place.person ? sections.beside(item) : [];
   const steps = (above || below) && <>{above && <Act label="Move up" run={() => sections.stand(item, above, false)}/>}
     {below && <Act label="Move down" run={() => sections.stand(item, below, true)}/>}</>;
   if (one && (archived(item) || closed(item))) return <>{steps}
     {archived(item) ? <Act label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/> :
-      <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{section}{line}<Links item={item}/></>;
+      <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{section}{seen}{line}<Links item={item}/></>;
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
   const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i)), papers = list.some(paper);
   const places = projectsFor(projects, item);
@@ -76,7 +77,7 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
     <Choose label="Assignee" value={shared(i => i.assignee ?? '')} options={{...choices(names), '': 'Nobody'}} icon={name => name && <Initial name={name} scope={item.scope}/>} set={pick('assignee')}/>
     {list.every(i => i.scope === item.scope) && <Choose label="Project" value={shared(i => i.project)} options={Object.fromEntries(places.map(p => [p.id, projectLabel(p, places)]))}
       icon={id => <Mark id={id}/>} set={pick('project')}/>}
-    {section}
+    {section}{seen}
     {line}{one && <><Links item={item}/>{line}</>}
     {papers ? <Act label="Archive" run={act(() => void patch(list, {bucket: 'archive'}, 'Archived'))}/> :
       <Act danger label="Drop" run={act(() => void patch(family(list), {status: 'Canceled'}, one ? 'Dropped' : list.length + ' dropped'))}/>}

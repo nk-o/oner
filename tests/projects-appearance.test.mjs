@@ -512,6 +512,51 @@ test('documents are dragged or stepped to their place, within a section and into
   await page.getByText('Moved to Plans').waitFor();
 });
 
+test('a record only this person sees carries a lock, and who sees it changes from its menu', chromiumTest, async t => {
+  const scope = 'a'.repeat(64), project = 'team:' + scope + ':p-1';
+  const row = (id, title, more) => ({ id, uuid: 'u-' + id, title, project, scope, shared: true, kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], place: null, visibleTo: null, canHide: true, ...more });
+  const data = { cloud: 'signed_in', items: [row('T-1', 'Server access', { visibleTo: 'me' }), row('T-2', 'Theme checklist'), row('T-3', 'Ben wrote this', { canHide: false }), row('T-4', 'Install it', { kind: 'task', bucket: 'work', visibleTo: 'me' })],
+    projects: [{ id: project, name: 'Themes', scope, shared: true, members: null, sections: [] }], people: [], projectAliases: {},
+    workspaces: { [scope]: { name: 'Team', version: 'v1', people: ['Rae', 'Ben'], members: [{ id: 'm-1', name: 'Rae' }, { id: 'm-2', name: 'Ben' }], memberId: 'm-1', owner: 'm-2', writer: 'Rae', avatars: {} } } };
+  const page = await projectsPage(t, data);
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { me: 'Rae', ...data } });
+    const { uuid, changes } = route.request().postDataJSON();
+    data.items = data.items.map(i => i.uuid === uuid ? { ...i, ...changes } : i);
+    return route.fulfill({ json: { uuid } });
+  });
+  await page.goto(origin + '?project=' + project + '&tab=documents');
+  const locked = async names => {
+    const now = () => page.locator('.o-page .o-row:has([title="Only you can see it"]) a[aria-description="Only you can see it"]').allInnerTexts();
+    for (let i = 0; i < 100 && (await now()).join() !== names.join(); i++) await page.waitForTimeout(20);
+    assert.deepEqual(await now(), names);
+  };
+  await page.locator('.o-row').first().waitFor();
+  await locked(['Server access']);
+  const menu = async name => { await page.locator('.o-row', { hasText: name }).hover(); await page.getByRole('button', { name: 'More for ' + name, exact: true }).click(); };
+  await menu('Theme checklist');
+  await page.getByRole('menuitem', { name: 'Visible to' }).hover();
+  await page.getByRole('menuitemradio', { name: 'Only me' }).click();
+  await locked(['Server access', 'Theme checklist']);
+  await page.getByText('Only you see it now').waitFor();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await locked(['Server access']);
+  // Oner Cloud says whose choice it is: a list names no creator.
+  await menu('Ben wrote this');
+  await page.getByRole('menuitem', { name: 'Assignee' }).waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: 'Visible to' }).count(), 0);
+  await page.keyboard.press('Escape');
+
+  await page.locator('.o-row a', { hasText: 'Server access' }).click();
+  await page.locator('.o-task .o-id [title="Only you can see it"]').waitFor();
+  await page.getByRole('button', { name: 'More details' }).click();
+  await page.getByRole('combobox', { name: 'Visible to' }).or(page.getByRole('button', { name: 'Visible to' })).first().waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('searchbox', { name: 'Search projects' }).fill('install it');
+  await page.locator('#results [title="Only you can see it"]').waitFor();
+});
+
 test('a document placed past the fold of a long section stays in sight', chromiumTest, async t => {
   const paper = (n, groupTitle) => ({ id: 'S-' + n, uuid: 'u-' + n, title: 'Paper ' + n, project: 'personal', kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], groupTitle, place: null, updatedAt: '2026-01-01T00:00:00.000Z' });
   const data = { items: [...Array.from({ length: 33 }, (_, at) => paper(at + 1, 'Guides')), paper(50, 'Plans')],

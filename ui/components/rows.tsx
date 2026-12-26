@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Lock } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { Status } from './status';
 import { closed, contentLink, isDocument } from '../project-model.mjs';
@@ -24,6 +24,12 @@ export function Kind({kind, size}: {kind: string; size: number}) {
     </g>
   </svg>;
 }
+
+export const onlyMe = 'Only you can see it';
+/** A record's type, with a lock on it while nobody else sees the record. */
+export const Art = ({item, size = 27}: {item: RecordItem; size?: number}) =>
+  <span className="o-art" style={{width: size, height: size}}><Kind kind={item.kind} size={size}/>
+    {item.visibleTo && <i title={onlyMe}><Lock size={11} strokeWidth={2.4} aria-hidden="true"/></i>}</span>;
 
 export function Portrait({name, logo, src}: {name:string; logo?:boolean; src?:string}) {
   const [loaded, setLoaded] = useState('');
@@ -91,7 +97,7 @@ export function ItemRow({item, context = false, folded = false, found}: {item: R
   const executor = item.working?.executor ?? item.executor;
   const parts = folded ? subtasks(item) : [];
   const content = (title: ReactNode) => <>
-    <Kind kind={item.kind} size={21}/>
+    <Art item={item} size={21}/>
     <span className="name flex-1 min-w-0"><span>{title}</span>{meta && <small>{meta}</small>}{found && <small className="found">{found}</small>}</span>
     {executor && <span className="agent"><Agent name={executor} labeled={context || executor !== item.executor}/>
       {item.working && <small className="working">Working</small>}</span>}
@@ -102,8 +108,8 @@ export function ItemRow({item, context = false, folded = false, found}: {item: R
   // A row with subtasks holds a button, which a link cannot contain, so its title link covers the row instead.
   const hold = (event: {target: EventTarget}) => setOnProgress(!!(event.target as Element).closest('.progress'));
   const row = parts.length ? <div className="row" data-record={recordKey(item)} onPointerOver={hold} onFocus={hold}>
-    {content(<a className="cover" href={recordPath(item)}>{item.title}</a>)}
-  </div> : <a className="row" data-record={recordKey(item)} href={recordPath(item)}>{content(item.title)}</a>;
+    {content(<a className="cover" href={recordPath(item)} aria-description={item.visibleTo ? onlyMe : undefined}>{item.title}</a>)}
+  </div> : <a className="row" data-record={recordKey(item)} href={recordPath(item)} aria-description={item.visibleTo ? onlyMe : undefined}>{content(item.title)}</a>;
   return <Tip disabled={onProgress} label={[status, item.id, assignee, executor && (item.working ? 'Working: ' : 'by ') + executor].filter(Boolean).join(' · ')}>{row}</Tip>;
 }
 

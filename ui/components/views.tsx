@@ -6,9 +6,9 @@ import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid } from './controls';
 import { age, byPriority, day, lastVisit, open, time, useDesk, waiting, working } from './desk';
 import { Documents } from './documents';
-import { Art, Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
+import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
 import { archived, clean, completed, kept, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
-import { Agent, Initial, Kind, Mark } from './rows';
+import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
 import { Toast } from './dock';
 
