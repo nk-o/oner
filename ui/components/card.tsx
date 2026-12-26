@@ -42,7 +42,7 @@ function Fields({item}: {item: RecordItem}) {
   return <div className="o-fields">
     {pick('Kind', 'kind', choices(kinds))}
     {pick('Plan', 'plan', {'': 'None', ...choices(scoped.flatMap(i => i.project === item.project && i.plan || []))}, {searchable: true, custom: true})}
-    {paper && sections.editable && pick('Section', 'groupTitle', {'': 'None', ...Object.fromEntries(sections.list.map(name => [name, name]))}, {searchable: true, custom: true})}
+    {paper && sections.editable && pick('Section', 'groupTitle', {'': 'No section', ...Object.fromEntries(sections.list.map(name => [name, name]))}, {searchable: true, custom: true})}
     {!paper && pick('Main task', 'parentId', {'': 'None', ...Object.fromEntries(mains.map(i => [i.id, i.title]))},
       {searchable: true, searchText: (id: string) => id, missing: item.parentId, icon: (id: string) => { const task = mains.find(i => i.id === id); return task && <Status value={task.status}/>; }})}
     {pick('Executor', 'executor', {'': 'None', ...choices(['Codex', 'Claude Code', 'Grok', ...scoped.flatMap(i => i.executor || [])])},

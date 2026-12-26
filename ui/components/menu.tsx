@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronRight, Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket, priorities, priorityLevel } from '../project-model.mjs';
-import { away } from './controls';
+import { useAway } from './controls';
 import { open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { useSections } from './documents';
@@ -80,7 +80,7 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
 }
 
 export function RowMenu({item}: {item: RecordItem}) {
-  const trigger = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null), {popup, away} = useAway();
   const back = () => {
     if (away()) return false;
     // A row that moved to another section has a new button there, which the keyboard goes on from. Base UI
@@ -91,7 +91,7 @@ export function RowMenu({item}: {item: RecordItem}) {
     return true;
   };
   return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" ref={trigger} className="o-act" aria-label={'More for ' + item.title}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={back}><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup ref={popup} className="menu o-menu" finalFocus={back}><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
 }
 
 // Where a project or a group stands in the person's list. What dragging does, for touch and the keyboard too.
@@ -120,7 +120,7 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   const {chosen, clear, canEdit} = useDesk();
   const {nodeOf, settings, setSettings} = useShelf();
   const copy = useCopy(), links = useLinks();
-  const [spot, setSpot] = useState<Spot>();
+  const [spot, setSpot] = useState<Spot>(), {popup, away} = useAway();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const show = (event: MouseEvent) => {
@@ -145,7 +145,7 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
   return <Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
-      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}
+      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup ref={popup} className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}
         finalFocus={node ? () => away() ? false : spot!.row.isConnected || settings !== node.id && seat(project?.id ?? node.id, project?.group) : () => !away()}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
           <Act label="Group settings" run={() => setSettings(node.id)}/>{line}<Places id={node.id} node={node}/></> : node && project && <>

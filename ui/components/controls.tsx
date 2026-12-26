@@ -51,8 +51,21 @@ export function Modal({ title, open, onClose, children }: {
 export const overlaid = (popups = '[role=dialog],.menu') =>
   [...document.querySelectorAll(popups)].some(popup => !popup.hasAttribute('data-closed') && popup.checkVisibility());
 
-// Base UI returns the focus of a closing menu even when the person, or what the menu opened, has put it into a field meanwhile.
-export const away = () => document.activeElement !== document.body && !document.activeElement?.closest('.menu');
+/** Base UI returns the focus of a closing menu even when the person, or what the menu opened, has put it into a field or another menu meanwhile. `away` says so for the menu whose popup takes `popup`. */
+export function useAway() {
+  const own = useRef<Element | null>(null);
+  return {
+    // A row that moves takes its menu along before it closes, so the popup is remembered once it is gone.
+    popup: (node: Element | null) => { if (node) own.current = node; },
+    away() {
+      const {activeElement: focused, body} = document;
+      let menu = focused?.closest('.menu');
+      // A submenu belongs to the menu that holds its trigger.
+      for (let from; (from = menu && document.getElementById(menu.getAttribute('aria-labelledby') ?? '')?.closest('.menu'));) menu = from;
+      return focused !== body && menu !== own.current;
+    },
+  };
+}
 
 /** Without a trigger it opens by `state` beside the element `anchor` finds. With `above` it ends that far from the bottom of the window, however low that element is, and lies over the page where there is no room beside it. */
 export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state, above}: {

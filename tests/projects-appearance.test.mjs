@@ -293,6 +293,17 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await undo();
   await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas']);
 
+  // A menu opened while another one fades out keeps the keyboard.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const name of ['Loose sheet', 'Start a site']) {
+    await page.locator('.o-row', { hasText: name }).hover();
+    await page.getByRole('button', { name: 'More for ' + name, exact: true }).click();
+    await page.waitForTimeout(250);
+  }
+  assert.ok(await page.evaluate(() => !!document.activeElement.closest('.menu')));
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
   // A click that ends the naming still reaches what it was on.
   await menu('Ideas', 'Rename');
   await page.keyboard.type('Notes');
