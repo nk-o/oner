@@ -126,6 +126,9 @@ On a phone the toast lies over the open sidebar.
 
 ## Controls
 
+A person has one name and one avatar everywhere, their account's when signed in. In Settings a click on the
+avatar picks another picture, which shows and saves at once, without a dialog.
+
 Use the searchable picker for people and projects and the short select for fixed choices. Use Base
 UI portals for floating controls, short delayed tooltips and named actions. Keep a visible keyboard
 focus, a touch path for each action and Escape scoped to the innermost open control. Long menus

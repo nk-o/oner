@@ -252,8 +252,17 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 }
 .new-project, .name-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; }
 .name-form { margin-top: 10px; }
+.profile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 16px; margin-top: 12px; }
+.profile .name-form { grid-area: 1 / 2; margin: 0; }
+.profile > [role=alert] { grid-column: 1 / -1; margin-top: 12px; }
+.own-avatar.own-avatar { position: relative; padding: 0; border-radius: 50%; background: none; }
+.own-avatar .initial { width: 56px; height: 56px; font-size: 23px; }
+.own-avatar:hover .initial { filter: brightness(.92); }
+.own-avatar[aria-busy=true] .initial { opacity: .6; }
+.camera { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: white; box-shadow: var(--lift); }
+.remove-avatar { grid-column: 2; justify-self: start; margin-left: -10px; font-size: 13px; color: var(--quiet); }
 .new-project input, .name-form input { flex: 1; min-width: 0; padding: 10px 12px; background: var(--soft); border-radius: 11px; }
-.new-project [role=alert], .name-form [role=alert] { flex-basis: 100%; }
+.new-project [role=alert], .name-form p { flex-basis: 100%; }
 form.edit-project { display: grid; gap: 8px; margin-block: 14px; }
 .access { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .access label { display: flex; align-items: center; gap: 6px; }

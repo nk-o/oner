@@ -1,7 +1,7 @@
 // A project's details: who sees it, what it is for, its links, and the rules its agents follow.
 import { useEffect, useState } from 'react';
 import { Picker, useSend } from './controls';
-import { ImageButton } from './images';
+import { LogoButton } from './images';
 import { cap, placePath, useProjects, type Project, type Rule, type Workspace } from './model';
 import { ruling } from '../project-model.mjs';
 import { External, Mark, ProjectRow } from './rows';
@@ -165,7 +165,7 @@ export function GroupInfo({node, close}: {node: Node; close: () => void}) {
     <h2><Cover node={node}/>{group.name}</h2>
     <small>{!team ? 'Only on this device' : group.personal ? 'Only you see it' + (space!.owner === space!.memberId ? ' until you set your order for the team' : '') :
       'Shared with everyone in ' + team + ' who sees a project in it' + (writable ? '' : `. Only ${space!.members?.find(m => m.id === space!.owner)?.name ?? 'its owner'} can change it`)}</small>
-    {writable && <ImageButton group={group} action="logo" current={group.logo} name={group.name}/>}
+    {writable && <LogoButton group={group} current={group.logo} name={group.name}/>}
     {group.description && <p>{group.description}</p>}
     {writable && <EditAbout kind="group" hint="What these projects are for" name={group.name} description={group.description} fresh={group.name === 'New group'}
       save={(name, description, was) => edit(group.id, {...(name.trim() !== was.name && {name: name.trim()}), ...(description !== was.description && {description})})}/>}
@@ -216,7 +216,7 @@ export function ProjectInfo({project}: {project:Project}) {
     <h2><Mark id={project.id}/>{project.name}</h2>
     <small>{!project.scope ? 'Edits and new records stay on this device.' :
       project.shared && !team?.readOnly ? access ?? 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team') : 'Read only'}</small>
-    <ImageButton key={project.id} project={project} action="logo" current={project.logo} name={project.name}/>
+    <LogoButton key={project.id} project={project} current={project.logo} name={project.name}/>
     {project.description && <p>{project.description}</p>}
     {editable(project) && <EditAbout key={project.id} kind="project" hint="What this project is for" name={project.name} description={project.description}
       save={(name, description) => organize({action:'project', id:project.id, name, description, before:{name:project.name, description:project.description ?? ''}})}/>}
