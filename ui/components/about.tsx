@@ -1,5 +1,5 @@
 // What a project or a group is, behind its name in the top bar: what it is for, what it stands on, and what agents follow there.
-import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ChevronRight, Ellipsis, Pencil, Plus } from 'lucide-react';
 import { Tip, useOneForm, useSend } from './controls';
 import { useDesk } from './desk';
@@ -17,10 +17,16 @@ export function useWritable(project: Project) {
 }
 
 function Row({to, note, children}: {to: Project; note?: string; children?: ReactNode}) {
-  // Words that do not fit are read whole in the tooltip.
-  const [cut, setCut] = useState(false), measure = (event: SyntheticEvent<HTMLElement>) => setCut([...event.currentTarget.children].some(e => e.scrollWidth > e.clientWidth));
-  return <div className="o-link"><Tip disabled={!cut} label={[to.name, note].filter(Boolean).join(' · ')}>
-    <a href={placePath({project: to.id, tab: 'today'})} onPointerEnter={measure} onFocus={measure}><Mark id={to.id}/><span>{to.name}</span>{note && <small>{note}</small>}</a></Tip>{children}</div>;
+  // Words that do not fit are read whole in the tooltip, which has to be on before the pointer comes.
+  const [cut, setCut] = useState(false), row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const link = row.current!.querySelector('a')!, measure = () => setCut([...link.children].some(e => e.scrollWidth > e.clientWidth)), size = new ResizeObserver(measure);
+    measure();
+    size.observe(link);
+    return () => size.disconnect();
+  }, [to.name, note]);
+  return <div className="o-link" ref={row}><Tip disabled={!cut} label={[to.name, note].filter(Boolean).join(' · ')}>
+    <a href={placePath({project: to.id, tab: 'today'})}><Mark id={to.id}/><span>{to.name}</span>{note && <small>{note}</small>}</a></Tip>{children}</div>;
 }
 
 function Fold({title, count, children}: {title: string; count?: number; children: ReactNode}) {
@@ -125,9 +131,9 @@ export function About({project: p}: {project: Project}) {
 
 export function AboutGroup({group, close}: {group: Group; close: () => void}) {
   const {projects} = useProjects(), {setSettings} = useShelf(), tools = toolsOf(group.id, projects), rules = Object.keys(group.rules).length;
-  const settings = () => { close(); setSettings(group.id); };
-  return <div className="o-about"><header><h2>{group.name}</h2><Tip label="Group settings"><button type="button" className="o-act" aria-label="Group settings" onClick={settings}><Ellipsis size={18}/></button></Tip></header>
-    {group.description ? <p>{group.description}</p> : (!group.scope || group.mine) && <button type="button" className="o-none" onClick={settings}>Say what these projects are for</button>}
+  const settings = (telling = false) => { close(); setSettings(group.id, telling); };
+  return <div className="o-about"><header><h2>{group.name}</h2><Tip label="Group settings"><button type="button" className="o-act" aria-label="Group settings" onClick={() => settings()}><Ellipsis size={18}/></button></Tip></header>
+    {group.description ? <p>{group.description}</p> : (!group.scope || group.mine) && <button type="button" className="o-none" onClick={() => settings(true)}>Say what these projects are for</button>}
     {!!tools.length && <section><h3>Shared tools</h3>{tools.map(t => <Row key={t.project.id} to={t.project} note={t.users === t.of ? 'Used by all ' + t.of : `Used by ${t.users} of ${t.of}`}/>)}</section>}
     {!!rules && <div className="o-folds"><Fold title="Rules for agents in every project here" count={rules}><Rules rules={group.rules}/></Fold></div>}</div>;
 }

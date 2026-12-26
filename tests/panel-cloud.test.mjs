@@ -342,6 +342,11 @@ test('one list holds local and team projects in the order the person drags them 
   const menu = async (name, ...path) => { await row(name).click({ button: 'right' }); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
   const open = async () => { await page.goto(url('/')); await row('Personal').waitFor(); };
   const toast = page.locator('.o-toast'), places = async (...ids) => { const { order } = await read(); return ids.map(id => order[id]); };
+  // A lock marks what only this person sees, not what they share with some of the team.
+  for (const [name, members] of [['Blog', []], ['Icons', ['m-2']]]) await write({ action: 'access', project: id[name], members, ...team });
+  await open();
+  await until(async () => assert.deepEqual(await nav.locator('[data-project]:has(.o-lock)').evaluateAll(all => all.map(e => e.getAttribute('aria-label'))), ['Blog']), 'the lock');
+  for (const name of ['Blog', 'Icons']) await write({ action: 'access', project: id[name], members: null, ...team });
   await open();
   // Until the first move the list sorts itself: what is next, then the last changed.
   await lists('Personal Fonts Icons Themes Blog');

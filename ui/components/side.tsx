@@ -11,10 +11,18 @@ import { navigate, wake } from './store';
 import { GroupInfo, NewProject } from './project';
 import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
+// The second press of a double one would land on whatever the first has opened under it. The keyboard clicks too, without a count.
+function single(event: MouseEvent) {
+  if (!event.detail) return;
+  const names = ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'pointerup', 'mouseup', 'click'], stop = new AbortController();
+  for (const name of names) addEventListener(name, event => { if (event instanceof MouseEvent && event.type === 'click' && !event.detail) return; event.preventDefault(); event.stopImmediatePropagation(); if (event.type === 'click') stop.abort(); }, {capture: true, passive: false, signal: stop.signal});
+  setTimeout(() => stop.abort(), 400);
+}
+
 function AddProject({children}: {children: ReactElement}) {
   const {group} = useShelf();
   return <Pop label="New project" align="start" trigger={children}>{close => <><NewProject done={close}/>
-    <button type="button" className="o-new-group" onClick={() => { close(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
+    <button type="button" className="o-new-group" onClick={event => { single(event.nativeEvent); close(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
 }
 
 // What the person keeps out of sight, by workspace when there are several places to keep a project.
@@ -124,6 +132,8 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     size.observe(box);
     return () => size.disconnect();
   }, [toast, drawer]);
+  // The group whose settings open is in sight, also a new one at the end of a long list.
+  useEffect(() => { if (settings) seat(settings)?.scrollIntoView({block: 'nearest'}); }, [settings]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
   const rail = width === railWidth && !drawer;
   const start = useRef<{x: number; width: number} | null>(null);

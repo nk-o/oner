@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Picker, useOneForm, useSend } from './controls';
 import { LogoButton } from './images';
-import { cap, place, placePath, useProjects, type Project, type Rule, type Workspace } from './model';
+import { cap, others, place, placePath, useProjects, type Project, type Rule, type Workspace } from './model';
 import { ruling } from '../project-model.mjs';
 import { Mark } from './rows';
 import { Cover, seat, useShelf, type Node } from './shelf';
@@ -53,8 +53,8 @@ export function NewProject({done}: {done: () => void}) {
 function accessLabel(project: Project, cloud?: Workspace) {
   if (project.members === undefined || !cloud) return;
   if (project.members === null) return 'Everyone in ' + cloud.name + ' can see it';
-  const others = (cloud.members ?? []).filter(m => m.id !== cloud.memberId && project.members!.includes(m.id)).map(m => m.name);
-  return others.length ? 'Shared with ' + others.join(', ') : 'Only you can see it';
+  const names = others(project, cloud)?.map(m => m.name);
+  return names?.length ? 'Shared with ' + names.join(', ') : 'Only you can see it';
 }
 
 function ChangeAccess({project,cloud}: {project: Project; cloud: Workspace}) {
@@ -63,7 +63,7 @@ function ChangeAccess({project,cloud}: {project: Project; cloud: Workspace}) {
   const [members,setMembers] = useState(current);
   const {busy, error, send} = useSend();
   if (!open) return <button className="edit-project image-action" onClick={() => { setMembers(current); setOpen(true); }}>Change access</button>;
-  return <form className="edit-project" onSubmit={event => {
+  return <form className="edit-project" data-dirty={String(members && members.toSorted()) !== String(current && current.toSorted()) ? '' : undefined} onSubmit={event => {
     event.preventDefault();
     void send(async () => { await organize({action:'access', project:project.id, team:cloud.version, members}); setOpen(false); });
   }}>
@@ -94,8 +94,8 @@ function MoveProject({project,cloud}: {project: Project; cloud: Workspace}) {
   </form>;
 }
 
-// The name and description of a project or a group. With `fresh` the form is open at once: a new group is named there, and a project is told what it is for. `was` is what the form opened with.
-function EditAbout({kind, hint, save, fresh = false, ...now}: {kind: 'project' | 'group'; hint: string; name: string; description?: string; save: (name: string, description: string, was: {name: string; description?: string}) => Promise<unknown>; fresh?: boolean}) {
+// The name and description of a project or a group. With `fresh` the form is open at once, on that field. `was` is what the form opened with.
+function EditAbout({kind, hint, save, fresh, ...now}: {kind: 'project' | 'group'; hint: string; name: string; description?: string; save: (name: string, description: string, was: {name: string; description?: string}) => Promise<unknown>; fresh?: 'name' | 'description'}) {
   const [was,setWas] = useState(fresh ? now : undefined);
   const [name,setName] = useState(now.name);
   const [description,setDescription] = useState(now.description ?? '');
@@ -105,8 +105,8 @@ function EditAbout({kind, hint, save, fresh = false, ...now}: {kind: 'project' |
     event.preventDefault();
     void send(async () => { await save(name, description, was); setWas(undefined); });
   }}>
-    <input aria-label={cap(kind) + ' name'} value={name} maxLength={200} required autoFocus={fresh && kind === 'group'} onFocus={event => { if (fresh && kind === 'group') event.target.select(); }} onChange={event => setName(event.target.value)}/>
-    <textarea aria-label={cap(kind) + ' description'} placeholder={hint} value={description} maxLength={5000} autoFocus={fresh && kind === 'project'}
+    <input aria-label={cap(kind) + ' name'} value={name} maxLength={200} required autoFocus={fresh === 'name'} onFocus={event => { if (fresh === 'name') event.target.select(); }} onChange={event => setName(event.target.value)}/>
+    <textarea aria-label={cap(kind) + ' description'} placeholder={hint} value={description} maxLength={5000} autoFocus={fresh === 'description'}
       onChange={event => setDescription(event.target.value)}/>
     <div className="actions"><button type="button" disabled={busy} onClick={() => setWas(undefined)}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
@@ -162,17 +162,17 @@ function DeleteGroup({node, team, close}: {node: Node; team?: string; close: () 
 // A group's settings: what its projects share, and with them everyone and every agent working there. A group only one person
 // sees says nothing to agents, or those of two people would work on one project by different rules.
 export function GroupInfo({node, close}: {node: Node; close: () => void}) {
-  const {workspace} = useProjects(), {edit, canMove} = useShelf();
+  const {workspace} = useProjects(), {edit, canMove, telling} = useShelf();
   const group = node.group!, space = workspace(group.scope), team = space?.name, writable = canMove(group.scope) && (!group.scope || !!group.mine);
   const guests = node.list.filter(p => ruling(p) !== group.id).map(p => p.name);
   const ruled = Object.keys(group.rules).length;
   return <div className="info">
     <h2><Cover node={node}/>{group.name}</h2>
-    <small>{!team ? 'Only on this device' : group.personal ? 'Only you see it' + (space!.owner === space!.memberId ? ' until you set your order for the team' : '') :
+    <small>{!team ? 'Only on this device' : group.personal ? 'Only you see it' + (space!.owner === space!.memberId ? ' until you set your order for the team, and then it can have rules' : '') :
       'Shared with everyone in ' + team + ' who sees a project in it' + (writable ? '' : `. Only ${space!.members?.find(m => m.id === space!.owner)?.name ?? 'its owner'} can change it`)}</small>
     {writable && <LogoButton group={group} current={group.logo} name={group.name}/>}
     {group.description && <p>{group.description}</p>}
-    {writable && <EditAbout kind="group" hint="What these projects are for" name={group.name} description={group.description} fresh={group.name === 'New group'}
+    {writable && <EditAbout kind="group" hint="What these projects are for" name={group.name} description={group.description} fresh={group.name === 'New group' ? 'name' : telling ? 'description' : undefined}
       save={(name, description, was) => edit(group.id, {...(name.trim() !== was.name && {name: name.trim()}), ...(description !== was.description && {description})})}/>}
     {!group.personal && (writable || !!ruled) && <><h3>Rules for agents in every project here</h3>
       <Rules rules={group.rules} hint="What agents do in every project here" save={writable ? rules => edit(group.id, {rules}) : undefined}/></>}
@@ -192,7 +192,7 @@ export function ProjectInfo({project, writable, done}: {project: Project; writab
       project.shared && !team?.readOnly ? access ?? 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team') : 'Read only'}</small>
     <LogoButton project={project} current={project.logo} name={project.name}/>
     {project.description && <p>{project.description}</p>}
-    {writable && <EditAbout kind="project" hint="What this project is for" name={project.name} description={project.description} fresh={!!done}
+    {writable && <EditAbout kind="project" hint="What this project is for" name={project.name} description={project.description} fresh={done && 'description'}
       save={(name, description, was) => amend(project, {...(name.trim() !== was.name && {name: name.trim()}), ...(description !== (was.description ?? '') && {description})}, {name: was.name, description: was.description ?? ''}).then(done)}/>}
     {access && team && !team.readOnly && <ChangeAccess project={project} cloud={team}/>}
     {cloud && !project.scope && (writable || project.id === 'personal') && <MoveProject project={project} cloud={cloud}/>}

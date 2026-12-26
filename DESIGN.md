@@ -34,7 +34,8 @@ below a group's they would read as part of it. The sidebar starts as a 64px rail
 border; its edge shows only under the pointer and drags out to names, between 208 and 380px. Every item of
 the rail, a folded group, the notes button and the person's face included, is the same 40px square, 2px
 from the next. A red dot means the project waits on a person, a blue ring that an agent works in it; the
-tooltip says how many wait, never the list. A group and More carry the mark of what is inside them, so
+tooltip says how many wait, never the list. A small lock after the name means only the person sees the
+project; one shared with some of the team has none, and its details name them. A group and More carry the mark of what is inside them, so
 nothing out of sight waits unheard. Below 760px the sidebar is a drawer.
 
 A group keeps projects together, a new one only for the person who made it, until the owner sets their

@@ -87,13 +87,7 @@ export function Pop({trigger, tip, anchor, label, children, side, align = 'end',
   // A dialog or a row's menu opened from here, such as the logo editor, lies outside the popover and must not close it.
   // Nor does the message with the Undo of what was changed there: over the page it would move away under the press.
   const said = (event: Event) => [event.target, (event as FocusEvent).relatedTarget].some(at => at instanceof Element && at.closest(anchor ? '.o-heard' : '.o-toast'));
-  // The second click of a double one neither closes what the first opened by state nor takes the focus from its field.
-  const again = (reason: string, event: Event) => {
-    if (!anchor || reason !== 'outside-press' || (event as UIEvent).detail < 2) return false;
-    popup.current?.querySelector('input')?.focus();
-    return true;
-  };
-  return <Popover.Root open={open} onOpenChange={(next, {event, reason}) => { if (next || !overlaid('.dialog,.menu') && !said(event) && !again(reason, event)) setOpen(next); }}>
+  return <Popover.Root open={open} onOpenChange={(next, {event}) => { if (next || !overlaid('.dialog,.menu') && !said(event)) setOpen(next); }}>
     {button && tip ? <Tip disabled={open} side={side} label={tip}>{button}</Tip> : button}
     <Popover.Portal><Popover.Positioner className="overlay" anchor={anchor && (() => { const at = anchor(); return at?.closest('.o-item') ?? at; })} side={side} align={align} sideOffset={8} collisionPadding={{top: 12, left: 12, right: 12, bottom: above ?? 12}} {...(above && {sticky: true, collisionAvoidance: {side: 'shift', align: 'shift'}})}>
       <Popover.Popup ref={popup} initialFocus={still ? popup : undefined} className={'o-pop ' + className} aria-label={label} finalFocus={anchor && (() => anchor() as HTMLElement | null)}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</Popover.Popup>

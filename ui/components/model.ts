@@ -234,3 +234,6 @@ function readRecords(data: Snapshot) {
 export type Data = ReturnType<typeof projectData>;
 export const Context = createContext<(Data & {drafts: Drafts; save: Save}) | null>(null);
 export const useProjects = () => useContext(Context)!;
+
+/** The other members who see a team project, when it is not open to the whole workspace. */
+export const others = (project: Project, team?: Workspace) => project.members && team?.members ? team.members.filter(m => m.id !== team.memberId && project.members!.includes(m.id)) : undefined;

@@ -1,9 +1,9 @@
 // The project list as the person keeps it: the team's order and groups with their own changes, and what stays out of sight.
 import { createContext, useContext, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { ChevronRight, Ellipsis, Wrench } from 'lucide-react';
+import { ChevronRight, Ellipsis, Lock, Wrench } from 'lucide-react';
 import { Pop, Tip } from './controls';
 import { day, isLive, open, time, useDesk, waiting, working } from './desk';
-import { kept, placePath, useProjects, type Group, type Project, type Rank, type Rule, type Snapshot } from './model';
+import { kept, others, placePath, useProjects, type Group, type Project, type Rank, type Rule, type Snapshot } from './model';
 import { Mark, Portrait } from './rows';
 import { change, post } from './store';
 
@@ -85,7 +85,7 @@ function useShelfState() {
   const {show, toast} = useDesk();
   // `leaving` holds the groups whose deletion is on its way, `last` the last move that offers Undo.
   const held = useRef<string[]>([]), leaving = useRef(new Set<string>()), last = useRef<{text: string; about: (string | null | undefined)[]; undo: () => void}>(undefined);
-  const [settings, set] = useState<string>();
+  const [settings, set] = useState<string>(), [telling, tell] = useState(false);
   const queued = new Set(next.map(n => (n.scope ?? '') + n.uuid));
   const byProject = Map.groupBy(items, i => i.project);
   const entries = projects.map(p => {
@@ -116,10 +116,10 @@ function useShelfState() {
   const rest = nodes.filter(n => !shown.includes(n)).sort((a, b) => a.name.localeCompare(b.name));
   const ids = main.map(n => n.id);
 
-  /** Opens a group's settings, or closes them. While they hold words that are not saved, they stay. */
-  function setSettings(id?: string) {
-    if (id === settings || !unsaved()) set(id);
-    else if (id) warn();
+  /** Opens a group's settings, with `telling` on what its projects are for, or closes them. While they hold words that are not saved, they stay. */
+  function setSettings(id?: string, telling = false) {
+    if (id === settings || !unsaved()) { set(id); tell(telling); }
+    else if (id || !toast?.undo) warn();
   }
   const warn = () => show({text: 'Unsaved changes in ' + (nodeOf(settings) ?? project)?.name});
   /** Whether what is open stays open for the words in it that are not saved. It says so, unless that would take an Undo away. */
@@ -212,7 +212,7 @@ function useShelfState() {
     kept('group:' + id, 'open');
     move([id, ...list], {make: {id, name: 'New group', scope, shared: !!scope, description: '', rules: {}, mine: true, personal: !!scope}, into: list.map(project => [project, id]),
       order: {...ranked(left.toSpliced(at < 0 ? left.length : from?.id === first ? at : at + 1, 0, id), [id], ranks), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}}, 'Group made');
-    if (!unsaved()) set(id);
+    if (!unsaved()) { set(id); tell(false); }
   }
   /** Takes a project out of its group, to the place after it. */
   function leave(id: string) {
@@ -290,7 +290,7 @@ function useShelfState() {
     projects: data.projects.map(p => p.scope === scope ? {...p, group: p.teamGroup ?? undefined} : p)}), () => write({action: 'order', reset: true}, 'team:' + scope + ':'));
   // A project outside any group would read as part of the group above it, so those stand first.
   const lines = [...shown.filter(n => !n.group), ...shown.filter(n => n.group)];
-  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, settings, setSettings, stays};
+  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, settings, telling, setSettings, stays};
 }
 
 const ShelfContext = createContext<ReturnType<typeof useShelfState>>(null!);
@@ -370,10 +370,10 @@ const Dots = ({name}: {name: string}) => <button type="button" className="o-act"
 }}><Ellipsis size={18}/></button>;
 
 export function ProjectLine({project: p, rail}: {project: Entry; rail?: boolean}) {
-  const {project} = useProjects(), drag = useDrag(p.id);
-  return <div className="o-item"><Tip disabled={!rail && !told([p])} side="right" label={[rail && p.name, told([p])].filter(Boolean).join(' · ')}>
-    <a className="o-proj" data-project={p.id} href={placePath({project: p.id, tab: 'today'})} aria-label={p.name} aria-current={p.id === project?.id ? 'page' : undefined} {...drag}>
-      <Mark id={p.id}/><span>{p.name}</span><Sign list={[p]}/></a></Tip>{!rail && <Dots name={p.name}/>}</div>;
+  const {project, workspace} = useProjects(), drag = useDrag(p.id), mine = others(p, workspace(p.scope))?.length === 0 ? 'Only you can see it' : undefined;
+  return <div className="o-item"><Tip disabled={!rail && !told([p]) && !mine} side="right" label={[rail && p.name, told([p]), mine].filter(Boolean).join(' · ')}>
+    <a className="o-proj" data-project={p.id} href={placePath({project: p.id, tab: 'today'})} aria-label={p.name} aria-description={mine} aria-current={p.id === project?.id ? 'page' : undefined} {...drag}>
+      <Mark id={p.id}/><span>{p.name}</span>{mine && !rail && <Lock className="o-lock" size={13}/>}<Sign list={[p]}/></a></Tip>{!rail && <Dots name={p.name}/>}</div>;
 }
 
 function Inside({node}: {node: Node}) {

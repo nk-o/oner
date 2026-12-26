@@ -106,9 +106,9 @@ function Shell() {
   // What a project or a group is lies over the page, and over it what a change made there says, with its Undo.
   const carded = about[0] && !!(project || group) || !!arranged && !drawer;
   const card: Pick<ComponentProps<typeof Pop>, 'still'|'align'|'className'|'state'> = {still: true, align: 'start', className: 'o-slip', state: [about[0], on => { if (on || !stays()) about[1](on); }]};
-  // A link beside the card or in it would take the words being written there with the project they are about.
+  // A link beside the card, in it, or beside the settings of a group would take the words being written there along.
   useEffect(() => {
-    if (!about[0]) return;
+    if (!about[0] && !arranged) return;
     const hold = (event: MouseEvent) => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target as Element).closest('a[href]:not([target])') || !stays()) return;
       event.preventDefault();
@@ -134,7 +134,7 @@ function Shell() {
   return <div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark} notes={phone ? undefined : {shown, set: setNotes}}/>
     <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined} style={{'--tall': record.tall} as CSSProperties}>
-      <div className="o-bar" inert={under && phone}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
+      <div className="o-bar" inert={under && phone}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => { if (!stays()) setDrawer(true); }}><PanelLeft size={18}/></button>
           {project && <Pop label="About this project" {...card} trigger={<button type="button" className="o-pill"><Mark id={project.id}/><span>{project.name}</span><ChevronDown size={15}/></button>}>
             <About project={project}/></Pop>}
           {group && <Pop key={group.id} label="About this group" {...card} trigger={<button type="button" className="o-pill"><span>{group.name}</span><ChevronDown size={15}/></button>}>{close =>

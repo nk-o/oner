@@ -142,6 +142,17 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByText('Photo layouts').waitFor();
   await page.keyboard.press('Escape');
 
+  // A note that does not fit is read whole at the first hover.
+  const long = 'Builds the layouts, checks them in a browser and packs what goes to the store';
+  write({ action: 'project', operation: crypto.randomUUID(), id: ids.Gallery, uses: { [ids.Toolkit]: long } });
+  await page.reload();
+  await details('Gallery');
+  await about.getByRole('link', { name: 'Toolkit' }).hover();
+  await page.locator('.tooltip', { hasText: long }).waitFor();
+  await page.mouse.move(1200, 700);
+  await page.keyboard.press('Escape');
+  if (await about.isVisible()) await page.keyboard.press('Escape');
+
   // What a group says shows in the details of Personal too, which nobody can edit.
   const [{ id: group }] = projects().groups;
   write({ action: 'group', operation: crypto.randomUUID(), id: group, rules: { phone: { text: 'Hold it in one hand' } } });
@@ -161,6 +172,13 @@ test('a person arranges projects by hand: a group with a page of its own, what t
 
   // A group that is deleted while its page is open leaves the person on all projects.
   await menu('Plugins', 'Group settings');
+  // A link beside the settings does not take words that are not saved along.
+  await page.getByRole('button', { name: 'Edit group' }).click();
+  await page.getByRole('textbox', { name: 'Group name' }).fill('Add-ons');
+  await nav.getByRole('link', { name: 'Slider' }).click();
+  await toast.getByText('Unsaved changes in Plugins').waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Group name' }).inputValue(), 'Add-ons');
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await nav.getByRole('link', { name: 'Plugins, 2 projects' }).click();
   await menu('Plugins', 'Group settings');
   await page.getByRole('button', { name: 'Delete group' }).click();
