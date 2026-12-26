@@ -436,7 +436,10 @@ test('documents are dragged or stepped to their place, within a section and into
   await drag('Gamma', row('Echo'), .8);
   await page.getByText('Not now. Moved to Plans').waitFor();
   refuse = false;
+  // Its section comes back first, its place there after it.
+  const settled = page.waitForResponse(r => r.request().postData()?.includes('"action":"documents"'));
   await undo();
+  await settled;
   await shows('Gamma Beta', 'Delta Echo', 'Alpha');
 
   // A server from before places still files documents, and offers no order it would not keep.
@@ -655,7 +658,7 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   await page.route('**/api/workspace?*', route => {
     asked.push(new URL(route.request().url()).searchParams.get('project'));
     return route.fulfill({ json: { purpose: '', repos: [{ repo: 'github.com/acme/studio', role: '' }, { repo: 'git@github.com:acme/site.git', role: 'Website' }], tasks: [{ goal: 'Ship the page', repo: 'nk-o/oner', status: 'In progress' }],
-      rules: [{ text: 'Ask first', mandatory: false }, { text: 'Run the tests', mandatory: true, roles: ['developer'], when: 'before a pull request' }] } });
+      rules: [{ key: 'ask', text: 'Ask first', mandatory: false }, { key: 'tests', text: 'Run the tests', mandatory: true, roles: ['developer'], when: 'before a pull request' }] } });
   });
   // The Workspace page's old address opens every project.
   await page.goto(origin + '?view=workspace');
@@ -676,13 +679,17 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   await page.evaluate(() => { window.stayed = true; });
   await list.getByRole('link', { name: 'Studio' }).click();
   await page.locator('.o-pill').click();
-  await page.locator('.info .rule').first().waitFor();
+  await page.getByRole('button', { name: 'Rules for agents, 2' }).click();
+  await page.locator('.o-about .rule').first().waitFor();
   assert.equal(await page.evaluate(() => window.stayed), true);
-  assert.equal(await page.getByRole('button', { name: 'Change access' }).count(), 1);
   assert.deepEqual(asked, [primary.id.split(':').at(-1)]);
-  assert.deepEqual(await page.locator('.info .rule').allInnerTexts(),
-    ['Required Run the tests\ndeveloper · before a pull request', 'Advice Ask first\nAll roles']);
+  assert.deepEqual(await page.locator('.o-about .rule').allInnerTexts(),
+    ['Run the tests\ndeveloper · before a pull request', 'Ask first\nAdvice']);
+  await page.getByRole('button', { name: 'Agent tasks in progress, 1' }).click();
   await page.getByText('In progress · nk-o/oner', { exact: true }).waitFor();
+  // A repository the cloud cannot turn into a link still shows, once.
+  await page.getByRole('button', { name: 'Repositories, 2' }).click();
+  assert.deepEqual(await page.locator('.o-repo code').allTextContents(), ['git@github.com:acme/site.git']);
   // A slow answer keeps the form from sending twice, and a refusal stands in it.
   let sent = 0, answer;
   await page.route('**/api/projects', route => {
@@ -690,6 +697,7 @@ test('the sidebar lists team and local projects, and a team project shows its ru
     sent++;
     answer = () => route.fulfill({ status: 409, json: { error: 'The team changed.' } });
   });
+  await page.getByRole('button', { name: 'Manage project' }).click();
   await page.getByRole('button', { name: 'Change access' }).click();
   await page.locator('.info').getByRole('button', { name: 'Save' }).click();
   const saving = page.getByRole('button', { name: 'Saving…' });
@@ -699,8 +707,6 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   await answer();
   await page.locator('.info [role=alert]', { hasText: 'The team changed.' }).waitFor();
   assert.equal(sent, 1);
-  // A repository the cloud cannot turn into a link still shows, once.
-  assert.deepEqual(await page.locator('.info code').allTextContents(), ['git@github.com:acme/site.git']);
 
   for (const [cloud, action] of [['signed_out', 'Sign in for team projects'], ['expired', 'Sign in again']]) {
     const local = await projectsPage(t, { ...data, cloud, workspaces: {}, projects: data.projects.filter(p => !p.scope) });
@@ -720,6 +726,7 @@ test('Projects hides the only workspace name while keeping project and person se
 
   await page.goto(origin + '?project=' + primary.id);
   await page.locator('.o-pill').click();
+  await page.getByRole('button', { name: 'Manage project' }).click();
   await page.getByRole('button', { name: 'Add logo' }).click();
   await page.getByText('Shared with default', { exact: true }).waitFor();
   await page.waitForFunction(() => document.activeElement.closest('.dialog'));

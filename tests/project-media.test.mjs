@@ -123,6 +123,7 @@ test('logo preview stays private until saved and another tab cannot replace it f
   for (const page of [a, b]) {
     await page.goto(c.base + '/projects?project=personal');
     await page.locator('.o-pill').tap();
+    await page.getByRole('button', { name:'Manage project' }).tap();
     await page.getByRole('button', { name:'Add logo' }).tap();
     await page.waitForFunction(() => document.activeElement.closest('.dialog'));
     await page.locator('.image-editor input').setInputFiles(file);
