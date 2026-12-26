@@ -327,6 +327,94 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await shows(['Rules']);
 });
 
+test('documents are dragged or stepped to their place, within a section and into another, and Undo puts them back', chromiumTest, async t => {
+  const paper = (id, title, groupTitle, day) => ({ id, uuid: 'u-' + id, title, project: 'personal', kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], groupTitle, place: null, updatedAt: `2026-01-0${day}T00:00:00.000Z` });
+  const data = { items: [paper('S-1', 'Alpha', 'Guides', 5), paper('S-2', 'Beta', 'Guides', 4), paper('S-3', 'Gamma', 'Guides', 3), paper('S-4', 'Delta', 'Plans', 2), paper('S-5', 'Echo', 'Plans', 1)],
+    projects: [{ id: 'personal', name: 'Studio', sections: ['Guides', 'Plans', 'Rules'] }], people: ['Rae'], workspaces: {}, projectAliases: {} };
+  const page = await projectsPage(t, data);
+  let refuse = false;
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { me: 'Rae', ...data } });
+    if (refuse) return route.fulfill({ status: 409, json: { error: 'Not now' } });
+    const { action, uuid, changes, places } = route.request().postDataJSON();
+    data.items = data.items.map(i => action === 'documents' ? i.uuid in places ? { ...i, place: places[i.uuid] } : i : i.uuid === uuid ? { ...i, ...changes, place: null } : i);
+    return route.fulfill({ json: { id: 'personal' } });
+  });
+  await page.goto(origin + '?project=personal&tab=documents');
+  const now = () => page.locator('.o-page .o-section').evaluateAll(all => all.map(s => [...s.querySelectorAll('.o-row a > span')].map(x => x.textContent).join(' ')));
+  // The page shows a change at once, and the server then holds the same.
+  const held = () => data.projects[0].sections.map(name => data.items.filter(i => i.groupTitle === name)
+    .sort((a, b) => (a.place ?? -1) - (b.place ?? -1) || b.updatedAt.localeCompare(a.updatedAt)).map(i => i.title).join(' '));
+  const shows = async (...list) => {
+    for (const read of [now, held]) {
+      for (let i = 0; i < 100 && (await read()).join('|') !== list.join('|'); i++) await page.waitForTimeout(20);
+      assert.deepEqual(await read(), list);
+    }
+  };
+  const row = name => page.locator('.o-row', { hasText: name });
+  const drag = async (name, onto, y, seen) => {
+    const from = await row(name).boundingBox(), to = await onto.boundingBox();
+    await page.mouse.move(from.x + 90, from.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 90, from.y + 30, { steps: 3 });
+    // The first move over a row only enters it; the next one, a pixel on, is over it.
+    for (const x of [90, 91]) await page.mouse.move(to.x + x, to.y + to.height * y, { steps: 5 });
+    const marks = () => page.locator('[data-over]').evaluateAll(all => all.map(x => [x.querySelector('a > span')?.textContent ?? '', x.dataset.over]));
+    // The page hears of the pointer over it a frame later.
+    for (let i = 0; seen && i < 50 && (await marks()).join() !== seen.join(); i++) await page.waitForTimeout(20);
+    if (seen) assert.deepEqual(await marks(), seen);
+    await page.mouse.up();
+    assert.equal(await page.locator('[data-over],[data-carried],.o-carried').count(), 0);
+  };
+  const undo = () => page.getByRole('button', { name: 'Undo' }).click();
+  await shows('Alpha Beta Gamma', 'Delta Echo', '');
+
+  await drag('Alpha', row('Gamma'), .8, [['Gamma', 'after']]);
+  await shows('Beta Gamma Alpha', 'Delta Echo', '');
+  // Beside itself it would stay where it is, so nothing is offered.
+  await drag('Gamma', row('Beta'), .8, []);
+  await drag('Alpha', row('Delta'), .8, [['Delta', 'after']]);
+  await shows('Beta Gamma', 'Delta Alpha Echo', '');
+  await page.getByText('Moved to Plans').waitFor();
+  await undo();
+  await shows('Beta Gamma Alpha', 'Delta Echo', '');
+  // The heading takes it first, and an empty section takes it whole.
+  await drag('Alpha', page.locator('.o-section > h2', { hasText: 'Plans' }), .5, [['Delta', 'before']]);
+  await shows('Beta Gamma', 'Alpha Delta Echo', '');
+  await drag('Alpha', page.locator('.o-section', { hasText: 'Rules' }), .5, [['', 'into']]);
+  await shows('Beta Gamma', 'Delta Echo', 'Alpha');
+
+  const menu = async (name, item) => { await row(name).hover(); await page.getByRole('button', { name: 'More for ' + name, exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+  await menu('Gamma', 'Move up');
+  await shows('Gamma Beta', 'Delta Echo', 'Alpha');
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Gamma');
+  // A document moved by its menu, or left without its section, comes back to its place as well.
+  await row('Beta').hover();
+  await page.getByRole('button', { name: 'More for Beta', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Section' }).hover();
+  await page.getByRole('menuitemradio', { name: 'Plans' }).click();
+  await shows('Gamma', 'Beta Delta Echo', 'Alpha');
+  await page.getByText('Moved to Plans').waitFor();
+  await undo();
+  await shows('Gamma Beta', 'Delta Echo', 'Alpha');
+
+  refuse = true;
+  await drag('Gamma', row('Echo'), .8);
+  await page.getByText('Not now').waitFor();
+  await shows('Gamma Beta', 'Delta Echo', 'Alpha');
+  refuse = false;
+
+  // A server from before places still files documents, and offers no order it would not keep.
+  data.items = data.items.map(({ place: _, ...i }) => i);
+  await page.reload();
+  await row('Gamma').hover();
+  await page.getByRole('button', { name: 'More for Gamma', exact: true }).click();
+  assert.equal(await page.getByRole('menuitem', { name: /^Move (up|down)$/ }).count(), 0);
+  await page.keyboard.press('Escape');
+  await drag('Gamma', row('Echo'), .8, [['Delta', 'into']]);
+  await page.getByText('Moved to Plans').waitFor();
+});
+
 test('a task page lists its open subtasks, adds more and picks its main task', chromiumTest, async t => {
   const record = (id, title, extra = {}) => ({ id, uuid: 'u-' + id, title, project: 'personal', kind: 'task', bucket: 'work',
     status: 'To do', description: '', comments: [], ...extra });

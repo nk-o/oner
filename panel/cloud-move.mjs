@@ -20,7 +20,7 @@ function derived(...parts) {
 const cut = (value, max) => typeof value === 'string' && value.trim() ? value.slice(0, max) : null;
 // What a move sends of a project's records, to notice a change made while it ran.
 const fingerprint = ({ items, projects }, project) => JSON.stringify([projects.find(p => p.id === project)?.sections, items.filter(item => item.project === project)
-  .map(({ uuid, updatedAt, groupTitle, comments, attachments }) => [uuid, updatedAt, groupTitle, comments.length, attachments?.length ?? 0])]);
+  .map(({ uuid, updatedAt, groupTitle, place, comments, attachments }) => [uuid, updatedAt, groupTitle, place, comments.length, attachments?.length ?? 0])]);
 const sectionName = value => cut(value, 200)?.trim() ?? null;
 const personalMedia = /\/project-media\/personal\/([a-f0-9]{64}\.(?:png|jpg|webp|gif|mp4|webm|mov))/g;
 
@@ -65,7 +65,7 @@ export async function moveProject(body) {
     // Agent activity is a log of local runs; Oner Cloud has no field to mark it, so it stays here.
     const records = local.items.filter(item => item.project === project.id && !item.agentActivity)
       .sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
-    const moved = new Map();
+    const moved = new Map(), places = {};
     for (const item of records) {
       const kind = kinds.includes(item.kind) ? item.kind : 'task';
       const fields = { project: cloud.id, title: item.title.slice(0, 500), description: (await relink(item.description ?? '')).slice(0, 200_000), kind };
@@ -98,6 +98,8 @@ export async function moveProject(body) {
         const before = Object.fromEntries(Object.keys(changes).map(key => [key, was(key)]));
         await api('PATCH', `/api/records/${id}`, { body: { operation: own('edit', item.uuid, changes), before, changes } });
       }
+      // An Oner Cloud from before places names none.
+      if (item.place != null && created.place !== undefined) places[id] = item.place;
       for (const [index, comment] of item.comments.entries()) {
         if (!present(comment.body)) continue;
         // The app writes as the person; only an import keeps the agent that wrote a comment for them.
@@ -114,6 +116,7 @@ export async function moveProject(body) {
         await api('POST', `/api/records/${id}/attachments`, { body: { operation: own('attach', item.uuid, file.localFile ?? file.url, file.title), name: file.title || 'File', ...(key ? { key } : { url: link }) } });
       }
     }
+    if (Object.keys(places).length) await api('PATCH', `/api/projects/${encodeURIComponent(cloud.id)}/documents`, { body: { places } });
     for (const { uuid } of local.next) if (moved.has(uuid)) await api('POST', '/api/next', { body: { record: moved.get(uuid) } });
     const place = projects().order[project.id];
     if (place !== undefined) await api('POST', '/api/order', { body: { order: { [cloud.id]: place } } });

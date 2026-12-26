@@ -41,8 +41,8 @@ const cleanFields = fields => Object.fromEntries(Object.entries(fields).map(([ke
 // An answer's own lists stay when empty: no matches is an answer too.
 const withoutEmpty = answer => Object.fromEntries(Object.entries(answer).filter(([, value]) => value !== null && value !== undefined).map(([key, value]) => [key, clean(value)]));
 
-const line = ({ id, title, kind, status, project, assignee, priority, parentId, groupTitle, working, question, updatedAt }) => ({ id, title, kind, status, project, assignee,
-  priority: priorityLevel(priority), parentId, groupTitle: isDocument(kind) ? groupTitle : null, working: working?.executor, question: question?.text.slice(0, 200), updatedAt: updatedAt?.slice(0, 10) });
+const line = ({ id, title, kind, status, project, assignee, priority, parentId, groupTitle, place, working, question, updatedAt }) => ({ id, title, kind, status, project, assignee,
+  priority: priorityLevel(priority), parentId, groupTitle: isDocument(kind) ? groupTitle : null, place, working: working?.executor, question: question?.text.slice(0, 200), updatedAt: updatedAt?.slice(0, 10) });
 const receipt = ({ id, uuid, title, status, updatedAt }) => ({ id, uuid, title, status, updatedAt });
 
 // The newest comments whose text fits; a long record's older ones come with `all`.
@@ -126,6 +126,15 @@ const tools = {
     run: ({ id, sections, renamed }) => {
       project(local(), id);
       return written(local({ action: 'sections', project: id, sections, renamed }));
+    },
+  },
+  order_documents: {
+    summary: 'Order the documents of a project within their sections. search_records shows where each one stands as `place`. To move a document to another section, change its groupTitle with edit_record first',
+    input: object({ id: string('Project id'), places: { type: 'object', additionalProperties: { type: ['number', 'null'] },
+      description: "By a document's id or uuid: its place in its section, the lowest first, such as 0, 1, 2 for all of them. null stands before every placed one, the latest changed first. Documents you leave out keep theirs" } }, ['id', 'places']),
+    run: ({ id, places }) => {
+      project(local(), id);
+      return written(local({ action: 'documents', project: id, places }));
     },
   },
   find_work: {
