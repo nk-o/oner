@@ -67,17 +67,16 @@ function TeamOrder({scope, what, close}: Asked & {close: () => void}) {
 }
 
 function Me() {
-  const {me, workspaces, workspaceLabel} = useProjects(), {own} = useShelf();
+  const {me, account, workspaceLabel} = useProjects(), {own} = useShelf();
   const [asked, ask] = useState<Asked>();
-  const [team] = Object.entries(workspaces).filter(([, w]) => w.writer);
-  const name = team?.[1].writer ?? me;
-  return <><Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={team?.[0]}/><span>{name}</span></Menu.Trigger>
+  const name = account?.name ?? me;
+  return <><Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={account?.scope}/><span>{name}</span></Menu.Trigger>
     <Menu.Portal><Menu.Positioner className="overlay" side="top" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
       <Menu.LinkItem closeOnClick href={settingsPath()} className="option">Settings</Menu.LinkItem>
       {own.map(({scope, leads, back}) => { const team = workspaceLabel(scope) ?? 'the team'; return <Fragment key={scope}>
         {leads && <Menu.Item className="option" onClick={() => ask({scope, what: 'share'})}>Set my order for {team}</Menu.Item>}
         {back && <Menu.Item className="option" onClick={() => ask({scope, what: 'reset'})}>Back to {team}’s order</Menu.Item>}</Fragment>; })}
-      {team && <Menu.Item className="option" onClick={() => void wake()}>Refresh team projects</Menu.Item>}
+      {account && <Menu.Item className="option" onClick={() => void wake()}>Refresh team projects</Menu.Item>}
       <Menu.LinkItem closeOnClick href={agentToggle()} className="option">{agents ? 'Hide agent activity' : 'Show agent activity'}</Menu.LinkItem>
     </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
     <Modal title={asked?.what === 'reset' ? 'Back to the team’s order' : 'Set my order for the team'} open={!!asked} onClose={() => ask(undefined)}>{asked && <TeamOrder {...asked} close={() => ask(undefined)}/>}</Modal></>;

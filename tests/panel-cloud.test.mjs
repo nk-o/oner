@@ -930,6 +930,60 @@ test('a member starts from the team’s order and keeps only what they change', 
   await own({ Den: .5, Fig: 1, Ash: 2 }, { Fig: 'Den', Ash: 'Den' });
 });
 
+test('one name and avatar, set in Settings, show on team and personal work and replace the old ones', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE), browser = await launch(chromium, cookie);
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const scope = createHash('sha256').update(cloudUrl).digest('hex'), team = { ...(await read()).workspaces[scope] };
+  const project = `team:${scope}:${projectSeed.id}`, mine = 'bbbbbbbb-0000-4000-8000-000000000002';
+  await post('/api/projects', { action: 'edit', uuid: recordSeed.uuid, project, team: team.version,
+    before: { assignee: (await state()).records[recordSeed.uuid].assignee }, changes: { assignee: team.writer } });
+  await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'On it.', project, team: team.version });
+  await post('/api/projects', { action: 'comment', uuid: mine, id: randomUUID(), text: 'Mine too.' });
+  const people = async () => { const data = await read(); return { me: data.me, team: data.workspaces[scope].people, local: data.people, avatars: Object.keys(data.workspaces[scope].avatars), avatar: data.avatar?.src }; };
+  const profile = page.locator('.setting-row').first(), name = page.getByRole('textbox', { name: 'Your name' });
+  const rename = async to => { await name.fill(to); await name.press('Enter'); };
+
+  // An avatar from before the sign-in is offered, and goes to the team only when saved.
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const { panelId } = await (await fetch(url('/api/panel'))).json();
+  const local = await fetch(url('/api/projects'), { method: 'POST', headers: { 'X-Token': token, 'X-Profile': panelId, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'avatar', project: 'personal', uuid: randomUUID(), operation: randomUUID(), previous: null, image: png }) });
+  assert.equal(local.status, 200);
+  await page.goto(url('/settings'));
+  await profile.getByText('Your avatar is only on this device').waitFor();
+  assert.deepEqual((await people()).avatars, []);
+  await page.getByRole('button', { name: 'Add avatar' }).click();
+  await page.locator('.image-editor canvas').waitFor();
+  await page.getByRole('button', { name: 'Save image' }).click();
+  await profile.locator('img').waitFor();
+  assert.deepEqual((await people()).avatars, [team.writer]);
+
+  await rename('Robin Member');
+  await page.getByText('Someone else here is already called Robin Member').waitFor();
+  assert.equal((await people()).me, 'Me');
+  await rename('Alexa');
+  await profile.getByText('Alexa').waitFor();
+  assert.deepEqual({ ...await people(), avatar: undefined }, { me: 'Alexa', team: ['Alexa', 'Robin Member'], local: ['Alexa'], avatars: ['Alexa'], avatar: undefined });
+  await page.locator('.o-me img').waitFor({ state: 'attached' });
+  for (const [path, said] of [[`/task/${recordSeed.id}`, 'On it.'], ['/local/task/ON-1', 'Mine too.']]) {
+    await page.goto(url(path));
+    const comment = page.locator('.comment').filter({ hasText: said }).last();
+    await comment.getByText('Alexa').waitFor();
+    await comment.locator('img.initial').waitFor();
+  }
+
+  await page.goto(url('/settings'));
+  await page.getByRole('button', { name: 'Change avatar' }).click();
+  await page.getByRole('button', { name: 'Remove avatar' }).click();
+  await page.getByRole('button', { name: 'Confirm removal' }).click();
+  await page.getByRole('button', { name: 'Add avatar' }).waitFor();
+  assert.deepEqual([(await people()).avatars, (await people()).avatar], [[], undefined]);
+});
+
 test('a busy minute in the cloud keeps the team data the page has', async () => {
   await fetch(`${cloudUrl}/__busy?on=1`);
   const data = await read();

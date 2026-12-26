@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { request } from './settings-api';
+import { usePanel } from './store';
 
 type CloudState = {
   status: 'signed_in' | 'signed_out' | 'expired'; address: string;
@@ -11,6 +12,7 @@ export function Cloud() {
   const [state, setState] = useState<CloudState>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const account = usePanel(state => state.data?.account);
   const waiting = Boolean(state?.signing && !state.signing.error);
   async function act(body?: { action: 'login' | 'logout' }) {
     setBusy(true);
@@ -28,7 +30,7 @@ export function Cloud() {
   return <>
     <h2>Oner Cloud</h2>
     <p id="cloud-status" role={state?.status === 'expired' ? 'alert' : 'status'}>
-      {!state ? 'Reading sign-in…' : state.status === 'signed_in' ? <>Signed in as {state.member?.name}<small>{state.member?.email}</small></> :
+      {!state ? 'Reading sign-in…' : state.status === 'signed_in' ? <>Signed in as {account?.name ?? state.member?.name}<small>{state.member?.email}</small></> :
         state.status === 'expired' ? 'Your session expired. Sign in again to see team projects.' :
         'Not signed in. Projects show what is on this computer.'}
     </p>
