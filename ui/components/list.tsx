@@ -5,14 +5,12 @@ import { Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { RowMenu } from './menu';
 import { opened as address, recordKey, recordPath, useProjects, type RecordItem } from './model';
-import { Initial, Kind, Mark, SubtaskCount } from './rows';
+import { Art, Initial, Mark, onlyMe, SubtaskCount } from './rows';
 import { leave } from './store';
 
 export type Type = 'bug' | 'idea' | 'task' | 'document';
 export const typeNames: Record<Type, string> = {bug: 'Bugs', idea: 'Ideas', task: 'Tasks', document: 'Documents'};
 export const typeOf = ({kind}: Pick<RecordItem, 'kind'>) => (kind === 'reference' ? 'document' : kind) as Type;
-export const Art = ({item, size = 27}: {item: RecordItem; size?: number}) =>
-  <span className="o-art" style={{width: size, height: size}}><Kind kind={item.kind} size={size}/></span>;
 export const Spin = () => <i className="o-spin" aria-hidden="true"/>;
 
 // The project closes the row: its name where there is room, its logo where there is not.
@@ -95,7 +93,7 @@ export function Row({item, end, order, loose, plain, home}: {item: RecordItem; e
     {order && <i className="o-grip" aria-hidden="true"><GripVertical size={14}/></i>}
     {editable && !plain ? <button type="button" className="o-pick" aria-pressed={on} aria-label={'Select ' + item.title} onClick={pick}>
       <Art item={item}/><b><Check size={15} strokeWidth={2.6}/></b></button> : <span className="o-pick"><Art item={item}/></span>}
-    <a href={recordPath(item)}><span>{item.title}</span></a>
+    <a href={recordPath(item)} aria-description={item.visibleTo ? onlyMe : undefined}><span>{item.title}</span></a>
     {!plain && <SubtaskCount item={item}/>}
     <span className="o-end">{item.agentActivity && <small>Agent</small>}{home && <Place item={item}/>}{end}
       {!plain && others && <span role="img" aria-label={others} title={others}><Initial name={others} scope={item.scope}/></span>}</span>

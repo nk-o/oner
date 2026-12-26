@@ -93,6 +93,9 @@ title and fields while its text is read.
   documents under No section, last. Inside a section the latest changed lead until a person puts a document
   somewhere, by dragging or from its menu; after that they stay as they were left, and a new one comes on
   top. None of this changes when a document was last changed.
+- A record only the person sees carries a small lock on its type artwork, in every list, on its panel and in
+  search. Its menu and More details say who sees it, only to someone who may change that, and never on this
+  computer's own records, which nobody else sees anyway.
 - What is dragged in a list goes along as a small chip with its name, and what it leaves behind fades. A
   line shows where it lands, a filled section that it goes inside. Where it stands already nothing shows.
 - History shows the last 30 days by day. The archive is one quiet link with a count at its end, and

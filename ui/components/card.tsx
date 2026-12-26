@@ -3,13 +3,13 @@ import { ArrowUp, ChevronRight, Ellipsis, GitPullRequest, X } from 'lucide-react
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { buckets, closed, composerDraftVersion, homeBucket, isDocument, kinds, priorities, priorityLevel, relatedItem } from '../project-model.mjs';
 import { Picker, Pop, Summary } from './controls';
-import { age, open, useDesk, working } from './desk';
+import { age, open, seers, useDesk, working } from './desk';
 import { Article, Comment, CopyPrompt } from './detail';
 import { useSections } from './documents';
 import { DraftCopy, useDraft } from './forms';
-import { Art, Replies } from './list';
+import { Replies } from './list';
 import { agents, archived, choices, current, isOpen, recordPath, useProjects, when, type RecordItem } from './model';
-import { Agent, External, Initial, ProjectPicker, ProjectRow } from './rows';
+import { Agent, Art, External, Initial, ProjectPicker, ProjectRow } from './rows';
 import { Status, statusOptions } from './status';
 import { leave, readAgain, usePanel } from './store';
 
@@ -21,7 +21,7 @@ const {archive: _, ...openBuckets} = buckets;
 
 function Fields({item}: {item: RecordItem}) {
   const {items, originals, projects, original, subtasks, parentOf} = useProjects();
-  const {set: change, canEdit} = useDesk();
+  const {set: change, canEdit, canHide} = useDesk();
   const editable = canEdit(item), main = parentOf(item), sections = useSections(item.project), paper = isDocument(item.kind);
   const set = (key: string) => (value: string) => void change([item], key, value);
   const scoped = items.filter(i => i.scope === item.scope && current(i));
@@ -30,7 +30,7 @@ function Fields({item}: {item: RecordItem}) {
   const mains = scoped.filter(i => i.project === item.project && i !== item && i.id && !below.has(i) && !isDocument(i.kind));
   if (main && !mains.includes(main)) mains.push(main);
   const field = (name: string, node: ReactNode) => node && <div className="o-field"><small>{name}</small>{node}</div>;
-  const pick = (label: string, key: 'kind' | 'plan' | 'groupTitle' | 'parentId' | 'executor' | 'bucket', options: Record<string, string>, more = {}) => field(label, editable ?
+  const pick = (label: string, key: 'kind' | 'plan' | 'groupTitle' | 'parentId' | 'executor' | 'bucket' | 'visibleTo', options: Record<string, string>, more = {}) => field(label, editable ?
     <Picker label={label} value={item[key] ?? ''} options={options} onChange={key === 'groupTitle' ? name => sections.file([item], name) : set(key)} {...more}/> : item[key] && <span>{options[item[key]] ?? item[key]}</span>);
   const text = (name: string, value?: ReactNode) => field(name, value && <span>{value}</span>);
   const links = new Map<string, {id: string; other?: RecordItem}>();
@@ -48,6 +48,7 @@ function Fields({item}: {item: RecordItem}) {
     {pick('Executor', 'executor', {'': 'None', ...choices(['Codex', 'Claude Code', 'Grok', ...scoped.flatMap(i => i.executor || [])])},
       {searchable: true, custom: true, icon: (name: string) => name && <Agent name={name} size={16}/>})}
     {pick('Filed in', 'bucket', item.openSubtasks ? openBuckets : buckets)}
+    {canHide(item) && pick('Visible to', 'visibleTo', seers)}
     {text('Added', [item.createdAt && age(item.createdAt) + ' ago', item.creator && 'by ' + item.creator].filter(Boolean).join(' '))}
     {text('Updated', when(item.updatedAt))}{!(paper && sections.editable) && text(paper ? 'Section' : 'Topic', item.groupTitle)}{text('Area', item.area)}{text('Milestone', item.milestone)}
     {text('Labels', item.labels?.join(', '))}{text('Import note', item.reason)}

@@ -39,6 +39,8 @@ export const working = (i: RecordItem) => open(i) && !waiting(i) && (!!i.working
 export const isLive = (i: RecordItem) => open(i) && !!i.working;
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
+/** Who may see a record, by what `visibleTo` holds. */
+export const seers = {'': 'Everyone in the project', me: 'Only me'};
 /** `about` names the projects and groups an Undo needs. */
 export type Naming = {from?: string; papers?: RecordItem[]};
 type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]} | null;
@@ -48,8 +50,8 @@ export const useDesk = () => useContext(DeskContext);
 
 const stored = (item: RecordItem, key: string) =>
   key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;
-// Filing a document in a section does not change it, so its date stays.
-const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(Object.keys(values).join() !== 'groupTitle' && {updatedAt: new Date().toISOString()}),
+// Filing a document in a section, or choosing who sees a record, does not change it, so its date stays.
+const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(!Object.keys(values).every(key => key === 'groupTitle' || key === 'visibleTo') && {updatedAt: new Date().toISOString()}),
   ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === 'priority' ? priorityOf(value) : value ?? undefined])),
   ...('status' in values && {statusType: undefined}),
   // In another section it stands first until it gets a place there.
@@ -86,6 +88,11 @@ function useDeskState() {
   const pile = (test: (i: RecordItem) => boolean) => fold(items.filter(i => test(i) && here(i) && theirs(i)));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
   const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
+  // Hiding a record takes it from everyone else, so only who added it or the workspace's owner may.
+  function canHide(i: RecordItem) {
+    const team = workspace(i.scope);
+    return i.visibleTo !== undefined && canEdit(i) && (i.visibleTo === 'me' || i.creator === team?.writer || !!team?.owner && team.owner === team.memberId);
+  }
   // A dropped main task takes the open work inside it along.
   const family = (list: RecordItem[]) => [...new Set(list.flatMap(i => [i, ...subtasks(i).filter(open)]))].filter(canEdit);
 
@@ -147,6 +154,7 @@ function useDeskState() {
     if (key === 'assignee') return (many ? many + 'given to ' : 'Given to ') + (value || 'nobody');
     if (key === 'project') return (many ? many + 'moved to ' : 'Moved to ') + (projectFor(value)?.name ?? 'another project');
     if (key === 'groupTitle') return value ? (many ? many + 'moved to ' : 'Moved to ') + value : (many ? many + 'taken' : 'Taken') + ' out of ' + (list.length > 1 ? 'their sections' : list[0].groupTitle);
+    if (key === 'visibleTo') return value ? 'Only you see ' + (many ? 'them' : 'it') + ' now' : 'Everyone in the project sees ' + (many ? 'them' : 'it') + ' now';
     if (key === 'bucket') return 'Filed in ' + buckets[value as keyof typeof buckets];
     const name = fields[key] ?? cap(key);
     if (!value) return many ? name + ' cleared on ' + list.length : name + ' cleared';
@@ -365,7 +373,7 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, settle, arrange, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
+    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, settle, arrange, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 

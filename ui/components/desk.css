@@ -188,7 +188,8 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-more .lucide-chevron-down { transition: rotate .15s; }
 .o-more[aria-expanded=true] .lucide-chevron-down { rotate: 180deg; }
 .o-section ~ .o-more { margin: 24px 0 0 -10px; }
-.o-art { display: grid; place-items: center; flex: none; }
+.o-art { position: relative; display: grid; place-items: center; flex: none; }
+.o-art > i { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #0000001a; color: var(--quiet); }
 .o-art svg.badge { display: block; }
 
 /* A question from an agent */
@@ -446,7 +447,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 #results h2 { margin: 8px 10px 3px; font-size: 14px; font-weight: 590; letter-spacing: -.015em; color: var(--ink); }
 #results .row { gap: 12px; min-height: 42px; padding: 0 10px 0 9px; }
 #results .row.current { background: var(--fill1); }
-#results .row .badge { width: 25px; height: 25px; }
+#results .row :is(.o-art,.badge) { width: 25px !important; height: 25px !important; }
 #results .row > :is(.logo,.initial,.project-mark) { width: 25px; height: 25px; }
 #results .row > :is(.logo,.project-mark) { border-radius: 7px; }
 #results .name { flex: 1; display: flex; align-items: center; gap: 14px; padding: 9px 0; }
