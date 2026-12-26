@@ -11,10 +11,10 @@ import { navigate, wake } from './store';
 import { GroupInfo, NewProject } from './project';
 import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
-function AddProject({children}: {children: ReactElement}) {
+function AddProject({children, done}: {children: ReactElement; done?: () => void}) {
   const {group} = useShelf();
   return <Pop label="New project" align="start" trigger={children}>{close => <><NewProject done={close}/>
-    <button type="button" className="o-new-group" onClick={event => { single(event); close(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
+    <button type="button" className="o-new-group" onClick={event => { single(event); close(); done?.(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
 }
 
 // What the person keeps out of sight, by workspace when there are several places to keep a project.
@@ -36,7 +36,7 @@ function Switcher({children, tip}: {children: ReactElement; tip: string}) {
         onKeyDown={event => { if (event.key === 'Enter' && found[0]) { close(); setQuery(''); navigate(placePath({project: found[0].id, tab: 'today'})); } }}/>
       <div className="o-list" onClick={event => { if ((event.target as Element).closest('a[href]')) { setQuery(''); close(); } }}>
         {!query ? <Rest list={rest}/> : found.length ? found.map(p => <ProjectLine key={p.id} project={p}/>) : <p>No project with this name</p>}</div>
-      <AddProject><button type="button" className="o-proj o-add"><i className="o-all"><Plus size={16}/></i><span>New project</span></button></AddProject>
+      <AddProject done={close}><button type="button" className="o-proj o-add"><i className="o-all"><Plus size={16}/></i><span>New project</span></button></AddProject>
     </>;
   }}</Pop>;
 }

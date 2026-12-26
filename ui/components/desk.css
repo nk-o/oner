@@ -78,6 +78,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-proj.o-proj.o-proj > span:has(+ .o-lock) { flex: 0 1 auto; }
 .o-lock + .o-sign { margin-left: auto; }
 .o-item.o-item:is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj.o-proj:has(> .o-lock) { padding-right: 40px; }
+@media (hover: hover) { .o-item:is(:hover,:has(> .o-act:focus-visible)):has(> .o-act) > .o-proj > .o-lock + .o-sign { position: absolute; } }
 .o-item { position: relative; display: flex; }
 .o-item > .o-proj > * { pointer-events: none; }
 .o-item > .o-act { position: absolute; top: calc(50% - 16px); right: 4px; opacity: 0; pointer-events: none; }
