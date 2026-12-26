@@ -83,12 +83,10 @@ export function RowMenu({item}: {item: RecordItem}) {
   const trigger = useRef<HTMLButtonElement>(null);
   const back = () => {
     if (away()) return false;
-    const was = trigger.current;
     // A row that moved to another section has a new button there, which the keyboard goes on from. Base UI
     // knows only the old one and first returns to whatever had the focus before.
-    requestAnimationFrame(() => {
-      const button = document.querySelector<HTMLElement>(`.o-row[data-record="${CSS.escape(recordKey(item))}"] .o-acts > [aria-haspopup]`);
-      if (button !== was && !(document.activeElement instanceof HTMLInputElement)) button?.focus();
+    if (!trigger.current?.isConnected) requestAnimationFrame(() => {
+      if (!(document.activeElement instanceof HTMLInputElement)) document.querySelector<HTMLElement>(`.o-row[data-record="${CSS.escape(recordKey(item))}"] .o-acts > [aria-haspopup]`)?.focus();
     });
     return true;
   };

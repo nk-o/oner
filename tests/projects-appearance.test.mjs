@@ -274,6 +274,8 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await page.getByRole('button', { name: 'More for Spring', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Section' }).hover();
   await page.getByRole('menuitem', { name: 'New section' }).click();
+  // The keys come faster than a person's: the menu hands the focus over once it has closed.
+  await page.locator('.menu').first().waitFor({ state: 'detached' });
   await page.keyboard.type('Ideas');
   await page.keyboard.press('Enter');
   await shows(['Plans', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas: Spring']);
