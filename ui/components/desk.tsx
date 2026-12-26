@@ -60,6 +60,8 @@ function useDeskState() {
   const [toast, setToast] = useState<Toast>(null);
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
+  // The section of documents whose name is being written.
+  const [naming, setNaming] = useState<string>();
   const timer = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   function show(next: Toast) {
@@ -110,6 +112,7 @@ function useDeskState() {
     const many = list.length > 1 && list.length + ' ';
     if (key === 'assignee') return (many ? many + 'given to ' : 'Given to ') + (value || 'nobody');
     if (key === 'project') return (many ? many + 'moved to ' : 'Moved to ') + (projectFor(value)?.name ?? 'another project');
+    if (key === 'groupTitle') return value ? (many ? many + 'moved to ' : 'Moved to ') + value : (many ? many + 'taken' : 'Taken') + ' out of ' + (list.length > 1 ? 'their sections' : list[0].groupTitle);
     if (key === 'bucket') return 'Filed in ' + buckets[value as keyof typeof buckets];
     const name = fields[key] ?? cap(key);
     if (!value) return many ? name + ' cleared on ' + list.length : name + ' cleared';
@@ -326,7 +329,7 @@ function useDeskState() {
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
   const isMe = (name: string) => name === me || Object.values(workspaces).some(w => w.writer === name);
 
-  return {writer, isMe, toast, show, sorting, sort, chosen, clear: () => setChosen(new Set()),
+  return {writer, isMe, toast, show, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, family, patch, set, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};

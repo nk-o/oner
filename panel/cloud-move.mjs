@@ -82,6 +82,8 @@ export async function moveProject(body) {
         // Only this member sees the project, so only they can take its work.
         assignee: item.assignee && item.assignee === local.me ? me.name : null,
         executor: cut(item.executor, 200), plan: cut(item.plan, 200), priority: priorityLevel(item.priority),
+        // An Oner Cloud from before sections refuses the field.
+        ...(cloud.sections && { groupTitle: cut(item.groupTitle, 200)?.trim() ?? null }),
       };
       // The cloud returns priority as { value, name } and takes the name in before.
       const was = key => key === 'priority' ? priorityLevel(created.priority) : created[key] ?? null;
@@ -106,6 +108,7 @@ export async function moveProject(body) {
         await api('POST', `/api/records/${id}/attachments`, { body: { operation: own('attach', item.uuid, file.localFile ?? file.url, file.title), name: file.title || 'File', ...(key ? { key } : { url: link }) } });
       }
     }
+    if (cloud.sections && project.sections.length) await api('PATCH', `/api/projects/${encodeURIComponent(cloud.id)}/sections`, { body: { sections: project.sections } });
     for (const { uuid } of local.next) if (moved.has(uuid)) await api('POST', '/api/next', { body: { record: moved.get(uuid) } });
     // A record changed in another tab meanwhile would hide here without its change in the cloud.
     const now = projects();

@@ -27,6 +27,7 @@ const fields = {
   assignee: value => value === null || present(value),
   executor: value => value === null || present(value),
   plan: value => value === null || present(value),
+  groupTitle: value => value === null || named(value),
   priority: value => value === null || priorities.includes(value),
   parentId: value => value === null || present(value),
 };
@@ -68,11 +69,11 @@ function invalidAssignee(name, roster) {
 }
 
 function apply(body, items, local, available, roster) {
-  const { action, uuid, project, title, kind, description = '', parentId = null, assignee = null, executor = null } = body;
+  const { action, uuid, project, title, kind, description = '', parentId = null, assignee = null, executor = null, groupTitle = null } = body;
   const item = items.find(row => row.uuid === uuid);
   const updatedAt = new Date().toISOString();
   if (action === 'create' && requestId(uuid) && present(title) && typeof description === 'string' && kinds.includes(kind) && available.has(project)) {
-    const problem = !item && (invalidParent(items, parentId, project) ?? invalidEditField('executor', executor) ?? invalidAssignee(assignee, roster));
+    const problem = !item && (invalidParent(items, parentId, project) ?? invalidEditField('executor', executor) ?? invalidEditField('groupTitle', groupTitle) ?? invalidAssignee(assignee, roster));
     if (problem) return problem;
     if (item) {
       const original = local.items.find(row => row.uuid === uuid);
@@ -84,7 +85,7 @@ function apply(body, items, local, available, roster) {
       uuid, project, id: 'ON-' + (local.items.length + 1),
       title, kind, description,
       bucket: homeBucket(kind), status: 'To do', creator: roster?.me ?? 'Me',
-      assignee, executor, plan: null, priority: null, ...(parentId !== null && { parentId }), comments: [], createdAt: updatedAt, updatedAt,
+      assignee, executor, plan: null, priority: null, ...(parentId !== null && { parentId }), ...(groupTitle !== null && { groupTitle }), comments: [], createdAt: updatedAt, updatedAt,
     });
     return { uuid };
   }
@@ -237,6 +238,37 @@ function regroup({ project, group: id }, local, available) {
   return { id: project };
 }
 
+// The sections a project's documents stand in: those the person keeps in `local.sections`, in their order and
+// also empty, then those only a document names.
+function sectionsOf(project, items, local) {
+  const named = items.filter(item => item.project === project && isDocument(item.kind) && item.bucket !== 'archive' && item.groupTitle).map(item => item.groupTitle);
+  return [...new Set([...(local.sections?.[project] ?? []), ...named.sort()])];
+}
+
+// `sections` is the whole list anew, and `renamed` says where the documents of each one left out go, null for none.
+function organizeSections({ project: id, sections, renamed }, items, local, importedItems) {
+  const moves = new Map(Object.entries(renamed ?? {}));
+  if (!Array.isArray(sections) || sections.length > 100 || !sections.every(name => named(name) && name === name.trim()) || new Set(sections).size < sections.length ||
+      [...moves].some(([from, to]) => sections.includes(from) || to !== null && !sections.includes(to))) {
+    return { status: 400, reason: 'invalid', error: 'Give each section its own name, up to 200 characters.' };
+  }
+  // One added or renamed meanwhile would lose its place, or come back under its old name.
+  const left = sectionsOf(id, items, local).filter(name => !sections.includes(name) && !moves.has(name));
+  if (left.length) return { status: 409, error: `The sections changed meanwhile. Say where these go too: ${left.join(', ')}` };
+  (local.sections ??= {})[id] = sections;
+  for (const item of items) {
+    if (item.project !== id || !isDocument(item.kind) || !moves.has(item.groupTitle)) continue;
+    let edit = local.edits.find(row => row.uuid === item.uuid && !row.scope);
+    if (!edit) {
+      // The document itself did not change, so its date stays.
+      edit = { uuid: item.uuid, comments: [], updatedAt: item.updatedAt, ...(importedItems.has(item.uuid) && { sourceProject: importedItems.get(item.uuid).project }) };
+      local.edits.push(edit);
+    }
+    edit.groupTitle = moves.get(item.groupTitle);
+  }
+  return { id, sections };
+}
+
 // Projects and people of local mode. Each change names an operation, so a retry applies once.
 function organize(body, local, roster, available) {
   const { action, operation } = body;
@@ -331,7 +363,7 @@ function readOrChange(body, also, more = []) {
     const work = liveWork(me);
     const desk = readDesk(warnings);
     const open = new Set(items.filter(item => !closed(item) && item.bucket !== 'archive').map(item => item.uuid));
-    return { projects, groups: groups.map(({ id, name, description, rules }) => ({ id, name, description, rules, logo: privateLogo(root, id, warnings) })),
+    return { projects: projects.map(p => ({ ...p, sections: sectionsOf(p.id, items, local) })), groups: groups.map(({ id, name, description, rules }) => ({ id, name, description, rules, logo: privateLogo(root, id, warnings) })),
       order: desk.order, aliases, avatar, people: roster?.people ?? [], me,
       items: items.map(item => ({ ...item, working: work.get(item.uuid) ?? null, question: openQuestion(item) })),
       next: desk.next.filter(uuid => open.has(uuid)).map(uuid => ({ uuid })), notes: desk.notes, warning: warnings.join(' ') || undefined };
@@ -343,6 +375,10 @@ function readOrChange(body, also, more = []) {
     return changeDesk({ action: 'order', order: Object.fromEntries(known) });
   }
   if (body.action === 'next') return items.some(item => item.uuid === body.uuid) ? changeDesk(body) : missing;
+  if (body.action === 'sections') {
+    const result = available.has(body.project) ? organizeSections(body, items, local, importedItems) : missing;
+    return result.error || saveLocal(root, raw, local) ? result : undefined;
+  }
   if (['project', 'group', 'regroup', 'person', 'me'].includes(body.action)) {
     const result = organize(body, local, roster, available);
     if (result.error) return result;

@@ -1,5 +1,5 @@
 // The one row every list uses, and a question that opens in place.
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useDeferredValue, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUp, Check, ChevronDown, GripVertical } from 'lucide-react';
 import { Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
@@ -26,6 +26,13 @@ export function Live({item}: {item: RecordItem}) {
   return item.working ? <small className="o-live" title={item.working.executor + ' for ' + item.working.holder}><Spin/>{age(item.working.since)}</small> : null;
 }
 
+// A page answers a click with the part in sight; what lies below it follows in the next frames.
+export const useBelow = () => useDeferredValue(true, false);
+
+export function Calm({title, text}: {title: string; text?: string}) {
+  return <div className="o-calm"><h2>{title}</h2>{text && <p>{text}</p>}</div>;
+}
+
 export function Section({title, count, children}: {title: ReactNode; count?: number; children: ReactNode}) {
   return <section className="o-section"><h2>{title}{!!count && <small>{count}</small>}</h2>{children}</section>;
 }
@@ -42,7 +49,8 @@ const Quick = ({label, title, icon, run}: {label: string; title: string; icon: R
 
 let anchor = '';
 // The type, the title, and at the end only what this list needs. The type turns into a check for picking several.
-export function Row({item, end, order, plain, home}: {item: RecordItem; end?: ReactNode; order?: boolean; plain?: boolean; home?: boolean}) {
+// With `order` rows take each other's place; with `loose` one only leaves for another section.
+export function Row({item, end, order, loose, plain, home}: {item: RecordItem; end?: ReactNode; order?: boolean; loose?: boolean; plain?: boolean; home?: boolean}) {
   const {chosen, choose, toNext, patch, reorder, next, isNext, canEdit, writer} = useDesk();
   const {item: opened} = useProjects();
   const id = recordKey(item), on = chosen.has(id), editable = canEdit(item);
@@ -56,7 +64,7 @@ export function Row({item, end, order, plain, home}: {item: RecordItem; end?: Re
     if (address && !on && !document.querySelector('[data-dirty],:is(.subtask-form input,.o-dock textarea):not(:placeholder-shown)')) leave(opened);
   };
   return <div className="o-row" data-record={id} data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordKey(opened) === id || undefined}
-    draggable={order || undefined}
+    draggable={order || loose || undefined}
     onDragStart={event => { event.dataTransfer.setData('text/oner', id); event.dataTransfer.effectAllowed = 'move'; }}
     onDragOver={event => { if (order && event.dataTransfer.types.includes('text/oner')) { event.preventDefault(); event.currentTarget.dataset.over = ''; } }}
     onDragLeave={event => { delete event.currentTarget.dataset.over; }}

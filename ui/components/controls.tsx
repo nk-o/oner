@@ -51,6 +51,9 @@ export function Modal({ title, open, onClose, children }: {
 export const overlaid = (popups = '[role=dialog],.menu') =>
   [...document.querySelectorAll(popups)].some(popup => !popup.hasAttribute('data-closed') && popup.checkVisibility());
 
+// Base UI returns the focus of a closing menu even when the person, or what the menu opened, has put it into a field meanwhile.
+export const away = () => document.activeElement !== document.body && !document.activeElement?.closest('.menu');
+
 /** Without a trigger it opens by `state` beside the element `anchor` finds. With `above` it ends that far from the bottom of the window, however low that element is, and lies over the page where there is no room beside it. */
 export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state, above}: {
   state?: [boolean, (open: boolean) => void]; trigger?: ReactElement; tip?: string; anchor?: () => Element | null; label: string; children: ReactNode | ((close: () => void) => ReactNode);

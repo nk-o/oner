@@ -65,11 +65,11 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
 {
   cloud: 'signed_in' | 'signed_out' | 'expired'; cloudUrl?: string; cloudUnavailable?: string; warning?: string;
   me: string; people: string[]; avatar: { revision, src? } | null; imageRevision: string;
-  projects: { id, name, description?, scope?, shared?, logo?, links?, related?, members?, group?, teamGroup? }[];
+  projects: { id, name, description?, scope?, shared?, logo?, links?, related?, members?, group?, teamGroup?, sections? }[];
   groups?: { id, name, description, scope?, shared?, mine?, personal?, logo?, rules: Record<string, { text, mandatory?, when?, roles? }> }[];
   order?: Record<string, number | 'more'>; teamOrder?: Record<string, number | 'more'>;
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
-           executor?, priority?, plan?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
+           executor?, priority?, plan?, groupTitle?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
   workspaces: Record<scope, { name, version, people, readOnly?, writer?, members?, memberId?, owner? }>;
   projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
 }
@@ -132,6 +132,12 @@ person placed: the projects of a deleted team group get ranks right before its o
 the group was on. A rank inside a group compares only with the others in it. A server from before groups
 leaves `groups` and `order` out, and one from before the team's order `teamOrder`, `teamGroup` and `owner`.
 
+`sections` lists the sections of a project's documents in order, empty ones too, and a document or
+reference names its own as `groupTitle`. A name only a document gives, such as one an import brought,
+stands last until someone orders it. Renaming, ordering or deleting a section leaves the dates of its
+documents alone. A server from before sections could be changed leaves `sections` out, and the page then
+shows the headings without a way to change them.
+
 A personal record has no `scope`. A team record has the cloud's `scope`, the SHA-256 of its
 address, and its project id reads `team:<scope>:<cloud project id>`. A team project's `members` lists the ids of the members who
 may see it, or is `null` when the whole workspace may; a workspace's `members` holds
@@ -169,7 +175,7 @@ Changes to `POST /api/projects`:
 
 | `action` | Fields | Where |
 | --- | --- | --- |
-| `create` | `uuid`, `project`, `title`, `kind`, `description` | both |
+| `create` | `uuid`, `project`, `title`, `kind`, `description`, and `groupTitle` from `oner mcp` | both |
 | `edit` | `uuid`, `before`, `changes`; a field whose value moved on comes back in `conflicts` with status 409 | both |
 | `comment` | `uuid`, `id`, `text`; an answer adds `answerTo` and, when a ready one was picked, its label as `choice`, whose status an open record then takes; `oner mcp` adds `client`, `executor`, `agentActivity` and `question` | both |
 | `attach` | `operation`, `uuid`, `title`, `localFile`: lists a file already uploaded to `/api/project-media` among the record's `attachments`; sent by `oner mcp` and `oner projects` | local only |
@@ -179,6 +185,7 @@ Changes to `POST /api/projects`:
 | `order` | `share: true` with `order` and `groups`, a group's id or `null` by the id of a project, makes them the team's; the personal groups they name become the workspace's, and only its owner may. `reset: true` forgets the member's own places and deletes their personal groups | team only |
 | `group` | `operation`, `name`, `description?`, `projects?` makes a group and answers its `id`, which ends in `g-` and the digits of `operation`. With `id` it changes `name`, `description` or `rules`, where a rule given by its name is added or replaced and `null` removes it. `remove: true` deletes the group and leaves its projects; those of the team's group take its place in `teamOrder`. A new team group is personal; one of the workspace answers 403 to anyone but the owner | both |
 | `regroup` | `project`, and `group`: the group to put it in, or `null` to take it out; in a team, in the member's own list | both |
+| `sections` | `project`, `sections`: every section in its new order, and `renamed`: by the name of each one left out, the section its documents go to or `null` for none. One left out without that, such as a section someone added meanwhile, answers 409 | both |
 | `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; `avatar` local only |
 | `project` | `operation`, `name`, `description`; with `id` and `before` it renames. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both; renaming local only |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
@@ -206,6 +213,7 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
+| `PATCH /api/projects/{id}/sections` | `{ sections, renamed? }`, as the `sections` change above, answers the project with its `sections`. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/groups`, `POST /api/groups` | The groups the member sees; `{ operation, name, purpose?, projects? }` makes a personal one. |
 | `PATCH /api/groups/{id}`, `DELETE /api/groups/{id}`, `POST /api/groups/{id}/logo?name=logo.png` | `{ name?, purpose?, rules? }` changes a group, `rules` by name with `null` for one to remove; a PNG body replaces its logo. A personal group is its member's to change and takes no `rules`; the workspace's is its owner's. Deleting the workspace's gives its projects its place in the workspace's order, and forgets the ranks members gave inside it. |
@@ -213,8 +221,8 @@ loopback redirect; the authorization server describes itself at
 | `POST /api/order/team` | `{ order, groups }` from the workspace's owner becomes everyone's. What others changed for themselves stays, except for the rank of a project whose group changes with this: it stood among other projects. |
 | `GET /api/records?project=&query=&all=true` | Record summaries, each with `priority` as `{ value, name }` or `null` and `link`, the record's page in the app. Every record answer carries `link`. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
-| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. |
-| `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. `parentId` is the id of a main task in the same project, never the record or one below it, or `null`. |
+| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId?, groupTitle? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. |
+| `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. `parentId` is the id of a main task in the same project, never the record or one below it, or `null`. `groupTitle` is the section of a document, an existing or a new one, or `null`. |
 | `POST /api/records/{uuid}/comments` | `{ operation, text, agentActivity?, executor?, question?, answerTo?, choice? }`. An agent must give `executor`; from a person it is ignored. |
 | `POST /api/records/{uuid}/comments/import` | `{ operation, text, client, executor?, agentActivity?, question?, answerTo? }` brings over a comment an agent wrote on this computer, as `move` copies its project. Only the app may send it, not an agent or a page in a browser, and only into a project the member made and alone can see; anything else answers 403. |
 | `GET /api/next`, `POST /api/next`, `DELETE /api/next/{uuid}` | The member's Next as `{ next: [uuid] }`; `{ record, after? }` puts a record there or moves it. |
@@ -243,10 +251,11 @@ such a field is `null`. A repository without a role has the role `""`.
 | Tool | Answer |
 | --- | --- |
 | `find_work` | `{ project, open, done }` for `{ about, repository?, project? }`: up to 6 open records and 3 finished in the last 30 days, archived ones too, that share the most telling words with `about`, each `{ id, title, kind, status, project?, working?, about }`. An agent calls it before it starts work a person asked for in a chat. A repository no project has searches every project the member sees. |
-| `search_records` | A page of `{ id, title, kind, status, project?, assignee?, priority?, parentId?, working?, question?, updatedAt }`, 50 unless `limit` says otherwise, and `next` for `offset` when more follow. `working` is the executor and `question` the text alone. `project` is left out when one was asked for. |
+| `search_records` | A page of `{ id, title, kind, status, project?, assignee?, priority?, parentId?, groupTitle?, working?, question?, updatedAt }`, 50 unless `limit` says otherwise, and `next` for `offset` when more follow. `working` is the executor and `question` the text alone. `project` is left out when one was asked for. |
 | `read_record`, and `brief.record` of `start_work` | The record with its newest comments, up to 20,000 characters. `earlierComments` says how many older ones `all: "true"` adds. |
 | `create_record`, `edit_record` | `{ id, uuid, link?, title, status, updatedAt }`. |
 | `comment_record`, `create_project`, `edit_project` | `{ id }`. |
+| `edit_sections` | `{ id, sections }`. |
 | `list_tasks`, only in Oner Cloud | Lines of `{ id, project, repo, outcome?, goal, next?, disposition, attempt?, closed?, updatedAt }`: `attempt` is the state of the latest one, `closed` the day. |
 
 ## Compatibility
