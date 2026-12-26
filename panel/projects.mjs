@@ -302,10 +302,16 @@ function organize(body, local, roster, available) {
 // sign-in, still means the same person: a rename used to leave the old name behind.
 export function followAccount(name, was) {
   const root = workFolder(workspaceRoot()), { raw, changes: local } = readChanges(root);
-  if (local.account === name) return;
+  if (local.account === name && local.me === name) return;
   const { roster } = readLocal(root, [], local), me = roster?.me ?? 'Me';
-  const first = local.account === undefined && was !== undefined && was !== name;
-  if (first || !roster?.people.includes(name)) for (const old of first ? [me, was] : [me]) rename(local, roster, name, old);
+  const apart = me !== name && !!roster?.people.includes(name);
+  if (apart && local.account === name) return;
+  if (!apart) {
+    const first = local.account === undefined && was !== undefined && !Object.hasOwn(local.names ?? {}, was);
+    rename(local, roster, name, me);
+    if (first) rename(local, roster, name, was);
+    local.me = name;
+  }
   local.account = name;
   saveLocal(root, raw, local);
 }

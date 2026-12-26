@@ -242,11 +242,16 @@ test('signed in, this computer takes the name of the account and joins only name
   assert.deepEqual(people(), ['Lee', ['Lee', 'Rob', 'Sam']]);
 });
 
-test('someone else here with the name of the account stays apart when the account is renamed', t => {
+test('someone else here with a name of the account stays apart, and the person here keeps one name', t => {
   fixture(t);
   readProjects({ operation: randomUUID(), action: 'person', name: 'Sam' });
-  followAccount('Sam', undefined);
+  followAccount('Sam', 'Rob');
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Me', ['Me', 'Sam']]);
   followAccount('Samuel', 'Sam');
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Samuel', ['Sam', 'Samuel']]);
+  // A name changed while signed out gives way to the account's at the next sign-in.
+  readProjects({ operation: randomUUID(), action: 'me', name: 'Rae' });
+  followAccount('Samuel', undefined);
   assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Samuel', ['Sam', 'Samuel']]);
 });
 
