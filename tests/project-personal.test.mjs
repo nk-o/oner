@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { projects as readProjects } from '../panel/projects.mjs';
+import { followAccount, projects as readProjects } from '../panel/projects.mjs';
 
 const pilot = 'visual-portfolio';
 
@@ -216,6 +216,27 @@ test('renaming yourself renames your work and leaves no second person', t => {
   write({ action: 'me', name: 'Robin' });
   assert.deepEqual(readProjects().people.toSorted(), ['Robin', 'Sam']);
   assert.deepEqual([names(uuid), names(item.uuid)], [['Robin', 'Robin', 'Robin'], ['Robin', 'Robin', 'Robin', 'Sam']]);
+});
+
+test('signed in, this computer takes the name of the account and joins only names known to be the same person', t => {
+  const { put } = fixture(t);
+  const people = () => [readProjects().me, readProjects().people.toSorted()];
+  const write = body => readProjects({ operation: randomUUID(), ...body });
+  seed(put, { ...importedItem(), creator: 'Rob', assignee: 'Me', comments: [{ author: 'Rob', body: 'Mine' }] });
+  write({ action: 'person', name: 'Rob' });
+  write({ action: 'person', name: 'Sam' });
+  // Sam is someone else here, though the account carries the name.
+  followAccount('Sam', undefined);
+  assert.deepEqual(people(), ['Me', ['Me', 'Rob', 'Sam']]);
+  // Rob is what the account was called at the sign-in, and what an earlier rename left here.
+  followAccount('Robin', 'Rob');
+  assert.deepEqual(people(), ['Robin', ['Robin', 'Sam']]);
+  const [{ creator, assignee, comments }] = readProjects().items;
+  assert.deepEqual([creator, assignee, comments[0].author], ['Robin', 'Robin', 'Robin']);
+  // Someone new here may take the old name later and stays apart.
+  write({ action: 'person', name: 'Rob' });
+  followAccount('Robin', 'Rob');
+  assert.deepEqual(people(), ['Robin', ['Rob', 'Robin', 'Sam']]);
 });
 
 test('a write survives another process writing in the middle of it, and an agent\'s record keeps its executor', t => {

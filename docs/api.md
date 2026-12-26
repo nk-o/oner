@@ -133,9 +133,9 @@ the group was on. A rank inside a group compares only with the others in it. A s
 leaves `groups` and `order` out, and one from before the team's order `teamOrder`, `teamGroup` and `owner`.
 
 `avatars` holds the avatars of a workspace's members as `{ revision, src }` by name. A name belongs to one
-member. The signed-in member's name (`writer`) and avatar are the person's everywhere, and the app changes them
-in Oner Cloud and on this computer together. `me` and the snapshot's own `avatar` are the ones this computer keeps
-for personal projects and for the time it is signed out.
+member. The signed-in member's name (`writer`) and avatar are the person's everywhere. The app changes them in Oner Cloud,
+and its server keeps the same on this computer as `me` and the snapshot's own `avatar`, for the time it is signed
+out. A picture set on this computer before the account had one is sent to the account.
 
 A personal record has no `scope`. A team record has the cloud's `scope`, the SHA-256 of its
 address, and its project id reads `team:<scope>:<cloud project id>`. A team project's `members` lists the ids of the members who

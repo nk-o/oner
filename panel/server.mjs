@@ -4,7 +4,7 @@
 // carry the token the page was served with, so another site open in the browser cannot post. The
 // CLI (bin/ui.mjs) and the desktop app both start it.
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
@@ -12,12 +12,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { admitted, cookieHeader, proof, useLink } from './access.mjs';
 import { askAgent, installedAgents } from './agent.mjs';
-import { cloudUrl } from './cloud.mjs';
+import { cloudUrl, signedInMember } from './cloud.mjs';
 import { cloudAction, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
-import { imageAction, privateImageRevision, projectImage } from './project-images.mjs';
+import { imageAction, keepAvatar, privateImageRevision, projectImage, unsentAvatar } from './project-images.mjs';
 import { maxUpload } from './project-media.mjs';
-import { media, projects, uploadProjectMedia } from './projects.mjs';
+import { followAccount, media, projects, uploadProjectMedia } from './projects.mjs';
 import { workspace, workspaceOverride } from './workspace.mjs';
 import { isPage as isPagePath } from '../ui/project-model.mjs';
 
@@ -89,11 +89,40 @@ async function readBody(req, limit) {
   return body;
 }
 
+// A team change goes to Oner Cloud. The person's own name and avatar then change on this computer too.
+async function teamWrite(body) {
+  const result = await cloudWrite(body);
+  if (result.error) return result;
+  if (body.action === 'me') projects({ action: 'me', operation: randomUUID(), name: result.name });
+  if (body.action === 'avatar') keepAvatar(body.image);
+  return result;
+}
+
+// This computer takes the name of the signed-in account, and a picture set here before the account had one becomes the
+// account's. True when the account got one. A failure leaves the page as it is, and the next read tries again.
+async function joinAccount(account) {
+  try {
+    const was = signedInMember()?.name;
+    followAccount(account.writer, account.people.includes(was) ? undefined : was);
+    const avatar = unsentAvatar();
+    if (!avatar) return false;
+    const send = !Object.hasOwn(account.avatars, account.writer);
+    if (send && (await cloudWrite({ action: 'avatar', image: avatar, team: account.version })).error) return false;
+    keepAvatar(avatar);
+    return send;
+  } catch (error) {
+    console.error(error);
+    return false;
+  }
+}
+
 // Personal data from this computer and team data from Oner Cloud, in one snapshot for the page.
 async function snapshot(params) {
-  const personal = projects();
   const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
-  const cloud = await cloudProjects({ item: shared });
+  let cloud = await cloudProjects({ item: shared });
+  const account = Object.values(cloud.workspaces ?? {}).find(workspace => workspace.writer);
+  if (account && await joinAccount(account)) cloud = await cloudProjects({ item: shared });
+  const personal = projects();
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
@@ -165,7 +194,7 @@ function handler(port) {
         }
         let result;
         try {
-          result = !body ? url.searchParams.has('images') ? { imageRevision: privateImageRevision() } : await snapshot(url.searchParams) : body.action === 'move' ? await moveProject(body) : Object.hasOwn(body, 'team') ? await cloudWrite(body) : projects(body);
+          result = !body ? url.searchParams.has('images') ? { imageRevision: privateImageRevision() } : await snapshot(url.searchParams) : body.action === 'move' ? await moveProject(body) : Object.hasOwn(body, 'team') ? await teamWrite(body) : projects(body);
         } catch (error) {
           console.error(error);
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });

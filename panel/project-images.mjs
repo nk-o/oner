@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -116,6 +116,21 @@ export function changeImage(root, body, project) {
   if ((current?.revision ?? null) !== previous) return stale;
   const next = JSON.stringify({ ...entry, image });
   return commit([{ file, raw, next }], [file + '.lock']) ? result : stale;
+}
+
+// The person's picture on this computer beside the one of their Oner Cloud account. `sent` marks a picture the account
+// has had, so one removed there does not come back from here.
+export function unsentAvatar(root = workFolder(workspaceRoot())) {
+  try {
+    const { image, sent } = JSON.parse(read(join(root, slot('avatar') + '.json')));
+    return sent ? undefined : image;
+  } catch { return; }
+}
+
+export function keepAvatar(image, root = workFolder(workspaceRoot())) {
+  const file = join(root, slot('avatar') + '.json');
+  const next = JSON.stringify({ revision: randomUUID(), digest: image && hash(Buffer.from(image, 'base64')), image, sent: true });
+  return commit([{ file, raw: read(file), next }], [file + '.lock']);
 }
 
 export function projectImage(path) {

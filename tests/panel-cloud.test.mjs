@@ -222,11 +222,11 @@ test('a project limited to chosen members, and a personal project moved to the c
   writeFileSync(join(work, 'media', picture), png);
   const local = JSON.parse(readFileSync(join(work, 'local.json'), 'utf8'));
   const row = (uuid, title, extra) => ({ uuid, project: 'l-aaaaaaaaaaaa', id: `ON-${title.length}`, title, kind: 'task', description: '', bucket: 'work', status: 'To do',
-    creator: 'Me', assignee: null, executor: null, plan: null, comments: [], createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-11-01T10:00:00.000Z', ...extra });
+    creator: 'Alex Member', assignee: null, executor: null, plan: null, comments: [], createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-11-01T10:00:00.000Z', ...extra });
   const seedling = 'cccccccc-0000-4000-8000-000000000003';
   local.projects = [{ id: 'l-aaaaaaaaaaaa', name: 'Garden', description: 'Vegetables', createdAt: '2026-11-01T10:00:00.000Z' }];
   local.items.push(
-    row(seedling, 'Order seeds', { description: `Like this ![seed](/project-media/personal/${picture})`, status: 'In progress', assignee: 'Me', executor: 'Amp', priority: { value: 2, name: 'High' },
+    row(seedling, 'Order seeds', { description: `Like this ![seed](/project-media/personal/${picture})`, status: 'In progress', assignee: 'Alex Member', executor: 'Amp', priority: { value: 2, name: 'High' },
       attachments: ['Before.png', 'After.png'].map(title => ({ title, localFile: picture })),
       comments: [{ id: 'dddddddd-0000-4000-8000-000000000004', author: 'Me', body: 'Tomatoes first', createdAt: '2026-11-02T10:00:00.000Z' },
         { id: 'dddddddd-0000-4000-8000-000000000006', author: 'Me', client: 'Amp', executor: 'Amp · Claude Opus 5.6', agentActivity: true, body: 'Next: order from the second shop', createdAt: '2026-11-02T11:00:00.000Z' },
@@ -944,37 +944,34 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'On it.', project, team: team.version });
   await post('/api/projects', { action: 'comment', uuid: mine, id: randomUUID(), text: 'Mine too.' });
   const people = async () => { const data = await read(); return { me: data.me, team: data.workspaces[scope].people, local: data.people, avatars: Object.keys(data.workspaces[scope].avatars), avatar: data.avatar?.src }; };
-  const profile = page.locator('.setting-row').first(), name = page.getByRole('textbox', { name: 'Your name' });
+  const name = page.getByRole('textbox', { name: 'Your name' });
   const rename = async to => { await name.fill(to); await name.press('Enter'); };
 
-  // An avatar from before the sign-in shows to its person everywhere, and goes to the team only when saved.
+  // An avatar this computer had before the account had one becomes the account's without a word from the person.
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const { panelId } = await (await fetch(url('/api/panel'))).json();
   const local = await fetch(url('/api/projects'), { method: 'POST', headers: { 'X-Token': token, 'X-Profile': panelId, 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'avatar', project: 'personal', uuid: randomUUID(), operation: randomUUID(), previous: null, image: png }) });
   assert.equal(local.status, 200);
+  const before = await people();
+  assert.deepEqual([before.me, before.avatars], [team.writer, [team.writer]]);
+
+  // A click on the avatar asks for a file, and the picture saves with nothing more to press.
   await page.goto(url('/settings'));
-  await profile.getByText('Your avatar is only on this device').waitFor();
-  await page.locator('.o-me img').waitFor({ state: 'attached' });
-  assert.deepEqual((await people()).avatars, []);
-  await page.getByRole('button', { name: 'Share avatar' }).click();
-  await page.locator('.image-editor canvas').waitFor();
-  await page.waitForFunction(() => document.activeElement.textContent === 'Choose image');
-  await page.getByRole('button', { name: 'Save image' }).click();
-  await page.getByRole('button', { name: 'Change avatar' }).waitFor();
-  assert.deepEqual((await people()).avatars, [team.writer]);
+  const picture = async () => (await read()).workspaces[scope].avatars[team.writer].src, first = await picture();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Change avatar' }).click()]);
+  await chooser.setFiles(resolve('desktop/icon.png'));
+  await page.waitForFunction(src => !document.querySelector('.o-me img')?.src.endsWith(src), first);
+  await page.locator('.own-avatar[aria-busy=false]').waitFor();
+  assert.notEqual(await picture(), first);
+  await chooser.setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no') });
+  await page.getByText('Choose a PNG, JPEG or WebP up to 10 MiB.').waitFor();
 
   await rename('Robin Member');
   await page.getByText('Someone else here is already called Robin Member').waitFor();
-  assert.equal((await people()).me, 'Me');
-  // Oner Cloud took the name and this computer did not: the form says so, and saving again finishes it.
-  await page.route('**/api/projects', route => { const body = route.request().postDataJSON(); return body?.action === 'me' && !body.team ? route.fulfill({ status: 500, json: { error: 'Disk is full' } }) : route.fallback(); });
+  assert.equal((await people()).me, team.writer);
   await rename('Alexa');
-  await page.getByText('Disk is full').waitFor();
-  await profile.getByText('Me in your personal projects').waitFor();
-  await page.unrouteAll();
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await profile.getByText('Shared with Oner Cloud').waitFor();
+  await page.locator('.o-me').getByText('Alexa').waitFor({ state: 'attached' });
   assert.deepEqual({ ...await people(), avatar: undefined }, { me: 'Alexa', team: ['Alexa', 'Robin Member'], local: ['Alexa'], avatars: ['Alexa'], avatar: undefined });
   await page.locator('.o-me img').waitFor({ state: 'attached' });
   for (const [path, said] of [[`/task/${recordSeed.id}`, 'On it.'], ['/local/task/ON-1', 'Mine too.']]) {
@@ -992,21 +989,15 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   await page.getByText('Sam is already in People. Saving makes their tasks and comments yours.').waitFor();
   await name.fill('Alexa');
   await page.getByRole('button', { name: 'Remove Sam' }).click();
-  await page.getByRole('button', { name: 'Change avatar' }).click();
   await page.getByRole('button', { name: 'Remove avatar' }).click();
-  await page.getByRole('button', { name: 'Confirm removal' }).click();
   await page.getByRole('button', { name: 'Add avatar' }).waitFor();
   assert.deepEqual([(await people()).avatars, (await people()).avatar], [[], undefined]);
 
-  // Signing out or in shows at once whose profile this is, so a name saved right after goes where the page says.
-  const section = name => page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name }).click();
-  for (const [button, note] of [['Sign out', 'Only on this device'], ['Sign in', 'Shared with Oner Cloud']]) {
-    await section('Oner Cloud');
-    await page.getByRole('button', { name: button, exact: true }).click();
-    await page.getByRole('button', { name: button === 'Sign in' ? 'Sign out' : 'Sign in', exact: true }).waitFor();
-    await section('General');
-    await profile.getByText(note).waitFor();
-  }
+  // A picture this computer still has does not bring back an avatar removed on another one.
+  await page.locator('.profile input[type=file]').setInputFiles(resolve('desktop/icon.png'));
+  await page.getByRole('button', { name: 'Remove avatar' }).waitFor();
+  await fetch(`${cloudUrl}/api/me/avatar`, { method: 'DELETE', headers: { authorization: `Bearer ${JSON.parse(readFileSync(join(home, '.oner/cloud/session.json'), 'utf8')).accessToken}` } });
+  assert.deepEqual([(await people()).avatars, (await people()).avatars], [[], []]);
 });
 
 test('a busy minute in the cloud keeps the team data the page has', async () => {

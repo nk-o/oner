@@ -355,18 +355,13 @@ export async function organize(change: {action: 'project' | 'person' | 'access' 
   return result as {id?: string; name?: string};
 }
 
-// The person's own name or avatar. It is one profile, so signed in it changes in Oner Cloud, which may refuse
-// it, and then on this computer.
+// The person's own name or avatar. Signed in it changes in Oner Cloud, and the panel keeps the same on this computer.
 export async function saveProfile(change: {action: 'me'; name: string} | {action: 'avatar'; image: string | null}) {
-  const {account, avatar, projectFor} = state.data!;
-  const send = (where: object) => post('/api/projects', {...change, uuid: crypto.randomUUID(), operation: crypto.randomUUID(), ...where});
-  try {
-    if (account) await send({team: account.version});
-    if (projectFor('personal')) await send({project: 'personal', previous: avatar?.revision ?? null});
-  } finally {
-    images.postMessage('changed');
-    await wake();
-  }
+  const {account, avatar} = state.data!;
+  await post('/api/projects', {...change, uuid: crypto.randomUUID(), operation: crypto.randomUUID(),
+    ...(account ? {team: account.version} : {project: 'personal', previous: avatar?.revision ?? null})});
+  images.postMessage('changed');
+  await update();
 }
 
 export const context = (data: Data) => ({...data, drafts, save});

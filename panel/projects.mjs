@@ -242,8 +242,8 @@ function regroup({ project, group: id }, local, available) {
 
 // The person takes another name, also on their records, comments and in People, so no second person stays
 // behind. A name People already has becomes theirs.
-function rename(local, roster, name) {
-  const old = roster?.me ?? 'Me', as = value => value === old ? name : value;
+function rename(local, roster, name, old = roster?.me ?? 'Me') {
+  const as = value => value === old ? name : value;
   if (name === old) return;
   for (const row of [...local.items, ...local.edits.filter(edit => !edit.scope)]) {
     for (const key of ['creator', 'assignee']) if (row[key] === old) row[key] = name;
@@ -295,6 +295,17 @@ function organize(body, local, roster, available) {
     rename(local, roster, name);
     return { name };
   }
+}
+
+// Signed in, the person is their Oner Cloud account, so this computer takes its name. `was` is the name the account
+// had at the sign-in: it means the same person here, also where an earlier rename left it behind. Another person of
+// this computer who has the account's name by chance is not joined.
+export function followAccount(name, was) {
+  const root = workFolder(workspaceRoot()), { raw, changes: local } = readChanges(root), { roster } = readLocal(root, [], local);
+  const me = roster?.me ?? 'Me', apart = me !== name && me !== was && roster?.people.includes(name);
+  const old = apart ? [] : [me, was].filter(other => other && other !== name && local.names?.[other] !== name);
+  for (const other of old) rename(local, roster, name, other);
+  if (old.length) saveLocal(root, raw, local);
 }
 
 // Retries when another process wrote first, so an unrelated write does not refuse this one.
