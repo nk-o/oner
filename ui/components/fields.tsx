@@ -50,17 +50,17 @@ export function useFields(list: RecordItem[], done?: () => void) {
 
   const scoped = items.filter(i => i.scope === item.scope && i.project === item.project && current(i));
   const plans = [...new Set([...scoped.flatMap(i => i.plan || []), ...list.flatMap(i => i.plan || [])])];
-  const clear = (value: string, label: string, icon?: ReactNode): Option[][] => value ? [[{value: '', label, icon}]] : [];
-  const planned = shared(i => i.plan ?? ''), plan = field('plan', 'Plan', planned, () => <Glyph name="plan"/>, [plans.map(value => ({value, label: value})), ...clear(planned, 'No plan')], {find: true, custom: true, empty: 'Add to a plan'});
+  const clear = (value: string, label: string): Option[][] => value ? [[{value: '', label, icon: <Glyph name="none"/>}]] : [];
+  const planned = shared(i => i.plan ?? ''), plan = field('plan', 'Plan', planned, () => <Glyph name="plan"/>, [plans.map(value => ({value, label: value, icon: <Glyph name="plan"/>})), ...clear(planned, 'No plan')], {find: true, custom: true, empty: 'Add to a plan'});
 
   const below = new Set(list.flatMap(i => [i, ...subtasks(i)])), main = parentOf(item);
   const mains = scoped.filter(i => i.id && !below.has(i) && !isDocument(i.kind));
   if (main && !mains.includes(main)) mains.unshift(main);
   const parent = shared(i => i.parentId ?? '');
-  const parentId = field('parentId', 'Main task', parent, () => <Glyph name="main"/>, [mains.map(i => ({value: i.id, label: i.title, icon: <Status value={i.status}/>, words: i.id})), ...clear(parent, 'No main task', <Glyph name="none"/>)], {find: true, empty: 'Make it a subtask'});
+  const parentId = field('parentId', 'Main task', parent, () => <Glyph name="main"/>, [mains.map(i => ({value: i.id, label: i.title, icon: <Status value={i.status}/>, words: i.id})), ...clear(parent, 'No main task')], {find: true, empty: 'Make it a subtask'});
 
   const shelf = shared(i => i.groupTitle ?? '');
-  const section = field('groupTitle', 'Section', shelf, () => <Glyph name="folder"/>, [sections.list.map(value => ({value, label: value})), ...clear(shelf, 'No section')], {find: true, custom: true, empty: 'Put in a section', set: name => { sections.file(list, name); done?.(); }});
+  const section = field('groupTitle', 'Section', shelf, () => <Glyph name="folder"/>, [sections.list.map(value => ({value, label: value, icon: <Glyph name="folder"/>})), ...clear(shelf, 'No section')], {find: true, custom: true, empty: 'Put in a section', set: name => { sections.file(list, name); done?.(); }});
 
   const type = shared(i => i.kind), art = (value: string) => value ? <Kind kind={value} size={20}/> : <Glyph name="kind"/>;
   const kind = field('kind', 'Type', type, art, [options(kinds, art)]);

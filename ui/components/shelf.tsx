@@ -77,8 +77,8 @@ const amended = (p: Project, {uses = {}, rules, repos = {}, ...said}: Said): Pro
   related: [...(p.related ?? []).filter(id => uses[id] !== null), ...Object.keys(uses).filter(id => uses[id] !== null && !p.related?.includes(id))], usesFor: merged(p.usesFor, uses),
   links: [...(p.links ?? []).filter(link => !Object.hasOwn(repos, link.title)), ...Object.entries(repos).flatMap(([title, repo]) => repo ? [{...p.links?.find(link => link.title === title), title, url: 'https://' + title, ...repo}] : [])]});
 
-/** Whether the open settings of a group, or a project's details, hold words that are not saved. */
-const unsaved = () => !!document.querySelector(':is(.o-slip,.o-beside,.o-flyout) [data-dirty]');
+/** The form with words that are not saved: of a new project, of the open settings of a group, or in a project's details. `but` is the one that asks. */
+const unsaved = (but?: Element) => [...document.querySelectorAll(':is(.o-setup,.o-beside,.o-flyout) [data-dirty]')].find(form => form !== but);
 
 function useShelfState() {
   const data = useProjects(), {items, projects, project, group: page, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
@@ -117,14 +117,16 @@ function useShelfState() {
   const ids = main.map(n => n.id);
 
   function setSettings(id?: string) {
-    if (id === settings || !unsaved()) set(id);
-    else if (id || !toast?.undo) warn();
+    const form = id === settings ? undefined : unsaved();
+    if (!form) set(id);
+    else if (id || !toast?.undo) warn(form);
   }
-  const warn = () => show({text: 'Unsaved changes in ' + (nodeOf(settings) ?? project ?? page)?.name});
+  const warn = (form: Element) => show({text: 'Unsaved changes in ' + (form.closest('.o-setup:not(.o-slip)') ? 'the new project' : (nodeOf(settings) ?? project ?? page)?.name)});
   /** Whether what is open stays open for the words in it that are not saved. It says so, unless that would take an Undo away. */
-  function stays() {
-    if (!unsaved()) return false;
-    if (!toast?.undo) warn();
+  function stays(but?: Element) {
+    const form = unsaved(but);
+    if (!form) return false;
+    if (!toast?.undo) warn(form);
     return true;
   }
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;

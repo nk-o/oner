@@ -5,10 +5,10 @@ import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket } from '../project-model.mjs';
 import { Act, Asked, letterOf, Line, More, press, Sub } from './choose';
 import { overlaid, useAway } from './controls';
-import { open, paper, useDesk, working } from './desk';
+import { idle, open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { useSections } from './documents';
-import { useFields } from './fields';
+import { useFields, type Field } from './fields';
 import { Glyph } from './glyphs';
 import { archived, opened, place, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Cover, seat, useShelf, type Node } from './shelf';
@@ -38,7 +38,8 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
   const drop = work && !over && <Act danger icon="drop" label="Drop" run={act(() => void patch(family(list), {status: 'Canceled'}, one ? 'Dropped' : list.length + ' dropped'))}/>;
   const hidden = list.every(i => i.visibleTo);
   const visibility = list.every(canHide) && <Act icon={hidden ? 'unlock' : 'lock'} label={hidden ? 'Show to everyone' : 'Show only to me'} run={act(() => void set(list, 'visibleTo', hidden ? '' : 'me'))}/>;
-  const rows = [...(papers ? [fields.assignee, fields.priority] : []), fields.plan].flatMap(f => f && !(beside && f.value) ? f : []);
+  const inSight = (f: Field) => beside && (f === fields.status ? !idle(item) : !!f.value);
+  const rows = [...(papers ? [fields.status, fields.assignee, fields.priority] : []), fields.plan].flatMap(f => f && !inSight(f) ? f : []);
   const rare = <>{rows.map(field => <Sub key={field.key} field={field}/>)}{!papers && fields.parentId && <Sub field={fields.parentId}/>}<Sub field={fields.kind}/>
     {(visibility || !papers && !beside && archive) && <Line/>}{visibility}{!papers && !beside && archive}</>;
   if (beside) return <>
@@ -103,9 +104,11 @@ function Places({id, node}: {id: string; node: Node}) {
 type Letter = 'status' | 'priority' | 'assignee' | 'project';
 const letters: Record<string, Letter> = {s: 'status', p: 'priority', a: 'assignee', m: 'project'};
 type Asking = {key: Letter; list: RecordItem[]; row?: string};
+// The rows the keys work on: those of the list, or the subtasks of the record that has the page.
+const rowAt = (record = '') => (opened ? '.o-task .row' : '.o-page .o-row') + '[data-record' + (record && `="${CSS.escape(record)}"`) + ']';
 function Chooser({asking: {key, list, row}, close}: {asking: Asking; close: () => void}) {
   const fields = useFields(list);
-  return <Asked field={fields[key]} close={close} anchor={() => document.querySelector(row ? `.o-page .o-row[data-record="${CSS.escape(row)}"]` : '.o-lead .o-does')}/>;
+  return <Asked field={fields[key]} close={close} anchor={() => document.querySelector(row ? rowAt(row) : '.o-lead .o-does')}/>;
 }
 
 /** Changes a record without opening it or a menu: the row under the pointer or the keyboard, the picked ones, or the open record. */
@@ -116,12 +119,14 @@ function Keys() {
   run.current = event => {
     const letter = letterOf(event), field = letters[letter];
     if (!field && letter !== 'd' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || overlaid() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
-    const row = document.querySelector<HTMLElement>('.o-page .o-row[data-record]:hover') ?? document.activeElement?.closest<HTMLElement>('.o-page .o-row[data-record]');
-    const list = items.filter(i => canEdit(i) && (chosen.size && !opened ? chosen.has(recordKey(i)) : recordKey(i) === row?.dataset.record));
+    const picked = chosen.size && !opened, row = picked ? null : document.querySelector<HTMLElement>(rowAt() + ':hover') ?? document.activeElement?.closest<HTMLElement>(rowAt());
+    const list = items.filter(i => canEdit(i) && (picked ? chosen.has(recordKey(i)) : recordKey(i) === row?.dataset.record));
+    // A subtask that cannot be changed does not pass the key on to the record around it.
+    if (row && !list.length) return;
     const press = (selector: string) => { const button = [...document.querySelectorAll<HTMLElement>(selector)].find(b => b.checkVisibility({visibilityProperty: true})); if (button) { event.preventDefault(); button.focus({preventScroll: true}); button.click(); } return !!button; };
     if (letter === 'd') {
       if (list.length && !list.some(paper)) { event.preventDefault(); void set(list, 'status', 'Done'); } else if (!list.length) press('.o-task [data-do=done]');
-    } else if (chosen.size && !opened) press(`.o-bulk [data-field=${field}]`);
+    } else if (picked) press(`.o-bulk [data-field=${field}]`);
     // A page with its sidebar closed shows the status alone, so the other lists open by the actions.
     else if (!list.length) { if (!press(`:is(.o-task,.o-beside) [data-field=${field}]`) && shown && canEdit(shown) && (!paper(shown) || field === 'project')) { event.preventDefault(); ask({key: field, list: [shown]}); } }
     else if (!paper(list[0]) || field === 'project') { event.preventDefault(); ask({key: field, list, row: row!.dataset.record!}); }
@@ -133,7 +138,7 @@ function Keys() {
   }, []);
   // The row stays lit while its value is picked, so it is plain what will change.
   useEffect(() => {
-    const row = asking?.row && document.querySelector<HTMLElement>(`.o-page .o-row[data-record="${CSS.escape(asking.row)}"]`);
+    const row = asking?.row && document.querySelector<HTMLElement>(rowAt(asking.row));
     if (!row) return;
     row.dataset.menu = '';
     return () => { delete row.dataset.menu; };

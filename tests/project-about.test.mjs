@@ -106,8 +106,10 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await side.getByRole('button', { name: 'Rules for agents' }).click();
   await about.getByRole('button', { name: 'Add a rule' }).click();
   await about.getByRole('textbox', { name: 'Rule' }).fill('Check on a phone');
-  // What is being written outlives a click beside the card, on a link too, and Escape.
+  // What is being written outlives a click beside the card, on a link too, and Escape. The search does not open over it.
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.locator('.dialog').count(), 0);
   await side.getByRole('button', { name: 'Project settings' }).click();
   await nav.getByRole('link', { name: 'Slider' }).click();
   await toast.getByText('Unsaved changes in Gallery').waitFor();
@@ -248,6 +250,9 @@ test('Personal moves only to a writable team and a new project starts private in
   await form.getByRole('button', { name: 'Create' }).click();
   await form.getByRole('alert').getByText('Try again later').waitFor();
   assert.deepEqual(writes.slice(1).map(w => [w.action, w.team, w.members, w.name]), [['project', 'Field-version', ['Kim'], 'Photos']]);
+  // The name stays through a refusal and a press beside, until the person cancels or makes a group instead.
+  await page.mouse.click(700, 300);
+  await page.locator('.o-toast').getByText('Unsaved changes in the new project').waitFor();
   assert.equal(await form.getByLabel('New project name').inputValue(), 'Photos');
   const request = page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().action === 'group');
   await form.getByRole('button', { name: 'New group of projects' }).click();

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid } from './controls';
-import { age, byPriority, day, lastVisit, open, time, useDesk, waiting, working } from './desk';
+import { age, byPriority, day, idle, lastVisit, open, time, useDesk, waiting, working } from './desk';
 import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
 import { clean, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
@@ -62,7 +62,7 @@ export function Backlog({aside}: {aside: boolean}) {
   const groups = [...Map.groupBy(items, key)].sort(([a, first], [b, second]) => grouping === 'project' ? second.length - first.length :
     grouping === 'type' || columns ? types.indexOf(a as Type) - types.indexOf(b as Type) : Number(!a) - Number(!b));
   // The end of a row says what the order rests on, and a status that is not simply waiting its turn; a column has room for one.
-  const end = (i: RecordItem) => <small>{[!['Backlog', 'To do'].includes(i.status) && grouping !== 'status' && i.status,
+  const end = (i: RecordItem) => <small>{[!idle(i) && grouping !== 'status' && i.status,
     by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small>;
   const home = !project && grouping !== 'project';
   const title = (name: string) => grouping === 'project' ? <a href={placePath({...place, project: name})}><Mark id={name}/>{projectFor(name) ? projectLabel(projectFor(name)!) : 'Unavailable project'}</a> :

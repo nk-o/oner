@@ -38,9 +38,9 @@ export function People({bar}: {bar?: boolean}) {
   if (place.person && !list.some(p => p.selected)) list.unshift({name: place.person, label: place.person, scope: undefined, selected: true, href: placePath({...place, person: undefined, team: undefined})});
   const face = ({name, scope, label, selected, href}: typeof list[number]) => <Tip key={label} label={selected ? 'Show everyone' : 'Only ' + label}>
     <a href={href} aria-label={'Only ' + label} aria-current={selected || undefined}><Initial name={name} scope={scope}/></a></Tip>;
-  // The person on screen stays in sight when the list folds.
+  // The person on screen stays in sight when the list folds, in the place of its last face, so nothing beside them moves.
   const [most, first] = bar && phone ? [0, 0] : bar ? [5, 4] : [7, 6];
-  const shown = list.filter(({selected}, at) => list.length <= most || at < first || selected), rest = bar && phone ? [] : list.filter(entry => !shown.includes(entry));
+  const cut = first - Number(list.findIndex(p => p.selected) >= first), shown = list.filter(({selected}, at) => list.length <= most || at < cut || selected), rest = bar && phone ? [] : list.filter(entry => !shown.includes(entry));
   if (!shown.length) return null;
   const more = {label: 'More people', trigger: <button type="button" aria-label={rest.length + ' more people'}>+{rest.length}</button>, children: (close: () => void) => <div className="o-list" onClick={close}>{rest.map(({name, scope, label, href}) =>
     <a key={href} className="o-proj" href={href}><Initial name={name} scope={scope}/><span>{label}</span></a>)}</div>};

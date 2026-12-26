@@ -61,13 +61,17 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
 }
 
 type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; role: string}[]; tasks: {goal: string; repo: string; status: string; next?: string}[]};
-/** What a team project says to agents, read when its details open; null when it could not be read. */
+// What was read stays for this visit, so the sidebar stands at once when a person comes back to the project.
+const known = new Map<string, Guidance>();
+/** What a team project says to agents, read anew each time its details open; null when it could not be read. */
 export function useGuidance(project: Project) {
-  const [guidance, set] = useState<Guidance | null>(), latest = useRef(0);
+  const [guidance, set] = useState<Guidance | null | undefined>(known.get(project.id)), latest = useRef(0);
   const load = async () => {
     const read = ++latest.current;
     const data = await request<Guidance>('workspace?' + new URLSearchParams({project: project.id.split(':').at(-1)!})).catch(() => null);
-    if (read === latest.current) set(data);
+    if (read !== latest.current) return;
+    if (data) known.set(project.id, data);
+    set(data ?? known.get(project.id) ?? null);
   };
   useEffect(() => { if (project.scope) void load(); }, [project.id]);
   return {guidance, load};

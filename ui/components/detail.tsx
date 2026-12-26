@@ -79,8 +79,10 @@ export function Comment({comment,item}: {comment: RecordItem['comments'][number]
 function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
   const {put,hold,show} = useDesk();
   const {address,drafts,workspace} = useProjects();
-  const [open,setOpen] = useState(false);
-  const [title,setTitle] = useState('');
+  // A title that was begun waits on its record.
+  const begun = address(item,'subtask');
+  const [title,setTitle] = useState<string>(() => drafts.read(begun)?.values.text ?? '');
+  const [open,setOpen] = useState(!!title);
   const [error,setError] = useState('');
   // Titles that were not saved: the field offers them again one by one, each under the id it was sent with.
   const [lost,setLost] = useState<{uuid:string; title:string}[]>([]);
@@ -92,6 +94,7 @@ function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
   const left = useRef(() => {});
   left.current = () => lost.forEach(keep);
   useEffect(() => () => left.current(),[]);
+  useEffect(() => { try { drafts.save(begun,title && !lost.some(l => l.title === title) ? {values:{text:title}} : null); } catch {} },[title,lost]);
   if (!open) return <button type="button" className="add-subtask" disabled={!item.id} onClick={() => setOpen(true)}>
     <Plus size={18}/>{first ? 'Add a subtask' : 'Add subtask'}</button>;
   return <form ref={form} className="subtask-form" onSubmit={async event => {
@@ -113,7 +116,7 @@ function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
     }
   }}>
     <Status value="To do"/>
-    <input autoFocus aria-label="New subtask" placeholder="Subtask title, Enter to add another" value={title}
+    <input autoFocus={!title} aria-label="New subtask" placeholder="Subtask title, Enter to add another" value={title}
       onChange={event => setTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); setTitle(''); setLost([]); } }}/>
     <button type="submit" className="primary" disabled={!title.trim()}>Add</button>
     {!!lost.length && <p role="alert">{lost.map(l => '“' + l.title + '”').join(', ')} {lost.length > 1 ? 'were' : 'was'} not saved. {error}</p>}
@@ -165,7 +168,8 @@ export function Article({item}: {item: RecordItem}) {
     page.addEventListener('scroll', scroll);
     return () => page.removeEventListener('scroll', scroll);
   }, []);
-  return <article tabIndex={-1}>
+  // A closed dialog or menu gives the keyboard back to the first control inside what had it, here the title, unless the text itself is a stop.
+  return <article tabIndex={0}>
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
       <h1>{item.title}</h1><Description ready={ready} value={item.description} item={item}/></> :
       <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit,busy) => <>

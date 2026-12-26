@@ -1,5 +1,6 @@
 // What is rarely changed about a project or a group: its logo, name and purpose, and who sees it. It takes the place of what the sidebar says about it.
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowLeft, Check, Plus } from 'lucide-react';
 import { ruling } from '../project-model.mjs';
 import { Picker, single, Tip, useSend } from './controls';
@@ -32,12 +33,14 @@ export function NewProject({done}: {done: () => void}) {
   const [scope, choose] = useState(() => (teams.find(([scope]) => scope === (project ?? group)?.scope) ?? teams[0])?.[0]);
   const team = teams.find(([id]) => id === scope)?.[1];
   const [name, setName] = useState(''), [members, setMembers] = useState<string[] | null>([]);
-  return <form className="o-managing" onSubmit={event => {
+  // The form closes and the page may change only once it holds no words.
+  const close = () => { flushSync(() => setName('')); done(); };
+  return <form className="o-managing" data-dirty={name ? '' : undefined} onSubmit={event => {
     event.preventDefault();
-    if (name.trim() && !stays()) void send(async () => {
+    if (name.trim() && !stays(event.currentTarget)) void send(async () => {
       if (scope && !team) throw new Error('This workspace changed. Reopen to try again.');
       const {id} = await organize({action: 'project', name: name.trim(), ...(team && {team: team.version, members})});
-      done();
+      close();
       navigate(placePath({project: id!, tab: 'today'}));
     });
   }}>
@@ -45,11 +48,12 @@ export function NewProject({done}: {done: () => void}) {
     {teams.length > 1 && <section inert={busy}><h3>Workspace</h3><div className="o-box"><Picker label="Workspace" value={scope ?? ''} options={Object.fromEntries(teams.map(([id, team]) => [id, team.name]))} icon={() => <Glyph name="team"/>} onChange={next => { if (next !== scope) { choose(next); setMembers([]); } }}/></div></section>}
     {team && <Access key={scope} team={team} scope={scope} value={members} set={setMembers} busy={busy}/>}
     <button type="submit" className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create'}</button>
+    {name && <button type="button" className="o-cancel" disabled={busy} onClick={close}>Cancel</button>}
     {error && <p role="alert">{error}</p>}
     <button type="button" className="o-new-group" disabled={busy || !!scope && !team} onClick={event => {
-      if (stays()) return;
+      if (stays(event.currentTarget.form!)) return;
       single(event);
-      done();
+      close();
       createGroup([], scope);
     }}><Plus size={16}/>New group of projects</button>
   </form>;
@@ -71,6 +75,9 @@ function useField<T>(current: T, same: (a: T, b: T) => boolean = Object.is) {
 
 export function Manage({project, node, writable, rail, telling, done}: {project?: Project; node?: Node; writable: boolean; rail?: boolean; telling?: boolean; done: () => void}) {
   const {workspace, workspaceLabel} = useProjects(), {amend, edit, stays} = useShelf(), {show, toast} = useDesk(), {busy, error, send} = useSend();
+  // Read once the save is over: an Undo that came meanwhile stays.
+  const latest = useRef(toast);
+  latest.current = toast;
   const teams = useTeams(), id = rail ? 'o-group-' : 'o-its-', group = node?.group, target = project ?? group!, team = workspace(target.scope);
   const shared = !!project && project.members !== undefined && !!team?.members && !team.readOnly;
   const name = useField(target.name), description = useField(target.description ?? ''), naming = rail && name.was === 'New group';
@@ -86,7 +93,7 @@ export function Manage({project, node, writable, rail, telling, done}: {project?
     }
     if (opened) await organize({action: 'access', project: project.id, team: team.version, members: members.value});
     if (!rail) done();
-    if (!toast?.undo) show({text: 'Saved'});
+    if (!latest.current?.undo) show({text: 'Saved'});
   }); };
   return <>{!rail && <header><Tip label="Back"><button type="button" className="o-round" autoFocus={!telling} aria-label="Back" onClick={() => { if (!stays()) done(); }}><ArrowLeft size={18}/></button></Tip></header>}
     <div className="o-ident"><span className="o-big">{project ? <Mark id={project.id}/> : <Cover node={node!}/>}</span>

@@ -255,6 +255,18 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   const undo = () => page.getByRole('button', { name: 'Undo' }).click();
   await shows(['Guides: Start a site', 'Plans: Spring', 'No section: Loose sheet']);
 
+  // Its status is a rare thing to change, and shows on the document only while it says something.
+  await page.getByRole('link', { name: 'Loose sheet' }).click();
+  const side = page.getByRole('complementary', { name: 'Details' }), status = side.getByRole('button', { name: /^Status/ });
+  await side.getByText('Studio', { exact: true }).waitFor();
+  assert.equal(await status.count(), 0);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: /^Status/ }).click();
+  await page.getByRole('menuitemradio', { name: 'In review' }).click();
+  await status.click();
+  await page.getByRole('menuitemradio', { name: 'To do' }).click();
+  await page.getByRole('button', { name: 'Back to Documents' }).click();
+
   await page.getByRole('button', { name: 'New section' }).click();
   // Until it has a name of its own nothing is made, and a name that is taken stays in the field.
   await page.keyboard.type('Plans');
@@ -683,6 +695,17 @@ test('a task page lists its open subtasks, adds more and picks its main task', c
   assert.deepEqual(writes.map(({ action, project, kind, title, parentId }) => ({ action, project, kind, title, parentId })),
     [{ action: 'create', project: 'personal', kind: 'task', title: 'Write the tests', parentId: 'S-1' }]);
 
+  // The keys change the subtask under the pointer, and a title that was not sent waits on the record.
+  await title.blur();
+  await section.locator('.row', { hasText: 'Part 3' }).hover();
+  await page.keyboard.press('d');
+  await page.waitForFunction(() => document.querySelector('.o-toast')?.innerText.startsWith('Done'));
+  assert.deepEqual([writes.at(-1).uuid, writes.at(-1).changes], ['u-S-3', { status: 'Done' }]);
+  await title.fill('Write the docs');
+  await page.getByRole('button', { name: /^Back to/ }).click();
+  await page.goBack();
+  assert.equal(await title.inputValue(), 'Write the docs');
+
   await page.goto(origin + '?item=u-S-2');
   assert.equal(await page.locator('.o-part').innerText(), 'Part of Main task');
   await page.getByRole('button', { name: 'More actions' }).click();
@@ -801,6 +824,12 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   await tasks.getByText('In progress · nk-o/oner', { exact: true }).waitFor();
   assert.match(await tasks.innerText(), /Ship the page/);
   await page.keyboard.press('Escape');
+  // Back on the project its rules stand at once, while they are read anew.
+  await page.unroute('**/api/workspace?*');
+  await page.route('**/api/workspace?*', () => {});
+  await list.getByRole('link', { name: 'All projects' }).click();
+  await list.getByRole('link', { name: 'Studio' }).click();
+  await side.getByRole('button', { name: 'Rules for agents 2' }).waitFor();
   // A slow answer keeps the form from sending twice, and a refusal stands in it.
   let sent = 0, answer;
   await page.route('**/api/projects', route => {

@@ -92,9 +92,21 @@ test('a record takes the page and returns to the same place in the list', browse
   await back.click();
   await row(two).click();
   assert.equal(await comment.inputValue(), '');
+  // The search gives the keyboard back to the text, so the next letter is a key and not a part of the title.
+  const search = page.locator('.dialog');
+  await page.keyboard.press('Control+k');
+  await search.waitFor();
+  await page.keyboard.press('Escape');
+  await search.waitFor({ state: 'detached' });
   await page.keyboard.press('n');
   await fresh.waitFor();
   assert.equal(await comment.count(), 0);
+  // The keys work by their place, so also while the keyboard types Russian.
+  const press = (key, code) => record.evaluate((e, init) => { e.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true })); }, { key, code });
+  await press('с', 'KeyC');
+  await comment.waitFor();
+  await press('т', 'KeyN');
+  await fresh.waitFor();
   await back.click();
   await row(one).click();
   assert.equal(await comment.inputValue(), 'Half a thought');

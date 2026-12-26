@@ -28,17 +28,21 @@ export type Heading = {text: string; level: number};
 export function useHeadings(item: RecordItem): Heading[] {
   return useMemo(() => {
     const list: Heading[] = [];
-    let code = false;
+    let fence = '';
     for (const line of item.description.split('\n')) {
-      if (/^\s*(```|~~~)/.test(line)) code = !code;
-      const found = !code && /^(#{1,6})\s+(.+?)\s*#*$/.exec(line);
+      // Code ends with a line of the same signs, at least as many as it began with.
+      const [, signs, rest] = /^\s*(`{3,}(?!.*`)|~{3,})(.*)$/.exec(line) ?? [];
+      if (signs && !fence) fence = signs;
+      else if (signs?.startsWith(fence) && !rest.trim()) fence = '';
+      const found = !fence && /^(#{1,6})\s+(.+?)\s*#*$/.exec(line);
       if (found) list.push({level: found[1].length, text: found[2].replace(/[*_`]|\[([^\]]*)\]\([^)]*\)/g, '$1')});
     }
     const top = Math.min(...list.map(h => h.level));
     return list.map(h => ({...h, level: h.level - top}));
   }, [item.description]);
 }
-const drawn = () => [...document.querySelectorAll<HTMLElement>('.o-task .body .prose :is(h1,h2,h3,h4,h5,h6)')];
+// A heading inside a list is no part of the outline.
+const drawn = () => [...document.querySelectorAll<HTMLElement>('.o-task .body .prose > :is(h1,h2,h3,h4,h5,h6)')];
 export function Outline({list}: {list: Heading[]}) {
   const [here, set] = useState(0);
   useEffect(() => {

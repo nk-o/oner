@@ -38,6 +38,8 @@ const waits = (status: string) => status === 'Needs decision' || status === 'In 
 export const waiting = (i: RecordItem) => open(i) && (!!i.question || waits(i.status));
 export const working = (i: RecordItem) => open(i) && !waiting(i) && (!!i.working || i.status === 'In progress');
 export const isLive = (i: RecordItem) => open(i) && !!i.working;
+/** A status that says nothing but that its turn has not come. */
+export const idle = (i: RecordItem) => i.status === 'Backlog' || i.status === 'To do';
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
 /** `about` names the projects and groups an Undo needs. */

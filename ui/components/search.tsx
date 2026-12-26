@@ -4,7 +4,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { archived, clean, completed, current, participants, placePath, projectSearchText, recordKey, resource, useProjects, type RecordItem } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { searchWords, titleFirst } from '../project-model.mjs';
+import { letterOf } from './choose';
 import { Modal, overlaid } from './controls';
+import { useShelf } from './shelf';
 
 // Everything a record is found by, joined once and kept as long as the record.
 const texts = new WeakMap<RecordItem, string>();
@@ -16,7 +18,7 @@ function textOf(i: RecordItem, people: (scope?: string) => string[]) {
 }
 
 export function Search() {
-  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects();
+  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects(), {stays} = useShelf();
   const [open,setOpen] = useState(false);
   const [query,setQuery] = useState('');
   const [selected,setSelected] = useState('');
@@ -24,6 +26,7 @@ export function Search() {
   const [drawn,setDrawn] = useState(30);
   const [list, setList] = useState<HTMLDivElement | null>(null);
   function show() {
+    if (stays()) return;
     setQuery('');
     setSelected('');
     setDrawn(30);
@@ -31,14 +34,14 @@ export function Search() {
   }
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      if (event.isComposing || !(event.ctrlKey || event.metaKey) || letterOf(event) !== 'k') return;
       event.preventDefault();
       if (open) document.querySelector<HTMLInputElement>('.dialog input')?.select();
       else if (!overlaid()) show();
     };
     document.addEventListener('keydown',shortcut);
     return () => document.removeEventListener('keydown',shortcut);
-  },[open]);
+  });
   const term = query.toLowerCase().trim();
   const groups: ReactNode[] = [];
   let left = drawn;

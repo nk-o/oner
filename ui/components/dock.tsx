@@ -6,7 +6,7 @@ import { Menu } from '@base-ui/react/menu';
 import { kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
-import { Act, Chip, Destination } from './choose';
+import { Act, Chip, Destination, letterOf } from './choose';
 import { Tip } from './controls';
 import { paper, useDesk } from './desk';
 import { useDraft } from './forms';
@@ -30,8 +30,8 @@ function Bulk({list}: {list: RecordItem[]}) {
   const fields = useFields(list, clear), papers = list.some(paper), one = list.every(i => i.scope === list[0].scope);
   return <div className="o-composer o-bulk" role="toolbar" aria-label="Change selected"><b>{list.length} selected{inside > 0 && <small> and {inside} open subtasks</small>}</b>
     {!papers && <><button type="button" className="o-chip" onClick={() => { void set(list, 'status', 'Done'); clear(); }}><Glyph name="done" size={17}/>Done</button>
-      <button type="button" className="o-chip" onClick={() => { void toNext(list); clear(); }}><Glyph name="up" size={17}/>Do next</button>
-      {[fields.status, fields.priority, fields.assignee].map(field => <Chip key={field.key} field={{...field, text: field.label}} name={field.label + ' of the picked'}/>)}</>}
+      <button type="button" className="o-chip" onClick={() => { void toNext(list); clear(); }}><Glyph name="up" size={17}/>Do next</button></>}
+    {[fields.status, fields.priority, fields.assignee].map(field => <Chip key={field.key} field={{...field, text: field.label}} name={field.label + ' of the picked'}/>)}
     {one && <Chip field={{...fields.project, text: 'Project'}} name="Project of the picked"/>}
     {!papers && <Tip label="Drop"><button type="button" className="o-act" data-danger aria-label="Drop" onClick={() => { void patch(family(list), {status: 'Canceled'}, list.length + ' dropped'); clear(); }}><Glyph name="drop"/></button></Tip>}
     <button type="button" className="o-act" aria-label="Clear selection" onClick={clear}><X size={17}/></button></div>;
@@ -145,7 +145,7 @@ export function Dock({toast}: {toast: boolean}) {
   keys.current = {n: () => turn(true), ...(about && {c: () => turn(false)})};
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      const act = keys.current[event.key.toLowerCase()];
+      const act = keys.current[letterOf(event)];
       if (!act || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
       event.preventDefault();
       act();

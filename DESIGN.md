@@ -60,7 +60,8 @@ Today, Backlog, Documents and History show one project, a group or all projects.
 replaces the list with a page. The list, the record and the input share an 800px reading width.
 Align the titles of projects, records and the unsorted pile. Keep a record's actions on one line.
 Return to the same list, scroll position and selection on close. The keyboard goes to the text,
-even when it loads later, then back to the row. Show the focus ring only for keyboard navigation.
+even when it loads later or when a dialog over it closes, then back to the row. Show the focus ring
+only for keyboard navigation.
 Ignore the second click of a double click that changed pages. Where room is short, a question's
 text scrolls and its answers stay in sight.
 
@@ -79,7 +80,9 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
   side. A local project says where edits stay and offers the move to Oner Cloud when available.
   Show who may change a group and which projects follow its rules. Hide unavailable actions.
 - On a record, lead with the type artwork, ID and status or document section. Show a live session,
-  document outline, priority, assignee, project, plan and subtasks where relevant. Offer the last
+  document outline, priority, assignee, project, plan and subtasks where relevant. A document shows
+  its status, priority and assignee only once they say something. A line that is cleared stays until
+  the record is left, so nothing under it moves. Offer the last
   comment when it scrolls out of view, then links, dates and import details. Fold topic, area,
   milestone, labels and the import note together. Done by reports the executor. Fields save at
   once. Title and description keep Save changes and a draft.
@@ -87,8 +90,8 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
   record controls to its page. Never show a second copy beside an open column.
 - Open menus and cards to the left of the sidebar at one common edge, level with their trigger.
   Shift up only to fit. On a phone open below or above. Only status and rows that unfold in place
-  need a down arrow. Dismiss one layer per outside press or Escape. A card with unsaved words
-  stays in sight and blocks other cards, even when the window changes size.
+  need a down arrow. Dismiss one layer per outside press or Escape. A card or a form with unsaved
+  words stays in sight and blocks other cards and the search, even when the window changes size.
 
 Settings opens in a single column up to 560px wide. Fit the content, scroll after 84% of the
 window height, and take a link to a section straight to it. Keep the close button in reach.
@@ -167,7 +170,9 @@ avatar picks another picture, which shows and saves at once, without a dialog.
 
 Use one menu list with signs before actions, separators between meanings and a check on the selected
 value. Search projects and long lists of people. The same field supplies the chip, submenu, selection
-bar and keyboard action. Keep shortcuts active without printing them in menus or tooltips. Use Base
+bar and keyboard action. Keep shortcuts active without printing them in menus or tooltips. They go
+by the place of the key, whatever the layout, and act on the row under the pointer or the keyboard, a
+subtask too, before the record that is open. Use Base
 UI portals for floating controls, short delayed tooltips and named actions. Keep a visible keyboard
 focus, a touch path for each action and Escape scoped to the innermost open control. Long menus
 scroll within the viewport. Keep the submit action visible above the software keyboard.

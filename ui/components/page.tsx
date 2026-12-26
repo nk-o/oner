@@ -7,7 +7,7 @@ import { InBeside, useBeside } from './beside';
 import { Does, oddities, PartOf, Text, Waiting } from './card';
 import { Chip } from './choose';
 import { overlaid, Tip } from './controls';
-import { useDesk } from './desk';
+import { idle, useDesk } from './desk';
 import { CopyPrompt, useLinks } from './detail';
 import { useFields, type Field, type Fields } from './fields';
 import { Ring } from './glyphs';
@@ -28,7 +28,10 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
   useEffect(() => {
     const kinds = ['mousedown', 'click', 'dblclick', 'keydown'] as const;
     const note = (event: UIEvent) => {
-      if (event.type === 'keydown') press.current = {pointer: false, moved: false};
+      if (event.type === 'keydown') {
+        press.current = {pointer: false, moved: false};
+        if ((event as KeyboardEvent).key === 'Tab') box.current?.setAttribute('data-keys', '');
+      }
       else if (event.detail > 1 && press.current.moved) { event.preventDefault(); event.stopPropagation(); }
       else if (event.type === 'mousedown' && event.detail < 2) press.current = {pointer: true, moved: false};
     };
@@ -117,8 +120,11 @@ function Facts({item, fields, editable}: {item: RecordItem; fields: Fields; edit
   const {subtasks, items} = useProjects(), headings = useHeadings(item), far = useOutOfSight(item), paper = isDocument(item.kind);
   const parts = subtasks(item), ready = parts.filter(closed).length;
   const planned = item.plan ? items.filter(i => i.plan === item.plan && i.project === item.project && !isDocument(i.kind)) : [];
-  // On a document a priority and an assignee are rare, so they show once they are set. The plan does everywhere.
-  const rows = [fields.priority, fields.assignee, fields.project, fields.plan].flatMap(f => f && (f.value || !paper && f !== fields.plan) ? f : []);
+  // On a document a status, a priority and an assignee are rare, so they show once they say something. The plan does everywhere.
+  const says = (f: Field) => f === fields.status ? paper && !idle(item) : !!f.value || !paper && f !== fields.plan;
+  // A line that was cleared stays until the record is left, so nothing under it moves.
+  const shown = useRef(new Set<string>()).current;
+  const rows = [fields.status, fields.priority, fields.assignee, fields.project, fields.plan].flatMap(f => f && (shown.has(f.key) || says(f) && shown.add(f.key)) ? f : []);
   return <>
     {item.working && <section><div className="o-box"><Now working={item.working}/></div></section>}
     {paper && headings.length > 1 && <section><h3>Contents</h3><div className="o-box"><Outline list={headings}/></div></section>}

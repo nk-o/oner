@@ -17,7 +17,7 @@ function AddProject({children, done}: {children: ReactElement; done?: () => void
   const {canMove, stays} = useShelf(), {workspaces, projectFor} = useProjects();
   const [open, set] = useState(false);
   if (!projectFor('personal') && !Object.keys(workspaces).some(scope => workspaces[scope].members && canMove(scope))) return null;
-  return <Pop label="New project" align="start" className="o-setup" state={[open, next => { if (!next || !stays()) set(next); }]} trigger={children}>
+  return <Pop label="New project" align="start" className="o-setup" state={[open, next => { if (!stays()) set(next); }]} trigger={children}>
     {close => <NewProject done={() => { close(); done?.(); }}/>}
   </Pop>;
 }
@@ -32,9 +32,10 @@ function Rest({list}: {list: Node[]}) {
 }
 
 function Switcher({children, tip}: {children: ReactElement; tip: string}) {
-  const {rest, all} = useShelf();
-  const [query, setQuery] = useState('');
-  return <Pop label="Projects" side="right" tip={tip} align="start" className="o-switch" trigger={children}>{close => {
+  const {rest, all, stays} = useShelf();
+  const [query, setQuery] = useState(''), [open, set] = useState(false);
+  // A new project is written in a card of its own, which goes with this one.
+  return <Pop label="Projects" side="right" tip={tip} align="start" className="o-switch" state={[open, next => { if (!stays()) set(next); }]} trigger={children}>{close => {
     const found = all.filter(p => projectSearchText(p).toLowerCase().includes(query.trim().toLowerCase()));
     return <>
       <input type="search" aria-label="Find a project" placeholder="Find a project…" value={query} onChange={event => setQuery(event.target.value)}
