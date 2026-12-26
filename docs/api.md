@@ -70,7 +70,7 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
   order?: Record<string, number | 'more'>; teamOrder?: Record<string, number | 'more'>;
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
            executor?, priority?, plan?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
-  workspaces: Record<scope, { name, version, people, readOnly?, writer?, members?, memberId?, owner? }>;
+  workspaces: Record<scope, { name, version, people, avatars, readOnly?, writer?, members?, memberId?, owner? }>;
   projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
 }
 ```
@@ -132,6 +132,11 @@ person placed: the projects of a deleted team group get ranks right before its o
 the group was on. A rank inside a group compares only with the others in it. A server from before groups
 leaves `groups` and `order` out, and one from before the team's order `teamOrder`, `teamGroup` and `owner`.
 
+`avatars` holds the avatars of a workspace's members as `{ revision, src }` by name. A name belongs to one
+member. The signed-in member's name (`writer`) and avatar are the person's everywhere. The app changes them in Oner Cloud.
+Its server gives this computer the account's name as `me`, and keeps the avatar chosen here as the snapshot's own
+`avatar` for the time it is signed out. A picture set on this computer before the account had one is sent to the account.
+
 A personal record has no `scope`. A team record has the cloud's `scope`, the SHA-256 of its
 address, and its project id reads `team:<scope>:<cloud project id>`. A team project's `members` lists the ids of the members who
 may see it, or is `null` when the whole workspace may; a workspace's `members` holds
@@ -179,12 +184,12 @@ Changes to `POST /api/projects`:
 | `order` | `share: true` with `order` and `groups`, a group's id or `null` by the id of a project, makes them the team's; the personal groups they name become the workspace's, and only its owner may. `reset: true` forgets the member's own places and deletes their personal groups | team only |
 | `group` | `operation`, `name`, `description?`, `projects?` makes a group and answers its `id`, which ends in `g-` and the digits of `operation`. With `id` it changes `name`, `description` or `rules`, where a rule given by its name is added or replaced and `null` removes it. `remove: true` deletes the group and leaves its projects; those of the team's group take its place in `teamOrder`. A new team group is personal; one of the workspace answers 403 to anyone but the owner | both |
 | `regroup` | `project`, and `group`: the group to put it in, or `null` to take it out; in a team, in the member's own list | both |
-| `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; `avatar` local only |
+| `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; an `avatar` in a team is the member's own and takes only `image` |
 | `project` | `operation`, `name`, `description`; with `id` and `before` it renames. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both; renaming local only |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
 | `move` | `team`, `project`: copies a personal project to Oner Cloud for the writer only, with its records, comments, files and logo, hides the local copy and answers the team `id`; a retry resumes | local only |
 | `person` | `operation`, `name`, `remove?` | local only |
-| `me` | `operation`, `name` | local only |
+| `me` | `operation`, `name`: the person's own new name, also on their records and comments. In a team a name another member has answers 409; on this computer a name from People becomes the person's own | both |
 
 A team change also carries `team`, the workspace `version` from the snapshot, so a page loaded
 for one account never writes as another. Oner Cloud answers only team changes.
@@ -201,7 +206,9 @@ loopback redirect; the authorization server describes itself at
 
 | Request | Purpose |
 | --- | --- |
-| `GET /api/me`, `GET /api/members` | The signed-in member and the workspace's people. |
+| `GET /api/me`, `GET /api/members` | The signed-in member; and the workspace's people, each of them with `avatarUrl` or `null`. |
+| `PATCH /api/me` | `{ name }` renames the signed-in member, also as creator, author and assignee of what they have. A name another member has answers 409. |
+| `POST /api/me/avatar?name=avatar.png`, `DELETE /api/me/avatar` | An image body, as for a logo, replaces the member's avatar; `DELETE` removes it. |
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
 | `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |

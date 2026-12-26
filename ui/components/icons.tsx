@@ -1,6 +1,6 @@
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
-  AlertCircleIcon, ChatBotIcon, ChatGptIcon, ClaudeIcon, CloudOffIcon, GoogleGeminiIcon, GrokIcon,
+  AlertCircleIcon, Camera01Icon, ChatBotIcon, ChatGptIcon, ClaudeIcon, CloudOffIcon, GoogleGeminiIcon, GrokIcon,
   HelpCircleIcon, Link01Icon,
   PlugSocketIcon, Search01Icon, TextBoldIcon, TextItalicIcon, TextStrikethroughIcon, TextUnderlineIcon,
 } from '@hugeicons/core-free-icons';
@@ -8,7 +8,7 @@ import {
 const icons = {
   bold: TextBoldIcon, italic: TextItalicIcon, strike: TextStrikethroughIcon, underline: TextUnderlineIcon,
   link: Link01Icon, search: Search01Icon,
-  unknown: HelpCircleIcon,
+  unknown: HelpCircleIcon, camera: Camera01Icon,
   alert: AlertCircleIcon, blocked: CloudOffIcon, stopped: PlugSocketIcon,
   claude: ClaudeIcon, openai: ChatGptIcon, gemini: GoogleGeminiIcon, grok: GrokIcon, agent: ChatBotIcon,
 };

@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
-import { Modal, useSend } from './controls';
+import { useEffect, useRef, useState } from 'react';
+import { Modal, Tip, useSend } from './controls';
+import { Icon } from './icons';
 import { useProjects, type Group, type ImageRef, type Project } from './model';
 import { Portrait } from './rows';
-import { organize, usePanel } from './store';
+import { organize, saveProfile, usePanel } from './store';
 
 async function preview(file: Blob, canvas: HTMLCanvasElement) {
   if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
@@ -18,9 +19,9 @@ async function preview(file: Blob, canvas: HTMLCanvasElement) {
   } finally { bitmap.close(); }
 }
 
-type Target = { project?: Project; group?: Group; action: 'logo' | 'avatar'; name: string; current?: ImageRef };
+type Target = { project?: Project; group?: Group; name: string; current?: ImageRef };
 
-export function ImageButton({project, group, action, name, current}: Target) {
+export function LogoButton({project, group, name, current}: Target) {
   const target = (project ?? group)!;
   const {workspace, workspaceLabel, save} = useProjects();
   const team = workspace(target.scope);
@@ -31,10 +32,8 @@ export function ImageButton({project, group, action, name, current}: Target) {
   const file = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const logo = action === 'logo';
   const destination = workspaceLabel(target.scope) ?? team?.name;
-  const label = logo ? current?.src ? 'Change logo' : 'Add logo' :
-    current?.src ? 'Change avatar' : 'Add avatar';
+  const label = current?.src ? 'Change logo' : 'Add logo';
   const stale = dialog && (dialog.version !== team?.version || dialog.writer !== team?.writer ||
     dialog.previous !== (current?.revision ?? null));
   if (target.scope && (!target.shared || !team || team.readOnly)) return null;
@@ -58,7 +57,7 @@ export function ImageButton({project, group, action, name, current}: Target) {
     setBusy('Saving…');
     setError('');
     try {
-      await save({ action, project:project?.id, group:group?.id, uuid:crypto.randomUUID(), image, previous:dialog.previous }, target);
+      await save({ action:'logo', project:project?.id, group:group?.id, uuid:crypto.randomUUID(), image, previous:dialog.previous }, target);
       close();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(''); }
@@ -74,8 +73,8 @@ export function ImageButton({project, group, action, name, current}: Target) {
         <h2>{label}</h2>
         <small>{team ? 'Shared with ' + destination : 'Only on this device'}</small>
         <div className="image-choice">
-          <canvas ref={canvas} hidden={!image} className={logo ? 'logo' : 'initial'} aria-label="Image preview"/>
-          {!image && <Portrait name={name} logo={logo} src={image === null ? undefined : current?.src}/>}
+          <canvas ref={canvas} hidden={!image} className="logo" aria-label="Image preview"/>
+          {!image && <Portrait name={name} logo src={image === null ? undefined : current?.src}/>}
           <div>
             <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={event => {
               const selected = event.target.files?.[0];
@@ -84,7 +83,7 @@ export function ImageButton({project, group, action, name, current}: Target) {
             }}/>
             <button disabled={!!busy} onClick={() => file.current?.click()}>Choose image</button>
             {current?.src && image !== null && !team && <button className="remove-image" disabled={!!busy}
-              onClick={() => { setImage(null); setError(''); }}>{logo ? 'Remove logo' : 'Remove avatar'}</button>}
+              onClick={() => { setImage(null); setError(''); }}>Remove logo</button>}
           </div>
         </div>
         <p role="alert">{stale ? 'This image or workspace changed. Close and reopen to review it.' : error}</p>
@@ -99,15 +98,18 @@ export function ImageButton({project, group, action, name, current}: Target) {
   </>;
 }
 
-function NameForm({label, initial, submit, clear = false}: {label: string; initial: string; submit: (name: string) => Promise<unknown>; clear?: boolean}) {
+function NameForm({label, initial, submit, clear = false, taken}: {label: string; initial: string; submit: (name: string) => Promise<unknown>; clear?: boolean; taken?: string[]}) {
   const [name,setName] = useState(initial);
   const {busy, error, send} = useSend();
+  useEffect(() => setName(initial),[initial]);
+  const joins = taken?.includes(name.trim());
   return <form className="name-form" onSubmit={event => {
     event.preventDefault();
-    void send(async () => { await submit(name); if (clear) setName(''); });
+    void send(async () => { await submit(name.trim()); if (clear) setName(''); });
   }}>
     <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" onChange={event => setName(event.target.value)}/>
-    <button type="submit" disabled={busy || !name.trim() || name.trim() === initial}>{clear ? busy ? 'Adding…' : 'Add' : busy ? 'Saving…' : 'Save'}</button>
+    <button type="submit" disabled={busy || !name.trim() || name.trim() === initial && !joins}>{clear ? busy ? 'Adding…' : 'Add' : busy ? 'Saving…' : 'Save'}</button>
+    {joins && <p>{name.trim()} is already in People. Saving makes their tasks and comments yours.</p>}
     {error && <p role="alert">{error}</p>}
   </form>;
 }
@@ -118,21 +120,49 @@ function Person({name}: {name: string}) {
     <button disabled={busy} aria-label={'Remove ' + name} onClick={() => void send(() => organize({action:'person', name, remove:true}))}>{busy ? 'Removing…' : 'Remove'}</button></div>;
 }
 
+/** The person's own picture: a click picks another one. What they did shows at once, before it is saved. */
+function Avatar({name, current}: {name: string; current?: ImageRef | null}) {
+  const {busy, error, send} = useSend();
+  const [done, setDone] = useState<'picked' | 'removed'>();
+  const file = useRef<HTMLInputElement>(null), canvas = useRef<HTMLCanvasElement>(null), button = useRef<HTMLButtonElement>(null);
+  const label = current?.src ? 'Change avatar' : 'Add avatar';
+  // The picked picture stays while the saved one loads, and gives way to one changed elsewhere later.
+  useEffect(() => { if (!busy) setDone(undefined); }, [current?.revision]);
+  const save = (image: () => Promise<string> | null) => send(async () => {
+    try { await saveProfile({action: 'avatar', image: await image()}); } catch (problem) { setDone(undefined); throw problem; }
+  });
+  return <>
+    <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={event => {
+      const selected = event.target.files?.[0];
+      event.target.value = '';
+      if (selected) void save(async () => { const image = await preview(selected, canvas.current!); setDone('picked'); return image; });
+    }}/>
+    <Tip label={label}><button ref={button} type="button" className="own-avatar" aria-label={label} aria-busy={busy} onClick={() => { if (!busy) file.current!.click(); }}>
+      <canvas ref={canvas} hidden={done !== 'picked'} className="initial"/>
+      {done !== 'picked' && <Portrait name={name} src={done ? undefined : current?.src}/>}
+      <span className="camera"><Icon name="camera" size={13}/></span>
+    </button></Tip>
+    {current?.src && <button type="button" className="remove-avatar" disabled={busy} onClick={() => { button.current!.focus(); setDone('removed'); void save(() => null); }}>Remove avatar</button>}
+    {error && <p role="alert">{error}</p>}
+  </>;
+}
+
 export function Profile() {
   const data = usePanel(state => state.data);
   if (!data) return null;
-  const {projectFor, me, avatar, people} = data;
+  const {projectFor, me, avatar, people, account, cloud} = data;
   const others = people.filter(name => name !== me);
-  // Oner Cloud's web app has no Personal project: there the profile comes from the account.
+  // Oner Cloud's web app has no Personal project, and no people of its own.
   const personal = projectFor('personal');
+  const name = account?.name ?? me;
   return <>
     <h2>Profile</h2>
-    <div className="setting-row">
-      <div className="line"><Portrait name={me} src={avatar?.src}/><div>{me}{personal && <small>Only on this device</small>}</div></div>
-      {personal && <ImageButton project={personal} action="avatar" current={avatar} name={me}/>}
-    </div>
-    {personal && <><NameForm key={me} label="Your name" initial={me} submit={name => organize({action:'me', name})}/>
-    <h2>People</h2>
+    {/* Signed in without an answer from Oner Cloud, a change would reach only this computer. */}
+    {cloud === 'signed_in' && !account ? <p>Connect to Oner Cloud to change your name or avatar.</p> : <div className="profile">
+      <Avatar key={account?.version} name={name} current={account ? account.avatar : avatar}/>
+      <NameForm label="Your name" initial={name} taken={personal && others} submit={name => saveProfile({action:'me', name})}/>
+    </div>}
+    {personal && <><h2>People</h2>
     <p>People you assign local work to. They stay on this computer.</p>
     {others.map(name => <Person key={name} name={name}/>)}
     <NameForm label="Add a person" initial="" clear submit={name => organize({action:'person', name})}/>

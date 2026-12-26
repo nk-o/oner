@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { projects as readProjects } from '../panel/projects.mjs';
+import { followAccount, projects as readProjects } from '../panel/projects.mjs';
 
 const pilot = 'visual-portfolio';
 
@@ -190,6 +190,69 @@ test('a person removed in local mode stays removed even when roster.json lists t
   assert.deepEqual(readProjects().people, ['Bob', 'Carol', 'Alice']);
   assert.deepEqual(readProjects({ action: 'person', operation: randomUUID(), name: 'Bob', remove: true }), { name: 'Bob' });
   assert.deepEqual(readProjects().people.sort(), ['Alice', 'Carol']);
+});
+
+test('renaming yourself renames your work and leaves no second person', t => {
+  const { put } = fixture(t);
+  const item = { ...importedItem(), creator: 'Me', assignee: 'Me', comments: [{ author: 'Me', body: 'Mine' }, { author: 'Sam', body: 'Not mine' }] };
+  seed(put, item);
+  const write = body => readProjects({ operation: randomUUID(), ...body });
+  const uuid = randomUUID();
+  readProjects({ action: 'create', uuid, project: 'personal', kind: 'task', title: 'Prune the roses' });
+  readProjects({ action: 'comment', uuid, id: randomUUID(), text: 'Started' });
+  readProjects({ action: 'edit', uuid, before: { assignee: null }, changes: { assignee: 'Me' } });
+  write({ action: 'person', name: 'Sam' });
+  const names = id => { const { creator, assignee, comments } = readProjects().items.find(i => i.uuid === id); return [creator, assignee, ...comments.map(c => c.author)]; };
+  for (const name of ['Robin', 'Robin', 'Rob']) {
+    assert.deepEqual(write({ action: 'me', name }), { name });
+    assert.deepEqual([readProjects().me, readProjects().people.toSorted()], [name, [name, 'Sam'].toSorted()]);
+    assert.deepEqual([names(uuid), names(item.uuid)], [[name, name, name], [name, name, name, 'Sam']]);
+  }
+  // Someone else may take the old name later, and only their own work carries it.
+  write({ action: 'person', name: 'Robin' });
+  readProjects({ action: 'edit', uuid: item.uuid, before: { assignee: 'Rob' }, changes: { assignee: 'Robin' } });
+  assert.deepEqual([names(uuid), names(item.uuid)], [['Rob', 'Rob', 'Rob'], ['Rob', 'Robin', 'Rob', 'Sam']]);
+  // Taking a name from People joins the two, as with one left over from an earlier rename.
+  write({ action: 'me', name: 'Robin' });
+  assert.deepEqual(readProjects().people.toSorted(), ['Robin', 'Sam']);
+  assert.deepEqual([names(uuid), names(item.uuid)], [['Robin', 'Robin', 'Robin'], ['Robin', 'Robin', 'Robin', 'Sam']]);
+});
+
+test('signed in, this computer takes the name of the account and joins only names known to be the same person', t => {
+  const { put } = fixture(t);
+  const people = () => [readProjects().me, readProjects().people.toSorted()];
+  const write = body => readProjects({ operation: randomUUID(), ...body });
+  seed(put, { ...importedItem(), creator: 'Rob', assignee: 'Me', comments: [{ author: 'Rob', body: 'Mine' }] });
+  write({ action: 'person', name: 'Rob' });
+  write({ action: 'person', name: 'Sam' });
+  // Rob is what the account was called at the sign-in, and what an earlier rename left here.
+  followAccount('Robin', 'Rob');
+  assert.deepEqual(people(), ['Robin', ['Robin', 'Sam']]);
+  const [{ creator, assignee, comments }] = readProjects().items;
+  assert.deepEqual([creator, assignee, comments[0].author], ['Robin', 'Robin', 'Robin']);
+  // From then on the old name is free for someone else here, whatever the account is called next.
+  write({ action: 'person', name: 'Rob' });
+  followAccount('Robin', 'Rob');
+  followAccount('Lexi', 'Rob');
+  assert.deepEqual(people(), ['Lexi', ['Lexi', 'Rob', 'Sam']]);
+  // The account takes the name of someone else here, who stays apart, and then another one.
+  followAccount('Sam', 'Lexi');
+  assert.deepEqual(people(), ['Lexi', ['Lexi', 'Rob', 'Sam']]);
+  followAccount('Lee', 'Lexi');
+  assert.deepEqual(people(), ['Lee', ['Lee', 'Rob', 'Sam']]);
+});
+
+test('someone else here with a name of the account stays apart, and the person here keeps one name', t => {
+  fixture(t);
+  readProjects({ operation: randomUUID(), action: 'person', name: 'Sam' });
+  followAccount('Sam', 'Rob');
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Me', ['Me', 'Sam']]);
+  followAccount('Samuel', 'Sam');
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Samuel', ['Sam', 'Samuel']]);
+  // A name changed while signed out gives way to the account's at the next sign-in.
+  readProjects({ operation: randomUUID(), action: 'me', name: 'Rae' });
+  followAccount('Samuel', undefined);
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Samuel', ['Sam', 'Samuel']]);
 });
 
 test('a write survives another process writing in the middle of it, and an agent\'s record keeps its executor', t => {

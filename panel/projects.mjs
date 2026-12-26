@@ -179,13 +179,16 @@ function readLocal(root, warnings, local) {
     const me = local.me ?? roster?.me ?? 'Me';
     roster = { me, people: [...new Set([...(local.people ?? roster?.people ?? []), me])] };
   }
+  // Imported records are never rewritten, so they are read under the names their people have by now.
+  const called = name => local.names && Object.hasOwn(local.names, name) ? local.names[name] : name;
+  const current = item => ({ ...item, creator: called(item.creator), assignee: called(item.assignee), comments: item.comments.map(c => ({ ...c, author: called(c.author) })) });
   const items = new Map();
   // An import or catalog staged for a team workspace was a copy of team data, which Oner Cloud holds now.
-  if (!imports?.pilotProject) for (const item of source.items) items.set(item.uuid, item);
+  if (!imports?.pilotProject) for (const item of source.items) items.set(item.uuid, current(item));
   if (!imports?.catalog) {
     try {
       for (const { relatedProjects, ...item } of catalogItems(root, warnings)) {
-        if (!items.has(item.uuid)) items.set(item.uuid, { ...item, ...(relatedProjects && { relatedProjects: [] }) });
+        if (!items.has(item.uuid)) items.set(item.uuid, { ...current(item), ...(relatedProjects && { relatedProjects: [] }) });
       }
     } catch {
       warnings.push('Could not load the local catalog. Check the import and reload.');
@@ -237,6 +240,21 @@ function regroup({ project, group: id }, local, available) {
   return { id: project };
 }
 
+// The person takes another name, also on their records, comments and in People, so no second person stays
+// behind. A name People already has becomes theirs.
+function rename(local, roster, name, old = roster?.me ?? 'Me') {
+  const as = value => value === old ? name : value;
+  if (name === old) return;
+  for (const row of [...local.items, ...local.edits.filter(edit => !edit.scope)]) {
+    for (const key of ['creator', 'assignee']) if (row[key] === old) row[key] = name;
+    for (const comment of row.comments ?? []) comment.author = as(comment.author);
+  }
+  local.names = { ...Object.fromEntries(Object.entries(local.names ?? {}).map(([was, now]) => [was, as(now)])), [old]: name };
+  const people = local.people ?? roster?.people;
+  if (people) local.people = [...new Set(people.map(as))];
+  local.me = name;
+}
+
 // Projects and people of local mode. Each change names an operation, so a retry applies once.
 function organize(body, local, roster, available) {
   const { action, operation } = body;
@@ -274,9 +292,28 @@ function organize(body, local, roster, available) {
   if (action === 'me') {
     const name = body.name?.trim();
     if (!named(name)) return { status: 400, reason: 'invalid', error: 'Give your name up to 200 characters.' };
-    local.me = name;
+    rename(local, roster, name);
     return { name };
   }
+}
+
+// Signed in, the person is their Oner Cloud account, so this computer takes its name, unless another person here has
+// it. `account` in local.json is the name it followed last. Before the first time, `was`, the account's name at the
+// sign-in, still means the same person: a rename used to leave the old name behind.
+export function followAccount(name, was) {
+  const root = workFolder(workspaceRoot()), { raw, changes: local } = readChanges(root);
+  if (local.account === name && local.me === name) return;
+  const { roster } = readLocal(root, [], local), me = roster?.me ?? 'Me';
+  const apart = me !== name && !!roster?.people.includes(name);
+  if (apart && local.account === name) return;
+  if (!apart) {
+    const first = local.account === undefined && was !== undefined && !Object.hasOwn(local.names ?? {}, was);
+    rename(local, roster, name, me);
+    if (first) rename(local, roster, name, was);
+    local.me = name;
+  }
+  local.account = name;
+  saveLocal(root, raw, local);
 }
 
 // Retries when another process wrote first, so an unrelated write does not refuse this one.

@@ -50,7 +50,7 @@ function snapshot(origin, q) {
   }
   const members = [me, { id: 'm-2', name: 'Robin Member' }];
   const workspace = { name: 'Oner Cloud', version: sha(JSON.stringify([scope, me.id])), people: members.map((m) => m.name),
-    members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, owner: state.owner, writer: me.name, avatars: {} };
+    members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, owner: state.owner, writer: me.name, avatars: me.avatarUrl ? { [me.name]: src(me.avatarUrl) } : {} };
   const places = (order) => Object.fromEntries(Object.entries(order).map(([id, place]) => [team(id), place]));
   return { body: { cloud: 'signed_in', me: me.name, projects, items, workspaces: { [scope]: workspace },
     groups: Object.values(state.groups).map(({ purpose, logoUrl, ...g }) => ({ ...g, ...((g.personal || state.owner === me.id) && { mine: true }), id: team(g.id), scope, shared: true, description: purpose ?? '', logo: src(logoUrl) ?? null })),
@@ -63,6 +63,21 @@ function api(method, url, body, bytes, type, headers, origin) {
   const q = Object.fromEntries(url.searchParams);
   let m;
   if (path === '/api/projects' && method === 'GET' && headers['x-profile'] !== undefined) return snapshot(origin, q);
+  if (path === '/api/me' && method === 'PATCH') {
+    if (body.name === 'Robin Member') return refuse(409, 'name_taken', 'Someone else here is already called Robin Member');
+    for (const rec of Object.values(state.records)) {
+      if (rec.assignee === me.name) rec.assignee = body.name;
+      for (const comment of rec.comments) if (comment.author === me.name) comment.author = body.name;
+    }
+    me.name = body.name;
+    return { body: me };
+  }
+  if (path === '/api/me/avatar') {
+    const file = `${createHash('sha256').update(bytes).digest('hex')}.png`;
+    if (method === 'POST') state.files[file] = { type, data: bytes.toString('base64') };
+    me.avatarUrl = method === 'POST' ? `/files/${file}` : null;
+    return { body: { avatarUrl: me.avatarUrl } };
+  }
   if (path === '/api/me') return { body: { ...me, client: 'Oner' } };
   if (path === '/api/members') return { body: { members: [me, { id: 'm-2', name: 'Robin Member', email: 'robin@example.test' }] } };
   if ((m = /^\/api\/next(?:\/([^/]+))?$/.exec(path))) {

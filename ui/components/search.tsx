@@ -16,7 +16,7 @@ function textOf(i: RecordItem, people: (scope?: string) => string[]) {
 }
 
 export function Search() {
-  const {items,projects,roster,workspaces,workspace,personSuffix} = useProjects();
+  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects();
   const [open,setOpen] = useState(false);
   const [query,setQuery] = useState('');
   const [selected,setSelected] = useState('');
@@ -68,10 +68,13 @@ export function Search() {
       const found: typeof items = titleFirst(term ? items.filter(i => holds(textOf(i,roster))) : items,words);
       group('Projects',projects.filter(p => matches([projectSearchText(p),p.description,...(p.links || []).map(l => l.title)])),
         p => <ProjectRow key={p.id} project={p}/>);
-      const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})));
+      // The person is one, on this computer and in their account.
+      const self = (name: string) => name === me && name === account?.name;
+      const people = [undefined,...Object.keys(workspaces)].flatMap(scope => roster(scope).map(name => ({scope,name})))
+        .filter(({scope,name}) => scope || !self(name));
       group('People',people.filter(({scope,name}) => matches([name,workspace(scope)?.name])),({scope,name}) => {
-        const suffix = personSuffix(name, scope);
-        return <a className="row" key={(scope ?? '') + ' ' + name} href={placePath({person: name, team: scope, tab: 'today'})}><Initial name={name} scope={scope}/>{name}{suffix && <small>{suffix}</small>}</a>;
+        const own = scope === account?.scope && self(name), suffix = own ? undefined : personSuffix(name, scope);
+        return <a className="row" key={(scope ?? '') + ' ' + name} href={placePath({person: name, team: own ? undefined : scope, tab: 'today'})}><Initial name={name} scope={scope}/>{name}{suffix && <small>{suffix}</small>}</a>;
       });
       group('Current work',found.filter(i => current(i) && !resource(i)),render);
       group('Ideas and documents',found.filter(i => current(i) ? resource(i) : term && !completed(i) && !archived(i)),render);
