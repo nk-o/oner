@@ -20,6 +20,8 @@ export function useSections(id?: string) {
   // A document just moved to a new section names it before the server does.
   const list = [...new Set([...project?.sections ?? [], ...inside.flatMap(i => !archived(i) && i.groupTitle || [])])];
   const editable = !!project?.sections && writable.includes(project);
+  // Under a new name a document keeps its place; among other ones it comes first.
+  const moved = (i: RecordItem, to: string | null) => ({...i, groupTitle: to ?? undefined, ...(i.place !== undefined && (to === null || list.includes(to)) && {place: null})});
   /** Saves the whole list, then says so and offers to take it back. */
   async function write(sections: string[], renamed: Record<string, string | null> = {}, text = '', undo?: () => void) {
     // An Undo offered for an earlier write knows the sections as they were before this one.
@@ -28,7 +30,7 @@ export function useSections(id?: string) {
     try {
       await change(data => ({...data,
         projects: data.projects.map(p => p.id === id ? {...p, sections} : p),
-        items: data.items.map(i => i.project === id && paper(i) && i.groupTitle && Object.hasOwn(renamed, i.groupTitle) ? {...i, groupTitle: renamed[i.groupTitle] ?? undefined} : i)}),
+        items: data.items.map(i => i.project === id && paper(i) && i.groupTitle && Object.hasOwn(renamed, i.groupTitle) ? moved(i, renamed[i.groupTitle]) : i)}),
         () => post('/api/projects', {action: 'sections', project: id, sections, renamed, ...(project!.scope && {team: workspace(project!.scope)!.version})}));
       if (text && mine === writes) show({text, undo});
       return true;

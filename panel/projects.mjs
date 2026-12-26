@@ -272,7 +272,11 @@ function organizeSections({ project: id, sections, renamed }, items, local, impo
   if (left.length) return { status: 409, error: `The sections changed meanwhile. Include ${left.join(', ')} and try again` };
   (local.sections ??= {})[id] = sections;
   for (const item of items) {
-    if (item.project === id && isDocument(item.kind) && moves.has(item.groupTitle)) arranged(item, local, importedItems).groupTitle = moves.get(item.groupTitle);
+    if (item.project !== id || !isDocument(item.kind) || !moves.has(item.groupTitle)) continue;
+    const edit = arranged(item, local, importedItems), to = moves.get(item.groupTitle);
+    edit.groupTitle = to;
+    // Under a new name they stay as they stand; among other documents their places say nothing.
+    if (to === null || current.includes(to)) delete edit.place;
   }
   return { id, sections };
 }

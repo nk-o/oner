@@ -140,7 +140,8 @@ shows the headings without a way to change them.
 
 `place` is where a document or reference stands among those of its section, the lowest first. Those with
 `null` stand before the placed ones, the latest changed first, and so does one that just came to another
-section or project, which takes its place away. Ordering leaves `updatedAt` alone. A server from before
+section or project, also with a section that was merged or deleted: that takes its place away. A section's
+new name does not. Ordering leaves `updatedAt` alone. A server from before
 places leaves `place` out, and the page then offers no order within a section.
 
 `avatars` holds the avatars of a workspace's members as `{ revision, src }` by name. A name belongs to one

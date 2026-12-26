@@ -149,7 +149,13 @@ test('documents keep the places they are given, and their dates', t => {
   assert.deepEqual([at(first).place, at(second).place], [1.5, 0]);
   readProjects({ action: 'edit', uuid: first.uuid, before: { groupTitle: 'How-to' }, changes: { groupTitle: 'Plans' } });
   assert.deepEqual([at(first).place, at(second).place, at(first).updatedAt], [null, 0, first.updatedAt]);
-  order({ [second.uuid]: null });
+  // The section it is in already is no move, and one merged into another or deleted leaves its documents first.
+  readProjects({ action: 'edit', uuid: second.uuid, before: { groupTitle: 'How-to', title: second.title }, changes: { groupTitle: 'How-to', title: 'Renamed' } });
+  assert.equal(at(second).place, 0);
+  readProjects({ action: 'sections', project: pilot, sections: ['Plans'], renamed: { 'How-to': 'Plans' } });
+  assert.deepEqual([at(second).groupTitle, at(second).place], ['Plans', null]);
+  order({ [second.uuid]: 4 });
+  readProjects({ action: 'sections', project: pilot, sections: [], renamed: { Plans: null } });
   assert.equal(at(second).place, null);
 });
 
