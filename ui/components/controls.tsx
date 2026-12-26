@@ -77,6 +77,21 @@ export function useAway() {
   };
 }
 
+/** Keeps the second press of a double one off whatever the first opens under it. A press at another place, and the keyboard, whose clicks have no count, work at once. */
+export function single({detail, clientX, clientY}: {detail: number; clientX: number; clientY: number}) {
+  if (!detail) return;
+  const stop = new AbortController();
+  let again = false;
+  for (const name of ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'pointerup', 'mouseup', 'click']) addEventListener(name, event => {
+    if (event instanceof PointerEvent && name === 'pointerdown') again = Math.hypot(event.clientX - clientX, event.clientY - clientY) < 24;
+    if (!again) return name === 'pointerdown' ? stop.abort() : undefined;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (name === 'click') stop.abort();
+  }, {capture: true, passive: false, signal: stop.signal});
+  setTimeout(() => stop.abort(), 500);
+}
+
 /** Without a trigger it opens by `state` beside the element `anchor` finds, or the whole row it is in. With `above` it ends that far from the bottom of the window, however low that element is, and lies over the page where there is no room beside it. With `still` the focus starts on the whole of it, so no button answers before the person gets there. */
 export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state, above, still}: {
   state?: [boolean, (open: boolean) => void]; trigger?: ReactElement; tip?: string; anchor?: () => Element | null; label: string; children: ReactNode | ((close: () => void) => ReactNode);

@@ -1,7 +1,7 @@
 // What a project or a group is, behind its name in the top bar: what it is for, what it stands on, and what agents follow there.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, ChevronRight, Ellipsis, Pencil, Plus } from 'lucide-react';
-import { Tip, useOneForm, useSend } from './controls';
+import { single, Tip, useOneForm, useSend } from './controls';
 import { useDesk } from './desk';
 import { placePath, useProjects, type Group, type Project, type Rule } from './model';
 import { ProjectInfo, Rules } from './project';
@@ -131,9 +131,9 @@ export function About({project: p}: {project: Project}) {
 
 export function AboutGroup({group, close}: {group: Group; close: () => void}) {
   const {projects} = useProjects(), {setSettings} = useShelf(), tools = toolsOf(group.id, projects), rules = Object.keys(group.rules).length;
-  const settings = (telling = false) => { close(); setSettings(group.id, telling); };
-  return <div className="o-about"><header><h2>{group.name}</h2><Tip label="Group settings"><button type="button" className="o-act" aria-label="Group settings" onClick={() => settings()}><Ellipsis size={18}/></button></Tip></header>
-    {group.description ? <p>{group.description}</p> : (!group.scope || group.mine) && <button type="button" className="o-none" onClick={() => settings(true)}>Say what these projects are for</button>}
+  const settings = (event: MouseEvent, telling = false) => { single(event); close(); setSettings(group.id, telling); };
+  return <div className="o-about"><header><h2>{group.name}</h2><Tip label="Group settings"><button type="button" className="o-act" aria-label="Group settings" onClick={event => settings(event)}><Ellipsis size={18}/></button></Tip></header>
+    {group.description ? <p>{group.description}</p> : (!group.scope || group.mine) && <button type="button" className="o-none" onClick={event => settings(event, true)}>Say what these projects are for</button>}
     {!!tools.length && <section><h3>Shared tools</h3>{tools.map(t => <Row key={t.project.id} to={t.project} note={t.users === t.of ? 'Used by all ' + t.of : `Used by ${t.users} of ${t.of}`}/>)}</section>}
     {!!rules && <div className="o-folds"><Fold title="Rules for agents in every project here" count={rules}><Rules rules={group.rules}/></Fold></div>}</div>;
 }

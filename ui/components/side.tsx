@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { Modal, overlaid, Pop, Tip, useSend } from './controls';
+import { Modal, overlaid, Pop, single, Tip, useSend } from './controls';
 import { useDesk } from './desk';
 import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
@@ -11,18 +11,10 @@ import { navigate, wake } from './store';
 import { GroupInfo, NewProject } from './project';
 import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
-// The second press of a double one would land on whatever the first has opened under it. The keyboard clicks too, without a count.
-function single(event: MouseEvent) {
-  if (!event.detail) return;
-  const names = ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'pointerup', 'mouseup', 'click'], stop = new AbortController();
-  for (const name of names) addEventListener(name, event => { if (event instanceof MouseEvent && event.type === 'click' && !event.detail) return; event.preventDefault(); event.stopImmediatePropagation(); if (event.type === 'click') stop.abort(); }, {capture: true, passive: false, signal: stop.signal});
-  setTimeout(() => stop.abort(), 400);
-}
-
 function AddProject({children}: {children: ReactElement}) {
   const {group} = useShelf();
   return <Pop label="New project" align="start" trigger={children}>{close => <><NewProject done={close}/>
-    <button type="button" className="o-new-group" onClick={event => { single(event.nativeEvent); close(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
+    <button type="button" className="o-new-group" onClick={event => { single(event); close(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
 }
 
 // What the person keeps out of sight, by workspace when there are several places to keep a project.
