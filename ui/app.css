@@ -295,7 +295,7 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 .new-project, .name-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; }
 .name-form { margin-top: 10px; }
 .new-project input, .name-form input { flex: 1; min-width: 0; padding: 10px 12px; background: var(--soft); border-radius: 11px; }
-.new-project [role=alert], .name-form [role=alert] { flex-basis: 100%; }
+.new-project [role=alert], .name-form p { flex-basis: 100%; }
 form.edit-project { display: grid; gap: 8px; margin-block: 14px; }
 .access { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .access label { display: flex; align-items: center; gap: 6px; }

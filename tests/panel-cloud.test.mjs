@@ -947,7 +947,7 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   const profile = page.locator('.setting-row').first(), name = page.getByRole('textbox', { name: 'Your name' });
   const rename = async to => { await name.fill(to); await name.press('Enter'); };
 
-  // An avatar from before the sign-in is offered, and goes to the team only when saved.
+  // An avatar from before the sign-in shows to its person everywhere, and goes to the team only when saved.
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const { panelId } = await (await fetch(url('/api/panel'))).json();
   const local = await fetch(url('/api/projects'), { method: 'POST', headers: { 'X-Token': token, 'X-Profile': panelId, 'Content-Type': 'application/json' },
@@ -955,18 +955,26 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   assert.equal(local.status, 200);
   await page.goto(url('/settings'));
   await profile.getByText('Your avatar is only on this device').waitFor();
+  await page.locator('.o-me img').waitFor({ state: 'attached' });
   assert.deepEqual((await people()).avatars, []);
-  await page.getByRole('button', { name: 'Add avatar' }).click();
+  await page.getByRole('button', { name: 'Share avatar' }).click();
   await page.locator('.image-editor canvas').waitFor();
+  await page.waitForFunction(() => document.activeElement.textContent === 'Choose image');
   await page.getByRole('button', { name: 'Save image' }).click();
-  await profile.locator('img').waitFor();
+  await page.getByRole('button', { name: 'Change avatar' }).waitFor();
   assert.deepEqual((await people()).avatars, [team.writer]);
 
   await rename('Robin Member');
   await page.getByText('Someone else here is already called Robin Member').waitFor();
   assert.equal((await people()).me, 'Me');
+  // Oner Cloud took the name and this computer did not: the form says so, and saving again finishes it.
+  await page.route('**/api/projects', route => { const body = route.request().postDataJSON(); return body?.action === 'me' && !body.team ? route.fulfill({ status: 500, json: { error: 'Disk is full' } }) : route.fallback(); });
   await rename('Alexa');
-  await profile.getByText('Alexa').waitFor();
+  await page.getByText('Disk is full').waitFor();
+  await profile.getByText('Me in your personal projects').waitFor();
+  await page.unrouteAll();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await profile.getByText('Shared with Oner Cloud').waitFor();
   assert.deepEqual({ ...await people(), avatar: undefined }, { me: 'Alexa', team: ['Alexa', 'Robin Member'], local: ['Alexa'], avatars: ['Alexa'], avatar: undefined });
   await page.locator('.o-me img').waitFor({ state: 'attached' });
   for (const [path, said] of [[`/task/${recordSeed.id}`, 'On it.'], ['/local/task/ON-1', 'Mine too.']]) {
@@ -977,11 +985,28 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   }
 
   await page.goto(url('/settings'));
+  await page.getByRole('textbox', { name: 'Add a person' }).fill('Sam');
+  await page.getByRole('textbox', { name: 'Add a person' }).press('Enter');
+  await page.getByRole('button', { name: 'Remove Sam' }).waitFor();
+  await name.fill('Sam');
+  await page.getByText('Sam is already in People. Saving makes their tasks and comments yours.').waitFor();
+  await name.fill('Alexa');
+  await page.getByRole('button', { name: 'Remove Sam' }).click();
   await page.getByRole('button', { name: 'Change avatar' }).click();
   await page.getByRole('button', { name: 'Remove avatar' }).click();
   await page.getByRole('button', { name: 'Confirm removal' }).click();
   await page.getByRole('button', { name: 'Add avatar' }).waitFor();
   assert.deepEqual([(await people()).avatars, (await people()).avatar], [[], undefined]);
+
+  // Signing out or in shows at once whose profile this is, so a name saved right after goes where the page says.
+  const section = name => page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name }).click();
+  for (const [button, note] of [['Sign out', 'Only on this device'], ['Sign in', 'Shared with Oner Cloud']]) {
+    await section('Oner Cloud');
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await page.getByRole('button', { name: button === 'Sign in' ? 'Sign out' : 'Sign in', exact: true }).waitFor();
+    await section('General');
+    await profile.getByText(note).waitFor();
+  }
 });
 
 test('a busy minute in the cloud keeps the team data the page has', async () => {

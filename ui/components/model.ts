@@ -158,13 +158,15 @@ function readRecords(data: Snapshot) {
   const roster = (scope?: string) => scope ? workspace(scope)?.people ?? [] : data.people;
   const scopes = Object.keys(data.workspaces);
   const avatarIn = (team: Workspace, name: string) => Object.hasOwn(team.avatars, name) ? team.avatars[name] : null;
-  // The Oner Cloud account in use. Its name and avatar are the person's in every project.
+  // The Oner Cloud account in use. Its name and avatar are the person's in every project; until it has an
+  // avatar, the person sees the one of this device there, and `shared` tells that others do not.
   const [scope, signed] = Object.entries(data.workspaces).find(([,w]) => w.writer) ?? [];
-  const account = signed && {scope: scope!, version: signed.version, name: signed.writer!, avatar: avatarIn(signed, signed.writer!)};
+  const shared = signed && avatarIn(signed, signed.writer!);
+  const account = signed && {scope: scope!, version: signed.version, name: signed.writer!, avatar: shared ?? data.avatar, shared: !!shared};
   const avatarOf = (name: string, scope?: string) => {
     const team = workspace(scope);
-    if (scope) return team ? avatarIn(team, name) : null;
-    return name === data.me || name === account?.name ? account?.avatar ?? data.avatar : null;
+    if (scope ? account?.scope === scope && account.name === name : name === data.me || name === account?.name) return account ? account.avatar : data.avatar;
+    return team ? avatarIn(team, name) : null;
   };
   const workspaceLabel = (scope?: string) => scopes.length > 1 ? workspace(scope)?.name : undefined;
   const projectSuffix = (project: Project, candidates = data.projects) => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, useSend } from './controls';
 import { useProjects, type Group, type ImageRef, type Project } from './model';
 import { Portrait } from './rows';
@@ -23,7 +23,7 @@ type Target = { project?: Project; group?: Group; action: 'logo' | 'avatar'; nam
 export function ImageButton({project, group, action, name, current}: Target) {
   // An avatar has no target: it is the person's own.
   const target = project ?? group;
-  const {workspace, workspaceLabel, save, account, avatar} = useProjects();
+  const {workspace, workspaceLabel, save, account} = useProjects();
   const scope = target ? target.scope : account?.scope;
   const team = workspace(scope);
   const [dialog, setDialog] = useState<{previous:string|null; version?:string; writer?:string}>();
@@ -35,8 +35,9 @@ export function ImageButton({project, group, action, name, current}: Target) {
   const trigger = useRef<HTMLButtonElement>(null);
   const logo = action === 'logo';
   const destination = workspaceLabel(scope) ?? team?.name;
+  const unshared = !logo && !!account && !account.shared && !!current?.src;
   const label = logo ? current?.src ? 'Change logo' : 'Add logo' :
-    current?.src ? 'Change avatar' : 'Add avatar';
+    unshared ? 'Share avatar' : current?.src ? 'Change avatar' : 'Add avatar';
   const stale = dialog && (dialog.version !== team?.version || dialog.writer !== team?.writer ||
     dialog.previous !== (current?.revision ?? null));
   if (target?.scope && (!target.shared || !team || team.readOnly)) return null;
@@ -71,8 +72,7 @@ export function ImageButton({project, group, action, name, current}: Target) {
       setImage(undefined);
       setError('');
       setDialog({previous:current?.revision ?? null,version:team?.version,writer:team?.writer});
-      // One set while signed out is still only on this device, so it is offered first.
-      if (!target && !current?.src && avatar?.src) void choose(avatar.src);
+      if (unshared) void choose(current!.src!);
     }}>{label}</button>
     <Modal title={label} open={!!dialog} onClose={() => { if (!busy) close(); }}>
       <div className="image-editor" data-dirty={image !== undefined || undefined}>
@@ -87,7 +87,7 @@ export function ImageButton({project, group, action, name, current}: Target) {
               event.target.value = '';
               if (selected) void choose(selected);
             }}/>
-            <button disabled={!!busy} onClick={() => file.current?.click()}>Choose image</button>
+            <button disabled={busy === 'Saving…'} onClick={() => file.current?.click()}>Choose image</button>
             {current?.src && image !== null && !(team && logo) && <button className="remove-image" disabled={!!busy}
               onClick={() => { setImage(null); setError(''); }}>{logo ? 'Remove logo' : 'Remove avatar'}</button>}
           </div>
@@ -104,15 +104,17 @@ export function ImageButton({project, group, action, name, current}: Target) {
   </>;
 }
 
-function NameForm({label, initial, submit, clear = false, unsaved = false}: {label: string; initial: string; submit: (name: string) => Promise<unknown>; clear?: boolean; unsaved?: boolean}) {
+function NameForm({label, initial, submit, clear = false, unsaved = false, taken}: {label: string; initial: string; submit: (name: string) => Promise<unknown>; clear?: boolean; unsaved?: boolean; taken?: string[]}) {
   const [name,setName] = useState(initial);
   const {busy, error, send} = useSend();
+  useEffect(() => setName(initial),[initial]);
   return <form className="name-form" onSubmit={event => {
     event.preventDefault();
-    void send(async () => { await submit(name); if (clear) setName(''); });
+    void send(async () => { await submit(name.trim()); if (clear) setName(''); });
   }}>
     <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" onChange={event => setName(event.target.value)}/>
     <button type="submit" disabled={busy || !name.trim() || name.trim() === initial && !unsaved}>{clear ? busy ? 'Adding…' : 'Add' : busy ? 'Saving…' : 'Save'}</button>
+    {taken?.includes(name.trim()) && <p>{name.trim()} is already in People. Saving makes their tasks and comments yours.</p>}
     {error && <p role="alert">{error}</p>}
   </form>;
 }
@@ -135,14 +137,14 @@ export function Profile() {
   // Signed in without an answer from Oner Cloud, a change would reach only this computer.
   const unreachable = cloud === 'signed_in' && !account;
   const note = unreachable ? 'Connect to Oner Cloud to change your name or avatar' : !account ? 'Only on this device' :
-    !current?.src && avatar?.src ? 'Your avatar is only on this device' : apart ? me + ' in your personal projects' : 'Shared with ' + data.workspace(account.scope)!.name;
+    !account.shared && current?.src ? 'Your avatar is only on this device' : apart ? me + ' in your personal projects' : 'Shared with ' + data.workspace(account.scope)!.name;
   return <>
     <h2>Profile</h2>
     <div className="setting-row">
       <div className="line"><Portrait name={name} src={current?.src}/><div>{name}<small>{note}</small></div></div>
       {!unreachable && <ImageButton action="avatar" current={current} name={name}/>}
     </div>
-    {!unreachable && <NameForm key={name} label="Your name" initial={name} unsaved={apart} submit={name => saveProfile({action:'me', name})}/>}
+    {!unreachable && <NameForm label="Your name" initial={name} unsaved={apart} taken={personal && others} submit={name => saveProfile({action:'me', name})}/>}
     {personal && <><h2>People</h2>
     <p>People you assign local work to. They stay on this computer.</p>
     {others.map(name => <Person key={name} name={name}/>)}

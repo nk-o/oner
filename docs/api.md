@@ -206,7 +206,7 @@ loopback redirect; the authorization server describes itself at
 
 | Request | Purpose |
 | --- | --- |
-| `GET /api/me`, `GET /api/members` | The signed-in member, and the workspace's people, each with `avatarUrl` or `null`. |
+| `GET /api/me`, `GET /api/members` | The signed-in member; and the workspace's people, each of them with `avatarUrl` or `null`. |
 | `PATCH /api/me` | `{ name }` renames the signed-in member, also as creator, author and assignee of what they have. A name another member has answers 409. |
 | `POST /api/me/avatar?name=avatar.png`, `DELETE /api/me/avatar` | An image body, as for a logo, replaces the member's avatar; `DELETE` removes it. |
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |

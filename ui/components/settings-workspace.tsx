@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { request } from './settings-api';
-import { usePanel } from './store';
+import { usePanel, wake } from './store';
 
 type CloudState = {
   status: 'signed_in' | 'signed_out' | 'expired'; address: string;
@@ -22,6 +22,8 @@ export function Cloud() {
     finally { setBusy(false); }
   }
   useEffect(() => { act(); }, []);
+  // The rest of the page, the profile above all, belongs to the account that is signed in by now.
+  useEffect(() => { if (state) void wake(); }, [state?.status]);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => request<CloudState>('cloud').then(setState, () => {}), 1000);
