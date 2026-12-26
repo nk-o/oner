@@ -255,7 +255,7 @@ function amend(project, { uses = {}, rules = {}, repos = {} }, available) {
     return invalid('Choose another project of this computer, and say what it is for in up to 200 characters.');
   }
   if (!Object.values(rules).every(rule => rule === null || isRule(rule))) return invalid('Give the rule some text.');
-  const named = Object.entries(repos).map(([name, repo]) => [repo === null ? name : repositoryName(name), repo && { role: String(repo.role ?? '').trim().slice(0, 100) }]);
+  const named = Object.entries(repos).map(([name, repo]) => [repo === null ? name : repositoryName(name), repo && { role: String(repo.role ?? project.repos?.[repositoryName(name)]?.role ?? '').trim().slice(0, 100) }]);
   if (named.some(([name]) => !name)) return invalid('Give a repository such as github.com/owner/name.');
   if (Object.keys(uses).length) project.uses = merged(project.uses, uses);
   if (Object.keys(rules).length) project.rules = merged(project.rules, rules);
@@ -325,7 +325,10 @@ function organize(body, local, roster, available) {
   if (action === 'project') {
     const { id } = body, project = id === undefined ? undefined : (local.projects ?? []).find(p => p.id === id);
     if (id !== undefined && !project) return missing;
-    if (body.uses || body.rules || body.repos) return project ? amend(project, body, available) : { status: 400, reason: 'invalid', error: 'Create the project first.' };
+    if (body.uses || body.rules || body.repos) {
+      const result = project ? amend(project, body, available) : { status: 400, reason: 'invalid', error: 'Create the project first.' };
+      if (result.error || body.name === undefined && body.description === undefined) return result;
+    }
     const { name = project?.name, description = project?.description ?? '' } = body;
     if (!named(name) || !described(description)) {
       return { status: 400, reason: 'invalid', error: 'Give the project a name up to 200 characters.' };

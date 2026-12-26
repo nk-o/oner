@@ -106,6 +106,11 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await toast.getByText('Unsaved changes in Gallery').waitFor();
   assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
   await about.getByRole('checkbox', { name: 'Required' }).check();
+  // Refused, it says why beside the words.
+  await lost();
+  await about.getByRole('button', { name: 'Save' }).click();
+  await about.locator('form').getByRole('alert').waitFor();
+  assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
   await about.getByRole('button', { name: 'Save' }).click();
   await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
   await about.getByRole('button', { name: 'Repositories' }).click();

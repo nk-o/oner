@@ -30,7 +30,7 @@ function Fold({title, count, children}: {title: string; count?: number; children
 
 /** The projects it uses, each with a few words on what for. A link is kept once, by the project that uses the other. */
 function Uses({project, quiet}: {project: Project; quiet: boolean}) {
-  const {projects} = useProjects(), {show} = useDesk(), {amend} = useShelf(), writable = useWritable(project);
+  const {projects} = useProjects(), {show} = useDesk(), {amend, stays} = useShelf(), writable = useWritable(project);
   const [query, find] = useState<string>(), [editing, edit] = useState<string>(), adder = useRef<HTMLButtonElement>(null);
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
   const words = query?.trim().toLowerCase() ?? '', free = projects.filter(p => p.scope === project.scope && p.id !== project.id && !project.related?.includes(p.id) && p.name.toLowerCase().includes(words)).slice(0, 6);
@@ -38,7 +38,7 @@ function Uses({project, quiet}: {project: Project; quiet: boolean}) {
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
   const undoable = (sent: Promise<unknown>, text: string, undo: () => Promise<unknown>) => void sent.then(() => show({text, undo: () => { show(null); undo().catch(failed); }}), failed);
   const stop = () => { find(undefined); adder.current?.focus(); };
-  function add(to: Project) { stop(); edit(to.id); undoable(save(to, ''), 'Linked to ' + to.name, () => save(to, null)); }
+  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); undoable(save(to, ''), 'Linked to ' + to.name, () => save(to, null)); }
   function drop(to: Project) { const note = said(to); edit(undefined); adder.current?.focus(); undoable(save(to, null), 'No longer linked to ' + to.name, () => save(to, note)); }
   if (!uses.length && !writable) return null;
   return <section><h3>Uses{writable && <button ref={adder} type="button" className="o-act" aria-label="Add a project it uses" aria-expanded={query !== undefined} onClick={() => find(query === undefined ? '' : undefined)}><Plus size={17}/></button>}</h3>
@@ -46,7 +46,7 @@ function Uses({project, quiet}: {project: Project; quiet: boolean}) {
       onKeyDown={event => { if (event.key === 'Enter' && free[0]) { event.preventDefault(); add(free[0]); } if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); stop(); } }}/>
       {free.map(p => <button key={p.id} type="button" onClick={() => add(p)}><Mark id={p.id}/><span>{p.name}</span></button>)}{!free.length && <small>{words ? 'No other project with this name' : 'No other project to link'}</small>}</div>}
     {uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => save(p, note)} close={() => { edit(undefined); adder.current?.focus(); }}/> :
-      <Row key={p.id} to={p} note={said(p)}>{writable && <button type="button" className="o-act" aria-label={'Edit the link to ' + p.name} onClick={() => edit(p.id)}><Pencil size={15}/></button>}</Row>)}
+      <Row key={p.id} to={p} note={said(p)}>{writable && <button type="button" className="o-act" aria-label={'Edit the link to ' + p.name} onClick={() => { if (!editing || !stays()) edit(p.id); }}><Pencil size={15}/></button>}</Row>)}
     {!uses.length && !quiet && query === undefined && <button type="button" className="o-none" onClick={() => find('')}>Add a library, a service or a site it relies on</button>}</section>;
 }
 
@@ -55,28 +55,29 @@ function Note({to, was, drop, save, close}: {to: Project; was: string; drop: () 
   return <form className="o-write-link" data-dirty={note.trim() !== was ? '' : undefined} onSubmit={event => { event.preventDefault(); void send(async () => { if (note.trim() !== was) await save(note.trim()); close(); }); }}>
     <div><Mark id={to.id}/><b>{to.name}</b><button type="button" className="o-drop" onClick={drop}>Remove</button></div>
     <input autoFocus aria-label={'What ' + to.name + ' is for here'} placeholder="What it is for here, optional" maxLength={200} value={note} onChange={event => set(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close(); } }}/>
+      onKeyDown={event => { if (event.key === 'Escape' && note.trim() === was) { event.stopPropagation(); event.preventDefault(); close(); } }}/>
     <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>{error && <p role="alert">{error}</p>}</form>;
 }
 
 type Repository = {name: string; role?: string; url?: string};
-function Repositories({list, save}: {list: Repository[]; save?: (repos: Record<string, {role: string} | null>) => Promise<unknown>}) {
-  const {editing, edit, adder} = useOneForm();
+function Repositories({list, save}: {list: Repository[]; save?: (repos: Record<string, {role?: string} | null>) => Promise<unknown>}) {
+  const {editing, edit, adder} = useOneForm(), {stays} = useShelf();
+  const start = (name: string) => { if (editing === undefined || !stays()) edit(name); };
   const form = (repo?: Repository) => <EditRepository key={repo?.name ?? ''} repo={repo} others={list.map(one => one.name)} save={save!} close={() => edit(undefined)}/>;
   return <>{list.map(repo => save && editing === repo.name ? form(repo) : <div key={repo.name} className="o-link o-repo">{repo.url ? <External url={repo.url} title={repo.name}/> : <code>{repo.name}</code>}{repo.role && <small>{repo.role}</small>}
-    {save && <button type="button" className="o-act" aria-label={'Edit ' + repo.name} onClick={() => edit(repo.name)}><Pencil size={15}/></button>}</div>)}
-    {save && (editing === '' ? form() : <button ref={adder} type="button" className="o-none" onClick={() => edit('')}>Add a repository</button>)}</>;
+    {save && <button type="button" className="o-act" aria-label={'Edit ' + repo.name} onClick={() => start(repo.name)}><Pencil size={15}/></button>}</div>)}
+    {save && (editing === '' ? form() : <button ref={adder} type="button" className="o-none" onClick={() => start('')}>Add a repository</button>)}</>;
 }
-function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: (repos: Record<string, {role: string} | null>) => Promise<unknown>; close: () => void}) {
-  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend();
+function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: (repos: Record<string, {role?: string} | null>) => Promise<unknown>; close: () => void}) {
+  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), dirty = !!name || role !== (repo?.role ?? '');
   // Added once more, a repository would lose what is said about it.
-  const put = (value: {role: string} | null) => void send(async () => {
+  const put = (value: {role?: string} | null) => void send(async () => {
     if (!repo && others.includes(repositoryName(name) ?? '')) throw new Error('This project already has this repository.');
     await save({[repo?.name ?? name.trim()]: value});
     close();
   });
-  const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close(); } };
-  return <form className="edit-project" data-dirty={name || role !== (repo?.role ?? '') ? '' : undefined} onKeyDown={escape} onSubmit={event => { event.preventDefault(); put({role: role.trim()}); }}>
+  const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
+  return <form className="edit-project" data-dirty={dirty ? '' : undefined} onKeyDown={escape} onSubmit={event => { event.preventDefault(); put(repo || role.trim() ? {role: role.trim()} : {}); }}>
     {repo ? <code>{repo.name}</code> : <input autoFocus aria-label="Repository" placeholder="github.com/owner/name" maxLength={300} value={name} onChange={event => setName(event.target.value)}/>}
     <input autoFocus={!!repo} aria-label="What it holds" placeholder="What it holds, optional" maxLength={100} value={role} onChange={event => setRole(event.target.value)}/>
     <div className="actions">{repo && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}<button type="button" disabled={busy} onClick={close}>Cancel</button>
@@ -111,7 +112,7 @@ export function About({project: p}: {project: Project}) {
   // A team's rules can be changed only once they are read, or a new one would look like the only one.
   const known = !p.scope || !!guidance, ruled = Object.keys(rules).length;
   return <div className="o-about" ref={top} key={p.id}><header><Mark id={p.id}/><h2>{p.name}</h2><Tip label="Name, logo and access"><button type="button" className="o-act" aria-label="Manage project" onClick={() => { if (!stays()) manage('all'); }}><Ellipsis size={18}/></button></Tip></header>
-    {p.description ? <p>{p.description}</p> : writable && <button type="button" className="o-none" onClick={() => manage('purpose')}>Say what this project is for</button>}
+    {p.description ? <p>{p.description}</p> : writable && <button type="button" className="o-none" onClick={() => { if (!stays()) manage('purpose'); }}>Say what this project is for</button>}
     {/* A library opens with who depends on it, which is what a change there puts at risk. */}
     {!p.related?.length && back}<Uses key="uses" project={p} quiet={!!usedBy.length}/>{!!p.related?.length && back}
     <div className="o-folds">

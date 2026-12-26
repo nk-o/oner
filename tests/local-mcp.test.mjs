@@ -101,6 +101,9 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   await call('edit_project', { id: project, usesFor: { [tools]: 'Spades' } });
   assert.deepEqual((await call('read_project', { id: project })).usesFor, { [tools]: 'Spades' });
   assert.match((await call('edit_project', { id: tools, usesFor: { [project]: 'Beds' } })).error, /not in uses/);
+  // A refused call changes nothing.
+  assert.ok((await call('edit_project', { id: project, uses: [], name: ' ' })).error);
+  assert.deepEqual((await call('read_project', { id: project })).usesFor, { [tools]: 'Spades' });
   await call('edit_project', { id: project, uses: [], purpose: 'Vegetables and herbs' });
   const changed = await call('read_project', { id: project });
   assert.deepEqual([changed.uses, changed.usesFor, changed.purpose, changed.rules], [undefined, undefined, 'Vegetables and herbs', own.rules]);

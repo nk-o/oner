@@ -229,6 +229,8 @@ test('a project keeps what it uses, its rules and repositories, each changed on 
   // A change of one leaves the others, and the name and purpose too.
   write({ id: shop, uses: { [icons]: 'Buttons' } });
   write({ id: shop, rules: { old: null }, repos: { 'example.test/acme/api': null } });
+  // Added once more, a repository keeps its role.
+  write({ id: shop, repos: { 'github.com/acme/shop': {} } });
   assert.deepEqual(said(), { id: shop, name: 'Shop', description: '', rules: { ask: rule }, links: [{ title: 'github.com/acme/shop', url: 'https://github.com/acme/shop', role: 'site' }],
     related: [theme, icons], usesFor: { [theme]: 'Its look', [icons]: 'Buttons' }, logo: null, sections: [] });
   write({ id: shop, uses: { [theme]: null } });

@@ -118,11 +118,13 @@ const RuleText = ({rule}: {rule: Rule}) => <>{rule.text}<small>{[!rule.mandatory
 
 /** Rules for agents, the required ones first. With `save` each can be changed, and one added. */
 export function Rules({rules, hint = '', save}: {rules: Record<string, Rule>; hint?: string; save?: (rules: Record<string, Rule | null>) => Promise<unknown>}) {
-  const {editing, edit, adder} = useOneForm();
+  const {editing, edit, adder} = useOneForm(), {stays} = useShelf();
+  // One rule is written at a time, so another does not take the place of words that are not saved.
+  const start = (key: string) => { if (editing === undefined || !stays()) edit(key); };
   const form = (key: string) => <EditRule key={key} rule={rules[key]} hint={hint} save={next => save!({[key]: next})} close={() => edit(undefined)}/>;
   return <>{Object.entries(rules).sort(([, a], [, b]) => Number(b.mandatory ?? false) - Number(a.mandatory ?? false)).map(([key, rule]) => save && editing === key ? form(key) :
-      save ? <button key={key} type="button" className="rule" onClick={() => edit(key)}><span><RuleText rule={rule}/></span></button> : <div key={key} className="rule"><RuleText rule={rule}/></div>)}
-    {save && (editing !== undefined && !Object.hasOwn(rules, editing) ? form(editing) : <button ref={adder} type="button" className="o-none" onClick={() => edit('r-' + crypto.randomUUID().slice(0, 8))}>Add a rule</button>)}</>;
+      save ? <button key={key} type="button" className="rule" onClick={() => start(key)}><span><RuleText rule={rule}/></span></button> : <div key={key} className="rule"><RuleText rule={rule}/></div>)}
+    {save && (editing !== undefined && !Object.hasOwn(rules, editing) ? form(editing) : <button ref={adder} type="button" className="o-none" onClick={() => start('r-' + crypto.randomUUID().slice(0, 8))}>Add a rule</button>)}</>;
 }
 
 function EditRule({rule, hint, save, close}: {rule?: Rule; hint: string; save: (rule: Rule | null) => Promise<unknown>; close: () => void}) {

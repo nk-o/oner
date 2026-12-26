@@ -120,10 +120,10 @@ const tools = {
       const linked = before.related ?? [], kept = uses ?? linked, stray = Object.keys(usesFor).find(other => !kept.includes(other));
       if (stray) refuse(`usesFor: ${stray} is not in uses.`);
       const links = { ...Object.fromEntries([...linked.filter(other => !kept.includes(other)).map(other => [other, null]), ...kept.filter(other => !linked.includes(other)).map(other => [other, ''])]), ...usesFor };
-      if (Object.keys(links).length) written(local({ action: 'project', operation: randomUUID(), id, uses: links }));
-      if (name === undefined && purpose === undefined) return { id };
-      return written(local({ action: 'project', operation: op, id, name: name ?? before.name, description: purpose ?? before.description ?? '',
-        before: { name: before.name, description: before.description ?? '' } }));
+      const said = name !== undefined || purpose !== undefined;
+      if (!said && !Object.keys(links).length) return { id };
+      return written(local({ action: 'project', operation: op, id, ...(Object.keys(links).length && { uses: links }), ...(said && { name: name ?? before.name, description: purpose ?? before.description ?? '',
+        before: { name: before.name, description: before.description ?? '' } }) }));
     },
   },
   edit_sections: {

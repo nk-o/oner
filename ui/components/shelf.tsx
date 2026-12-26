@@ -70,12 +70,12 @@ export function toolsOf(group: string, projects: Project[]) {
     .sort((a, b) => b.users - a.users || a.project.name.localeCompare(b.project.name));
 }
 
-type Said = {name?: string; description?: string; uses?: Record<string, string | null>; rules?: Record<string, Rule | null>; repos?: Record<string, {role: string} | null>};
+type Said = {name?: string; description?: string; uses?: Record<string, string | null>; rules?: Record<string, Rule | null>; repos?: Record<string, {role?: string} | null>};
 const merged = <T,>(old: Record<string, T> | undefined, given: Record<string, T | null> = {}) =>
   Object.fromEntries(Object.entries({...old, ...given}).filter((entry): entry is [string, T] => entry[1] !== null));
 const amended = (p: Project, {uses = {}, rules, repos = {}, ...said}: Said): Project => ({...p, ...said, ...(rules && !p.scope && {rules: merged(p.rules, rules)}),
   related: [...(p.related ?? []).filter(id => uses[id] !== null), ...Object.keys(uses).filter(id => uses[id] !== null && !p.related?.includes(id))], usesFor: merged(p.usesFor, uses),
-  links: [...(p.links ?? []).filter(link => !Object.hasOwn(repos, link.title)), ...Object.entries(repos).flatMap(([title, repo]) => repo ? [{title, url: 'https://' + title, ...repo}] : [])]});
+  links: [...(p.links ?? []).filter(link => !Object.hasOwn(repos, link.title)), ...Object.entries(repos).flatMap(([title, repo]) => repo ? [{...p.links?.find(link => link.title === title), title, url: 'https://' + title, ...repo}] : [])]});
 
 /** Whether the open settings of a group, or a project's details, hold words that are not saved. */
 const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
@@ -256,13 +256,18 @@ function useShelfState() {
       throw error;
     }).finally(() => leaving.current.delete(id));
   }
+  /** Shows a change once it is saved. The form of a rule or a repository moves in the page with what it adds, so shown at once it would lose its words to a refusal. */
+  function settled<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>) {
+    let done = false;
+    return change(data => done ? apply(data) : data, async () => { const result = await send(); done = true; return result; });
+  }
   /** Changes what a group says for its projects; a rule given as null goes. */
-  const edit = (id: string, {rules, ...said}: {name?: string; description?: string; rules?: Record<string, Rule | null>}) => change(data => ({...data, groups: data.groups?.map(g => g.id !== id ? g :
+  const edit = (id: string, {rules, ...said}: {name?: string; description?: string; rules?: Record<string, Rule | null>}) => (rules ? settled : change)(data => ({...data, groups: data.groups?.map(g => g.id !== id ? g :
     {...g, ...said, rules: Object.fromEntries(Object.entries({...g.rules, ...rules}).filter((entry): entry is [string, Rule] => !!entry[1]))})}),
     () => write({action: 'group', id, ...said, rules}, id));
 
   /** Changes what a project says and which others it uses; a link, a rule or a repository given as null goes. */
-  const amend = (p: Project, said: Said, before?: object) => change(data => ({...data, projects: data.projects.map(one => one.id === p.id ? amended(one, said) : one)}),
+  const amend = (p: Project, said: Said, before?: object) => (said.rules || said.repos ? settled : change)(data => ({...data, projects: data.projects.map(one => one.id === p.id ? amended(one, said) : one)}),
     () => write({action: 'project', id: p.id, ...said, before}, p.id));
 
   /** The teams whose order this person's list differs from. The owner sets it for everyone, and whoever there is one for can go back to it. */
