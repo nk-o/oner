@@ -944,7 +944,7 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'On it.', project, team: team.version });
   await post('/api/projects', { action: 'comment', uuid: mine, id: randomUUID(), text: 'Mine too.' });
   const people = async () => { const data = await read(); return { me: data.me, team: data.workspaces[scope].people, local: data.people, avatars: Object.keys(data.workspaces[scope].avatars), avatar: data.avatar?.src }; };
-  const name = page.getByRole('textbox', { name: 'Your name' });
+  const name = page.getByRole('textbox', { name: 'Your name' }), bearer = () => JSON.parse(readFileSync(join(home, '.oner/cloud/session.json'), 'utf8')).accessToken;
   const rename = async to => { await name.fill(to); await name.press('Enter'); };
 
   // An avatar this computer had before the account had one becomes the account's without a word from the person.
@@ -993,10 +993,21 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   await page.getByRole('button', { name: 'Add avatar' }).waitFor();
   assert.deepEqual([(await people()).avatars, (await people()).avatar], [[], undefined]);
 
+  // Someone in People who has the account's name stays apart until the person says it is them.
+  await post('/api/projects', { action: 'person', operation: randomUUID(), name: 'Lexi' });
+  await fetch(`${cloudUrl}/api/me`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer()}` }, body: JSON.stringify({ name: 'Lexi' }) });
+  const both = await people();
+  assert.deepEqual([both.me, both.local], ['Alexa', ['Alexa', 'Lexi']]);
+  await page.goto(url('/settings'));
+  await page.getByText('Lexi is already in People. Saving makes their tasks and comments yours.').waitFor();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Lexi is already in People.').waitFor({ state: 'hidden' });
+  assert.deepEqual([(await people()).me, (await people()).local], ['Lexi', ['Lexi']]);
+
   // A picture this computer still has does not bring back an avatar removed on another one.
   await page.locator('.profile input[type=file]').setInputFiles(resolve('desktop/icon.png'));
   await page.getByRole('button', { name: 'Remove avatar' }).waitFor();
-  await fetch(`${cloudUrl}/api/me/avatar`, { method: 'DELETE', headers: { authorization: `Bearer ${JSON.parse(readFileSync(join(home, '.oner/cloud/session.json'), 'utf8')).accessToken}` } });
+  await fetch(`${cloudUrl}/api/me/avatar`, { method: 'DELETE', headers: { authorization: `Bearer ${bearer()}` } });
   assert.deepEqual([(await people()).avatars, (await people()).avatars], [[], []]);
 });
 

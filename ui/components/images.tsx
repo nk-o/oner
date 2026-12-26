@@ -102,13 +102,14 @@ function NameForm({label, initial, submit, clear = false, taken}: {label: string
   const [name,setName] = useState(initial);
   const {busy, error, send} = useSend();
   useEffect(() => setName(initial),[initial]);
+  const joins = taken?.includes(name.trim());
   return <form className="name-form" onSubmit={event => {
     event.preventDefault();
     void send(async () => { await submit(name.trim()); if (clear) setName(''); });
   }}>
     <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" onChange={event => setName(event.target.value)}/>
-    <button type="submit" disabled={busy || !name.trim() || name.trim() === initial}>{clear ? busy ? 'Adding…' : 'Add' : busy ? 'Saving…' : 'Save'}</button>
-    {taken?.includes(name.trim()) && <p>{name.trim()} is already in People. Saving makes their tasks and comments yours.</p>}
+    <button type="submit" disabled={busy || !name.trim() || name.trim() === initial && !joins}>{clear ? busy ? 'Adding…' : 'Add' : busy ? 'Saving…' : 'Save'}</button>
+    {joins && <p>{name.trim()} is already in People. Saving makes their tasks and comments yours.</p>}
     {error && <p role="alert">{error}</p>}
   </form>;
 }
@@ -119,29 +120,29 @@ function Person({name}: {name: string}) {
     <button disabled={busy} aria-label={'Remove ' + name} onClick={() => void send(() => organize({action:'person', name, remove:true}))}>{busy ? 'Removing…' : 'Remove'}</button></div>;
 }
 
-/** The person's own picture: a click picks another one, which shows and saves at once. */
+/** The person's own picture: a click picks another one. What they did shows at once, before it is saved. */
 function Avatar({name, current}: {name: string; current?: ImageRef | null}) {
   const {busy, error, send} = useSend();
-  const [picked, setPicked] = useState(false);
+  const [done, setDone] = useState<'picked' | 'removed'>();
   const file = useRef<HTMLInputElement>(null), canvas = useRef<HTMLCanvasElement>(null), button = useRef<HTMLButtonElement>(null);
   const label = current?.src ? 'Change avatar' : 'Add avatar';
   // The picked picture stays while the saved one loads, and gives way to one changed elsewhere later.
-  useEffect(() => { if (!busy) setPicked(false); }, [current?.revision]);
+  useEffect(() => { if (!busy) setDone(undefined); }, [current?.revision]);
   const save = (image: () => Promise<string> | null) => send(async () => {
-    try { await saveProfile({action: 'avatar', image: await image()}); } catch (problem) { setPicked(false); throw problem; }
+    try { await saveProfile({action: 'avatar', image: await image()}); } catch (problem) { setDone(undefined); throw problem; }
   });
   return <>
     <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={event => {
       const selected = event.target.files?.[0];
       event.target.value = '';
-      if (selected) void save(async () => { const image = await preview(selected, canvas.current!); setPicked(true); return image; });
+      if (selected) void save(async () => { const image = await preview(selected, canvas.current!); setDone('picked'); return image; });
     }}/>
     <Tip label={label}><button ref={button} type="button" className="own-avatar" aria-label={label} aria-busy={busy} onClick={() => { if (!busy) file.current!.click(); }}>
-      <canvas ref={canvas} hidden={!picked} className="initial"/>
-      {!picked && <Portrait name={name} src={current?.src}/>}
+      <canvas ref={canvas} hidden={done !== 'picked'} className="initial"/>
+      {done !== 'picked' && <Portrait name={name} src={done ? undefined : current?.src}/>}
       <span className="camera"><Icon name="camera" size={13}/></span>
     </button></Tip>
-    {current?.src && <button type="button" className="remove-avatar" disabled={busy} onClick={() => { button.current!.focus(); setPicked(false); void save(() => null); }}>Remove avatar</button>}
+    {current?.src && <button type="button" className="remove-avatar" disabled={busy} onClick={() => { button.current!.focus(); setDone('removed'); void save(() => null); }}>Remove avatar</button>}
     {error && <p role="alert">{error}</p>}
   </>;
 }

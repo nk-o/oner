@@ -296,7 +296,7 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 .name-form { margin-top: 10px; }
 .profile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 16px; margin-top: 12px; }
 .profile .name-form { grid-area: 1 / 2; margin: 0; }
-.profile > [role=alert] { grid-column: 1 / -1; }
+.profile > [role=alert] { grid-column: 1 / -1; margin-top: 12px; }
 .own-avatar.own-avatar { position: relative; padding: 0; border-radius: 50%; background: none; }
 .own-avatar .initial { width: 56px; height: 56px; font-size: 23px; }
 .own-avatar:hover .initial { filter: brightness(.92); }
