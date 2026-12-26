@@ -66,8 +66,8 @@ function useDeskState() {
   const [sorting, sort] = useState(false);
   // The section of documents whose name is being written: `from` its old name, or a new one for `papers`.
   const [naming, setNaming] = useState<Naming>();
-  // The document a person placed last, which its list does not fold away.
-  const [landed, setLanded] = useState('');
+  // The documents a person placed last, which their lists do not fold away.
+  const [landed, setLanded] = useState<string[]>([]);
   // Counts what a person did to sections and the order in them: only the latest offers its Undo.
   const writes = useRef(0);
   const timer = useRef(0);
@@ -137,7 +137,7 @@ function useDeskState() {
   async function arrange(item: RecordItem, order: RecordItem[], section: string) {
     // An Undo offered for an earlier move knows the order from before this one.
     show(null);
-    setLanded(recordKey(item));
+    setLanded([recordKey(item)]);
     const mine = ++writes.current, was = item.groupTitle ?? '', moves = was !== section;
     const text = moves ? told([item], 'groupTitle', section) : 'Document moved';
     const back = (papers: RecordItem[]) => () => {
@@ -169,8 +169,7 @@ function useDeskState() {
   }
   // One field picked for one or several records, the same from the card, a menu or the bar for picked ones.
   async function set(list: RecordItem[], key: string, value: string) {
-    // Where it stands in its new section is for the page to show, however far down.
-    if (key === 'groupTitle') setLanded(recordKey(list[0]));
+    if (key === 'groupTitle') setLanded(list.map(recordKey));
     try {
       // A task sent to the backlog leaves Next too, where it would stay on top of the work.
       await patch(list, {[key]: value || null}, told(list, key, value), key === 'status' && value === 'Backlog' ? list.filter(i => order.has(recordKey(i))) : []);
