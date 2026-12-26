@@ -78,7 +78,7 @@ Every action answers at once. A change, a new record or a comment shows before i
 refusal takes it back, says why and returns the words to their form. A team record opens with its
 title and fields while its text is read.
 
-## Today, Backlog, History
+## Today, Backlog, Documents, History
 
 - Waiting on you leads: questions first, then Needs decision, then In review. One question lies open
   at a time with its ready answers, and an answer opens the next one.
@@ -96,6 +96,10 @@ title and fields while its text is read.
   fields stay in More details. A project in the sidebar has its own menu. Text, inputs and other
   links keep the system's menu.
 - Every change made from a list or a card's field offers Undo, and so does a record just added.
+- Documents stand in the project's own sections, in the order people and agents gave them, an empty one
+  too. A new section is made once it has a name. It is renamed in place, moved by its heading or from its
+  menu, and filled by dropping a document on it or from the document's menu. Deleting one leaves its
+  documents under No section, last. None of this changes when a document was last changed.
 - History shows the last 30 days by day. The archive is one quiet link with a count at its end, and
   Restore stands on an archived record. Search lists the archive last.
 
@@ -131,6 +135,9 @@ On a phone the toast lies over the open sidebar, and everywhere over the open de
 group, which stay open with a word about it while they hold text that is not saved.
 
 ## Controls
+
+A person has one name and one avatar everywhere, their account's when signed in. In Settings a click on the
+avatar picks another picture, which shows and saves at once, without a dialog.
 
 Use the searchable picker for people and projects and the short select for fixed choices. Use Base
 UI portals for floating controls, short delayed tooltips and named actions. Keep a visible keyboard

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { projects as readProjects } from '../panel/projects.mjs';
+import { followAccount, projects as readProjects } from '../panel/projects.mjs';
 
 const pilot = 'visual-portfolio';
 
@@ -92,6 +92,42 @@ test('a main task stays in its project and never closes a loop, even through a m
   assert.equal(record('Part').project, pilot);
   assert.equal(parent('Main', null, record('Deeper').id).status, 400);
   assert.equal(record('Main').parentId ?? null, null);
+});
+
+test('sections of documents are ordered, renamed and deleted without losing a document or its date', t => {
+  const { put, root } = fixture(t);
+  const guide = { ...importedItem(), kind: 'document', bucket: 'library', groupTitle: 'Guides', updatedAt: '2026-01-02T00:00:00.000Z' };
+  const spring = { ...guide, uuid: randomUUID(), id: 'TEST-2', title: 'Spring', groupTitle: 'Plans', updatedAt: '2026-01-03T00:00:00.000Z' }, plan = spring.uuid;
+  put(`projects/work/${pilot}.json`, { version: 1, project: { id: pilot }, items: [guide, spring] });
+  const add = (title, groupTitle, kind = 'document') => { const uuid = randomUUID(); assert.deepEqual(readProjects({ action: 'create', uuid, project: pilot, kind, title, groupTitle }), { uuid }); return uuid; };
+  const task = add('Water the beds', 'Plans', 'task');
+  const sections = () => readProjects().projects.find(p => p.id === pilot).sections;
+  const at = uuid => readProjects().items.find(i => i.uuid === uuid);
+  const write = (names, renamed) => readProjects({ action: 'sections', project: pilot, sections: names, renamed });
+  // Names only documents give stand as they always did, the latest changed first.
+  assert.deepEqual(sections(), ['Plans', 'Guides']);
+  // Once someone files a document, the one it left stays.
+  readProjects({ action: 'edit', uuid: plan, before: { groupTitle: 'Plans' }, changes: { groupTitle: 'Guides' } });
+  assert.deepEqual(sections(), ['Plans', 'Guides']);
+  readProjects({ action: 'edit', uuid: plan, before: { groupTitle: 'Guides' }, changes: { groupTitle: 'Plans' } });
+  assert.equal(write(['Rules', 'Plans', 'Guides']).error, undefined);
+  assert.deepEqual(sections(), ['Rules', 'Plans', 'Guides']);
+
+  const before = at(plan).updatedAt;
+  assert.equal(write(['How-to', 'Rules', 'Ideas'], { Guides: 'How-to', Plans: 'Ideas' }).error, undefined);
+  assert.deepEqual([at(guide.uuid).groupTitle, at(guide.uuid).updatedAt], ['How-to', guide.updatedAt]);
+  assert.deepEqual([at(plan).groupTitle, at(plan).updatedAt, at(task).groupTitle], ['Ideas', before, 'Plans']);
+
+  // A page from before the rename cannot bring the old names back, and a refused change saves nothing.
+  const file = join(root, 'projects/work/local.json'), saved = readFileSync(file, 'utf8');
+  assert.deepEqual([write(['Guides', 'Plans', 'Rules']).status, write(['Rules', 'Rules', 'Ideas', 'How-to']).status, write(['Rules', 'How-to'], { Ideas: 'Nowhere' }).status], [409, 400, 400]);
+  assert.equal(readFileSync(file, 'utf8'), saved);
+
+  assert.equal(write(['Rules', 'Ideas'], { 'How-to': null }).error, undefined);
+  assert.equal(at(guide.uuid).groupTitle ?? null, null);
+  assert.deepEqual(readProjects({ action: 'edit', uuid: guide.uuid, before: { groupTitle: null }, changes: { groupTitle: ' Reference ' } }), { uuid: guide.uuid });
+  assert.equal(at(guide.uuid).updatedAt, guide.updatedAt);
+  assert.deepEqual(sections(), ['Rules', 'Ideas', 'Reference']);
 });
 
 test('two tabs can retry or arrive out of order without undoing a newer title', t => {
@@ -194,7 +230,7 @@ test('a project keeps what it uses, its rules and repositories, each changed on 
   write({ id: shop, uses: { [icons]: 'Buttons' } });
   write({ id: shop, rules: { old: null }, repos: { 'example.test/acme/api': null } });
   assert.deepEqual(said(), { id: shop, name: 'Shop', description: '', rules: { ask: rule }, links: [{ title: 'github.com/acme/shop', url: 'https://github.com/acme/shop', role: 'site' }],
-    related: [theme, icons], usesFor: { [theme]: 'Its look', [icons]: 'Buttons' }, logo: null });
+    related: [theme, icons], usesFor: { [theme]: 'Its look', [icons]: 'Buttons' }, logo: null, sections: [] });
   write({ id: shop, uses: { [theme]: null } });
   assert.deepEqual([said().related, said().usesFor], [[icons], { [icons]: 'Buttons' }]);
   for (const bad of [{ uses: { [shop]: '' } }, { uses: { 'l-000000000000': '' } }, { uses: { [theme]: 'x'.repeat(201) } }, { rules: { ask: { text: ' ' } } }, { repos: { shop: {} } }, { repos: { 'file:///etc/passwd': {} } }]) {
@@ -213,6 +249,69 @@ test('a person removed in local mode stays removed even when roster.json lists t
   assert.deepEqual(readProjects().people, ['Bob', 'Carol', 'Alice']);
   assert.deepEqual(readProjects({ action: 'person', operation: randomUUID(), name: 'Bob', remove: true }), { name: 'Bob' });
   assert.deepEqual(readProjects().people.sort(), ['Alice', 'Carol']);
+});
+
+test('renaming yourself renames your work and leaves no second person', t => {
+  const { put } = fixture(t);
+  const item = { ...importedItem(), creator: 'Me', assignee: 'Me', comments: [{ author: 'Me', body: 'Mine' }, { author: 'Sam', body: 'Not mine' }] };
+  seed(put, item);
+  const write = body => readProjects({ operation: randomUUID(), ...body });
+  const uuid = randomUUID();
+  readProjects({ action: 'create', uuid, project: 'personal', kind: 'task', title: 'Prune the roses' });
+  readProjects({ action: 'comment', uuid, id: randomUUID(), text: 'Started' });
+  readProjects({ action: 'edit', uuid, before: { assignee: null }, changes: { assignee: 'Me' } });
+  write({ action: 'person', name: 'Sam' });
+  const names = id => { const { creator, assignee, comments } = readProjects().items.find(i => i.uuid === id); return [creator, assignee, ...comments.map(c => c.author)]; };
+  for (const name of ['Robin', 'Robin', 'Rob']) {
+    assert.deepEqual(write({ action: 'me', name }), { name });
+    assert.deepEqual([readProjects().me, readProjects().people.toSorted()], [name, [name, 'Sam'].toSorted()]);
+    assert.deepEqual([names(uuid), names(item.uuid)], [[name, name, name], [name, name, name, 'Sam']]);
+  }
+  // Someone else may take the old name later, and only their own work carries it.
+  write({ action: 'person', name: 'Robin' });
+  readProjects({ action: 'edit', uuid: item.uuid, before: { assignee: 'Rob' }, changes: { assignee: 'Robin' } });
+  assert.deepEqual([names(uuid), names(item.uuid)], [['Rob', 'Rob', 'Rob'], ['Rob', 'Robin', 'Rob', 'Sam']]);
+  // Taking a name from People joins the two, as with one left over from an earlier rename.
+  write({ action: 'me', name: 'Robin' });
+  assert.deepEqual(readProjects().people.toSorted(), ['Robin', 'Sam']);
+  assert.deepEqual([names(uuid), names(item.uuid)], [['Robin', 'Robin', 'Robin'], ['Robin', 'Robin', 'Robin', 'Sam']]);
+});
+
+test('signed in, this computer takes the name of the account and joins only names known to be the same person', t => {
+  const { put } = fixture(t);
+  const people = () => [readProjects().me, readProjects().people.toSorted()];
+  const write = body => readProjects({ operation: randomUUID(), ...body });
+  seed(put, { ...importedItem(), creator: 'Rob', assignee: 'Me', comments: [{ author: 'Rob', body: 'Mine' }] });
+  write({ action: 'person', name: 'Rob' });
+  write({ action: 'person', name: 'Sam' });
+  // Rob is what the account was called at the sign-in, and what an earlier rename left here.
+  followAccount('Robin', 'Rob');
+  assert.deepEqual(people(), ['Robin', ['Robin', 'Sam']]);
+  const [{ creator, assignee, comments }] = readProjects().items;
+  assert.deepEqual([creator, assignee, comments[0].author], ['Robin', 'Robin', 'Robin']);
+  // From then on the old name is free for someone else here, whatever the account is called next.
+  write({ action: 'person', name: 'Rob' });
+  followAccount('Robin', 'Rob');
+  followAccount('Lexi', 'Rob');
+  assert.deepEqual(people(), ['Lexi', ['Lexi', 'Rob', 'Sam']]);
+  // The account takes the name of someone else here, who stays apart, and then another one.
+  followAccount('Sam', 'Lexi');
+  assert.deepEqual(people(), ['Lexi', ['Lexi', 'Rob', 'Sam']]);
+  followAccount('Lee', 'Lexi');
+  assert.deepEqual(people(), ['Lee', ['Lee', 'Rob', 'Sam']]);
+});
+
+test('someone else here with a name of the account stays apart, and the person here keeps one name', t => {
+  fixture(t);
+  readProjects({ operation: randomUUID(), action: 'person', name: 'Sam' });
+  followAccount('Sam', 'Rob');
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Me', ['Me', 'Sam']]);
+  followAccount('Samuel', 'Sam');
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Samuel', ['Sam', 'Samuel']]);
+  // A name changed while signed out gives way to the account's at the next sign-in.
+  readProjects({ operation: randomUUID(), action: 'me', name: 'Rae' });
+  followAccount('Samuel', undefined);
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Samuel', ['Sam', 'Samuel']]);
 });
 
 test('a write survives another process writing in the middle of it, and an agent\'s record keeps its executor', t => {

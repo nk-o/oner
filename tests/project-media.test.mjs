@@ -170,11 +170,7 @@ test('a private image change reaches another panel sharing the same workspace', 
   await Promise.all([pageA.goto(a.base + '/projects?view=settings'), pageB.goto(b.base + '/projects?view=settings')]);
   await Promise.all([pageA.getByRole('button', { name: 'Add avatar', exact: true }).waitFor(),
     pageB.getByRole('button', { name: 'Add avatar', exact: true }).waitFor()]);
-  await pageA.getByRole('button', { name: 'Add avatar', exact: true }).click();
-  await pageA.locator('.image-editor input').setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: imagePng });
-  await pageA.waitForFunction(() => { const canvas = document.querySelector('.image-editor canvas'); return canvas && !canvas.hidden; });
-  await pageA.getByRole('button', { name: 'Save image', exact: true }).click();
-  await pageA.locator('.image-editor').waitFor({ state: 'hidden' });
-  await pageA.locator('.setting-row img').waitFor();
-  await pageB.locator('.setting-row img').waitFor({ timeout: 5000 });
+  await pageA.locator('.profile input[type=file]').setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: imagePng });
+  await pageA.getByRole('button', { name: 'Remove avatar' }).waitFor();
+  await pageB.locator('.own-avatar img').waitFor({ timeout: 5000 });
 });

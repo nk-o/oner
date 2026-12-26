@@ -40,6 +40,7 @@ project  the id of a writable project, from list
 title, description, executor and plan take text. null clears executor, plan or priority.
 read returns priority as { value, name }; before and changes name the level.
 parentId  the id of the main task in the same project, or null for none.
+groupTitle  the section of the project's documents a document stands in, or null for none.
 
 Only confirmed writes exit 0. Check state and error in the JSON response.`;
 

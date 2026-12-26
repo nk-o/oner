@@ -20,6 +20,8 @@ export type Project = Target & {
   group?: string;
   /** The group a team keeps its project in, or null; a project of this computer has none. */
   teamGroup?: string | null;
+  /** The sections of its documents in order, also empty ones; an Oner Cloud from before them sends none. */
+  sections?: string[];
 };
 export type Rule = {text: string; when?: string; roles?: string[]; mandatory?: boolean};
 /** Projects kept together, and what holds for each of them. In a team, `mine` marks one this person may change, and `personal` one that only they see. */
@@ -45,7 +47,7 @@ export type RecordItem = Target & {
   groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
-export type Workspace = { ownAvatar?: ImageRef; avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string;
+export type Workspace = { avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string;
   members?: {id: string; name: string}[]; memberId?: string;
   /** The id of the member who sets the order and the groups everyone starts from. */
   owner?: string};
@@ -65,7 +67,7 @@ export type Snapshot = {
   agents?: string[];
 };
 export type Change = {
-  action: 'create' | 'comment' | 'edit' | 'logo' | 'avatar'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
+  action: 'create' | 'comment' | 'edit' | 'logo'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
   kind?: string; project?: string; group?: string; title?: string; description?: string; parentId?: string;
   changes?: Values; before?: Values; answerTo?: string; choice?: string;
 };
@@ -162,6 +164,15 @@ function readRecords(data: Snapshot) {
   const workspace = (scope?: string) => scope ? data.workspaces[scope] : undefined;
   const roster = (scope?: string) => scope ? workspace(scope)?.people ?? [] : data.people;
   const scopes = Object.keys(data.workspaces);
+  const avatarIn = (team: Workspace, name: string) => Object.hasOwn(team.avatars, name) ? team.avatars[name] : null;
+  // The Oner Cloud account in use. Its name and avatar are the person's in every project.
+  const [scope, signed] = Object.entries(data.workspaces).find(([,w]) => w.writer) ?? [];
+  const account = signed && {scope: scope!, version: signed.version, name: signed.writer!, avatar: avatarIn(signed, signed.writer!)};
+  const avatarOf = (name: string, scope?: string) => {
+    const team = workspace(scope);
+    if (scope ? account?.scope === scope && account.name === name : name === data.me || name === account?.name) return account ? account.avatar : data.avatar;
+    return team ? avatarIn(team, name) : null;
+  };
   const workspaceLabel = (scope?: string) => scopes.length > 1 ? workspace(scope)?.name : undefined;
   const projectSuffix = (project: Project, candidates = data.projects) => {
     const name = displayName(project.name);
@@ -216,7 +227,7 @@ function readRecords(data: Snapshot) {
       return !main || !!i.question || i.status === 'Needs decision' || (!!i.assignee && i.assignee !== main.assignee);
     });
   };
-  return { ...data, items, originals, workspace, workspaceLabel, roster, personSuffix,
+  return { ...data, items, originals, account, avatarOf, workspace, workspaceLabel, roster, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 

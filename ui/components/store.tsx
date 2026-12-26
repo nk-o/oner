@@ -60,7 +60,7 @@ export const usePanel = <T,>(pick: (state: State) => T) => useSyncExternalStore(
 // A team change goes to Oner Cloud through the panel and is confirmed or refused there.
 const save: Save = async (change, target) => {
   const body = projectWrite(change, target, state.data!.workspace(target.scope));
-  const image = change.action === 'logo' || change.action === 'avatar';
+  const image = change.action === 'logo';
   const saved = await post('/api/projects', image && !body.team ? {...body, operation:crypto.randomUUID()} : body);
   if (image) {
     images.postMessage('changed');
@@ -349,10 +349,19 @@ export async function load() {
 
 // Projects and people: one change, applied once however often it is retried. With `team` it goes
 // to Oner Cloud: a new project, who may see one, or a personal project moved there.
-export async function organize(change: {action: 'project' | 'person' | 'me' | 'access' | 'move'; [key: string]: unknown}) {
+export async function organize(change: {action: 'project' | 'person' | 'access' | 'move'; [key: string]: unknown}) {
   const result = await post('/api/projects', {...change, operation: crypto.randomUUID()});
   await update();
   return result as {id?: string; name?: string};
+}
+
+// The person's own name or avatar. Signed in it changes in Oner Cloud, and the panel keeps the same on this computer.
+export async function saveProfile(change: {action: 'me'; name: string} | {action: 'avatar'; image: string | null}) {
+  const {account, avatar} = state.data!;
+  await post('/api/projects', {...change, uuid: crypto.randomUUID(), operation: crypto.randomUUID(),
+    ...(account ? {team: account.version} : {project: 'personal', previous: avatar?.revision ?? null})});
+  images.postMessage('changed');
+  await update();
 }
 
 export const context = (data: Data) => ({...data, drafts, save});

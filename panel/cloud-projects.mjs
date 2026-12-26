@@ -64,6 +64,14 @@ export const refusal = error => {
   return { status: error.status ?? 400, reason: error.status === 400 ? 'invalid' : 'workspace', error: error.message };
 };
 
+// Sends a logo or an avatar; answers only a refusal.
+async function sendImage(path, image) {
+  const bytes = decodeImage(image);
+  if (!bytes) return { status: 400, reason: 'image', error: 'Choose a PNG up to 1 MiB and 2048 pixels per side.' };
+  const response = await fileRequest('POST', path, { headers: { 'content-type': 'image/png' }, body: bytes });
+  if (!response.ok) return { status: response.status, reason: 'image', error: (await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the image.' };
+}
+
 // One team write from the app. It reaches Oner Cloud or comes back refused; nothing waits here.
 export async function cloudWrite(body) {
   if (sessionStatus() !== 'signed_in') return signIn;
@@ -81,6 +89,13 @@ export async function cloudWrite(body) {
       if (uses || rules || repos) await api('PATCH', address + '/entries', { body: { ...(links.length && { uses: Object.fromEntries(links) }), rules, repos } });
       return { id: body.id };
     }
+    // The member's own name and avatar, the same in every project.
+    if (body.action === 'me') return { name: (await api('PATCH', '/api/me', { body: { name: body.name } })).name };
+    if (body.action === 'avatar') {
+      if (body.image !== null) return await sendImage('/api/me/avatar?name=avatar.png', body.image) ?? {};
+      await api('DELETE', '/api/me/avatar');
+      return {};
+    }
     // A new project, and who may see it: ids of members, or null for the whole workspace.
     if (body.action === 'project') {
       if (!members) return invalid;
@@ -91,6 +106,12 @@ export async function cloudWrite(body) {
     if (body.action === 'access') {
       if (!project || !members) return invalid;
       await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { members: body.members } });
+      return { id: body.project };
+    }
+    // The sections of a project's documents in order, and where the documents of each one left out go.
+    if (body.action === 'sections') {
+      if (!project) return invalid;
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/sections`, { body: { sections: body.sections, renamed: body.renamed } });
       return { id: body.project };
     }
     // The person's own order of team projects and groups. The owner makes it everyone's with `share`, and
@@ -152,7 +173,7 @@ export async function cloudWrite(body) {
   try {
     if (body.action === 'create') {
       await api('POST', '/api/records', { body: { operation: body.uuid, project, title: body.title, description: body.description ?? '', kind: body.kind,
-        ...(present(body.parentId) && { parentId: body.parentId }) } });
+        ...(present(body.parentId) && { parentId: body.parentId }), ...(present(body.groupTitle) && { groupTitle: body.groupTitle }) } });
       return { uuid: body.uuid };
     }
     if (body.action === 'comment') {
@@ -175,11 +196,8 @@ export async function cloudWrite(body) {
     }
     if (body.action === 'logo') {
       if (body.image === null) return { status: 400, reason: 'image', error: 'Oner Cloud keeps a team logo until another one replaces it.' };
-      const bytes = decodeImage(body.image);
-      if (!bytes) return { status: 400, reason: 'image', error: 'Choose a PNG up to 1 MiB and 2048 pixels per side.' };
-      const response = await fileRequest('POST', `/api/${group ? 'groups' : 'projects'}/${encodeURIComponent(group ?? project)}/logo?name=logo.png`, { headers: { 'content-type': 'image/png' }, body: bytes });
-      if (!response.ok) return { status: response.status, reason: 'image', error: (await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the logo.' };
-      return { uuid: body.uuid, state: 'confirmed' };
+      return await sendImage(`/api/${group ? 'groups' : 'projects'}/${encodeURIComponent(group ?? project)}/logo?name=logo.png`, body.image) ??
+        { uuid: body.uuid, state: 'confirmed' };
     }
     return invalid;
   } catch (error) {

@@ -37,10 +37,7 @@ export function Portrait({name, logo, src}: {name:string; logo?:boolean; src?:st
 }
 
 export function Initial({name,scope}: {name: string; scope?: string}) {
-  const {avatar, me, workspace} = useProjects();
-  const team = workspace(scope);
-  const image = scope ? team && Object.hasOwn(team.avatars,name) && team.avatars[name] : name === me && avatar;
-  return <Portrait name={name} src={image ? image.src : undefined}/>;
+  return <Portrait name={name} src={useProjects().avatarOf(name, scope)?.src}/>;
 }
 
 // An executor reads "Agent · Model", such as "Amp · Claude Opus 5.5"; the model's maker picks the logo.

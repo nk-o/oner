@@ -5,6 +5,7 @@ import { buckets, closed, composerDraftVersion, homeBucket, isDocument, kinds, p
 import { Picker, Pop, Summary } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { Article, Comment, CopyPrompt } from './detail';
+import { useSections } from './documents';
 import { DraftCopy, useDraft } from './forms';
 import { Art, Replies } from './list';
 import { agents, archived, choices, current, isOpen, recordPath, useProjects, when, type RecordItem } from './model';
@@ -21,7 +22,7 @@ const {archive: _, ...openBuckets} = buckets;
 function Fields({item}: {item: RecordItem}) {
   const {items, originals, projects, original, subtasks, parentOf} = useProjects();
   const {set: change, canEdit} = useDesk();
-  const editable = canEdit(item), main = parentOf(item);
+  const editable = canEdit(item), main = parentOf(item), sections = useSections(item.project), paper = isDocument(item.kind);
   const set = (key: string) => (value: string) => void change([item], key, value);
   const scoped = items.filter(i => i.scope === item.scope && current(i));
   // A main task comes from the same project and is never this record or one below it.
@@ -29,8 +30,8 @@ function Fields({item}: {item: RecordItem}) {
   const mains = scoped.filter(i => i.project === item.project && i !== item && i.id && !below.has(i) && !isDocument(i.kind));
   if (main && !mains.includes(main)) mains.push(main);
   const field = (name: string, node: ReactNode) => node && <div className="o-field"><small>{name}</small>{node}</div>;
-  const pick = (label: string, key: 'kind' | 'plan' | 'parentId' | 'executor' | 'bucket', options: Record<string, string>, more = {}) => field(label, editable ?
-    <Picker label={label} value={item[key] ?? ''} options={options} onChange={set(key)} {...more}/> : item[key] && <span>{options[item[key]] ?? item[key]}</span>);
+  const pick = (label: string, key: 'kind' | 'plan' | 'groupTitle' | 'parentId' | 'executor' | 'bucket', options: Record<string, string>, more = {}) => field(label, editable ?
+    <Picker label={label} value={item[key] ?? ''} options={options} onChange={key === 'groupTitle' ? name => sections.file([item], name) : set(key)} {...more}/> : item[key] && <span>{options[item[key]] ?? item[key]}</span>);
   const text = (name: string, value?: ReactNode) => field(name, value && <span>{value}</span>);
   const links = new Map<string, {id: string; other?: RecordItem}>();
   for (const id of item.related ?? []) {
@@ -41,13 +42,14 @@ function Fields({item}: {item: RecordItem}) {
   return <div className="o-fields">
     {pick('Kind', 'kind', choices(kinds))}
     {pick('Plan', 'plan', {'': 'None', ...choices(scoped.flatMap(i => i.project === item.project && i.plan || []))}, {searchable: true, custom: true})}
-    {!isDocument(item.kind) && pick('Main task', 'parentId', {'': 'None', ...Object.fromEntries(mains.map(i => [i.id, i.title]))},
+    {paper && sections.editable && pick('Section', 'groupTitle', {'': 'No section', ...Object.fromEntries(sections.list.map(name => [name, name]))}, {searchable: true, custom: true})}
+    {!paper && pick('Main task', 'parentId', {'': 'None', ...Object.fromEntries(mains.map(i => [i.id, i.title]))},
       {searchable: true, searchText: (id: string) => id, missing: item.parentId, icon: (id: string) => { const task = mains.find(i => i.id === id); return task && <Status value={task.status}/>; }})}
     {pick('Executor', 'executor', {'': 'None', ...choices(['Codex', 'Claude Code', 'Grok', ...scoped.flatMap(i => i.executor || [])])},
       {searchable: true, custom: true, icon: (name: string) => name && <Agent name={name} size={16}/>})}
     {pick('Filed in', 'bucket', item.openSubtasks ? openBuckets : buckets)}
     {text('Added', [item.createdAt && age(item.createdAt) + ' ago', item.creator && 'by ' + item.creator].filter(Boolean).join(' '))}
-    {text('Updated', when(item.updatedAt))}{text('Topic', item.groupTitle)}{text('Area', item.area)}{text('Milestone', item.milestone)}
+    {text('Updated', when(item.updatedAt))}{!(paper && sections.editable) && text(paper ? 'Section' : 'Topic', item.groupTitle)}{text('Area', item.area)}{text('Milestone', item.milestone)}
     {text('Labels', item.labels?.join(', '))}{text('Import note', item.reason)}
     {text('Source', item.url && <External url={item.url} title={item.id} item={item}/>)}
     {!!(links.size + connections.length) && <details><Summary>Related · {links.size + connections.length}</Summary>

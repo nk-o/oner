@@ -294,8 +294,17 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 }
 .new-project, .name-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; }
 .name-form { margin-top: 10px; }
+.profile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 16px; margin-top: 12px; }
+.profile .name-form { grid-area: 1 / 2; margin: 0; }
+.profile > [role=alert] { grid-column: 1 / -1; margin-top: 12px; }
+.own-avatar.own-avatar { position: relative; padding: 0; border-radius: 50%; background: none; }
+.own-avatar .initial { width: 56px; height: 56px; font-size: 23px; }
+.own-avatar:hover .initial { filter: brightness(.92); }
+.own-avatar[aria-busy=true] .initial { opacity: .6; }
+.camera { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: white; box-shadow: var(--lift); }
+.remove-avatar { grid-column: 2; justify-self: start; margin-left: -10px; font-size: 13px; color: var(--quiet); }
 .new-project input, .name-form input { flex: 1; min-width: 0; padding: 10px 12px; background: var(--soft); border-radius: 11px; }
-.new-project [role=alert], .name-form [role=alert] { flex-basis: 100%; }
+.new-project [role=alert], .name-form p { flex-basis: 100%; }
 form.edit-project { display: grid; gap: 8px; margin-block: 14px; }
 .access { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .access label { display: flex; align-items: center; gap: 6px; }
@@ -577,7 +586,23 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-burger, .o-shade { display: none; }
 
 /* Sections and rows */
+.o-section > h2 > span { min-width: 0; overflow-wrap: anywhere; }
+.o-section > h2[draggable] { cursor: grab; }
+.o-section > h2 > .o-act { opacity: 0; margin-left: -4px; }
+.o-section > h2:is(:hover,:has(:focus-visible),:has([data-popup-open])) > .o-act { opacity: 1; }
+.o-rename { flex: 1; min-width: 0; height: 34px; margin: 0 -10px; padding: 0 10px; border-radius: 10px; font: inherit; letter-spacing: inherit; background: var(--fill1); outline: none; box-shadow: inset 0 0 0 1.5px #8b79cf; }
+.o-rename::placeholder { color: var(--quiet2); }
+.o-rename ~ .o-act { display: none; }
+.o-section > .o-bare { padding: 9px 0; }
+.o-paper[data-over]::before { content: ''; position: absolute; pointer-events: none; inset: 6px -14px; border-radius: 16px; background: #6b54b514; box-shadow: inset 0 0 0 1.5px #8b79cf; }
+.o-paper:is([data-over=before],[data-over=after])::before { inset: -1px 0 auto; height: 2px; border-radius: 1px; background: #6b54b5; box-shadow: none; }
+.o-paper[data-over=after]::before { inset: auto 0 -1px; }
+.o-section ~ .o-add { margin-top: 6px; }
+.o-calm + .o-add { display: flex; width: fit-content; margin: -20px auto 0; }
 .o-section + .o-section, .o-groups + .o-section { margin-top: 28px; }
+/* The space between two sections of documents belongs to them, so whatever is dropped there lands beside one. */
+.o-paper.o-paper { position: relative; margin: 0; padding: 14px 0; }
+:is(h1 + .o-paper,.o-paper:first-child).o-paper { margin-top: -14px; }
 .o-section > h2 { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 34px; margin-bottom: 4px; font-size: 18px; line-height: 1.3; font-weight: 595; letter-spacing: -.03em; color: var(--ink); }
 .o-section > h2 small { font-size: 14px; font-weight: 450; letter-spacing: 0; color: var(--quiet2); font-variant-numeric: tabular-nums; }
 .o-section > h2 a { display: inline-flex; align-items: center; gap: 9px; }
@@ -1023,6 +1048,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-acts > :first-child:not(:last-child) { display: none; }
   .o-row .o-end.o-end { visibility: visible; min-width: 0; }
   .o-grip { display: none; }
+  .o-section > h2 > .o-act { opacity: 1; }
   .o-item.o-item > .o-act { right: 4px; opacity: 1; pointer-events: auto; }
   .o-item:has(> .o-act) > .o-proj.o-proj { padding-right: 40px; }
   .o-item.o-item:has(> .o-act) > .o-proj > * { opacity: 1; mask-image: none; }
