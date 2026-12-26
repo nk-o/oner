@@ -174,7 +174,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     const project = state.projects[m[1]], renamed = body.renamed ?? {};
     if (!project) return refuse(404, 'not_found', 'No such project');
     const left = sections(project).filter((name) => !body.sections.includes(name) && !(name in renamed));
-    if (left.length) return refuse(409, 'conflict', `The sections changed meanwhile. Say where these go too: ${left.join(', ')}`);
+    if (left.length) return refuse(409, 'conflict', `The sections changed meanwhile. Include ${left.join(', ')} and try again`);
     project.sections = body.sections;
     for (const r of Object.values(state.records)) if (r.project === project.id && r.groupTitle in renamed) r.groupTitle = renamed[r.groupTitle];
     return { body: detail(project) };

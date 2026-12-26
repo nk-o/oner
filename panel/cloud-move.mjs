@@ -57,6 +57,11 @@ export async function moveProject(body) {
       const response = await fileRequest('POST', `/api/projects/${encodeURIComponent(cloud.id)}/logo?name=logo.png`, { headers: { 'content-type': 'image/png' }, body: logo });
       if (!response.ok) throw new CloudRefusal((await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the logo.', { status: response.status });
     }
+    const sections = [...new Set(project.sections.map(sectionName))];
+    // A move that stopped before may have left sections there that are gone here since. Each document
+    // then names its own again, also an archived one.
+    const renamed = Object.fromEntries((cloud.sections ?? []).filter(name => !sections.includes(name)).map(name => [name, null]));
+    if (cloud.sections) await api('PATCH', `/api/projects/${encodeURIComponent(cloud.id)}/sections`, { body: { sections, renamed } });
     // Agent activity is a log of local runs; Oner Cloud has no field to mark it, so it stays here.
     const records = local.items.filter(item => item.project === project.id && !item.agentActivity)
       .sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
@@ -109,10 +114,6 @@ export async function moveProject(body) {
         await api('POST', `/api/records/${id}/attachments`, { body: { operation: own('attach', item.uuid, file.localFile ?? file.url, file.title), name: file.title || 'File', ...(key ? { key } : { url: link }) } });
       }
     }
-    const sections = [...new Set(project.sections.map(sectionName))];
-    // A move that stopped before may have left sections there that are gone here since.
-    const renamed = Object.fromEntries((cloud.sections ?? []).filter(name => !sections.includes(name)).map(name => [name, null]));
-    if (cloud.sections) await api('PATCH', `/api/projects/${encodeURIComponent(cloud.id)}/sections`, { body: { sections, renamed } });
     for (const { uuid } of local.next) if (moved.has(uuid)) await api('POST', '/api/next', { body: { record: moved.get(uuid) } });
     // A record changed in another tab meanwhile would hide here without its change in the cloud.
     const now = projects();

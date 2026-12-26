@@ -155,7 +155,7 @@ function apply(body, items, local, available, roster) {
   if (mark) local.archive[uuid] = mark;
   else delete local.archive[uuid];
   // Filing a document in a section does not change it, so its date stays.
-  Object.assign(edit, patch, { updatedAt: Object.keys(patch).join() === 'groupTitle' ? item.updatedAt : updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
+  Object.assign(edit, patch, { updatedAt: isDocument(item.kind) && Object.keys(patch).join() === 'groupTitle' ? item.updatedAt : updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
   return { uuid };
 }
 
@@ -257,7 +257,7 @@ function organizeSections({ project: id, sections, renamed }, items, local, impo
   }
   // One added or renamed meanwhile would lose its place, or come back under its old name.
   const left = current.filter(name => !sections.includes(name) && !moves.has(name));
-  if (left.length) return { status: 409, error: `The sections changed meanwhile. Say where these go too: ${left.join(', ')}` };
+  if (left.length) return { status: 409, error: `The sections changed meanwhile. Include ${left.join(', ')} and try again` };
   (local.sections ??= {})[id] = sections;
   for (const item of items) {
     if (item.project !== id || !isDocument(item.kind) || !moves.has(item.groupTitle)) continue;
