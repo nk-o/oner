@@ -220,6 +220,31 @@ test('a group keeps projects and what holds for them, and the order of both stay
   assert.deepEqual([readProjects().groups.map(g => g.id), inside()], [[home], { personal: undefined, [garden]: undefined, [kitchen]: undefined }]);
 });
 
+test('a project keeps what it uses, its rules and repositories, each changed on its own', t => {
+  const { root } = fixture(t);
+  const write = body => readProjects({ action: 'project', operation: randomUUID(), ...body });
+  const [shop, theme, icons] = ['Shop', 'Theme', 'Icons'].map(name => write({ name }).id), said = () => readProjects().projects.find(p => p.id === shop);
+  const rule = { text: 'Ask before a release', mandatory: true };
+  assert.deepEqual(write({ id: shop, uses: { [theme]: 'Its look', [icons]: '' }, rules: { ask: rule, old: { text: 'Old' } }, repos: { 'git@github.com:Acme/Shop.git': { role: 'site' }, 'https://example.test/acme/api/': {} } }), { id: shop });
+  // A change of one leaves the others, and the name and purpose too.
+  write({ id: shop, uses: { [icons]: 'Buttons' } });
+  write({ id: shop, rules: { old: null }, repos: { 'example.test/acme/api': null } });
+  // Added once more, a repository keeps its role.
+  write({ id: shop, repos: { 'github.com/acme/shop': {} } });
+  assert.deepEqual(said(), { id: shop, name: 'Shop', description: '', rules: { ask: rule }, links: [{ title: 'github.com/acme/shop', url: 'https://github.com/acme/shop', role: 'site' }],
+    related: [theme, icons], usesFor: { [theme]: 'Its look', [icons]: 'Buttons' }, logo: null, sections: [] });
+  write({ id: shop, uses: { [theme]: null } });
+  assert.deepEqual([said().related, said().usesFor], [[icons], { [icons]: 'Buttons' }]);
+  for (const bad of [{ uses: { [shop]: '' } }, { uses: { 'l-000000000000': '' } }, { uses: { [theme]: 'x'.repeat(201) } }, { rules: { ask: { text: ' ' } } }, { repos: { shop: {} } }, { repos: { 'file:///etc/passwd': {} } }]) {
+    assert.equal(write({ id: shop, ...bad }).status, 400, JSON.stringify(bad));
+  }
+  assert.equal(write({ id: 'l-000000000000', uses: { [shop]: '' } }).status, 404);
+  // A link to a project that is no longer here is left out, and what the file holds stays.
+  const file = join(root, 'projects/work/local.json'), kept = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...kept, projects: kept.projects.filter(p => p.id !== icons) }));
+  assert.deepEqual([said().related, said().usesFor], [undefined, undefined]);
+});
+
 test('a person removed in local mode stays removed even when roster.json lists them', t => {
   const { put } = fixture(t);
   put('projects/work/roster.json', { version: 1, me: 'Alice', people: ['Bob', 'Carol'] });

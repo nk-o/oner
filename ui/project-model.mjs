@@ -18,24 +18,24 @@ export const isMedia = name => typeof name === 'string' && /^[a-f0-9]{64}\.(png|
 
 // The addresses of Oner's pages, listed in docs/api.md. Oner Cloud serves the same ones, so a copied link opens in both.
 const lists = ['backlog', 'documents', 'history', 'archive'];
-const pages = new RegExp(`^/(?:projects|${lists.join('|')}|settings(?:/[a-z]+)?|project/[^/]+(?:/(?:${lists.join('|')}))?|(?:local/)?(?:task|doc)/[^/]+(?:/[^/]*)?)?$`);
+const pages = new RegExp(`^/(?:projects|${lists.join('|')}|settings(?:/[a-z]+)?|(?:project|group)/[^/]+(?:/(?:${lists.join('|')}))?|(?:local/)?(?:task|doc)/[^/]+(?:/[^/]*)?)?$`);
 export const isPage = pathname => pages.test(pathname);
 
 /** A record's address by `ref`, its id or uuid, and the words of its title. Personal and team records can have the same id, so a personal one says it is local. */
 export const recordAddress = (item, ref, words) =>
   [item.scope ? '' : '/local', isDocument(item.kind) ? 'doc' : 'task', ref, words].filter((part, at) => !at || part).join('/');
 
-// A project's name may change or repeat, so its address ends with the last digits of its id.
-const digits = id => /^[pl]-([a-f0-9]{10,32})$/.exec(id.split(':').at(-1))?.[1].slice(-12);
+// The name of a project or a group may change or repeat, so its address ends with the last digits of its id.
+const digits = id => /^[plg]-([a-f0-9]{10,32})$/.exec(id.split(':').at(-1))?.[1].slice(-12);
 export function findProject(ids, ref) {
   const end = /(?:^|-)([a-f0-9]{10,12})$/.exec(ref)?.[1];
   return ids.includes(ref) ? ref : end && ids.find(id => digits(id) === end);
 }
 
-/** @param {{ project?: string, tab: string, archive?: boolean, person?: string, team?: string }} place */
-export function placeAddress({ project, tab, archive, person, team }, words) {
-  const end = project && digits(project);
-  const at = [project && 'project/' + (end ? [words, end].filter(Boolean).join('-') : encodeURIComponent(project)), archive ? 'archive' : tab !== 'today' && tab];
+/** @param {{ project?: string, group?: string, tab: string, archive?: boolean, person?: string, team?: string }} place */
+export function placeAddress({ project, group, tab, archive, person, team }, words) {
+  const id = project ?? group, end = id && digits(id);
+  const at = [id && (project ? 'project/' : 'group/') + (end ? [words, end].filter(Boolean).join('-') : encodeURIComponent(id)), archive ? 'archive' : tab !== 'today' && tab];
   const query = new URLSearchParams({ ...(person && { person, ...(team && { team: team.slice(0, 8) }) }) }).toString();
   return '/' + at.filter(Boolean).join('/') + (query && '?' + query);
 }
@@ -57,7 +57,7 @@ export function readAddress({ pathname, searchParams: query }) {
   const project = page === 'project' ? name : query.get('project'), bucket = query.get('bucket') ?? '';
   const tab = [list, page, query.get('tab')].find(value => lists.includes(value)) ?? '';
   const archive = tab === 'archive' || bucket === 'archive', person = query.get('person') || undefined;
-  return { place: { project: project || undefined, tab: archive ? 'history' : tab || (Object.hasOwn(formerTabs, bucket) ? formerTabs[bucket] : 'today'),
+  return { place: { project: project || undefined, ...(page === 'group' && { group: name }), tab: archive ? 'history' : tab || (Object.hasOwn(formerTabs, bucket) ? formerTabs[bucket] : 'today'),
     archive, person, team: person && (scope ?? query.get('team') ?? undefined) } };
 }
 
@@ -69,6 +69,13 @@ export function relatedItem(items, id, source) {
 }
 
 export const sharedDestination = target => Boolean(target?.scope);
+
+/** A repository as host/owner/name, however its address is written, as Oner Cloud keeps it; nothing for other text. */
+export function repositoryName(value) {
+  const [, host, path] = /^[^/@:\s]+@([^/:\s]+):(.+)$/.exec(value.trim()) ?? /^(?:[a-z][a-z0-9+.-]*:\/\/(?:[^@/\s]+@)?)?([^/@\s]+\.[^/@\s]+)\/(.+)$/i.exec(value.trim()) ?? [];
+  const name = host && `${host.replace(/:(?:22|80|443)$/, '')}/${path.replace(/\/+$/, '').replace(/\.git$/i, '')}`.toLowerCase();
+  return name && /^[\w.-]+(?::\d+)?(?:\/[\w.+-]+){2,}$/.test(name) && !name.split('/').some(part => /^\.+$/.test(part)) ? name : undefined;
+}
 
 /** The group whose description and rules hold for a project: the team's, wherever this person keeps the project. */
 export const ruling = project => project.teamGroup === undefined ? project.group : project.teamGroup;

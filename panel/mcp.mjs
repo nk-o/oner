@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
-import { buckets, closed, isDocument, kinds, priorities, priorityLevel, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
+import { buckets, closed, isDocument, kinds, priorities, priorityLevel, repositoryName, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { bestMatches } from './find-work.mjs';
 import { fileIn, openMedia, readUpload } from './project-media.mjs';
 import { attachMedia, endWork, mediaFile, projects as local, startWork } from './projects.mjs';
@@ -64,9 +64,10 @@ function project(state, id) {
 }
 
 function detail(state, id) {
-  const { name, description, sections, group: inside } = project(state, id);
+  const { name, description, group: inside, related, usesFor, rules, sections, links = [] } = project(state, id);
   const group = state.groups.find(g => g.id === inside);
-  return cleanFields({ id, name, purpose: description ?? null, sections, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
+  return cleanFields({ id, name, purpose: description ?? null, repos: Object.fromEntries(links.map(({ title, role = '' }) => [title, { role }])), uses: related, usesFor, rules, sections,
+    group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
     open: state.items.filter(item => item.project === id && current(item)).length });
 }
 
@@ -98,7 +99,7 @@ const tools = {
     },
   },
   read_project: {
-    summary: "Read a project with its people, open record count, sections of documents and group, whose purpose and rules hold for the project too",
+    summary: "Read a project with its people, open record count, repositories, rules, the projects it uses, sections of documents and group, whose purpose and rules hold for the project too",
     input: object({ id: string('Project id') }, ['id']),
     run: ({ id }) => detail(local(), id),
   },
@@ -109,14 +110,20 @@ const tools = {
       written(local({ action: 'project', operation: op, name, description: purpose ?? '' })),
   },
   edit_project: {
-    summary: 'Rename a project on this computer or change its purpose',
-    input: object({ id: string('Project id'), operation, name: string('Name'), purpose: string('Purpose') }, ['id']),
-    run: ({ id, operation: op = randomUUID(), name, purpose }) => {
+    summary: 'Change a project on this computer: its name, purpose, and the projects it uses. `uses` replaces the whole old list; `usesFor` changes only the notes it names, and an empty one removes its note',
+    input: object({ id: string('Project id'), operation, name: string('Name'), purpose: string('Purpose'), uses: { type: 'array', items: { type: 'string' }, description: 'Ids of the projects it uses' },
+      usesFor: { type: 'object', additionalProperties: { type: 'string' }, description: 'What it uses each of them for, by the id in uses, in a few words people read too' } }, ['id']),
+    run: ({ id, operation: op = randomUUID(), name, purpose, uses, usesFor = {} }) => {
       const state = local();
       const before = project(state, id);
       if (id === 'personal') refuse('Personal is built in and keeps its name.');
-      return written(local({ action: 'project', operation: op, id, name: name ?? before.name, description: purpose ?? before.description ?? '',
-        before: { name: before.name, description: before.description ?? '' } }));
+      const linked = before.related ?? [], kept = uses ?? linked, stray = Object.keys(usesFor).find(other => !kept.includes(other));
+      if (stray) refuse(`usesFor: ${stray} is not in uses.`);
+      const links = { ...Object.fromEntries([...linked.filter(other => !kept.includes(other)).map(other => [other, null]), ...kept.filter(other => !linked.includes(other)).map(other => [other, ''])]), ...usesFor };
+      const said = name !== undefined || purpose !== undefined;
+      if (!said && !Object.keys(links).length) return { id };
+      return written(local({ action: 'project', operation: op, id, ...(Object.keys(links).length && { uses: links }), ...(said && { name: name ?? before.name, description: purpose ?? before.description ?? '',
+        before: { name: before.name, description: before.description ?? '' } }) }));
     },
   },
   edit_sections: {
@@ -131,10 +138,11 @@ const tools = {
   find_work: {
     summary: 'Find the record a request is about. Call it once before you start work a person asked for in a chat, so work Oner already tracks does not stay open there. `open` holds the closest open records and `done` those finished in the last 30 days, the closest first; they only share words with yours, so judge by title and `about`. When one is the same work, take it with start_work; when none is, go on without a record',
     input: object({ about: string('What the work is, in ten to thirty words: the screen, feature or error by name, in English and in the language the records are written in'),
-      repository: string('Where the work happens. Local projects name no repositories, so every one of them is searched'), project: string("A project's id, to search it alone") }, ['about']),
-    run: ({ about, project: id }) => {
+      repository: string('Where the work happens, such as github.com/owner/name. One no project has searches them all'), project: string("A project's id, to search it alone") }, ['about']),
+    run: ({ about, repository, project: asked }) => {
       if (!about?.trim()) refuse('Say what the work is about.');
-      const state = local(), owner = id && project(state, id);
+      const state = local(), name = repository && repositoryName(repository);
+      const owner = asked ? project(state, asked) : name && state.projects.find(p => p.links?.some(link => link.title === name)), id = owner?.id;
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const items = state.items.filter(item => (!id || item.project === id) && !item.agentActivity);
       const lines = (found, limit) => bestMatches(about, found, limit).map(({ id: ref, title, kind, status, project: home, working, description }) => ({

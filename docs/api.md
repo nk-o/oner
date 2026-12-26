@@ -19,6 +19,7 @@ The page has the same addresses on this computer, in Oner Cloud and, after `oner
 | --- | --- |
 | `/`, `/backlog`, `/documents`, `/history`, `/archive` | A list of every project. `?person=<name>` keeps one person's work, `&team=` with the start of a scope only that team's. |
 | `/project/<name>-<digits>`, with a list as `/backlog` after it | A project. The digits are the last 12 of its id, or all of a shorter one. `personal` has none. |
+| `/group/<name>-<digits>`, with a list as `/backlog` after it | The records of every project the person keeps in a group. |
 | `/task/<id>/<title>`, `/doc/<id>/<title>` | A team record by its id, such as `ONER-30`, or its uuid. |
 | `/local/task/<id>/<title>`, `/local/doc/<id>/<title>` | A personal record. Its id can be the same as a team record's. |
 | `/settings`, `/settings/<section>` | Settings. |
@@ -55,7 +56,7 @@ to do and every other request answers 401 with an `error`, except the interface'
 | `GET /project-media/personal/<sha256>.<ext>`, `GET /cloud-files/<key>` | A local or team file, with range requests. |
 | `GET /api/cloud`, `POST /api/cloud {action: login|logout}` | `{ status: signed_in|signed_out|expired, address, member, signing? }`. |
 | `GET /api/workspace` | `{ path }`, where personal data lives. Empty in Oner Cloud. |
-| `GET /api/workspace?project=<team id>` | `{ purpose, repos, rules, tasks }` of a team project. |
+| `GET /api/workspace?project=<team id>` | `{ purpose, repos, rules, tasks }` of a team project. Each rule has its name as `key`. |
 | `POST /api/agent {agent: claude|codex, text, project?, asked?, answer?}` | Local only. The person's own agent reads `text` with the open records and answers `{ plans }`, below. It saves nothing. |
 | `GET /api/panel` | `{ app: "oner-panel", repo, panelId, pid, revision, outdated }`, so an open page notices a restart. With `?nonce=` it adds `proof`, by which `oner` knows this person's server from a program that holds the port. |
 
@@ -65,7 +66,7 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
 {
   cloud: 'signed_in' | 'signed_out' | 'expired'; cloudUrl?: string; cloudUnavailable?: string; warning?: string;
   me: string; people: string[]; avatar: { revision, src? } | null; imageRevision: string;
-  projects: { id, name, description?, scope?, shared?, logo?, links?, related?, members?, group?, teamGroup?, sections? }[];
+  projects: { id, name, description?, scope?, shared?, logo?, links?, related?, usesFor?, rules?, members?, group?, teamGroup?, sections? }[];
   groups?: { id, name, description, scope?, shared?, mine?, personal?, logo?, rules: Record<string, { text, mandatory?, when?, roles? }> }[];
   order?: Record<string, number | 'more'>; teamOrder?: Record<string, number | 'more'>;
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
@@ -108,6 +109,12 @@ Oner 0.15 has no answer buttons; the question stays open.
 `notes` their own notes as `{ id, text, done, createdAt, scope? }`. Both belong to the person alone:
 Oner Cloud keeps them per member for team records, and `desk.json` beside the local records keeps
 them on this computer. A server from before they existed leaves both out.
+
+`related` lists the projects a project uses, all of its own workspace or of this computer, and `usesFor` says
+what for by their ids, where somebody wrote it. The project that uses another keeps the link; which ones use
+it is read from them. `links` are its repositories as `{ title, url, role? }`. `rules` are a local project's
+own rules for agents by name; those of a team project come with `/api/workspace?project=`. A server from
+before `usesFor` leaves it out.
 
 `groups` holds the groups projects are kept in. A project names its own as `group` and is in one at
 most, of its own workspace or of this computer. In a team there are two kinds. The workspace's groups are
@@ -192,7 +199,7 @@ Changes to `POST /api/projects`:
 | `regroup` | `project`, and `group`: the group to put it in, or `null` to take it out; in a team, in the member's own list | both |
 | `sections` | `project`, `sections`: every section in its new order, and `renamed`: by the name of each one left out, the section its documents go to or `null` for none. One left out without that, such as a section someone added meanwhile, answers 409 | both |
 | `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; an `avatar` in a team is the member's own and takes only `image` |
-| `project` | `operation`, `name`, `description`; with `id` and `before` it renames. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both; renaming local only |
+| `project` | `operation`, `name`, `description?` creates one, and with `id` it changes either; `before` guards a local one. With `id` it also takes `uses` (a note, which may be empty, by the id of a project it uses), `rules` and `repos` (`{ role? }` by repository, such as `github.com/owner/name`), in a team apart from `name` and `description`: an entry given is added or replaced, `null` removes it and the others stay. A repository given without a `role` keeps the one it has. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
 | `move` | `team`, `project`: copies a personal project to Oner Cloud for the writer only, with its records, comments, files and logo, hides the local copy and answers the team `id`; a retry resumes | local only |
 | `person` | `operation`, `name`, `remove?` | local only |
@@ -220,6 +227,7 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
+| `PATCH /api/projects/{id}/entries` | `{ uses?, rules?, repos? }`, each an object by project id, rule name or repository, adds, changes or, with `null`, removes single entries. A repository without a `role` keeps the one it has. Two people changing different ones both keep theirs. A repository another project has answers 409. |
 | `PATCH /api/projects/{id}/sections` | `{ sections, renamed? }`, as the `sections` change above, answers the project with its `sections`. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/groups`, `POST /api/groups` | The groups the member sees; `{ operation, name, purpose?, projects? }` makes a personal one. |
@@ -262,6 +270,8 @@ such a field is `null`. A repository without a role has the role `""`.
 | `read_record`, and `brief.record` of `start_work` | The record with its newest comments, up to 20,000 characters. `earlierComments` says how many older ones `all: "true"` adds. |
 | `create_record`, `edit_record` | `{ id, uuid, link?, title, status, updatedAt }`. |
 | `comment_record`, `create_project`, `edit_project` | `{ id }`. |
+| `read_project`, and `brief.project` of `start_work` | The project with `uses`, the ids of projects it uses, and `usesFor`, what for by those ids. `edit_project` replaces `uses` and changes the notes `usesFor` names, an empty one removing its note. In Oner Cloud links to projects the member cannot see are left out and stay. |
+| `list_groups`, `create_group`, `edit_group`, `arrange_projects`, only in Oner Cloud | The groups, and changes to them and to the order of the list. |
 | `edit_sections` | `{ id, sections }`. |
 | `list_tasks`, only in Oner Cloud | Lines of `{ id, project, repo, outcome?, goal, next?, disposition, attempt?, closed?, updatedAt }`: `attempt` is the state of the latest one, `closed` the day. |
 

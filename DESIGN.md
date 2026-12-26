@@ -29,25 +29,36 @@ so no project stands in it twice. A move is only the person's: setting the order
 back to the team's, are in the menu under their face while there is a difference, and ask first. With no
 order set, the list sorts itself until the first move: projects that wait, run or are next lead, then the
 ones touched in the last two weeks. After it the list stays as it was left, only a project that has no
-place yet joins its end, and the rest is kept under More. It starts as a 64px rail of logos and has no border; its
-edge shows only under the pointer and drags out to names, between 208 and 380px. Every item of the rail,
-a group, the notes button and the person's face included, is the same 40px square, 2px from the next. A
-red dot means the project waits on a person, a blue ring that an agent works in it; the tooltip says how
-many wait, never the list. A group and More carry the mark of what is inside them, so nothing out of
-sight waits unheard. Below 760px the sidebar is a drawer.
+place yet joins its end, and the rest is kept under More. Projects outside groups come first, because
+below a group's they would read as part of it. The sidebar starts as a 64px rail of logos and has no
+border; its edge shows only under the pointer and drags out to names, between 208 and 380px. Every item of
+the rail, a folded group, the notes button and the person's face included, is the same 40px square, 2px
+from the next. A red dot means the project waits on a person, a blue ring that an agent works in it; the
+tooltip says how many wait, never the list. A small lock after the name means only the person sees the
+project; one shared with some of the team has none, and its details name them. A group and More carry the mark of what is inside them, so
+nothing out of sight waits unheard. Below 760px the sidebar is a drawer.
 
 A group keeps projects together, a new one only for the person who made it, until the owner sets their
-order for the team. It shows its own logo or the first ones
-inside it, over the edge of a second tile, and opens beside the rail, or in place where names show. A
-project dropped on a group goes in; dropped on another project it makes a group only after resting there,
-so a move past it does not. A group's settings hold its logo, name, description and rules for agents. The
-last two hold for every project the team keeps in it, wherever a person moved it, and stand in each one's
-details. A group only one person sees has no rules, and the team's is read-only to all but the owner. A
-group never changes who sees a project.
+order for the team. Where names show it is a quiet heading without artwork. A gap follows only
+projects, those of an open group or those outside groups; folded groups stand as close as projects do.
+The name opens the four lists for all its projects at once, and the chevron beside it folds them. In the
+rail an open group shows the logos of its projects between two gaps, and a folded one its own logo or its
+letter, never small copies of other logos. A project dropped on a group goes in; dropped on another project it makes a group only after
+resting there, so a move past it does not. A group's settings hold its logo, name, description and rules
+for agents. The last two hold for every project the team keeps in it, wherever a person moved it, and
+stand in each one's details. A group only one person sees has no rules, and the team's is read-only to all
+but the owner. A group never changes who sees a project.
 
-Four tabs hold every list, for one project or all: Today, Backlog, Documents, History. The faces
-beside them narrow any list to one person. The project's name opens its details: logo, access,
-links, rules for agents, and the move to Oner Cloud.
+A project says which others it uses, each with a few words on what for. The link is kept once, by the one
+that uses the other, which shows it back under Used by. A project never stands in the list twice: what more
+than half of a group's projects use, and at least two, is behind Shared tools at the group's end. Oner works
+that out from the links, so nobody keeps a second list. There is no graph and no kinds of links.
+
+Four tabs hold every list, for one project, a group or all: Today, Backlog, Documents, History. The faces
+beside them narrow any list to one person. The project's name opens its details: what it is for, what it
+uses and what uses it, then rules for agents and repositories, folded with a count. Each line is changed
+in its place. Name, logo, access and the move to Oner Cloud are behind the button beside the name, because
+they are rarely needed. A group's name opens the same for the group.
 
 A record opens on a panel that rises from behind the input, over its list, and Settings in a window.
 The panel stands 32px out past the list at each side, which tells the two apart, and its text keeps the
@@ -122,7 +133,8 @@ page stays where it is; under 1100px there is no room to give and the card lies 
 A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
 an ended session, and opens a list over the page. Never put a notice above the content. A change
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
-On a phone the toast lies over the open sidebar.
+On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
+group, which stay open with a word about it while they hold text that is not saved.
 
 ## Controls
 
