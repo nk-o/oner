@@ -87,7 +87,8 @@ export function ImageButton({project, group, action, name, current}: Target) {
               event.target.value = '';
               if (selected) void choose(selected);
             }}/>
-            <button disabled={busy === 'Saving…'} onClick={() => file.current?.click()}>Choose image</button>
+            {/* Not disabled while it reads: that would drop the focus. A second choice still waits, so the first cannot replace it. */}
+            <button disabled={busy === 'Saving…'} aria-disabled={!!busy} onClick={() => { if (!busy) file.current?.click(); }}>Choose image</button>
             {current?.src && image !== null && !(team && logo) && <button className="remove-image" disabled={!!busy}
               onClick={() => { setImage(null); setError(''); }}>{logo ? 'Remove logo' : 'Remove avatar'}</button>}
           </div>
