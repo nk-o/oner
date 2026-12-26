@@ -5,31 +5,34 @@ import { Menu } from '@base-ui/react/menu';
 import { useAway } from './controls';
 import { age, paper, useDesk, type Naming } from './desk';
 import { Calm, carried, carry, Fold, Row, Section, useBelow } from './list';
-import { archived, place, placePath, recordKey, useProjects, type RecordItem } from './model';
+import { archived, place, placePath, recordKey, useProjects, type RecordItem, type Snapshot } from './model';
 import { Mark } from './rows';
 import { change, post } from './store';
 
 // As the server of each document says: those nobody placed first, the latest changed on top.
 const inOrder = (papers: RecordItem[]) => papers.toSorted((a, b) => Number(a.place != null) - Number(b.place != null) || (a.place ?? 0) - (b.place ?? 0));
 
+// A document just moved to a new section names it before the server does.
+const sectionsOf = ({projects, items}: Pick<Snapshot, 'projects' | 'items'>, id?: string) =>
+  [...new Set([...projects.find(p => p.id === id)?.sections ?? [], ...items.flatMap(i => i.project === id && paper(i) && !archived(i) && i.groupTitle || [])])];
+
 /** The sections of a project's documents and what a person does to them; none where the server does not keep them. */
 export function useSections(id?: string) {
-  const {items, projectFor, workspace} = useProjects(), {writable, show, set, restore, arrange, writes} = useDesk();
+  const {items, projects, projectFor, workspace} = useProjects(), {writable, show, set, restore, arrange, writes} = useDesk();
   const project = projectFor(id ?? ''), inside = items.filter(i => i.project === id && paper(i));
-  // A document just moved to a new section names it before the server does.
-  const list = [...new Set([...project?.sections ?? [], ...inside.flatMap(i => !archived(i) && i.groupTitle || [])])];
+  const list = sectionsOf({projects, items}, id);
   const editable = !!project?.sections && writable.includes(project);
   // Under a new name a document keeps its place; among other ones it comes first.
-  const moved = (i: RecordItem, to: string | null) => ({...i, groupTitle: to ?? undefined, ...(i.place !== undefined && (to === null || list.includes(to)) && {place: null})});
+  const moved = (i: RecordItem, to: string | null, others: string[]) => ({...i, groupTitle: to ?? undefined, ...(i.place !== undefined && (to === null || others.includes(to)) && {place: null})});
   /** Saves the whole list, then says so and offers to take it back. */
   async function write(sections: string[], renamed: Record<string, string | null> = {}, text = '', undo?: () => void) {
     // An Undo offered for an earlier write knows the sections as they were before this one.
     show(null);
     const mine = ++writes.current;
     try {
-      await change(data => ({...data,
+      await change(data => { const others = sectionsOf(data, id); return {...data,
         projects: data.projects.map(p => p.id === id ? {...p, sections} : p),
-        items: data.items.map(i => i.project === id && paper(i) && i.groupTitle && Object.hasOwn(renamed, i.groupTitle) ? moved(i, renamed[i.groupTitle]) : i)}),
+        items: data.items.map(i => i.project === id && paper(i) && i.groupTitle && Object.hasOwn(renamed, i.groupTitle) ? moved(i, renamed[i.groupTitle], others) : i)}; },
         () => post('/api/projects', {action: 'sections', project: id, sections, renamed, ...(project!.scope && {team: workspace(project!.scope)!.version})}));
       if (text && mine === writes.current) show({text, undo});
       return true;
@@ -127,9 +130,8 @@ const type = 'text/oner-section';
 type Spot = {over: HTMLElement; to: 'into' | 'before' | 'after'};
 /** One section: its heading drags it among the others, and a document dropped on it takes the place under the pointer. */
 function Part({name, papers, sections}: {name: string; papers: RecordItem[]; sections: Sections}) {
-  const {items} = useProjects(), {naming, set, landed} = useDesk(), {list, editable, placed, move, stand} = sections;
-  const lit = useRef<HTMLElement>(undefined), shown = useRef(30);
-  shown.current = Math.max(shown.current, papers.findIndex(i => recordKey(i) === landed) + 1);
+  const {items} = useProjects(), {naming, set} = useDesk(), {list, editable, placed, move, stand} = sections;
+  const lit = useRef<HTMLElement>(undefined);
   const light = (spot?: Spot) => {
     if (lit.current !== spot?.over) delete lit.current?.dataset.over;
     lit.current = spot?.over;
@@ -176,7 +178,7 @@ function Part({name, papers, sections}: {name: string; papers: RecordItem[]; sec
   return <section className="o-section o-paper" {...drop}><h2 draggable={named && !writes || undefined} onDragStart={event => carry(event, type, name, name)}
       onContextMenu={event => { const menu = !writes && event.currentTarget.querySelector('button'); if (menu) { event.preventDefault(); menu.click(); } }}>
       {writes ? <Name naming={naming} sections={sections}/> : <span>{name || (sections.list.length ? 'No section' : 'Documents')}</span>}{!writes && !!papers.length && <small>{papers.length}</small>}{named && <SectionMenu name={name} sections={sections}/>}</h2>
-    {papers.length ? <Fold items={papers} shown={shown.current}>{i => <Row key={recordKey(i)} item={i} plain loose={editable} end={<small title="Last changed">{age(i.updatedAt)}</small>}/>}</Fold> :
+    {papers.length ? <Fold items={papers} shown={30}>{i => <Row key={recordKey(i)} item={i} plain loose={editable} end={<small title="Last changed">{age(i.updatedAt)}</small>}/>}</Fold> :
       <p className="o-bare">Drag a document here, or move one from its menu</p>}</section>;
 }
 

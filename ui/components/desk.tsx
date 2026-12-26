@@ -148,10 +148,12 @@ function useDeskState() {
     if (await settle(order.map((i, place) => ({...i, place})), filed, moves ? () => ({text, undo: mine === writes.current ? back([item]) : undefined}) : undefined) && mine === writes.current) show({text, undo: back(order)});
   }
   async function patch(list: RecordItem[], values: Values, text?: string, queued: RecordItem[] = []) {
+    const files = 'groupTitle' in values, mine = files ? ++writes.current : 0;
+    if (files) show(null);
     const {done, ok} = await edit(list.filter(canEdit), values);
     const left = ok ? queued : queued.filter(i => done.some(e => e.item === i));
     const back = left.length ? await unqueue(left) : undefined;
-    if (ok && text && (done.length || back)) show({text, undo: () => { show(null); void restore(done); void back?.().catch(failed); }});
+    if (ok && text && (done.length || back) && (!files || mine === writes.current)) show({text, undo: () => { show(null); void restore(done); void back?.().catch(failed); }});
   }
   const fields: Record<string, string> = {status: 'Status', kind: 'Kind', plan: 'Plan', parentId: 'Main task', executor: 'Executor'};
   function told(list: RecordItem[], key: string, value: string) {

@@ -350,8 +350,9 @@ test('documents are dragged or stepped to their place, within a section and into
     if (route.request().method() !== 'POST') return route.fulfill({ json: { me: 'Rae', ...data } });
     if (held) await new Promise(done => held.push(done));
     if (refuse === true || refuse === route.request().postDataJSON().action) return route.fulfill({ status: 409, json: { error: 'Not now' } });
-    const { action, uuid, changes, places } = route.request().postDataJSON();
-    data.items = data.items.map(i => action === 'documents' ? i.uuid in places ? { ...i, place: places[i.uuid] } : i : i.uuid === uuid ? { ...i, ...changes, place: null } : i);
+    const { action, uuid, changes, places, sections, renamed = {} } = route.request().postDataJSON();
+    if (action === 'sections') data.projects[0].sections = sections;
+    data.items = data.items.map(i => action === 'sections' ? { ...i, groupTitle: renamed[i.groupTitle] ?? i.groupTitle } : action === 'documents' ? i.uuid in places ? { ...i, place: places[i.uuid] } : i : i.uuid === uuid ? { ...i, ...changes, place: null } : i);
     return route.fulfill({ json: { id: 'personal' } });
   });
   await page.goto(origin + '?project=personal&tab=documents');
@@ -387,16 +388,59 @@ test('documents are dragged or stepped to their place, within a section and into
   // Of two quick moves only the last one offers its Undo: the first one's knows an older order.
   held = [];
   const sent = async () => { for (let i = 0; i < 100 && !held.length; i++) await page.waitForTimeout(20); };
+  // Answers the oldest request, and with it the first of the moves waiting.
+  const silent = async () => {
+    await sent();
+    held.shift()();
+    await sent();
+    await page.waitForTimeout(100);
+    assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0);
+  };
+  const last = () => { held.shift()(); held = undefined; };
   await menu('Alpha', 'Move down');
   await menu('Echo', 'Move up');
+  await silent();
+  last();
+  await undo();
+  await shows('Beta Alpha Gamma', 'Delta Echo', '');
+
+  // So it is around a document its menu files in another section.
+  const file = async (name, section) => {
+    await row(name).hover();
+    await page.getByRole('button', { name: 'More for ' + name, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Section' }).hover();
+    await page.getByRole('menuitemradio', { name: section }).click();
+  };
+  held = [];
+  await menu('Gamma', 'Move up');
+  await file('Echo', 'Rules');
+  await menu('Alpha', 'Move up');
+  await silent();
+  await silent();
+  last();
+  await undo();
+  await shows('Beta Gamma Alpha', 'Delta', 'Echo');
+  held = [];
+  await menu('Gamma', 'Move up');
+  await file('Echo', 'Plans');
+  await silent();
+  last();
+  await menu('Gamma', 'Move down');
+  await shows('Beta Gamma Alpha', 'Delta Echo', '');
+  // An Undo of a new name keeps the order all along.
+  await page.locator('.o-section > h2', { hasText: 'Guides' }).hover();
+  await page.getByRole('button', { name: 'More for Guides', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.keyboard.type('How-to');
+  await page.keyboard.press('Enter');
+  await page.getByText('Renamed to How-to').waitFor();
+  held = [];
+  await undo();
   await sent();
-  held.shift()();
-  await sent();
-  await page.waitForTimeout(100);
-  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0);
+  assert.equal((await now())[0], 'Beta Gamma Alpha');
   held.shift()();
   held = undefined;
-  await undo();
+  await menu('Alpha', 'Move up');
   await shows('Beta Alpha Gamma', 'Delta Echo', '');
 
   await drag('Alpha', row('Gamma'), .8, [['Gamma', 'after']]);
@@ -418,10 +462,7 @@ test('documents are dragged or stepped to their place, within a section and into
   await shows('Gamma Beta', 'Delta Echo', 'Alpha');
   await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Gamma');
   // A document moved by its menu, or left without its section, comes back to its place as well.
-  await row('Beta').hover();
-  await page.getByRole('button', { name: 'More for Beta', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Section' }).hover();
-  await page.getByRole('menuitemradio', { name: 'Plans' }).click();
+  await file('Beta', 'Plans');
   await shows('Gamma', 'Beta Delta Echo', 'Alpha');
   await page.getByText('Moved to Plans').waitFor();
   await undo();
@@ -500,6 +541,14 @@ test('a document placed past the fold of a long section stays in sight', chromiu
   await page.getByRole('button', { name: '2 more' }).waitFor();
 
   await page.locator('.o-row', { hasText: 'Paper 50' }).dragTo(page.locator('.o-row', { hasText: 'Paper 30' }), { targetPosition: { x: 90, y: 38 } });
+  await ends('Paper 30', 'Paper 50');
+  // With all of them open the list still folds.
+  await page.getByRole('button', { name: '2 more' }).click();
+  await page.locator('.o-row', { hasText: 'Paper 32' }).hover();
+  await page.getByRole('button', { name: 'More for Paper 32', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Move down', exact: true }).click();
+  await ends('Paper 33', 'Paper 32');
+  await page.getByRole('button', { name: 'Show fewer' }).click();
   await ends('Paper 30', 'Paper 50');
 
   // Filed from its menu it stands by its date, here the last one, and is as much in sight.
