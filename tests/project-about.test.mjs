@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { openToday } from './today.mjs';
+
+// Playwright finds its browser under the real home, so it loads before HOME changes.
+const chromium = process.env.PLAYWRIGHT_CORE && createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE).chromium;
+const home = realpathSync(mkdtempSync(join(tmpdir(), 'oner-project-about-test-')));
+Object.assign(process.env, { HOME: home, ONER_WORKSPACE: join(home, 'workspace') });
+after(() => rmSync(home, { recursive: true, force: true }));
+
+test('a person arranges projects by hand: a group with a page of its own, what they use, rules and repositories', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { page, open, add, until, write, projects, lost } = await openToday(t, chromium, 10100 + process.pid % 160);
+  const make = name => write({ action: 'project', operation: crypto.randomUUID(), name }).id;
+  const ids = Object.fromEntries(['Gallery', 'Slider', 'Toolkit', 'Player'].map(name => [name, make(name)]));
+  const task = (project, title) => write({ action: 'create', uuid: crypto.randomUUID(), project, kind: 'task', title });
+  add('Plant tomatoes');
+  task(ids.Gallery, 'Crop the photos');
+  task(ids.Slider, 'Slow the slides');
+  const saved = name => projects().projects.find(p => p.name === name);
+  await page.addInitScript(() => localStorage.setItem('oner:side', '260'));
+  await open();
+  const nav = page.getByRole('navigation', { name: 'Projects' }), toast = page.locator('.o-toast');
+  const menu = async (name, ...path) => { await nav.getByRole('link', { name }).click({ button: 'right' }); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
+
+  // A group starts from the same button as a project, asks for its name at once, and is filled from the menu of a project.
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByRole('button', { name: 'New group of projects' }).click();
+  await page.getByRole('textbox', { name: 'Group name' }).waitFor();
+  await page.keyboard.type('Plugins');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Edit group' }).waitFor();
+  await page.keyboard.press('Escape');
+  for (const name of ['Gallery', 'Slider']) await menu(name, 'Move to group', 'Plugins');
+  const inside = nav.getByRole('group', { name: 'Plugins' });
+  await until(async () => (await inside.getByRole('link').allTextContents()).join() === 'GGallery,SSlider', 'both are in the group');
+
+  // Its name opens the work of its projects and of no other, and the address opens it again.
+  await nav.getByRole('link', { name: 'Plugins, 2 projects' }).click();
+  await page.getByRole('link', { name: 'Backlog' }).click();
+  const rows = async () => (await page.locator('.o-page .o-row a > span').allInnerTexts()).sort().join();
+  await until(async () => await rows() === 'Crop the photos,Slow the slides', 'the work of the group');
+  assert.match(new URL(page.url()).pathname, /^\/group\/plugins-[a-f0-9]{12}\/backlog$/);
+  await page.reload();
+  await until(async () => await rows() === 'Crop the photos,Slow the slides', 'the same after a reload');
+  assert.equal(await page.title(), 'Plugins · Backlog · Oner');
+  // A new task goes to one of its projects.
+  await page.getByRole('textbox', { name: 'New record' }).fill('Name the layouts');
+  await page.keyboard.press('Enter');
+  await until(() => projects().items.some(i => i.title === 'Name the layouts' && [ids.Gallery, ids.Slider].includes(i.project)), 'the task is in the group');
+
+  // A link says what the other project is for, and the other project says who uses it.
+  const about = page.getByRole('dialog', { name: 'About this project' });
+  const details = async name => { await nav.getByRole('link', { name, exact: true }).click(); await page.locator('.o-pill').click(); await about.getByRole('heading', { name }).waitFor(); };
+  const link = async (name, note) => {
+    await about.getByRole('button', { name: 'Add a project it uses' }).click();
+    await about.getByRole('searchbox', { name: 'Find a project' }).fill(name.toLowerCase());
+    await page.keyboard.press('Enter');
+    await about.getByRole('textbox', { name: `What ${name} is for here` }).fill(note);
+    await page.keyboard.press('Enter');
+    await about.getByRole('link', { name: name }).waitFor();
+  };
+  await details('Gallery');
+  await link('Toolkit', 'Build and tests');
+  await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the note is saved');
+  assert.equal(await nav.getByRole('button', { name: 'Shared tools' }).count(), 0, 'one of two is not shared');
+  await about.getByRole('link', { name: 'Toolkit' }).click();
+  await page.locator('.o-pill', { hasText: 'Toolkit' }).waitFor();
+  if (!await about.isVisible()) await page.locator('.o-pill').click();
+  await about.getByRole('heading', { name: 'Used by' }).waitFor();
+  await about.getByRole('link', { name: 'Gallery' }).getByText('Build and tests').waitFor();
+  await page.keyboard.press('Escape');
+
+  // What most projects of a group use is one step from it.
+  await details('Slider');
+  await link('Toolkit', '');
+  await page.keyboard.press('Escape');
+  await inside.getByRole('button', { name: 'Shared tools' }).click();
+  assert.deepEqual(await page.getByRole('dialog', { name: 'Shared tools of Plugins' }).getByRole('link').allTextContents(), ['TToolkit']);
+  await page.keyboard.press('Escape');
+
+  // Removed by mistake, a link comes back with its note. A refused change says why and leaves what was there.
+  await details('Gallery');
+  const drop = async () => { await about.getByRole('button', { name: 'Edit the link to Toolkit' }).click(); await about.getByRole('button', { name: 'Remove' }).click(); };
+  await drop();
+  await until(() => !saved('Gallery').related, 'the link is gone');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the link is back with its note');
+  await lost();
+  await drop();
+  await toast.getByRole('alert').or(toast).first().waitFor();
+  await about.getByRole('link', { name: 'Toolkit' }).waitFor();
+  assert.deepEqual(saved('Gallery').related, [ids.Toolkit]);
+
+  await about.getByRole('button', { name: 'Rules for agents' }).click();
+  await about.getByRole('button', { name: 'Add a rule' }).click();
+  await about.getByRole('textbox', { name: 'Rule' }).fill('Check on a phone');
+  await about.getByRole('checkbox', { name: 'Required' }).check();
+  await about.getByRole('button', { name: 'Save' }).click();
+  await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
+  await about.getByRole('button', { name: 'Repositories' }).click();
+  await about.getByRole('button', { name: 'Add a repository' }).click();
+  const repository = about.getByRole('textbox', { name: 'Repository' });
+  await repository.fill('gallery');
+  await about.getByRole('button', { name: 'Save' }).click();
+  await about.getByRole('alert').getByText('github.com/owner/name').waitFor();
+  await repository.fill('git@github.com:Acme/Gallery.git');
+  await about.getByRole('textbox', { name: 'What it holds' }).fill('Free plugin');
+  await about.getByRole('button', { name: 'Save' }).click();
+  await about.getByRole('link', { name: 'github.com/acme/gallery' }).waitFor();
+  const { rules, links } = saved('Gallery');
+  assert.deepEqual([Object.values(rules), links], [[{ text: 'Check on a phone', mandatory: true }], [{ title: 'github.com/acme/gallery', url: 'https://github.com/acme/gallery', role: 'Free plugin' }]]);
+
+  await about.getByRole('button', { name: 'Manage project' }).click();
+  await about.getByRole('button', { name: 'Edit project' }).click();
+  await about.getByRole('textbox', { name: 'Project description' }).fill('Photo layouts');
+  await about.getByRole('button', { name: 'Save' }).click();
+  await about.getByRole('button', { name: 'Edit project' }).waitFor();
+  await about.getByRole('button', { name: 'Gallery' }).click();
+  await about.getByText('Photo layouts').waitFor();
+  await page.keyboard.press('Escape');
+
+  // A group that is deleted while its page is open leaves the person on all projects.
+  await menu('Plugins', 'Group settings');
+  await nav.getByRole('link', { name: 'Plugins, 2 projects' }).click();
+  await menu('Plugins', 'Group settings');
+  await page.getByRole('button', { name: 'Delete group' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.waitForURL(url => url.pathname === '/');
+  assert.deepEqual(['Gallery', 'Slider'].map(name => saved(name).group), [undefined, undefined]);
+});

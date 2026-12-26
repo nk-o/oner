@@ -93,8 +93,14 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   const { id: group } = inApp({ action: 'group', name: 'Home', description: 'Outside work', projects: [project] });
   const rules = { water: { text: 'Water in the evening', mandatory: true } };
   inApp({ action: 'group', id: group, rules });
+  // So does what they write on the project itself.
+  const { id: tools } = await call('create_project', { name: 'Shed' });
+  inApp({ action: 'project', id: project, uses: { [tools]: 'Spades and hoses' }, rules: { beds: { text: 'Keep the beds covered' } }, repos: { 'github.com/acme/garden': { role: 'plans' } } });
+  const own = await call('read_project', { id: project });
+  assert.deepEqual([own.uses, own.usesFor, own.rules, own.repos], [[tools], { [tools]: 'Spades and hoses' }, { beds: { text: 'Keep the beds covered' } }, { 'github.com/acme/garden': { role: 'plans' } }]);
+  assert.deepEqual((await call('find_work', { repository: 'git@github.com:Acme/garden.git', about: 'water the beds' })).project, { id: project, name: 'Garden' });
   assert.deepEqual((await call('read_project', { id: project })).group, { id: group, name: 'Home', purpose: 'Outside work', rules });
-  assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [undefined, 'Home']);
+  assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [undefined, 'Home', undefined]);
   const { brief } = await call('start_work', { id: owned.operation, executor: 'Codex · GPT-5.6' });
   assert.deepEqual(brief.project, await call('read_project', { id: project }));
   assert.deepEqual(brief.record, await call('read_record', { id: owned.operation }));

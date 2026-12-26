@@ -50,7 +50,11 @@ export async function moveProject(body) {
     const me = await api('GET', '/api/me');
     const before = fingerprint(local.items, project.id);
     const cloud = await api('POST', '/api/projects', { body: { operation: own(), name: project.name.slice(0, 200),
-      purpose: cut(await relink(project.description ?? ''), 5000), members: [] } });
+      purpose: cut(await relink(project.description ?? ''), 5000), rules: project.rules, members: [] } });
+    // A repository another team project has already stays with that one.
+    for (const { title, role } of project.links ?? []) await api('PATCH', `/api/projects/${encodeURIComponent(cloud.id)}/entries`, { body: { repos: { [title]: { role } } } }).catch(error => {
+      if (!(error instanceof CloudRefusal) || error.status !== 409) throw error;
+    });
     const logo = project.logo?.src && projectImage(project.logo.src.slice('/project-images/'.length));
     if (logo && !cloud.logoUrl) {
       const response = await fileRequest('POST', `/api/projects/${encodeURIComponent(cloud.id)}/logo?name=logo.png`, { headers: { 'content-type': 'image/png' }, body: logo });

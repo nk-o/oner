@@ -3,7 +3,7 @@ import { constants, lstatSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { buckets, closed, homeBucket, isDocument, isMedia, kinds, priorities, priorityLevel, priorityOf, statuses } from '../ui/project-model.mjs';
+import { buckets, closed, homeBucket, isDocument, isMedia, kinds, priorities, priorityLevel, priorityOf, repositoryName, statuses } from '../ui/project-model.mjs';
 import { changeDesk, readDesk } from './desk.mjs';
 import { archiveMark, archiveState, fileRecords, storedBucket } from './project-archive.mjs';
 import { changeImage, imageAction, privateImages, privateLogo } from './project-images.mjs';
@@ -174,7 +174,8 @@ function readLocal(root, warnings, local) {
   } catch {
     warnings.push('Could not load the project import. Check the files and reload.');
   }
-  const projects = [{ id: 'personal', name: 'Personal' }, ...(local.projects ?? []).map(({ id, name, description }) => ({ id, name, description }))];
+  const projects = [{ id: 'personal', name: 'Personal' }, ...(local.projects ?? []).map(({ id, name, description, rules, repos }) => ({ id, name, description, ...(rules && { rules }),
+    ...(repos && { links: Object.entries(repos).map(([title, { role }]) => ({ title, url: 'https://' + title, ...(role && { role }) })) }) }))];
   if (local.people || local.me) {
     const me = local.me ?? roster?.me ?? 'Me';
     roster = { me, people: [...new Set([...(local.people ?? roster?.people ?? []), me])] };
@@ -237,6 +238,24 @@ function regroup({ project, group: id }, local, available) {
   return { id: project };
 }
 
+// Adds, changes or, with null, removes entries of a project, each by its name.
+const merged = (old, given) => Object.fromEntries(Object.entries({ ...old, ...given }).filter(([, value]) => value !== null));
+
+// What a project uses, its rules for agents and its repositories, one entry at a time.
+function amend(project, { uses = {}, rules = {}, repos = {} }, available) {
+  const invalid = error => ({ status: 400, reason: 'invalid', error });
+  if (Object.entries(uses).some(([id, note]) => note !== null && (id === project.id || !available.has(id) || typeof note !== 'string' || note.length > 200))) {
+    return invalid('Choose another project of this computer, and say what it is for in up to 200 characters.');
+  }
+  if (!Object.values(rules).every(rule => rule === null || isRule(rule))) return invalid('Give the rule some text.');
+  const named = Object.entries(repos).map(([name, repo]) => [repo === null ? name : repositoryName(name), repo && { role: String(repo.role ?? '').trim().slice(0, 100) }]);
+  if (named.some(([name]) => !name)) return invalid('Give a repository such as github.com/owner/name.');
+  if (Object.keys(uses).length) project.uses = merged(project.uses, uses);
+  if (Object.keys(rules).length) project.rules = merged(project.rules, rules);
+  if (named.length) project.repos = merged(project.repos, Object.fromEntries(named));
+  return { id: project.id };
+}
+
 // Projects and people of local mode. Each change names an operation, so a retry applies once.
 function organize(body, local, roster, available) {
   const { action, operation } = body;
@@ -244,7 +263,10 @@ function organize(body, local, roster, available) {
   if (action === 'group') return organizeGroup(body, local, available);
   if (action === 'regroup') return regroup(body, local, available);
   if (action === 'project') {
-    const { id, name, description = '' } = body;
+    const { id } = body, project = id === undefined ? undefined : (local.projects ?? []).find(p => p.id === id);
+    if (id !== undefined && !project) return missing;
+    if (body.uses || body.rules || body.repos) return project ? amend(project, body, available) : { status: 400, reason: 'invalid', error: 'Create the project first.' };
+    const { name = project?.name, description = project?.description ?? '' } = body;
     if (!named(name) || !described(description)) {
       return { status: 400, reason: 'invalid', error: 'Give the project a name up to 200 characters.' };
     }
@@ -256,8 +278,6 @@ function organize(body, local, roster, available) {
       local.projects.push({ id: created, name: name.trim(), description, createdAt: new Date().toISOString() });
       return { id: created };
     }
-    const project = local.projects.find(p => p.id === id);
-    if (!project) return missing;
     if (body.before && (body.before.name !== project.name || (body.before.description ?? '') !== (project.description ?? ''))) return changed;
     Object.assign(project, { name: name.trim(), description });
     return { id };
@@ -300,9 +320,10 @@ function readOrChange(body, also, more = []) {
   const gone = new Set(Object.values(moved).flatMap(entry => entry.records));
   const { projects: all, items: importedItems, roster } = readLocal(root, warnings, local);
   const groups = local.groups ?? [];
-  const projects = all.filter(p => p.id === 'personal' || !moved[p.id]).map(p => {
-    const group = groups.find(g => g.projects.includes(p.id));
-    return group ? { ...p, group: group.id } : p;
+  const kept = all.filter(p => p.id === 'personal' || !moved[p.id]), shown = new Set(kept.map(p => p.id));
+  const projects = kept.map(p => {
+    const group = groups.find(g => g.projects.includes(p.id)), uses = Object.entries(local.projects?.find(one => one.id === p.id)?.uses ?? {}).filter(([id]) => shown.has(id));
+    return { ...p, ...(group && { group: group.id }), ...(uses.length && { related: uses.map(([id]) => id), usesFor: Object.fromEntries(uses.filter(([, note]) => note)) }) };
   });
   if (imageAction(body?.action)) {
     if (body.scope !== undefined || !requestId(body.operation) || !requestId(body.uuid) ||

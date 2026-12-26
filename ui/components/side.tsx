@@ -9,10 +9,12 @@ import { Initial } from './rows';
 import { Search } from './search';
 import { navigate, wake } from './store';
 import { GroupInfo, NewProject } from './project';
-import { Line, ProjectLine, seat, Sign, told, unsaved, useMoreDrop, useShelf, type Node } from './shelf';
+import { Line, ProjectLine, seat, Sign, told, unsaved, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
 function AddProject({children}: {children: ReactElement}) {
-  return <Pop label="New project" align="start" trigger={children}>{close => <NewProject done={close}/>}</Pop>;
+  const {group} = useShelf();
+  return <Pop label="New project" align="start" trigger={children}>{close => <><NewProject done={close}/>
+    <button type="button" className="o-new-group" onClick={() => { close(); group([]); }}><Plus size={16}/>New group of projects</button></>}</Pop>;
 }
 
 // What the person keeps out of sight, by workspace when there are several places to keep a project.
@@ -101,9 +103,9 @@ export function useSideWidth() {
 }
 
 export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<typeof useSideWidth>; drawer: boolean; close: () => void; wordmark: ReactElement; notes?: {shown: boolean; set: (on: boolean) => void}}) {
-  const {project} = useProjects();
+  const {project, group} = useProjects();
   const {main, rest, nodeOf, settings, setSettings} = useShelf();
-  const drop = useMoreDrop();
+  const drop = useMoreDrop(), out = useOutDrop();
   const kin = rest.flatMap(n => n.list), more = kin.length + (kin.length === 1 ? ' more project' : ' more projects'), about = nodeOf(settings);
   const [all, setAll] = useState(false);
   const {width, setWidth, setMoving} = size;
@@ -141,7 +143,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <header><a className="brand" href={placePath({tab: 'today'})} aria-label="Oner home">{wordmark}</a><span className="o-search"><Search/></span>
       <AddProject><button type="button" className="o-round o-plus" aria-label="New project"><Plus size={18}/></button></AddProject></header>
     <nav aria-label="Projects">
-      <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!project ? 'page' : undefined}>
+      <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!project && !group ? 'page' : undefined} {...out}>
         <i className="o-all"><Layers size={17}/></i><span>All projects</span></a></Tip>
       <hr/>{main.map(n => <Line key={n.id} node={n} rail={rail}/>)}
       {rail && !rest.length && <AddProject><button type="button" className="o-proj" aria-label="New project"><i className="o-all"><Plus size={18}/></i></button></AddProject>}

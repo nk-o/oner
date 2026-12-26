@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
-import { buckets, closed, isDocument, kinds, priorities, priorityLevel, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
+import { buckets, closed, isDocument, kinds, priorities, priorityLevel, repositoryName, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { bestMatches } from './find-work.mjs';
 import { fileIn, openMedia, readUpload } from './project-media.mjs';
 import { attachMedia, endWork, mediaFile, projects as local, startWork } from './projects.mjs';
@@ -63,9 +63,10 @@ function project(state, id) {
 }
 
 function detail(state, id) {
-  const { name, description, group: inside } = project(state, id);
+  const { name, description, group: inside, related, usesFor, rules, links = [] } = project(state, id);
   const group = state.groups.find(g => g.id === inside);
-  return cleanFields({ id, name, purpose: description ?? null, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
+  return cleanFields({ id, name, purpose: description ?? null, repos: Object.fromEntries(links.map(({ title, role = '' }) => [title, { role }])), uses: related, usesFor, rules,
+    group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
     open: state.items.filter(item => item.project === id && current(item)).length });
 }
 
@@ -97,7 +98,7 @@ const tools = {
     },
   },
   read_project: {
-    summary: "Read a project with its people, open record count and group, whose purpose and rules hold for the project too",
+    summary: "Read a project with its people, open record count, repositories, rules, the projects it uses and group, whose purpose and rules hold for the project too",
     input: object({ id: string('Project id') }, ['id']),
     run: ({ id }) => detail(local(), id),
   },
@@ -121,10 +122,11 @@ const tools = {
   find_work: {
     summary: 'Find the record a request is about. Call it once before you start work a person asked for in a chat, so work Oner already tracks does not stay open there. `open` holds the closest open records and `done` those finished in the last 30 days, the closest first; they only share words with yours, so judge by title and `about`. When one is the same work, take it with start_work; when none is, go on without a record',
     input: object({ about: string('What the work is, in ten to thirty words: the screen, feature or error by name, in English and in the language the records are written in'),
-      repository: string('Where the work happens. Local projects name no repositories, so every one of them is searched'), project: string("A project's id, to search it alone") }, ['about']),
-    run: ({ about, project: id }) => {
+      repository: string('Where the work happens, such as github.com/owner/name. One no project has searches them all'), project: string("A project's id, to search it alone") }, ['about']),
+    run: ({ about, repository, project: asked }) => {
       if (!about?.trim()) refuse('Say what the work is about.');
-      const state = local(), owner = id && project(state, id);
+      const state = local(), name = repository && repositoryName(repository);
+      const owner = asked ? project(state, asked) : name && state.projects.find(p => p.links?.some(link => link.title === name)), id = owner?.id;
       const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const items = state.items.filter(item => (!id || item.project === id) && !item.agentActivity);
       const lines = (found, limit) => bestMatches(about, found, limit).map(({ id: ref, title, kind, status, project: home, working, description }) => ({

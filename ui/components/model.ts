@@ -9,7 +9,11 @@ export type ImageRef = { revision: string; src?: string } | null;
 export type Project = Target & {
   logo?: ImageRef;
   id: string; name: string; workspace?: string; description?: string;
-  links?: {title: string; url: string; role?: string}[]; related?: string[];
+  links?: {title: string; url: string; role?: string}[];
+  /** The projects it uses, and what for by their ids. Which ones use it is read from them. */
+  related?: string[]; usesFor?: Record<string, string>;
+  /** Its own rules for agents, of a project of this computer; a team's are read with its details. */
+  rules?: Record<string, Rule>;
   /** Ids of the members who may see a team project; null for the whole workspace. */
   members?: string[] | null;
   /** The id of the group this person keeps it in. */
@@ -75,7 +79,7 @@ export const tabs = {today: 'Today', backlog: 'Backlog', documents: 'Documents',
 export type Tab = keyof typeof tabs;
 /** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from.
  * `team` is the start of the scope a person was picked from, when others of that name are left out. */
-export type Place = {project?: string; tab: Tab; person?: string; team?: string; archive?: boolean};
+export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean};
 type Named = {ref: string; team: boolean; scope?: string};
 type Address = {record?: Named; settings?: string; place?: Place};
 export const addressOf = (url: URL): Address => readAddress(url);
@@ -97,10 +101,11 @@ export function readLocation() {
   settings = here.settings;
   behind = isOver(here) ? history.state?.behind : undefined;
   const list = here.place ?? addressOf(new URL(behind ?? '/', location.origin)).place;
-  place = {tab: 'today', ...list, ...(list?.project && {project: read?.records.resolveProject(list.project) ?? list.project})};
+  place = {tab: 'today', ...list, ...(list?.project && {project: read?.records.resolveProject(list.project) ?? list.project}),
+    ...(list?.group && {group: read?.records.resolveGroup(list.group) ?? list.group})};
 }
 const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;
-export const placePath = (place: Place) => withAgents(placeAddress(place, slug(read?.records.projectFor(place.project ?? '')?.name ?? '')));
+export const placePath = (place: Place) => withAgents(placeAddress(place, slug((place.project ? read?.records.projectFor(place.project) : read?.records.groupFor(place.group))?.name ?? '')));
 export const settingsPath = (section?: string) => withAgents('/settings' + (section ? '/' + section : ''));
 // What stays between visits: on this device, and only while the browser keeps storage.
 export function kept(key: string, next?: string) {
@@ -144,13 +149,13 @@ export function projectData(data: Snapshot) {
   const {records} = read, {workspace, projectFor} = records;
   // An id that several records share opens none of them rather than a wrong one.
   const select = (list: RecordItem[]) => { const found = opened ? list.filter(isOpen) : []; return found.length === 1 ? found[0] : undefined; };
-  const project = projectFor(place.project ?? '');
+  const project = projectFor(place.project ?? ''), group = place.project ? undefined : records.groupFor(place.group);
   const address = (target: DraftTarget | undefined, surface: string) => [
     target?.scope ?? null, workspace(target?.scope)?.version ?? null,
     // false keeps the keys of drafts saved while a record could have a local copy.
     target && 'uuid' in target ? target.uuid : target?.id ?? (settings === undefined ? 'home' : 'settings'), false, surface,
   ];
-  return {...records, original: select(records.originals), item: select(records.items), project, address};
+  return {...records, original: select(records.originals), item: select(records.items), project, group, address};
 }
 
 function readRecords(data: Snapshot) {
@@ -171,6 +176,8 @@ function readRecords(data: Snapshot) {
     return scope ? workspaceLabel(scope) ?? 'Team' : 'Personal';
   };
   const projectFor = (id: string) => data.projects.find(p => p.id === id);
+  const groupFor = (id?: string) => data.groups?.find(g => g.id === id);
+  const resolveGroup = (ref: string) => findProject(data.groups?.map(g => g.id) ?? [], ref) ?? ref;
   // A project moved to Oner Cloud still answers to its address on this computer.
   const resolveProject = (ref: string) => {
     const id: string = findProject([...data.projects.map(p => p.id), ...Object.keys(data.projectAliases)], ref) ?? ref;
@@ -210,7 +217,7 @@ function readRecords(data: Snapshot) {
     });
   };
   return { ...data, items, originals, workspace, workspaceLabel, roster, personSuffix,
-    projectFor, resolveProject, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
+    projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 
 export type Data = ReturnType<typeof projectData>;

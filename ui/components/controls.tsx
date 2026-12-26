@@ -51,7 +51,7 @@ export function Modal({ title, open, onClose, children }: {
 export const overlaid = (popups = '[role=dialog],.menu') =>
   [...document.querySelectorAll(popups)].some(popup => !popup.hasAttribute('data-closed') && popup.checkVisibility());
 
-/** Without a trigger it opens by `state` beside the element `anchor` finds. With `above` it ends that far from the bottom of the window, however low that element is, and lies over the page where there is no room beside it. */
+/** Without a trigger it opens by `state` beside the element `anchor` finds, or the whole row it is in. With `above` it ends that far from the bottom of the window, however low that element is, and lies over the page where there is no room beside it. */
 export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state, above}: {
   state?: [boolean, (open: boolean) => void]; trigger?: ReactElement; tip?: string; anchor?: () => Element | null; label: string; children: ReactNode | ((close: () => void) => ReactNode);
   side?: 'right'; align?: 'start' | 'end'; className?: string; above?: number;
@@ -59,9 +59,11 @@ export function Pop({trigger, tip, anchor, label, children, side, align = 'end',
   const own = useState(false), [open,setOpen] = state ?? own;
   const button = trigger && <Popover.Trigger render={trigger}/>;
   // A dialog or a row's menu opened from here, such as the logo editor, lies outside the popover and must not close it.
-  return <Popover.Root open={open} onOpenChange={next => { if (next || !overlaid('.dialog,.menu')) setOpen(next); }}>
+  // Nor does the message with the Undo of what was changed in a project's details.
+  const said = (event: Event) => !anchor && [event.target, (event as FocusEvent).relatedTarget].some(at => at instanceof Element && at.closest('.o-toast'));
+  return <Popover.Root open={open} onOpenChange={(next, {event}) => { if (next || !overlaid('.dialog,.menu') && !said(event)) setOpen(next); }}>
     {button && tip ? <Tip disabled={open} side={side} label={tip}>{button}</Tip> : button}
-    <Popover.Portal><Popover.Positioner className="overlay" anchor={anchor} side={side} align={align} sideOffset={8} collisionPadding={{top: 12, left: 12, right: 12, bottom: above ?? 12}} {...(above && {sticky: true, collisionAvoidance: {side: 'shift', align: 'shift'}})}>
+    <Popover.Portal><Popover.Positioner className="overlay" anchor={anchor && (() => { const at = anchor(); return at?.closest('.o-item') ?? at; })} side={side} align={align} sideOffset={8} collisionPadding={{top: 12, left: 12, right: 12, bottom: above ?? 12}} {...(above && {sticky: true, collisionAvoidance: {side: 'shift', align: 'shift'}})}>
       <Popover.Popup className={'o-pop ' + className} aria-label={label} finalFocus={anchor && (() => anchor() as HTMLElement | null)}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;

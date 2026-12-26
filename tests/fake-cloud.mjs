@@ -38,7 +38,9 @@ function snapshot(origin, q) {
   const src = (url) => url && { revision: url, src: `/cloud-files/${url.slice('/files/'.length)}` };
   const visible = Object.values(state.projects).filter((p) => !p.members || p.members.includes(me.id));
   const projects = visible.map((p) => ({ id: team(p.id), name: p.name, workspace: 'Oner Cloud', scope, shared: true, logo: src(p.logoUrl) ?? null,
-    members: p.members ?? null, ...(p.purpose && { description: p.purpose }), ...(homeOf(p) && { group: team(homeOf(p)) }), teamGroup: p.group ? team(p.group) : null })).sort((a, b) => a.name.localeCompare(b.name));
+    members: p.members ?? null, ...(p.purpose && { description: p.purpose }), ...(homeOf(p) && { group: team(homeOf(p)) }), teamGroup: p.group ? team(p.group) : null,
+    ...(Object.keys(p.repos ?? {}).length && { links: Object.entries(p.repos).map(([title, { role }]) => ({ title, url: `https://${title}`, ...(role && { role }) })) }),
+    ...(p.uses?.length && { related: p.uses.map(team), usesFor: Object.fromEntries(Object.entries(p.usesFor ?? {}).map(([id, note]) => [team(id), note])) }) })).sort((a, b) => a.name.localeCompare(b.name));
   const items = Object.values(state.records).filter((r) => visible.some((p) => p.id === r.project)).map((r) => {
     const open = q.scope === scope && q.item === r.uuid;
     return { ...r, scope, shared: true, project: team(r.project), description: open ? r.description : '', comments: open ? r.comments : [] };
@@ -165,8 +167,15 @@ function api(method, url, body, bytes, type, headers, origin) {
   if (path === '/api/projects' && method === 'GET') return { body: { projects: Object.values(state.projects).map(({ id, name, purpose, logoUrl = null, members = null }) => ({ id, name, purpose, logoUrl, members })) } };
   if (path === '/api/projects' && method === 'POST') {
     const id = `p-${body.operation.replaceAll('-', '')}`;
-    state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: {}, members: access(body.members) };
+    state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: body.rules ?? {}, members: access(body.members) };
     return { body: detail(state.projects[id]) };
+  }
+  if ((m = /^\/api\/projects\/([^/]+)\/entries$/.exec(path))) {
+    const project = state.projects[m[1]], merge = (old, given) => Object.fromEntries(Object.entries({ ...old, ...given }).filter(([, value]) => value !== null));
+    if (!project) return refuse(404, 'not_found', 'No such project');
+    const uses = merge(Object.fromEntries(project.uses.map((id) => [id, project.usesFor?.[id] ?? ''])), body.uses);
+    Object.assign(project, { uses: Object.keys(uses), usesFor: Object.fromEntries(Object.entries(uses).filter(([, note]) => note)), rules: merge(project.rules, body.rules), repos: merge(project.repos, body.repos) });
+    return { body: detail(project) };
   }
   if ((m = /^\/api\/projects\/([^/]+)$/.exec(path))) {
     const project = state.projects[m[1]];
