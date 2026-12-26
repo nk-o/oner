@@ -40,9 +40,12 @@ export function Section({title, count, children}: {title: ReactNode; count?: num
 export function Fold({items, shown, children}: {items: RecordItem[]; shown: number; children: (item: RecordItem) => ReactNode}) {
   const {landed} = useDesk(), at = items.findLastIndex(i => landed.includes(recordKey(i)));
   const [open, setOpen] = useState(0), [was, setWas] = useState({landed, at});
-  // What the person puts past the cut while the list is on screen opens it that far.
-  if (was.landed !== landed || was.at !== at) { setWas({landed, at}); setOpen(Math.max(open, at + 1)); }
   const cut = Math.max(shown, open), whole = cut >= items.length;
+  // What the person puts past the cut while the list is on screen opens it that far. Folded away, it stays so.
+  if (was.landed !== landed || was.at !== at) {
+    setWas({landed, at});
+    if (was.landed !== landed || was.at < cut) setOpen(Math.max(open, at + 1));
+  }
   return <>{items.slice(0, cut).map(children)}
     {items.length > shown && <button type="button" className="o-more" aria-expanded={whole} onClick={() => setOpen(whole ? 0 : Infinity)}>
       {whole ? 'Show fewer' : items.length - cut + ' more'}<ChevronDown size={14}/></button>}</>;
