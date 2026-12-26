@@ -103,6 +103,7 @@ async function teamWrite(body) {
 async function joinAccount(account) {
   try {
     const was = signedInMember()?.name;
+    // By now another member may have the name the account had.
     followAccount(account.writer, account.people.includes(was) ? undefined : was);
     const avatar = unsentAvatar();
     if (!avatar) return false;

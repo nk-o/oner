@@ -125,6 +125,8 @@ function Avatar({name, current}: {name: string; current?: ImageRef | null}) {
   const [picked, setPicked] = useState(false);
   const file = useRef<HTMLInputElement>(null), canvas = useRef<HTMLCanvasElement>(null), button = useRef<HTMLButtonElement>(null);
   const label = current?.src ? 'Change avatar' : 'Add avatar';
+  // The picked picture stays while the saved one loads, and gives way to one changed elsewhere later.
+  useEffect(() => { if (!busy) setPicked(false); }, [current?.revision]);
   const save = (image: () => Promise<string> | null) => send(async () => {
     try { await saveProfile({action: 'avatar', image: await image()}); } catch (problem) { setPicked(false); throw problem; }
   });
@@ -156,7 +158,7 @@ export function Profile() {
     <h2>Profile</h2>
     {/* Signed in without an answer from Oner Cloud, a change would reach only this computer. */}
     {cloud === 'signed_in' && !account ? <p>Connect to Oner Cloud to change your name or avatar.</p> : <div className="profile">
-      <Avatar name={name} current={account ? account.avatar : avatar}/>
+      <Avatar key={account?.version} name={name} current={account ? account.avatar : avatar}/>
       <NameForm label="Your name" initial={name} taken={personal && others} submit={name => saveProfile({action:'me', name})}/>
     </div>}
     {personal && <><h2>People</h2>

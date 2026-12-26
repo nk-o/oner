@@ -297,15 +297,17 @@ function organize(body, local, roster, available) {
   }
 }
 
-// Signed in, the person is their Oner Cloud account, so this computer takes its name. `was` is the name the account
-// had at the sign-in: it means the same person here, also where an earlier rename left it behind. Another person of
-// this computer who has the account's name by chance is not joined.
+// Signed in, the person is their Oner Cloud account, so this computer takes its name, unless another person here has
+// it. `account` in local.json is the name it followed last. Before the first time, `was`, the account's name at the
+// sign-in, still means the same person: a rename used to leave the old name behind.
 export function followAccount(name, was) {
-  const root = workFolder(workspaceRoot()), { raw, changes: local } = readChanges(root), { roster } = readLocal(root, [], local);
-  const me = roster?.me ?? 'Me', apart = me !== name && me !== was && roster?.people.includes(name);
-  const old = apart ? [] : [me, was].filter(other => other && other !== name && local.names?.[other] !== name);
-  for (const other of old) rename(local, roster, name, other);
-  if (old.length) saveLocal(root, raw, local);
+  const root = workFolder(workspaceRoot()), { raw, changes: local } = readChanges(root);
+  if (local.account === name) return;
+  const { roster } = readLocal(root, [], local), me = roster?.me ?? 'Me';
+  const first = local.account === undefined && was !== undefined && was !== name;
+  if (first || !roster?.people.includes(name)) for (const old of first ? [me, was] : [me]) rename(local, roster, name, old);
+  local.account = name;
+  saveLocal(root, raw, local);
 }
 
 // Retries when another process wrote first, so an unrelated write does not refuse this one.

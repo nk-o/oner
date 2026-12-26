@@ -225,18 +225,29 @@ test('signed in, this computer takes the name of the account and joins only name
   seed(put, { ...importedItem(), creator: 'Rob', assignee: 'Me', comments: [{ author: 'Rob', body: 'Mine' }] });
   write({ action: 'person', name: 'Rob' });
   write({ action: 'person', name: 'Sam' });
-  // Sam is someone else here, though the account carries the name.
-  followAccount('Sam', undefined);
-  assert.deepEqual(people(), ['Me', ['Me', 'Rob', 'Sam']]);
   // Rob is what the account was called at the sign-in, and what an earlier rename left here.
   followAccount('Robin', 'Rob');
   assert.deepEqual(people(), ['Robin', ['Robin', 'Sam']]);
   const [{ creator, assignee, comments }] = readProjects().items;
   assert.deepEqual([creator, assignee, comments[0].author], ['Robin', 'Robin', 'Robin']);
-  // Someone new here may take the old name later and stays apart.
+  // From then on the old name is free for someone else here, whatever the account is called next.
   write({ action: 'person', name: 'Rob' });
   followAccount('Robin', 'Rob');
-  assert.deepEqual(people(), ['Robin', ['Rob', 'Robin', 'Sam']]);
+  followAccount('Lexi', 'Rob');
+  assert.deepEqual(people(), ['Lexi', ['Lexi', 'Rob', 'Sam']]);
+  // The account takes the name of someone else here, who stays apart, and then another one.
+  followAccount('Sam', 'Lexi');
+  assert.deepEqual(people(), ['Lexi', ['Lexi', 'Rob', 'Sam']]);
+  followAccount('Lee', 'Lexi');
+  assert.deepEqual(people(), ['Lee', ['Lee', 'Rob', 'Sam']]);
+});
+
+test('someone else here with the name of the account stays apart when the account is renamed', t => {
+  fixture(t);
+  readProjects({ operation: randomUUID(), action: 'person', name: 'Sam' });
+  followAccount('Sam', undefined);
+  followAccount('Samuel', 'Sam');
+  assert.deepEqual([readProjects().me, readProjects().people.toSorted()], ['Samuel', ['Sam', 'Samuel']]);
 });
 
 test('a write survives another process writing in the middle of it, and an agent\'s record keeps its executor', t => {
