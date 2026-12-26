@@ -69,7 +69,7 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
   groups?: { id, name, description, scope?, shared?, mine?, personal?, logo?, rules: Record<string, { text, mandatory?, when?, roles? }> }[];
   order?: Record<string, number | 'more'>; teamOrder?: Record<string, number | 'more'>;
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
-           executor?, priority?, plan?, groupTitle?, place?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
+           executor?, priority?, plan?, groupTitle?, place?, visibleTo?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
   workspaces: Record<scope, { name, version, people, avatars, readOnly?, writer?, members?, memberId?, owner? }>;
   projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
 }
@@ -142,6 +142,15 @@ shows the headings without a way to change them.
 `null` stand before the placed ones, the latest changed first, and so does one that just came to another
 section or project, which takes its place away. Ordering leaves `updatedAt` alone. A server from before
 places leaves `place` out, and the page then offers no order within a section.
+
+`visibleTo` is `me` on a team record only the signed-in member sees, and `null` on one everyone in its
+project sees. To everyone else, the owner of the workspace included, a private record answers as missing,
+and it is in no list, search or technical task they read. The member who added a record and the workspace's
+owner may hide it, others get 403. Its assignee must still see it, so hiding one that somebody else has
+answers 400. Choosing who sees a record leaves `updatedAt` alone. The name of its section stays private with
+it until someone writes the project's sections. Files are not covered: whoever has the address of one opens
+it. A personal record has no `visibleTo`, and neither has a server from before it; the page then offers no
+such choice.
 
 `avatars` holds the avatars of a workspace's members as `{ revision, src }` by name. A name belongs to one
 member. The signed-in member's name (`writer`) and avatar are the person's everywhere. The app changes them in Oner Cloud.
@@ -235,8 +244,8 @@ loopback redirect; the authorization server describes itself at
 | `POST /api/order/team` | `{ order, groups }` from the workspace's owner becomes everyone's. What others changed for themselves stays, except for the rank of a project whose group changes with this: it stood among other projects. |
 | `GET /api/records?project=&query=&all=true` | Record summaries, each with `priority` as `{ value, name }` or `null` and `link`, the record's page in the app. Every record answer carries `link`. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
-| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId?, groupTitle? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. |
-| `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. `parentId` is the id of a main task in the same project, never the record or one below it, or `null`. `groupTitle` is the section of a document, an existing or a new one, or `null`. |
+| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId?, groupTitle?, visibleTo? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. |
+| `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. `parentId` is the id of a main task in the same project, never the record or one below it, or `null`. `groupTitle` is the section of a document, an existing or a new one, or `null`. `visibleTo` is `me` or `null`. |
 | `POST /api/records/{uuid}/comments` | `{ operation, text, agentActivity?, executor?, question?, answerTo?, choice? }`. An agent must give `executor`; from a person it is ignored. |
 | `POST /api/records/{uuid}/comments/import` | `{ operation, text, client, executor?, agentActivity?, question?, answerTo? }` brings over a comment an agent wrote on this computer, as `move` copies its project. Only the app may send it, not an agent or a page in a browser, and only into a project the member made and alone can see; anything else answers 403. |
 | `GET /api/next`, `POST /api/next`, `DELETE /api/next/{uuid}` | The member's Next as `{ next: [uuid] }`; `{ record, after? }` puts a record there or moves it. |
@@ -265,7 +274,7 @@ such a field is `null`. A repository without a role has the role `""`.
 | Tool | Answer |
 | --- | --- |
 | `find_work` | `{ project, open, done }` for `{ about, repository?, project? }`: up to 6 open records and 3 finished in the last 30 days, archived ones too, that share the most telling words with `about`, each `{ id, title, kind, status, project?, working?, about }`. An agent calls it before it starts work a person asked for in a chat. A repository no project has searches every project the member sees. |
-| `search_records` | A page of `{ id, title, kind, status, project?, assignee?, priority?, parentId?, groupTitle?, place?, working?, question?, updatedAt }`, 50 unless `limit` says otherwise, and `next` for `offset` when more follow. `working` is the executor and `question` the text alone. `project` is left out when one was asked for. |
+| `search_records` | A page of `{ id, title, kind, status, project?, assignee?, priority?, parentId?, groupTitle?, place?, visibleTo?, working?, question?, updatedAt }`, 50 unless `limit` says otherwise, and `next` for `offset` when more follow. `working` is the executor and `question` the text alone. `project` is left out when one was asked for. |
 | `read_record`, and `brief.record` of `start_work` | The record with its newest comments, up to 20,000 characters. `earlierComments` says how many older ones `all: "true"` adds. |
 | `create_record`, `edit_record` | `{ id, uuid, link?, title, status, updatedAt }`. |
 | `comment_record`, `create_project`, `edit_project` | `{ id }`. |

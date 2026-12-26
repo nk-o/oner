@@ -42,6 +42,8 @@ export type RecordItem = Target & {
   parentId?: string; related?: string[]; relatedProjects?: string[]; labels?: string[]; url?: string;
   /** Where a document stands among those of its section, the lowest first; null stands before them all. An Oner Cloud from before places sends none. */
   place?: number | null;
+  /** `me` when only this person sees it; an Oner Cloud from before that, and this computer, name nothing. */
+  visibleTo?: 'me' | null;
   groupTitle?: string; area?: string; milestone?: string; reason?: string; openSubtasks?: boolean;
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
