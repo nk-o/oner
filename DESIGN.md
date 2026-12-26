@@ -39,10 +39,11 @@ project; one shared with some of the team has none, and its details name them. A
 nothing out of sight waits unheard. Below 760px the sidebar is a drawer.
 
 A group keeps projects together, a new one only for the person who made it, until the owner sets their
-order for the team. Where names show it is a quiet heading without artwork. The name opens the four lists
-for all its projects at once, and the chevron beside it folds them. In the rail an open group shows the
-logos of its projects after a gap, and a folded one its own logo or its letter, never small copies of
-other logos. A project dropped on a group goes in; dropped on another project it makes a group only after
+order for the team. Where names show it is a quiet heading without artwork. A gap follows only
+projects, those of an open group or those outside groups; folded groups stand as close as projects do.
+The name opens the four lists for all its projects at once, and the chevron beside it folds them. In the
+rail an open group shows the logos of its projects between two gaps, and a folded one its own logo or its
+letter, never small copies of other logos. A project dropped on a group goes in; dropped on another project it makes a group only after
 resting there, so a move past it does not. A group's settings hold its logo, name, description and rules
 for agents. The last two hold for every project the team keeps in it, wherever a person moved it, and
 stand in each one's details. A group only one person sees has no rules, and the team's is read-only to all

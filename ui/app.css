@@ -542,9 +542,9 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-left:not([data-rail]) nav .o-proj { min-height: 36px; padding-inline: 9px 7px; gap: 13px; }
 .o-left:not([data-rail]) nav .o-proj > :is(.logo,.project-mark,.o-all) { width: 22px; height: 22px; font-size: 11px; }
 .o-left:not([data-rail]) nav .o-more { min-height: 36px; padding-inline: 9px; }
-/* A group is a name over its projects, on their left edge. Space tells it apart, not a tile, a line or an indent. */
+/* A group is a name over its projects, on their left edge. Space tells it apart, not a tile, a line or an indent. Folded ones have nothing under them to tell apart, so they stand as close as projects. */
 .o-nest, .o-nest > [role=group] { display: flex; flex-direction: column; gap: 2px; }
-.o-left nav .o-nest { margin-top: 14px; }
+.o-left:not([data-rail]) nav > :is(.o-nest:has(> [role=group]) + *, .o-item + .o-nest) { margin-top: 14px; }
 .o-left nav > hr + .o-nest { margin-top: 8px; }
 .o-bare { padding: 8px 10px 8px 9px; font-size: 14px; color: var(--quiet2); }
 /* The name is a link over the whole row; the chevron stands right after it and folds. */
@@ -569,7 +569,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-head:hover > .o-sign { opacity: 0; }
 .o-left nav .o-tools { color: var(--quiet); }
 .o-tools > .o-all { color: #8b8b93; }
-.o-left[data-rail] nav .o-nest { margin-top: 12px; }
+.o-left[data-rail] nav > :is([role=group] + *, :not(hr) + [role=group]) { margin-top: 8px; }
 .o-left[data-rail] nav > hr + .o-nest { margin-top: 4px; }
 .o-left[data-rail] .o-nest[data-here]:not(.o-item) { border-radius: 12px; background: #0000000d; }
 .o-proj[data-here] { background: #0000000a; }
