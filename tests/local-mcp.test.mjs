@@ -102,6 +102,20 @@ test('an agent works on local projects over MCP, and the app reads the same reco
     [['Beds 1 and 2 are done: [notes](/tmp/beds.md)', true, 'Amp · Claude Opus 5.5']]);
 });
 
+test('an agent files documents into the sections of a project', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-sections-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { rpc, call } = connect(t, home);
+  await rpc('initialize', { clientInfo: { name: 'Amp' } });
+  const { id: project } = await call('create_project', { name: 'Garden' });
+  assert.deepEqual(await call('edit_sections', { id: project, sections: ['Instructions', 'Plans'] }), { id: project, sections: ['Instructions', 'Plans'] });
+  await call('create_record', { project, kind: 'document', title: 'Sowing', groupTitle: 'Plans' });
+  await call('edit_sections', { id: project, sections: ['Instructions', 'Ideas'], renamed: { Plans: 'Ideas' } });
+  assert.deepEqual((await call('search_records', { project })).records.map(r => [r.title, r.groupTitle]), [['Sowing', 'Ideas']]);
+  assert.match((await call('edit_sections', { id: project, sections: ['Instructions'] })).error, /Ideas/);
+  assert.deepEqual((await call('read_project', { id: project })).sections, ['Instructions', 'Ideas']);
+});
+
 test('a question waits for one answer from the app, which moves the record and reaches the agent', async t => {
   const home = mkdtempSync(join(tmpdir(), 'oner-ask-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

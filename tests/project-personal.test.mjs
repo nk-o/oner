@@ -94,6 +94,42 @@ test('a main task stays in its project and never closes a loop, even through a m
   assert.equal(record('Main').parentId ?? null, null);
 });
 
+test('sections of documents are ordered, renamed and deleted without losing a document or its date', t => {
+  const { put, root } = fixture(t);
+  const guide = { ...importedItem(), kind: 'document', bucket: 'library', groupTitle: 'Guides', updatedAt: '2026-01-02T00:00:00.000Z' };
+  const spring = { ...guide, uuid: randomUUID(), id: 'TEST-2', title: 'Spring', groupTitle: 'Plans', updatedAt: '2026-01-03T00:00:00.000Z' }, plan = spring.uuid;
+  put(`projects/work/${pilot}.json`, { version: 1, project: { id: pilot }, items: [guide, spring] });
+  const add = (title, groupTitle, kind = 'document') => { const uuid = randomUUID(); assert.deepEqual(readProjects({ action: 'create', uuid, project: pilot, kind, title, groupTitle }), { uuid }); return uuid; };
+  const task = add('Water the beds', 'Plans', 'task');
+  const sections = () => readProjects().projects.find(p => p.id === pilot).sections;
+  const at = uuid => readProjects().items.find(i => i.uuid === uuid);
+  const write = (names, renamed) => readProjects({ action: 'sections', project: pilot, sections: names, renamed });
+  // Names only documents give stand as they always did, the latest changed first.
+  assert.deepEqual(sections(), ['Plans', 'Guides']);
+  // Once someone files a document, the one it left stays.
+  readProjects({ action: 'edit', uuid: plan, before: { groupTitle: 'Plans' }, changes: { groupTitle: 'Guides' } });
+  assert.deepEqual(sections(), ['Plans', 'Guides']);
+  readProjects({ action: 'edit', uuid: plan, before: { groupTitle: 'Guides' }, changes: { groupTitle: 'Plans' } });
+  assert.equal(write(['Rules', 'Plans', 'Guides']).error, undefined);
+  assert.deepEqual(sections(), ['Rules', 'Plans', 'Guides']);
+
+  const before = at(plan).updatedAt;
+  assert.equal(write(['How-to', 'Rules', 'Ideas'], { Guides: 'How-to', Plans: 'Ideas' }).error, undefined);
+  assert.deepEqual([at(guide.uuid).groupTitle, at(guide.uuid).updatedAt], ['How-to', guide.updatedAt]);
+  assert.deepEqual([at(plan).groupTitle, at(plan).updatedAt, at(task).groupTitle], ['Ideas', before, 'Plans']);
+
+  // A page from before the rename cannot bring the old names back, and a refused change saves nothing.
+  const file = join(root, 'projects/work/local.json'), saved = readFileSync(file, 'utf8');
+  assert.deepEqual([write(['Guides', 'Plans', 'Rules']).status, write(['Rules', 'Rules', 'Ideas', 'How-to']).status, write(['Rules', 'How-to'], { Ideas: 'Nowhere' }).status], [409, 400, 400]);
+  assert.equal(readFileSync(file, 'utf8'), saved);
+
+  assert.equal(write(['Rules', 'Ideas'], { 'How-to': null }).error, undefined);
+  assert.equal(at(guide.uuid).groupTitle ?? null, null);
+  assert.deepEqual(readProjects({ action: 'edit', uuid: guide.uuid, before: { groupTitle: null }, changes: { groupTitle: ' Reference ' } }), { uuid: guide.uuid });
+  assert.equal(at(guide.uuid).updatedAt, guide.updatedAt);
+  assert.deepEqual(sections(), ['Rules', 'Ideas', 'Reference']);
+});
+
 test('two tabs can retry or arrive out of order without undoing a newer title', t => {
   const { put } = fixture(t);
   const item = importedItem();

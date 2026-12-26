@@ -27,6 +27,7 @@ const fields = {
   assignee: value => value === null || present(value),
   executor: value => value === null || present(value),
   plan: value => value === null || present(value),
+  groupTitle: value => value === null || named(value),
   priority: value => value === null || priorities.includes(value),
   parentId: value => value === null || present(value),
 };
@@ -68,11 +69,11 @@ function invalidAssignee(name, roster) {
 }
 
 function apply(body, items, local, available, roster) {
-  const { action, uuid, project, title, kind, description = '', parentId = null, assignee = null, executor = null } = body;
+  const { action, uuid, project, title, kind, description = '', parentId = null, assignee = null, executor = null } = body, groupTitle = body.groupTitle?.trim?.() ?? body.groupTitle ?? null;
   const item = items.find(row => row.uuid === uuid);
   const updatedAt = new Date().toISOString();
   if (action === 'create' && requestId(uuid) && present(title) && typeof description === 'string' && kinds.includes(kind) && available.has(project)) {
-    const problem = !item && (invalidParent(items, parentId, project) ?? invalidEditField('executor', executor) ?? invalidAssignee(assignee, roster));
+    const problem = !item && (invalidParent(items, parentId, project) ?? invalidEditField('executor', executor) ?? invalidEditField('groupTitle', groupTitle) ?? invalidAssignee(assignee, roster));
     if (problem) return problem;
     if (item) {
       const original = local.items.find(row => row.uuid === uuid);
@@ -80,11 +81,12 @@ function apply(body, items, local, available, roster) {
         && (original.parentId ?? null) === parentId;
       return matches ? { uuid } : conflict;
     }
+    if (groupTitle !== null && isDocument(kind)) keepSections(project, groupTitle, items, local);
     local.items.push({
       uuid, project, id: 'ON-' + (local.items.length + 1),
       title, kind, description,
       bucket: homeBucket(kind), status: 'To do', creator: roster?.me ?? 'Me',
-      assignee, executor, plan: null, priority: null, ...(parentId !== null && { parentId }), comments: [], createdAt: updatedAt, updatedAt,
+      assignee, executor, plan: null, priority: null, ...(parentId !== null && { parentId }), ...(groupTitle !== null && { groupTitle }), comments: [], createdAt: updatedAt, updatedAt,
     });
     return { uuid };
   }
@@ -118,8 +120,8 @@ function apply(body, items, local, available, roster) {
     patch.attached = [...(edit?.attached ?? []), { title: body.title, localFile: body.localFile }];
   } else if (action === 'edit' && body.changes && body.before && Object.keys(body.changes).length) {
     const conflicts = {};
-    for (const [key, value] of Object.entries(body.changes)) {
-      const problem = invalidEditField(key, value);
+    for (const [key, given] of Object.entries(body.changes)) {
+      const problem = invalidEditField(key, given), value = key === 'groupTitle' ? given?.trim?.() ?? null : given;
       if (problem) return problem;
       if (key === 'project' && !available.has(value)) return { status: 400, reason: 'invalid', error: 'Invalid field.' };
       const stored = key === 'priority' ? priorityLevel(item.priority) : item[key] ?? null;
@@ -153,7 +155,9 @@ function apply(body, items, local, available, roster) {
   const mark = archiveMark(item, patch, updatedAt);
   if (mark) local.archive[uuid] = mark;
   else delete local.archive[uuid];
-  Object.assign(edit, patch, { updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
+  if ('groupTitle' in patch && !patch.project && isDocument(item.kind) && (patch.bucket ?? item.bucket) !== 'archive') keepSections(item.project, patch.groupTitle, items, local);
+  // Filing a document in a section does not change it, so its date stays.
+  Object.assign(edit, patch, { updatedAt: isDocument(item.kind) && Object.keys(patch).join() === 'groupTitle' ? item.updatedAt : updatedAt }, patch.bucket && { bucket: storedBucket(patch.bucket) });
   return { uuid };
 }
 
@@ -238,6 +242,44 @@ function regroup({ project, group: id }, local, available) {
   for (const other of groups) other.projects = other.projects.filter(p => p !== project);
   group?.projects.push(project);
   return { id: project };
+}
+
+// The sections a project's documents stand in: those the person keeps in `local.sections`, in their order and
+// also empty, then those only a document names, the latest changed first.
+function sectionsOf(project, items, local) {
+  const named = items.filter(item => item.project === project && isDocument(item.kind) && item.bucket !== 'archive' && item.groupTitle)
+    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).map(item => item.groupTitle);
+  return [...new Set([...(local.sections?.[project] ?? []), ...named])];
+}
+
+// From the first document someone files on, the sections stay as they stand, also once one is empty.
+function keepSections(project, name, items, local) {
+  (local.sections ??= {})[project] = [...new Set([...sectionsOf(project, items, local), ...(name ? [name] : [])])];
+}
+
+// `sections` is the whole list anew, and `renamed` says where the documents of each one left out go, null for none.
+function organizeSections({ project: id, sections, renamed }, items, local, importedItems) {
+  const moves = new Map(Object.entries(renamed ?? {})), current = sectionsOf(id, items, local);
+  // A name an import brought is taken as it is.
+  if (!Array.isArray(sections) || sections.length > 100 || !sections.every(name => current.includes(name) || named(name) && name === name.trim()) || new Set(sections).size < sections.length ||
+      [...moves].some(([from, to]) => sections.includes(from) || to !== null && !sections.includes(to))) {
+    return { status: 400, reason: 'invalid', error: 'Give each section its own name, up to 200 characters.' };
+  }
+  // One added or renamed meanwhile would lose its place, or come back under its old name.
+  const left = current.filter(name => !sections.includes(name) && !moves.has(name));
+  if (left.length) return { status: 409, error: `The sections changed meanwhile. Include ${left.join(', ')} and try again` };
+  (local.sections ??= {})[id] = sections;
+  for (const item of items) {
+    if (item.project !== id || !isDocument(item.kind) || !moves.has(item.groupTitle)) continue;
+    let edit = local.edits.find(row => row.uuid === item.uuid && !row.scope);
+    if (!edit) {
+      // The document itself did not change, so its date stays.
+      edit = { uuid: item.uuid, comments: [], updatedAt: item.updatedAt, ...(importedItems.has(item.uuid) && { sourceProject: importedItems.get(item.uuid).project }) };
+      local.edits.push(edit);
+    }
+    edit.groupTitle = moves.get(item.groupTitle);
+  }
+  return { id, sections };
 }
 
 // The person takes another name, also on their records, comments and in People, so no second person stays
@@ -368,7 +410,7 @@ function readOrChange(body, also, more = []) {
     const work = liveWork(me);
     const desk = readDesk(warnings);
     const open = new Set(items.filter(item => !closed(item) && item.bucket !== 'archive').map(item => item.uuid));
-    return { projects, groups: groups.map(({ id, name, description, rules }) => ({ id, name, description, rules, logo: privateLogo(root, id, warnings) })),
+    return { projects: projects.map(p => ({ ...p, sections: sectionsOf(p.id, items, local) })), groups: groups.map(({ id, name, description, rules }) => ({ id, name, description, rules, logo: privateLogo(root, id, warnings) })),
       order: desk.order, aliases, avatar, people: roster?.people ?? [], me,
       items: items.map(item => ({ ...item, working: work.get(item.uuid) ?? null, question: openQuestion(item) })),
       next: desk.next.filter(uuid => open.has(uuid)).map(uuid => ({ uuid })), notes: desk.notes, warning: warnings.join(' ') || undefined };
@@ -380,6 +422,10 @@ function readOrChange(body, also, more = []) {
     return changeDesk({ action: 'order', order: Object.fromEntries(known) });
   }
   if (body.action === 'next') return items.some(item => item.uuid === body.uuid) ? changeDesk(body) : missing;
+  if (body.action === 'sections') {
+    const result = available.has(body.project) ? organizeSections(body, items, local, importedItems) : missing;
+    return result.error || saveLocal(root, raw, local) ? result : undefined;
+  }
   if (['project', 'group', 'regroup', 'person', 'me'].includes(body.action)) {
     const result = organize(body, local, roster, available);
     if (result.error) return result;
@@ -403,6 +449,7 @@ function readOrChange(body, also, more = []) {
     result = apply(change, items, localChanges, available, roster);
     if (result.error) return result;
   }
+  if (localChanges.sections) local.sections = localChanges.sections;
   const edit = localChanges.edits.find(row => row.uuid === body.uuid);
   if (edit && !edits.has(body.uuid)) {
     if (importedItems.has(body.uuid)) edit.sourceProject = importedItems.get(body.uuid).project;

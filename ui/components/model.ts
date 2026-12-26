@@ -16,6 +16,8 @@ export type Project = Target & {
   group?: string;
   /** The group a team keeps its project in, or null; a project of this computer has none. */
   teamGroup?: string | null;
+  /** The sections of its documents in order, also empty ones; an Oner Cloud from before them sends none. */
+  sections?: string[];
 };
 export type Rule = {text: string; when?: string; roles?: string[]; mandatory?: boolean};
 /** Projects kept together, and what holds for each of them. In a team, `mine` marks one this person may change, and `personal` one that only they see. */

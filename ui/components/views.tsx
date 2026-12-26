@@ -1,24 +1,18 @@
 // The four lists of one project or of all of them, and the unsorted pile dealt one card at a time.
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid } from './controls';
-import { age, byPriority, day, lastVisit, open, paper, time, useDesk, waiting, working } from './desk';
-import { Art, Asked, Fold, Live, Place, Row, Section, typeNames, typeOf, type Type } from './list';
+import { age, byPriority, day, lastVisit, open, time, useDesk, waiting, working } from './desk';
+import { Documents } from './documents';
+import { Art, Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
 import { archived, clean, completed, kept, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
 import { Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
 import { Toast } from './dock';
 
 const since = Date.now() - lastVisit < 7 * day ? new Date(lastVisit).toLocaleDateString('en', {weekday: 'long'}) : new Date(lastVisit).toLocaleDateString('en', {month: 'long', day: 'numeric'});
-
-// A page answers a click with the part in sight; what lies below it follows in the next frames.
-const useBelow = () => useDeferredValue(true, false);
-
-function Calm({title, text}: {title: string; text?: string}) {
-  return <div className="o-calm"><h2>{title}</h2>{text && <p>{text}</p>}</div>;
-}
 
 function Waiting({list, home}: {list: RecordItem[]; home: boolean}) {
   // Undefined means nobody has chosen yet, so the first question lies open; an answer opens the next one.
@@ -113,19 +107,6 @@ export function Backlog({grouping, setGrouping}: ReturnType<typeof useGrouping>)
         <Fold items={list} shown={grouping === 'project' ? 5 : columns ? 12 : 8}>{i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>}</Fold></Section>)}</div>}
     {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : 'The backlog is empty'} text={place.person ? undefined : 'Add a task below.'}/>}
   </>;
-}
-
-const projectTitle = (id: string, name: string) => <a href={placePath({...place, project: id})}><Mark id={id}/>{name}</a>;
-
-function Documents() {
-  const below = useBelow();
-  const {project, items, projectFor} = useProjects();
-  const {here, theirs} = useDesk();
-  const papers = items.filter(i => paper(i) && !archived(i) && here(i) && (!place.person || theirs(i) || i.creator === place.person));
-  const groups = [...Map.groupBy(papers, i => project ? i.groupTitle ?? '' : i.project)].sort(([a], [b]) => Number(!a) - Number(!b));
-  if (!papers.length) return <Calm title="No documents yet" text="Add one below."/>;
-  return (below ? groups : groups.slice(0, 8)).map(([key, list]) => <Section key={key} count={list.length} title={project ? key || 'Documents' : projectTitle(key, projectFor(key)?.name ?? 'Unavailable project')}>
-    <Fold items={list} shown={project ? 30 : 5}>{i => <Row key={recordKey(i)} item={i} plain end={<small title="Last changed">{age(i.updatedAt)}</small>}/>}</Fold></Section>);
 }
 
 function History() {

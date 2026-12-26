@@ -9,7 +9,9 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
 const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
 const lower = (value) => String(value).toLowerCase();
 const key = (repo) => lower(repo).replace(/^([^/]+):(?:22|80|443)\//, '$1/');
-const detail = (p) => ({ logoUrl: null, members: null, ...p, recordPrefix: null });
+// The sections a project keeps, then those only a document names.
+const sections = (p) => [...new Set([...(p.sections ?? []), ...Object.values(state.records).filter((r) => r.project === p.id && ['document', 'reference'].includes(r.kind) && r.bucket !== 'archive' && r.groupTitle).map((r) => r.groupTitle).sort()])];
+const detail = (p) => ({ logoUrl: null, members: null, ...p, sections: sections(p), recordPrefix: null });
 // As the cloud stores a member list: known ids, each once, always with the member who sets it.
 const access = (ids) => (ids === null || ids === undefined ? null : [...new Set([me.id, ...ids])].sort());
 // Where the member keeps a project: their own place, else the workspace's group.
@@ -38,7 +40,7 @@ function snapshot(origin, q) {
   const src = (url) => url && { revision: url, src: `/cloud-files/${url.slice('/files/'.length)}` };
   const visible = Object.values(state.projects).filter((p) => !p.members || p.members.includes(me.id));
   const projects = visible.map((p) => ({ id: team(p.id), name: p.name, workspace: 'Oner Cloud', scope, shared: true, logo: src(p.logoUrl) ?? null,
-    members: p.members ?? null, ...(p.purpose && { description: p.purpose }), ...(homeOf(p) && { group: team(homeOf(p)) }), teamGroup: p.group ? team(p.group) : null })).sort((a, b) => a.name.localeCompare(b.name));
+    members: p.members ?? null, ...(p.purpose && { description: p.purpose }), ...(homeOf(p) && { group: team(homeOf(p)) }), teamGroup: p.group ? team(p.group) : null, sections: sections(p) })).sort((a, b) => a.name.localeCompare(b.name));
   const items = Object.values(state.records).filter((r) => visible.some((p) => p.id === r.project)).map((r) => {
     const open = q.scope === scope && q.item === r.uuid;
     return { ...r, scope, shared: true, project: team(r.project), description: open ? r.description : '', comments: open ? r.comments : [] };
@@ -183,6 +185,15 @@ function api(method, url, body, bytes, type, headers, origin) {
     state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: {}, members: access(body.members) };
     return { body: detail(state.projects[id]) };
   }
+  if ((m = /^\/api\/projects\/([^/]+)\/sections$/.exec(path)) && method === 'PATCH') {
+    const project = state.projects[m[1]], renamed = body.renamed ?? {};
+    if (!project) return refuse(404, 'not_found', 'No such project');
+    const left = sections(project).filter((name) => !body.sections.includes(name) && !(name in renamed));
+    if (left.length) return refuse(409, 'conflict', `The sections changed meanwhile. Include ${left.join(', ')} and try again`);
+    project.sections = body.sections;
+    for (const r of Object.values(state.records)) if (r.project === project.id && r.groupTitle in renamed) r.groupTitle = renamed[r.groupTitle];
+    return { body: detail(project) };
+  }
   if ((m = /^\/api\/projects\/([^/]+)$/.exec(path))) {
     const project = state.projects[m[1]];
     if (!project) return refuse(404, 'not_found', 'No such project');
@@ -196,7 +207,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     return { body: { records: rows } };
   }
   if (path === '/api/records' && method === 'POST') {
-    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
+    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, groupTitle: body.groupTitle ?? null, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
     return { body: state.records[body.operation] };
   }
   if ((m = /^\/api\/records\/([^/]+)\/attachments$/.exec(path))) {

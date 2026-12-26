@@ -19,8 +19,9 @@ function derived(...parts) {
 // Local fields admit any text; Oner Cloud's limits are stricter, so a long value is shortened.
 const cut = (value, max) => typeof value === 'string' && value.trim() ? value.slice(0, max) : null;
 // What a move sends of a project's records, to notice a change made while it ran.
-const fingerprint = (items, project) => JSON.stringify(items.filter(item => item.project === project)
-  .map(({ uuid, updatedAt, comments, attachments }) => [uuid, updatedAt, comments.length, attachments?.length ?? 0]));
+const fingerprint = ({ items, projects }, project) => JSON.stringify([projects.find(p => p.id === project)?.sections, items.filter(item => item.project === project)
+  .map(({ uuid, updatedAt, groupTitle, comments, attachments }) => [uuid, updatedAt, groupTitle, comments.length, attachments?.length ?? 0])]);
+const sectionName = value => cut(value, 200)?.trim() ?? null;
 const personalMedia = /\/project-media\/personal\/([a-f0-9]{64}\.(?:png|jpg|webp|gif|mp4|webm|mov))/g;
 
 async function upload(name) {
@@ -48,7 +49,7 @@ export async function moveProject(body) {
   };
   try {
     const me = await api('GET', '/api/me');
-    const before = fingerprint(local.items, project.id);
+    const before = fingerprint(local, project.id);
     const cloud = await api('POST', '/api/projects', { body: { operation: own(), name: project.name.slice(0, 200),
       purpose: cut(await relink(project.description ?? ''), 5000), members: [] } });
     const logo = project.logo?.src && projectImage(project.logo.src.slice('/project-images/'.length));
@@ -56,6 +57,11 @@ export async function moveProject(body) {
       const response = await fileRequest('POST', `/api/projects/${encodeURIComponent(cloud.id)}/logo?name=logo.png`, { headers: { 'content-type': 'image/png' }, body: logo });
       if (!response.ok) throw new CloudRefusal((await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the logo.', { status: response.status });
     }
+    const sections = [...new Set(project.sections.map(sectionName))];
+    // A move that stopped before may have left sections there that are gone here since. Each document
+    // then names its own again, also an archived one.
+    const renamed = Object.fromEntries((cloud.sections ?? []).filter(name => !sections.includes(name)).map(name => [name, null]));
+    if (cloud.sections) await api('PATCH', `/api/projects/${encodeURIComponent(cloud.id)}/sections`, { body: { sections, renamed } });
     // Agent activity is a log of local runs; Oner Cloud has no field to mark it, so it stays here.
     const records = local.items.filter(item => item.project === project.id && !item.agentActivity)
       .sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
@@ -82,6 +88,8 @@ export async function moveProject(body) {
         // Only this member sees the project, so only they can take its work.
         assignee: item.assignee && item.assignee === local.me ? me.name : null,
         executor: cut(item.executor, 200), plan: cut(item.plan, 200), priority: priorityLevel(item.priority),
+        // An Oner Cloud from before sections refuses the field.
+        ...(cloud.sections && { groupTitle: sectionName(item.groupTitle) }),
       };
       // The cloud returns priority as { value, name } and takes the name in before.
       const was = key => key === 'priority' ? priorityLevel(created.priority) : created[key] ?? null;
@@ -107,13 +115,13 @@ export async function moveProject(body) {
       }
     }
     for (const { uuid } of local.next) if (moved.has(uuid)) await api('POST', '/api/next', { body: { record: moved.get(uuid) } });
-    // A record changed in another tab meanwhile would hide here without its change in the cloud.
+    const place = projects().order[project.id];
+    if (place !== undefined) await api('POST', '/api/order', { body: { order: { [cloud.id]: place } } });
+    // Last, with no request after it: a record changed in another tab meanwhile would hide here without its change in the cloud.
     const now = projects();
-    if (fingerprint(now.items, project.id) !== before) {
+    if (fingerprint(now, project.id) !== before) {
       return { status: 409, reason: 'conflict', error: 'This project changed during the move. Move it again to send the changes.' };
     }
-    const place = now.order[project.id];
-    if (place !== undefined) await api('POST', '/api/order', { body: { order: { [cloud.id]: place } } });
     const left = now.items.filter(item => item.project === project.id).map(item => item.uuid);
     if (!markMoved(project.id, teamId(cloud.id), left)) {
       return { status: 409, error: 'Changed in another tab. Reload and move the project again.' };

@@ -218,6 +218,115 @@ test('subtasks fold into their main task, which counts every level and lists the
   assert.deepEqual(await titles.allInnerTexts(), ['Decision part']);
 });
 
+test('documents stand in sections a person adds, renames, orders and fills, and Undo brings one back', chromiumTest, async t => {
+  const paper = (id, title, groupTitle) => ({ id, uuid: 'u-' + id, title, project: 'personal', kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], groupTitle });
+  const data = { items: [paper('S-1', 'Start a site', 'Guides'), paper('S-2', 'Spring', 'Plans'), paper('S-3', 'Loose sheet')],
+    projects: [{ id: 'personal', name: 'Studio', sections: ['Guides', 'Plans'] }], people: ['Rae'], workspaces: {}, projectAliases: {} };
+  const page = await projectsPage(t, data);
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { me: 'Rae', ...data } });
+    const { action, sections, renamed = {}, uuid, changes } = route.request().postDataJSON();
+    if (action === 'sections') data.projects[0].sections = sections;
+    data.items = data.items.map(i => action === 'sections' ? i.groupTitle in renamed ? { ...i, groupTitle: renamed[i.groupTitle] } : i : i.uuid === uuid ? { ...i, ...changes } : i);
+    return route.fulfill({ json: { id: 'personal' } });
+  });
+  await page.goto(origin + '?project=personal&tab=documents');
+  const heads = page.locator('.o-page .o-section > h2');
+  const shows = async list => {
+    const now = () => page.locator('.o-page .o-section').evaluateAll(all => all.map(s => [s.querySelector('h2 > span')?.textContent, ...[...s.querySelectorAll('.o-row a > span')].map(x => x.textContent)].join(': ')));
+    for (let i = 0; i < 100 && (await now()).join() !== list.join(); i++) await page.waitForTimeout(20);
+    assert.deepEqual(await now(), list);
+  };
+  const menu = async (name, item) => { await heads.filter({ hasText: name }).hover(); await page.getByRole('button', { name: 'More for ' + name, exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+  const undo = () => page.getByRole('button', { name: 'Undo' }).click();
+  await shows(['Guides: Start a site', 'Plans: Spring', 'No section: Loose sheet']);
+
+  await page.getByRole('button', { name: 'New section' }).click();
+  // Until it has a name of its own nothing is made, and a name that is taken stays in the field.
+  await page.keyboard.type('Plans');
+  await page.keyboard.press('Enter');
+  await page.getByText('There is already a section Plans').waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Section name' }).inputValue(), 'Plans');
+  assert.deepEqual(data.projects[0].sections, ['Guides', 'Plans']);
+  await page.getByRole('textbox', { name: 'Section name' }).fill('Rules');
+  await page.keyboard.press('Enter');
+  await shows(['Guides: Start a site', 'Plans: Spring', 'Rules', 'No section: Loose sheet']);
+  await page.locator('.o-row', { hasText: 'Loose sheet' }).dragTo(heads.filter({ hasText: 'Rules' }));
+  await shows(['Guides: Start a site', 'Plans: Spring', 'Rules: Loose sheet']);
+
+  await menu('Rules', 'Move up');
+  await shows(['Guides: Start a site', 'Rules: Loose sheet', 'Plans: Spring']);
+  await heads.filter({ hasText: 'Plans' }).dragTo(heads.filter({ hasText: 'Guides' }));
+  await shows(['Plans: Spring', 'Guides: Start a site', 'Rules: Loose sheet']);
+
+  await menu('Guides', 'Rename');
+  await page.keyboard.type('Instructions');
+  await page.keyboard.press('Enter');
+  await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet']);
+  await menu('Instructions', 'Delete section');
+  await shows(['Plans: Spring', 'Rules: Loose sheet', 'No section: Start a site']);
+  await undo();
+  await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet']);
+  assert.deepEqual(data.projects[0].sections, ['Plans', 'Instructions', 'Rules']);
+
+  // A document filed in a new section from its menu can be taken back, and the section stays.
+  await page.locator('.o-row', { hasText: 'Spring' }).hover();
+  await page.getByRole('button', { name: 'More for Spring', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Section' }).hover();
+  await page.getByRole('menuitem', { name: 'New section' }).click();
+  // The keys come faster than a person's: the menu hands the focus over once it has closed.
+  await page.locator('.menu').first().waitFor({ state: 'detached' });
+  await page.keyboard.type('Ideas');
+  await page.keyboard.press('Enter');
+  await shows(['Plans', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas: Spring']);
+  await page.getByText('Moved to Ideas').waitFor();
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Ideas');
+  await undo();
+  await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas']);
+
+  await page.locator('.o-row', { hasText: 'Spring' }).hover();
+  await page.getByRole('button', { name: 'More for Spring', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Section' }).hover();
+  await page.getByRole('menuitemradio', { name: 'Rules' }).click();
+  await shows(['Plans', 'Instructions: Start a site', 'Rules: Spring: Loose sheet', 'Ideas']);
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More for Spring');
+  await undo();
+  await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet', 'Ideas']);
+
+  // A menu opened while another one fades out keeps the keyboard.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const name of ['Loose sheet', 'Start a site']) {
+    await page.locator('.o-row', { hasText: name }).hover();
+    await page.getByRole('button', { name: 'More for ' + name, exact: true }).click();
+    await page.waitForTimeout(250);
+  }
+  assert.ok(await page.evaluate(() => !!document.activeElement.closest('.menu')));
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  // A click that ends the naming still reaches what it was on.
+  await menu('Ideas', 'Rename');
+  await page.keyboard.type('Notes');
+  await page.locator('.o-row a', { hasText: 'Loose sheet' }).click({ delay: 60 });
+  await page.waitForURL(/\/doc\//);
+  await page.goBack();
+  await shows(['Plans: Spring', 'Instructions: Start a site', 'Rules: Loose sheet', 'Notes']);
+
+  // Another server keeps no sections yet: the headings stay and offer nothing it would refuse.
+  delete data.projects[0].sections;
+  await page.reload();
+  await shows(['Instructions: Start a site', 'Plans: Spring', 'Rules: Loose sheet']);
+  assert.equal(await page.getByRole('button', { name: /^(More for (Plans|Rules|Instructions)|New section)$/ }).count(), 0);
+
+  // A project with nothing in it can start with a section.
+  Object.assign(data, { items: [], projects: [{ id: 'personal', name: 'Studio', sections: [] }] });
+  await page.reload();
+  await page.getByRole('button', { name: 'New section' }).click();
+  await page.keyboard.type('Rules');
+  await page.keyboard.press('Enter');
+  await shows(['Rules']);
+});
+
 test('a task page lists its open subtasks, adds more and picks its main task', chromiumTest, async t => {
   const record = (id, title, extra = {}) => ({ id, uuid: 'u-' + id, title, project: 'personal', kind: 'task', bucket: 'work',
     status: 'To do', description: '', comments: [], ...extra });

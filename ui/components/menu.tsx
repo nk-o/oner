@@ -1,11 +1,13 @@
 // What a person can do to a record from its row, and to a project in the list: the same menu behind its button, a right click, and several picked rows.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronRight, Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket, priorities, priorityLevel } from '../project-model.mjs';
+import { useAway } from './controls';
 import { open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
-import { archived, choices, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
+import { useSections } from './documents';
+import { archived, choices, place, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Initial, Mark, projectsFor } from './rows';
 import { Cover, seat, useShelf, type Node } from './shelf';
 import { Status, statusOptions } from './status';
@@ -14,12 +16,12 @@ const Act = ({label, run, danger}: {label: string; run: () => void; danger?: boo
   <Menu.Item className="option" data-danger={danger || undefined} onClick={run}>{label}</Menu.Item>;
 const line = <Menu.Separator className="o-line"/>;
 
-function Choose({label, value, options, icon, set}: {label: string; value: string; options: Record<string, string>; icon?: (value: string) => ReactNode; set: (value: string) => void}) {
+function Choose({label, value, options, icon, set, children}: {label: string; value: string; options: Record<string, string>; icon?: (value: string) => ReactNode; set: (value: string) => void; children?: ReactNode}) {
   return <Menu.SubmenuRoot>
     <Menu.SubmenuTrigger className="option" openOnHover delay={80}><span>{label}</span><small>{options[value]}</small><ChevronRight size={15}/></Menu.SubmenuTrigger>
     <Menu.Portal><Menu.Positioner className="overlay" sideOffset={4} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu options">
       <Menu.RadioGroup value={value} onValueChange={set}>{Object.entries(options).map(([key, name]) => <Menu.RadioItem key={key} className="option" value={key} label={name} closeOnClick>
-        {icon?.(key)}<span>{name}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup>
+        {icon?.(key)}<span>{name}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Menu.RadioGroup>{children}
     </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.SubmenuRoot>;
 }
 
@@ -42,17 +44,20 @@ function Links({item}: {item: RecordItem}) {
 }
 
 function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
-  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit} = useDesk();
+  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit, setNaming} = useDesk();
   const {projects, projectLabel} = useProjects();
-  const names = useShared(list);
+  const names = useShared(list), sections = useSections(list[0].project);
   const [item] = list, one = list.length === 1;
   const act = (run: () => void) => () => { run(); done?.(); };
   if (one && !canEdit(item)) return <Links item={item}/>;
-  if (one && (archived(item) || closed(item))) return <>
-    {archived(item) ? <Act label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/> :
-      <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{line}<Links item={item}/></>;
   const shared = (of: (i: RecordItem) => string) => list.every(i => of(i) === of(item)) ? of(item) : '-';
   const pick = (key: string) => (value: string) => act(() => void set(list, key, value))();
+  // The slash keeps sections named by a year in their order: an object lists bare numbers first.
+  const section = sections.editable && list.every(i => paper(i) && !archived(i) && i.project === item.project) && <Choose label="Section" value={shared(i => '/' + (i.groupTitle ?? ''))}
+    options={{...Object.fromEntries(sections.list.map(name => ['/' + name, name])), '/': 'No section'}} set={value => pick('groupTitle')(value.slice(1))}>{place.project && place.tab === 'documents' && <>{line}<Act label="New section" run={act(() => setNaming({papers: list}))}/></>}</Choose>;
+  if (one && (archived(item) || closed(item))) return <>
+    {archived(item) ? <Act label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/> :
+      <Act label="Reopen" run={() => void patch(list, {status: 'To do'}, 'Reopened')}/>}{section}{line}<Links item={item}/></>;
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
   const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i)), papers = list.some(paper);
   const places = projectsFor(projects, item);
@@ -67,6 +72,7 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
     <Choose label="Assignee" value={shared(i => i.assignee ?? '')} options={{...choices(names), '': 'Nobody'}} icon={name => name && <Initial name={name} scope={item.scope}/>} set={pick('assignee')}/>
     {list.every(i => i.scope === item.scope) && <Choose label="Project" value={shared(i => i.project)} options={Object.fromEntries(places.map(p => [p.id, projectLabel(p, places)]))}
       icon={id => <Mark id={id}/>} set={pick('project')}/>}
+    {section}
     {line}{one && <><Links item={item}/>{line}</>}
     {papers ? <Act label="Archive" run={act(() => void patch(list, {bucket: 'archive'}, 'Archived'))}/> :
       <Act danger label="Drop" run={act(() => void patch(family(list), {status: 'Canceled'}, one ? 'Dropped' : list.length + ' dropped'))}/>}
@@ -74,8 +80,18 @@ function Actions({list, done}: {list: RecordItem[]; done?: () => void}) {
 }
 
 export function RowMenu({item}: {item: RecordItem}) {
-  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" className="o-act" aria-label={'More for ' + item.title}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu"><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+  const trigger = useRef<HTMLButtonElement>(null), {popup, away} = useAway();
+  const back = () => {
+    if (away()) return false;
+    // A row that moved to another section has a new button there, which the keyboard goes on from. Base UI
+    // knows only the old one and first returns to whatever had the focus before.
+    if (!trigger.current?.isConnected) requestAnimationFrame(() => {
+      if (!(document.activeElement instanceof HTMLInputElement)) document.querySelector<HTMLElement>(`.o-row[data-record="${CSS.escape(recordKey(item))}"] .o-acts > [aria-haspopup]`)?.focus();
+    });
+    return true;
+  };
+  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" ref={trigger} className="o-act" aria-label={'More for ' + item.title}><Ellipsis size={18}/></button>}/>
+    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup ref={popup} className="menu o-menu" finalFocus={back}><Actions list={[item]}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
 }
 
 // Where a project or a group stands in the person's list. What dragging does, for touch and the keyboard too.
@@ -98,15 +114,13 @@ function Places({id, node}: {id: string; node: Node}) {
 }
 
 type Spot = {x: number; y: number; row: HTMLElement; record?: string; project?: string; group?: string};
-// Base UI returns the focus to an element named by a function even when the person has clicked into a field meanwhile.
-const away = () => document.activeElement !== document.body && !document.activeElement?.closest('.menu');
 // One menu for the whole page: it opens at the pointer for the record or the project under it. Text, inputs and other links keep the system's menu.
 export function ContextMenu({about}: {about: (project: string) => void}) {
   const {items, projectFor} = useProjects();
   const {chosen, clear, canEdit} = useDesk();
   const {nodeOf, settings, setSettings} = useShelf();
   const copy = useCopy(), links = useLinks();
-  const [spot, setSpot] = useState<Spot>();
+  const [spot, setSpot] = useState<Spot>(), {popup, away} = useAway();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const show = (event: MouseEvent) => {
@@ -131,8 +145,8 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
   return <Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
     <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
-      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}
-        finalFocus={node && (() => away() ? false : spot!.row.isConnected || settings !== node.id && seat(project?.id ?? node.id, project?.group))}>
+      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup ref={popup} className="menu o-menu" aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name}
+        finalFocus={node ? () => away() ? false : spot!.row.isConnected || settings !== node.id && seat(project?.id ?? node.id, project?.group) : () => !away()}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
           <Act label="Group settings" run={() => setSettings(node.id)}/>{line}<Places id={node.id} node={node}/></> : node && project && <>
           <Act label="Project details" run={() => about(project.id)}/>{line}<Places id={project.id} node={node}/>{line}

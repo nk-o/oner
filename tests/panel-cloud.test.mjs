@@ -152,6 +152,15 @@ test('sign-in from Settings, then team projects, records and comments come from 
   const edit = await post('/api/projects', { action: 'edit', uuid: recordSeed.uuid, project: team, team: version, before: { status: 'To do' }, changes: { status: 'In progress' } });
   assert.deepEqual([edit.status, (await state()).records[recordSeed.uuid].status], [200, 'In progress']);
 
+  // The sections of its documents are the team's: a page that missed one hears of it instead of dropping it.
+  const paper = randomUUID(), inTeam = body => post('/api/projects', { project: team, team: version, ...body });
+  await inTeam({ action: 'create', uuid: paper, kind: 'document', title: 'Checkout', description: '', groupTitle: 'Specs' });
+  assert.equal((await inTeam({ action: 'edit', uuid: paper, before: { groupTitle: 'Specs' }, changes: { groupTitle: 'Plans' } })).status, 200);
+  assert.equal((await inTeam({ action: 'sections', sections: ['Rules'] })).status, 409);
+  assert.equal((await inTeam({ action: 'sections', sections: ['Rules', 'Ideas'], renamed: { Plans: 'Ideas' } })).status, 200);
+  const shop = await read();
+  assert.deepEqual([shop.projects.find(p => p.id === team).sections, shop.items.find(i => i.uuid === paper).groupTitle], [['Rules', 'Ideas'], 'Ideas']);
+
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const upload = await fetch(url(`/api/project-media?uuid=${recordSeed.uuid}&project=${team}&scope=${scope}&team=${version}`), {
     method: 'POST', headers: { 'X-Token': token, 'X-Profile': JSON.parse(await (await fetch(url('/api/panel'))).text()).panelId, 'Content-Type': 'image/png' }, body: png,
@@ -235,6 +244,8 @@ test('a project limited to chosen members, and a personal project moved to the c
     row(recordSeed.uuid, 'Copied team record', { createdAt: '2026-11-03T10:00:00.000Z' }),
     // Local text admits what the cloud refuses; the record still moves.
     row('eeeeeeee-0000-4000-8000-000000000005', 'Imported odd one', { status: 'Triage', plan: 'p'.repeat(300), createdAt: '2026-11-04T10:00:00.000Z' }));
+  Object.assign(local.items.at(-1), { kind: 'document', bucket: 'library', groupTitle: 'Orders' });
+  local.sections = { 'l-aaaaaaaaaaaa': ['Rules', 'Orders'] };
   writeFileSync(join(work, 'local.json'), JSON.stringify(local));
   assert.ok((await read()).projects.some(p => p.id === 'l-aaaaaaaaaaaa'));
 
@@ -250,6 +261,7 @@ test('a project limited to chosen members, and a personal project moved to the c
   const moved = Object.values(cloudData.records).filter(r => r.project === garden.id);
   assert.deepEqual(moved.map(r => r.title), ['Order seeds', 'Copied team record', 'Imported odd one']);
   assert.deepEqual([moved[2].status, moved[2].plan.length], ['To do', 200]);
+  assert.deepEqual([garden.sections, moved[2].groupTitle], [['Rules', 'Orders'], 'Orders']);
   const seeds = cloudData.records[seedling];
   assert.equal(seeds.description, `Like this ![seed](/project-media/team/${scope}/${picture})`);
   assert.ok(cloudData.files[picture]);

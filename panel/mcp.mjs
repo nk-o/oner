@@ -17,6 +17,7 @@ const fields = {
   bucket: string('Bucket', { enum: Object.keys(buckets) }), status: string('Status', { enum: statuses }),
   assignee: { type: ['string', 'null'], description: 'A name from people, or null' }, project: string('Project id, to move the record'),
   executor: { type: ['string', 'null'], description: 'Who does the work, as "Agent · Model", such as "Amp · Claude Opus 5.5"' }, plan: { type: ['string', 'null'] },
+  groupTitle: { type: ['string', 'null'], description: "The section of the project's documents a document stands in, one of read_project's sections or a new name; null for none" },
   priority: { type: ['string', 'null'], enum: [...priorities, null], description: "A level's name, or null for no priority" },
   parentId: { type: ['string', 'null'], description: 'The id of the main task in the same project, such as ON-12, or null for none' },
 };
@@ -40,8 +41,8 @@ const cleanFields = fields => Object.fromEntries(Object.entries(fields).map(([ke
 // An answer's own lists stay when empty: no matches is an answer too.
 const withoutEmpty = answer => Object.fromEntries(Object.entries(answer).filter(([, value]) => value !== null && value !== undefined).map(([key, value]) => [key, clean(value)]));
 
-const line = ({ id, title, kind, status, project, assignee, priority, parentId, working, question, updatedAt }) => ({ id, title, kind, status, project, assignee,
-  priority: priorityLevel(priority), parentId, working: working?.executor, question: question?.text.slice(0, 200), updatedAt: updatedAt?.slice(0, 10) });
+const line = ({ id, title, kind, status, project, assignee, priority, parentId, groupTitle, working, question, updatedAt }) => ({ id, title, kind, status, project, assignee,
+  priority: priorityLevel(priority), parentId, groupTitle: isDocument(kind) ? groupTitle : null, working: working?.executor, question: question?.text.slice(0, 200), updatedAt: updatedAt?.slice(0, 10) });
 const receipt = ({ id, uuid, title, status, updatedAt }) => ({ id, uuid, title, status, updatedAt });
 
 // The newest comments whose text fits; a long record's older ones come with `all`.
@@ -63,9 +64,9 @@ function project(state, id) {
 }
 
 function detail(state, id) {
-  const { name, description, group: inside } = project(state, id);
+  const { name, description, sections, group: inside } = project(state, id);
   const group = state.groups.find(g => g.id === inside);
-  return cleanFields({ id, name, purpose: description ?? null, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
+  return cleanFields({ id, name, purpose: description ?? null, sections, group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
     open: state.items.filter(item => item.project === id && current(item)).length });
 }
 
@@ -97,7 +98,7 @@ const tools = {
     },
   },
   read_project: {
-    summary: "Read a project with its people, open record count and group, whose purpose and rules hold for the project too",
+    summary: "Read a project with its people, open record count, sections of documents and group, whose purpose and rules hold for the project too",
     input: object({ id: string('Project id') }, ['id']),
     run: ({ id }) => detail(local(), id),
   },
@@ -116,6 +117,15 @@ const tools = {
       if (id === 'personal') refuse('Personal is built in and keeps its name.');
       return written(local({ action: 'project', operation: op, id, name: name ?? before.name, description: purpose ?? before.description ?? '',
         before: { name: before.name, description: before.description ?? '' } }));
+    },
+  },
+  edit_sections: {
+    summary: "Add, order, rename or delete the sections of a project's documents. `sections` is the whole list in its new order, and `renamed` says what became of each one it leaves out. To move a document, change its groupTitle with edit_record",
+    input: object({ id: string('Project id'), sections: { type: 'array', items: { type: 'string' }, maxItems: 100 },
+      renamed: { type: 'object', additionalProperties: { type: ['string', 'null'] }, description: 'By the old name: the section its documents go to, or null to leave them in none' } }, ['id', 'sections']),
+    run: ({ id, sections, renamed }) => {
+      project(local(), id);
+      return written(local({ action: 'sections', project: id, sections, renamed }));
     },
   },
   find_work: {
@@ -188,10 +198,10 @@ const tools = {
   create_record: {
     summary: "Create a record in a local project",
     input: object({ operation: string('Becomes the record uuid; optional'), project: string('Project id'), title: fields.title,
-      description: fields.description, kind: fields.kind, assignee: fields.assignee, executor: fields.executor, parentId: fields.parentId }, ['project', 'title']),
-    run: ({ operation: uuid = randomUUID(), project: id, title, description = '', kind = 'task', assignee = null, executor = null, parentId = null }) => {
+      description: fields.description, kind: fields.kind, assignee: fields.assignee, executor: fields.executor, parentId: fields.parentId, groupTitle: fields.groupTitle }, ['project', 'title']),
+    run: ({ operation: uuid = randomUUID(), project: id, title, description = '', kind = 'task', assignee = null, executor = null, parentId = null, groupTitle = null }) => {
       if (executor !== null && !executor?.trim()) refuse('Give an executor, or leave it out.');
-      written(local({ action: 'create', uuid, project: id, title, description, kind, parentId, assignee, executor }));
+      written(local({ action: 'create', uuid, project: id, title, description, kind, parentId, assignee, executor, groupTitle }));
       return receipt(record(local(), uuid));
     },
   },
