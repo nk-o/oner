@@ -1,9 +1,8 @@
 // A project's documents in their sections, which people and agents name, order and fill.
 import { useEffect, useRef, type DragEvent } from 'react';
 import { Ellipsis, Plus } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
 import { useAway } from './controls';
-import { Act } from './choose';
+import { Act, Line, Options } from './choose';
 import { age, paper, useDesk, type Naming } from './desk';
 import { Calm, carried, carry, Fold, Row, Section, useBelow } from './list';
 import { archived, place, placePath, recordKey, useProjects, type RecordItem, type Snapshot } from './model';
@@ -118,13 +117,13 @@ function Name({naming, sections}: {naming: Naming; sections: Sections}) {
 function SectionMenu({name, sections: {list, remove, move}}: {name: string; sections: Sections}) {
   const {setNaming} = useDesk(), {popup, away} = useAway(), at = list.indexOf(name);
   const act = (label: string, run: () => void) => <Act label={label} run={run} danger={label === 'Delete section'}/>;
-  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" className="o-act" aria-label={'More for ' + name}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup ref={popup} className="menu o-menu" finalFocus={() => !away()}>
+  return <Options label={name} position={{align: 'start'}} popup={popup} finalFocus={() => !away()}
+    trigger={<button type="button" className="o-act" aria-label={'More for ' + name}><Ellipsis size={18}/></button>}>
       {act('Rename', () => setNaming({from: name}))}
       {at > 0 && act('Move up', () => move(name, list[at - 1], false))}
       {at < list.length - 1 && act('Move down', () => move(name, list[at + 1], true))}
-      <Menu.Separator className="o-line"/>{act('Delete section', () => remove(name))}
-    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+      <Line/>{act('Delete section', () => remove(name))}
+    </Options>;
 }
 
 const type = 'text/oner-section';

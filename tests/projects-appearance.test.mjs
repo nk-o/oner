@@ -107,7 +107,7 @@ test('rows show the type of work, the backlog what sets a task apart, and the ed
   assert.equal(await bar.locator('button svg').count(), 7);
   await page.keyboard.press('Alt+F10');
   await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', {name:'Paragraph'}).waitFor();
+  await page.getByRole('dialog').getByRole('button', {name:'Paragraph'}).waitFor();
   await page.keyboard.press('Escape');
   assert.ok(await bar.isVisible());
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -163,8 +163,8 @@ test('work that waits on a person leads its project and keeps its own icon', chr
   await page.locator('.o-beside').getByRole('button', { name: 'Status: In review' }).waitFor();
   await page.setViewportSize({ width: 360, height: 900 });
   await page.locator('.o-lead').getByRole('button', { name: 'Status: In review' }).click();
-  await page.getByRole('menuitemradio', { name: 'Duplicate' }).waitFor();
-  assert.ok(await page.getByRole('menu').evaluate(list => {
+  await page.getByRole('button', { name: 'Duplicate', pressed: false }).waitFor();
+  assert.ok(await page.getByRole('dialog', { name: 'Status' }).evaluate(list => {
     const box = list.getBoundingClientRect();
     return list.scrollHeight <= list.clientHeight && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
   }));
@@ -1051,9 +1051,9 @@ test('what to do with a record and its Undo stay in reach on its page', chromium
     await page.getByRole('button', { name: 'Mark done' }).waitFor();
     assert.deepEqual(writes.map(w => w.changes.status), ['Done', 'To do'], width + ' px');
     await page.getByRole('button', { name: 'Status: To do' }).click();
-    await page.getByRole('menuitemradio', { name: 'To do' }).click();
+    await page.getByRole(width <= 760 ? 'button' : 'menuitemradio', { name: 'To do', exact: true }).click();
     await page.getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
+    await page.getByRole(width <= 760 ? 'button' : 'menuitem', { name: 'Copy link' }).waitFor();
   }
 });
 
@@ -1127,20 +1127,22 @@ test('a record on a phone keeps the keyboard, and going back returns it to the s
   await page.locator('.o-dim').dblclick({ position: { x: 25, y: 30 } });
   await page.getByRole('button', { name: 'Show details' }).waitFor();
   assert.equal(await page.locator('.o-task').count(), 1);
-  // A list opens under or over its line also in a low window, so a second tap there closes it and picks nothing.
+  // A second press must not pick the value now over the trigger.
   await page.setViewportSize({ width: 360, height: 540 });
   await page.getByRole('button', { name: 'Show details' }).click();
-  const status = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Status: To do' }), list = page.getByRole('menu');
-  await status.click();
+  const status = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Status: To do' }), list = page.getByRole('dialog', { name: 'Status' });
+  await status.dblclick();
   await list.waitFor();
-  await page.waitForTimeout(600);
-  await page.mouse.click(...await status.evaluate(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [x + width / 2, y + height / 2]; }));
+  await page.waitForFunction(() => document.querySelector('.o-sheet .menu')?.closest('.o-sheet').getBoundingClientRect().bottom === innerHeight);
+  await page.mouse.click(24, 12);
   await list.waitFor({ state: 'detached' });
+  assert.ok(await status.evaluate(e => e === document.activeElement));
   assert.deepEqual(writes, []);
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 800 });
   await page.getByRole('button', { name: 'Edit description' }).click();
-  await page.getByRole('menuitem', { name: 'Paragraph' }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: 'Paragraph' }).waitFor();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Back to Backlog' }).click();
   await page.locator('.o-task').waitFor({ state: 'detached' });
   assert.equal(await row.evaluate(el => el === document.activeElement), true);
@@ -1169,12 +1171,16 @@ for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) 
       assert.equal(line, 'free', height + ' px high');
     }
     // There a message leaves the answers free at the end of the record.
-    const refuse = route => route.request().method() === 'POST' ? route.abort() : route.fallback(), toast = page.locator('.o-toast');
+    const refuse = route => route.request().method() === 'POST' ? route.abort() : route.fallback(), toast = page.locator('.o-dock > .o-toast');
     await page.route('**/api/**', refuse);
     await page.getByRole('button', { name: /^Status: / }).click();
-    await page.getByRole('menuitemradio', { name: 'In progress' }).click();
+    await page.getByRole(size.width <= 760 ? 'button' : 'menuitemradio', { name: 'In progress' }).click();
     await toast.waitFor();
     await page.unroute('**/api/**', refuse);
+    await page.waitForFunction(() => {
+      const dock = document.querySelector('.o-dock');
+      return parseFloat(getComputedStyle(dock).getPropertyValue('--stack')) === dock.offsetHeight;
+    });
     const said = await toast.boundingBox();
     await page.locator('.o-record').evaluate(node => node.scrollTop = node.scrollHeight);
     const asked = await page.locator('.o-task .o-foot').boundingBox();
@@ -1230,7 +1236,7 @@ test('a phone offers every action for several picked tasks', chromiumTest, async
   }
   await page.setViewportSize({ width: 390, height: 800 });
   await bar.getByRole('button', { name: 'Priority of the picked' }).click();
-  await page.getByRole('menuitemradio', { name: 'High' }).click();
+  await page.getByRole('button', { name: 'High', pressed: false }).click();
   await page.waitForTimeout(200);
   assert.deepEqual(writes.map(w => w.changes.priority), ['High', 'High']);
 });
@@ -1425,8 +1431,8 @@ test('a refusal shows beside a question without covering its answers or the page
     await page.locator('.o-task .o-replies .o-chip').first().waitFor();
     await page.route('**/api/**', route => route.abort());
     await page.getByRole('button', { name: 'Status: To do' }).click();
-    await page.getByRole('menuitemradio', { name: 'In progress' }).click();
-    const toast = page.locator('.o-toast[role=alert]');
+    await page.getByRole(size.width <= 760 ? 'button' : 'menuitemradio', { name: 'In progress' }).click();
+    const toast = page.locator('.o-toast[role=alert]:visible');
     await toast.waitFor();
     await page.locator('.o-lead .unsaved').waitFor();
     await page.waitForTimeout(300);
@@ -1465,6 +1471,10 @@ test('Settings on a phone stacks the sections and keeps the title clear of the c
   const general = await dialog.locator('[data-category=general]').boundingBox();
   const cloud = await dialog.locator('[data-category=cloud]').boundingBox();
   assert.ok(general.x === cloud.x && general.y + general.height <= cloud.y);
+  const name = dialog.getByLabel('Your name');
+  await name.fill('Unfinished');
+  await page.mouse.click(20, 8);
+  assert.equal(await name.inputValue(), 'Unfinished');
   await close.click();
   await dialog.waitFor({ state: 'detached' });
 });

@@ -72,7 +72,7 @@ test('editor commands preserve focus and selection through links, tables, lists 
   await page.goto(url('/projects?item=' + uuid));
   const body = page.getByRole('textbox', { name: 'Description' });
   const button = name => page.getByRole('button', { name, exact: true });
-  const action = name => page.getByRole('menuitem', { name, exact: true });
+  const action = name => page.getByRole('dialog').getByRole('button', { name, exact: true });
   const source = () => page.inputValue('[name=description]');
   const select = async () => { await body.focus(); await page.keyboard.press('ControlOrMeta+a'); };
   await select();
@@ -310,6 +310,6 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   assert.equal(await body.locator('.embedded').count(), 0);
   await page.getByRole('button', { name: 'Show details' }).tap();
   await page.getByRole('button', { name: 'Assignee: Outside team' }).tap();
-  await page.getByRole('menuitemradio', { name: 'Nobody' }).tap();
+  await page.getByRole('dialog').getByRole('button', { name: 'Nobody' }).tap();
   await until(async () => (await current()).assignee === null);
 });

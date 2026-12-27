@@ -1,4 +1,6 @@
 import { Popover } from '@base-ui/react/popover';
+import { useState } from 'react';
+import { Sheet, useSheet } from './sheet';
 import { ChevronDown } from 'lucide-react';
 import { Icon, type IconName } from './icons';
 import { settingsPath, useProjects } from './model';
@@ -27,18 +29,14 @@ function useIssues(): Issue[] {
 export function Unsaved() {
   const issues = useIssues();
   const label = issues.length === 1 ? issues[0].label : issues.length ? issues.length + ' problems' : '';
-  return <>
-    <span className="sr-only" role="status">{label}</span>
-    {label && <Popover.Root>
-      <Popover.Trigger className="unsaved" data-danger="" aria-label={label}>
+  const [open, set] = useState(false), sheet = useSheet(open);
+  const trigger = label ? <button type="button" className="unsaved" data-danger="" aria-label={label}>
         <Icon name={issues[0].icon} size={17}/>
         <span className="label">{label}</span>
         <span className="count" aria-hidden="true">{issues.length}</span>
         <ChevronDown size={14}/>
-      </Popover.Trigger>
-      <Popover.Portal><Popover.Positioner className="overlay" sideOffset={8} collisionPadding={12}>
-        <Popover.Popup className="unsaved-list" aria-label={label}>
-          <ul>{issues.map(issue => <li key={issue.key}>
+      </button> : null;
+  const list = <ul>{issues.map(issue => <li key={issue.key}>
             <span className="art"><Icon name={issue.icon} size={20}/></span>
             <div>
               <span className="name">{issue.title}</span>
@@ -46,8 +44,13 @@ export function Unsaved() {
               {issue.signIn && <div className="remedies"><a href={settingsPath('cloud')}>Sign in</a></div>}
             </div>
           </li>)}</ul>
-        </Popover.Popup>
+  return <>
+    <span className="sr-only" role="status">{label}</span>
+    {trigger && (sheet ? <Sheet label={label} trigger={trigger} open={open} setOpen={set}><div className="unsaved-list">{list}</div></Sheet> : <Popover.Root>
+      <Popover.Trigger render={trigger}/>
+      <Popover.Portal><Popover.Positioner className="overlay" sideOffset={8} collisionPadding={12}>
+        <Popover.Popup className="unsaved-list" aria-label={label}>{list}</Popover.Popup>
       </Popover.Positioner></Popover.Portal>
-    </Popover.Root>}
+    </Popover.Root>)}
   </>;
 }

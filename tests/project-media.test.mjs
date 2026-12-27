@@ -125,7 +125,7 @@ test('logo preview stays private until saved and another tab cannot replace it f
     await page.locator('.o-pill').tap();
     await page.getByRole('button', { name:'Project settings' }).tap();
     await page.getByRole('button', { name:'Add logo' }).tap();
-    await page.waitForFunction(() => document.activeElement.closest('.dialog'));
+    await page.waitForFunction(() => document.activeElement.closest('[role=dialog]')?.querySelector('.image-editor'));
     await page.locator('.image-editor input').setInputFiles(file);
     await page.locator('canvas').waitFor();
   }
@@ -134,7 +134,7 @@ test('logo preview stays private until saved and another tab cannot replace it f
   await a.locator('.o-pill img').waitFor();
   await b.getByText('This image or workspace changed.', { exact:false }).waitFor();
   assert.ok(await b.getByRole('button', { name:'Save image' }).isDisabled());
-  await b.keyboard.press('Escape');
+  await b.getByRole('button', { name: 'Cancel' }).tap();
   await b.locator('.image-editor').waitFor({ state:'hidden' });
   await b.getByRole('button', { name:'Change logo' }).tap();
   await b.getByRole('button', { name:'Remove logo' }).tap();

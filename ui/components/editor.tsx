@@ -1,9 +1,8 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Code, Columns2, Heading1, Heading2, Heading3, Image, List, ListChecks, ListOrdered, Pilcrow, Plus, Quote, Redo2, Rows2, SquareCode, Table, Trash2, Undo2, type LucideIcon } from 'lucide-react';
-import { Act, Line } from './choose';
+import { Act, Line, Options } from './choose';
 import { Icon } from './icons';
-import { Menu } from '@base-ui/react/menu';
 import { contentLink, sharedDestination } from '../project-model.mjs';
 import { loadMarkdown, markdownModule, renewToken } from './store';
 import { Modal, overlaid, Tip } from './controls';
@@ -24,10 +23,8 @@ const signs: Record<string, LucideIcon> = {
 function Actions({label, children, actions, editor}: {
   label: string; children: ReactNode; actions: Action[]; editor: Editor;
 }) {
-  return <Menu.Root modal={false}>
-    <Menu.Trigger aria-label={label}>{children}</Menu.Trigger>
-    <Menu.Portal><Menu.Positioner className="overlay" sideOffset={6} collisionPadding={10}>
-      <Menu.Popup className="menu o-menu editor-menu" aria-label={label} finalFocus={() => editor.isDestroyed || document.querySelector('[role=dialog]') ? false : editor.view.dom}>
+  return <Options label={label} className="editor-menu" position={{collisionPadding: 10}} trigger={<button type="button" aria-label={label}>{children}</button>}
+    finalFocus={() => editor.isDestroyed || overlaid('[role=dialog]:not(:has(> .editor-menu))') ? false : editor.view.dom}>
         {actions.map(action => {
           const Sign = signs[action.label];
           return <Fragment key={action.label}>
@@ -35,9 +32,7 @@ function Actions({label, children, actions, editor}: {
             <Act {...action} icon={<Sign size={17}/>} danger={action.label.startsWith('Delete ')} run={() => { action.run(); editor.view.focus(); }}/>
           </Fragment>;
         })}
-      </Menu.Popup>
-    </Menu.Positioner></Menu.Portal>
-  </Menu.Root>;
+  </Options>;
 }
 
 const marks = [
@@ -70,7 +65,7 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
     const outside = (e: Event) => {
       if (e.type === 'pointerdown') editor.view.dom.classList.remove('keyboard-entry');
       const target = e.target as Element;
-      if (!target.closest('.body,.toolbar,.editor-menu,.dialog,.overlay')) setDismissed(true);
+      if (!target.closest('.body,.toolbar,.editor-menu,.dialog,.overlay,.o-sheet')) setDismissed(true);
     };
     editor.on('transaction', update).on('selectionUpdate', reveal).on('focus', reveal);
     document.addEventListener('keydown',close,true);
@@ -176,7 +171,8 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
 function LinkDialog({editor,item,close}: {editor:Editor;item:RecordItem;close:()=>void}) {
   const media = 'node' in editor.state.selection && editor.isActive('media');
   const type = media ? 'media' : 'link';
-  const [text,setText] = useState<string>(editor.getAttributes(type)[media ? 'alt' : 'href'] ?? '');
+  const initial = editor.getAttributes(type)[media ? 'alt' : 'href'] ?? '';
+  const [text,setText] = useState<string>(initial);
   const href = text.trim();
   const valid = media || (!/\s/.test(href) && !!contentLink(href,item));
   function finish() { close(); editor.commands.focus(); }
@@ -190,7 +186,7 @@ function LinkDialog({editor,item,close}: {editor:Editor;item:RecordItem;close:()
   }
   const label = media ? 'Media description' : 'Link address';
   return <Modal title={label} open onClose={finish}>
-    <div className="add-file link-editor">
+    <div className="add-file link-editor" data-unsaved={text !== initial || undefined}>
       <label>{label}<input autoFocus value={text} onChange={event=>setText(event.target.value)} onKeyDown={event=>{
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); apply(); }
       }}/></label>

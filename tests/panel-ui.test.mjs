@@ -280,7 +280,7 @@ test('project capture keeps its scope, retries once and searches only visible an
   const input = page.getByRole('textbox', { name: 'New record' });
   await input.fill('Wrong caption\nOn a small screen');
   await page.getByRole('button', { name: 'Kind: Document' }).click();
-  await page.getByRole('menuitem', { name: 'Bug' }).click();
+  await page.getByRole('dialog', { name: 'Type' }).getByRole('button', { name: 'Bug' }).click();
   await page.route('**/api/projects', async route => {
     await route.fetch();
     await route.abort();
@@ -449,10 +449,11 @@ test('current work stays separate from closed work and exact search opens an arc
   await hide.tap();
   // The archive keeps every property within reach.
   await page.getByRole('button', { name: 'More actions' }).tap();
-  await page.getByRole('menuitem', { name: 'More', exact: true }).tap();
-  for (const name of ['Status', 'Assignee', 'Priority', 'Plan']) await page.getByRole('menuitem', { name: new RegExp('^' + name) }).waitFor();
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  for (const name of ['Status', 'Assignee', 'Priority', 'Plan']) await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: new RegExp('^' + name) }).waitFor();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.o-sheet'));
   await page.getByRole('button', { name: 'Restore', exact: true }).tap();
   await until(async () => (await getProjects()).items.find(i => i.uuid === 'record-5').bucket === 'library');
   await page.getByRole('button', { name: 'Show details' }).tap();
@@ -460,7 +461,7 @@ test('current work stays separate from closed work and exact search opens an arc
   assert.equal(await details.getByText('Archived', { exact: true }).count(), 0);
   const picker = details.getByRole('button', { name: 'Assignee: Robin' });
   await picker.tap();
-  await page.getByRole('menuitemradio', { name: 'Robin', checked: true }).waitFor();
+  await page.getByRole('button', { name: 'Robin', pressed: true }).waitFor();
   await page.keyboard.press('Escape');
   await page.locator('.menu').waitFor({ state: 'detached' });
   assert.equal(await picker.evaluate(node => document.activeElement === node), true);

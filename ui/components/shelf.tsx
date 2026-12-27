@@ -5,6 +5,7 @@ import { Pop, Tip } from './controls';
 import { day, isLive, open, time, useDesk, waiting, working } from './desk';
 import { kept, others, placePath, useProjects, type Group, type Project, type Rank, type Rule, type Snapshot } from './model';
 import { Mark, Portrait } from './rows';
+import { useSheetButton } from './sheet';
 import { change, post } from './store';
 
 export type Entry = Project & {asks: number; live: boolean};
@@ -368,7 +369,7 @@ export const useOutDrop = () => { const {nodeOf, leave} = useShelf(); return lan
 export const useMoreDrop = () => { const {fits, hide} = useShelf(); return landing(() => fits(dragged, 'more', 'into') ? 'into' : undefined, () => hide(dragged)); };
 
 // Opens a row's menu where names show: a right click has no touch and no keyboard on every system.
-const Dots = ({name}: {name: string}) => <button type="button" className="o-act" aria-label={'More for ' + name} aria-haspopup="menu" onClick={event => {
+const Dots = ({name}: {name: string}) => <button type="button" className="o-act" aria-label={'More for ' + name} aria-haspopup="menu" {...useSheetButton()} onClick={event => {
   const {right: clientX, bottom: clientY} = event.currentTarget.getBoundingClientRect();
   event.currentTarget.parentElement!.querySelector('.o-proj')!.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX, clientY}));
 }}><Ellipsis size={18}/></button>;

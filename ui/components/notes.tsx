@@ -75,7 +75,7 @@ export function Notes({close}: {close: () => void}) {
   useEffect(() => { if (document.activeElement?.matches('.o-notes-btn')) input.current?.focus(); }, []);
   const todo = notes.filter(n => !n.done), done = notes.filter(n => n.done);
   return <aside className="o-notes" aria-label="Notes"><header><h2>Notes</h2><button type="button" className="o-act" aria-label="Close notes" onClick={close}><X size={17}/></button></header>
-    <form onSubmit={event => {
+    <form data-unsaved={!!text || undefined} onSubmit={event => {
       event.preventDefault();
       const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
       if (lines.some(line => line.length > longest)) return show({text: 'A note holds up to 2,000 characters', alert: true});

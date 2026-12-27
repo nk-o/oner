@@ -1,5 +1,5 @@
 // What the lists show and what a person does to records from them: answer, order, tick, sort, undo.
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
 import { Modal } from './controls';
@@ -48,20 +48,6 @@ type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; a
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
 const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
 export const useDesk = () => useContext(DeskContext);
-
-/** How tall the message in `place` is while a card lies over it, so that the card ends above the whole of it, with its Undo. */
-export function useToastHeight(place: string, on: boolean) {
-  const {toast} = useDesk(), [tall, set] = useState(0);
-  useLayoutEffect(() => {
-    const box = on && document.querySelector<HTMLElement>(place + ' > .o-toast');
-    if (!box) return set(0);
-    const measure = () => set(box.offsetHeight), size = new ResizeObserver(measure);
-    measure();
-    size.observe(box);
-    return () => size.disconnect();
-  }, [toast, on]);
-  return tall;
-}
 
 const stored = (item: RecordItem, key: string) =>
   key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;

@@ -1,21 +1,48 @@
 // The one list a value is picked from, and the three ways to reach it: a row of a menu, a chip on the record, a key.
-import { Fragment, useContext, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useRef, useState, type KeyboardEvent, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
 import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { Tip } from './controls';
-import { useToastHeight } from './desk';
+import { single, Tip } from './controls';
+import { Sheet, useSheet } from './sheet';
 import type { Field, Option } from './fields';
-import { InSidebar, useLeftOf } from './flyout';
+import { InSidebar, leftOf } from './flyout';
 import { Glyph, type GlyphName } from './glyphs';
 import { useShelf } from './shelf';
 
-export const Line = () => <Menu.Separator className="o-line"/>;
+// A pick finishes the whole menu. Dismissing a nested sheet returns to its own trigger instead.
+const Pick = createContext<MouseEventHandler | null>(null);
+
+export function Options({label, trigger, children, position, state, popup, finalFocus, className = '', field, keys, tip}: {
+  label: string; trigger?: ReactElement; children?: ReactNode; position?: Menu.Positioner.Props; state?: [boolean, (open: boolean) => void];
+  popup?: Ref<HTMLDivElement>; finalFocus?: Menu.Popup.Props['finalFocus']; className?: string; field?: Field; keys?: boolean; tip?: string;
+}) {
+  const own = useState(false), [open, set] = state ?? own, pick = useContext(Pick);
+  const name = 'menu o-menu ' + className, list = (query: string) => <>{children}{field && <Choices field={field} query={query}/>}</>;
+  if (useSheet(open)) return <Sheet label={label} trigger={trigger} open={open} setOpen={set} finalFocus={finalFocus}>
+    <Pick.Provider value={pick ?? (event => { single(event); set(false); })}><div className={name} ref={popup} data-find={field?.find || undefined} onKeyDown={press}>{list('')}</div></Pick.Provider>
+  </Sheet>;
+  const button = trigger && <Menu.Trigger render={trigger}/>;
+  const menu = (query: string) => <Menu.Root modal={false} open={open} onOpenChange={set}>
+    {button && tip ? <Tip label={tip} disabled={open}>{button}</Tip> : button}
+    <Menu.Portal><Menu.Positioner className="overlay" sideOffset={6} collisionPadding={12} {...position}>
+      <Menu.Popup className={name} ref={popup} aria-label={trigger ? undefined : label} data-find={field?.find || undefined} finalFocus={finalFocus} onKeyDown={keys ? press : undefined}>{list(query)}</Menu.Popup>
+    </Menu.Positioner></Menu.Portal></Menu.Root>;
+  return field ? <Found field={field}>{menu}</Found> : menu('');
+}
+
+export const Line = () => useContext(Pick) ? <div className="o-line" role="separator"/> : <Menu.Separator className="o-line"/>;
+export function LinkItem({href, target, children}: {href: string; target?: string; children: ReactNode}) {
+  const pick = useContext(Pick);
+  return pick ? <a className="option" href={href} target={target} onClick={pick}>{children}</a> :
+    <Menu.LinkItem className="option" closeOnClick href={href} target={target}>{children}</Menu.LinkItem>;
+}
 const signs: Record<string, GlyphName> = {Rename: 'rename', 'Move up': 'up', 'Move down': 'down', 'Delete section': 'remove', 'New section': 'add', 'New group': 'add'};
 
 export function Act({icon, label, run, danger, letter, disabled, active}: {icon?: GlyphName | ReactElement; label: string; run: () => void; danger?: boolean; letter?: string; disabled?: boolean; active?: boolean}) {
-  const sign = icon ?? signs[label];
-  return <Menu.Item className="option" disabled={disabled} data-danger={danger || undefined} data-letter={letter?.toLowerCase()} onClick={run}>
-    <i className="o-ic">{typeof sign === 'string' ? <Glyph name={sign}/> : sign}</i><span>{label}</span>{active && <Check className="check" size={15}/>}</Menu.Item>;
+  const sign = icon ?? signs[label], pick = useContext(Pick);
+  const props = {className: 'option', disabled, 'data-danger': danger || undefined, 'data-letter': letter?.toLowerCase()};
+  const row = <><i className="o-ic">{typeof sign === 'string' ? <Glyph name={sign}/> : sign}</i><span>{label}</span>{active && <Check className="check" size={15}/>}</>;
+  return pick ? <button type="button" {...props} onClick={event => { run(); pick(event); }}>{row}</button> : <Menu.Item {...props} onClick={run}>{row}</Menu.Item>;
 }
 
 export type Pressed = KeyboardEvent<HTMLElement> & {preventBaseUIHandler?: () => void};
@@ -48,18 +75,26 @@ function relay(event: Pressed) {
 }
 
 export function Choices({field, query}: {field: Field; query: string}) {
-  const all = field.groups.flat(), term = query.trim(), needle = term.toLowerCase();
+  const pick = useContext(Pick), [search, find] = useState('');
+  const all = field.groups.flat(), term = (pick ? search : query).trim(), needle = term.toLowerCase();
   // A name that starts with what was typed comes before one that only holds it, so Enter takes the likely one.
   const starts = (o: Option) => (' ' + o.label.toLowerCase()).includes(' ' + needle);
   const groups = needle ? [all.filter(o => (o.label + ' ' + (o.words ?? '')).toLowerCase().includes(needle)).toSorted((a, b) => Number(starts(b)) - Number(starts(a)))] : field.groups;
   const fresh = field.custom && !!term && !all.some(o => o.label.toLowerCase() === needle);
-  const list = <><Menu.RadioGroup value={field.value} onValueChange={field.set} aria-label={field.label}>
-    {groups.map((options, at) => <Fragment key={at}>{at > 0 && !!options.length && !!groups[at - 1].length && <Line/>}{options.map(({value, label, icon, digit}) => <Menu.RadioItem key={value} className="option" value={value} label={label} closeOnClick data-digit={digit}>
-      {icon && <i className="o-ic">{icon}</i>}<span>{label}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Fragment>)}</Menu.RadioGroup>
-    {fresh && <Menu.Item className="option" label={term} onClick={() => field.set(term)}><i className="o-ic"><Plus size={17}/></i><span>Add “{term}”</span></Menu.Item>}</>;
+  const rows = groups.map((options, at) => <Fragment key={at}>{at > 0 && !!options.length && !!groups[at - 1].length && <Line/>}{options.map(({value, label, icon, digit}) => {
+    const row = <>{icon && <i className="o-ic">{icon}</i>}<span>{label}</span></>, selected = field.value === value;
+    return pick ? <button key={value} type="button" className="option" aria-pressed={selected} data-digit={digit} onClick={event => { if (!selected) field.set(value); pick(event); }}>
+      {row}{selected && <Check className="check" size={15}/>}</button> : <Menu.RadioItem key={value} className="option" value={value} label={label} closeOnClick data-digit={digit}>
+      {row}<Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>;
+  })}</Fragment>);
+  const list = <>{pick ? <div role="group" aria-label={field.label}>{rows}</div> : <Menu.RadioGroup value={field.value} onValueChange={field.set} aria-label={field.label}>{rows}</Menu.RadioGroup>}
+    {fresh && <Act label={'Add “' + term + '”'} icon={<Plus size={17}/>} run={() => field.set(term)}/>}</>;
   if (!field.find) return list;
-  return <><Menu.Input className="o-seek" aria-label={'Find: ' + field.label} placeholder={field.custom ? 'Find or add…' : 'Find…'}/>
-    <Menu.List className="options">{list}{!groups.flat().length && !fresh && <p>{all.length ? 'Nothing found' : 'Type a name to add the first one'}</p>}</Menu.List></>;
+  const input = {className: 'o-seek', 'aria-label': 'Find: ' + field.label, placeholder: field.custom ? 'Find or add…' : 'Find…'};
+  const results = <>{list}{!groups.flat().length && !fresh && <p>{all.length ? 'Nothing found' : 'Type a name to add the first one'}</p>}</>;
+  return pick ? <><input {...input} type="search" value={search} onChange={event => find(event.target.value)} onKeyDown={event => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.nextElementSibling?.querySelector('button')?.click(); }
+  }}/><div className="options">{results}</div></> : <><Menu.Input {...input}/><Menu.List className="options">{results}</Menu.List></>;
 }
 
 // Base UI adds the search to whichever menu its provider holds.
@@ -71,25 +106,29 @@ function Found({field, children}: {field: Field; children: (query: string) => Re
 
 /** A property as a row of a menu: its sign, its name and the value it has now. */
 export function Sub({field}: {field: Field}) {
+  const row = <><i className="o-ic">{field.icon}</i><span>{field.label}</span><small>{field.text}</small><ChevronRight size={14}/></>;
+  if (useContext(Pick)) return <Options label={field.label} field={field} className="o-choose" trigger={<button type="button" className="option" data-letter={field.letter?.toLowerCase()}>{row}</button>}/>;
   return <Found field={field}>{query => <Menu.SubmenuRoot>
-    <Menu.SubmenuTrigger className="option" openOnHover delay={60} data-letter={field.letter?.toLowerCase()} onKeyDown={relay}><i className="o-ic">{field.icon}</i><span>{field.label}</span><small>{field.text}</small><ChevronRight size={14}/></Menu.SubmenuTrigger>
+    <Menu.SubmenuTrigger className="option" openOnHover delay={60} data-letter={field.letter?.toLowerCase()} onKeyDown={relay}>{row}</Menu.SubmenuTrigger>
     <Menu.Portal><Menu.Positioner className="overlay" sideOffset={2} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu o-choose" data-find={field.find || undefined} onKeyDown={press}><Choices field={field} query={query}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.SubmenuRoot>}</Found>;
 }
 
 /** A row of a menu that opens more rows. */
 export function More({icon, label, children}: {icon: GlyphName; label: string; children: ReactNode}) {
-  return <Menu.SubmenuRoot><Menu.SubmenuTrigger className="option" openOnHover delay={60}><i className="o-ic"><Glyph name={icon}/></i><span>{label}</span><ChevronRight size={14}/></Menu.SubmenuTrigger>
+  const row = <><i className="o-ic"><Glyph name={icon}/></i><span>{label}</span><ChevronRight size={14}/></>;
+  if (useContext(Pick)) return <Options label={label} trigger={<button type="button" className="option">{row}</button>}>{children}</Options>;
+  return <Menu.SubmenuRoot><Menu.SubmenuTrigger className="option" openOnHover delay={60}>{row}</Menu.SubmenuTrigger>
     <Menu.Portal><Menu.Positioner className="overlay" sideOffset={2} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu">{children}</Menu.Popup></Menu.Positioner></Menu.Portal></Menu.SubmenuRoot>;
 }
 
 /** The same property as a chip or a line on the record. Without a value it says what a press would do. `named` says the property first and its value at the end of the line. In the sidebar its list opens beside it. */
 export function Chip({field, named, className = '', arrow, name, end}: {field: Field; named?: boolean; className?: string; arrow?: boolean; name?: string; end?: ReactNode}) {
   const [open, setOpen] = useState(false), line = useRef<HTMLButtonElement>(null), inside = useContext(InSidebar), {stays} = useShelf();
-  const left = useLeftOf(line, () => !!field.find, useToastHeight('.o-beside', open && inside));
-  return <Found field={field}>{query => <Menu.Root modal={false} open={open} onOpenChange={on => { if (!on || !inside || !stays()) setOpen(on); }}>
-    <Tip label={!field.value ? field.empty : field.text.length > 24 ? field.label + ': ' + field.text : field.label} disabled={open || !!name || named}><Menu.Trigger ref={line} className={'trigger ' + className} data-field={field.key} data-empty={!field.value || undefined} aria-label={name ?? (field.text ? field.label + ': ' + field.text : field.empty)}>
-      {field.icon}<span>{named ? field.label : field.text || field.empty}</span>{(named || end) && <small>{named ? field.text : end}</small>}{arrow && <ChevronDown size={14}/>}</Menu.Trigger></Tip>
-    <Menu.Portal><Menu.Positioner className="overlay" {...inside ? left : {align: 'start', sideOffset: 6, collisionPadding: 12}}><Menu.Popup className="menu o-menu o-choose" data-find={field.find || undefined} onKeyDown={press}><Choices field={field} query={query}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</Found>;
+  const tip = !field.value ? field.empty : field.text.length > 24 ? field.label + ': ' + field.text : field.label;
+  return <Options label={field.label} field={field} className="o-choose" keys position={inside ? leftOf(line) : {align: 'start'}}
+    state={[open, on => { if (!on || !inside || !stays()) setOpen(on); }]} tip={name || named ? undefined : tip}
+    trigger={<button type="button" ref={line} className={'trigger ' + className} data-field={field.key} data-empty={!field.value || undefined} aria-label={name ?? (field.text ? field.label + ': ' + field.text : field.empty)}>
+      {field.icon}<span>{named ? field.label : field.text || field.empty}</span>{(named || end) && <small>{named ? field.text : end}</small>}{arrow && <ChevronDown size={14}/>}</button>}/>;
 }
 
 /** Where a new record goes. An agent can move work between the same two lists, but cannot write private notes. */
@@ -103,7 +142,5 @@ export function Destination({value, onChange, creating}: {value: string; onChang
 
 /** The list opened by a key, beside the row it changes. */
 export function Asked({field, anchor, title, close}: {field: Field; anchor: () => Element | null; title?: string; close: () => void}) {
-  return <Found field={field}>{query => <Menu.Root modal={false} open onOpenChange={on => { if (!on) close(); }}>
-    <Menu.Portal><Menu.Positioner className="overlay" anchor={anchor} side="bottom" align="end" sideOffset={4} alignOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu o-choose" aria-label={field.label} data-find={field.find || undefined} onKeyDown={press}>
-      {title && <p>{title}</p>}<Choices field={field} query={query}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</Found>;
+  return <Options label={field.label} field={field} className="o-choose" keys state={[true, close]} position={{anchor, side: 'bottom', align: 'end', sideOffset: 4, alignOffset: 6}}>{title && <p>{title}</p>}</Options>;
 }

@@ -6,6 +6,7 @@ import { Initial, ItemRow, ProjectRow } from './rows';
 import { searchWords, titleFirst } from '../project-model.mjs';
 import { letterOf } from './choose';
 import { Modal, overlaid } from './controls';
+import { useSheetButton } from './sheet';
 import { useShelf } from './shelf';
 
 // Everything a record is found by, joined once and kept as long as the record.
@@ -95,7 +96,7 @@ export function Search() {
     if (selected) active?.scrollIntoView({block:'nearest'});
   },[list,selected,query,open,items,drawn]);
   return <>
-    <button id="search" aria-label="Search" onClick={show}>
+    <button id="search" aria-label="Search" {...useSheetButton()} onClick={show}>
       <Icon name="search" size={20}/><kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
     </button>
     <Modal title="Search projects" open={open} onClose={() => setOpen(false)}>

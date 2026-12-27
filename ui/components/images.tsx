@@ -3,6 +3,7 @@ import { Modal, Tip, useSend } from './controls';
 import { Icon } from './icons';
 import { useProjects, type Group, type ImageRef, type Project } from './model';
 import { Portrait } from './rows';
+import { useSheetButton } from './sheet';
 import { organize, saveProfile, usePanel } from './store';
 
 async function preview(file: Blob, canvas: HTMLCanvasElement) {
@@ -32,6 +33,7 @@ export function LogoButton({project, group, name, current}: Target) {
   const file = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const button = useSheetButton();
   const destination = workspaceLabel(target.scope) ?? team?.name;
   const label = current?.src ? 'Change logo' : 'Add logo';
   const stale = dialog && (dialog.version !== team?.version || dialog.writer !== team?.writer ||
@@ -63,7 +65,7 @@ export function LogoButton({project, group, name, current}: Target) {
     finally { setBusy(''); }
   }
   return <>
-    <button className="image-action" type="button" ref={trigger} onClick={() => {
+    <button className="image-action" type="button" ref={trigger} {...button} onClick={() => {
       setImage(undefined);
       setError('');
       setDialog({previous:current?.revision ?? null,version:team?.version,writer:team?.writer});
@@ -103,7 +105,7 @@ function NameForm({label, initial, submit, clear = false, taken}: {label: string
   const {busy, error, send} = useSend();
   useEffect(() => setName(initial),[initial]);
   const joins = taken?.includes(name.trim());
-  return <form className="name-form" onSubmit={event => {
+  return <form className="name-form" data-unsaved={name !== initial || undefined} onSubmit={event => {
     event.preventDefault();
     void send(async () => { await submit(name.trim()); if (clear) setName(''); });
   }}>

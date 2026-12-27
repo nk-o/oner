@@ -342,9 +342,9 @@ test('one list holds local and team projects in the order the person drags them 
     for (let at = 0; at <= rest; at += 50) { await page.waitForTimeout(50); await page.mouse.move(x + at / 50 % 2, y); }
     await page.mouse.up();
   };
-  const menu = async (name, ...path) => { await row(name).click({ button: 'right' }); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
+  const menu = async (name, ...path) => { await row(name).click({ button: 'right' }); for (const label of path) await page.getByRole(page.viewportSize().width <= 760 ? 'button' : 'menuitem', { name: label, exact: true }).click(); };
   const open = async () => { await page.goto(url('/')); await row('Personal').waitFor(); };
-  const toast = page.locator('.o-toast'), places = async (...ids) => { const { order } = await read(); return ids.map(id => order[id]); };
+  const toast = page.locator('.o-toast:visible'), places = async (...ids) => { const { order } = await read(); return ids.map(id => order[id]); };
   const settings = page.getByRole('dialog', { name: 'Group settings' });
   const word = settings.getByRole('textbox', { name: 'Group name' });
   const saved = settings.getByRole('button', { name: 'Save changes', disabled: true });
@@ -624,12 +624,13 @@ test('one list holds local and team projects in the order the person drags them 
   await page.setViewportSize({ width: 390, height: 600 });
   await menu('Fonts', 'Move to group', 'New group');
   await toast.getByText('Group made').waitFor();
-  const said = await toast.boundingBox(), form = await settings.boundingBox(), save = await saved.boundingBox();
+  const card = settings.locator('.o-setup');
+  const said = await toast.boundingBox(), form = await card.boundingBox(), save = await saved.boundingBox();
   assert.ok(save.y + save.height <= form.y + form.height, 'the whole Save is in sight: ' + JSON.stringify([save, form]));
   assert.deepEqual([said.x >= 10, said.x + said.width <= 380, form.y + form.height <= said.y, await toast.locator('span').evaluate(e => e.scrollWidth <= e.clientWidth)], [true, true, true, true], JSON.stringify([said, form]));
   // A tap beside the list leaves it open under words that are not saved.
   await word.fill('Draft');
-  await page.mouse.click(385, 300);
+  await page.mouse.click(385, 10);
   assert.equal(await page.locator('.o-left[data-open]').count(), 1);
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Personal Icons Fonts Blog');
@@ -650,14 +651,15 @@ test('one list holds local and team projects in the order the person drags them 
   // A phone that is turned makes the message taller while it is there, and the group can stand last in a long list.
   for (const [width, height, before] of [[390, 600, 0], [320, 568, 0], [320, 568, 600]]) {
     await page.setViewportSize({ width, height });
-    await nav.evaluate((list, before) => { list.style.paddingTop = before ? before + 'px' : ''; }, before);
-    await row('Open source').evaluate(line => line.scrollIntoView({ block: 'end' }));
-    await until(async () => { const [box, form] = [await toast.boundingBox(), await settings.boundingBox()];
+    await page.locator('.o-left nav').evaluate((list, before) => { list.style.paddingTop = before ? before + 'px' : ''; }, before);
+    await page.locator('.o-left [data-group][aria-label^="Open source"]').evaluate(line => line.scrollIntoView({ block: 'end' }));
+    await until(async () => { const [box, form] = [await toast.boundingBox(), await card.boundingBox()];
       assert.ok(box.height > 62 && form.y >= 0 && form.y + form.height <= box.y, JSON.stringify([width, height, before, box, form])); }, 'the settings end above the message');
   }
-  await nav.evaluate(list => { list.style.paddingTop = ''; });
+  await page.locator('.o-left nav').evaluate(list => { list.style.paddingTop = ''; });
   await page.unrouteAll();
   await toast.getByRole('button', { name: 'Undo' }).click();
+  await page.keyboard.press('Escape');
   await lists('Personal Icons Blog Open source packages our plugins and themes are built on');
   await menu('Open source', 'Group settings');
   await settings.getByRole('button', { name: 'Delete group' }).click();

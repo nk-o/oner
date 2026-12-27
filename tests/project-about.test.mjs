@@ -314,73 +314,90 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await side.getByRole('button', { name: 'Linked projects' }).tap();
   await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
   await about.getByRole('button', { name: 'Remove' }).tap();
-  await side.getByRole('button', { name: 'Undo' }).tap();
+  await about.getByRole('button', { name: 'Undo' }).tap();
   await until(() => projects().projects.find(p => p.id === frames).usesFor?.[glue] === 'Holds the corners', 'the link is back');
   // What can be linked shows with the field that finds it, also at the end of a long card.
   await about.getByRole('button', { name: 'Add a project it uses' }).tap();
   const found = about.getByRole('button', { name: 'Personal' });
   await until(() => found.evaluate(e => { const { bottom } = e.getBoundingClientRect(); return bottom <= e.closest('.o-flyout').getBoundingClientRect().bottom; }), 'the projects found are in sight');
-  await page.keyboard.press('Escape');
+  const search = about.getByRole('searchbox');
+  assert.equal(await search.evaluate(e => e === document.activeElement), false);
+  await search.press('Escape');
   await page.keyboard.press('Escape');
   await about.waitFor({ state: 'hidden' });
-  // A card with nothing to type leaves its line free in half a window too, so a second tap there closes it and follows no link.
+  // Tapping above the sheet should not follow a link in the sidebar.
   await page.setViewportSize({ width: 390, height: 480 });
   const line = side.getByRole('button', { name: 'Linked projects' }), address = page.url();
   await line.tap();
   await about.waitFor();
   await page.waitForTimeout(600);
-  const { x, y, width, height } = await line.boundingBox();
-  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await page.touchscreen.tap(24, 10);
   await about.waitFor({ state: 'hidden' });
   assert.equal(page.url(), address);
-  // Words that are not saved stay in the window as the sidebar moves under them.
+  // Compare the same swipe on a dirty card and on a clean list.
   const at = locator => locator.evaluate(e => { const { x, y, right, bottom } = e.getBoundingClientRect(); return { x, y, right, bottom }; });
+  const input = await page.context().newCDPSession(page);
+  async function swipe(sheet) {
+    const { y, bottom } = await at(sheet);
+    for (let i = 0; i <= 10; i++) {
+      await input.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x: 190, y: y + 10 + (bottom - y - 30) * i / 10 }] });
+    }
+    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
   await page.setViewportSize({ width: 390, height: 664 });
   await line.tap();
   await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
   const words = about.getByLabel('What Glue is for here');
   await words.fill('Holds');
-  for (const top of [0, 9999]) {
-    await side.evaluate((e, top) => { e.scrollTop = top; }, top);
-    await page.waitForTimeout(200);
-    const { y, bottom } = await at(words);
-    assert.ok(y >= 0 && bottom <= 664, 'the words are in the window');
+  await page.touchscreen.tap(24, 10);
+  await swipe(about);
+  await until(async () => (await at(about)).bottom === 664, 'the unfinished card springs back');
+  for (const [width, height] of [[844, 390], [390, 664]]) {
+    await page.setViewportSize({ width, height });
+    await until(async () => (await at(about)).right === width && await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), 'the sheet follows the turn');
   }
+  assert.equal(await words.inputValue(), 'Holds');
+  const { y, bottom } = await at(words);
+  assert.ok(y >= 0 && bottom <= 664, 'the words are in the window');
   await words.fill('Holds the corners');
   // A refusal of several lines stays free, too.
   await about.getByRole('button', { name: 'Remove' }).tap();
   await nextWrite(route => route.fulfill({ status: 409, json: { error: 'The projects changed meanwhile. '.repeat(6) } }));
-  await side.getByRole('button', { name: 'Undo' }).tap();
-  const refusal = side.getByRole('alert');
+  await about.getByRole('button', { name: 'Undo' }).tap();
+  const refusal = about.getByRole('alert');
   await refusal.waitFor();
-  await until(async () => (await at(about)).bottom <= (await at(refusal)).y, 'the card ends above the message');
-  await side.getByRole('button', { name: 'Close' }).tap();
+  await until(async () => (await at(about.locator('.o-flyout'))).bottom <= (await at(refusal)).y, 'the card ends above the message');
+  await refusal.getByRole('button', { name: 'Close' }).tap();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
-  // A long list stays whole in the window, under its line or over it, whatever room the line leaves.
+  // A long list keeps the bottom edge as the height changes, without summoning the keyboard.
   write({ action: 'create', uuid: crypto.randomUUID(), project: frames, kind: 'task', title: 'Sand the corners', description: '' });
   await open('/project/' + frames + '/backlog');
   await page.getByRole('link', { name: 'Sand the corners' }).tap();
   await page.getByRole('button', { name: 'Show details' }).tap();
-  const project = side.getByRole('button', { name: 'Project: Frames' }), menu = page.getByRole('menu'), undo = side.getByRole('button', { name: 'Undo' });
+  const project = side.getByRole('button', { name: 'Project: Frames' }), menu = page.getByRole('dialog', { name: 'Project', exact: true }), undo = page.getByRole('button', { name: 'Undo' });
   await project.tap();
   await menu.waitFor();
+  await until(async () => (await at(menu)).bottom === page.viewportSize().height, 'the list settled');
+  assert.ok(await menu.evaluate(e => document.activeElement === e));
   for (let height = 680; height > 520; height -= 8) {
     await page.setViewportSize({ width: 390, height });
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-    const list = await at(menu), from = await at(side.locator('[data-popup-open]'));
-    assert.ok(list.x >= 0 && list.right <= 390 && list.y >= 0 && list.bottom <= height && (list.y >= from.bottom || list.bottom <= from.y), height + ' px');
+    const list = await at(menu);
+    assert.ok(list.x === 0 && list.right === 390 && list.y >= 0 && list.bottom === height, height + ' px');
   }
   // It ends above a message, so Undo of what was just changed stays in reach.
-  await page.keyboard.press('Escape');
+  await swipe(menu);
+  await menu.waitFor({ state: 'hidden' });
+  await until(() => project.evaluate(e => document.activeElement === e), 'the list returned focus');
   await page.setViewportSize({ width: 390, height: 844 });
   await side.locator('[data-field=priority]').tap();
-  await page.getByRole('menuitemradio', { name: 'High' }).tap();
+  await page.getByRole('button', { name: 'High', pressed: false }).tap();
   await undo.waitFor();
   await project.tap();
-  await menu.waitFor();
-  assert.ok((await at(menu)).bottom <= (await at(undo)).y, 'the list ends above Undo');
+  await until(async () => (await at(menu)).bottom === 844, 'the list settled over the sidebar');
+  assert.ok((await at(menu.locator('.menu'))).bottom <= (await at(undo)).y, 'the list ends above Undo');
   await open('/project/' + frames);
 
   await page.getByRole('button', { name: 'Projects', exact: true }).tap();

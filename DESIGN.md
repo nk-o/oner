@@ -95,10 +95,8 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
 - When the sidebar has no column of its own, return the name and filters to the list and the
   record controls to its page, where a document's status replaces its section once it says
   something. Never show a second copy beside an open column.
-- Open menus and cards to the left of the sidebar at one common edge, level with their trigger.
-  Shift up only to fit, and stay in the window with Save in sight when the window gets low. Under
-  682px there is no room at the left, so open below or above the line and a second tap closes it;
-  only what has a field to type in may cover it while the keyboard leaves no other room. Why a form
+- Above 760px open menus and cards to the left of the sidebar at one common edge, level with their trigger.
+  Shift up only to fit, and stay in the window with Save in sight when the window gets low. Why a form
   was refused, and what a search found, come in sight by themselves. Only status and rows that
   unfold in place need a down arrow. Dismiss
   one layer per outside press or Escape. A card or a form with unsaved words stays in sight and
@@ -163,10 +161,24 @@ to correct and Undo. Before the page saves words others should not read, the car
 and asks. A finished card leaves by itself after 20 seconds unless it is in use. A failed one keeps
 the words and offers Try again and Add as is.
 
+## Phone sheets
+
+At 760px and below, open menus, field choices, sidebar cards, notes, sorting and dialogs from the
+bottom. Keep the project list on the left for navigation. Use one description of each list in
+`choose.tsx`. A sheet (`sheet.tsx`) fills the width and takes only the height it needs. Name the
+record, field or project at the top. Leave a grip above the scrolling part and room at the bottom
+for the home indicator. A long list scrolls without moving the message or its Undo.
+
+Open another sheet over the first for a submenu. A choice finishes the menu. A swipe down, a tap
+outside or Escape closes one layer and returns focus to its opener. Ignore the second tap of a
+double tap. Never dismiss a form with unsaved words this way. Keep it mounted through rotation.
+Focus the sheet rather than its filter. While typing, keep the line above the keyboard whether the
+browser resizes the page or only the visible part of it.
+
 ## Notes
 
-Notes are private, on a small card at the lower left, beside its button above the person's face; on
-a phone the button is in the top bar. The card opens and closes with its button or its cross, has no
+Notes are private. On a phone the button in the top bar opens a sheet. Elsewhere notes sit on a
+small card at the lower left, beside the button above the person's face. The card opens and closes with its button or its cross, has no
 pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
 page stays where it is. Notes and the sidebar stand together only where both have room, otherwise the
 sidebar gives way until the notes close. Under 1100px without a sidebar there is no room to give and
@@ -183,10 +195,9 @@ On a record Save stands above the input from any place of a long text, and a toa
 After a refusal the reason, Copy draft and Retry share a card there, which stands over a toast and quotes
 only the start of long words that someone else saved meanwhile. The line being written keeps clear of all
 that stands above the input, and the page does not move as the keyboard goes there.
-On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
-group, which stay open with a word about it while they hold text that is not saved, and no longer.
-Beside a card of the sidebar it moves to the left, and in a narrow window cards and lists end above it, so
-its text and Undo are never covered.
+On a phone the toast sits inside the top sheet or above the profile in the project list. On a
+computer it moves to the left of an open sidebar card. Never cover its text or Undo. If the person
+tries to dismiss a project or group form with unsaved words, keep it open and say why.
 
 ## Controls
 

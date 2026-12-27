@@ -9,6 +9,7 @@ import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBel
 import { clean, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
+import { useSheetButton } from './sheet';
 import { Toast } from './dock';
 import { Above, sorts, types, useEvents, useView } from './view';
 
@@ -67,7 +68,8 @@ export function Backlog({aside}: {aside: boolean}) {
   const home = !project && grouping !== 'project';
   const title = (name: string) => grouping === 'project' ? <a href={placePath({...place, project: name})}><Mark id={name}/>{projectFor(name) ? projectLabel(projectFor(name)!) : 'Unavailable project'}</a> :
     grouping === 'type' || columns ? typeNames[name as Type] : name || {plan: 'No plan', assignee: 'Nobody', status: 'No status'}[grouping as string];
-  const pileUp = !type && !!fresh.length && <button type="button" className="o-fresh" onClick={() => sort(true)}>
+  const button = useSheetButton();
+  const pileUp = !type && !!fresh.length && <button type="button" className="o-fresh" {...button} onClick={() => sort(true)}>
     <span className="o-pile">{fresh.slice(0, 4).map(i => <Kind key={recordKey(i)} kind={i.kind} size={22}/>)}</span>
     <span><b>{fresh.length} new to sort</b></span><ArrowRight size={17}/></button>;
   return <>

@@ -1,10 +1,11 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
+import { Act, LinkItem, Options } from './choose';
 import { useGroupWritable } from './about';
 import { Modal, overlaid, Pop, Refused, single, Tip, useSend } from './controls';
-import { useDesk, useToastHeight } from './desk';
+import { useDesk } from './desk';
+import { Toast } from './dock';
 import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
 import { Glyph } from './glyphs';
@@ -78,15 +79,14 @@ function Me() {
   const {me, account, workspaceLabel} = useProjects(), {own} = useShelf();
   const [asked, ask] = useState<Asked>();
   const name = account?.name ?? me;
-  return <><Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={account?.scope}/><span>{name}</span></Menu.Trigger>
-    <Menu.Portal><Menu.Positioner className="overlay" side="top" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
-      <Menu.LinkItem closeOnClick href={settingsPath()} className="option"><i className="o-ic"><Glyph name="settings"/></i><span>Settings</span></Menu.LinkItem>
+  return <><Options label={name || 'Settings and tools'} position={{side: 'top', align: 'start'}} trigger={<button type="button" className="o-me" aria-label="Settings and tools"><Initial name={name} scope={account?.scope}/><span>{name}</span></button>}>
+      <LinkItem href={settingsPath()}><i className="o-ic"><Glyph name="settings"/></i><span>Settings</span></LinkItem>
       {own.map(({scope, leads, back}) => { const team = workspaceLabel(scope) ?? 'the team'; return <Fragment key={scope}>
-        {leads && <Menu.Item className="option" onClick={() => ask({scope, what: 'share'})}><i className="o-ic"><Glyph name="team"/></i><span>Set my order for {team}</span></Menu.Item>}
-        {back && <Menu.Item className="option" onClick={() => ask({scope, what: 'reset'})}><i className="o-ic"><Glyph name="reopen"/></i><span>Back to {team}’s order</span></Menu.Item>}</Fragment>; })}
-      {account && <Menu.Item className="option" onClick={() => void wake()}><i className="o-ic"><Glyph name="refresh"/></i><span>Refresh team projects</span></Menu.Item>}
-      <Menu.LinkItem closeOnClick href={agentToggle()} className="option"><i className="o-ic"><Glyph name="prompt"/></i><span>{agents ? 'Hide agent activity' : 'Show agent activity'}</span></Menu.LinkItem>
-    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
+        {leads && <Act icon="team" label={'Set my order for ' + team} run={() => ask({scope, what: 'share'})}/>}
+        {back && <Act icon="reopen" label={'Back to ' + team + '’s order'} run={() => ask({scope, what: 'reset'})}/>}</Fragment>; })}
+      {account && <Act icon="refresh" label="Refresh team projects" run={() => void wake()}/>}
+      <LinkItem href={agentToggle()}><i className="o-ic"><Glyph name="prompt"/></i><span>{agents ? 'Hide agent activity' : 'Show agent activity'}</span></LinkItem>
+    </Options>
     <Modal title={asked?.what === 'reset' ? 'Back to the team’s order' : 'Set my order for the team'} open={!!asked} onClose={() => ask(undefined)}>{asked && <TeamOrder {...asked} close={() => ask(undefined)}/>}</Modal></>;
 }
 
@@ -121,8 +121,6 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, [drawer]);
-  // In the drawer the message lies under the group's settings.
-  const tall = useToastHeight('.o-side', drawer);
   // The group whose settings open is in sight, also a new one at the end of a long list.
   useEffect(() => { if (settings) seat(settings)?.scrollIntoView({block: 'nearest'}); }, [settings]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
@@ -153,12 +151,13 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
         <><Tip disabled={all || !told(kin)} side="right" label={told(kin)}><button type="button" className="o-more o-rest" aria-expanded={all} onClick={() => setAll(!all)} {...drop}>{all ? 'Show fewer' : kin.length + ' more'}<ChevronDown size={14}/>{!all && <Sign list={kin}/>}</button></Tip>
           {all && <Rest list={rest}/>}</>)}
     </nav>
+    {drawer && <Toast/>}
     <footer><SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
       <i className="o-all"><StickyNote size={17}/></i><span>Notes</span></button></Tip>}<Me/></footer>
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); if (holds()) return; event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
-    {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip o-setup" state={[true, () => setSettings(undefined)]}
+    {about?.group && <Pop label="Group settings" side="right" align="start" className="o-slip o-setup" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><Manage key={about.id} node={about} rail writable={writable} done={() => setSettings(undefined)}/></Pop>}
   </aside>
   {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={event => { if (stays()) return; single(event); close(); }}/>}</>;

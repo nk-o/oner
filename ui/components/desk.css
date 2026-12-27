@@ -306,7 +306,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast a:hover { background: #ffffff24; }
 .o-toast[data-alert] span { white-space: normal; padding-block: 6px; }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
-.o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; max-width: calc(100% - 20px); margin: 0; }
+.o-left > .o-toast { flex: none; max-width: calc(100% - 20px); margin: 0 auto; }
 /* What stands over the end of the line the message is on: a card beside the sidebar, which lies over the last 330px of the page, or Save. The message keeps to the left of it. */
 @property --under-card { syntax: '<length>'; inherits: true; initial-value: 0px; }
 body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(--read) + 20px) / 2 - (100cqi - var(--room)) / 2, 320px); }
@@ -827,7 +827,6 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-app:has(> .o-shade) > .o-toggle { z-index: 5; }
   .o-burger { display: inline-flex; }
   .o-page.o-page { padding: 122px 18px 116px; scrollbar-gutter: auto; }
-  .o-notes { inset: 112px 12px auto; width: auto; transform-origin: calc(100% - 18px) 0; }
   .o-types > div { gap: 0; }
   .o-types button { padding: 0 8px 0 5px; }
   .o-types .o-view { font-size: 0; gap: 0; }
@@ -860,8 +859,6 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-flyout .o-tie { padding-block: 11px; }
   .o-flyout :is(.edit-project,.o-find,.o-write-link) :is(input:not([type=checkbox]),textarea), .o-managing > section > .o-box:is(input,textarea) { font-size: 16px; }
   .o-heard > .o-toast { inset: auto 10px 12px; max-width: calc(100% - 20px); }
-  body:has(> .o-heard > .o-toast:not([hidden])) .o-slip { max-height: min(var(--available-height), 100dvh - 140px); }
-  body:has(> .o-heard > .o-toast[data-alert]) .o-slip { max-height: min(var(--available-height), 100dvh - 190px); }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
   .o-composer textarea, .o-write input, .o-notes textarea, form.edit-project :is(input,textarea) { font-size: 16px; }
@@ -887,3 +884,33 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-slip .o-none, .o-find button, .o-new-group { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .o-row[data-back] { animation: none; background: var(--fill2); } }
+
+/* One layer per sheet, including its message. Only the body scrolls, so the grip and Undo stay in reach. */
+.o-veil, .o-tray { position: fixed; inset: 0; z-index: 22; }
+.o-veil { background: #15151b38; opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .2s; }
+.o-veil:is([data-starting-style],[data-ending-style]) { opacity: 0; }
+.o-tray { display: flex; align-items: end; overflow: clip; padding: min(6dvh, 44px) 0 var(--drawer-keyboard-inset, 0px); -webkit-text-size-adjust: 100%; }
+.o-sheet { display: flex; flex-direction: column; width: 100%; min-width: 0; max-height: 100%; overflow: clip; outline: none; background: white; box-shadow: var(--shadow-lg); border-radius: 22px 22px 0 0; padding-bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateY(var(--drawer-swipe-movement-y, 0px)); transition: transform calc(.24s * var(--drawer-swipe-strength, 1)) cubic-bezier(.2,.8,.2,1); }
+.o-sheet:is([data-starting-style],[data-ending-style]) { transform: translateY(100%); }
+:is(.o-veil,.o-sheet)[data-swiping] { transition: none; }
+@media (prefers-reduced-motion: reduce) { .o-sheet, .o-veil { transition: none; } }
+.o-handle { flex: none; display: grid; place-items: center; height: 22px; touch-action: none; }
+.o-handle::before { content: ''; width: 36px; height: 4px; border-radius: 2px; background: #d0d0d4; }
+.o-caption { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 6px 20px; border-bottom: 1px solid var(--line); }
+.o-caption h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 16px; line-height: 1.3; font-weight: 580; letter-spacing: -.02em; color: var(--ink); margin: 0; }
+.o-caption .o-act { width: 38px; height: 38px; border-radius: 50%; background: var(--fill1); }
+.o-tray .o-sheet > :is(.menu,.o-pop,.dialog,.unsaved-list,.o-notes,.o-sorter) { position: relative; inset: auto; width: 100%; max-width: none; max-height: none; min-height: 0; transform: none; box-shadow: none; border: none; border-radius: 0; overflow: auto; overscroll-behavior: contain; animation: none; }
+.o-sheet > :is(.menu,.o-flyout,.o-agents) { padding: 8px 12px; }
+.o-tray .o-sheet > .o-choose[data-find], .o-tray .o-sheet > .dialog:has(.o-settings) { overflow: hidden; }
+.o-sheet .image-editor h2 { display: none; }
+.o-sheet .option { flex: none; min-height: 44px; font-size: 15px; }
+.o-sheet .o-seek { min-height: 42px; }
+.o-sheet :is(input:not([type=checkbox],[type=radio]),textarea) { font-size: 16px; }
+.o-sheet .o-notes ul { margin: 0; padding: 0; list-style: none; }
+.o-sheet .o-notes h2 { margin: 0; }
+.o-sheet .o-notes { display: flex; flex-direction: column; }
+.o-sheet .o-notes :is(header,form) { flex: none; }
+.o-sheet .o-sorter > .o-toast, .o-sheet[data-closed] > .o-toast, body:has(.o-sheet[data-open]) :is(#app,.o-heard,.o-sheet[data-nested-drawer-open]) .o-toast { display: none; }
+.o-sheet > .o-toast { flex: none; margin: 6px auto; max-width: calc(100% - 24px); }
+.o-sheet > .o-toast button { min-height: 38px; }

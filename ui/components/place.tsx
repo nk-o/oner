@@ -1,5 +1,5 @@
 // What stands beside a list: where the person is, whose and which work the list shows, and what there is to know about the project, the group or all of them.
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Layers, Pencil, Plus } from 'lucide-react';
 import { closed, isDocument, ruling } from '../project-model.mjs';
 import { EditRepository, LinkedProject, Note, useGroupWritable, useGuidance, useWritable, type Repository, type SaveRepository } from './about';
@@ -16,6 +16,7 @@ import { Tie } from './overview';
 import { People } from './people';
 import { Rules } from './project';
 import { Mark, SubtaskList } from './rows';
+import { Phone } from './sheet';
 import { Cover, toolsOf, useShelf } from './shelf';
 import { recent, Switches, useView } from './view';
 
@@ -72,6 +73,7 @@ function Repositories({list, save, adder}: {list: Repository[]; save?: SaveRepos
 
 /** The projects it uses and those that use it, each with a few words on what for. A link is kept once, by the project that uses the other. */
 function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[]; writable: boolean}) {
+  const phone = useContext(Phone);
   const {projects} = useProjects(), {show} = useDesk(), {amend, stays} = useShelf();
   const [query, find] = useState<string>(), {editing, edit, adder} = useOneForm();
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
@@ -88,7 +90,7 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
     {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => save(p, note)} close={() => edit(undefined)}/> :
       <LinkedProject key={p.id} to={p} note={said(p)} edit={writable && <Edit aria-label={'Edit the link to ' + p.name} onClick={() => { if (!editing || !stays()) edit(p.id); }}/>}/>)}
     {writable && (query === undefined ? <Missing ref={adder} label="Add a project it uses" onClick={() => { if (!stays()) find(''); }}/> :
-      <div ref={found} className="o-find"><input type="search" autoFocus aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}
+      <div ref={found} className="o-find"><input type="search" autoFocus={!phone} aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && free[0]) { event.preventDefault(); add(free[0]); } if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); stop(); } }}/>
         {free.map(p => <button key={p.id} type="button" onClick={() => add(p)}><Mark id={p.id}/><span>{p.name}</span></button>)}{!free.length && <small>{words ? 'No other project with this name' : 'No other project to link'}</small>}</div>)}
     {!!usedBy.length && <h4>Used by</h4>}{usedBy.map(o => <LinkedProject key={o.id} to={o} note={o.usesFor?.[project.id]}/>)}</>;
