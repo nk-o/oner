@@ -20,8 +20,8 @@ const fetch = fetchWith(() => cookie);
 const url = path => `http://127.0.0.1:${PORT}${path}`;
 const state = async () => (await fetch(`${cloudUrl}/__state`)).json();
 const read = async (query = '') => (await fetch(url('/api/projects' + query))).json();
-async function post(path, body) {
-  const res = await fetch(url(path), { method: 'POST', headers: { 'X-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function post(path, body, headers) {
+  const res = await fetch(url(path), { method: 'POST', headers: { 'X-Token': token, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 }
 
@@ -62,6 +62,8 @@ test('signed out, the app shows only personal data and never calls the cloud', a
   assert.deepEqual(data.workspaces, {});
   const write = await post('/api/projects', { action: 'create', uuid: randomUUID(), project: `team:${'0'.repeat(64)}:p-0123456789`, kind: 'task', title: 'X', team: 'v' });
   assert.equal(write.status, 401);
+  const { panelId } = await (await fetch(url('/api/panel'))).json();
+  assert.equal((await post('/api/chats', { action: 'list' }, { 'X-Profile': panelId })).status, 401);
   assert.deepEqual((await state()).calls, []);
 });
 
@@ -75,6 +77,7 @@ test('sign-in from Settings, then team projects, records and comments come from 
   }
   assert.equal(status.status, 'signed_in');
   assert.equal(status.member.name, 'Alex Member');
+  assert.equal((await state()).requestedScope, 'chats');
 
   const scope = createHash('sha256').update(cloudUrl).digest('hex');
   const team = `team:${scope}:${projectSeed.id}`;
@@ -110,6 +113,13 @@ test('sign-in from Settings, then team projects, records and comments come from 
   assert.equal((await state()).unchanged, unchanged + 1);
 
   const version = data.workspaces[scope].version;
+  const { panelId } = await (await fetch(url('/api/panel'))).json();
+  const chat = (team, profile) => post('/api/chats', { action: 'list', team }, { 'X-Profile': profile });
+  const beforeChat = (await state()).calls.length;
+  assert.equal((await chat(version, 'other-profile')).status, 409);
+  assert.equal((await chat('other-account', panelId)).status, 409);
+  assert.deepEqual((await chat(version, panelId)).body.rooms, [{ id: 'general', name: 'General' }]);
+  assert.deepEqual((await state()).calls.slice(beforeChat), ['POST /api/chats']);
   const otherAccount = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'From an old tab.', project: team, team: 'v' });
   assert.equal(otherAccount.status, 409);
   assert.equal((await state()).records[recordSeed.uuid].comments.length, 1);
@@ -1058,7 +1068,9 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   assert.deepEqual({ ...await people(), avatar: undefined }, { me: 'Alexa', team: ['Alexa', 'Robin Member'], local: ['Alexa'], avatars: ['Alexa'], avatar: undefined });
   await page.locator('.o-me img').waitFor({ state: 'attached' });
   for (const [path, said] of [[`/task/${recordSeed.id}`, 'On it.'], ['/local/task/ON-1', 'Mine too.']]) {
-    await page.goto(url(path));
+    await page.goto(url(path + '#discussion'));
+    await page.getByRole('button', { name: 'Search discussion' }).click();
+    await page.getByRole('searchbox', { name: 'Search discussion' }).fill(said);
     const comment = page.locator('.comment').filter({ hasText: said }).last();
     await comment.getByText('Alexa').waitFor();
     await comment.locator('img.initial').waitFor();

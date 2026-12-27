@@ -1,11 +1,12 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { useGroupWritable } from './about';
+import { ChatContext } from './chat-data';
 import { Modal, overlaid, Pop, Refused, single, Tip, useSend } from './controls';
 import { useDesk, useToastHeight } from './desk';
-import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
+import { agents, chatPage, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
 import { Glyph } from './glyphs';
 import { Search } from './search';
@@ -109,6 +110,8 @@ export function useSideWidth() {
 
 export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<typeof useSideWidth>; drawer: boolean; close: () => void; wordmark: ReactElement; notes?: {shown: boolean; set: (on: boolean) => void}}) {
   const {project, group} = useProjects();
+  const chats = useContext(ChatContext), count = chats?.rooms?.reduce((n, room) => n + room.unread + (room.threadUnread ?? 0), 0);
+  const label = count ? `Chats, ${count} unread` : 'Chats';
   const {main, rest, nodeOf, settings, setSettings, stays} = useShelf();
   const drop = useMoreDrop(), out = useOutDrop();
   const kin = rest.flatMap(n => n.list), more = kin.length + (kin.length === 1 ? ' more project' : ' more projects'), about = nodeOf(settings);
@@ -145,7 +148,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <header><a className="brand" href={placePath({tab: 'today'})} aria-label="Oner home">{wordmark}</a><span className="o-search"><Search/></span>
       <AddProject><button type="button" className="o-round o-plus" aria-label="New project"><Plus size={18}/></button></AddProject></header>
     <nav aria-label="Projects">
-      <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!project && !group ? 'page' : undefined} {...out}>
+      <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!chatPage && !project && !group ? 'page' : undefined} {...out}>
         <i className="o-all"><Layers size={17}/></i><span>All projects</span></a></Tip>
       <hr/>{main.map(n => <Line key={n.id} node={n} rail={rail}/>)}
       {rail && !rest.length && <AddProject><button type="button" className="o-proj" aria-label="New project"><i className="o-all"><Plus size={18}/></i></button></AddProject>}
@@ -153,7 +156,9 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
         <><Tip disabled={all || !told(kin)} side="right" label={told(kin)}><button type="button" className="o-more o-rest" aria-expanded={all} onClick={() => setAll(!all)} {...drop}>{all ? 'Show fewer' : kin.length + ' more'}<ChevronDown size={14}/>{!all && <Sign list={kin}/>}</button></Tip>
           {all && <Rest list={rest}/>}</>)}
     </nav>
-    <footer><SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
+    <footer>{chats && <Tip disabled={!rail} side="right" label={label}><a className="o-proj" aria-label={label} href={chatPage?.href ?? '/chats'} aria-current={chatPage && 'page'}>
+      <i className="o-all"><Glyph name="comment"/></i><span>Chats</span>{!!count && <i className="o-sign"/>}</a></Tip>}
+      <SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
       <i className="o-all"><StickyNote size={17}/></i><span>Notes</span></button></Tip>}<Me/></footer>
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); if (holds()) return; event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}

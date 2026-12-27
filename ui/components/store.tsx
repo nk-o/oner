@@ -232,7 +232,7 @@ function readData() {
   projectData(latest!);
   readLocation();
   const {item, project, group} = projectData(latest!);
-  const now = item ? recordPath(item) : opened || place.project && !project || place.group && !group ? at() : settings === undefined ? placePath(place) : settingsPath(settings);
+  const now = item ? recordPath(item) : location.pathname === '/chats' || opened || place.project && !project || place.group && !group ? at() : settings === undefined ? placePath(place) : settingsPath(settings);
   if (now !== at() || item && !history.state?.record) {
     const entry = item && {behind: behind ?? placePath({project: item.project, tab: 'today'}), record: {uuid: item.uuid, scope: item.scope}};
     history.replaceState({...history.state, ...entry}, '', now + location.hash);

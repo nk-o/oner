@@ -22,18 +22,20 @@ The page has the same addresses on this computer, in Oner Cloud and, after `oner
 | `/group/<name>-<digits>`, with a list as `/backlog` after it | The records of every project the person keeps in a group. |
 | `/task/<id>/<title>`, `/doc/<id>/<title>` | A team record by its id, such as `ONER-30`, or its uuid. |
 | `/local/task/<id>/<title>`, `/local/doc/<id>/<title>` | A personal record. Its id can be the same as a team record's. |
+| `/chats`, `/chats?room=<id>&thread=<id>&message=<id>` | Team chats. `room` selects a channel or direct conversation. Optional `thread` selects a root message, `message` a message in the selected feed. A task link with `#discussion` opens its discussion. |
 | `/settings`, `/settings/<section>` | Settings. |
 
 The words of a name or title only help people read the address: any words, or none, open the same page, which then
 shows the current ones. Other scripts are spelled in Latin letters, so
 `Починить вход` gives `pochinit-vkhod`; a title that has no such spelling, as in Chinese, gives `/task/<id>` alone.
-`agents=1` in the query shows agents' notes. Before 0.20 every page was `/projects` with a query, such as
+`agents=1` includes agent activity in the lists. A task's Discussion always includes grouped agent notes.
+Before 0.20 every page was `/projects` with a query, such as
 `?item=<uuid>&scope=<scope>` or `?project=<id>&tab=backlog`; those addresses are in old messages and keep working.
 
 ## App API
 
 The page reads its token from `<meta name="token">` and its profile from
-`<meta name="draft-profile">`. Every write sends `X-Token`; `/api/projects` also sends
+`<meta name="draft-profile">`. Every write sends `X-Token`; `/api/projects` and `/api/chats` also send
 `X-Profile`. The local server binds to 127.0.0.1 and refuses any other `Host`.
 
 Every account on a computer can reach 127.0.0.1, so the local server answers only a browser that
@@ -52,6 +54,7 @@ to do and every other request answers 401 with an `error`, except the interface'
 | `GET /api/projects?record=<id or uuid>` | `{ item }`, one team record in full without the rest of the snapshot, or 404. `&scope=<scope>` answers 404 for another cloud's record. |
 | `GET /api/projects?images=1` | `{ imageRevision }`, which changes when a local logo or avatar does. |
 | `POST /api/projects` | One change, below. `{ uuid }` or `{ id }` on success, else `{ status, reason, error, conflicts? }`. |
+| `POST /api/chats` | One chat action, below. Available only when the signed-in workspace advertises `chats: true`. |
 | `POST /api/project-media?uuid=&project=` | A file body (image or video up to 50 MiB). `?team=<version>` sends it to Oner Cloud. Answers `{ href }`. |
 | `GET /project-media/personal/<sha256>.<ext>`, `GET /cloud-files/<key>` | A local or team file, with range requests. |
 | `GET /api/cloud`, `POST /api/cloud {action: login|logout}` | `{ status: signed_in|signed_out|expired, address, member, signing? }`. |
@@ -71,7 +74,7 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
   order?: Record<string, number | 'more'>; teamOrder?: Record<string, number | 'more'>;
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
            executor?, priority?, plan?, groupTitle?, place?, visibleTo?, canHide?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
-  workspaces: Record<scope, { name, version, people, avatars, readOnly?, writer?, members?, memberId?, owner? }>;
+  workspaces: Record<scope, { name, version, people, avatars, readOnly?, writer?, members?, memberId?, owner?, chats? }>;
   projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
 }
 ```
@@ -225,6 +228,54 @@ Changes to `POST /api/projects`:
 
 A team change also carries `team`, the workspace `version` from the snapshot, so a page loaded
 for one account never writes as another. Oner Cloud answers only team changes.
+
+### Team chats
+
+Every request carries `action` and `team`, including reads. Cloud requires the app origin and a
+member session or a local Oner grant with explicit chat consent. The local sign-in asks for
+`scope=chats`; declining this optional permission or using a previous grant leaves projects
+available without chats. The local server forwards the request after
+checking the profile and account. The project snapshot, record comments and agent tools never
+carry chat history. A direct conversation belongs to its two members, including in search and
+when following a link. A missing or inaccessible room or message answers 404.
+
+| Action | Fields and result |
+| --- | --- |
+| `list` | `{ rooms }` includes `general`, team channels and this member's direct conversations. |
+| `channel` | `operation` (UUID), `name` (1 to 60 characters after trimming) creates a team channel and returns `{ room }`. |
+| `direct` | `peer` (member id) returns `{ room }`, reusing the same conversation from either side. |
+| `history` | `room`, `thread?` and at most one of `before`, `after`, `around` return a page in chronological order. Without a cursor it ends at the latest message. |
+| `search` | `room?`, `query?` (plain text), `filter?` (`mentions`, `saved`, `tasks` or `threads`), `before?` return a page, newest first. |
+| `send` | `room`, `thread?`, `operation` (UUID), `text` (up to 10,000 characters), `replyTo?`, `task?` (record uuid), `mentions?` (up to 100 member ids) return `{ message }`. Supply text or a task. Only tasks, bugs and ideas shared with the entire team can be linked. |
+| `read` | `room`, `thread?`, `through` (message id) advances this member's read position in that feed, never backwards. |
+| `react` | `room`, `message` (id), `emoji` (👍 ❤️ 🎉 👀 ✅ 😂 🙌 🚀), `on` (boolean) sets this member's reaction. |
+| `save` | `room`, `message` (id), `on` (boolean) sets this member's private bookmark. |
+
+The last three actions return `{ ok: true }`. Retry a send or channel creation with the same
+`operation` and content to get the original result. A page holds `{ messages, older, newer }`,
+at most 50 messages. `before` and `after` exclude the given id; `around` includes it.
+
+Without `thread`, history contains top-level messages only. Supply the id of a top-level
+message in the room to get its replies and a separate `root` on every page. `replyTo` quotes
+another message in the same feed. Quotes, cursors and read positions never cross feeds.
+Search includes replies. The `threads` filter returns roots by latest reply, newest first;
+pass the last root's `threadInfo.latest` as `before` for the next page. `authors` lists up to
+three recent participants. A task card's thread stays in chat and never writes task comments.
+
+```ts
+type Room = { id: string; name: string; peer?: string; unread: number; firstUnread?: number;
+              latest: number; revision: number; threadUnread?: number };
+type Message = { id: number; room: string; author: string; text: string; createdAt: string;
+                 operation: string; replyTo?: number; quote?: { author: string; text: string };
+                 thread?: number; threadInfo?: { count: number; latest: number; lastAt: string;
+                   authors: string[]; unread: number; firstUnread?: number };
+                 task?: string; mentions: string[]; reactions: Record<string, string[]>; saved: boolean };
+```
+
+Authors, mentions and reaction lists use member ids. `latest` is the last message id in that feed or zero.
+Room `unread` excludes replies, counted separately in `threadUnread`. `revision` changes with messages,
+reactions, the reader's saves and thread read positions. `task` disappears from
+history when the record stops being shared with everyone.
 
 ## Cloud API
 

@@ -66,18 +66,27 @@ test('sign-in stores the session privately, and signed out nothing leaves the co
   assert.equal((await fetch(`${f.url}/api/me`, { headers: { authorization: `Bearer ${session.accessToken}` } })).status, 401);
 });
 
-test('signing out while the session is being refreshed stays signed out', async (t) => {
-  const f = await fixture(t, { refreshMs: 500 });
+for (const action of ['sign out', 'sign in again', 'sign in after revocation']) test(`a late refresh cannot undo ${action}`, async (t) => {
+  const f = await fixture(t, { holdRefresh: true });
   await f.signIn();
   const file = join(f.home, '.oner', 'cloud', 'session.json');
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), expiresAt: new Date(0).toISOString() }));
   const listing = spawn(process.execPath, [launcher, 'projects', 'list'], { cwd: f.checkout, env: f.env, stdio: 'ignore' });
   const listed = new Promise((done) => listing.once('exit', done));
-  while (!existsSync(`${file}.lock`)) await new Promise((done) => setTimeout(done, 10));
-  await new Promise((done) => setTimeout(done, 100));
-  rmSync(file);
+  while (!(await f.state()).refreshing) {
+    assert.equal(listing.exitCode, null);
+    await new Promise(done => setTimeout(done, 10));
+  }
+  if (action === 'sign in after revocation') await fetch(`${f.url}/__revoke`);
+  if (action === 'sign out') assert.equal(f.run(launcher, ['logout']).status, 0);
+  else await f.signIn();
+  const current = () => existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).accessToken : null;
+  const expected = current();
+  await fetch(`${f.url}/__resume`);
   await listed;
-  assert.equal(existsSync(file), false);
+  assert.equal(current(), expected);
+  if (action === 'sign out') assert.equal(existsSync(file), false);
+  else assert.ok(f.cli('list').projects.some(p => p.cloud));
 });
 
 test('agents write cloud records once per operation and see stale edits as conflicts', async (t) => {
@@ -156,4 +165,3 @@ test('a session is never sent to another cloud address than the one it was made 
   const moved = spawnSync(process.execPath, [launcher, 'projects', 'list'], { cwd: f.checkout, env: { ...f.env, ONER_CLOUD_URL: 'http://127.0.0.1:9' }, encoding: 'utf8' });
   assert.match(JSON.parse(moved.stdout).warning, /belongs to .*oner login/);
 });
-
