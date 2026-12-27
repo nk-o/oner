@@ -24,7 +24,7 @@ export function Review({changes, close}: {changes: Pending[]; close: () => void}
   const groups = Map.groupBy(list, p => {
     const {status, plan, parentId} = p.changes;
     return status === 'Done' ? 'Close as done' : status === 'Duplicate' ? 'Close as duplicate' : status === 'Canceled' ? 'Cancel' :
-      parentId ? 'parent:' + p.project + ':' + parentId : plan ? 'plan:' + p.project + ':' + plan : 'priority' in p.changes ? 'Set priority' : 'Other';
+      parentId ? 'parent:' + p.project + ':' + parentId : plan ? 'plan:' + p.project + ':' + plan : 'priority' in p.changes ? 'Set priority' : 'title' in p.changes ? 'Rename' : 'plan' in p.changes ? 'Take out of its plan' : 'Other';
   });
   const value = (p: Pending, field: string, v: string | null) => {
     if (field === 'priority') return <><Priority value={v ?? ''}/>{v || 'No priority'}</>;
@@ -78,7 +78,7 @@ export function Review({changes, close}: {changes: Pending[]; close: () => void}
           const open = group.filter(p => !stale.includes(p)), {parentId, plan} = group[0].changes;
           const name = key.startsWith('parent:') ? 'Put under ' + parent(group[0],parentId!) : key.startsWith('plan:') ? 'Move to plan ' + plan : key;
           return <section className="o-section" key={key}><h2><span>{name}</span><small>{group.length}</small>
-            {!!open.length && <button type="button" className="o-chip" onClick={() => void answer(open,true)}>Accept all{open.length > 1 && ' ' + open.length}</button>}</h2>
+            {open.length > 1 && <button type="button" className="o-chip" onClick={() => void answer(open,true)}>Accept all {open.length}</button>}</h2>
             {group.map(p => <article className="o-row" key={proposalKey(p)} data-proposal={proposalKey(p)} tabIndex={-1} aria-label={p.item.title}>
               <Art item={p.item} size={23}/><div>
                 <a href={recordPath(p.item)}>{p.item.title}</a>{several && <small> · {projectLabel(projectFor(p.project)!)}</small>}
