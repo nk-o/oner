@@ -74,7 +74,7 @@ function Repositories({list, save, adder}: {list: Repository[]; save?: SaveRepos
 let linking: Promise<void> | undefined;
 /** The projects it uses and those that use it, each with a few words on what for. A link is kept once, by the project that uses the other. */
 function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[]; writable: boolean}) {
-  const {projects} = useProjects(), {failed, undoable, outdate} = useDesk(), {amend, stays} = useShelf();
+  const {projects} = useProjects(), {failed, outdate} = useDesk(), {amend, stays} = useShelf();
   const [query, find] = useState<string>(), {editing, edit, adder} = useOneForm();
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
   const missing = editing && !project.related?.includes(editing) ? projects.find(p => p.id === editing) : undefined;
@@ -84,8 +84,8 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
   const stop = () => find(undefined), found = useRef<HTMLDivElement>(null);
   // What is found stands under the field, which may be at the very end of the card.
   useLayoutEffect(() => { found.current?.scrollIntoView({block: 'nearest'}); }, [query]);
-  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); linking = save(to, '').then(() => undoable('Linked to ' + to.name, () => save(to, null), [link(to)]), failed); }
-  function drop(to: Project) { const note = said(to); edit(undefined); save(to, null).then(() => undoable('No longer linked to ' + to.name, () => save(to, note)), failed); }
+  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); linking = save(to, '').then(() => {}, failed); }
+  function drop(to: Project) { edit(undefined); save(to, null).catch(failed); }
   // Undo of the link would take these words along, so it goes before they are sent, also where the link itself is still on its way.
   async function write(to: Project, note: string) { await linking; return outdate(link(to), () => save(to, note)); }
   return <>
@@ -126,7 +126,7 @@ function OfProject({project: p}: {project: Project}) {
   const {managing, manage, back} = useManaging();
   const group = groupFor(p.group), ruled = groupFor(ruling(p) ?? undefined), shared = Object.keys(ruled?.rules ?? {}).length, usedBy = projects.filter(o => o.scope === p.scope && o.related?.includes(p.id));
   // Entries of a team project are read apart from the page's data, so they are read again once a change is saved.
-  const save = async (said: Parameters<typeof amend>[1]) => { await amend(p, said); if (p.scope) await load(); };
+  const save = (said: Parameters<typeof amend>[1]) => amend(p, said, p.scope ? {guidance, load} : undefined);
   const rules: Record<string, Rule> = p.scope ? Object.fromEntries(guidance?.rules.map(({key, ...rule}) => [key, rule]) ?? []) : p.rules ?? {}, own = Object.keys(rules).length;
   const repos: Repository[] = [...(p.links ?? []).map(link => ({name: link.title, ...link})), ...(guidance?.repos ?? []).filter(r => !p.links?.some(link => link.title === r.repo)).map(r => ({name: r.repo, role: r.role}))];
   // When the trigger disappears the popover returns focus to an unrelated button. Go on from the plus instead.

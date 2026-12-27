@@ -44,7 +44,7 @@ type Kept = [string, (next: string) => void];
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
 function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; start: ReactNode; to: Kept; mode: Kept}) {
   const {projectFor, workspace, address, drafts} = useProjects();
-  const {create, hold, addNotes, named, unprefixed, home, writable, show} = useDesk();
+  const {create, hold, addNotes, named, unprefixed, home, writable} = useDesk();
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
@@ -87,7 +87,6 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
     if (note) {
       store(null);
       if ((await addNotes([text.trim()])).length) giveBack(values);
-      else show({text: 'Added to your notes'});
       return;
     }
     if (!target || stale) return;

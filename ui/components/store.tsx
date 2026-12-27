@@ -219,16 +219,14 @@ export type Mine = {action: 'next'; uuid: string; after?: string | null; remove?
 export const saveMine = (body: Mine, scope?: string) =>
   post('/api/projects', {...body, ...(scope && {team: state.data!.workspace(scope)?.version})});
 
-// Next has no conditional write. Check its order just before replaying a move, not against the
-// optimistic list on screen, which may already contain several later moves.
-export async function readNext() {
+// Check a replay against the saved values, not the optimistic screen, which may already
+// contain several later moves. A partial snapshot cannot tell a removal from an outage.
+export async function readSnapshot() {
   const known = answered;
   const response = await fetch('/api/projects', {headers: {...headers, ...(known && {'If-None-Match': known.tag})}});
-  if (response.status === 304 && known) return known.data.next ?? [];
-  if (!response.ok) throw new Error('Could not check the order in Next. Try again.');
-  const data: Snapshot = await response.json();
-  if (data.cloudUnavailable) throw new Error('Could not check the order in Next. Try again.');
-  return data.next ?? [];
+  const data: Snapshot | undefined = response.status === 304 ? known?.data : response.ok ? await response.json() : undefined;
+  if (!data || data.cloudUnavailable) throw new Error('Could not check the latest changes. Try again.');
+  return data;
 }
 
 // The person's own agent reads one request and answers where it belongs; nothing is saved by it.

@@ -2,7 +2,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { atEnd, Refused, useOneForm, useSend } from './controls';
-import { useDesk } from './desk';
 import { place, placePath, type Project, type Rule, type Workspace } from './model';
 import { seat, useShelf, type Node } from './shelf';
 import { navigate, organize } from './store';
@@ -51,8 +50,8 @@ function EditRule({rule, hint, save, close}: {rule?: Rule; hint: string; save: (
   const [mandatory,setMandatory] = useState(rule?.mandatory ?? false);
   const [when,setWhen] = useState(rule?.when ?? '');
   const [was] = useState({text, mandatory, when});
-  const {busy, error, send} = useSend(), {undoable} = useDesk();
-  const put = (next: Rule | null) => void send(async () => { await save(next); if (rule && !next) undoable('Rule removed', () => save(rule)); close(); });
+  const {busy, error, send} = useSend();
+  const put = (next: Rule | null) => void send(async () => { await save(next); close(); });
   return <form className="edit-project" data-dirty={text !== was.text || mandatory !== was.mandatory || when !== was.when ? '' : undefined} onSubmit={event => { event.preventDefault(); put({...rule, text: text.trim(), mandatory, when: when.trim() || undefined}); }}>
     <textarea aria-label="Rule" placeholder={hint} value={text} maxLength={10000} autoFocus onFocus={atEnd} readOnly={busy} onChange={event => setText(event.target.value)}/>
     <input aria-label="When it applies" placeholder="When it applies, optional" value={when} maxLength={1000} readOnly={busy} onChange={event => setWhen(event.target.value)}/>

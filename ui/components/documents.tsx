@@ -4,7 +4,7 @@ import { Ellipsis, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { useAway } from './controls';
 import { Act } from './choose';
-import { age, paper, useDesk, type Naming } from './desk';
+import { age, paper, useDesk, type Naming, type Replay } from './desk';
 import { Calm, carried, carry, Fold, Row, Section, useBelow } from './list';
 import { archived, place, placePath, recordKey, useProjects, type RecordItem, type Snapshot } from './model';
 import { Mark } from './rows';
@@ -19,29 +19,52 @@ const sectionsOf = ({projects, items}: Pick<Snapshot, 'projects' | 'items'>, id?
 
 /** The sections of a project's documents and what a person does to them; none where the server does not keep them. */
 export function useSections(id?: string) {
-  const {items, projects, projectFor, workspace} = useProjects(), {writable, show, set, restore, arrange, writes, setNaming} = useDesk();
+  const {items, projects, projectFor, workspace} = useProjects(), {writable, show, set, restore, arrange, writes, setNaming, track} = useDesk();
   const project = projectFor(id ?? ''), inside = items.filter(i => i.project === id && paper(i));
   const list = sectionsOf({projects, items}, id);
   const editable = !!project?.sections && writable.includes(project);
-  // Under a new name a document keeps its place; among other ones it comes first.
-  const moved = (i: RecordItem, to: string | null, others: string[]) => ({...i, groupTitle: to ?? undefined, ...(i.place !== undefined && (to === null || others.includes(to)) && {place: null})});
-  /** Saves the whole list, then says so and offers to take it back. */
-  async function write(sections: string[], renamed: Record<string, string | null> = {}, text = '', undo?: () => void) {
-    // An Undo offered for an earlier write knows the sections as they were before this one.
-    show(null);
-    const mine = ++writes.current;
-    try {
-      await change(data => { const others = sectionsOf(data, id); return {...data,
-        projects: data.projects.map(p => p.id === id ? {...p, sections} : p),
-        items: data.items.map(i => i.project === id && paper(i) && i.groupTitle && Object.hasOwn(renamed, i.groupTitle) ? moved(i, renamed[i.groupTitle], others) : i)}; },
-        () => post('/api/projects', {action: 'sections', project: id, sections, renamed, ...(project!.scope && {team: workspace(project!.scope)!.version})}));
-      if (text && mine === writes.current) show({text, undo});
-      return true;
-    } catch (error) { show({text: (error as Error).message, alert: true}); }
+  // Under a new name a document keeps its place. Deleting a section clears it, even in the archive.
+  const moved = (i: RecordItem, groupTitle?: string) => ({...i, groupTitle, ...(!groupTitle && i.place !== undefined && {place: null})});
+  async function write(sections: string[], text: string, from?: string, to?: string, silent = false) {
+    writes.current++;
+    const papers = from ? inside.filter(i => i.groupTitle === from) : [];
+    const places = new Map(papers.map(i => [recordKey(i), i.place]));
+    const save = (sections: string[], from?: string, to?: string) => post('/api/projects', {action: 'sections', project: id, sections,
+      renamed: from ? {[from]: to ?? null} : {}, ...(project!.scope && {team: workspace(project!.scope)!.version})});
+    function replay(before: string[], after: string[], old?: string, name?: string): Replay {
+      // Only the documents that lost their section belong in it again, not everything under No section.
+      let added = false;
+      const back = !old && name && papers.length ? restore(papers.map(i => moved(i)), papers, async () => {
+        if (!added) await save(after);
+        added = true;
+      }) : undefined;
+      // A deleted section comes back in several writes. Don't show its contents until they are back.
+      return {apply: back ? undefined : data => {
+        const next = {...data, projects: data.projects.map(p => p.id === id ? {...p, sections: after} : p)};
+        if (!old) return next;
+        return {...next, items: data.items.map(i => i.project === id && paper(i) && i.groupTitle === old ? moved(i, name) : i)};
+      }, async send(data) {
+        // The server replaces the whole list and moves every document with the old name.
+        const current = data.projects.find(p => p.id === id)?.sections;
+        const members = old ? data.items.filter(i => i.project === id && paper(i) && i.groupTitle === old) : [];
+        if (JSON.stringify(current) !== JSON.stringify(added ? after : before) || old && (members.length !== papers.length ||
+            members.some(i => !places.has(recordKey(i)) || !name && i.place !== places.get(recordKey(i))))) {
+          throw Object.assign(new Error('Sections changed elsewhere. The newer changes were kept.'), {status: 409});
+        }
+        if (!back) return save(after, old, name);
+        await back.send(data);
+        added = false;
+      }};
+    }
+    const undo = replay(sections, list, to, from), redo = replay(list, sections, from, to);
+    const saving = change(redo.apply!, () => save(sections, from, to));
+    track(text, saving, undo, redo, {wait: true, silent});
+    try { await saving; return true; }
+    catch (error) { show({text: (error as Error).message, alert: true}); }
   }
   /** Files documents in a section. A new one comes last and stays when they leave it. */
   function file(papers: RecordItem[], to: string) {
-    const added = to && !list.includes(to) ? write([...list, to], {}, papers.length ? '' : to + ' added', () => void write(list, {[to]: null})) : undefined;
+    const added = to && !list.includes(to) ? write([...list, to], to + ' added', undefined, to, !!papers.length) : undefined;
     if (papers.length) void set(papers, 'groupTitle', to);
     return added;
   }
@@ -50,7 +73,7 @@ export function useSections(id?: string) {
     const {from, papers = []} = naming;
     if (!to || to === from) return true;
     if (list.includes(to) && !papers.length) { show({text: 'There is already a section ' + to, alert: true}); return false; }
-    const saving = from === undefined ? file(papers, to) : write(list.map(other => other === from ? to : other), {[from]: to}, 'Renamed to ' + to, () => void write(list, {[to]: from}));
+    const saving = from === undefined ? file(papers, to) : write(list.map(other => other === from ? to : other), 'Renamed to ' + to, from, to);
     // A refusal puts the words back on this page, never over a newer name.
     const mine = writes.current, page = document.querySelector('.o-page');
     void saving?.then(saved => {
@@ -59,18 +82,14 @@ export function useSections(id?: string) {
     return true;
   }
   function remove(name: string) {
-    const papers = inside.filter(i => i.groupTitle === name);
-    void write(list.filter(other => other !== name), {[name]: null}, name + ' deleted' + (papers.length ? ', its documents stay' : ''),
-      async () => {
-        if (!await write(list)) return;
-        void restore(papers.map(item => ({item, changes: {groupTitle: null}, before: {groupTitle: name}})));
-      });
+    const full = inside.some(i => i.groupTitle === name);
+    void write(list.filter(other => other !== name), name + ' deleted' + (full ? ', its documents stay' : ''), name);
   }
   /** Puts a section right before another one, or after it. */
   function move(name: string, target: string, after: boolean) {
     const rest = list.filter(other => other !== name);
     const next = rest.toSpliced(rest.indexOf(target) + Number(after), 0, name);
-    if (next.some((other, at) => other !== list[at])) void write(next, {}, name + ' moved', () => void write(list));
+    if (next.some((other, at) => other !== list[at])) void write(next, name + ' moved');
   }
   // An Oner Cloud from before places names none, and there a document only changes its section.
   const placed = editable && inside.some(i => i.place !== undefined);

@@ -86,14 +86,14 @@ export function Manage({project, node, writable, rail, telling, done}: {project?
   const told = Object.keys(said).length > 0, opened = shared && members.value !== members.was;
   const save = (event: FormEvent) => { event.preventDefault(); void send(async () => {
     if (told) {
-      await (project ? amend(project, said, {name: name.was, description: description.was}) : edit(node!.id, said));
+      await (project ? amend(project, said, {before: {name: name.was, description: description.was}}) : edit(node!.id, said, rail));
       // If access is refused, retry only that change.
       name.reset();
       description.reset();
     }
     if (opened) await organize({action: 'access', project: project.id, team: team.version, members: members.value});
     if (!rail) done();
-    if (!latest.current?.undo) show({text: 'Saved'});
+    if (!told && !latest.current?.undo) show({text: 'Saved'});
   }); };
   return <>{!rail && <header><Tip label="Back"><button type="button" className="o-round" autoFocus={!telling} aria-label="Back" onClick={() => { if (!stays()) done(); }}><ArrowLeft size={18}/></button></Tip></header>}
     <div className="o-ident"><span className="o-big">{project ? <Mark id={project.id}/> : <Cover node={node!}/>}</span>

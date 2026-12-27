@@ -48,14 +48,13 @@ export function Note({to, was, drop, save, close}: {to: Project; was: string; dr
 export type Repository = {name: string; role?: string; url?: string};
 export type SaveRepository = (repos: Record<string, {role?: string} | null>) => Promise<unknown>;
 export function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: SaveRepository; close: () => void}) {
-  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), {undoable, outdate} = useDesk(), {project} = useProjects(), dirty = !!name || role !== (repo?.role ?? '');
+  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), {outdate} = useDesk(), {project} = useProjects(), dirty = !!name || role !== (repo?.role ?? '');
   // Added once more, a repository would lose what is said about it.
   const put = (value: {role?: string} | null) => void send(async () => {
-    const typed = repositoryName(name) ?? '', here = project!.id + ' ';
+    const typed = repo?.name ?? repositoryName(name) ?? name.trim();
     if (!repo && others.includes(typed)) throw new Error('This project already has this repository.');
     // Undo of its removal would put back what was said about it before.
-    await outdate(here + typed, () => save({[repo?.name ?? name.trim()]: value}));
-    if (repo && !value) undoable('Repository removed', () => save({[repo.name]: {role: repo.role ?? ''}}), [here + repo.name]);
+    await outdate(project!.id + ' ' + typed, () => save({[typed]: value}));
     close();
   });
   const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
@@ -67,7 +66,7 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
     <Refused error={error}/></form>;
 }
 
-type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; role: string}[]; tasks: {goal: string; repo: string; status: string; next?: string}[]};
+export type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; role: string}[]; tasks: {goal: string; repo: string; status: string; next?: string}[]};
 // What was read stays for this visit, so the sidebar stands at once when a person comes back to the project. It is kept apart from the sidebar, because an Undo may be pressed once that has gone or stands anew.
 const known = new Map<string, Guidance & {turn: number} | null | undefined>(), turns = new Map<string, number>(), watchers = new Set<() => void>();
 const watch = (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; };
@@ -78,6 +77,7 @@ async function read(id: string) {
   if (known.get(id) === null) keep();
   const data = await request<Guidance>('workspace?' + new URLSearchParams({project: id.split(':').at(-1)!})).catch(() => null), was = known.get(id);
   if (data ? turn > (was?.turn ?? 0) : !was && turn === turns.get(id)) keep(data && {...data, turn});
+  return data;
 }
 /** What a team project says to agents, read anew each time its details open; null when it could not be read. */
 export function useGuidance(project: Project) {

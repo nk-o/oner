@@ -1,11 +1,12 @@
 // The project list as the person keeps it: the team's order and groups with their own changes, and what stays out of sight.
 import { createContext, useContext, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronRight, Ellipsis, Lock, Wrench } from 'lucide-react';
+import type { Guidance } from './about';
 import { Pop, Tip } from './controls';
-import { day, isLive, open, time, useDesk, waiting, working } from './desk';
-import { kept, others, placePath, useProjects, type Group, type Project, type Rank, type Rule, type Snapshot } from './model';
+import { day, isLive, open, time, useDesk, waiting, working, type Replay } from './desk';
+import { kept, others, place, placePath, useProjects, type Group, type Project, type Rank, type Rule, type Snapshot } from './model';
 import { Mark, Portrait } from './rows';
-import { change, post } from './store';
+import { change, navigate, post } from './store';
 
 export type Entry = Project & {asks: number; live: boolean};
 /** One place in the list: a project, or a group with the projects in it. */
@@ -77,14 +78,127 @@ const amended = (p: Project, {uses = {}, rules, repos = {}, ...said}: Said): Pro
   related: [...(p.related ?? []).filter(id => uses[id] !== null), ...Object.keys(uses).filter(id => uses[id] !== null && !p.related?.includes(id))], usesFor: merged(p.usesFor, uses),
   links: [...(p.links ?? []).filter(link => !Object.hasOwn(repos, link.title)), ...Object.entries(repos).flatMap(([title, repo]) => repo ? [{...p.links?.find(link => link.title === title), title, url: 'https://' + title, ...repo}] : [])]});
 
+const write = ({workspaces}: Snapshot, body: object, id: string) => {
+  const scope = scopeOf(id);
+  return post('/api/projects', {operation: crypto.randomUUID(), ...body, ...(scope && {team: workspaces[scope].version})});
+};
+function conflict(): never { throw Object.assign(new Error('The projects changed meanwhile.'), {status: 409}); }
+// Compare a rule independently of property order and omitted defaults. Keep its actual roles and conditions for the write.
+const valueOf = (value: unknown) => JSON.stringify(value, (_, v) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+  if (typeof v.text === 'string') v = {mandatory: false, roles: [], ...v};
+  return Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]]));
+});
+type Details = {before?: {name: string; description: string}; guidance?: Guidance | null; load?: () => Promise<Guidance | null>};
+
+// Each part says what changed if the next one is refused. A retry can then resume at the first unsaved part.
+function parts(data: Snapshot, {make, drop, into = [], order = {}, still = {}}: Move) {
+  const homes = new Map(into), bodies: [object, string, Move][] = [];
+  if (make) {
+    const {id, name, description, rules} = make;
+    bodies.push([{action: 'group', operation: operationOf(id), name, description, projects: into.map(([id]) => id)}, id, {make: {...make, rules: {}}, into}]);
+    // Local creation starts with no rules, even when bringing a group back.
+    if (Object.keys(rules).length) bodies.push([{action: 'group', id, rules}, id, {make}]);
+  }
+  if (drop) bodies.push([{action: 'group', id: drop, remove: true}, drop, {drop}]);
+  if (!make) for (const [project, group] of into) bodies.push([{action: 'regroup', project, group}, project, {into: [[project, group]]}]);
+  // Each place is kept where its project is. They go last: when the rest is refused, the list stays as it was.
+  for (const [scope, ids] of Map.groupBy(Object.keys({...order, ...still}), scopeOf)) {
+    if (scope && (!data.workspaces[scope]?.version || data.workspaces[scope].readOnly)) continue;
+    const here = (places: Order) => Object.fromEntries(ids.filter(id => id in places).map(id => [id, places[id]]));
+    // The group each rank is given in: when its owner has moved the project since, the rank says nothing there.
+    const within = Object.fromEntries(data.projects.filter(p => ids.includes(p.id)).map(p => {
+      const group = homes.has(p.id) ? homes.get(p.id) : p.group;
+      return [p.id, group && group !== drop ? group : null];
+    }));
+    const places = here({...still, ...order});
+    bodies.push([{action: 'order', ...(scope ? {order: here(order), standing: here(still), within} : {order: places})}, ids[0], {order: places}]);
+  }
+  return bodies;
+}
+
+async function sendParts(data: Snapshot, bodies: ReturnType<typeof parts>, progress?: (result: Move) => void) {
+  for (const [index, [body, id, result]] of bodies.entries()) try {
+    await write(data, body, id);
+    progress?.(result);
+  } catch (error) {
+    if (!index) throw error;
+    const unsaved = bodies.slice(index).flatMap(([, , part]) => Object.keys(part.order ?? {}));
+    throw Object.assign(new Error('Only a part of this was saved. ' + (error as Error).message), {partly: true, unsaved});
+  }
+}
+
+// A move only owns the ranks and memberships it changed. Before dropping a group also check everything deletion would take along.
+function moveReplay(start: Snapshot, next: Move, reverse: Move): Replay {
+  const group = next.make?.id ?? next.drop;
+  const ids = [...new Set([...Object.keys({...next.order, ...next.still, ...reverse.order, ...reverse.still}),
+    ...(next.into ?? []).map(([id]) => id), ...(reverse.into ?? []).map(([id]) => id), ...(group ? [group] : [])])];
+  const positions = (data: Snapshot) => JSON.stringify(ids.map(id => {
+    const p = data.projects.find(p => p.id === id);
+    return p || data.groups?.some(g => g.id === id) ? [p?.group, follows(data, id) ? null : data.order?.[id]] : null;
+  }));
+  const details = (g: Group) => valueOf([g.name, g.description, g.rules, g.logo?.src, !!g.personal]);
+  const initial = positions(start);
+  let done = 0, expected = initial, made: Group | undefined;
+  return {apply: data => moved(data, next), send: async data => {
+    if (positions(data) !== expected || next.into?.some(([, id]) => id && id !== group && !data.groups?.some(g => g.id === id))) conflict();
+    const current = group && data.groups?.find(g => g.id === group), wanted = done ? made : reverse.make;
+    if (current && (!wanted || details(current) !== details(wanted) || data.projects.filter(p => p.group === group).length !== (next.make ? next : reverse).into?.length)) conflict();
+    await sendParts(data, parts(data, next).slice(done), part => {
+      done++;
+      made = part.make ?? made;
+      data = moved(data, part);
+      expected = positions(data);
+    });
+    if (next.drop && place.group === next.drop) navigate('/');
+    done = 0;
+    made = undefined;
+    expected = initial;
+  }};
+}
+
+// Only the changed fields, or one entry by its key. An empty note is a link; null means no link.
+function fields(p: Project, patch: Said, guidance?: Guidance | null): Said {
+  if (patch.uses) {
+    const [id] = Object.keys(patch.uses);
+    return {uses: {[id]: p.related?.includes(id) ? p.usesFor?.[id] ?? '' : null}};
+  }
+  if (patch.repos) {
+    const [key] = Object.keys(patch.repos), repo = guidance?.repos.find(r => r.repo === key) ?? p.links?.find(link => link.title === key);
+    return {repos: {[key]: repo ? {role: repo.role ?? ''} : null}};
+  }
+  if (patch.rules) {
+    const [key] = Object.keys(patch.rules), rule = guidance?.rules.find(r => r.key === key);
+    if (!rule) return {rules: {[key]: p.rules?.[key] ?? null}};
+    const {key: _, ...details} = rule;
+    return {rules: {[key]: details}};
+  }
+  return {...('name' in patch && {name: p.name}), ...('description' in patch && {description: p.description ?? ''})};
+}
+
+function fieldReplay(action: 'project' | 'group', id: string, expected: Said, next: Said, load?: Details['load']): Replay {
+  return {send: async data => {
+    const current = (action === 'project' ? data.projects : data.groups)?.find(p => p.id === id);
+    if (!current || current.readOnly || Object.keys(next.uses ?? {}).some(to => !data.projects.some(p => p.id === to))) conflict();
+    // The snapshot omits team rules and can omit a repository that is not a web link. Never fall back to the sidebar cache here.
+    const guidance = await load?.();
+    if (guidance === null) throw new Error('Could not check the latest changes. Try again.');
+    if (valueOf(fields(current, expected, guidance)) !== valueOf(expected)) conflict();
+    const before = !current.scope && action === 'project' && ('name' in next || 'description' in next) ? {name: current.name, description: current.description} : undefined;
+    await write(data, {action, id, ...next, before}, id);
+    await load?.();
+  }};
+}
+
 /** The form with words that are not saved: of a new project, of the open settings of a group, or in a project's details. `but` is the one that asks. */
 const unsaved = (but?: Element) => [...document.querySelectorAll(':is(.o-setup,.o-beside,.o-flyout) [data-dirty]')].find(form => form !== but);
 
 function useShelfState() {
   const data = useProjects(), {items, projects, project, group: page, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
-  const {show, toast} = useDesk();
-  // `leaving` holds the groups whose deletion is on its way, `last` the last move that offers Undo.
-  const held = useRef<string[]>([]), leaving = useRef(new Set<string>()), last = useRef<{text: string; about: (string | null | undefined)[]; undo: () => void}>(undefined);
+  const {show, toast, track} = useDesk();
+  // `leaving` holds the groups whose deletion is on its way.
+  const held = useRef<string[]>([]), leaving = useRef(new Set<string>());
+  const naming = useRef<Move>(undefined), moving = useRef<ReturnType<typeof track>>(undefined);
   const [settings, set] = useState<string>();
   const queued = new Set(next.map(n => (n.scope ?? '') + n.uuid));
   const byProject = Map.groupBy(items, i => i.project);
@@ -118,7 +232,7 @@ function useShelfState() {
 
   function setSettings(id?: string) {
     const form = id === settings ? undefined : unsaved();
-    if (!form) set(id);
+    if (!form) { if (id !== settings) naming.current = undefined; set(id); }
     else if (id || !toast?.undo) warn(form);
   }
   const warn = (form: Element) => show({unsaved: form, text: 'Unsaved changes in ' + (form.closest('.o-setup:not(.o-slip)') ? 'the new project' : (nodeOf(settings) ?? project ?? page)?.name)});
@@ -130,23 +244,28 @@ function useShelfState() {
     return true;
   }
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;
-  const write = (body: object, id: string) => post('/api/projects', {operation: crypto.randomUUID(), ...body, ...(scopeOf(id) && {team: workspace(scopeOf(id))!.version})});
   const send = (next: Move, run: typeof change = change) => {
-    const {make, drop, into = [], order = {}, still = {}} = next, homes = new Map(into), bodies: [object, string][] = [];
-    if (make) bodies.push([{action: 'group', operation: operationOf(make.id), name: make.name, projects: into.map(([id]) => id)}, make.id]);
-    if (drop) bodies.push([{action: 'group', id: drop, remove: true}, drop]);
-    if (!make) for (const [project, group] of into) bodies.push([{action: 'regroup', project, group}, project]);
-    // Each place is kept where its project is: on this computer, or in the person's Oner Cloud. They go last: when
-    // the rest is refused, the list stays as it was.
-    for (const [scope, ids] of Map.groupBy(Object.keys({...order, ...still}), scopeOf)) {
-      const here = (places: Order) => Object.fromEntries(ids.filter(id => id in places).map(id => [id, places[id]]));
-      // The group each rank is given in: when its owner has moved the project since, the rank says nothing there.
-      const within = Object.fromEntries(ids.filter(projectFor).map(id => { const group = homes.has(id) ? homes.get(id) : projectFor(id)!.group; return [id, group && group !== drop ? group : null]; }));
-      if (canMove(scope)) bodies.push([{action: 'order', ...(scope ? {order: here(order), standing: here(still), within} : {order: here({...still, ...order})})}, ids[0]]);
-    }
-    return run(data => moved(data, next), async () => { for (const body of bodies) try { await write(...body); } catch (error) {
-      throw body === bodies[0] ? error : Object.assign(new Error('Only a part of this was saved. ' + (error as Error).message), {partly: true}); } }, bodies.length > 1);
+    const bodies = parts(data, next);
+    return run(data => moved(data, next), () => sendParts(data, bodies), bodies.length > 1);
   };
+  function trackMove(text: string, saving: Promise<unknown>, next: Move, back: Move, about: (string | null | undefined)[], silent = false) {
+    const undo = moveReplay(moved(data, next), back, next), redo = moveReplay(data, next, back);
+    // In the initial move, membership goes first, then ranks by workspace. A refused rank is not part of the step.
+    const saved = saving.catch(error => {
+      if (!error.partly) return false;
+      for (const id of error.unsaved) {
+        delete next.order?.[id];
+        delete next.still?.[id];
+        if (!scopeOf(id) || !next.into?.some(([project]) => project === id) && !back.into?.some(([project]) => project === id)) {
+          delete back.order?.[id];
+          delete back.still?.[id];
+        }
+      }
+      Object.assign(undo, moveReplay(moved(data, next), back, next));
+      Object.assign(redo, moveReplay(data, next, back));
+    });
+    return track(text, saved, undo, redo, {wait: true, silent, about});
+  }
   // The first move keeps the list as it stands: from then on nothing comes or goes in it by itself.
   const standing: Order = placed.length ? {} : Object.fromEntries([...rest.map(n => [n.id, 'more']), ...ids.map((id, i) => [id, i + 1])]);
   const ranks = {...order, ...standing} as Record<string, Rank>;
@@ -156,7 +275,7 @@ function useShelfState() {
     const [still, order] = [true, false].map(side => Object.fromEntries(Object.entries(places).filter(([id]) => (!chosen.includes(id) && teamOrder[id] === undefined) === side)));
     return {still, order};
   };
-  /** Shows a move of the `chosen` ones at once. With words for it the message offers Undo, which puts back what this move changed. */
+  /** Shows a move of the `chosen` ones at once, and offers Undo once all parts have been saved. */
   function move(chosen: string[], {order: places, ...rest}: Move, text?: string) {
     // Among other projects a place that fits as it is must be saved too, or it would go on following the team's.
     const fitting = Object.fromEntries((rest.into ?? []).filter(([id]) => ranks[id] !== undefined).map(([id]) => [id, ranks[id]]));
@@ -165,13 +284,14 @@ function useShelfState() {
     const was = Object.fromEntries(Object.keys({...next.still, ...next.order}).filter(id => id !== next.make?.id).map(id => [id, order[id] === undefined || follows(data, id) ? null : order[id]]));
     const back: Move = {...placing(was, [...chosen, ...Object.keys(was).filter(id => was[id] === null)]), drop: next.make?.id,
       into: (next.into ?? []).filter(([id]) => !next.make || projectFor(id)?.group || projectFor(id)?.teamGroup).map(([id]) => [id, projectFor(id)?.group ?? null])};
-    // Once a group is deleted, a move of it, into it or out of it has nowhere to go back to, also one that is saved only then.
     const about = [...chosen, ...(next.into ?? []).flatMap(([id, group]) => [group, projectFor(id)?.group])];
-    send(next).then(() => {
-      if (!text) return;
-      last.current = {text, about, undo: () => { show(null); send(back).catch(failed); }};
-      if (!about.some(id => id && leaving.current.has(id))) show(last.current);
-    }, failed);
+    if (!next.make && !next.into?.length && !Object.keys(was).length) return;
+    const saving = send(next);
+    const notice = trackMove(text ?? (projectFor(chosen[0]) ? 'Project moved' : 'Group moved'), saving, next, back, about);
+    naming.current = next.make ? next : undefined;
+    moving.current = notice;
+    saving.catch(error => error.partly ? show({...notice, text: error.message, alert: true}) : failed(error))
+      .finally(() => { if (moving.current === notice) moving.current = undefined; });
   }
   // The ranks in a group start from its own, so projects that leave it when its owner deletes it stay near its place.
   const inGroup = (group: Node, list: string[], loose: string[]) => ranked(list, loose, ranks, typeof ranks[group.id] === 'number' ? Number(ranks[group.id]) : 1e6, 1 / (list.length + 1));
@@ -220,7 +340,7 @@ function useShelfState() {
     const from = nodeOf(id)!;
     move([id], {order: ranked(beside(ids, id, from.id, 'after'), [id], ranks), into: [[id, null]]}, 'Taken out of ' + from.name);
   }
-  const keep = (id: string) => move([id], {order: ranked([...ids, id], [id], ranks)});
+  const keep = (id: string) => move([id], {order: ranked([...ids, id], [id], ranks)}, 'Kept in the main list');
   function hide(id: string) { move([id], {order: {[id]: 'more'}}, 'Kept under More'); }
   function step(id: string, by: -1 | 1) {
     const list = siblings(id), target = list[list.indexOf(id) + by];
@@ -248,15 +368,26 @@ function useShelfState() {
     // Oner Cloud does not know what stands here from elsewhere, so whatever is closer before the group than its projects land makes room.
     const first = Math.min(...out.map(one => Number(team[one]))), close = same && at > 0 ? ids.slice(0, at).filter(one => scopeOf(one) !== scopeOf(id) && Number(ranks[one]) >= first) : [];
     const room = placing(close.length ? ranked(ids.toSpliced(at, 1, ...out), close, {...ranks, ...team}) : {}, close);
-    if (toast?.about?.includes(id)) show(null); else last.current = undefined;
+    const pending = moving.current?.about?.includes(id) ? moving.current : undefined;
+    const previous = toast?.about?.includes(id) && toast.undo ? toast : pending;
+    if (previous) show(null);
     leaving.current.add(id);
     const onPage = page?.id === id, answered = new AbortController();
     // Refused, it comes back with its settings, but not over what the person went on to meanwhile.
     if (!onPage) addEventListener('focusin', ({target}) => { if (!(target as Element).closest('.o-setup')) set(undefined); }, {signal: answered.signal});
-    return send({drop: id, team, still: {...still, ...room.still}, order: {...own, ...back, ...(same && all(out, null)), ...room.order}}, onPage ? settled : change).catch(error => {
+    const next = {drop: id, team, still: {...still, ...room.still}, order: {...own, ...back, ...(same && all(out, null)), ...room.order}};
+    const saving = send(next, onPage ? settled : change), group = nodeOf(id)!.group!;
+    let notice: ReturnType<typeof track> | undefined;
+    // Reusing the operation recovers the id, and on this computer the logo stored under it. Cloud can only create a personal group without a logo.
+    if (/(?:^|:)g-[a-f0-9]{32}$/.test(id) && (!group.scope || group.personal && !group.logo?.src && list.length <= 500)) {
+      const was = Object.fromEntries([id, ...Object.keys({...next.still, ...next.order})].map(one => [one, follows(data, one) ? null : order[one] ?? null]));
+      const restore: Move = {make: group, into: list.map(p => [p.id, id]), order: was};
+      notice = trackMove('Group deleted', saving, next, restore, [id], !!pending);
+    }
+    return saving.catch(error => {
       // Refused, the group stays, so a move of it, into it or out of it can be undone after all.
-      const move = !error.partly && last.current?.about.includes(id) ? last.current : undefined;
-      if (move || error.partly || !form.current?.closest('[data-open]')) show({text: move ? error.message.replace(/\.?$/, '. ') + move.text : error.message, alert: true, undo: move?.undo, about: [id, ...(move?.about ?? [])]});
+      const move = error.partly ? notice : previous;
+      if (move || error.partly || !form.current?.closest('[data-open]')) show({...move, text: !error.partly && move ? error.message.replace(/\.?$/, '. ') + (move.action ?? move.text) : error.message, alert: true});
       throw error;
     }).finally(() => { answered.abort(); leaving.current.delete(id); });
   }
@@ -265,14 +396,41 @@ function useShelfState() {
     let done = false;
     return change(data => done ? apply(data) : data, async () => { const result = await send(); done = true; return result; }, asks);
   }
-  /** Changes what a group says for its projects; a rule given as null goes. */
-  const edit = (id: string, {rules, ...said}: {name?: string; description?: string; rules?: Record<string, Rule | null>}) => (rules ? settled : change)(data => ({...data, groups: data.groups?.map(g => g.id !== id ? g :
-    {...g, ...said, rules: Object.fromEntries(Object.entries({...g.rules, ...rules}).filter((entry): entry is [string, Rule] => !!entry[1]))})}),
-    () => write({action: 'group', id, ...said, rules}, id));
 
-  /** Changes what a project says and which others it uses; a link, a rule or a repository given as null goes. */
-  const amend = (p: Project, said: Said, before?: object) => (said.rules || said.repos ? settled : change)(data => ({...data, projects: data.projects.map(one => one.id === p.id ? amended(one, said) : one)}),
-    () => write({action: 'project', id: p.id, ...said, before}, p.id));
+  function remember(action: 'project' | 'group', p: Project, said: Said, saving: Promise<unknown>, {guidance, load}: Details = {}) {
+    const was = fields(p, said, guidance), {id} = p, [key] = Object.keys(said.uses ?? said.repos ?? said.rules ?? {});
+    const after = said.repos?.[key] ? {repos: {[key]: {role: said.repos[key].role ?? ''}}} :
+      action === 'project' && p.scope && said.description !== undefined && !said.description.trim() ? {...said, description: ''} : said;
+    if (valueOf(was) === valueOf(after)) return;
+    const note = !!said.uses && said.uses[key] !== null && was.uses![key] !== null;
+    const text = said.uses ? (note ? 'Link updated' : (said.uses[key] === null ? 'No longer linked to ' : 'Linked to ') + projectFor(key)!.name) :
+      said.rules ? 'Rule ' + (!said.rules[key] ? 'removed' : was.rules![key] ? 'updated' : 'added') :
+      said.repos ? 'Repository ' + (!said.repos[key] ? 'removed' : was.repos![key] ? 'updated' : 'added') : 'Saved';
+    const about = key ? [id, id + ' ' + key] : [id];
+    // A link's first explanation supersedes the corresponding Undo, without another message.
+    const silent = note && !was.uses![key];
+    if (silent) show(null);
+    track(text, saving, fieldReplay(action, id, after, was, load), fieldReplay(action, id, was, after, load), {wait: true, silent, about});
+  }
+
+  function edit(id: string, patch: Pick<Said, 'rules' | 'name' | 'description'>, rail?: boolean) {
+    const {rules, ...said} = patch, group = data.groupFor(id)!;
+    const saving = (rules ? settled : change)(data => ({...data, groups: data.groups?.map(g => g.id !== id ? g : {...g, ...said, rules: merged(g.rules, rules)})}),
+      () => write(data, {action: 'group', id, ...patch}, id));
+    // Naming the new group in the form that opened with it is part of making it. Redo brings it back by that name.
+    const creating = naming.current;
+    naming.current = undefined;
+    if (rail && said.name && creating?.make?.id === id) return saving.then(() => { creating.make = {...creating.make!, ...said}; });
+    remember('group', group, patch, saving);
+    return saving;
+  }
+
+  function amend(p: Project, said: Said, details: Details = {}) {
+    const saving = (said.rules || said.repos ? settled : change)(data => ({...data, projects: data.projects.map(one => one.id === p.id ? amended(one, said) : one)}),
+      () => write(data, {action: 'project', id: p.id, ...said, before: details.before}, p.id));
+    remember('project', p, said, saving, details);
+    return saving.then(() => details.load?.());
+  }
 
   /** The teams whose order this person's list differs from. The owner sets it for everyone, and whoever there is one for can go back to it. */
   const own = Object.keys(workspaces).filter(scope => canMove(scope) && workspace(scope)!.owner && (groups.some(g => g.scope === scope && g.personal) ||
@@ -286,12 +444,12 @@ function useShelfState() {
     const next = Object.fromEntries(team.flatMap(n => [[n.id, ids.includes(n.id) ? places[n.id] : 'more'], ...(n.group ? n.list.map(p => [p.id, places[p.id]]) : [])])) as Record<string, Rank>;
     const homes = Object.fromEntries(entries.filter(p => p.scope === scope).map(p => [p.id, p.group ?? null]));
     return change(data => ({...data, order: {...data.order, ...next}, teamOrder: {...data.teamOrder, ...next}, groups: data.groups?.map(g => g.scope === scope ? {...g, personal: undefined} : g),
-      projects: data.projects.map(p => p.id in homes ? {...p, teamGroup: homes[p.id]} : p)}), () => write({action: 'order', share: true, order: next, groups: homes}, team[0].id));
+      projects: data.projects.map(p => p.id in homes ? {...p, teamGroup: homes[p.id]} : p)}), () => write(data, {action: 'order', share: true, order: next, groups: homes}, team[0].id));
   }
   /** Forgets what this person changed in a team's list, their own groups with it. */
   const reset = (scope: string) => change(data => ({...data, order: {...Object.fromEntries(Object.entries(data.order ?? {}).filter(([id]) => scopeOf(id) !== scope)),
       ...Object.fromEntries(Object.entries(data.teamOrder ?? {}).filter(([id]) => scopeOf(id) === scope))}, groups: data.groups?.filter(g => g.scope !== scope || !g.personal),
-    projects: data.projects.map(p => p.scope === scope ? {...p, group: p.teamGroup ?? undefined} : p)}), () => write({action: 'order', reset: true}, 'team:' + scope + ':'));
+    projects: data.projects.map(p => p.scope === scope ? {...p, group: p.teamGroup ?? undefined} : p)}), () => write(data, {action: 'order', reset: true}, 'team:' + scope + ':'));
   // A project outside any group would read as part of the group above it, so those stand first.
   const lines = [...shown.filter(n => !n.group), ...shown.filter(n => n.group)];
   return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, isLeaving: (id: string) => leaving.current.has(id), settings, setSettings, stays};
