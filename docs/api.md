@@ -50,6 +50,7 @@ to do and every other request answers 401 with an `error`, except the interface'
 | --- | --- |
 | `GET /api/projects` | The snapshot below. `?item=<uuid>&scope=<scope>` also loads one team record in full. It carries an `ETag`, and `If-None-Match` with the same tag answers 304. The page's preload link cannot send `X-Profile`, so it asks for `?profile=<profile>` instead. |
 | `GET /api/projects?record=<id or uuid>` | `{ item }`, one team record in full without the rest of the snapshot, or 404. `&scope=<scope>` answers 404 for another cloud's record. |
+| `GET /api/projects?comments=1` | `{ scope, comments }`, what was said to people on team records in the last 30 days, the latest first. Each is a comment as below with `record`, the uuid of its record, and at most the first 400 characters of its `body`. It carries an `ETag` as the snapshot does. Signed out it answers `{ comments: [] }`. |
 | `GET /api/projects?images=1` | `{ imageRevision }`, which changes when a local logo or avatar does. |
 | `POST /api/projects` | One change, below. `{ uuid }` or `{ id }` on success, else `{ status, reason, error, conflicts? }`. |
 | `POST /api/project-media?uuid=&project=` | A file body (image or video up to 50 MiB). `?team=<version>` sends it to Oner Cloud. Answers `{ href }`. |
@@ -244,6 +245,7 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
 | `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
+| `GET /api/projects?comments=1` with `X-Profile` | `{ scope, comments }` as above, without agents' notes and what was said on records the member does not see. An older Oner Cloud answers with the snapshot, and the app's server then has none to give. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `PATCH /api/projects/{id}/entries` | `{ uses?, rules?, repos? }`, each an object by project id, rule name or repository, adds, changes or, with `null`, removes single entries. A repository without a `role` keeps the one it has. Two people changing different ones both keep theirs. A repository another project has answers 409. |
 | `PATCH /api/projects/{id}/sections` | `{ sections, renamed? }`, as the `sections` change above, answers the project with its `sections`. |

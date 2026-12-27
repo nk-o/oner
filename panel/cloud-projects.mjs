@@ -44,6 +44,19 @@ export async function cloudProjects({ item } = {}) {
   }
 }
 
+// The start of what was said on team records lately, which the snapshot leaves out. An Oner Cloud from before
+// `comments` answers with the snapshot, and then there is none.
+const heard = {};
+export async function cloudComments() {
+  if (sessionStatus() !== 'signed_in') return { comments: [] };
+  try {
+    const { scope, comments = [] } = await api('GET', '/api/projects', { query: { comments: 1 }, headers: { 'x-profile': 'oner' }, held: heard });
+    return { scope, comments };
+  } catch (error) {
+    return refusal(error);
+  }
+}
+
 // The text and discussion of one team record, which the snapshot leaves out.
 export async function cloudRecord(uuid) {
   if (sessionStatus() !== 'signed_in') return;

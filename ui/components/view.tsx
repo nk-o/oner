@@ -7,7 +7,7 @@ import { day, time, useDesk, byPriority } from './desk';
 import type { Field } from './fields';
 import { Glyph, Priority } from './glyphs';
 import { typeNames, typeOf, type Type } from './list';
-import { archived, completed, kept, place, placePath, useProjects, type RecordItem, type Comment } from './model';
+import { archived, completed, kept, place, placePath, talk, useProjects, type RecordItem, type Comment } from './model';
 import { Kind } from './rows';
 import { Status } from './status';
 import { navigate } from './store';
@@ -44,8 +44,8 @@ export type Happened = {at?: string; item: RecordItem; note?: Comment};
 function events(items: RecordItem[], {here, theirs}: ReturnType<typeof useDesk>) {
   const all = items.filter(here);
   return {filed: all.filter(i => archived(i) && theirs(i)), done: all.filter(i => completed(i) && theirs(i)).map((item): Happened => ({at: item.updatedAt, item})),
-    talk: all.flatMap(item => item.comments.filter(c => theirs(item, c.author) && recent(c)).map((note): Happened => ({at: note.createdAt, item, note}))),
-    any: {filed: all.some(archived), done: all.some(completed), talk: all.some(i => i.comments.some(recent))}};
+    talk: all.flatMap(item => talk(item).filter(c => theirs(item, c.author) && recent(c)).map((note): Happened => ({at: note.createdAt, item, note}))),
+    any: {filed: all.some(archived), done: all.some(completed), talk: all.some(i => talk(i).some(recent))}};
 }
 
 const Events = createContext<ReturnType<typeof events>>(null!);

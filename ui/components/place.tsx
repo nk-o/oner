@@ -11,7 +11,7 @@ import { Flyout } from './flyout';
 import { Glyph, Ring, type GlyphName } from './glyphs';
 import { Spin, typeOf } from './list';
 import { Manage } from './manage';
-import { archived, completed, others, place, placePath, recordKey, recordPath, useProjects, type Group, type Project, type RecordItem, type Rule } from './model';
+import { archived, completed, others, place, placePath, recordKey, recordPath, talk, useProjects, type Group, type Project, type RecordItem, type Rule } from './model';
 import { Tie } from './overview';
 import { People } from './people';
 import { Rules } from './project';
@@ -102,7 +102,7 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
 function Projects({list, all}: {list: Project[]; all?: boolean}) {
   const {items, fold, projectLabel} = useProjects(), {here, theirs, isNext, pile, backlog, isMe} = useDesk(), {only} = useView(), {tab} = place, mine = !place.person || isMe(place.person);
   const there = tab === 'backlog' ? fold(items.filter(i => backlog(i) && here(i))) :
-    items.filter(i => here(i) && (tab === 'documents' ? paper(i) && !archived(i) : tab === 'history' ? completed(i) || i.comments.some(recent) : waiting(i) || working(i) || isNext(i)));
+    items.filter(i => here(i) && (tab === 'documents' ? paper(i) && !archived(i) : tab === 'history' ? completed(i) || talk(i).some(recent) : waiting(i) || working(i) || isNext(i)));
   // Finished work only grows, so there a number says nothing.
   const left = tab === 'history' ? [] : tab === 'backlog' ? pile(backlog).filter(i => !only || typeOf(i) === only) :
     there.filter(i => tab === 'documents' ? theirs(i) || theirs(i, i.creator) : waiting(i) ? mine && theirs(i, place.person) : theirs(i));

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
-import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
+import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Comment, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -89,12 +89,14 @@ function withText(data: Snapshot): Snapshot {
   const item = opened?.team && data.items.find(isOpen), text = item && texts.get(recordKey(item));
   return text ? {...data, items: data.items.map(i => isOpen(i) && i.shared ? {...i, ...text, whole: true} : i)} : data;
 }
-function showText() {
+/** Adds to the snapshot what was read apart from it. */
+function fill(add: (data: Snapshot) => Snapshot) {
   const same = answered?.data === saved;
-  saved = withText(saved!);
+  saved = add(saved!);
   if (same && answered) answered.data = saved;
   latest = pendingChanges.reduce((data, apply) => apply(data), saved);
 }
+const showText = () => fill(withText);
 const reading = new Map<string, Promise<RecordItem | undefined>>();
 function fetchText(ref: string, scope?: string) {
   const query = new URLSearchParams({record: ref, ...(scope && {scope})}).toString();
@@ -112,14 +114,29 @@ async function readText(id: number) {
   showText();
   publish({data: readData(), unread: false});
 }
-// A pointer resting on a team record is about to open it, so its text is on the way before the click.
+// What was said lately on a team's records, which the snapshot leaves out. Only History shows it, so it is read while that is on screen.
+let lately: {tag: string | null; by: Map<string, Comment[]>} | undefined;
+const withTalk = (data: Snapshot): Snapshot => lately ? {...data, items: data.items.map(i => i.shared ? {...i, lately: lately!.by.get(recordKey(i))} : i)} : data;
+let hearing = 0;
+async function readTalk() {
+  const id = ++hearing, response = await fetch('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}}).catch(() => undefined);
+  if (!response?.ok) return;
+  const {scope, comments}: {scope?: string; comments: (Comment & {record: string})[]} = await response.json();
+  if (id !== hearing) return;
+  lately = {tag: response.headers.get('ETag'), by: Map.groupBy(comments, c => recordKey({uuid: c.record, scope}))};
+  if (!saved) return;
+  fill(withTalk);
+  publish({data: readData()});
+}
+// A pointer resting on a team record is about to open it, so its text is on the way before the click, and so is what History shows.
 let resting = 0;
 // Counts saved changes, so a text asked for before one does not stand for what it left.
 let written = 0;
 function foresee(event: Event) {
   clearTimeout(resting);
   const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
-  const record = link?.origin === location.origin ? addressOf(new URL(link.href)).record : undefined;
+  const to = link?.origin === location.origin ? addressOf(new URL(link.href)) : undefined, record = to?.record;
+  if (to?.place?.tab === 'history' && !hearing) void readTalk();
   const item = record && saved?.items.find(i => isNamed(record, i));
   if (!item?.scope || texts.has(recordKey(item))) return;
   const {uuid, scope} = item;
@@ -136,6 +153,7 @@ async function update() {
   const url = new URL(early || '/api/projects', location.origin);
   pending = true;
   void readText(id);
+  if (place.tab === 'history' && !opened) void readTalk();
   try {
     const response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
     if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
@@ -151,7 +169,7 @@ async function update() {
         groups: [...result.groups ?? [], ...team.groups ?? []], teamOrder: team.teamOrder, order: {...team.order, ...result.order}});
     }
     const tag = response.headers.get('ETag');
-    latest = saved = withText(result);
+    latest = saved = withText(withTalk(result));
     answered = tag ? {tag, data: saved} : undefined;
     publish({data: readData(), lost: false, waiting: false});
   } catch (error) {
