@@ -61,25 +61,23 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   const about = page.locator('.o-flyout');
   const details = async name => { await nav.getByRole('link', { name, exact: true }).click(); await side.locator('.o-ref', { hasText: name }).waitFor(); };
   const linked = () => side.getByRole('button', { name: 'Linked projects' }).click();
-  const link = async (name, note) => {
+  const pick = async () => {
     await linked();
     await about.getByRole('button', { name: 'Add a project it uses' }).click();
-    await about.getByRole('searchbox', { name: 'Find a project' }).fill(name.toLowerCase());
+    await about.getByRole('searchbox', { name: 'Find a project' }).fill('toolkit');
     await page.keyboard.press('Enter');
-    await about.getByRole('textbox', { name: `What ${name} is for here` }).fill(note);
-    await toast.getByText('Linked to ' + name).waitFor();
-    if (note) {
-      // Undo of the link would take the note along, also while the note is on its way.
-      await slow(route => route.continue());
-      await page.keyboard.press('Enter');
-      await until(() => held.release, 'the note is on its way');
-      assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
-      held.release();
-    } else await page.keyboard.press('Enter');
-    await about.getByRole('link', { name: name }).waitFor();
   };
+  const note = about.getByRole('textbox', { name: 'What Toolkit is for here' });
   await details('Gallery');
-  await link('Toolkit', 'Build and tests');
+  await pick();
+  await note.fill('Build and tests');
+  await toast.getByText('Linked to Toolkit').waitFor();
+  // Undo of the link would take the note along, also while the note is on its way.
+  await slow(route => route.continue());
+  await page.keyboard.press('Enter');
+  await until(() => held.release, 'the note is on its way');
+  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+  held.release();
   await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the note is saved');
   assert.equal(await nav.getByRole('button', { name: 'Shared tools' }).count(), 0, 'one of two is not shared');
   await about.getByRole('link', { name: 'Toolkit' }).click();
@@ -89,10 +87,23 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('link', { name: 'Gallery' }).getByText('Build and tests').waitFor();
   await page.keyboard.press('Escape');
 
-  // What most projects of a group use is one step from it.
+  // Nor does Undo show when the link is saved only after the person has been away and written the note.
   await details('Slider');
-  await link('Toolkit', '');
+  await slow(route => route.continue());
+  await pick();
+  await until(() => held.release, 'the link is on its way');
   await page.keyboard.press('Escape');
+  await details('Gallery');
+  await details('Slider');
+  await linked();
+  await about.getByRole('button', { name: 'Edit the link to Toolkit' }).click();
+  await note.fill('Move the slides');
+  await page.keyboard.press('Enter');
+  held.release();
+  await until(() => saved('Slider').usesFor?.[ids.Toolkit] === 'Move the slides', 'the note is saved');
+  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+  await page.keyboard.press('Escape');
+  // What most projects of a group use is one step from it.
   await inside.getByRole('button', { name: 'Shared tools' }).click();
   assert.deepEqual(await page.getByRole('dialog', { name: 'Shared tools of Plugins' }).getByRole('link').allTextContents(), ['TToolkit']);
   await page.keyboard.press('Escape');
