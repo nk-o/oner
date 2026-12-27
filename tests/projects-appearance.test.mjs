@@ -1090,9 +1090,19 @@ test('open notes leave the titles beside them free, with the sidebar and without
   await button.click();
   // Opened again, they go on after the words left there.
   await page.keyboard.type('Water');
-  for (let i = 0; i < 2; i++) await button.click();
+  const note = page.getByRole('textbox', { name: 'New note' }), again = async () => { for (let i = 0; i < 2; i++) await button.click(); };
+  await again();
   await page.keyboard.type(' the roses');
-  assert.equal(await page.getByRole('textbox', { name: 'New note' }).inputValue(), 'Water the roses');
+  assert.equal(await note.inputValue(), 'Water the roses');
+  // Of a long text the end is in sight. A caret put before the words is still there when the person comes back to the field.
+  await note.fill('Water the roses\n'.repeat(12));
+  await again();
+  assert.ok(await note.evaluate(e => e.scrollHeight > e.clientHeight && e.scrollTop + e.clientHeight >= e.scrollHeight - 1));
+  await note.evaluate(e => e.setSelectionRange(0, 0));
+  await button.focus();
+  await note.focus();
+  assert.equal(await note.evaluate(e => e.selectionStart), 0);
+  await note.fill('');
   for (const width of [1600, 1500, 1440, 1360]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForFunction(() => document.querySelector('.o-notes').getBoundingClientRect().right <= document.querySelector('.o-page .o-col').getBoundingClientRect().left);
@@ -1448,8 +1458,8 @@ test('History keeps finished work of any age', chromiumTest, async t => {
 });
 
 test('a refusal shows beside a question without covering its answers or the page', chromiumTest, async t => {
-  // Over a page this narrow open notes lie too.
-  for (const { notes, ...size } of [{ width: 1440, height: 900 }, { width: 1180, height: 800 }, { width: 1024, height: 800, notes: true }, { width: 390, height: 844 }]) {
+  // Over a page this narrow open notes lie too, and in a low window there is no room above the question for them.
+  for (const { notes, ...size } of [{ width: 1440, height: 900 }, { width: 1180, height: 800 }, { width: 1024, height: 800, notes: true }, { width: 761, height: 360, notes: true }, { width: 390, height: 844 }]) {
     // With the motion people see, which moves what this measures.
     const { page } = await deskPage(t, size, undefined, 'no-preference');
     await page.goto(origin + '?item=u-A-3');
@@ -1469,12 +1479,21 @@ test('a refusal shows beside a question without covering its answers or the page
       return [
         inner.right > outer.right && `Close leaves the message by ${inner.right - outer.right}px`,
         [...document.querySelectorAll('.o-task .o-replies button')].some(e => cross(box(e), outer)) && 'the message covers an answer',
-        [toast, ...document.querySelectorAll('.o-task .o-talk')].some(e => [...document.querySelectorAll('.o-notes')].some(notes => cross(box(e), box(notes)))) && 'the notes lie over the message or the question',
         (notice.left < 0 || notice.right > innerWidth) && 'the notice leaves the page',
         [...document.querySelectorAll('.o-lead button:not(.unsaved), .o-toggle')].some(e => cross(box(e), notice)) && 'the actions cover the notice',
       ].filter(Boolean);
     });
-    assert.deepEqual(wrong, [], size.width + ' px');
+    assert.deepEqual(wrong, [], size.width + 'x' + size.height);
+    // The message and the question stay above the notes, the question also once the message is gone.
+    const under = () => page.evaluate(() => [...document.querySelectorAll('.o-toast:not([hidden]), .o-task .o-talk')].filter(e => {
+      const { left, top, width, height } = e.getBoundingClientRect();
+      return [.02, .2, .4].some(x => [.1, .5, .9].some(y => document.elementFromPoint(left + width * x, top + height * y)?.closest('.o-notes')));
+    }).map(e => e.className));
+    if (notes) {
+      assert.deepEqual(await under(), [], size.width + 'x' + size.height);
+      await toast.getByRole('button', { name: 'Close' }).click();
+      assert.deepEqual(await under(), [], size.width + 'x' + size.height + ' without the message');
+    }
     await page.getByRole('button', { name: 'Back to Today' }).click();
     const notice = await page.locator('.o-bar .unsaved').boundingBox();
     const tabs = await page.locator('.o-tabs').boundingBox();

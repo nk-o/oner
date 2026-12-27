@@ -43,8 +43,15 @@ const reveal = (node: Element | null) => { node?.scrollIntoView({block: 'nearest
 /** Why a form was not saved. It stands at its end, and comes in sight also where the form is longer than its card. */
 export const Refused = ({error}: {error: string}) => error ? <p role="alert" ref={reveal}>{error}</p> : null;
 
-/** For `onFocus` of a field that can open with words in it: the browser puts the caret before them, and the person goes on after them. A press among the words still lands where it is made. */
-export const atEnd = ({currentTarget: field}: {currentTarget: HTMLTextAreaElement}) => { if (!field.selectionEnd) field.setSelectionRange(field.value.length, field.value.length); };
+const entered = new WeakSet<Element>();
+/** For `onFocus` of a field that can open with words in it: the browser puts the caret before them, and the person goes on after them. A press chooses its own place, and later the caret stays where the person left it. */
+export function atEnd({currentTarget: field}: {currentTarget: HTMLTextAreaElement}) {
+  if (!entered.has(field) && !field.selectionEnd && !field.matches(':active')) {
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.scrollTop = field.scrollHeight;
+  }
+  entered.add(field);
+}
 
 /** Tells the page how tall a box at its end is, as `name`: what lies over the end, and what scrolls there, stays above that box. */
 export function useHeight(name: string, box: RefObject<HTMLElement | null>, on = true) {

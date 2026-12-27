@@ -172,8 +172,9 @@ and is still there after a reload. The page moves only by what the card would co
 where it is. Notes and the sidebar stand together only where both have room, otherwise the sidebar gives
 way until the notes close. Under 1100px without a sidebar there is no room to give and the card lies over
 the page: beside a message, above a question and the agent's cards, and under what is being written, the
-actions for picked rows and the reason of a refusal. The columns, or a record on a narrow page, take its
-place for a while and leave its room to the sidebar.
+actions for picked rows and the reason of a refusal. Where the page is too narrow or too low for both,
+it goes under the message, the question and the cards too. The columns, or a record on a narrow page,
+take its place for a while and leave its room to the sidebar.
 
 ## Unsaved edits
 
@@ -205,10 +206,11 @@ it means that record. When a finished row leaves, the next one under the pointer
 next key. While a form is being saved the letters do nothing. Use Base UI portals for floating controls,
 short delayed tooltips and named actions. For the keyboard a tooltip opens only on Tab, not on focus that
 comes back when a list, a card or a page closes.
-A field that opens with words in it has the caret after them. Keep a visible keyboard focus, a touch path
-for each action and Escape scoped to the innermost open control. Long menus scroll within the viewport
-and long names wrap. Keep the submit action visible above the software keyboard. Neither the second press
-of a double click nor a key held down acts on what the first press put there.
+A field that opens with words in it has the caret after them, in sight; later the caret stays where the
+person left it. Keep a visible keyboard focus, a touch path for each action and Escape scoped to the
+innermost open control. Long menus and long messages scroll within the window and long names wrap. Keep
+the submit action visible above the software keyboard. Neither the second press of a double click nor a
+key held down acts on what the first press put there.
 
 Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Group
 To do, In progress, In review and Done first, then Needs decision, Paused and Backlog, then Canceled

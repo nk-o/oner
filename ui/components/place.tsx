@@ -76,14 +76,14 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
   const [query, find] = useState<string>(), {editing, edit, adder} = useOneForm();
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
   const words = query?.trim().toLowerCase() ?? '', free = projects.filter(p => p.scope === project.scope && p.id !== project.id && !project.related?.includes(p.id) && p.name.toLowerCase().includes(words)).slice(0, 6);
-  const save = (to: Project, note: string | null) => amend(project, {uses: {[to.id]: note}}), fresh = (to: Project) => 'Linked to ' + to.name;
+  const save = (to: Project, note: string | null) => amend(project, {uses: {[to.id]: note}}), link = (to: Project) => project.id + ' ' + to.id, linking = useRef<Promise<void>>(undefined);
   const stop = () => find(undefined), found = useRef<HTMLDivElement>(null);
   // What is found stands under the field, which may be at the very end of the card.
   useLayoutEffect(() => { found.current?.scrollIntoView({block: 'nearest'}); }, [query]);
-  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); save(to, '').then(() => undoable(fresh(to), () => save(to, null)), failed); }
+  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); linking.current = save(to, '').then(() => undoable('Linked to ' + to.name, () => save(to, null), [link(to)]), failed); }
   function drop(to: Project) { const note = said(to); edit(undefined); save(to, null).then(() => undoable('No longer linked to ' + to.name, () => save(to, note)), failed); }
-  // From here on Undo of the link would take these words along.
-  const write = (to: Project, note: string) => save(to, note).then(() => unsay(fresh(to)));
+  // Undo of the link would take these words along, so it goes before they are sent, also where the link itself is still on its way.
+  async function write(to: Project, note: string) { await linking.current; unsay(link(to)); return save(to, note); }
   return <>
     {!uses.length && !usedBy.length && <p>A library, a service or a site this project relies on.</p>}
     {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => write(p, note)} close={() => edit(undefined)}/> :

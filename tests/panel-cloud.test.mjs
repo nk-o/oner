@@ -508,6 +508,19 @@ test('one list holds local and team projects in the order the person drags them 
   await guidance.getByRole('heading', { name: 'From Looks' }).waitFor();
   await guidance.getByText('Type and icons').waitFor();
   await guidance.getByText('Test on a phone').waitFor();
+  // Undo shows on the page also when the person has been away from it since.
+  await guidance.getByRole('button', { name: 'Add a rule' }).click();
+  await guidance.getByRole('textbox', { name: 'Rule' }).fill('Check the licence');
+  await guidance.getByRole('button', { name: 'Save', exact: true }).click();
+  await guidance.getByRole('button', { name: 'Check the licence' }).click();
+  await guidance.getByRole('button', { name: 'Remove' }).click();
+  await toast.getByText('Rule removed').waitFor();
+  await page.keyboard.press('Escape');
+  await row('Blog').click();
+  await Promise.all([page.waitForResponse(answer => answer.url().includes('/api/workspace?project=')), page.goBack()]);
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: /^Rules for agents ?2$/ }).click();
+  await guidance.getByText('Check the licence').waitFor();
   await page.keyboard.press('Escape');
 
   // A refused move goes back whole and says why; a deleted group leaves its projects in its place.
