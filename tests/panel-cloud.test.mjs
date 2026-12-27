@@ -1053,6 +1053,12 @@ test('History of a team project shows what was said lately, though a list comes 
   await page.goBack();
   await said.filter({ hasText: 'One more thing.' }).waitFor();
   assert.equal(await said.count(), before + 1);
+  // The archive shows no talk and asks for none.
+  const asked = [];
+  page.on('request', request => { if (request.url().includes('comments=')) asked.push(request.url()); });
+  await page.goto(url('/project/0123456789/archive'));
+  await page.locator('.o-page .o-row, .o-calm').first().waitFor();
+  assert.deepEqual(asked, []);
 });
 
 test('one name and avatar, set in Settings, show on team and personal work and replace the old ones', {

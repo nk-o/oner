@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
-import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Comment, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
+import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Comment, type Data, type Drafts, type Place, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -117,11 +117,12 @@ async function readText(id: number) {
 // What was said lately on a team's records, which the snapshot leaves out. Only History shows it, so it is read while that is on screen.
 let lately: {tag: string | null; by: Map<string, Comment[]>} | undefined;
 const withTalk = (data: Snapshot): Snapshot => lately ? {...data, items: data.items.map(i => i.shared ? {...i, lately: lately!.by.get(recordKey(i))} : i)} : data;
+const tells = (at: Place) => at.tab === 'history' && !at.archive;
 let hearing = 0;
 async function readTalk() {
   const id = ++hearing, response = await fetch('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}}).catch(() => undefined);
   if (!response?.ok) return;
-  const {scope, comments}: {scope?: string; comments: (Comment & {record: string})[]} = await response.json();
+  const {scope, comments = []}: {scope?: string; comments?: (Comment & {record: string})[]} = await response.json();
   if (id !== hearing) return;
   lately = {tag: response.headers.get('ETag'), by: Map.groupBy(comments, c => recordKey({uuid: c.record, scope}))};
   if (!saved) return;
@@ -135,15 +136,15 @@ let written = 0;
 function foresee(event: Event) {
   clearTimeout(resting);
   const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
-  const to = link?.origin === location.origin ? addressOf(new URL(link.href)) : undefined, record = to?.record;
-  if (to?.place?.tab === 'history' && !hearing) void readTalk();
+  const to = link?.origin === location.origin ? addressOf(new URL(link.href)) : undefined, record = to?.record, delay = event.type === 'pointerdown' ? 0 : 60;
+  if (to?.place && tells(to.place) && !hearing) resting = window.setTimeout(readTalk, delay);
   const item = record && saved?.items.find(i => isNamed(record, i));
   if (!item?.scope || texts.has(recordKey(item))) return;
   const {uuid, scope} = item;
   resting = window.setTimeout(async () => {
     const at = written, item = await fetchText(uuid, scope);
     if (item && at === written && !texts.has(recordKey(item))) keepText(item);
-  }, event.type === 'pointerdown' ? 0 : 60);
+  }, delay);
 }
 
 async function update() {
@@ -153,7 +154,7 @@ async function update() {
   const url = new URL(early || '/api/projects', location.origin);
   pending = true;
   void readText(id);
-  if (place.tab === 'history' && !opened) void readTalk();
+  if (tells(place) && !opened) void readTalk();
   try {
     const response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
     if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
