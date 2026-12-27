@@ -18,7 +18,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   const [create, open] = useState<Message>(), unread = useRef(thread ? undefined : room.firstUnread);
   const [page, set] = useState<History>(), [loading, wait] = useState(false), [failure, fail] = useState('');
   const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true);
-  const parked = useRef<{page: History; top: number; revision: number} | null>(null);
+  const parked = useRef<{page?: History; top: number; revision: number} | null>(null);
   const previousRoot = useRef(beside);
   const jump = useRef(false), reached = useRef(0);
   const request = useRef<AbortController | null>(null), revision = useRef(-1), read = useRef(0);
@@ -82,14 +82,16 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     const closing = previousRoot.current && !beside;
     previousRoot.current = beside;
     if (target || beside) jump.current = false;
-    if (beside && page) {
-      if (page.messages.some(m => m.id === beside)) return;
+    if (beside) {
+      if (page?.messages.some(m => m.id === beside)) return;
       parked.current ??= {page, top: feed.current!.scrollTop, revision: revision.current};
     } else if (closing) {
       const saved = parked.current;
       parked.current = null;
       if (!target && page) {
         if (!saved) return;
+        // A direct thread link had no room view to restore.
+        if (!saved.page) return void load({around: room.firstUnread ?? (room.latest || undefined)});
         request.current?.abort();
         fail('');
         revision.current = saved.revision;
@@ -181,6 +183,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       dispatchEvent(new CustomEvent('chat-sent', {detail: draft.operation}));
       void refresh();
       if (!feed.current || location.href !== address) return;
+      parked.current = null;
       edit(readDraft(key));
       // A teammate can post between the last poll and this send. Only mark a contiguous
       // server page read, never a local append that could skip their message.
@@ -214,6 +217,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     } finally { pending.current.delete(id); }
   }
   function latest() {
+    parked.current = null;
     jump.current = true;
     if (target) navigate(chatPath(room.id, undefined, thread));
     else void load();

@@ -295,6 +295,34 @@ test('a thread reads and posts apart from the room and keeps both drafts', chrom
   assert.equal(await channel.inputValue(), 'For everyone');
 });
 
+test('closing an old thread resumes the room unless the reader has jumped to the latest', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 0, latest: 110, revision: 1 };
+  const messages = Array.from({ length: 110 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
+  const root = { ...messages[0], threadInfo: { count: 1, latest: 111, authors: ['ben'], lastAt: messages[0].createdAt, unread: 0 } };
+  const { page } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'search') return { messages: [root], older: false, newer: false };
+    if (body.thread) return { root, messages: [{ ...messages[0], id: 111, thread: 1, text: 'Old reply' }], older: false, newer: false };
+    if (body.around === 1) return { messages: [root, ...messages.slice(1, 50)], older: false, newer: true };
+    return { messages: messages.slice(-50), older: true, newer: false };
+  });
+  const close = page.getByLabel('Close thread', { exact: true }), latest = page.getByText('Line 110', { exact: true });
+  await page.goto(new URL('/chats?room=general&thread=1', origin).href);
+  await page.getByText('Old reply').waitFor();
+  await page.getByText('Later messages').waitFor();
+  await close.click();
+  await latest.waitFor();
+  await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = 120; });
+  await page.getByRole('button', { name: 'Threads' }).click();
+  await page.getByRole('link', { name: /Line 1 .*1 reply/ }).click();
+  await page.getByText('Later messages').waitFor();
+  await page.getByRole('button', { name: 'Jump to latest' }).click();
+  await latest.waitFor();
+  await close.click();
+  await page.getByText('Jump to latest').waitFor({ state: 'hidden' });
+  assert.ok(await latest.evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.o-chat-scroll').getBoundingClientRect().bottom + 1));
+});
+
 test('a burst longer than a page resumes at the first unread message and retries a dropped read', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 };
   const messages = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
