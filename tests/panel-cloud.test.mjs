@@ -1024,33 +1024,46 @@ test('History of a team project shows what was said lately, though a list comes 
   const scope = createHash('sha256').update(cloudUrl).digest('hex'), project = `team:${scope}:${projectSeed.id}`, team = (await read()).workspaces[scope].version;
   const say = text => post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text, project, team });
   await say('Ready for Monday.');
-  const history = async () => {
-    await page.goto(url('/project/0123456789'));
-    await page.getByRole('link', { name: 'History' }).click();
-  };
-  const said = page.locator('.o-said', { hasText: recordSeed.title });
+  const link = page.getByRole('link', { name: 'History' }), said = page.locator('.o-said', { hasText: recordSeed.title });
 
   // An Oner Cloud from before this leaves History as it was.
   await fetch(`${cloudUrl}/__old?on=1`);
-  await history();
+  await page.goto(url('/project/0123456789'));
+  await link.click();
   await page.locator('.o-page .o-row, .o-calm').first().waitFor();
   assert.deepEqual([(await read('?comments=1')).comments, await said.count()], [[], 0]);
   await fetch(`${cloudUrl}/__old`);
 
-  // What the pointer asks for just before the press is not asked for again by the page it opens.
-  const asked = [];
-  page.on('request', request => { if (request.url().includes('comments=')) asked.push(request.url()); });
-  await page.route('**/api/projects?comments=1', route => new Promise(done => setTimeout(done, 300)).then(() => route.continue()), { times: 1 });
-  await history();
+  // The answer a pointer asked for ahead shows while the page's own is still out.
+  const held = [];
+  let hold = true;
+  await page.route('**/api/projects?comments=1', async route => {
+    const response = await route.fetch();
+    if (hold) await new Promise(go => held.push(go));
+    await route.fulfill({ response });
+  });
+  const asked = async times => { for (let i = 0; held.length < times; i++) { assert.ok(i < 150, 'it was asked for'); await page.waitForTimeout(20); } };
+  await page.goto(url('/project/0123456789'));
+  await link.hover();
+  await asked(1);
+  await link.click();
+  await asked(2);
+  held[0]();
   await said.filter({ hasText: 'Ready for Monday.' }).waitFor();
-  assert.equal(asked.length, 1);
   const before = await said.count();
-  // What an agent leaves for the next one stays out, and what a person says comes with the next look at the page.
+  held[1]();
+  // What an agent leaves for the next one stays out, and what a person says comes with the next look at the page, also when an older answer comes after it.
+  const look = () => page.evaluate(() => dispatchEvent(new Event('focus')));
+  await look();
+  await asked(3);
+  hold = false;
   await fetch(`${cloudUrl}/api/records/${recordSeed.uuid}/comments`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${JSON.parse(readFileSync(join(home, '.oner/cloud/session.json'), 'utf8')).accessToken}` },
     body: JSON.stringify({ operation: randomUUID(), text: 'For the next agent', agentActivity: true }) });
   await say('One more thing.');
-  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await look();
   await said.filter({ hasText: 'One more thing.' }).waitFor();
+  held[2]();
+  await page.waitForTimeout(200);
   assert.equal(await said.count(), before + 1);
   // The same words stand on the record once, though they are known from both.
   await said.filter({ hasText: 'One more thing.' }).getByRole('link').click();
@@ -1059,10 +1072,10 @@ test('History of a team project shows what was said lately, though a list comes 
   await said.filter({ hasText: 'One more thing.' }).waitFor();
   assert.equal(await said.count(), before + 1);
   // The archive shows no talk and asks for none.
-  asked.length = 0;
+  hold = true;
   await page.goto(url('/project/0123456789/archive'));
   await page.locator('.o-page .o-row, .o-calm').first().waitFor();
-  assert.deepEqual(asked, []);
+  assert.equal(held.length, 3);
 });
 
 test('one name and avatar, set in Settings, show on team and personal work and replace the old ones', {

@@ -118,18 +118,19 @@ async function readText(id: number) {
 let lately: {tag: string | null; by: Map<string, Comment[]>} | undefined;
 const withTalk = (data: Snapshot): Snapshot => lately ? {...data, items: data.items.map(i => i.shared ? {...i, lately: lately!.by.get(recordKey(i))} : i)} : data;
 const tells = (at: Place) => at.tab === 'history' && !at.archive;
-async function hear() {
-  const response = await fetch('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}});
-  if (!response.ok) return;
+let asked = 0, heard = 0;
+async function readTalk() {
+  const id = ++asked, response = await fetch('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}}).catch(() => undefined);
+  if (!response?.ok) return;
   const {scope, comments = []}: {scope?: string; comments?: (Comment & {record: string})[]} = await response.json();
+  // What a pointer asked for ahead shows until the page it opened has an answer of its own, not after it.
+  if (id < heard) return;
+  heard = id;
   lately = {tag: response.headers.get('ETag'), by: Map.groupBy(comments, c => recordKey({uuid: c.record, scope}))};
   if (!saved) return;
   fill(withTalk);
   publish({data: readData()});
 }
-// What a pointer asked for ahead serves the page it opens.
-let hearing: Promise<void> | undefined;
-const readTalk = () => hearing ??= hear().catch(() => {}).finally(() => { hearing = undefined; });
 // A pointer resting on a team record is about to open it, so its text is on the way before the click, and so is what History shows.
 let resting = 0;
 // Counts saved changes, so a text asked for before one does not stand for what it left.
@@ -138,7 +139,7 @@ function foresee(event: Event) {
   clearTimeout(resting);
   const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
   const to = link?.origin === location.origin ? addressOf(new URL(link.href)) : undefined, record = to?.record, delay = event.type === 'pointerdown' ? 0 : 60;
-  if (to?.place && tells(to.place) && !lately) resting = window.setTimeout(readTalk, delay);
+  if (to?.place && tells(to.place) && !asked) resting = window.setTimeout(readTalk, delay);
   const item = record && saved?.items.find(i => isNamed(record, i));
   if (!item?.scope || texts.has(recordKey(item))) return;
   const {uuid, scope} = item;
