@@ -85,15 +85,15 @@ function Find({product}: {product: Product}) {
 }
 
 function Features({product, part}: {product: Product; part: Branch}) {
-  const root = part.parent && !part.features ? part.path.at(-2)! : part, up = root.path.at(-2);
-  const groups = product.all.filter(p => p.path.includes(root) && (p === root || p.features));
+  const root = part.parent && !part.features ? part.path.at(-2)! : part, up = root.path.at(-2), {fold} = useProjects();
+  const groups = [...product.all.filter(p => p !== root && p.path.includes(root) && p.features), root];
   return <><div className="c-path"><button onClick={() => enter(up)}><ArrowLeft size={16}/>{up?.name ?? 'All features'}</button></div>
     <div className="c-top"><h1>{root.name}</h1><p>{root.what}</p><button className="o-chip" onClick={() => enter(root, undefined, 'map')}><MapIcon size={16}/>Show on the map</button></div>
     {groups.map(g => {
-      const features = g.inside.filter(p => !p.features), tasks = g.own.filter(i => {
+      const features = g.inside.filter(p => !p.features), tasks = fold(g.own.filter(i => {
         const p = product.parts(i)[0];
         return p === g || features.includes(p);
-      });
+      }));
       return (!!features.length || !!tasks.length) && <section key={g.id} className="c-group">{g !== root && <h2>{g.name}</h2>}
         <ul>{features.map(p => <li key={p.id}><Feature part={p}/></li>)}</ul>
         {!!tasks.length && <><h3>Planned</h3><ul>{tasks.map(i => <li key={i.uuid}><a href={recordPath(i)}><Status value={i.status} standalone/><span>{i.title}</span></a></li>)}</ul></>}
