@@ -5,7 +5,7 @@ import { Pop, Tip } from './controls';
 import { Comment } from './detail';
 import { Glyph } from './glyphs';
 import { Icon } from './icons';
-import { closeInTime } from './message-time';
+import { closeInTime } from './message-time.mjs';
 import { clean, useProjects, when, type Comment as Entry, type RecordItem } from './model';
 import { scroller } from './overview';
 import { Agent, Initial } from './rows';

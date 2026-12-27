@@ -3,7 +3,7 @@ import { ArrowLeft, AtSign, Bookmark, Hash, ListChecks, MessagesSquare, PanelLef
 import { ChatContext, chatPath, replyCount, roomLabel, useChat, type History, type Room } from './chat-data';
 import { Conversation } from './conversation';
 import { Modal, overlaid, Refused, Tip, useSend } from './controls';
-import { messageTime } from './message-time';
+import { messageTime } from './message-time.mjs';
 import { settingsPath, useProjects } from './model';
 import { Initial } from './rows';
 import { navigate } from './store';

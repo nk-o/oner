@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { closeInTime, messageTime } from '../ui/components/message-time.ts';
+import { closeInTime, messageTime } from '../ui/components/message-time.mts';
 
 test('message times follow the local calendar, including yesterday across New Year', () => {
   const now = new Date(2026, 2, 9, 0, 15);

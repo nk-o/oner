@@ -5,7 +5,7 @@ import { contentLink, isDocument, relatedItem } from '../project-model.mjs';
 import { Tip } from './controls';
 import { age } from './desk';
 import { Glyph, type GlyphName } from './glyphs';
-import { messageTime } from './message-time';
+import { messageTime } from './message-time.mjs';
 import { agents, clean, placePath, recordPath, useProjects, when, type Comment, type RecordItem } from './model';
 import { Agent, Art, Initial, Mark } from './rows';
 import { Spin } from './list';

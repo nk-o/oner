@@ -11,7 +11,7 @@ import { Act, Choices } from './choose';
 import { atEnd, Pop, Tip } from './controls';
 import { Glyph } from './glyphs';
 import { bareLink } from './link.js';
-import { closeInTime, messageTime } from './message-time';
+import { closeInTime, messageTime } from './message-time.mjs';
 import { recordPath, useProjects, type RecordItem } from './model';
 import { useMedia } from './people';
 import { Art, Initial } from './rows';
