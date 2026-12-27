@@ -250,7 +250,7 @@ Only in Oner Cloud. In the snapshot each project has `mapped`, the number of par
 server leaves it out). `GET /api/projects?map=<team project id>` adds `map: Part[]` to that project,
 without `code`. The tag covers the map. The app's server passes `map` on with `item` and `scope`.
 
-A part has `id` (stable lowercase words joined by hyphens), `parent` (another id or null), `name`,
+A part has `id` (stable lowercase words joined by hyphens, never `none`), `parent` (another id or null), `name`,
 `what`, `zone` (top level only), `place` (number or null, then by name, null last), `icon`, `note`,
 `course` (`develop`, `keep`, `leave` or null), `keep` (up to 20 `{ text, why? }`), `uses` (what it
 takes from other parts, by id), `since` (day or null) and `checkedAt` (time or null). A leaf below

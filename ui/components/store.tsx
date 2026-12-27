@@ -129,10 +129,12 @@ function foresee(event: Event) {
   }, event.type === 'pointerdown' ? 0 : 60);
 }
 
+// The map read last is asked for along with pages that need none, so going between them reads nothing anew.
+let mapped: string | undefined;
 function mapFor(data?: Snapshot) {
-  if (!data || settings !== undefined) return;
-  const id = opened ? data.items.find(isOpen)?.project : place.project && ['product', 'backlog'].includes(place.tab) && findProject(data.projects.map(p => p.id), place.project);
-  return data.projects.find(p => p.id === id && p.mapped)?.id;
+  const id = opened ? data?.items.find(isOpen)?.project : place.project && data && findProject(data.projects.map(p => p.id), place.project);
+  const known = (id?: string | false) => data?.projects.find(p => p.id === id && p.mapped)?.id;
+  return mapped = known(id) ?? known(mapped);
 }
 
 async function update() {
@@ -145,15 +147,9 @@ async function update() {
   pending = true;
   void readText(id);
   try {
-    let response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
+    const response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
     if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
-    let result: Snapshot | undefined = response.status === 304 ? undefined : await response.json();
-    const need = mapFor(result);
-    if (request === id && need && need !== map && !result!.projects.find(p => p.id === need)?.map) {
-      response = await fetch('/api/projects?' + new URLSearchParams({map: need}), {headers});
-      if (!response.ok) throw new Error('Could not load the product map.');
-      result = await response.json();
-    }
+    const result: Snapshot | undefined = response.status === 304 ? undefined : await response.json();
     if (request !== id || pendingChanges.length) return;
     if (!result) return publish({lost: false, waiting: false, minute: Math.floor(Date.now() / 6e4)});
     if (result.cloud !== 'signed_in') team = undefined;
@@ -168,6 +164,8 @@ async function update() {
     latest = saved = withText(result);
     answered = tag ? {tag, data: saved} : undefined;
     publish({data: readData(), lost: false, waiting: false});
+    // The page shows what came, also when the map it turns out to need does not.
+    if (mapFor(saved) !== map) await wake();
   } catch (error) {
     // A newer request answers for the page on screen.
     if (request === id) throw error;
