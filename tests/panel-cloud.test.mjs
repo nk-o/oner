@@ -1072,10 +1072,11 @@ test('History of a team project shows what was said lately, though a list comes 
   await said.filter({ hasText: 'One more thing.' }).waitFor();
   assert.equal(await said.count(), before + 1);
   // The archive shows no talk and asks for none.
-  hold = true;
-  await page.goto(url('/project/0123456789/archive'));
+  const archive = url('/project/0123456789/archive'), astray = [];
+  page.on('request', request => { if (page.url() === archive && request.url().includes('comments=')) astray.push(request.url()); });
+  await page.goto(archive);
   await page.locator('.o-page .o-row, .o-calm').first().waitFor();
-  assert.equal(held.length, 3);
+  assert.deepEqual(astray, []);
 });
 
 test('one name and avatar, set in Settings, show on team and personal work and replace the old ones', {
