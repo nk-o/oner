@@ -1037,8 +1037,13 @@ test('History of a team project shows what was said lately, though a list comes 
   assert.deepEqual([(await read('?comments=1')).comments, await said.count()], [[], 0]);
   await fetch(`${cloudUrl}/__old`);
 
+  // What the pointer asks for just before the press is not asked for again by the page it opens.
+  const asked = [];
+  page.on('request', request => { if (request.url().includes('comments=')) asked.push(request.url()); });
+  await page.route('**/api/projects?comments=1', route => new Promise(done => setTimeout(done, 300)).then(() => route.continue()), { times: 1 });
   await history();
   await said.filter({ hasText: 'Ready for Monday.' }).waitFor();
+  assert.equal(asked.length, 1);
   const before = await said.count();
   // What an agent leaves for the next one stays out, and what a person says comes with the next look at the page.
   await fetch(`${cloudUrl}/api/records/${recordSeed.uuid}/comments`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${JSON.parse(readFileSync(join(home, '.oner/cloud/session.json'), 'utf8')).accessToken}` },
@@ -1054,8 +1059,7 @@ test('History of a team project shows what was said lately, though a list comes 
   await said.filter({ hasText: 'One more thing.' }).waitFor();
   assert.equal(await said.count(), before + 1);
   // The archive shows no talk and asks for none.
-  const asked = [];
-  page.on('request', request => { if (request.url().includes('comments=')) asked.push(request.url()); });
+  asked.length = 0;
   await page.goto(url('/project/0123456789/archive'));
   await page.locator('.o-page .o-row, .o-calm').first().waitFor();
   assert.deepEqual(asked, []);

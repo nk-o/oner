@@ -118,17 +118,18 @@ async function readText(id: number) {
 let lately: {tag: string | null; by: Map<string, Comment[]>} | undefined;
 const withTalk = (data: Snapshot): Snapshot => lately ? {...data, items: data.items.map(i => i.shared ? {...i, lately: lately!.by.get(recordKey(i))} : i)} : data;
 const tells = (at: Place) => at.tab === 'history' && !at.archive;
-let hearing = 0;
-async function readTalk() {
-  const id = ++hearing, response = await fetch('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}}).catch(() => undefined);
-  if (!response?.ok) return;
+async function hear() {
+  const response = await fetch('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}});
+  if (!response.ok) return;
   const {scope, comments = []}: {scope?: string; comments?: (Comment & {record: string})[]} = await response.json();
-  if (id !== hearing) return;
   lately = {tag: response.headers.get('ETag'), by: Map.groupBy(comments, c => recordKey({uuid: c.record, scope}))};
   if (!saved) return;
   fill(withTalk);
   publish({data: readData()});
 }
+// What a pointer asked for ahead serves the page it opens.
+let hearing: Promise<void> | undefined;
+const readTalk = () => hearing ??= hear().catch(() => {}).finally(() => { hearing = undefined; });
 // A pointer resting on a team record is about to open it, so its text is on the way before the click, and so is what History shows.
 let resting = 0;
 // Counts saved changes, so a text asked for before one does not stand for what it left.
@@ -137,7 +138,7 @@ function foresee(event: Event) {
   clearTimeout(resting);
   const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
   const to = link?.origin === location.origin ? addressOf(new URL(link.href)) : undefined, record = to?.record, delay = event.type === 'pointerdown' ? 0 : 60;
-  if (to?.place && tells(to.place) && !hearing) resting = window.setTimeout(readTalk, delay);
+  if (to?.place && tells(to.place) && !lately) resting = window.setTimeout(readTalk, delay);
   const item = record && saved?.items.find(i => isNamed(record, i));
   if (!item?.scope || texts.has(recordKey(item))) return;
   const {uuid, scope} = item;
@@ -348,6 +349,8 @@ export async function load() {
   setTimeout(() => void loadMarkdown(), 300);
   addEventListener('pointerover', foresee);
   addEventListener('pointerdown', foresee);
+  // Out of the window it comes over nothing else.
+  addEventListener('pointerout', event => { if (!event.relatedTarget) clearTimeout(resting); });
   addEventListener('focus', resume);
   addEventListener('online', resume);
   addEventListener('pageshow', event => { if (event.persisted) resume(); });
