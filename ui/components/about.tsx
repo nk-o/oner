@@ -33,12 +33,15 @@ export function LinkedProject({to, note, edit}: {to: Project; note?: string; edi
     <Tie icon={<Mark id={to.id}/>} href={placePath({project: to.id, tab: 'today'})} note={note}>{to.name}</Tie>{edit}</div></Tip>;
 }
 
-export function Note({to, was, drop, save, close}: {to: Project; was: string; drop: () => void; save: (note: string) => Promise<unknown>; close: () => void}) {
+export function Note({to, was, drop, save, close}: {to: Project; was: string; drop?: () => void; save: (note: string) => Promise<unknown>; close: () => void}) {
   const [note, set] = useState(was), {busy, error, send} = useSend();
-  return <form className="o-write-link" data-dirty={note.trim() !== was ? '' : undefined} onSubmit={event => { event.preventDefault(); void send(async () => { if (note.trim() !== was) await save(note.trim()); close(); }); }}>
-    <div><Mark id={to.id}/><b>{to.name}</b><button type="button" className="o-drop" disabled={busy} onClick={drop}>Remove</button></div>
-    <input autoFocus aria-label={'What ' + to.name + ' is for here'} placeholder="What it is for here, optional" maxLength={200} value={note} onChange={event => set(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Escape' && note.trim() === was) { event.stopPropagation(); event.preventDefault(); close(); } }}/>
+  const dirty = busy || note.trim() !== was;
+  // A rejected or undone link leaves its form behind only if there are words to recover.
+  useLayoutEffect(() => { if (!drop && !dirty) close(); }, [!!drop]);
+  return <form className="o-write-link" data-dirty={dirty ? '' : undefined} onSubmit={event => { event.preventDefault(); void send(async () => { if (!drop || dirty) await save(note.trim()); close(); }); }}>
+    <div><Mark id={to.id}/><b>{to.name}</b><button type="button" className={drop ? 'o-drop' : undefined} disabled={busy} onClick={drop ?? close}>{drop ? 'Remove' : 'Cancel'}</button></div>
+    <input autoFocus aria-label={'What ' + to.name + ' is for here'} placeholder="What it is for here, optional" maxLength={200} value={note} readOnly={busy} onChange={event => set(event.target.value)}
+      onKeyDown={event => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } }}/>
     <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><Refused error={error}/></form>;
 }
 
@@ -57,8 +60,8 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
   });
   const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
   return <form className="edit-project" data-dirty={dirty ? '' : undefined} onKeyDown={escape} onSubmit={event => { event.preventDefault(); put(repo || role.trim() ? {role: role.trim()} : {}); }}>
-    {!repo && <input autoFocus aria-label="Repository" placeholder="github.com/owner/name" maxLength={300} value={name} onChange={event => setName(event.target.value)}/>}
-    <input autoFocus={!!repo} aria-label="What it holds" placeholder="What it holds, optional" maxLength={100} value={role} onChange={event => setRole(event.target.value)}/>
+    {!repo && <input autoFocus aria-label="Repository" placeholder="github.com/owner/name" maxLength={300} value={name} readOnly={busy} onChange={event => setName(event.target.value)}/>}
+    <input autoFocus={!!repo} aria-label="What it holds" placeholder="What it holds, optional" maxLength={100} value={role} readOnly={busy} onChange={event => setRole(event.target.value)}/>
     <div className="actions">{repo && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}<button type="button" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !repo && !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
     <Refused error={error}/></form>;

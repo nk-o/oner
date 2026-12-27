@@ -77,6 +77,8 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
   const {projects} = useProjects(), {failed, undoable, outdate} = useDesk(), {amend, stays} = useShelf();
   const [query, find] = useState<string>(), {editing, edit, adder} = useOneForm();
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
+  const missing = editing && !project.related?.includes(editing) ? projects.find(p => p.id === editing) : undefined;
+  if (missing) uses.push(missing);
   const words = query?.trim().toLowerCase() ?? '', free = projects.filter(p => p.scope === project.scope && p.id !== project.id && !project.related?.includes(p.id) && p.name.toLowerCase().includes(words)).slice(0, 6);
   const save = (to: Project, note: string | null) => amend(project, {uses: {[to.id]: note}}), link = (to: Project) => project.id + ' ' + to.id;
   const stop = () => find(undefined), found = useRef<HTMLDivElement>(null);
@@ -88,7 +90,7 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
   async function write(to: Project, note: string) { await linking; return outdate(link(to), () => save(to, note)); }
   return <>
     {!uses.length && !usedBy.length && <p>A library, a service or a site this project relies on.</p>}
-    {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => write(p, note)} close={() => edit(undefined)}/> :
+    {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={p === missing ? undefined : () => drop(p)} save={note => write(p, note)} close={() => edit(undefined)}/> :
       <LinkedProject key={p.id} to={p} note={said(p)} edit={writable && <Edit aria-label={'Edit the link to ' + p.name} onClick={() => { if (!editing || !stays()) edit(p.id); }}/>}/>)}
     {writable && (query === undefined ? <Missing ref={adder} label="Add a project it uses" onClick={() => { if (!stays()) find(''); }}/> :
       <div ref={found} className="o-find"><input type="search" autoFocus aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}

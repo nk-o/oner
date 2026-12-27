@@ -103,11 +103,11 @@ function NameForm({label, initial, submit, clear = false, taken}: {label: string
   const {busy, error, send} = useSend();
   useEffect(() => setName(initial),[initial]);
   const joins = taken?.includes(name.trim());
-  return <form className="name-form" onSubmit={event => {
+  return <form className="name-form" data-dirty={name.trim() !== initial || undefined} onReset={() => setName(initial)} onSubmit={event => {
     event.preventDefault();
     void send(async () => { await submit(name.trim()); if (clear) setName(''); });
   }}>
-    <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" onChange={event => setName(event.target.value)}/>
+    <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" readOnly={busy} onChange={event => setName(event.target.value)}/>
     <button type="submit" disabled={busy || !name.trim() || name.trim() === initial && !joins}>{clear ? busy ? 'Adding…' : 'Add' : busy ? 'Saving…' : 'Save'}</button>
     {joins && <p>{name.trim()} is already in People. Saving makes their tasks and comments yours.</p>}
     {error && <p role="alert">{error}</p>}

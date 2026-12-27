@@ -57,8 +57,9 @@ export function CreateFromMessage({message, room, thread, close}: {message: Mess
     close();
     show({text: 'Task created', href: '/task/' + ids.uuid});
   }
-  return <Modal title="Create task" open onClose={() => { if (!busy) close(); }}>
-    <form className="o-chat-form" data-busy={busy || undefined} onSubmit={event => { event.preventDefault(); void send(create); }}>
+  const dirty = !created && !!title.trim();
+  return <Modal title="Create task" open onClose={() => { if (!busy && !dirty) close(); }}>
+    <form className="o-chat-form" data-dirty={dirty || undefined} data-busy={busy || undefined} onSubmit={event => { event.preventDefault(); void send(create); }}>
       <h2>Create task</h2>
       {!available.length ? <p>No projects shared with the whole team.</p> : <>
         <input aria-label="Task title" placeholder="Task title" autoFocus value={title} required maxLength={500} disabled={busy || created} onChange={e => edit(e.target.value)}/>

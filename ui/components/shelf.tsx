@@ -334,7 +334,9 @@ export function useDrag(id: string, unfolded = false) {
     const beside = at < .5 ? 'before' : 'after';
     return fits(dragged, id, beside) ? beside : group && fits(dragged, id, 'into') ? 'into' : undefined;
   }
-  return {draggable: canMove(scopeOf(id)) || undefined, 'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
+  const target = landing(where, to => put(dragged, id, to));
+  if (!canMove(scopeOf(id))) return {...target, draggable: false};
+  return {...target, draggable: true, 'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
     onKeyDown: (event: KeyboardEvent) => {
       const by = ({ArrowUp: -1, ArrowDown: 1} as const)[event.key];
       if (!by || !event.altKey) return;
@@ -345,7 +347,7 @@ export function useDrag(id: string, unfolded = false) {
       requestAnimationFrame(() => { if (document.activeElement === document.body) row.focus(); });
     },
     onDragStart: (event: DragEvent) => { dragged = id; event.dataTransfer.setData(type, id); event.dataTransfer.effectAllowed = 'move'; },
-    ...landing(where, to => put(dragged, id, to))};
+  };
 }
 /** The row shows where the dragged one would land, and that is where it lands. */
 export function landing(where: (event: DragEvent) => Where | undefined, land: (where: Where) => void) {

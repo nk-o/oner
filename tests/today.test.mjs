@@ -27,6 +27,10 @@ test('questions, Next and notes work on one page and stay after a reload', {
   await section('Waiting on you').getByRole('button', { name: 'Write…' }).click();
   const own = page.getByRole('textbox', { name: 'Your answer' });
   await own.fill('At noon');
+  await page.getByRole('button', { name: 'Fold Water the roses' }).click();
+  assert.ok(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true }))));
+  await page.getByRole('button', { name: 'Unfold Water the roses' }).click();
+  assert.equal(await own.inputValue(), 'At noon');
   await lost();
   await own.press('Enter');
   await page.locator('.o-toast[role=alert]').waitFor();
@@ -317,5 +321,46 @@ test('questions, Next and notes work on one page and stay after a reload', {
     await until(async () => Math.abs((await side.boundingBox()).width - width) < 8, width + ' px');
     await page.reload();
     await until(async () => Math.abs((await side.boundingBox()).width - width) < 8, width + ' px after a reload');
+  }
+});
+
+test('a replacement question offers the old answer to copy, never to send', {
+  skip: !chromium && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { page, open, garden, write, add, item, until } = await openToday(t, chromium, 17672);
+  await page.addInitScript(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  const guarded = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  for (const record of [false, true]) {
+    const uuid = add('Paint the garden gate');
+    const ask = text => {
+      const id = crypto.randomUUID();
+      write({ action: 'comment', operation: crypto.randomUUID(), uuid, id, text, client: 'Amp', executor: 'Amp', question: { choices: [{ label: 'Green' }, { label: 'Yellow' }] } });
+      return id;
+    };
+    ask('What color for the gate?');
+    await open(record ? '/projects?item=' + uuid : '/projects?project=' + garden + '&tab=today');
+    const view = page.locator(record ? '.o-task' : '.o-page');
+    const button = name => view.getByRole('button', { name, exact: true });
+    const field = view.getByRole('textbox', { name: 'Your answer' });
+    await button('Write…').click();
+    await field.fill('The same blue as the shutters');
+    const next = ask('What color for the fence?');
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await view.locator('.o-bubble', { hasText: 'What color for the fence?' }).waitFor();
+    await page.keyboard.press('Enter');
+    assert.ok(await guarded());
+    await button('Copy previous answer').click();
+    assert.equal(await page.evaluate(() => window.copied), 'The same blue as the shutters');
+    assert.equal(item(uuid).comments.some(c => c.answerTo), false);
+    await button('Write…').click();
+    assert.equal(await field.inputValue(), '');
+    await field.fill('White');
+    await button('Discard previous answer').click();
+    assert.equal(await button('Copy previous answer').count(), 0);
+    assert.ok(await guarded());
+    await field.press('Enter');
+    await until(() => item(uuid).comments.some(c => c.answerTo === next));
+    assert.deepEqual(item(uuid).comments.filter(c => c.answerTo).map(c => c.body), ['White']);
+    await until(async () => !await guarded(), 'answer saved');
   }
 });

@@ -112,6 +112,6 @@ export function Waiting({item}: {item: RecordItem}) {
   const footer = useRef<HTMLDivElement>(null);
   useHeight('--answers', footer, !!asks);
   return asks || item.readOnly ? <div ref={footer} className="o-under">
-    {asks && <div className="o-foot o-talk"><p className="o-bubble">{item.question!.text}</p><Replies item={item}/></div>}
+    {asks && <div className="o-foot o-talk"><p className="o-bubble">{item.question!.text}</p><Replies key={item.uuid} item={item}/></div>}
     {item.readOnly && <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div>}</div> : null;
 }

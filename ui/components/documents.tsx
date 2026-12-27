@@ -19,7 +19,7 @@ const sectionsOf = ({projects, items}: Pick<Snapshot, 'projects' | 'items'>, id?
 
 /** The sections of a project's documents and what a person does to them; none where the server does not keep them. */
 export function useSections(id?: string) {
-  const {items, projects, projectFor, workspace} = useProjects(), {writable, show, set, restore, arrange, writes} = useDesk();
+  const {items, projects, projectFor, workspace} = useProjects(), {writable, show, set, restore, arrange, writes, setNaming} = useDesk();
   const project = projectFor(id ?? ''), inside = items.filter(i => i.project === id && paper(i));
   const list = sectionsOf({projects, items}, id);
   const editable = !!project?.sections && writable.includes(project);
@@ -41,15 +41,21 @@ export function useSections(id?: string) {
   }
   /** Files documents in a section. A new one comes last and stays when they leave it. */
   function file(papers: RecordItem[], to: string) {
-    if (to && !list.includes(to)) void write([...list, to], {}, papers.length ? '' : to + ' added', () => void write(list, {[to]: null}));
+    const added = to && !list.includes(to) ? write([...list, to], {}, papers.length ? '' : to + ' added', () => void write(list, {[to]: null})) : undefined;
     if (papers.length) void set(papers, 'groupTitle', to);
+    return added;
   }
   /** Takes the name a person wrote for a new section or for `from`, or says why not. */
-  function name({from, papers = []}: Naming, to: string) {
+  function name(naming: Naming, to: string) {
+    const {from, papers = []} = naming;
     if (!to || to === from) return true;
     if (list.includes(to) && !papers.length) { show({text: 'There is already a section ' + to, alert: true}); return false; }
-    if (from === undefined) file(papers, to);
-    else void write(list.map(other => other === from ? to : other), {[from]: to}, 'Renamed to ' + to, () => void write(list, {[to]: from}));
+    const saving = from === undefined ? file(papers, to) : write(list.map(other => other === from ? to : other), {[from]: to}, 'Renamed to ' + to, () => void write(list, {[to]: from}));
+    // A refusal puts the words back on this page, never over a newer name.
+    const mine = writes.current, page = document.querySelector('.o-page');
+    void saving?.then(saved => {
+      if (!saved && mine === writes.current && page?.isConnected) setNaming(now => now ?? {...naming, retry: to});
+    });
     return true;
   }
   function remove(name: string) {
@@ -107,7 +113,8 @@ function Name({naming, sections}: {naming: Naming; sections: Sections}) {
     const press = new AbortController();
     for (const end of ['mouseup', 'drop', 'dragend']) addEventListener(end, () => { press.abort(); setTimeout(() => latest.current(to)); }, {signal: press.signal});
   }
-  return <input className="o-rename" aria-label="Section name" placeholder="Section name" defaultValue={from} maxLength={200} autoFocus onFocus={event => event.target.select()} onBlur={event => blurred(event.target.value.trim())}
+  return <input className="o-rename" aria-label="Section name" placeholder="Section name" defaultValue={naming.retry ?? from} maxLength={200}
+    autoFocus={!naming.retry || document.activeElement?.matches('body,.o-add,.o-paper h2 button')} onFocus={event => event.target.select()} onBlur={event => blurred(event.target.value.trim())}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
       if (event.key === 'Enter') leave(event.currentTarget.value.trim(), true);

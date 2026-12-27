@@ -26,7 +26,8 @@ export function Settings() {
     return stop;
   }, []);
   return <div className="settings-page o-settings" id="view-settings"><PanelUpdate/>
-    <div className="settings-scroll" ref={page}><h1>Settings</h1>
+    <h1>Settings</h1>
+    <div className="settings-scroll" ref={page}>
       <section data-category="general"><Profile/></section>
       <section data-category="cloud"><Cloud/></section>
       {desktop && <section data-category="app"><DesktopSettings/></section>}

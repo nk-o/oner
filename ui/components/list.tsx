@@ -1,7 +1,7 @@
 // The one row every list uses, and a question that opens in place.
 import { useDeferredValue, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUp, Check, ChevronDown, GripVertical } from 'lucide-react';
-import { Tip } from './controls';
+import { single, Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { RowMenu } from './menu';
 import { recordKey, recordPath, useProjects, type RecordItem } from './model';
@@ -49,7 +49,7 @@ export function Fold({items, shown, children}: {items: RecordItem[]; shown: numb
 }
 
 const Quick = ({label, title, icon, run}: {label: string; title: string; icon: ReactNode; run: () => void}) =>
-  <Tip label={label}><button type="button" className="o-act" aria-label={label + ': ' + title} onClick={run}>{icon}</button></Tip>;
+  <Tip label={label}><button type="button" className="o-act" aria-label={label + ': ' + title} onClick={event => { single(event); run(); }}>{icon}</button></Tip>;
 
 /** What is being dragged, and what the pointer carries meanwhile: its name, where the browser would take its whole width. */
 export let carried = '';
@@ -87,12 +87,18 @@ export function Row({item, end, order, loose, plain, home}: {item: RecordItem; e
     draggable={order || loose || undefined}
     onDragStart={event => carry(event, 'text/oner', id, item.title)}
     {...order && {
-      onDragOver: event => { if (event.dataTransfer.types.includes('text/oner')) { event.preventDefault(); event.currentTarget.dataset.over = ''; } },
-      onDragLeave: event => { delete event.currentTarget.dataset.over; },
+      onDragOver: event => {
+        if (!next.some(i => i.scope === item.scope && recordKey(i) === carried) || carried === id) return;
+        event.preventDefault();
+        const {top, height} = event.currentTarget.getBoundingClientRect();
+        event.currentTarget.dataset.over = event.clientY < top + height / 2 ? 'before' : 'after';
+      },
+      onDragLeave: event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) delete event.currentTarget.dataset.over; },
       onDrop: event => {
+        const after = event.currentTarget.dataset.over === 'after';
         delete event.currentTarget.dataset.over;
         const from = next.find(i => recordKey(i) === event.dataTransfer.getData('text/oner'));
-        if (from) { event.preventDefault(); reorder(from, item); }
+        if (from) { event.preventDefault(); reorder(from, item, after); }
       }}}>
     {order && <i className="o-grip" aria-hidden="true"><GripVertical size={14}/></i>}
     {editable && !plain ? <button type="button" className="o-pick" aria-pressed={on} aria-label={'Select ' + item.title} onClick={pick}>
@@ -124,29 +130,54 @@ export function Asked({item, shown, show, home}: {item: RecordItem; shown: boole
       {canEdit(item) && <span className="o-acts">{!current && <Quick label={shown ? 'Fold' : 'Answer'} title={item.title} run={() => show(!shown)}
         icon={<ChevronDown size={17} style={{rotate: shown ? '180deg' : undefined}}/>}/>}<RowMenu item={item}/></span>}
     </div>
-    {shown && <div className="o-talk"><a className="o-bubble" href={recordPath(item)}>{item.question!.text}</a><Replies item={item}/></div>}
+    <div className="o-talk" hidden={!shown}>{shown && <a className="o-bubble" href={recordPath(item)}>{item.question!.text}</a>}<Replies item={item} folded={!shown}/></div>
   </div>;
 }
 
-export function Replies({item}: {item: RecordItem}) {
-  const {answer, canEdit} = useDesk();
-  const [writing, setWriting] = useState(false);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
+export function Replies({item, folded}: {item: RecordItem; folded?: boolean}) {
+  const {canEdit, copy} = useDesk(), {id} = item.question!;
+  // Words live only in this view. A newer question gets a fresh form, never the previous answer.
+  const [drafts, setDrafts] = useState<{id: string; text: string}[]>([]);
   if (!canEdit(item)) return null;
-  return <div className="o-replies">{writing ?
-    <form className="o-write" data-dirty={text ? '' : undefined} aria-busy={busy} onSubmit={async event => {
+  function edit(text: string) {
+    setDrafts(all => {
+      const rest = all.filter(d => d.id !== id);
+      return text ? [...rest, {id, text}] : rest;
+    });
+  }
+  const previous = drafts.filter(d => d.id !== id), label = previous.length > 1 ? 'previous answers' : 'previous answer';
+  return <>
+    <div className="o-replies" data-dirty={drafts.length ? '' : undefined}>
+      <Answer key={id} item={item} folded={folded} text={drafts.find(d => d.id === id)?.text ?? ''} edit={edit}/>
+    </div>
+    {!folded && !!previous.length && <div className="o-replies">
+      <span className="recovery" role="status">The question changed. Copy your draft before replying.</span>
+      <div className="actions">
+        <button type="button" className="o-chip" onClick={() => void copy(previous.map(d => d.text).join('\n\n'), 'Copied')}>Copy {label}</button>
+        <button type="button" className="o-chip" data-quiet aria-label={'Discard ' + label} onClick={event => { single(event); setDrafts(all => all.filter(d => d.id === id)); }}>Discard</button>
+      </div>
+    </div>}
+  </>;
+}
+
+function Answer({item, folded, text, edit}: {item: RecordItem; folded?: boolean; text: string; edit: (text: string) => void}) {
+  const {answer} = useDesk();
+  const [writing, setWriting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (folded) return null;
+  return writing ?
+    <form className="o-write" aria-busy={busy} onSubmit={async event => {
       event.preventDefault();
       if (busy || !text.trim()) return;
       setBusy(true);
-      if (await answer(item, text.trim())) setText('');
+      if (await answer(item, text.trim())) edit('');
       setBusy(false);
     }}>
-      <input autoFocus aria-label="Your answer" placeholder="Your answer…" value={text} readOnly={busy} onChange={event => setText(event.target.value)}
-        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setText(''); setWriting(false); } }}/>
+      <input autoFocus aria-label="Your answer" placeholder="Your answer…" value={text} readOnly={busy} onChange={event => edit(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); edit(''); setWriting(false); } }}/>
       <button type="submit" className="o-send" aria-label="Send" disabled={busy || !text.trim()}>{busy ? <Spin/> : <ArrowUp size={17}/>}</button>
     </form> : <>
       {item.question!.choices.map(choice => <button key={choice.label} type="button" className="o-chip" onClick={() => void answer(item, choice.label, choice)}>{choice.label}</button>)}
       <button type="button" className="o-chip" data-quiet onClick={() => setWriting(true)}>Write…</button>
-    </>}</div>;
+    </>;
 }

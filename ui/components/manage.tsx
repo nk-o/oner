@@ -80,7 +80,7 @@ export function Manage({project, node, writable, rail, telling, done}: {project?
   latest.current = toast;
   const teams = useTeams(), id = rail ? 'o-group-' : 'o-its-', group = node?.group, target = project ?? group!, team = workspace(target.scope);
   const shared = !!project && project.members !== undefined && !!team?.members && !team.readOnly;
-  const name = useField(target.name), description = useField(target.description ?? ''), naming = rail && name.was === 'New group';
+  const name = useField(target.name), description = useField(target.description ?? ''), naming = rail && name.was === 'New group' && name.value === name.was;
   const members = useField(project?.members?.filter(id => id !== team?.memberId) ?? null, (a, b) => String(a && a.toSorted()) === String(b && b.toSorted()));
   const said = {...(name.value.trim() !== name.was && {name: name.value.trim()}), ...(description.value !== description.was && {description: description.value})};
   const told = Object.keys(said).length > 0, opened = shared && members.value !== members.was;

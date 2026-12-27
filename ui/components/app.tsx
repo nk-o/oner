@@ -95,7 +95,9 @@ function Shell() {
   });
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
   useEffect(() => setOver(false), [wall, page]);
-  useEffect(() => { clear(); sort(false); }, [here]);
+  // Picks wait behind a record or Settings; sorting ends as soon as another page opens.
+  useEffect(() => clear(), [here]);
+  useEffect(() => sort(false), [here, page]);
   const title = settings !== undefined ? 'Settings' : chatting ? 'Chats' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <ChatContext.Provider value={chats}><BesideContext.Provider value={beside}><div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
@@ -147,14 +149,24 @@ function Heard() {
   return <p aria-live="polite" className="sr-only">{heard}</p>;
 }
 
+function closeSettings(discard = false) {
+  const drafts = document.querySelectorAll<HTMLFormElement>('.o-settings form[data-dirty]');
+  if (drafts.length) {
+    if (!discard) return;
+    // Only the cross discards names. Clear those drafts before leave checks the page for unsaved work.
+    flushSync(() => drafts.forEach(form => form.reset()));
+  }
+  leave();
+}
+
 function App() {
   const data = usePanel(state => state.data), error = usePanel(state => state.error);
   const value = useMemo(() => data ? context(data) : null, [data]);
   return <Context.Provider value={value}><Heard/>
     {data ? <DeskProvider><ShelfProvider><EventsProvider><Shell/></EventsProvider></ShelfProvider></DeskProvider> :
       error ? <div className="o-calm" role="main"><h1>Could not load projects</h1><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
-    <Modal title="Settings" open={settings !== undefined} onClose={() => leave()}>
-      <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => leave()}><X size={18}/></button><Settings/></Modal>
+    <Modal title="Settings" open={settings !== undefined} onClose={closeSettings}>
+      <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => closeSettings(true)}><X size={18}/></button><Settings/></Modal>
   </Context.Provider>;
 }
 

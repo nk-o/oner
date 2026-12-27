@@ -1,5 +1,5 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
-import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { useGroupWritable } from './about';
@@ -7,10 +7,11 @@ import { ChatContext } from './chat-data';
 import { Modal, overlaid, Pop, Refused, single, Tip, useSend } from './controls';
 import { useDesk, useToastHeight } from './desk';
 import { agents, chatPage, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
+import { useMedia } from './people';
 import { Initial } from './rows';
 import { Glyph } from './glyphs';
 import { Search } from './search';
-import { navigate, wake } from './store';
+import { navigate, usePanel, wake } from './store';
 import { Manage, NewProject } from './manage';
 import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
@@ -118,11 +119,26 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
   const writable = useGroupWritable(about?.group);
   const [all, setAll] = useState(false);
   const {width, setWidth, setMoving} = size;
+  const side = useRef<HTMLElement>(null), held = useRef(false);
+  const page = usePanel(state => state.page), phone = useMedia('(max-width: 760px)');
+  useLayoutEffect(() => { if (drawer) close(); }, [page, phone]);
   useEffect(() => {
     if (!drawer) return;
-    const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && !overlaid()) close(); };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
+    const behind = document.querySelectorAll<HTMLElement>('.o-main,.o-toggle'), list = side.current!;
+    behind.forEach(node => node.inert = true);
+    list.focus({preventScroll: true});
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented || overlaid()) return;
+      event.preventDefault();
+      close();
+    };
+    addEventListener('keydown', key, true);
+    return () => {
+      removeEventListener('keydown', key, true);
+      behind.forEach(node => node.inert = false);
+      const focus = document.activeElement;
+      if (focus === document.body || list.contains(focus) || focus?.closest('.menu')) document.querySelector<HTMLElement>('.o-burger')?.focus({preventScroll: true});
+    };
   }, [drawer]);
   // In the drawer the message lies under the group's settings.
   const tall = useToastHeight('.o-side', drawer);
@@ -143,7 +159,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     const to = {ArrowLeft: width <= least ? railWidth : Math.max(least, width - 24), ArrowRight: width === railWidth ? least : Math.min(most, width + 24), Home: railWidth, End: most}[event.key];
     if (to) { event.preventDefault(); if (!holds()) setWidth(to); }
   }
-  return <><aside className="o-left" data-open={drawer || undefined} data-rail={rail || undefined} aria-label="Projects"
+  return <><aside ref={side} tabIndex={-1} className="o-left" data-open={drawer || undefined} data-rail={rail || undefined} aria-label="Projects"
     onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}>
     <header><a className="brand" href={placePath({tab: 'today'})} aria-label="Oner home">{wordmark}</a><span className="o-search"><Search/></span>
       <AddProject><button type="button" className="o-round o-plus" aria-label="New project"><Plus size={18}/></button></AddProject></header>
@@ -166,5 +182,6 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip o-setup" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><Manage key={about.id} node={about} rail writable={writable} done={() => setSettings(undefined)}/></Pop>}
   </aside>
-  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={event => { if (stays()) return; single(event); close(); }}/>}</>;
+  {drawer && <button type="button" className="o-shade o-dim" aria-label="Close projects" onPointerDownCapture={() => { held.current = overlaid(); }}
+    onClick={event => { if (!held.current && !stays()) { single(event); close(); } held.current = false; }}/>}</>;
 }

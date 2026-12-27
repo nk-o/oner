@@ -5,7 +5,7 @@ import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket } from '../project-model.mjs';
 import { Act, Asked, letterOf, Line, More, press, Sub } from './choose';
 import { overlaid, sending, useAway } from './controls';
-import { idle, open, paper, useDesk, working } from './desk';
+import { idle, paper, useDesk } from './desk';
 import { useLinks } from './detail';
 import { useSections } from './documents';
 import { useFields, type Field } from './fields';
@@ -23,14 +23,14 @@ function Links({item}: {item: RecordItem}) {
 
 /** `beside` is for an open record that shows its properties and next steps itself: its menu holds only what is not in sight. */
 function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; beside?: boolean}) {
-  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit, canHide, setNaming} = useDesk();
+  const {toNext, fromNext, reorder, patch, set, family, isNext, canQueue, next, canEdit, canHide, setNaming} = useDesk();
   const sections = useSections(list[0].project), fields = useFields(list, done);
   const [item] = list, one = list.length === 1;
   const act = (run: () => void) => () => { run(); done?.(); };
   if (one && !canEdit(item)) return <Links item={item}/>;
   const papers = list.some(paper), filed = one && archived(item), over = list.every(closed), work = !papers && !filed;
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
-  const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i));
+  const ready = list.filter(canQueue);
   const onShelf = place.project && place.tab === 'documents';
   // What dragging does, for touch and the keyboard. One person's documents stand apart from the rest, so there it would not show.
   const [above, below] = one && paper(item) && onShelf && !place.person ? sections.beside(item) : [];
@@ -51,8 +51,8 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
     {filed && <Act icon="restore" label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/>}
     {one && isNext(item) ? <Act icon="back" label="Move to the backlog" run={() => void fromNext(item)}/> : !!ready.length && <Act icon="up" label="Do next" run={act(() => void toNext(ready))}/>}
     {work && (over ? <Act icon="reopen" label="Reopen" run={act(() => void patch(list, {status: 'To do'}, one ? 'Reopened' : list.length + ' reopened'))}/> : <Act icon="done" label="Mark done" letter="D" run={act(() => void set(list, 'status', 'Done'))}/>)}
-    {at > 0 && <Act label="Move up" run={() => reorder(item, mine[at - 1])}/>}
-    {at >= 0 && at < mine.length - 1 && <Act label="Move down" run={() => reorder(item, mine[at + 1])}/>}
+    {at > 0 && <Act label="Move up" run={() => reorder(item, mine[at - 1], false)}/>}
+    {at >= 0 && at < mine.length - 1 && <Act label="Move down" run={() => reorder(item, mine[at + 1], true)}/>}
     {above && <Act label="Move up" run={() => sections.stand(item, above, false)}/>}
     {below && <Act label="Move down" run={() => sections.stand(item, below, true)}/>}</>;
   const leads = filed || one && isNext(item) || !!ready.length || work || !!above || !!below;

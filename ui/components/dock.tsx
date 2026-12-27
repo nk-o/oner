@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNod
 import { flushSync } from 'react-dom';
 import { ArrowUp, MessageCircle, Plus, X } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { kinds } from '../project-model.mjs';
+import { isDocument, kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
 import { Act, Chip, Destination, letterOf } from './choose';
@@ -18,19 +18,22 @@ import { usePanel } from './store';
 import { useView } from './view';
 
 export function Toast() {
-  const {toast, show} = useDesk();
-  return <div className="o-toast" role={toast?.alert ? 'alert' : 'status'} data-alert={toast?.alert || undefined} hidden={!toast}>{toast && <><span>{toast.text}</span>
+  const {toast, show, pause, resume} = useDesk();
+  return <div className="o-toast" role={toast?.alert ? 'alert' : 'status'} data-alert={toast?.alert || undefined} hidden={!toast}
+    onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume}>{toast && <><span>{toast.text}</span>
     {toast.href && <a href={toast.href} onClick={() => show(null)}>Open</a>}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}
+    {toast.redo && <button type="button" onClick={toast.redo}>Redo</button>}
     {toast.alert && <button type="button" onClick={() => show(null)}>Close</button>}</>}</div>;
 }
 
 function Bulk({list}: {list: RecordItem[]}) {
-  const {clear, toNext, patch, set, family} = useDesk();
+  const {clear, toNext, patch, set, family, canQueue} = useDesk();
+  const ready = list.filter(canQueue);
   const inside = family(list).length - list.length;
   const fields = useFields(list, clear), papers = list.some(paper), one = list.every(i => i.scope === list[0].scope);
   return <div className="o-composer o-bulk" role="toolbar" aria-label="Change selected"><b>{list.length} selected{inside > 0 && <small> and {inside} open subtasks</small>}</b>
     {!papers && <><button type="button" className="o-chip" onClick={() => { void set(list, 'status', 'Done'); clear(); }}><Glyph name="done" size={17}/>Done</button>
-      <button type="button" className="o-chip" onClick={() => { void toNext(list); clear(); }}><Glyph name="up" size={17}/>Do next</button></>}
+      {!!ready.length && <button type="button" className="o-chip" onClick={() => { void toNext(ready); clear(); }}><Glyph name="up" size={17}/>Do next</button>}</>}
     {[fields.status, fields.priority, fields.assignee].map(field => <Chip key={field.key} field={{...field, text: field.label}} name={field.label + ' of the picked'}/>)}
     {one && <Chip field={{...fields.project, text: 'Project'}} name="Project of the picked"/>}
     {!papers && <Tip label="Drop"><button type="button" className="o-act" data-danger aria-label="Drop" onClick={() => { void patch(family(list), {status: 'Canceled'}, list.length + ' dropped'); clear(); }}><Glyph name="drop"/></button></Tip>}
@@ -45,7 +48,7 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
-  const agent = agency.name && agentNames[agency.name];
+  const agent = values.destination !== 'note' && agency.name && agentNames[agency.name];
   const picked = values.mode ?? mode;
   const {only} = useView(), shown = !opened && !text && !picked && kinds.includes(only) ? only : '';
   const kind = kinds.includes(picked) ? picked : shown || (place.tab === 'documents' ? 'document' : 'task');
@@ -54,10 +57,11 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
   const team = workspace(target?.scope);
   // Text begun under one account is not sent as another.
   const stale = !!target?.scope && !!values.version && values.version !== team?.version;
-  const note = !agent && to === 'note', unplaced = !agent && !note && !target;
+  const destination = values.destination ?? to;
+  const note = !agent && destination === 'note', unplaced = !agent && !note && !target;
   const edit = (next: Record<string, string>) => {
     const {tried, ...held} = values;
-    const merged: Record<string, string> = {...(mode && {mode}), ...held, ...next};
+    const merged: Record<string, string> = {...(!agent && {destination}), ...(mode && {mode}), ...held, ...next};
     // Only the answer of a refused record may have been lost, so once changed it is another one.
     store(merged.text ? {values: {...merged, uuid: !tried && values.uuid || crypto.randomUUID(), ...(!values.version && team && {version: team.version})}} : null);
   };
@@ -89,12 +93,16 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
     if (!target || stale) return;
     const kept = {...values, mode: kind, projectId: target.id};
     // Undo gives the words back wherever the input is by then, still bound for their project, unless something else is being written.
-    const undone = () => { if (!written.current.draft?.values.text) written.current.store({values: {...kept, uuid: crypto.randomUUID()}}); };
+    const recovered = {...kept, uuid: crypto.randomUUID()};
+    const undone = (undo: boolean) => {
+      if (undo && !written.current.draft?.values.text) written.current.store({values: recovered});
+      if (!undo && written.current.draft?.values === recovered) written.current.store(null);
+    };
     if (!place.project) keep('composer-project', target.id);
     store(null);
     setMode('');
     if (!await hold(address(undefined, 'composer'), kept, () =>
-      create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: to === 'next'}, undone))) giveBack(kept);
+      create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: destination === 'next'}, undone))) giveBack(kept);
   }
   return <>{recovery}
     {text && unplaced && <small className="o-ask" id="choose-project">Choose a project for this {kind}</small>}
@@ -114,7 +122,7 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
           if (event.key === 'Escape') event.currentTarget.blur();
         }}/>
       {!agent && !note && <ProjectPicker value={target?.id ?? ''} onChange={projectId => edit({projectId, version: workspace(projectFor(projectId)?.scope)?.version ?? ''})}/>}
-      {!agent && <Destination creating={place.tab === 'documents' ? 'Documents' : 'Backlog'} value={to} onChange={setTo}/>}
+      {!agent && <Destination creating={isDocument(kind) ? 'Documents' : 'Backlog'} value={destination} onChange={destination => { setTo(destination); edit({destination}); }}/>}
       <button type="submit" className="o-send" aria-label={agent ? 'Send' : 'Add'} disabled={!text.trim() || unplaced || stale && !agent && !note}><ArrowUp size={19}/></button>
     </form></>;
 }
@@ -167,7 +175,13 @@ export function Dock({toast}: {toast: boolean}) {
   const to = useState('backlog'), mode = useState('');
   // The input belongs to an open record; the actions for picked rows come back once it closes.
   const picked = chosen.size && !opened ? items.filter(i => chosen.has(recordKey(i)) && canEdit(i)) : [];
-  const start = about ? <Turn adding={adding} turn={turn} agent={agency.name}/> : <AgentMenu agency={agency}/>;
+  // A preference changed in another tab must not redirect a private note to an agent.
+  const note = draft.draft?.values.destination === 'note' && draft.draft;
+  const start = about ? <Turn adding={adding} turn={turn} agent={note ? undefined : agency.name}/> :
+    <AgentMenu agency={note ? {...agency, name: undefined, choose: name => {
+      if (name) draft.store({values: {...note.values, destination: 'backlog'}});
+      agency.choose(name);
+    }} : agency}/>;
   return <div ref={box} className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked.length && <Jobs agency={agency}/>}
     <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
 }
