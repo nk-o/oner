@@ -90,6 +90,19 @@ test('Today shows only my decisions; arrows, rejection, Undo, acceptance and Esc
   assert.deepEqual(writes[2].accept, ['check:0']);
 });
 
+test('a group is rejected and brought back together; Backspace on a link rejects nothing', async t => {
+  const {page, dialog, writes, items} = await review(t);
+  await dialog.getByRole('link', {name: 'Add a basket'}).focus();
+  await page.keyboard.press('Backspace');
+  await dialog.getByText('Reject all').click();
+  await dialog.getByText('1 change to confirm').waitFor();
+  await dialog.getByText('Undo', {exact: true}).click();
+  await dialog.getByText('Redo', {exact: true}).waitFor();
+  await dialog.getByText('Accept all 2').waitFor();
+  assert.deepEqual(writes.map(w => [w.reject,w.reopen]), [[['check:0','check:1'],undefined],[undefined,['check:0','check:1']]]);
+  assert.ok(items.every(i => i.status === 'To do'));
+});
+
 test('a stale change stays to dismiss and is not part of Undo', async t => {
   const {dialog, writes, items} = await review(t, '/backlog');
   items[1].status = 'In progress';

@@ -767,7 +767,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-decisions[data-empty] { display: grid; align-items: center; }
 .o-decisions[data-empty] h1 { justify-content: center; }
 .o-proposer { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--quiet2); font-size: 14px; }
-.o-decisions h2 .o-chip { margin-left: auto; flex: none; letter-spacing: -.012em; background: var(--fill1); box-shadow: none; }
+.o-decisions h2 .o-decide { margin-left: auto; flex: none; }
+.o-decisions h2 .o-chip { letter-spacing: -.012em; background: var(--fill1); box-shadow: none; }
 .o-decisions h2 .o-chip:hover { background: var(--fill2); }
 .o-decisions article { display: grid; grid-template-columns: auto minmax(0,1fr) auto; padding: 13px 10px; gap: 10px 14px; }
 .o-decisions article > div > a { font-size: 16px; font-weight: 540; letter-spacing: -.02em; }
