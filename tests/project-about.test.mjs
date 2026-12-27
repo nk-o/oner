@@ -281,7 +281,7 @@ test('Personal moves only to a writable team and a new project starts private in
 test('on a phone Undo, the settings of a group and its chevron are in reach', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const { page, open, until, write, projects } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const { page, open, until, write, projects, nextWrite } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // Its details fill the screen, so what they say has to lie over them.
   const make = name => write({ action: 'project', operation: crypto.randomUUID(), name, description: 'Wooden frames for photos. '.repeat(40) }).id;
   const [frames, glue, ...clamps] = ['Frames', 'Glue', ...Array.from({ length: 9 }, (_, n) => 'Clamp ' + n)].map(make), name = 'Open source packages our plugins and themes are built on';
@@ -305,7 +305,55 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await about.waitFor({ state: 'hidden' });
+  // A card with nothing to type leaves its line free in half a window too, so a second tap there closes it and follows no link.
+  await page.setViewportSize({ width: 390, height: 480 });
+  const line = side.getByRole('button', { name: 'Linked projects' }), address = page.url();
+  await line.tap();
+  await about.waitFor();
+  await page.waitForTimeout(600);
+  const { x, y, width, height } = await line.boundingBox();
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await about.waitFor({ state: 'hidden' });
+  assert.equal(page.url(), address);
+  // Words that are not saved stay in the window as the sidebar moves under them.
+  const at = locator => locator.evaluate(e => { const { x, y, right, bottom } = e.getBoundingClientRect(); return { x, y, right, bottom }; });
+  await page.setViewportSize({ width: 390, height: 664 });
+  await line.tap();
+  await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
+  const words = about.getByLabel('What Glue is for here');
+  await words.fill('Holds');
+  for (const top of [0, 9999]) {
+    await side.evaluate((e, top) => { e.scrollTop = top; }, top);
+    await page.waitForTimeout(200);
+    const { y, bottom } = await at(words);
+    assert.ok(y >= 0 && bottom <= 664, 'the words are in the window');
+  }
+  await words.fill('Holds the corners');
+  // A refusal of several lines stays free, too.
+  await about.getByRole('button', { name: 'Remove' }).tap();
+  await nextWrite(route => route.fulfill({ status: 409, json: { error: 'The projects changed meanwhile. '.repeat(6) } }));
+  await side.getByRole('button', { name: 'Undo' }).tap();
+  const refusal = side.getByRole('alert');
+  await refusal.waitFor();
+  await until(async () => (await at(about)).bottom <= (await at(refusal)).y, 'the card ends above the message');
+  await side.getByRole('button', { name: 'Close' }).tap();
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  // A long list stays whole in the window, under its line or over it, whatever room the line leaves.
+  write({ action: 'create', uuid: crypto.randomUUID(), project: frames, kind: 'task', title: 'Sand the corners', description: '' });
+  await open('/project/' + frames + '/backlog');
+  await page.getByRole('link', { name: 'Sand the corners' }).tap();
+  await page.getByRole('button', { name: 'Show details' }).tap();
+  await side.getByRole('button', { name: 'Project: Frames' }).tap();
+  await page.getByRole('menu').waitFor();
+  for (let height = 680; height > 520; height -= 8) {
+    await page.setViewportSize({ width: 390, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const list = await at(page.getByRole('menu')), from = await at(side.locator('[data-popup-open]'));
+    assert.ok(list.x >= 0 && list.right <= 390 && list.y >= 0 && list.bottom <= height && (list.y >= from.bottom || list.bottom <= from.y), height + ' px');
+  }
+  await open('/project/' + frames);
   await page.setViewportSize({ width: 390, height: 844 });
 
   await page.getByRole('button', { name: 'Projects', exact: true }).tap();

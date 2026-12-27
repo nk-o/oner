@@ -539,7 +539,8 @@ test('one list holds local and team projects in the order the person drags them 
   await toast.getByText('The group is in use').waitFor();
   await lists('Personal Looks');
   await page.unrouteAll();
-  await settings.getByRole('button', { name: 'Delete group' }).click();
+  await until(async () => assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Delete group'), 'the keyboard is back at the button');
+  await page.keyboard.press('Enter');
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
   await lists('Personal Icons Fonts Blog');
   await focused('Icons');

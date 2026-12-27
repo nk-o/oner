@@ -17,7 +17,7 @@ const focused = locator => locator.evaluate(e => document.activeElement === e);
 const box = locator => locator.evaluate(e => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height }; });
 
 test('a record takes the page and returns to the same place in the list', browser, async t => {
-  const { page, open, add, garden, until, write, projects } = await openToday(t, chromium, 8820 + process.pid % 160);
+  const { page, open, add, garden, until, write, projects, nextWrite } = await openToday(t, chromium, 8820 + process.pid % 160);
   for (let i = 1; i <= 24; i++) add('Task ' + i);
   const task = title => projects().items.find(i => i.title === title);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -190,6 +190,23 @@ test('a record takes the page and returns to the same place in the list', browse
   await page.mouse.up();
   assert.equal(await page.evaluate(() => struck), 1);
 
+  // In a long text the reason of a refusal stands by its button, short enough to say what the next press does.
+  const theirs = 'The words of another person. '.repeat(40).trim();
+  await row(one).click();
+  await record.locator('.ProseMirror').click({ position: { x: 4, y: 8 } });
+  await page.keyboard.type('Mine. ');
+  write({ action: 'edit', uuid: task(one).uuid, before: { description: task(one).description }, changes: { description: theirs } });
+  await nextWrite(route => route.fulfill({ status: 409, json: { reason: 'conflict', conflicts: { description: theirs }, error: `Someone changed description to “${theirs}” meanwhile. Save again to replace it with yours.` } }));
+  await record.getByRole('button', { name: 'Save changes' }).click();
+  const why = record.getByRole('alert');
+  await why.waitFor();
+  const reason = await box(why);
+  assert.ok(reason.y >= 72 && reason.y + reason.height <= dock.y, 'the reason is in sight');
+  assert.match(await why.innerText(), /^Someone changed description to “The words of another person\. [^”]{0,80}…” meanwhile\. Save again to replace it with yours\.$/);
+  await record.getByRole('button', { name: 'Retry' }).click();
+  await until(() => task(one).description.includes('Mine. '), 'the words are saved');
+  await back.click();
+
   // A record opened from a plan in the sidebar gives the keyboard back to that plan, also when a change there moved it up.
   for (const [name, plan] of [[two, 'Spring'], [one, 'Summer']]) write({ action: 'edit', uuid: task(name).uuid, before: { plan: null }, changes: { plan } });
   await open('/project/' + garden + '/backlog');
@@ -217,6 +234,14 @@ test('a record takes the page and returns to the same place in the list', browse
   await until(() => focused(record.locator('article')), 'the keyboard is on the text');
   await page.keyboard.press('Escape');
   await title.waitFor({ state: 'detached' });
+  // Its button only gets the keyboard back, so nothing explains it over the tabs. With Tab the person asks.
+  const button = page.getByRole('button', { name: 'Show details' }), tip = page.getByRole('tooltip');
+  await until(() => focused(button), 'the keyboard is on the button');
+  await page.waitForTimeout(200);
+  assert.equal(await tip.count(), 0);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await tip.getByText('Show details').waitFor();
 });
 
 test('a team record keeps keyboard focus through loading and hides the names of agent records', browser, async t => {

@@ -81,12 +81,11 @@ export function Edit({item, fields, label, children}: {
   children: (values: Fields, edit: (key:string,value:string) => void, busy:boolean) => ReactNode;
 }) {
   const {workspaceLabel} = useProjects();
-  const {write} = useDesk();
+  const {write,setManual} = useDesk();
   const {draft,store,recovery,changed} = useDraft(item,label);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
-  const [manual,setManual] = useState('');
   const [submitted,setSubmitted] = useState<{item:RecordItem; fields:Fields}>();
   const [focused,setFocused] = useState<Fields>();
   const initial = submitted?.item === item ? {...fields,...submitted.fields} : fields;
@@ -97,8 +96,8 @@ export function Edit({item, fields, label, children}: {
     const before = {...draft?.before,[key]:draft?.before?.[key] ?? (focused ?? initial)[key]};
     if (before[key] === value) { delete next[key]; delete before[key]; }
     store(Object.keys(next).length ? {values:next,before} : null);
+    if (!Object.keys(next).length) setError('');
     setMessage('');
-    setManual('');
   }
   async function send(patch: Draft) {
     if (busy) return;
@@ -106,6 +105,7 @@ export function Edit({item, fields, label, children}: {
     hold();
     setBusy(true);
     setError('');
+    setMessage('');
     try {
       if (changed) throw new Error('The destination changed. Reopen this record to review it.');
       const changes: Values = {}, before: Values = {};
@@ -123,9 +123,10 @@ export function Edit({item, fields, label, children}: {
       setMessage(result.state ? 'Saved in ' + (workspaceLabel(item.scope) ?? 'Oner Cloud') : 'Saved on this device');
     } catch (e) {
       // The team changed these fields meanwhile: the next save starts from their current values.
-      const {conflicts} = e as Refusal;
-      if (conflicts) store({values:patch.values, before:{...patch.before, ...Object.fromEntries(Object.entries(conflicts).map(([key,value]) => [key, value ?? '']))}});
-      setError((e as Error).message);
+      const {message, conflicts = {}} = e as Refusal, now = Object.entries(conflicts).map(([key,value]) => [key, value ?? '']);
+      if (now.length) store({values:patch.values, before:{...patch.before, ...Object.fromEntries(now)}});
+      // The refusal quotes those values, and a whole text would leave no room for what to do about it.
+      setError(now.reduce((said,[,value]) => value.length > 100 ? said.replace(value, () => value.slice(0,80).replace(/\s+\S*$/, '') + '…') : said, message));
     }
     finally { setBusy(false); }
   }
@@ -143,20 +144,15 @@ export function Edit({item, fields, label, children}: {
     onSubmit={event => { event.preventDefault(); if (draft) void send(draft); }}>
     {children(values,edit,busy)}
     <div className="actions">
-      {draft && <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
-      {message && <span role="status">{message}</span>}
-    </div>
-    {error && <>
-      <p role="alert">{error}</p>
-      <div className="recovery flex items-center gap-2">
+      {error && <><p role="alert">{error}</p><div className="recovery">
         <button type="button" onClick={async () => {
           const text = Object.values(values).join('\n\n');
           try { await navigator.clipboard.writeText(text); setMessage('Copied'); } catch { setManual(text); }
-        }}>Copy draft</button>
-        <a href={location.href} target="_blank" rel="noopener">Compare in a new tab</a>
-      </div>
-      {manual && <textarea readOnly value={manual} aria-label="Your draft" onFocus={e => e.currentTarget.select()}/>}
-    </>}
+        }}><span role="status">{message || 'Copy draft'}</span></button>
+        <a href={location.href} target="_blank" rel="noopener">Compare in a new tab</a></div></>}
+      {draft && <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
+      {message && !error && <span role="status">{message}</span>}
+    </div>
     {recovery}
   </form>;
 }

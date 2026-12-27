@@ -431,7 +431,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 @container main (max-width: 1240px) { [data-notes]:not([data-beside]) > .o-bar:has(.unsaved) { --room: 0px; } }
 
 /* Page. The record scrolls as the page does, under one line that takes the place of the tabs. */
-.o-record { --pad: 10px; grid-area: 1/1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 72px 22px 0 calc(22px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 92px 0 120px; outline: none; background: var(--page); }
+.o-record { --pad: 10px; grid-area: 1/1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 72px 22px 0 calc(22px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 92px 0 140px; outline: none; background: var(--page); }
 .o-record:has(.o-lead) { padding-top: 0; }
 .o-main:has(> .o-record) > .o-page { visibility: hidden; }
 .o-main:has(> .o-record .o-lead) > .o-bar { visibility: hidden; }
@@ -480,6 +480,12 @@ a.o-chip { display: inline-flex; align-items: center; }
 /* What was written can be saved from any place of a long text, not only at its end. */
 .o-task form[data-dirty] > .actions { position: sticky; z-index: 1; bottom: calc(var(--dock, 54px) + var(--answers, 0px) + 44px); width: fit-content; margin-left: auto; }
 .o-task form[data-dirty] > .actions .primary { box-shadow: 0 0 0 5px var(--page); }
+/* Why it was not saved stands beside the button and as wide as the input under it, so it is read from any place too. */
+.o-task form > .actions:has(> [role=alert]) { gap: 4px 8px; width: auto; margin-inline: calc(0px - var(--pad)); padding: 8px 8px 8px 16px; border-radius: 22px; background: #fff; box-shadow: var(--float); }
+.o-task form > .actions > [role=alert] { flex: 1 1 300px; margin: 0; }
+.o-task form > .actions > .recovery { gap: 0; margin-left: -10px; }
+.o-task form > .actions:has(> [role=alert]) > .primary { margin-left: auto; box-shadow: none; }
+.o-record:has(form > .actions > [role=alert]) { scroll-padding-bottom: 240px; }
 
 /* Where room is short the question scrolls and its answers stay in sight. */
 .o-under { grid-row: 5; position: sticky; z-index: 2; bottom: calc(var(--dock, 54px) + 32px); }
@@ -780,8 +786,8 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-lead > .o-does { flex: none; }
 }
 @container main (max-width: 440px) { .o-lead:has(.unsaved) .o-id > small { display: none; } }
-/* What is being written stays above the notes, and their list ends where it begins. */
-.o-main:has(.o-composer[data-active]) > .o-notes { z-index: 2; }
+/* What is being written, and the actions for picked rows, stay above the notes, and their list ends where the words begin. */
+.o-main:has(.o-composer:is([data-active],.o-bulk)) > .o-notes { z-index: 2; }
 @container main (max-width: 745px) { .o-main:has(.o-composer[data-active]) .o-notes-list { max-height: max(96px, min(420px, 100dvh - 440px)); } }
 /* Beside notes and on a phone the actions for picked rows take a second line rather than lose their names. */
 @container dock (max-width: 752px) {
@@ -799,8 +805,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-composer .project .trigger { max-width: 100%; }
 }
 @container dock (max-width: 310px) { .o-composer .trigger > svg:last-child { display: none; } }
-@container dock (min-width: 456px) and (max-width: 752px) { .o-bulk b:has(small) { flex: 1 0 calc(100% - 44px); } }
-@container dock ((min-width: 456px) and (max-width: 540px)) or ((min-width: 660px) and (max-width: 752px)) { .o-bulk b { flex: 1 0 calc(100% - 44px); } }
+@container dock (min-width: 676px) and (max-width: 752px) { .o-bulk b { flex: 1 0 calc(100% - 44px); } }
 @media (max-width: 760px) {
   .o-side { grid-template-columns: minmax(0,1fr); }
   .o-left { position: absolute; z-index: 7; inset: 0 auto 0 0; width: min(300px, 84vw); visibility: hidden; transform: translateX(-100%); transition: transform .2s ease-out, visibility .2s; }

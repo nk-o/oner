@@ -51,8 +51,12 @@ export function Summary({children}: {children: ReactNode}) {
   return <summary>{children}<ChevronDown size={14}/></summary>;
 }
 
+// The keyboard asks what a control does by coming to it with Tab. Where a list, a card or a page that closed gives the focus back, or a form puts it, there is nothing to explain.
+let tabbed = false;
+addEventListener('keydown', ({key}) => { tabbed = key === 'Tab'; }, true);
+
 export function Tip({ label, children, disabled, side }: {label: string; children: ReactElement; disabled?: boolean; side?: 'right'}) {
-  return <Tooltip.Root disabled={disabled}>
+  return <Tooltip.Root disabled={disabled} onOpenChange={(on, change) => { if (on && change.reason === 'trigger-focus' && !tabbed) change.cancel(); }}>
     <Tooltip.Trigger render={children} delay={450}/>
     <Tooltip.Portal><Tooltip.Positioner className="overlay" side={side} sideOffset={7} collisionPadding={10}>
       <Tooltip.Popup role="tooltip" data-slot="tooltip-content" className="tooltip">{label}</Tooltip.Popup>

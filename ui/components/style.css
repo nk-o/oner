@@ -10,13 +10,13 @@ button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit
 /* Chromium's own hint. Safari's is #a9a9a9, too pale to read. */
 ::placeholder { color: #757575; }
 button, summary { cursor: pointer; }
-button { min-height: 38px; padding: 6px 10px; border-radius: 12px; font-size: 14px; font-weight: 480; }
-:where(button:enabled):hover, .row:hover, .row[data-menu], .trigger[data-popup-open] { background: var(--hover); }
+button, .recovery a { min-height: 38px; padding: 6px 10px; border-radius: 12px; font-size: 14px; font-weight: 480; }
+:where(button:enabled):hover, .recovery a:hover, .row:hover, .row[data-menu], .trigger[data-popup-open] { background: var(--hover); }
 button:active, .row:active { background: #e8e8eb; }
 :focus-visible { outline: 2px solid #6b54b5; outline-offset: 2px; }
 [hidden], [role=alert]:empty, .recovery:empty, .actions:empty { display: none !important; }
 [role=alert] { color: var(--danger); margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
-button, .brand, .row, .line, h1, h2, h2 a, .actions, .recovery { display: flex; align-items: center; gap: 8px; }
+button, .brand, .row, .line, h1, h2, h2 a, .actions, .recovery, .recovery a { display: flex; align-items: center; gap: 8px; }
 .brand { min-height: 30px; flex: none; }
 .lucide, .status-icon, .assignee { display: inline-flex; flex: none; vertical-align: middle; }
 kbd { font: 13px Geist, system-ui; color: var(--quiet); }
@@ -41,7 +41,7 @@ h1 :is(.logo,.initial,.project-mark) { width: 39px; height: 39px; font-size: 19p
 .actions { flex-wrap: wrap; }
 
 details p { padding: 5px 0; }
-details a:not(.row):hover, h2 a:hover, .recovery a { text-decoration: underline; text-underline-offset: 3px; }
+details a:not(.row):hover, h2 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 summary { list-style: none; padding: 10px 0; display: flex; align-items: center; gap: 8px; }
 summary:hover { color: #111; }
 summary::-webkit-details-marker { display: none; }

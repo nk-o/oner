@@ -123,7 +123,7 @@ function Keys() {
   useEffect(() => { rest.current = {}; }, [page]);
   run.current = event => {
     const letter = letterOf(event), field = letters[letter];
-    if (!field && letter !== 'd' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || overlaid() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+    if (!field && letter !== 'd' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || overlaid() || document.querySelector('.o-dim,form[inert]') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
     // A press, or a menu that closed, may leave the focus on a subtask while the person is back at the record.
     const {to, last} = led.current, at = document.activeElement?.closest<HTMLElement>(rowAt()), held = !opened || at?.dataset.record === to ? at : null, under = opened && rest.current ? null : document.querySelector<HTMLElement>(rowAt() + ':hover');
     const picked = chosen.size && !opened, row = picked ? null : last && held || under || held;
@@ -145,6 +145,8 @@ function Keys() {
       const {type} = event, {clientX: x, clientY: y, movementX, movementY} = event as PointerEvent;
       // A list or the search gives the focus back as it closes, which brings the keyboard to no other row.
       if (type === 'focusin') { const row = typed && (event.target as Element).closest?.<HTMLElement>(rowAt()); if (row) led.current = {to: row.dataset.record, last: true}; }
+      // Nor does the window, as the person comes back to it.
+      else if (type === 'blur') { if (event.target === window) typed = false; }
       else if (type === 'keydown') { typed = !overlaid(); if (typed && /^(Arrow|Page|Home|End| )/.test((event as KeyboardEvent).key)) rest.current = {}; }
       else if (type === 'wheel') rest.current = {};
       // A list that moves under a pointer that rests also sends it a move, one of no length.
@@ -156,7 +158,7 @@ function Keys() {
         if (at && (type === 'pointerdown' || Math.hypot(x - (at.x ??= x - movementX), y - (at.y ??= y - movementY)) > 8)) rest.current = undefined;
       }
     };
-    const kinds = ['focusin', 'keydown', 'wheel', 'pointerdown', 'pointermove'];
+    const kinds = ['focusin', 'blur', 'keydown', 'wheel', 'pointerdown', 'pointermove'];
     addEventListener('keydown', key);
     for (const kind of kinds) addEventListener(kind, reach, {capture: true, passive: true});
     return () => { removeEventListener('keydown', key); for (const kind of kinds) removeEventListener(kind, reach, true); };

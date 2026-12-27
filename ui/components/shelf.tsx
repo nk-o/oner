@@ -291,7 +291,7 @@ function useShelfState() {
     projects: data.projects.map(p => p.scope === scope ? {...p, group: p.teamGroup ?? undefined} : p)}), () => write({action: 'order', reset: true}, 'team:' + scope + ':'));
   // A project outside any group would read as part of the group above it, so those stand first.
   const lines = [...shown.filter(n => !n.group), ...shown.filter(n => n.group)];
-  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, settings, setSettings, stays};
+  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, isLeaving: (id: string) => leaving.current.has(id), settings, setSettings, stays};
 }
 
 const ShelfContext = createContext<ReturnType<typeof useShelfState>>(null!);

@@ -1076,6 +1076,14 @@ test('open notes leave the titles beside them free, with the sidebar and without
   await button.click();
   await details.waitFor();
   await notes.waitFor({ state: 'hidden' });
+
+  // Over a narrow page the notes lie under the actions for picked rows.
+  await page.keyboard.press('Escape');
+  await button.click();
+  await page.getByRole('button', { name: 'Select Plain task' }).click();
+  await page.setViewportSize({ width: 1000, height: 768 });
+  await notes.waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Clear selection' }).evaluate(e => { const { x, y, width } = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(x + width / 2, y + 2)); }), 'the button is free to its top edge');
 });
 
 test('a record on a phone keeps the keyboard, and going back returns it to the same row', chromiumTest, async t => {
@@ -1138,6 +1146,7 @@ for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) 
     await save.waitFor();
     assert.ok(await save.evaluate(button => button.getBoundingClientRect().bottom <= document.querySelector('.o-foot').getBoundingClientRect().top), 'answers leave room to save');
     await answers.nth(5).click();
+    for (let i = 0; i < 50 && !writes.length; i++) await page.waitForTimeout(20);
     assert.match(writes[0].text, /^Answer 6/, size.width + ' px');
   });
 }
@@ -1178,6 +1187,12 @@ test('a phone offers every action for several picked tasks', chromiumTest, async
     const box = await bar.getByRole('button', { name, exact: true }).boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 800, name);
   }
+  // From the width of a tablet they stand on two lines.
+  for (const width of [540, 600, 684, 700, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok((await bar.boundingBox()).height < 100, width + ' px');
+  }
+  await page.setViewportSize({ width: 390, height: 800 });
   await bar.getByRole('button', { name: 'Priority of the picked' }).click();
   await page.getByRole('menuitemradio', { name: 'High' }).click();
   await page.waitForTimeout(200);
@@ -1248,6 +1263,9 @@ test('a right click changes one task or every picked one, and Undo follows a cha
     await page.getByRole('menuitemradio', { name }).press('Enter');
     await page.getByRole('menu').waitFor({ state: 'detached' });
     assert.deepEqual(await saved(1, 'assignee'), [['u-B-2', value]]);
+    // So does the window, as the person comes back to it.
+    await page.keyboard.press('Alt');
+    await page.evaluate(() => { dispatchEvent(new Event('blur')); document.activeElement.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); });
   }
   // D does what Done in the bar does: nothing stays picked for the next change.
   for (const title of ['Plain task', 'Another task']) await page.getByRole('button', { name: 'Select ' + title }).click();
@@ -1525,8 +1543,10 @@ test('refused and overtaken words stay with the person', chromiumTest, async t =
   await answer(true);
   await page.getByText('Saved on this device').waitFor();
   assert.equal(await text.innerText(), 'Text of 1 and more');
-  // Refused, the text keeps its words and the keyboard its button.
+  // Refused, the text keeps its words and the keyboard its button. A letter typed on meanwhile changes nothing.
   await add('!');
+  await page.keyboard.press('d');
+  assert.equal(await page.getByRole('button', { name: 'Mark done' }).count(), 1);
   await answer(false, true);
   await page.getByRole('button', { name: 'Retry' }).waitFor();
   await page.keyboard.press('Enter');

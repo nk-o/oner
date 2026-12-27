@@ -94,10 +94,11 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
   record controls to its page, where a document's status replaces its section once it says
   something. Never show a second copy beside an open column.
 - Open menus and cards to the left of the sidebar at one common edge, level with their trigger.
-  Shift up only to fit, and stay in the window with Save in sight when the window gets low. On a
-  phone open below or above the line, so a second tap closes it; only what is typed into may cover
-  it while the keyboard leaves no other room. Why a form was refused, and what a search found, come
-  in sight by themselves. Only status and rows that unfold in place need a down arrow. Dismiss
+  Shift up only to fit, and stay in the window with Save in sight when the window gets low. Under
+  682px there is no room at the left, so open below or above the line and a second tap closes it;
+  only what has a field to type in may cover it while the keyboard leaves no other room. Why a form
+  was refused, and what a search found, come in sight by themselves. Only status and rows that
+  unfold in place need a down arrow. Dismiss
   one layer per outside press or Escape. A card or a form with unsaved words stays in sight and
   blocks other cards and the search, even when the window changes size. The text of a record and a
   new subtask hold nothing back, because they wait on their record until the person returns. An open
@@ -166,18 +167,20 @@ a phone the button is in the top bar. The card opens and closes with its button 
 pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
 page stays where it is. Notes and the sidebar stand together only where both have room, otherwise the
 sidebar gives way until the notes close. Under 1100px without a sidebar there is no room to give and
-the card lies over the page. The columns, or a record on a narrow page, take its place for a while
-and leave its room to the sidebar.
+the card lies over the page, under what is being written and the actions for picked rows. The columns,
+or a record on a narrow page, take its place for a while and leave its room to the sidebar.
 
 ## Unsaved edits
 
 A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
 an ended session, and opens a list over the page. Never put a notice above the content. A change
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
+On a record the reason, Copy draft and Retry share one card above the input, in sight from any place of
+a long text. It quotes only the start of long words that someone else saved meanwhile.
 On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
 group, which stay open with a word about it while they hold text that is not saved, and no longer.
-Beside a card of the sidebar it moves to the left, and on a phone the card ends above it, so its text
-and Undo are never covered.
+Beside a card of the sidebar it moves to the left, and in a narrow window the card ends above it, so its
+text and Undo are never covered.
 
 ## Controls
 
@@ -191,7 +194,9 @@ the Latin letter that is typed, and the place of the key where the layout types 
 act on the row that is lit, under the pointer or the keyboard, whichever moved last, a subtask too,
 before the record that is open. A pointer that only rests where a record opened, or was scrolled, under
 it means that record. When a finished row leaves, the next one under the pointer is lit and takes the
-next key. Use Base UI portals for floating controls, short delayed tooltips and named actions.
+next key. While a text is being saved the letters do nothing. Use Base UI portals for floating controls,
+short delayed tooltips and named actions. For the keyboard a tooltip opens only on Tab, not on focus that
+comes back when a list, a card or a page closes.
 Keep a visible keyboard focus, a touch path for each action and Escape scoped to the innermost open
 control. Long menus scroll within the viewport and long names wrap. Keep the submit action visible above
 the software keyboard. The second press of a double click never lands on what the first one put under it.

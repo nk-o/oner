@@ -65,10 +65,11 @@ function EditRule({rule, hint, save, close}: {rule?: Rule; hint: string; save: (
 }
 
 export function DeleteGroup({node, team, close}: {node: Node; team?: string; close: () => void}) {
-  const {remove, stays} = useShelf();
+  const {remove, isLeaving, stays} = useShelf();
   const [open,setOpen] = useState(false);
   const {busy, error, send} = useSend();
-  if (!open) return <button type="button" className="remove-image" onClick={() => { if (!stays()) setOpen(true); }}>Delete group</button>;
+  // A refused group comes back with its settings, and the keyboard comes back to this button.
+  if (!open) return <button type="button" className="remove-image" autoFocus={isLeaving(node.id)} onClick={() => { if (!stays()) setOpen(true); }}>Delete group</button>;
   return <form className="edit-project" onSubmit={event => { event.preventDefault(); if (!stays()) void send(async () => { await remove(node.id); close(); if (place.group === node.id) navigate('/'); if (document.activeElement === document.body) seat(...node.list.map(p => p.id))?.focus(); }); }}>
     <p>{node.list.some(p => p.teamGroup && p.teamGroup !== node.id) ? 'Its projects go back to where the team keeps them.' : 'Its projects go back to the list.'}
       {node.group!.personal ? ' The logo and description of the group are deleted.' : ` The logo, description and rules of the group are deleted${team ? ' for everyone in ' + team : ''}.`}</p>
