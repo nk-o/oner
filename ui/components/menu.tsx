@@ -4,7 +4,7 @@ import { Ellipsis } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket } from '../project-model.mjs';
 import { Act, Asked, letterOf, Line, More, press, Sub } from './choose';
-import { overlaid, useAway } from './controls';
+import { overlaid, sending, useAway } from './controls';
 import { idle, open, paper, useDesk, working } from './desk';
 import { useLinks } from './detail';
 import { useSections } from './documents';
@@ -123,7 +123,7 @@ function Keys() {
   useEffect(() => { rest.current = {}; }, [page]);
   run.current = event => {
     const letter = letterOf(event), field = letters[letter];
-    if (!field && letter !== 'd' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || overlaid() || document.querySelector('.o-dim,form[inert]') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+    if (!field && letter !== 'd' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || overlaid() || sending() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
     // A press, or a menu that closed, may leave the focus on a subtask while the person is back at the record.
     const {to, last} = led.current, at = document.activeElement?.closest<HTMLElement>(rowAt()), held = !opened || at?.dataset.record === to ? at : null, under = opened && rest.current ? null : document.querySelector<HTMLElement>(rowAt() + ':hover');
     const picked = chosen.size && !opened, row = picked ? null : last && held || under || held;

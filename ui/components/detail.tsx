@@ -76,7 +76,7 @@ export function Comment({comment,item}: {comment: RecordItem['comments'][number]
   </section>;
 }
 
-function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
+function AddSubtask({item}: {item: RecordItem}) {
   const {put,hold,show} = useDesk();
   const {address,drafts,workspace} = useProjects();
   // A title that was begun waits on its record.
@@ -96,7 +96,7 @@ function AddSubtask({item,first}: {item: RecordItem; first: boolean}) {
   useEffect(() => () => left.current(),[]);
   useEffect(() => { try { drafts.save(begun,title && !lost.some(l => l.title === title) ? {values:{text:title}} : null); } catch {} },[title,lost]);
   if (!open) return <button type="button" className="add-subtask" disabled={!item.id} onClick={() => setOpen(true)}>
-    <Plus size={18}/>{first ? 'Add a subtask' : 'Add subtask'}</button>;
+    <Plus size={18}/>Add a subtask</button>;
   return <form ref={form} className="subtask-form" onSubmit={async event => {
     event.preventDefault();
     if (!title.trim()) return;
@@ -143,7 +143,7 @@ function Subtasks({item}: {item: RecordItem}) {
     <Context.Provider value={local}>
       {!!children.length && <div className="list">{shown.map(i => <ItemRow key={i.uuid} item={i} folded/>)}</div>}
       {open.length > shown.length && <button type="button" className="fold" onClick={() => setMore(true)}>Show {open.length - shown.length} more</button>}
-      {editable && <AddSubtask item={item} first={!children.length}/>}
+      {editable && <AddSubtask item={item}/>}
       {!!done.length && <button type="button" className="fold" aria-expanded={finished} onClick={() => setFinished(!finished)}>
         {done.length} done<ChevronDown size={14}/></button>}
       {finished && <div className="list">{done.map(i => <ItemRow key={i.uuid} item={i} folded/>)}</div>}

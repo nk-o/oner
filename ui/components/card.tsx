@@ -2,7 +2,7 @@
 import { ArrowUp, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, composerDraftVersion, homeBucket, isDocument } from '../project-model.mjs';
-import { single } from './controls';
+import { single, useHeight } from './controls';
 import { open, useDesk, working } from './desk';
 import { Article, Comment } from './detail';
 import { DraftCopy, useDraft } from './forms';
@@ -97,20 +97,12 @@ export function PartOf({item}: {item: RecordItem}) {
 export const Text = ({item}: {item: RecordItem}) => <>{item.shared && !item.whole ? <Unread item={item}/> : <Article item={item}/>}
   {item.shared && item.whole && <Stale/>}</>;
 
-/** What waits above the input: a message, or a question from an agent with its answers. */
-export function Waiting({item, children}: {item: RecordItem; children?: ReactNode}) {
+/** What waits above the input: a question from an agent with its answers. */
+export function Waiting({item}: {item: RecordItem}) {
   const {canEdit} = useDesk(), asks = item.question && open(item) && canEdit(item);
   const footer = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const box = footer.current;
-    if (!box || !asks) return;
-    // Save changes sticks above the answers even when they wrap over several lines.
-    const task = box.parentElement!, watch = new ResizeObserver(() => task.style.setProperty('--answers', box.offsetHeight + 'px'));
-    watch.observe(box);
-    return () => { watch.disconnect(); task.style.removeProperty('--answers'); };
-  }, [asks]);
-  return children || asks || item.readOnly ? <div ref={footer} className="o-under">
-    {children && <div className="o-over">{children}</div>}
+  useHeight('--answers', footer, !!asks);
+  return asks || item.readOnly ? <div ref={footer} className="o-under">
     {asks && <div className="o-foot o-talk"><p className="o-bubble">{item.question!.text}</p><Replies item={item}/></div>}
     {item.readOnly && <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div>}</div> : null;
 }

@@ -1,16 +1,22 @@
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useState, useRef, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { Dialog } from '@base-ui/react/dialog';
 import { Chip } from './choose';
 import type { Option } from './fields';
 
+// How many forms wait for the server.
+let sent = 0;
+/** Whether one does. The keyboard is nowhere meanwhile, so a letter typed on changes no record. */
+export const sending = () => sent > 0;
+
 /** What waits for the server is disabled and lets go of the keyboard. Held before that, it comes back once the wait is over, or goes to what holds the form when its button is gone or has nothing more to save. */
 export function useHold(busy: boolean) {
   const held = useRef<(HTMLElement | null)[]>(null);
   useEffect(() => {
-    if (busy || !held.current) return;
+    if (busy) { sent++; return () => { sent--; }; }
+    if (!held.current) return;
     const at = held.current.find(node => node?.isConnected && !node.matches(':disabled'));
     held.current = null;
     if (document.activeElement === document.body) at?.focus({preventScroll: true});
@@ -37,7 +43,17 @@ const reveal = (node: Element | null) => { node?.scrollIntoView({block: 'nearest
 /** Why a form was not saved. It stands at its end, and comes in sight also where the form is longer than its card. */
 export const Refused = ({error}: {error: string}) => error ? <p role="alert" ref={reveal}>{error}</p> : null;
 
-/** Which form of a list is open, by its key. Once it closes, the focus goes to the button that adds another. */
+/** Tells the page how tall a box at its end is, as `name`: what lies over the end, and what scrolls there, stays above that box. */
+export function useHeight(name: string, box: RefObject<HTMLElement | null>, on = true) {
+  useLayoutEffect(() => {
+    if (!on) return;
+    const node = box.current!, {style} = node.closest<HTMLElement>('.o-main')!, watch = new ResizeObserver(() => style.setProperty(name, node.offsetHeight + 'px'));
+    watch.observe(node);
+    return () => { watch.disconnect(); style.removeProperty(name); };
+  }, [on]);
+}
+
+/** Which form of a list is open, by its key. Once it closes, the focus goes to the button that opens one. */
 export function useOneForm() {
   const [editing, edit] = useState<string>(), adder = useRef<HTMLButtonElement>(null), was = useRef(editing);
   useEffect(() => {

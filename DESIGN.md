@@ -65,7 +65,8 @@ Return to the same list, scroll position and selection on close. The keyboard go
 even when it loads later or when a dialog over it closes, then back to the row. Show the focus ring
 only for keyboard navigation.
 Ignore the second click of a double click that changed pages. Where room is short, a question's
-text scrolls and its answers stay in sight.
+text scrolls and its answers stay in sight. In a low window it waits at the end of a record that has
+words not saved yet.
 
 One Details button controls one right sidebar (`beside.tsx`) across lists, archives and records.
 Remember that choice on this device. The sidebar takes 312px when the middle can keep at least
@@ -88,8 +89,9 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
   the record is left, so nothing under it moves. Offer the last
   comment when it scrolls out of view, then links, dates and import details. What is made of a text
   that is still loading waits for it, with all that stands below, so no line jumps. Fold topic, area,
-  milestone, labels and the import note together. Done by reports the executor. Fields save at
-  once. Title and description keep Save changes and a draft.
+  milestone, labels and the import note together. Once no session is live, the end names the
+  executor: Done by on finished work, Worked on by on any other. Fields save at once. Title and
+  description keep Save changes and a draft.
 - When the sidebar has no column of its own, return the name and filters to the list and the
   record controls to its page, where a document's status replaces its section once it says
   something. Never show a second copy beside an open column.
@@ -109,8 +111,9 @@ Settings opens in a single column up to 560px wide. Fit the content, scroll afte
 window height, and take a link to a section straight to it. Keep the close button in reach.
 
 Every action answers at once. A change, a new record or a comment shows before it is saved; a
-refusal takes it back, says why and returns the words to their form. A team record opens with its
-title and fields while its text is read.
+refusal takes it back, says why and returns the words to their form, but never over what the person
+went on to. A group deleted from its own page stays until it is gone, because the page goes with it.
+A team record opens with its title and fields while its text is read.
 
 ## Today, Backlog, Documents, History
 
@@ -167,20 +170,23 @@ a phone the button is in the top bar. The card opens and closes with its button 
 pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
 page stays where it is. Notes and the sidebar stand together only where both have room, otherwise the
 sidebar gives way until the notes close. Under 1100px without a sidebar there is no room to give and
-the card lies over the page, under what is being written and the actions for picked rows. The columns,
-or a record on a narrow page, take its place for a while and leave its room to the sidebar.
+the card lies over the page, under what is being written, the actions for picked rows and the reason of
+a refusal. The columns, or a record on a narrow page, take its place for a while and leave its room to
+the sidebar.
 
 ## Unsaved edits
 
 A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
 an ended session, and opens a list over the page. Never put a notice above the content. A change
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
-On a record the reason, Copy draft and Retry share one card above the input, in sight from any place of
-a long text. It quotes only the start of long words that someone else saved meanwhile.
+On a record Save stands above the input from any place of a long text, and a toast on one line with it.
+After a refusal the reason, Copy draft and Retry share a card there, which stands over a toast and quotes
+only the start of long words that someone else saved meanwhile. The line being written keeps clear of all
+that stands above the input, and the page does not move as the keyboard goes there.
 On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
 group, which stay open with a word about it while they hold text that is not saved, and no longer.
-Beside a card of the sidebar it moves to the left, and in a narrow window the card ends above it, so its
-text and Undo are never covered.
+Beside a card of the sidebar it moves to the left, and in a narrow window cards and lists end above it, so
+its text and Undo are never covered.
 
 ## Controls
 
@@ -194,12 +200,13 @@ the Latin letter that is typed, and the place of the key where the layout types 
 act on the row that is lit, under the pointer or the keyboard, whichever moved last, a subtask too,
 before the record that is open. A pointer that only rests where a record opened, or was scrolled, under
 it means that record. When a finished row leaves, the next one under the pointer is lit and takes the
-next key. While a text is being saved the letters do nothing. Use Base UI portals for floating controls,
+next key. While a form is being saved the letters do nothing. Use Base UI portals for floating controls,
 short delayed tooltips and named actions. For the keyboard a tooltip opens only on Tab, not on focus that
 comes back when a list, a card or a page closes.
 Keep a visible keyboard focus, a touch path for each action and Escape scoped to the innermost open
 control. Long menus scroll within the viewport and long names wrap. Keep the submit action visible above
-the software keyboard. The second press of a double click never lands on what the first one put under it.
+the software keyboard. Neither the second press of a double click nor a key held down acts on what the
+first press put there.
 
 Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Group
 To do, In progress, In review and Done first, then Needs decision, Paused and Backlog, then Canceled

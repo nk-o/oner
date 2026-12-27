@@ -75,8 +75,6 @@ function Shell() {
   const [drawer, setDrawer] = useState(false);
   const opened = !!address, here = JSON.stringify([place, agents]);
   const phone = useMedia('(max-width: 760px)');
-  // A message never covers the answers to a question, so it lies above them. The open drawer covers the page, so it lies over that.
-  const asks = opened && !!item?.question;
   const lost = place.project ? !project : !!place.group && !group;
   // About a page that is not there the sidebar has nothing to say.
   const nothing = !waiting && (opened ? !item : lost), docked = beside.docked && !nothing;
@@ -109,10 +107,11 @@ function Shell() {
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : <View aside={docked}/>}</div></div>
       {shown && <Notes close={() => setNotes(false)}/>}
-      <RecordPage page={page}>{address && (item ? <OnPage item={item}>{asks && !drawer && !carded && <Toast/>}</OnPage> :
+      <RecordPage page={page}>{address && (item ? <OnPage item={item}/> :
         waiting ? <Skeleton/> : <MissingRecord at={address}/>)}</RecordPage>
-      <Dock toast={!asks && !drawer && !carded}/></div>
+      <Dock toast={!drawer && !carded}/></div>
     {!nothing && <Beside/>}{!opened && <BesideList/>}
+    {/* The open drawer covers the page, so the message lies over that. */}
     {drawer && <Toast/>}
     {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}
     {sorting && <Sorter/>}

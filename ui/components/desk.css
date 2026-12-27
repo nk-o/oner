@@ -14,7 +14,7 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-side { grid-template-columns: var(--side) minmax(0,1fr); transition: grid-template-columns .2s cubic-bezier(.2,.8,.2,1); }
 .o-side[data-moving] { transition: none; user-select: none; cursor: col-resize; }
 .o-side[data-moving]:has([data-rail]) { transition: grid-template-columns .16s ease-out; }
-.o-main { container: main / inline-size; position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr); --room: 0px; }
+.o-main { container: main / inline-size; position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr); --room: 0px; --low: 20px; }
 .o-main::after { content: ''; position: absolute; z-index: 1; inset: auto 0 0; height: 108px; background: linear-gradient(#fdfdfd00, var(--page) 58%); pointer-events: none; }
 .o-page { grid-area: 1/1; overflow: auto; overscroll-behavior: contain; padding: 92px 32px 132px calc(32px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 84px 0 110px; transition: padding-left .22s cubic-bezier(.2,.8,.2,1), padding-bottom .15s cubic-bezier(.3,.2,.6,1); }
 :is(.o-page,.o-record,.o-left nav,.o-switch .o-list,.o-notes-list):hover { scrollbar-color: #0003 transparent; }
@@ -257,10 +257,11 @@ a.o-bubble:hover { background: var(--fill2); }
 @keyframes breathe { 50% { border-color: #1f6fe559; } }
 .o-live { display: inline-flex; align-items: center; gap: 6px; color: #1f6fe5; }
 
-/* The input at the bottom, the agent's cards above it */
-.o-dock { container: dock / inline-size; position: absolute; z-index: 5; inset: auto 0 20px var(--room); margin-inline: auto; width: min(var(--read) + 20px, 100% - 44px - var(--room)); transition: left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
+/* The input at the bottom, the agent's cards above it. Beside a message nothing stands, and presses there reach the page. */
+.o-dock { container: dock / inline-size; position: absolute; z-index: 5; inset: auto 0 var(--low) var(--room); pointer-events: none; margin-inline: auto; width: min(var(--read) + 20px, 100% - 44px - var(--room)); transition: left .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1); }
+.o-dock > * { pointer-events: auto; }
 .o-main:is(:has(> .o-record),[data-turned]) > .o-dock { transition: none; }
-.o-main:not([data-opened]) > .o-dock:has(.o-jobs)::before { content: ''; position: absolute; z-index: -1; inset: -36px -12px -22px; background: linear-gradient(#fdfdfd00, var(--page) 44px); pointer-events: none; }
+.o-main:not([data-opened]) > .o-dock:has(.o-jobs)::before { content: ''; position: absolute; z-index: -1; inset: -36px -12px -22px; background: linear-gradient(#fdfdfd00, var(--page) 44px); }
 .o-composer { width: 100%; min-height: 54px; display: flex; align-items: flex-end; gap: 4px; padding: 7px; border-radius: 27px; background: #fff; box-shadow: var(--float); transition: box-shadow .15s; }
 .o-composer textarea:placeholder-shown { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .o-composer textarea { flex: 1; min-width: 0; resize: none; outline: none; padding: 9px 6px 9px 8px; line-height: 22px; font-size: 15px; max-height: 160px; field-sizing: content; }
@@ -306,15 +307,14 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast[data-alert] span { white-space: normal; padding-block: 6px; }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 .o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; max-width: calc(100% - 20px); margin: 0; }
-/* A card beside the sidebar stands over the last 330px of the page, and so over the end of the input. The message keeps to the left of it. */
+/* What stands over the end of the line the message is on: a card beside the sidebar, which lies over the last 330px of the page, or Save. The message keeps to the left of it. */
 @property --under-card { syntax: '<length>'; inherits: true; initial-value: 0px; }
-.o-dock { --under-card: clamp(0px, 342px + (var(--read) + 20px) / 2 - (100cqi - var(--room)) / 2, 320px); }
-.o-dock > .o-toast { transition: translate .2s cubic-bezier(.2,.8,.2,1); }
-body:has(.o-flyout[data-open]) .o-dock > .o-toast { max-width: calc(100cqi - var(--under-card)); translate: min(0px, 50cqi - var(--under-card) - 50%); }
+body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(--read) + 20px) / 2 - (100cqi - var(--room)) / 2, 320px); }
+.o-dock > .o-toast { --taken: max(var(--under-card), var(--save, 0px)); max-width: calc(100cqi - var(--taken)); translate: min(0px, 50cqi - var(--taken) - 50%) var(--level, 0px); transition: translate .2s cubic-bezier(.2,.8,.2,1); }
+/* Above a question with its answers, where it is level with Save already. */
+.o-main:has(.o-under .o-talk) > .o-dock > .o-toast { --level: 0px; margin-bottom: calc(42px - var(--low) + var(--answers)); }
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
-.o-over { position: relative; z-index: 1; flex: none; height: 0; }
-.o-over > .o-toast { position: absolute; z-index: 1; bottom: 0; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .o-main:has(.o-job) > .o-page { padding-bottom: 330px; }
 .o-jobs { max-height: min(56vh, 460px); overflow-y: auto; margin-inline: -14px; padding: 4px 14px 14px; display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-bottom: 8px; }
@@ -430,8 +430,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 }
 @container main (max-width: 1240px) { [data-notes]:not([data-beside]) > .o-bar:has(.unsaved) { --room: 0px; } }
 
-/* Page. The record scrolls as the page does, under one line that takes the place of the tabs. */
-.o-record { --pad: 10px; grid-area: 1/1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 72px 22px 0 calc(22px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 92px 0 140px; outline: none; background: var(--page); }
+/* Page. The record scrolls as the page does, under one line that takes the place of the tabs. `--over` is how far from its end Save stands. */
+.o-record { --pad: 10px; --over: max(calc(var(--dock, 54px) + var(--answers, 0px) + 44px), var(--said, 0px)); grid-area: 1/1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 72px 22px 0 calc(22px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 92px 0 calc(var(--dock, 54px) + 32px); outline: none; background: var(--page); }
 .o-record:has(.o-lead) { padding-top: 0; }
 .o-main:has(> .o-record) > .o-page { visibility: hidden; }
 .o-main:has(> .o-record .o-lead) > .o-bar { visibility: hidden; }
@@ -477,18 +477,28 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-task article .prose h2 { margin-top: 20px; }
 .o-task article .comment .prose > :first-child { margin-top: 0; }
 .o-task article .actions { min-height: 38px; }
-/* What was written can be saved from any place of a long text, not only at its end. */
-.o-task form[data-dirty] > .actions { position: sticky; z-index: 1; bottom: calc(var(--dock, 54px) + var(--answers, 0px) + 44px); width: fit-content; margin-left: auto; }
+/* What was written can be saved from any place of a long text, not only at its end. A message stands beside Save. */
+.o-task form[data-dirty] > .actions { position: sticky; z-index: 1; bottom: var(--over); width: fit-content; margin-left: auto; transition: bottom .2s cubic-bezier(.2,.8,.2,1); }
 .o-task form[data-dirty] > .actions .primary { box-shadow: 0 0 0 5px var(--page); }
-/* Why it was not saved stands beside the button and as wide as the input under it, so it is read from any place too. */
-.o-task form > .actions:has(> [role=alert]) { gap: 4px 8px; width: auto; margin-inline: calc(0px - var(--pad)); padding: 8px 8px 8px 16px; border-radius: 22px; background: #fff; box-shadow: var(--float); }
-.o-task form > .actions > [role=alert] { flex: 1 1 300px; margin: 0; }
+.o-main:has(.o-record article > form[data-dirty]) { --save: 140px; --level: calc(var(--low) - 33px); }
+.o-main:has(.o-record article > form[data-dirty])::after { height: 98px; }
+/* Why it was not saved stands beside the button and as wide as the input under it, so it is read from any place too. It leaves a message no room beside it, nor does Save one with a reason of its own, so they stand above that. In a low window its words scroll and leave three lines of the text. */
+.o-main:has(.o-record article > form > .actions > [role=alert]), .o-main:has(.o-record article > form[data-dirty]):has(> .o-dock > .o-toast[data-alert]) { --save: 0px; --level: 0px; --said: calc(var(--low) + var(--stack) + 12px); }
+.o-task form > .actions:has(> [role=alert]) { z-index: 3; gap: 4px 8px; width: auto; margin-inline: calc(0px - var(--pad)); padding: 8px 8px 8px 16px; border-radius: 22px; background: #fff; box-shadow: var(--float); }
+.o-task form > .actions > [role=alert] { flex: 1 1 300px; margin: 0; max-height: max(42px, 100dvh - 214px - var(--over)); overflow-y: auto; }
 .o-task form > .actions > .recovery { gap: 0; margin-left: -10px; }
 .o-task form > .actions:has(> [role=alert]) > .primary { margin-left: auto; box-shadow: none; }
-.o-record:has(form > .actions > [role=alert]) { scroll-padding-bottom: 240px; }
+/* The line being written stays above all of them. Without it the page has no reason to move as the keyboard comes to a button that is in sight already. */
+.o-record:has(article > form :is(textarea,[contenteditable]):focus) { scroll-padding-bottom: calc(var(--over) + var(--saving, 38px) + 12px); }
 
 /* Where room is short the question scrolls and its answers stay in sight. */
 .o-under { grid-row: 5; position: sticky; z-index: 2; bottom: calc(var(--dock, 54px) + 32px); }
+.o-task article > :not(form) :is(a,button,input) { scroll-margin-bottom: calc(var(--answers, 0px) + 12px); }
+/* A low window has no room for it over words that are not saved, so until then it waits at the end of the record. */
+@media (max-height: 640px) {
+  .o-main:has(.o-record article > form[data-dirty]) { --answers: 0px !important; }
+  .o-record:has(article > form[data-dirty]) .o-under { position: static; }
+}
 .o-foot:not(.o-talk) { margin: 0 var(--pad) 8px; }
 .o-foot.o-talk { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; margin-bottom: 4px; padding: 10px; max-height: min(46dvh, 420px); border-radius: 22px; background: #fff; box-shadow: var(--float); }
 .o-foot .o-bubble { min-height: 44px; max-height: 200px; overflow-y: auto; padding: 4px 8px 6px; }
@@ -786,8 +796,8 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-lead > .o-does { flex: none; }
 }
 @container main (max-width: 440px) { .o-lead:has(.unsaved) .o-id > small { display: none; } }
-/* What is being written, and the actions for picked rows, stay above the notes, and their list ends where the words begin. */
-.o-main:has(.o-composer:is([data-active],.o-bulk)) > .o-notes { z-index: 2; }
+/* What is being written, the actions for picked rows and why a text was not saved stay above the notes, and their list ends where the words begin. */
+.o-main:has(.o-composer:is([data-active],.o-bulk), .o-record article > form > .actions > [role=alert]) > .o-notes { z-index: 2; }
 @container main (max-width: 745px) { .o-main:has(.o-composer[data-active]) .o-notes-list { max-height: max(96px, min(420px, 100dvh - 440px)); } }
 /* Beside notes and on a phone the actions for picked rows take a second line rather than lose their names. */
 @container dock (max-width: 752px) {
@@ -822,7 +832,8 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-types button { padding: 0 8px 0 5px; }
   .o-types .o-view { font-size: 0; gap: 0; }
   .o-types .o-fresh { flex: 1; }
-  .o-dock { bottom: 12px; width: calc(100% - 20px); }
+  .o-main { --low: 12px; }
+  .o-dock { width: calc(100% - 20px); }
   /* Empty, the input is one line; the choices come with the first word, under it. */
   .o-composer:not([data-active]):not(.o-bulk) :is(.trigger, .o-face-btn + .o-type) { display: none; }
   .o-job-line:has(.o-chip) { flex-wrap: wrap; }

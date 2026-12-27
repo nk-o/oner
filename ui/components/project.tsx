@@ -1,5 +1,5 @@
 // Rules and confirmations shared by the sidebar and the project list.
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Refused, useOneForm, useSend } from './controls';
 import { place, placePath, type Project, type Rule, type Workspace } from './model';
@@ -8,10 +8,9 @@ import { navigate, organize } from './store';
 
 // A personal project goes to Oner Cloud for its owner only; this computer keeps its copy hidden.
 export function MoveProject({project, teams}: {project: Project; teams: [string, Workspace][]}) {
-  const {stays} = useShelf();
-  const [scope, choose] = useState<string>();
+  const {stays} = useShelf(), {editing: scope, edit: choose, adder} = useOneForm();
   const cloud = teams.find(([id]) => scope === id)?.[1];
-  if (!cloud) return <>{teams.map(([id, team]) => <button key={id} type="button" onClick={() => { if (!stays()) choose(id); }}>Move to {team.name}</button>)}</>;
+  if (!cloud) return <>{teams.map(([id, team]) => <button key={id} ref={adder} type="button" onClick={() => { if (!stays()) choose(id); }}>Move to {team.name}</button>)}</>;
   return <ConfirmMove project={project} cloud={cloud} close={() => choose(undefined)}/>;
 }
 
@@ -66,14 +65,15 @@ function EditRule({rule, hint, save, close}: {rule?: Rule; hint: string; save: (
 
 export function DeleteGroup({node, team, close}: {node: Node; team?: string; close: () => void}) {
   const {remove, isLeaving, stays} = useShelf();
-  const [open,setOpen] = useState(false);
+  const {editing, edit, adder} = useOneForm(), form = useRef<HTMLFormElement>(null);
   const {busy, error, send} = useSend();
-  // A refused group comes back with its settings, and the keyboard comes back to this button.
-  if (!open) return <button type="button" className="remove-image" autoFocus={isLeaving(node.id)} onClick={() => { if (!stays()) setOpen(true); }}>Delete group</button>;
-  return <form className="edit-project" onSubmit={event => { event.preventDefault(); if (!stays()) void send(async () => { await remove(node.id); close(); if (place.group === node.id) navigate('/'); if (document.activeElement === document.body) seat(...node.list.map(p => p.id))?.focus(); }); }}>
+  // A refused group comes back with its settings, and the keyboard to this button, in sight once the card has its height.
+  useLayoutEffect(() => { if (isLeaving(node.id)) requestAnimationFrame(() => adder.current?.scrollIntoView({block: 'nearest'})); }, []);
+  if (!editing) return <button ref={adder} type="button" className="remove-image" autoFocus={isLeaving(node.id)} onClick={() => { if (!stays()) edit('delete'); }}>Delete group</button>;
+  return <form ref={form} className="edit-project" onSubmit={event => { event.preventDefault(); if (!stays()) void send(async () => { await remove(node.id, form); close(); if (place.group === node.id) navigate('/'); if (document.activeElement === document.body) seat(...node.list.map(p => p.id))?.focus(); }); }}>
     <p>{node.list.some(p => p.teamGroup && p.teamGroup !== node.id) ? 'Its projects go back to where the team keeps them.' : 'Its projects go back to the list.'}
       {node.group!.personal ? ' The logo and description of the group are deleted.' : ` The logo, description and rules of the group are deleted${team ? ' for everyone in ' + team : ''}.`}</p>
-    <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+    <div className="actions"><button type="button" disabled={busy} onClick={() => edit(undefined)}>Cancel</button>
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Deleting…' : 'Delete'}</button></div>
     <Refused error={error}/>
   </form>;

@@ -136,7 +136,8 @@ export function Dates({item}: {item: RecordItem}) {
   const added = item.createdAt && age(item.createdAt), updated = item.updatedAt && age(item.updatedAt);
   return <p className="o-dates">{updated && updated !== added && <span title={when(item.updatedAt)}>Updated {updated} ago</span>}
     {(added || item.creator) && <span title={when(item.createdAt)}>Added{added && ' ' + added + ' ago'}{item.creator && ' by ' + item.creator}</span>}
-    {item.executor && <span>Done by {item.executor}</span>}</p>;
+    {/* An agent is named as its work begins, and while it works the top of the sidebar says so. */}
+    {item.executor && !item.working && <span>{item.status === 'Done' ? 'Done' : 'Worked on'} by {item.executor}</span>}</p>;
 }
 
 /** Said in words, and as a lock alone where a line is short: on a small sign of the type there is no room for one. */

@@ -532,12 +532,22 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Personal Looks');
   await until(async () => assert.equal((await state()).places[id.Blog.split(':').at(-1)] !== undefined, true), 'kept there');
   const { teamOrder: stands, order: { personal } } = await read();
-  await page.route('**/api/projects', route => route.request().postDataJSON()?.remove ? route.fulfill({ status: 409, json: { error: 'The group is in use' } }) : route.fallback());
-  await menu('Looks', 'Group settings');
-  await settings.getByRole('button', { name: 'Delete group' }).click();
-  await settings.getByRole('button', { name: 'Delete', exact: true }).click();
-  await toast.getByText('The group is in use').waitFor();
-  await lists('Personal Looks');
+  let refuse;
+  await page.route('**/api/projects', async route => { if (!route.request().postDataJSON()?.remove) return route.fallback(); await new Promise(done => { refuse = done; }); return route.fulfill({ status: 409, json: { error: 'The group is in use' } }); });
+  // Whoever writes on meanwhile keeps the keyboard; whoever waits finds it where it was.
+  const fresh = page.getByRole('textbox', { name: 'New record' });
+  for (const words of ['Half a thought', '']) {
+    refuse = undefined;
+    await menu('Looks', 'Group settings');
+    await settings.getByRole('button', { name: 'Delete group' }).click();
+    await settings.getByRole('button', { name: 'Delete', exact: true }).click();
+    await until(async () => assert.ok(refuse), 'the deletion is on its way');
+    if (words) { await fresh.click(); await page.keyboard.type('Half'); }
+    refuse();
+    await toast.getByText('The group is in use').waitFor();
+    await lists('Personal Looks');
+    if (words) { await page.keyboard.type(' a thought'); assert.equal(await fresh.inputValue(), words); await fresh.fill(''); }
+  }
   await page.unrouteAll();
   await until(async () => assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Delete group'), 'the keyboard is back at the button');
   await page.keyboard.press('Enter');

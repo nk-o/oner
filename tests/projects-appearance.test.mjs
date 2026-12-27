@@ -693,7 +693,7 @@ test('a task page lists its open subtasks, adds more and picks its main task', c
   const links = page.locator('.o-beside section', { has: page.getByRole('heading', { name: 'Links' }) }).getByRole('link');
   assert.deepEqual(await links.allInnerTexts(), ['Linked note']);
   assert.equal(await links.getAttribute('href'), '/local/task/S-20/linked-note');
-  await section.getByRole('button', { name: 'Add subtask' }).click();
+  await section.getByRole('button', { name: 'Add a subtask' }).click();
   const title = section.getByRole('textbox', { name: 'New subtask' });
   await title.fill('Write the tests');
   await title.press('Enter');
@@ -1038,11 +1038,15 @@ test('what to do with a record and its Undo stay in reach on its page', chromium
   // Beside a wide list of projects a record has a narrow page in a window that is not narrow. On a phone a long id gives way to the buttons.
   for (const [width, list, id] of [[1180, 64], [900, 300], [360, 64, 'WORKSHOP24-12345']]) {
     const { page, writes, items } = await deskPage(t, { width, height: 800 });
-    if (id) items.find(i => i.uuid === 'u-B-1').id = id;
+    // An agent names itself as its work begins, long before the work is done.
+    const by = said => page.getByText(said + ' by Amp · Claude Opus 5.5', { exact: true }).waitFor({ state: 'attached' });
+    Object.assign(items.find(i => i.uuid === 'u-B-1'), { executor: 'Amp · Claude Opus 5.5', ...(id && { id }) });
     await page.addInitScript(list => localStorage.setItem('oner:side', list), String(list));
     await page.goto(origin + '?item=u-B-1');
+    await by('Worked on');
     // Reopen comes where Mark done was, and the second click of a double one is not for it.
     await page.getByRole('button', { name: 'Mark done' }).dblclick();
+    await by('Done');
     await page.getByRole('button', { name: 'Undo' }).click();
     await page.getByRole('button', { name: 'Mark done' }).waitFor();
     assert.deepEqual(writes.map(w => w.changes.status), ['Done', 'To do'], width + ' px');
@@ -1083,7 +1087,19 @@ test('open notes leave the titles beside them free, with the sidebar and without
   await page.getByRole('button', { name: 'Select Plain task' }).click();
   await page.setViewportSize({ width: 1000, height: 768 });
   await notes.waitFor();
-  assert.ok(await page.getByRole('button', { name: 'Clear selection' }).evaluate(e => { const { x, y, width } = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(x + width / 2, y + 2)); }), 'the button is free to its top edge');
+  // Whether nothing lies over it, at its edges either.
+  const free = locator => locator.evaluate(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [[.5, .04], [.02, .5], [.98, .5], [.5, .96]].every(([h, v]) => e.contains(document.elementFromPoint(x + width * h, y + height * v))); });
+  assert.ok(await free(page.getByRole('button', { name: 'Clear selection' })), 'the button is free');
+  // They lie under the reason of a refusal too, and what was refused besides stands below it.
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  await page.getByRole('link', { name: 'Plain task' }).click();
+  await page.route('**/api/**', route => route.abort());
+  await page.getByRole('textbox', { name: 'Description' }).fill('Another way to say it. '.repeat(300));
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('button', { name: 'Mark done' }).click();
+  await page.locator('.o-toast[role=alert]').waitFor();
+  if (!await notes.isVisible()) await button.click();
+  for (const part of [page.locator('.o-task [role=alert]'), page.getByRole('button', { name: 'Copy draft' }), page.getByRole('button', { name: 'Retry' }), page.locator('.o-toast')]) assert.ok(await free(part), await part.innerText());
 });
 
 test('a record on a phone keeps the keyboard, and going back returns it to the same row', chromiumTest, async t => {
@@ -1145,6 +1161,14 @@ for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) 
     const save = page.getByRole('button', { name: 'Save changes' });
     await save.waitFor();
     assert.ok(await save.evaluate(button => button.getBoundingClientRect().bottom <= document.querySelector('.o-foot').getBoundingClientRect().top), 'answers leave room to save');
+    // The line being written stays above both. In a low window, as over the keyboard of a phone, the question gives its place to it.
+    for (const height of [size.height, 450]) {
+      await page.setViewportSize({ ...size, height });
+      await page.keyboard.type('More');
+      const line = await page.evaluate(() => { const { x, top, bottom } = getSelection().getRangeAt(0).getBoundingClientRect(); return document.elementFromPoint(x - 4, (top + bottom) / 2)?.closest('.ProseMirror') ? 'free' : [x, top, bottom]; });
+      assert.equal(line, 'free', height + ' px high');
+    }
+    await page.setViewportSize(size);
     await answers.nth(5).click();
     for (let i = 0; i < 50 && !writes.length; i++) await page.waitForTimeout(20);
     assert.match(writes[0].text, /^Answer 6/, size.width + ' px');

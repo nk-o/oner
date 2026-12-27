@@ -7,7 +7,7 @@ import { kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
 import { Act, Chip, Destination, letterOf } from './choose';
-import { Tip } from './controls';
+import { sending, Tip, useHeight } from './controls';
 import { paper, useDesk } from './desk';
 import { useDraft } from './forms';
 import { useFields } from './fields';
@@ -132,7 +132,7 @@ export function Dock({toast}: {toast: boolean}) {
   const {chosen, canEdit} = useDesk();
   const {project, item, items} = useProjects();
   const agency = useAgent();
-  const page = usePanel(state => state.page), line = useRef<HTMLDivElement>(null);
+  const page = usePanel(state => state.page), box = useRef<HTMLDivElement>(null), line = useRef<HTMLDivElement>(null);
   // A record opens on its own discussion; a switch to adding holds until another one opens.
   const [asked, ask] = useState('');
   const about = opened && item && !item.readOnly ? item : undefined, adding = !about || asked === page;
@@ -146,19 +146,16 @@ export function Dock({toast}: {toast: boolean}) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const act = keys.current[letterOf(event)];
-      if (!act || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('.o-dim,form[inert]') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+      if (!act || event.metaKey || event.ctrlKey || event.altKey || sending() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
       event.preventDefault();
       act();
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
-  // An open record ends where the input, or the agent's cards above it, begins.
-  useLayoutEffect(() => {
-    const box = line.current!, watch = new ResizeObserver(() => box.closest<HTMLElement>('.o-main')!.style.setProperty('--dock', box.offsetHeight + 'px'));
-    watch.observe(box);
-    return () => watch.disconnect();
-  }, []);
+  // An open record ends where the input, or the agent's cards above it, begins. A message stands over them, and the reason of a refusal over that.
+  useHeight('--dock', line);
+  useHeight('--stack', box);
   // The draft outlives the input, which gives its place to the actions for picked rows.
   // Before 0.20 Today also opened at /projects?view=projects, which kept its own draft.
   const draft = useDraft(undefined, 'composer', project ?? {id: 'projects'}), written = useRef(draft);
@@ -171,6 +168,6 @@ export function Dock({toast}: {toast: boolean}) {
   // The input belongs to an open record; the actions for picked rows come back once it closes.
   const picked = chosen.size && !opened ? items.filter(i => chosen.has(recordKey(i)) && canEdit(i)) : [];
   const start = about ? <Turn adding={adding} turn={turn} agent={agency.name}/> : <AgentMenu agency={agency}/>;
-  return <div className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked.length && <Jobs agency={agency}/>}
+  return <div ref={box} className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked.length && <Jobs agency={agency}/>}
     <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
 }

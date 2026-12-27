@@ -3,6 +3,7 @@ import { Fragment, useContext, useRef, useState, type KeyboardEvent, type ReactE
 import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { Tip } from './controls';
+import { useToastHeight } from './desk';
 import type { Field, Option } from './fields';
 import { InSidebar, useLeftOf } from './flyout';
 import { Glyph, type GlyphName } from './glyphs';
@@ -83,7 +84,8 @@ export function More({icon, label, children}: {icon: GlyphName; label: string; c
 
 /** The same property as a chip or a line on the record. Without a value it says what a press would do. `named` says the property first and its value at the end of the line. In the sidebar its list opens beside it. */
 export function Chip({field, named, className = '', arrow, name, end}: {field: Field; named?: boolean; className?: string; arrow?: boolean; name?: string; end?: ReactNode}) {
-  const [open, setOpen] = useState(false), line = useRef<HTMLButtonElement>(null), left = useLeftOf(line, () => !!field.find), inside = useContext(InSidebar), {stays} = useShelf();
+  const [open, setOpen] = useState(false), line = useRef<HTMLButtonElement>(null), inside = useContext(InSidebar), {stays} = useShelf();
+  const left = useLeftOf(line, () => !!field.find, useToastHeight('.o-beside', open && inside));
   return <Found field={field}>{query => <Menu.Root modal={false} open={open} onOpenChange={on => { if (!on || !inside || !stays()) setOpen(on); }}>
     <Tip label={!field.value ? field.empty : field.text.length > 24 ? field.label + ': ' + field.text : field.label} disabled={open || !!name || named}><Menu.Trigger ref={line} className={'trigger ' + className} data-field={field.key} data-empty={!field.value || undefined} aria-label={name ?? (field.text ? field.label + ': ' + field.text : field.empty)}>
       {field.icon}<span>{named ? field.label : field.text || field.empty}</span>{(named || end) && <small>{named ? field.text : end}</small>}{arrow && <ChevronDown size={14}/>}</Menu.Trigger></Tip>

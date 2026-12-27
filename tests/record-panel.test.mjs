@@ -190,21 +190,44 @@ test('a record takes the page and returns to the same place in the list', browse
   await page.mouse.up();
   assert.equal(await page.evaluate(() => struck), 1);
 
-  // In a long text the reason of a refusal stands by its button, short enough to say what the next press does.
-  const theirs = 'The words of another person. '.repeat(40).trim();
+  // In a long text Save stands in sight of any place, so Tab to it moves nothing, and a message leaves it free.
+  const theirs = 'See https://example.com/' + 'words-of-another-person-'.repeat(50), save = record.getByRole('button', { name: 'Save changes' });
   await row(one).click();
   await record.locator('.ProseMirror').click({ position: { x: 4, y: 8 } });
   await page.keyboard.type('Mine. ');
+  const place = await record.evaluate(e => e.scrollTop);
+  await page.keyboard.press('Tab');
+  assert.deepEqual([await focused(save), await record.evaluate(e => e.scrollTop)], [true, place]);
+  await done.click();
+  await page.getByRole('button', { name: 'Undo' }).waitFor();
+  assert.ok(await save.evaluate(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [.1, .5, .9].every(k => e.contains(document.elementFromPoint(x + width * k, y + height / 2))); }), 'the message leaves Save free');
+  await until(() => task(one).status === 'Done');
+  // So does the reason of a refusal, short enough to say what the next press does. The second press of a double click is not that one, nor is a key held down.
   write({ action: 'edit', uuid: task(one).uuid, before: { description: task(one).description }, changes: { description: theirs } });
-  await nextWrite(route => route.fulfill({ status: 409, json: { reason: 'conflict', conflicts: { description: theirs }, error: `Someone changed description to “${theirs}” meanwhile. Save again to replace it with yours.` } }));
-  await record.getByRole('button', { name: 'Save changes' }).click();
-  const why = record.getByRole('alert');
-  await why.waitFor();
+  const why = record.getByRole('alert'), retry = record.getByRole('button', { name: 'Retry' });
+  let refused = 0;
+  const refuse = async send => {
+    await nextWrite(route => { refused++; return route.fulfill({ status: 409, json: { reason: 'conflict', conflicts: { description: theirs }, error: `Someone changed description to “${theirs}” meanwhile. Save again to replace it with yours.` } }); });
+    const before = refused;
+    await send();
+    await until(() => refused > before, 'the save is refused');
+    await why.waitFor();
+  };
+  await refuse(() => save.click());
+  await second();
+  assert.equal(await why.count(), 1);
+  await page.keyboard.down('Control');
+  await refuse(() => page.keyboard.down('Enter'));
+  await page.keyboard.down('Enter');
+  assert.equal(await why.count(), 1);
+  for (const key of ['Enter', 'Control']) await page.keyboard.up(key);
+  assert.match(await why.innerText(), /^Someone changed description to “See https:\/\/example\.com\/words-of-another-person-[^”]{20,}…” meanwhile\. Save again to replace it with yours\.$/);
   const reason = await box(why);
   assert.ok(reason.y >= 72 && reason.y + reason.height <= dock.y, 'the reason is in sight');
-  assert.match(await why.innerText(), /^Someone changed description to “The words of another person\. [^”]{0,80}…” meanwhile\. Save again to replace it with yours\.$/);
-  await record.getByRole('button', { name: 'Retry' }).click();
+  await retry.click();
   await until(() => task(one).description.includes('Mine. '), 'the words are saved');
+  await record.getByRole('button', { name: 'Reopen' }).click();
+  await until(() => task(one).status !== 'Done');
   await back.click();
 
   // A record opened from a plan in the sidebar gives the keyboard back to that plan, also when a change there moved it up.

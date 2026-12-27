@@ -152,7 +152,7 @@ function Facts({item, fields, editable}: {item: RecordItem; fields: Fields; edit
   </>;
 }
 
-export function OnPage({item, children}: {item: RecordItem; children?: ReactNode}) {
+export function OnPage({item}: {item: RecordItem}) {
   const {canEdit} = useDesk(), {docked} = useBeside(), editable = canEdit(item);
   const fields = useFields([item]), paper = isDocument(item.kind), stand = paper ? fields.section : fields.status, gone = useGone(item);
   // The line has room for one of the two, so the status of a document takes the place of its section once it says something.
@@ -165,7 +165,7 @@ export function OnPage({item, children}: {item: RecordItem; children?: ReactNode
       <span className="o-does"><Unsaved/>{alone && (editable ? <Chip className="o-stand" field={alone} arrow/> : <Fact className="o-stand" field={alone}/>)}
         <Does item={item}/>{!docked && <CopyPrompt item={item}/>}<RowMenu item={item} label="More actions" beside={docked}/></span>
     </header>
-    <PartOf item={item}/><Text item={item}/><Waiting item={item}>{children}</Waiting>
+    <PartOf item={item}/><Text item={item}/><Waiting item={item}/>
     <InBeside><header><CopyPrompt item={item}/></header><Identity item={item} fields={fields} stand={stand} editable={editable}/><Facts item={item} fields={fields} editable={editable}/></InBeside>
   </section>;
 }

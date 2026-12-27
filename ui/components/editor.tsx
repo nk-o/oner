@@ -95,8 +95,7 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
       const bounds = host.getBoundingClientRect();
       const viewport = window.visualViewport;
       const top = Math.max(bounds.top, lead.getBoundingClientRect().bottom, viewport?.offsetTop ?? 0);
-      const belowText = page.querySelector('.o-under') ?? input;
-      const bottom = Math.min(belowText.getBoundingClientRect().top, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+      const bottom = Math.min(...[...page.querySelectorAll('.o-under'), input].map(node => node.getBoundingClientRect().top), viewport ? viewport.offsetTop + viewport.height : innerHeight);
       bar.hidden = false;
       if (editor.state.selection !== selection) return;
       const start = editor.view.coordsAtPos(selection.from);

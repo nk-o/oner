@@ -15,7 +15,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 test('a person arranges projects by hand: a group with a page of its own, what they use, rules and repositories', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const { page, open, add, until, write, projects, lost } = await openToday(t, chromium, 10100 + process.pid % 160);
+  const { page, open, add, until, write, projects, lost, slow, held } = await openToday(t, chromium, 10100 + process.pid % 160);
   const make = name => write({ action: 'project', operation: crypto.randomUUID(), name }).id;
   const ids = Object.fromEntries(['Gallery', 'Slider', 'Toolkit', 'Player'].map(name => [name, make(name)]));
   const task = (project, title) => write({ action: 'create', uuid: crypto.randomUUID(), project, kind: 'task', title });
@@ -158,9 +158,17 @@ test('a person arranges projects by hand: a group with a page of its own, what t
 
   await side.getByRole('button', { name: 'Project settings' }).click();
   await side.getByRole('textbox', { name: 'What it is for' }).fill('Photo layouts');
-  await side.getByRole('button', { name: 'Save changes' }).click();
+  // While it is being saved the keyboard is nowhere, and a letter typed on does nothing to the row under the pointer.
+  const photos = page.locator('.o-page .o-row', { hasText: 'Crop the photos' });
+  await photos.hover();
+  await slow(route => route.continue());
+  await side.getByRole('button', { name: 'Save changes' }).press('Enter');
+  await until(() => held.release, 'it is on its way');
+  await page.keyboard.press('d');
+  assert.equal(await photos.count(), 1);
+  held.release();
+  await until(() => saved('Gallery').description === 'Photo layouts', 'it is saved');
   await side.getByText('Photo layouts').waitFor();
-  assert.equal(saved('Gallery').description, 'Photo layouts');
 
   // A note that does not fit is read whole at the first hover.
   const long = 'Builds the layouts, checks them in a browser and packs what goes to the store';
@@ -209,9 +217,19 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await page.getByRole('button', { name: 'Cancel' }).click();
   await toast.waitFor({ state: 'hidden', timeout: 1500 });
   await nav.getByRole('link', { name: 'Plugins, 2 projects' }).click();
-  await menu('Plugins', 'Group settings');
-  await page.getByRole('button', { name: 'Delete group' }).click();
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await side.getByRole('button', { name: 'Group settings' }).click();
+  await side.getByRole('button', { name: 'Delete group' }).click();
+  // Refused, it stays as it was, with the reason under the button that has the keyboard. Taken back, the keyboard goes to the one that asked.
+  const has = name => until(() => page.evaluate(() => document.activeElement.textContent).then(text => text === name), 'the keyboard is on ' + name);
+  await lost();
+  await side.getByRole('button', { name: 'Delete', exact: true }).click();
+  await side.locator('form').getByRole('alert').waitFor();
+  await has('Delete');
+  await side.getByRole('button', { name: 'Cancel' }).click();
+  await has('Delete group');
+  await page.keyboard.press('Enter');
+  await side.getByRole('button', { name: 'Delete', exact: true }).press('Enter');
   await page.waitForURL(url => url.pathname === '/');
   assert.deepEqual(['Gallery', 'Slider'].map(name => saved(name).group), [undefined, undefined]);
 });
@@ -345,16 +363,25 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await open('/project/' + frames + '/backlog');
   await page.getByRole('link', { name: 'Sand the corners' }).tap();
   await page.getByRole('button', { name: 'Show details' }).tap();
-  await side.getByRole('button', { name: 'Project: Frames' }).tap();
-  await page.getByRole('menu').waitFor();
+  const project = side.getByRole('button', { name: 'Project: Frames' }), menu = page.getByRole('menu'), undo = side.getByRole('button', { name: 'Undo' });
+  await project.tap();
+  await menu.waitFor();
   for (let height = 680; height > 520; height -= 8) {
     await page.setViewportSize({ width: 390, height });
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-    const list = await at(page.getByRole('menu')), from = await at(side.locator('[data-popup-open]'));
+    const list = await at(menu), from = await at(side.locator('[data-popup-open]'));
     assert.ok(list.x >= 0 && list.right <= 390 && list.y >= 0 && list.bottom <= height && (list.y >= from.bottom || list.bottom <= from.y), height + ' px');
   }
-  await open('/project/' + frames);
+  // It ends above a message, so Undo of what was just changed stays in reach.
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
+  await side.locator('[data-field=priority]').tap();
+  await page.getByRole('menuitemradio', { name: 'High' }).tap();
+  await undo.waitFor();
+  await project.tap();
+  await menu.waitFor();
+  assert.ok((await at(menu)).bottom <= (await at(undo)).y, 'the list ends above Undo');
+  await open('/project/' + frames);
 
   await page.getByRole('button', { name: 'Projects', exact: true }).tap();
   await nav.getByRole('button', { name: 'Unfold ' + name }).tap();

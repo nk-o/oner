@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Modal, Summary, useHold } from './controls';
+import { Modal, single, Summary, useHeight, useHold } from './controls';
 import { useDesk } from './desk';
 import type { Refusal } from './store';
 import { useProjects, type DraftTarget, type RecordItem, type Values } from './model';
@@ -90,7 +90,9 @@ export function Edit({item, fields, label, children}: {
   const [focused,setFocused] = useState<Fields>();
   const initial = submitted?.item === item ? {...fields,...submitted.fields} : fields;
   const values = {...(focused ?? initial), ...draft?.values};
-  const form = useRef<HTMLFormElement>(null), hold = useHold(busy);
+  const form = useRef<HTMLFormElement>(null), foot = useRef<HTMLDivElement>(null), hold = useHold(busy);
+  // The line being written stays clear of Save, and of why it was refused.
+  useHeight('--saving', foot, !!draft);
   function edit(key:string,value:string) {
     const next = {...draft?.values,[key]:value};
     const before = {...draft?.before,[key]:draft?.before?.[key] ?? (focused ?? initial)[key]};
@@ -126,7 +128,7 @@ export function Edit({item, fields, label, children}: {
       const {message, conflicts = {}} = e as Refusal, now = Object.entries(conflicts).map(([key,value]) => [key, value ?? '']);
       if (now.length) store({values:patch.values, before:{...patch.before, ...Object.fromEntries(now)}});
       // The refusal quotes those values, and a whole text would leave no room for what to do about it.
-      setError(now.reduce((said,[,value]) => value.length > 100 ? said.replace(value, () => value.slice(0,80).replace(/\s+\S*$/, '') + '…') : said, message));
+      setError(now.reduce((said,[,value]) => value.length > 100 ? said.replace(value, () => [...value].slice(0,80).join('').replace(/\s+\S{0,20}$/, '') + '…') : said, message));
     }
     finally { setBusy(false); }
   }
@@ -138,20 +140,21 @@ export function Edit({item, fields, label, children}: {
       if (!event.currentTarget.contains(event.target as Node)) return;
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing && draft) {
         event.preventDefault();
-        form.current?.requestSubmit();
+        // Held down, it would go on to Retry.
+        if (!event.repeat) form.current?.requestSubmit();
       }
     }}
     onSubmit={event => { event.preventDefault(); if (draft) void send(draft); }}>
     {children(values,edit,busy)}
-    <div className="actions">
+    <div ref={foot} className="actions">
       {error && <><p role="alert">{error}</p><div className="recovery">
         <button type="button" onClick={async () => {
           const text = Object.values(values).join('\n\n');
           try { await navigator.clipboard.writeText(text); setMessage('Copied'); } catch { setManual(text); }
-        }}><span role="status">{message || 'Copy draft'}</span></button>
+        }}>{message || 'Copy draft'}</button>
         <a href={location.href} target="_blank" rel="noopener">Compare in a new tab</a></div></>}
-      {draft && <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
-      {message && !error && <span role="status">{message}</span>}
+      {draft && <button className="primary" type="submit" disabled={busy} onClick={single}>{busy ? 'Saving…' : error ? 'Retry' : label}</button>}
+      {message && <span role="status" className={error ? 'sr-only' : undefined}>{message}</span>}
     </div>
     {recovery}
   </form>;
