@@ -633,14 +633,14 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Personal Icons Blog');
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Personal Icons Fonts Blog');
-  // It is there too beside the settings of a new group, whole and within the screen.
+  // It is there too over the settings of a new group, whole and within the screen.
   await page.setViewportSize({ width: 390, height: 600 });
   await menu('Fonts', 'Move to group', 'New group');
   await toast.getByText('Group made').waitFor();
   const card = settings.locator('.o-setup');
   const said = await toast.boundingBox(), form = await card.boundingBox(), save = await saved.boundingBox();
   assert.ok(save.y + save.height <= form.y + form.height, 'the whole Save is in sight: ' + JSON.stringify([save, form]));
-  assert.deepEqual([said.x >= 10, said.x + said.width <= 380, form.y + form.height <= said.y, await toast.locator('span').evaluate(e => e.scrollWidth <= e.clientWidth)], [true, true, true, true], JSON.stringify([said, form]));
+  assert.deepEqual([said.x >= 10, said.x + said.width <= 380, said.y >= 0 && said.y + said.height <= form.y, await toast.locator('span').evaluate(e => e.scrollWidth <= e.clientWidth)], [true, true, true, true], JSON.stringify([said, form]));
   // A tap beside the list leaves it open under words that are not saved.
   await word.fill('Draft');
   await page.mouse.click(385, 10);
@@ -666,8 +666,8 @@ test('one list holds local and team projects in the order the person drags them 
     await page.setViewportSize({ width, height });
     await page.locator('.o-left nav').evaluate((list, before) => { list.style.paddingTop = before ? before + 'px' : ''; }, before);
     await page.locator('.o-left [data-group][aria-label^="Open source"]').evaluate(line => line.scrollIntoView({ block: 'end' }));
-    await until(async () => { const [box, form] = [await toast.boundingBox(), await card.boundingBox()];
-      assert.ok(box.height > 62 && form.y >= 0 && form.y + form.height <= box.y, JSON.stringify([width, height, before, box, form])); }, 'the settings end above the message');
+    await until(async () => { const [box, form, cross] = [await toast.boundingBox(), await card.boundingBox(), await settings.locator('.o-caption button').boundingBox()];
+      assert.ok(box.height > 62 && box.y >= 0 && box.x + box.width <= cross.x && box.y + box.height < form.y + form.height && form.y + form.height <= height, JSON.stringify([width, height, before, box, form, cross])); }, 'the message is whole and leaves the cross free');
   }
   await page.locator('.o-left nav').evaluate(list => { list.style.paddingTop = ''; });
   await page.unrouteAll();

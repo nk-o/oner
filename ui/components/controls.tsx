@@ -95,8 +95,8 @@ export function Modal({ title, open, onClose, children }: {
   title: string; open: boolean; onClose: () => void; children: ReactNode;
 }) {
   if (useSheet(open)) return <Sheet label={title} open={open} setOpen={onClose} headed={title === 'Search projects'}
-    finalFocus={title === 'Settings' ? () => document.querySelector<HTMLElement>('.o-left[data-open] .o-me, .o-burger') : undefined}>
-    <div className="dialog" data-slot="dialog-content">{children}</div></Sheet>;
+    finalFocus={title === 'Settings' ? () => document.querySelector<HTMLElement>('.o-burger') : undefined}>
+    <div className="dialog" data-slot="dialog-content" tabIndex={-1}>{children}</div></Sheet>;
   return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Backdrop className="backdrop"/>
@@ -119,11 +119,11 @@ export function useAway() {
     // A row that moves takes its menu along before it closes, so the popup is remembered once it is gone.
     popup: (node: Element | null) => { if (node) own.current = node; },
     away() {
-      const {activeElement: focused, body} = document;
+      const {activeElement: focused, body} = document, sheet = focused?.closest('.o-sheet');
       let menu = focused?.closest('.menu');
-      // A submenu belongs to the menu that holds its trigger.
+      // A submenu belongs to the menu that holds its trigger, and on a phone so does a list in a sheet of its own.
       for (let from; (from = menu && document.getElementById(menu.getAttribute('aria-labelledby') ?? '')?.closest('.menu'));) menu = from;
-      return focused !== body && menu !== own.current && !focused?.closest('.o-sheet')?.contains(own.current);
+      return focused !== body && menu !== own.current && !sheet?.contains(own.current) && !sheet?.querySelector('[data-inner]');
     },
   };
 }
@@ -146,6 +146,7 @@ export function single(press: {detail: number; clientX: number; clientY: number}
   for (const name of ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'pointerup', 'mouseup', 'click']) addEventListener(name, event => {
     if (event instanceof PointerEvent && name === 'pointerdown') again = Math.hypot(event.clientX - clientX, event.clientY - clientY) < 24 && (same === undefined || worked(event.target) !== same);
     if (!again) return name === 'pointerdown' ? stop.abort() : undefined;
+    if (name === 'click' && !(event as MouseEvent).detail) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (name === 'click') stop.abort();

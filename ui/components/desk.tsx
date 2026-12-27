@@ -1,10 +1,10 @@
 // What the lists show and what a person does to records from them: answer, order, tick, sort, undo.
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
 import { Modal } from './controls';
 import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type Project, type RecordItem, type Snapshot, type Values } from './model';
-import { change, post, saveMine, usePanel, type Mine } from './store';
+import { change, lend, post, saveMine, usePanel, type Mine } from './store';
 
 export const day = 864e5;
 export const time = (date?: string | null) => Date.parse(date ?? '') || 0;
@@ -46,7 +46,8 @@ export type Naming = {from?: string; papers?: RecordItem[]};
 /** `about` names the projects and groups an Undo needs, or the link it takes back, `unsaved` the form whose words it says are not saved. */
 type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
-const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
+export type Desk = ReturnType<typeof useDeskState>;
+export const DeskContext = createContext<Desk>(null!);
 export const useDesk = () => useContext(DeskContext);
 
 const stored = (item: RecordItem, key: string) =>
@@ -414,6 +415,7 @@ function useDeskState() {
 
 export function DeskProvider({children}: {children: ReactNode}) {
   const desk = useDeskState(), close = () => desk.setManual('');
+  useLayoutEffect(() => lend(desk));
   return <DeskContext.Provider value={desk}>{children}
     <Modal title="Copy manually" open={!!desk.manual} onClose={close}>
       <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" readOnly value={desk.manual}

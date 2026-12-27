@@ -81,8 +81,16 @@ test('one application links project work and settings', {
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await page.waitForSelector('#settings-location');
   assert.equal(await page.locator('meta[name=draft-profile]').getAttribute('content'), (await (await fetch(url('/api/panel'))).json()).panelId);
+  // They open before the projects are there and stay as those come.
+  let answer;
+  const asked = new Promise(done => { answer = done; });
+  await page.route('**/api/projects*', async route => { await asked; await route.fallback(); });
   await page.reload();
-  await page.waitForSelector('#settings-location');
+  const location = await page.waitForSelector('#settings-location');
+  answer();
+  await page.getByRole('heading', { name: 'Profile' }).waitFor();
+  assert.ok(await location.isVisible());
+  await page.unroute('**/api/projects*');
   await page.getByRole('button', { name: 'Close settings' }).click();
   // An address of a section leads to it, although what stands there loads after the page.
   await page.setViewportSize({ width: 1280, height: 420 });
@@ -130,6 +138,14 @@ test('the prompt can still be copied by hand without clipboard access', {
   await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
   assert.deepEqual(errors, []);
   assert.equal(await manual.inputValue(), page.url());
+  // All of it is selected on a phone too, and the button gets the focus back.
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('button', { name: 'Copy link', exact: true }).click();
+  await page.waitForFunction(() => { const {activeElement: field} = document; return field.ariaLabel === 'Copy manually' && !field.selectionStart && field.selectionEnd === field.value.length; });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'More actions');
 });
 
 // The assignee menu offers search only for a long list of names.

@@ -169,20 +169,28 @@ At 760px and below, open menus, field choices, sidebar cards, notes, sorting and
 bottom. Keep the project list on the left for navigation. Use one description of each list in
 `choose.tsx`. A sheet (`sheet.tsx`) fills the width and takes only the height it needs. One line at
 the top names the record, field or project and has the cross, so what the sheet holds repeats
-neither. Leave a grip above the scrolling part and room at the bottom for the home indicator. A long
-list scrolls without moving the message or its Undo. Buttons are at least 40px tall, and a small sign
-takes touches on 44px.
+neither. Leave a grip above the scrolling part and room at the bottom for the home indicator. Buttons
+are at least 40px tall, and a small sign takes touches on 44px.
 
-Open another sheet over the first for a submenu. A choice finishes the menu. A swipe down, a tap
-outside or Escape closes one layer and returns focus to its opener; when the page changes, what lay
-over it goes. The second tap of a double tap presses nothing that the first one opened, uncovered or
-put in its place. Never dismiss a form with unsaved words this way: it stays and says why, unless
-that would take an Undo away. A name or an address of one line gives way to the cross, a longer text
-only to its own Cancel. Keep the form mounted through rotation. Focus the sheet rather than its
-filter; only search opens with the keyboard.
-While typing, keep the line above the keyboard whether the browser resizes the page or only the
-visible part of it. The sheet itself reaches down behind the keyboard. Where a phone on its side has no
-room left above it, the field lets go and a message asks to turn the phone.
+A sheet stands on its lower edge, and what it holds stays under the finger. A message rides on the upper
+edge, over the grip, and moves nothing as it comes and goes. It grows up to the edge of the window and
+only then down, where a long reason leaves the cross free. In sorting, what differs from task to task
+stands above the answers.
+
+Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A
+swipe down, a tap outside or Escape closes one layer and returns focus to its opener; when the page
+changes, what lay over it goes. The second tap of a double tap presses nothing that the first one
+opened, uncovered or put in its place. Never dismiss a form with unsaved words this way: it stays and
+says why, unless that would take an Undo away. A name or an address of one line gives way to the cross,
+a longer text only to its own Cancel. Keep the form mounted through rotation. Details without a form
+stand beside the page again as soon as the window has room for them.
+
+Focus the sheet rather than its filter; only search opens with the keyboard. In a narrow window on a
+computer the arrows, letters and digits work in a sheet as in a menu, and what is typed goes to its
+filter. While typing, keep the line above the keyboard whether the browser resizes the page or only the
+visible part of it. The sheet itself reaches down behind the keyboard. In a low window that line comes
+before Save, and where a phone on its side has no room even for it, the field lets go and a message asks
+to turn the phone.
 
 ## Notes
 
@@ -199,14 +207,15 @@ a while and leave its room to the sidebar.
 
 ## Unsaved edits
 
-A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
-an ended session, and opens a list over the page. Never put a notice above the content. A change
-that did not save goes back and says why in the toast, and text that did not save stays in its form.
+A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or an
+ended session, and opens a list over the page when pressed, never by itself. Never put a notice above
+the content. A change that did not save goes back and says why in the toast, and text that did not save
+stays in its form.
 On a record Save stands above the input from any place of a long text, and a toast on one line with it.
 After a refusal the reason, Copy draft and Retry share a card there, which stands over a toast and quotes
 only the start of long words that someone else saved meanwhile. The line being written keeps clear of all
 that stands above the input, and the page does not move as the keyboard goes there.
-On a phone the toast sits inside the top sheet or above the profile in the project list. On a
+On a phone the toast rides on the top sheet or sits above the profile in the project list. On a
 computer it moves to the left of an open sidebar card. Never cover its text or Undo. If the person
 tries to dismiss a project or group form with unsaved words, keep it open and say why.
 

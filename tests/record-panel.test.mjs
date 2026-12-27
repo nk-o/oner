@@ -163,6 +163,7 @@ test('a record takes the page and returns to the same place in the list', browse
   write({ action: 'comment', operation: crypto.randomUUID(), uuid: task(one).uuid, id: crypto.randomUUID(), text: 'Said once', client: 'Amp', executor: 'Amp · Claude Opus 5.5' });
   await page.getByRole('link', { name: 'History' }).click();
   const said = page.locator('.o-said a', { hasText: 'Said once' });
+  assert.ok((await box(said)).x > wide.x, 'it stands in the column');
   await said.press('Enter');
   await record.locator('.comment', { hasText: 'Said once' }).waitFor();
   await until(async () => {

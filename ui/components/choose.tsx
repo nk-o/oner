@@ -9,7 +9,7 @@ import { InSidebar, leftOf } from './flyout';
 import { Glyph, type GlyphName } from './glyphs';
 import { useShelf } from './shelf';
 
-// A pick finishes the whole menu. Dismissing a nested sheet returns to its own trigger instead.
+// A pick finishes the whole menu, every sheet of it at once. Dismissing a nested sheet returns to its own trigger instead.
 const Pick = createContext<(() => void) | null>(null);
 
 export function Options({label, trigger, children, position, state, popup, finalFocus, className = '', field, keys, tip}: {
@@ -18,8 +18,8 @@ export function Options({label, trigger, children, position, state, popup, final
 }) {
   const own = useState(false), [open, set] = state ?? own, pick = useContext(Pick);
   const name = 'menu o-menu ' + className, list = (query: string) => <>{children}{field && <Choices field={field} query={query}/>}</>;
-  if (useSheet(open)) return <Sheet label={label} trigger={trigger} open={open} setOpen={set} finalFocus={finalFocus}>
-    <Pick.Provider value={pick ?? (() => set(false))}><div className={name} ref={popup} data-find={field?.find || undefined} onKeyDown={press}>{list('')}</div></Pick.Provider>
+  if (useSheet(open)) return <Sheet label={label} trigger={trigger} open={open} setOpen={set} finalFocus={finalFocus} keys={steer}>
+    <Pick.Provider value={() => { set(false); pick?.(); }}><div className={name} ref={popup} data-inner={pick ? '' : undefined} data-find={field?.find || undefined}>{list('')}</div></Pick.Provider>
   </Sheet>;
   const button = trigger && <Menu.Trigger render={trigger}/>;
   const menu = (query: string) => <Menu.Root modal={false} open={open} onOpenChange={set}>
@@ -65,6 +65,21 @@ export function press(event: Pressed) {
   if (plain(event) && !(event.target instanceof HTMLInputElement) && (event.target as Element).closest('.menu') === event.currentTarget) pressRow(event.currentTarget, event);
 }
 
+/** A narrow window on a computer has sheets too, and there a keyboard goes through one as through a menu. */
+function steer(event: Pressed) {
+  const sheet = event.currentTarget, from = event.target as HTMLElement, step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+  if (from.closest('.o-sheet') !== sheet) return;
+  const seek = sheet.querySelector<HTMLElement>('.o-seek');
+  if (step) {
+    const rows = [...sheet.querySelectorAll<HTMLElement>('.option:not(:disabled)')], at = rows.indexOf(from);
+    event.preventDefault();
+    rows.at(((at < 0 && step < 0 ? 0 : at) + step) % rows.length)?.focus();
+  } else if (plain(event) && !(from instanceof HTMLInputElement)) {
+    if (seek) seek.focus({preventScroll: true});
+    else pressRow(sheet, event);
+  }
+}
+
 // Hovering opens a list and leaves the keyboard on the row that opened it, so what is typed there is meant for the list: its search or its digits.
 function relay(event: Pressed) {
   const list = plain(event) && event.currentTarget.hasAttribute('data-popup-open') && document.getElementById(event.currentTarget.getAttribute('aria-controls') ?? '');
@@ -93,7 +108,9 @@ export function Choices({field, query}: {field: Field; query: string}) {
   const input = {className: 'o-seek', 'aria-label': 'Find: ' + field.label, placeholder: field.custom ? 'Find or add…' : 'Find…'};
   const results = <>{list}{!groups.flat().length && !fresh && <p>{all.length ? 'Nothing found' : 'Type a name to add the first one'}</p>}</>;
   return pick ? <><input {...input} type="search" value={search} onChange={event => find(event.target.value)} onKeyDown={event => {
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.nextElementSibling?.querySelector('button')?.click(); }
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (term) event.currentTarget.nextElementSibling?.querySelector('button')?.click();
   }}/><div className="options">{results}</div></> : <><Menu.Input {...input}/><Menu.List className="options">{results}</Menu.List></>;
 }
 

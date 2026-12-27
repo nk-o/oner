@@ -37,7 +37,8 @@ export function useBesideState(notes: boolean) {
   useLayoutEffect(() => {
     setOver(!!document.querySelector('.o-beside [data-popup-open], :is(.o-beside,.o-flyout) [data-dirty]'));
   }, [fits]);
-  const shown = fits && wanted || over, sheet = useSheet(shown);
+  // Once the window is wide enough it stands beside the page again and is a sheet no more.
+  const shown = fits && wanted || over, sheet = useSheet(over);
   function turn(on = !shown, from?: HTMLElement) {
     if (on) opener.current = from ?? null;
     if (!fits) return setOver(on);
@@ -54,10 +55,10 @@ export const useBeside = () => useContext(BesideContext);
 const leads = '.o-outline button,.o-latest,button.o-line-fact:not([aria-expanded])';
 /** What a page puts into the sidebar. */
 export function InBeside({children}: {children: ReactNode}) {
-  const {box, sheet, shown, turn, lower, opener} = useBeside(), {stays} = useShelf();
+  const {box, sheet, shown, lower, opener} = useBeside(), {stays} = useShelf();
   const content = <InSidebar.Provider value>{children}</InSidebar.Provider>;
   // Keep the lists and cards inside this drawer in React, even though they portal above it.
-  if (sheet) return <Sheet label="Details" headed open={shown} setOpen={turn} finalFocus={() => {
+  if (sheet) return <Sheet label="Details" headed open={shown} setOpen={lower} finalFocus={() => {
     // Wait for the new page to take focus before deciding whether to give it back.
     queueMicrotask(() => {
       if (document.activeElement === document.body) (opener.current ?? document.querySelector<HTMLElement>('.o-toggle'))?.focus({preventScroll: true});

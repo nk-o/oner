@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { PanelLeft, StickyNote, X } from 'lucide-react';
 import { Beside, BesideContext, fitsAtFirst, useBesideState, wantedAtFirst } from './beside';
 import { Modal, single } from './controls';
-import { DeskProvider, useDesk } from './desk';
+import { DeskContext, DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
 import { ContextMenu } from './menu';
@@ -71,7 +71,7 @@ function Shell() {
   // `over`: their button brought the notes back over a page that had taken their place.
   // A phone shows them over the whole page, so there nobody meets them on coming back.
   const phone = useContext(Phone), [notes, keepNotes] = useState(() => !phone && kept('notes') === 'on'), [over, setOver] = useState(false);
-  const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)), shown = notes && (!covered || over);
+  const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)), shown = notes && (!covered || over), noted = useSheet(shown);
   // Notes that are out of sight leave their room to the sidebar.
   const beside = useBesideState(shown && !wall);
   const [drawer, setDrawer] = useState(false);
@@ -93,6 +93,7 @@ function Shell() {
   });
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
   useEffect(() => setOver(false), [wall, page]);
+  useEffect(() => setDrawer(false), [page]);
   useEffect(() => { clear(); sort(false); }, [here]);
   const title = settings !== undefined ? 'Settings' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
@@ -103,12 +104,12 @@ function Shell() {
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
           {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => beside.turn(true, event.currentTarget)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
         <Tabs/><span className="o-to"><Unsaved/>{!docked && <People bar/>}
-          {phone && <Sheet label="Notes" open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
+          {noted && <Sheet label="Notes" open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
             <Notes close={() => setNotes(false)}/></Sheet>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : <View aside={docked}/>}</div></div>
-      {!phone && shown && <Notes close={() => setNotes(false)}/>}
+      {!noted && shown && <Notes close={() => setNotes(false)}/>}
       <RecordPage page={page}>{address && (item ? <OnPage item={item}/> :
         waiting ? <Skeleton/> : <MissingRecord at={address}/>)}</RecordPage>
       <Dock toast={!drawer && !carded}/></div>
@@ -144,15 +145,19 @@ function Heard() {
   return <p aria-live="polite" className="sr-only">{heard}</p>;
 }
 
+/** Settings open before the projects are there and stay as those come. A sheet of theirs shows the messages of the desk. */
+function Preferences() {
+  return <DeskContext.Provider value={usePanel(state => state.desk)!}><Modal title="Settings" open={settings !== undefined} onClose={() => leave()}>
+    <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => leave()}><X size={18}/></button><Settings/></Modal></DeskContext.Provider>;
+}
+
 function App() {
   const data = usePanel(state => state.data), error = usePanel(state => state.error);
   const value = useMemo(() => data ? context(data) : null, [data]);
-  // A sheet of Settings shares the page's Undo, but Settings must also work when the page failed to load.
-  const preferences = <Modal title="Settings" open={settings !== undefined} onClose={() => leave()}>
-    <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => leave()}><X size={18}/></button><Settings/></Modal>;
   return <Phone.Provider value={useMedia('(max-width: 760px)')}><Context.Provider value={value}><Heard/>
-    {data ? <DeskProvider><ShelfProvider><EventsProvider><Shell/></EventsProvider></ShelfProvider>{preferences}</DeskProvider> :
-      error ? <><div className="o-calm" role="main"><h1>Could not load projects</h1><a className="o-chip" href={location.href}>Retry</a></div>{preferences}</> : <Loading/>}
+    {data ? <DeskProvider><ShelfProvider><EventsProvider><Shell/></EventsProvider></ShelfProvider></DeskProvider> :
+      error ? <div className="o-calm" role="main"><h1>Could not load projects</h1><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
+    <Preferences/>
   </Context.Provider></Phone.Provider>;
 }
 

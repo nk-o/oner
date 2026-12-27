@@ -1,5 +1,5 @@
 import { Popover } from '@base-ui/react/popover';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sheet, useSheet } from './sheet';
 import { ChevronDown } from 'lucide-react';
 import { Icon, type IconName } from './icons';
@@ -30,6 +30,8 @@ export function Unsaved() {
   const issues = useIssues();
   const label = issues.length === 1 ? issues[0].label : issues.length ? issues.length + ' problems' : '';
   const [open, set] = useState(false), sheet = useSheet(open);
+  // The next problem does not open the list by itself.
+  useEffect(() => { if (!label) set(false); }, [label]);
   const trigger = label ? <button type="button" className="unsaved" data-danger="" aria-label={label}>
         <Icon name={issues[0].icon} size={17}/>
         <span className="label">{label}</span>

@@ -1,5 +1,5 @@
 // The four lists of one project or of all of them, and the unsorted pile dealt one card at a time.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid } from './controls';
@@ -9,7 +9,7 @@ import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBel
 import { clean, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
-import { useSheetButton } from './sheet';
+import { Phone, useSheetButton } from './sheet';
 import { Toast } from './dock';
 import { Above, sorts, types, useEvents, useView } from './view';
 
@@ -124,7 +124,7 @@ export function Tabs() {
 export function Sorter() {
   const {projectFor, projectLabel, subtasks} = useProjects();
   const {pile, unsorted, sort, patch, family, toNext, canEdit} = useDesk();
-  const [skipped, setSkipped] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<string[]>([]), phone = useContext(Phone);
   const name = (i: RecordItem) => projectFor(i.project)?.name ?? '';
   const cards = pile(unsorted).filter(i => canEdit(i) && !skipped.includes(recordKey(i))).sort((a, b) => name(a).localeCompare(name(b)) || time(b.createdAt) - time(a.createdAt));
   const item = cards[0], project = item && projectFor(item.project);
@@ -145,15 +145,18 @@ export function Sorter() {
   }, []);
   const old = item ? cards.filter(i => i.project === item.project && i.createdAt && Date.now() - time(i.createdAt) > 2 * 365 * day) : [];
   const inside = item ? subtasks(item).filter(open) : [];
+  const all = old.length > 1 && <button type="button" onClick={() => void patch(family(old), {status: 'Canceled'}, old.length + ' dropped')}>Drop all {old.length} older than two years in {project?.name}</button>;
   return <div className="o-sorter" role="region" aria-label="Sort new tasks">
     <button type="button" className="o-round" autoFocus aria-label="Stop sorting" onClick={() => sort(false)}><X size={18}/></button>
     {item ? <div className="o-deal" key={recordKey(item)}>
       <div className="o-line-up"><Art item={item} size={72}/>{cards.slice(1, 6).map((i, n) => <span key={recordKey(i)} style={{opacity: .5 - n * .09}}><Kind kind={i.kind} size={30}/></span>)}<small>{cards.length} left</small></div>
       <h1>{item.title}</h1><p><Mark id={item.project}/>{project && projectLabel(project)}{item.createdAt && <span>Added {age(item.createdAt)} ago</span>}</p>
       {!!inside.length && <ul>{inside.slice(0, 3).map(i => <li key={recordKey(i)}>{i.title}</li>)}{inside.length > 3 && <li>and {inside.length - 3} more inside</li>}</ul>}
+      {/* A sheet stands on its lower edge: only what comes above the answers leaves them under the finger from task to task. */}
+      {phone && all && <div className="o-deal-more">{all}</div>}
       <div className="o-deal-acts"><button type="button" onClick={drop}>Drop<kbd><ArrowLeft size={13}/></kbd></button><button type="button" onClick={keep}>Keep<kbd><ArrowDown size={13}/></kbd></button>
         <button type="button" onClick={() => void toNext([item])}>Do next<kbd><ArrowRight size={13}/></kbd></button></div>
       <div className="o-deal-more"><button type="button" onClick={() => setSkipped([...skipped, recordKey(item)])}>Skip</button><a href={recordPath(item)} onClick={() => sort(false)}>Open</a>
-        {old.length > 1 && <button type="button" onClick={() => void patch(family(old), {status: 'Canceled'}, old.length + ' dropped')}>Drop all {old.length} older than two years in {project?.name}</button>}</div>
+        {!phone && all}</div>
     </div> : <div className="o-calm"><h1>Everything is sorted</h1><button type="button" className="o-chip" onClick={() => sort(false)}>Back to the backlog</button></div>}<Toast/></div>;
 }
