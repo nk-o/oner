@@ -7,7 +7,7 @@ export type Part = {
 };
 export type Branch = Part & {path: Branch[]; inside: Branch[]; features: number; own: RecordItem[]; touched: RecordItem[]};
 export type Product = ReturnType<typeof readMap>;
-export const pathName = (p: Branch) => p.path.map(a => a.name).join(' › ');
+export const pathName = (p?: Branch) => p?.path.map(a => a.name).join(' › ');
 export const outside = (from: Branch, other: Branch) => other.path.find(a => !from.path.includes(a));
 
 /** The tree and placements belong to one snapshot, not to the level currently open. */

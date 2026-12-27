@@ -156,6 +156,7 @@ article h2 a { font-size: 13px; color: var(--quiet); font-weight: 440; }
 .o-menu .option > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-menu .option[aria-haspopup]:has(> small) > span { flex: none; }
 .o-menu .option > small { text-align: right; font-size: 13px; }
+.o-menu .option > span > small { display: block; margin: 0; font-size: 13px; line-height: 17px; }
 .o-menu .option > .lucide-chevron-right { margin: 0 -2px 0 -5px; color: #96969d; }
 .o-menu .option > small + .lucide-chevron-right { margin-left: -4px; }
 .o-menu .check { display: inline-flex; flex: none; color: var(--ink); }

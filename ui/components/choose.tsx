@@ -52,11 +52,11 @@ export function Choices({field, query}: {field: Field; query: string}) {
   const all = field.groups.flat(), term = query.trim(), needle = term.toLowerCase();
   // A name that starts with what was typed comes before one that only holds it, so Enter takes the likely one.
   const starts = (o: Option) => (' ' + o.label.toLowerCase()).includes(' ' + needle);
-  const groups = needle ? [all.filter(o => (o.label + ' ' + (o.words ?? '')).toLowerCase().includes(needle)).toSorted((a, b) => Number(starts(b)) - Number(starts(a)))] : field.groups;
+  const groups = needle ? [all.filter(o => (o.label + ' ' + (o.words ?? '')).toLowerCase().includes(needle)).toSorted((a, b) => Number(starts(b)) - Number(starts(a)))] : field.find ? field.groups.map(options => options.filter(o => !o.sought || o.value === field.value)) : field.groups;
   const fresh = field.custom && !!term && !all.some(o => o.label.toLowerCase() === needle);
   const list = <><Menu.RadioGroup value={field.value} onValueChange={field.set} aria-label={field.label}>
-    {groups.map((options, at) => <Fragment key={at}>{at > 0 && !!options.length && !!groups[at - 1].length && <Line/>}{options.map(({value, label, icon, digit}) => <Menu.RadioItem key={value} className="option" value={value} label={label} closeOnClick data-digit={digit}>
-      {icon && <i className="o-ic">{icon}</i>}<span>{label}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Fragment>)}</Menu.RadioGroup>
+    {groups.map((options, at) => <Fragment key={at}>{at > 0 && !!options.length && !!groups[at - 1].length && <Line/>}{options.map(({value, label, icon, digit, depth, inside}) => <Menu.RadioItem key={value} className="option" value={value} label={label} closeOnClick data-digit={digit} style={depth && !needle ? {paddingLeft: 8 + depth * 18} : undefined}>
+      {icon && <i className="o-ic">{icon}</i>}<span>{label}{needle && inside && <small>{inside}</small>}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Fragment>)}</Menu.RadioGroup>
     {fresh && <Menu.Item className="option" label={term} onClick={() => field.set(term)}><i className="o-ic"><Plus size={17}/></i><span>Add “{term}”</span></Menu.Item>}</>;
   if (!field.find) return list;
   return <><Menu.Input className="o-seek" aria-label={'Find: ' + field.label} placeholder={field.custom ? 'Find or add…' : 'Find…'}/>

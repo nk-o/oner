@@ -10,10 +10,11 @@ import { cap, current, useProjects, type RecordItem } from './model';
 import { Initial, Kind, Mark } from './rows';
 import { Status, statusGroups } from './status';
 
-export type Option = {value: string; label: string; icon?: ReactNode; words?: string; digit?: string};
+/** In a tree `depth` says how deep a row is and `inside` where it stands; one that is `sought` shows only to a search. */
+export type Option = {value: string; label: string; icon?: ReactNode; words?: string; digit?: string; depth?: number; inside?: string; sought?: boolean};
 export type Field = {key: string; label: string; letter?: string; value: string; text: string; icon: ReactNode; empty: string; groups: Option[][]; set: (value: string) => void; find?: boolean; custom?: boolean};
 const mixed = '-';
-export const partOption = (part: Branch) => ({value: part.id, label: pathName(part), icon: <Sign part={part}/>});
+export const partOption = (part: Branch): Option => ({value: part.id, label: part.name, icon: <Sign part={part}/>, depth: part.path.length - 1, inside: pathName(part.path.at(-2)), sought: !!part.parent && !part.features});
 
 /** The people every one of these records can be given to: those who see it. */
 function useShared(list: RecordItem[]) {

@@ -17,6 +17,8 @@ async function shop(t, path, {old, readOnly} = {}) {
     {id: 'cart', name: 'Cart', zone: 'Selling', place: 2},
     {id: 'checkout', name: 'Checkout', parent: 'cart'},
     {id: 'stock', name: 'Stock', zone: 'Operations', place: 3},
+    {id: 'reports', name: 'Reports', zone: 'Operations', place: 4},
+    {id: 'returns', name: 'Returns', parent: 'cart'},
   ].map(p => ({parent: null, what: '', course: null, keep: [], ...p}));
   const items = ['Save a basket', 'Preview a banner', 'Export inventory', 'Other work', 'Name a basket'].map((title,n) => ({title, uuid: `item-${n}`, id: `P-${n+1}`,
     scope, project, shared: true, whole: true, description: '', status: 'To do', bucket: 'work', comments: [], kind: 'task', ...(n < 2 && {plan: 'Spring'}), ...(n === 4 && {parentId: 'P-1'}),
@@ -130,7 +132,10 @@ test('a placement changes at once, Undo sends the old list and a refusal rolls b
   await page.locator('.o-toast').getByText('Redo', {exact:true}).waitFor();
   assert.deepEqual(writes.map(w => [w.before.parts,w.changes.parts]), [[['gallery','cart'],['stock','cart']],[['stock','cart'],['gallery','cart']]]);
   await field.click();
-  await page.getByRole('menuitemradio', {name: /Checkout/}).click();
+  await page.locator('.o-seek').waitFor();
+  assert.deepEqual(await page.locator('.o-choose .option').allInnerTexts(), ['Pages','Gallery','Cart','Stock','Reports','No part']);
+  await page.locator('.o-seek').fill('check');
+  await page.keyboard.press('Enter');
   await page.locator('.o-toast').getByText(/elsewhere/).waitFor();
   assert.match(await field.innerText(), /Gallery/);
 });

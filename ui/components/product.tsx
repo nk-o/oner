@@ -79,7 +79,7 @@ function Find({product}: {product: Product}) {
     <input type="search" aria-label="Search features" placeholder="Search features and planned work…" value={query} onChange={e => find(e.target.value)}/></label></div>
     {wanted.length ? <div className="c-found"><p role="status"><b>{answer}</b></p>{results.slice(0,6).map(({p,i}) =>
       <button key={i ? 'task:' + i.uuid : p.id} onClick={() => i ? navigate(recordPath(i)) : enter(p)}>{i ? <Status value={i.status} standalone/> : <Sign part={p}/>}
-        <span>{i?.title ?? p.name}<small>{i ? pathName(p) : p.path.slice(0,-1).map(a => a.name).join(' › ') || product.project.name}</small></span><small>{i ? 'Planned' : p.note}</small></button>)}</div> :
+        <span>{i?.title ?? p.name}<small>{i ? pathName(p) : pathName(p.path.at(-2)) || product.project.name}</small></span><small>{i ? 'Planned' : p.note}</small></button>)}</div> :
       <div className="c-tiles">{product.top.map(p => <div key={p.id} className="c-tile"><Sign part={p}/><button onClick={() => enter(p)}>{p.name}</button><p>{p.what}</p>
         <small>{p.features} {p.features === 1 ? 'feature' : 'features'}</small></div>)}</div>}</>;
 }
