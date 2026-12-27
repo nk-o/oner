@@ -49,10 +49,11 @@ function writeSession(session, raw) {
   return commit([{ file, raw, next }], [`${file}.write`]);
 }
 
-function replaceSession(session) {
+function replaceSession(session, replacing) {
   for (let tries = 0; tries < 5; tries++) {
     const raw = read(sessionFile());
-    const previous = session ? null : readSession(raw);
+    const previous = session && !replacing ? null : readSession(raw);
+    if (replacing && previous?.clientId !== replacing) throw signInAgain();
     if (writeSession(session, raw)) return previous;
   }
   throw new CloudRefusal('The Oner Cloud session kept changing. Try again.');
@@ -72,6 +73,9 @@ export function sessionStatus() {
   if (!session) return 'signed_out';
   return session.expired || !session.accessToken || session.baseUrl !== cloudUrl() ? 'expired' : 'signed_in';
 }
+
+// The local app registers once per sign-in. Token refreshes keep that registration.
+export const signedInClient = () => sessionStatus() === 'signed_in' ? readSession()?.clientId : undefined;
 
 const signInAgain = () => new CloudRefusal('Your Oner Cloud session expired. Run `oner login` to sign in again.', { code: 'session_expired' });
 
@@ -262,12 +266,14 @@ function openBrowser(url) {
 
 // OAuth 2.1 authorization code with PKCE; the browser returns to a loopback address.
 export async function login({ open = openBrowser, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
+  const replacing = signedInClient();
   const meta = await discover();
   const verifier = base64url(randomBytes(32));
   const state = base64url(randomBytes(16));
   const server = createServer();
   await new Promise((done, fail) => server.once('error', fail).listen(0, '127.0.0.1', done));
   const redirectUri = `http://127.0.0.1:${server.address().port}/callback`;
+  let finish, grant;
   try {
     const { response, body } = await send(meta.registration_endpoint, {
       method: 'POST',
@@ -284,7 +290,7 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
       const timer = setTimeout(() => fail(new CloudRefusal('Sign-in timed out. Run `oner login` again.')), LOGIN_MS);
       server.on('request', (request, reply) => {
         const url = new URL(request.url, redirectUri);
-        if (url.pathname !== '/callback') return reply.writeHead(404).end();
+        if (finish || url.pathname !== '/callback') return reply.writeHead(404).end();
         const page = (text) => reply.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(text);
         clearTimeout(timer);
         if (url.searchParams.get('state') !== state) {
@@ -295,7 +301,7 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
           page('Sign-in was declined. You can close this tab.');
           return fail(new CloudRefusal('Sign-in was declined in the browser.'));
         }
-        page('Signed in to Oner. You can close this tab.');
+        finish = page;
         done(url.searchParams.get('code'));
       });
     });
@@ -305,10 +311,17 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
     const issued = await tokens(meta.token_endpoint, {
       grant_type: 'authorization_code', code, code_verifier: verifier, client_id: body.client_id, redirect_uri: redirectUri,
     });
+    grant = { baseUrl: cloudUrl(), clientId: body.client_id, ...issued };
     const { response: answer, body: me } = await send(`${cloudUrl()}/api/me`, { headers: { authorization: `Bearer ${issued.accessToken}` } });
     if (!answer.ok || !me?.id) throw new CloudRefusal(me?.error?.message ?? `Oner Cloud answered ${answer.status}.`, { status: answer.status, code: me?.error?.code });
-    replaceSession({ baseUrl: cloudUrl(), clientId: body.client_id, ...issued, member: { id: me.id, name: me.name, email: me.email } });
+    const previous = replaceSession({ ...grant, member: { id: me.id, name: me.name, email: me.email } }, replacing);
+    if (previous?.refreshToken) void endGrant(previous).catch(() => {});
+    finish('Signed in to Oner. You can close this tab.');
     return me;
+  } catch (error) {
+    if (grant?.refreshToken) void endGrant(grant).catch(() => {});
+    finish?.('Sign-in did not finish. Return to Oner to try again.');
+    throw error;
   } finally {
     server.close();
     server.closeAllConnections?.();

@@ -109,7 +109,7 @@ export function useSideWidth() {
 }
 
 export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<typeof useSideWidth>; drawer: boolean; close: () => void; wordmark: ReactElement; notes?: {shown: boolean; set: (on: boolean) => void}}) {
-  const {project, group} = useProjects();
+  const {project, group, workspace, account} = useProjects();
   const chats = useContext(ChatContext), count = chats?.rooms?.reduce((n, room) => n + room.unread + (room.threadUnread ?? 0), 0);
   const label = count ? `Chats, ${count} unread` : 'Chats';
   const {main, rest, nodeOf, settings, setSettings, stays} = useShelf();
@@ -156,7 +156,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
         <><Tip disabled={all || !told(kin)} side="right" label={told(kin)}><button type="button" className="o-more o-rest" aria-expanded={all} onClick={() => setAll(!all)} {...drop}>{all ? 'Show fewer' : kin.length + ' more'}<ChevronDown size={14}/>{!all && <Sign list={kin}/>}</button></Tip>
           {all && <Rest list={rest}/>}</>)}
     </nav>
-    <footer>{chats && <Tip disabled={!rail} side="right" label={label}><a className="o-proj" aria-label={label} href={chatPage?.href ?? '/chats'} aria-current={chatPage && 'page'}>
+    <footer>{(chats || workspace(account?.scope)?.chats === false) && <Tip disabled={!rail} side="right" label={label}><a className="o-proj" aria-label={label} href={chatPage?.href ?? '/chats'} aria-current={chatPage && 'page'}>
       <i className="o-all"><Glyph name="comment"/></i><span>Chats</span>{!!count && <i className="o-sign"/>}</a></Tip>}
       <SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
       <i className="o-all"><StickyNote size={17}/></i><span>Notes</span></button></Tip>}<Me/></footer>

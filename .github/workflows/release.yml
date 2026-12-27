@@ -71,7 +71,7 @@ jobs:
       # Only what packages the app; the interface is built already, and its icon set alone has 24,000 files.
       - run: pnpm install --frozen-lockfile --filter oner
       # With the Developer ID secrets the macOS app is signed and notarized, so it opens without a warning and
-      # updates only to builds signed by the same developer. Without them it builds unsigned, as before.
+      # updates only to builds signed by the same developer. Otherwise use an ad hoc signature.
       - name: Build
         shell: bash
         env:
@@ -84,14 +84,17 @@ jobs:
           for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             [ -n "${!name}" ] || unset "$name"
           done
+          signing=()
           if [ "$RUNNER_OS" = macOS ] && [ -z "${CSC_LINK:-}" ]; then
             echo "::notice::Without an Apple Developer ID, macOS asks once before the first launch. Updates are signed with UPDATE_SIGNING_KEY."
             export CSC_IDENTITY_AUTO_DISCOVERY=false
+            # Notification Center needs a signed app bundle even without a Developer ID.
+            signing=(-c.mac.identity=-)
           elif [ "$RUNNER_OS" = macOS ] && [ -z "${APPLE_ID:-}" ]; then
             echo "::error::The app is signed but cannot be notarized without APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID."
             exit 1
           fi
-          pnpm run dist ${{ matrix.target }}
+          pnpm run dist ${{ matrix.target }} "${signing[@]}"
           if [ "$RUNNER_OS" = macOS ] && [ -n "${CSC_LINK:-}" ]; then
             for app in dist/mac*/Oner.app; do spctl --assess --type execute -vv "$app"; done
           fi

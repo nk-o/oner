@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useProjects } from './model';
-import { post, wake } from './store';
+import { desktop } from './settings-desktop';
+import { navigate, post, wake } from './store';
 
 export type Room = {id: string; name: string; peer?: string; unread: number; firstUnread?: number; threadUnread?: number; latest: number; revision: number};
 export type Message = {
@@ -22,6 +23,7 @@ export function useChatIndex(active: boolean) {
   const version = team?.chats && team.memberId && !team.readOnly ? team.version : undefined;
   const [index, set] = useState<{version: string; rooms?: Room[]; error?: string}>();
   const request = useRef<AbortController | null>(null);
+  useEffect(() => desktop?.onOpenChat(navigate), []);
   const call = useCallback((body: object, signal?: AbortSignal) => post('/api/chats', {...body, team: version}, signal), [version]);
   const refresh = useCallback(async () => {
     if (!version) return;
@@ -40,14 +42,17 @@ export function useChatIndex(active: boolean) {
     }
   }, [version, call]);
   useEffect(() => {
+    desktop?.refreshChats();
     if (!version) { set(undefined); return; }
     const check = () => { if (!document.hidden && !request.current) void refresh(); };
     check();
+    const stop = desktop?.onChatsChanged(check);
     const timer = setInterval(check, active ? 2500 : 30000);
     document.addEventListener('visibilitychange', check);
     addEventListener('online', check);
     addEventListener('focus', check);
     return () => {
+      stop?.();
       clearInterval(timer);
       document.removeEventListener('visibilitychange', check);
       removeEventListener('online', check);

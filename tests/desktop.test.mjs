@@ -1,16 +1,64 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { chatNotifications } from '../desktop/notifications.mjs';
 import { letIn } from './let-in.mjs';
 
 const require = createRequire(import.meta.url);
 let electron;
 try { electron = require('electron'); } catch {}
+
+test('desktop notifications recover after a Cloud upgrade and distinguish a thread from its visible room', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-alerts-'));
+  const { HOME, ONER_CLOUD_URL } = process.env;
+  let status = 400, feeds = [];
+  const server = createServer((req, res) => res.writeHead(status).end(JSON.stringify({ feeds })));
+  t.after(() => {
+    server.close();
+    process.env.HOME = HOME;
+    if (ONER_CLOUD_URL === undefined) delete process.env.ONER_CLOUD_URL;
+    else process.env.ONER_CLOUD_URL = ONER_CLOUD_URL;
+    rmSync(home, { recursive: true, force: true });
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  process.env.HOME = home;
+  const baseUrl = process.env.ONER_CLOUD_URL = `http://127.0.0.1:${server.address().port}`;
+  const dir = join(home, '.oner/cloud');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'session.json'), JSON.stringify({ baseUrl, member: {id: 'me'}, accessToken: 'local', clientId: 'one' }));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const notices = [];
+  let badge;
+  const check = chatNotifications({
+    badge: n => { badge = n; }, changed() {},
+    reading: (_, room, thread) => room === 'general' && !thread,
+    show(feed, sound, current) {
+      notices.push({ id: feed.latest, sound, current });
+      return { close() {} };
+    },
+  });
+  await check();
+  status = 200;
+  t.mock.timers.tick(60_000);
+  feeds = [{room: 'dm', count: 3, latest: 5}];
+  await check();
+  assert.equal(badge, 3);
+  assert.equal(notices.length, 0, 'no sound or banners for the backlog');
+  feeds = [{room: 'general', count: 1, latest: 8}, {room: 'general', thread: 1, count: 1, latest: 7}, {room: 'dm', count: 1, latest: 6}];
+  await check();
+  await check();
+  assert.deepEqual(notices.map(n => [n.id, n.sound]), [[7, true], [6, false]]);
+  assert.ok(notices[0].current());
+  rmSync(join(dir, 'session.json'));
+  await check();
+  assert.equal(badge, 0);
+  assert.equal(notices[0].current(), false);
+});
 
 test('the desktop app serves local projects in its window and saves to ~/.oner', {
   skip: !electron && 'Run pnpm install to test the desktop app',
