@@ -1,60 +1,34 @@
+// Settings on one page. Each section holds one or two things, so a list of sections beside them only added a press and left the window half empty.
 import { useEffect, useRef, useState } from 'react';
-import { Picker } from './controls';
-import { PanelUpdate, request } from './settings-api';
 import { Profile } from './images';
-import { settings, settingsPath } from './model';
-import { Cloud } from './settings-workspace';
+import { settings } from './model';
+import { PanelUpdate, request } from './settings-api';
 import { desktop, DesktopSettings } from './settings-desktop';
-
-const categories = [
-  ['general', 'General', 'M3 7h4m4 0h10M3 17h10m4 0h4M7 4v6h4V4zM13 14v6h4v-6z'],
-  ['cloud', 'Oner Cloud', 'M2 20v-2q0-5 7-5t7 5v2M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M16 4q6 3 0 6m2 4q4 1 4 6'],
-  ...desktop ? [['app', 'App', 'M3 5h18v12H3zM8 21h8M12 17v4']] : [],
-];
-const labels = Object.fromEntries(categories.map(([key, label]) => [key, label]));
-const category = () => Object.hasOwn(labels, settings ?? '') ? settings! : 'general';
+import { Cloud } from './settings-workspace';
 
 function Storage() {
-  const [path, setPath] = useState<string>();
-  useEffect(() => { request<{ path: string }>('workspace').then(data => setPath(data.path), () => setPath('')); }, []);
-  return path ? <>
-    <h2>Personal data</h2>
-    <p id="settings-location">Personal projects stay on this computer in <code>{path}</code>. Oner works without an account or a connection.</p>
-  </> : null;
+  const [path, setPath] = useState('');
+  useEffect(() => { request<{path: string}>('workspace').then(data => setPath(data.path), () => {}); }, []);
+  return path ? <section data-category="data"><h2>Personal data</h2>
+    <p id="settings-location">Personal projects stay on this computer in <code>{path}</code>. Oner works without an account or a connection.</p></section> : null;
 }
 
 export function Settings() {
-  const [current, setCurrent] = useState(category);
-  const scroller = useRef<HTMLDivElement>(null);
-  function navigate(key: string) {
-    history.replaceState(history.state, '', settingsPath(key));
-    setCurrent(key);
-    scroller.current?.scrollTo(0, 0);
-  }
-  return <div className="settings-page" id="view-settings">
-    <PanelUpdate/>
-    <div className="settings-scroll" ref={scroller}>
-      <div id="settings">
-        <div className="settings-side">
-          <h1>Settings</h1>
-          <nav id="settings-nav" aria-label="Settings">{categories.map(([key, label, path]) =>
-            <a key={key} href={settingsPath(key)} data-section={key} aria-current={current === key ? 'page' : undefined}
-              onClick={e => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
-                e.preventDefault();
-                navigate(key);
-              }}>
-              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={path}/></svg>{label}
-            </a>)}</nav>
-          <Picker id="category" label="Settings category" value={current} options={labels} onChange={navigate}/>
-        </div>
-        <div className="settings-content">
-          {current === 'general' && <section data-category="general"><Profile/><Storage/></section>}
-          {current === 'cloud' && <section data-category="cloud"><Cloud/></section>}
-          {current === 'app' && <section data-category="app"><DesktopSettings/></section>}
-        </div>
-      </div>
-    </div>
-  </div>;
+  const page = useRef<HTMLDivElement>(null);
+  // An address that names a section, such as the one behind "Sign in", opens the page there. The section, or what stands above it, may load later, so the page follows it until the person takes over.
+  useEffect(() => {
+    if (!settings) return;
+    const box = page.current!, reach = () => box.querySelector(`[data-category="${CSS.escape(settings!)}"]`)?.scrollIntoView();
+    const watch = new MutationObserver(reach), hands = new AbortController(), stop = () => { watch.disconnect(); hands.abort(); };
+    reach();
+    watch.observe(box, {childList: true, subtree: true});
+    for (const name of ['wheel', 'pointerdown', 'keydown']) addEventListener(name, stop, {signal: hands.signal, passive: true});
+    return stop;
+  }, []);
+  return <div className="settings-page o-settings" id="view-settings"><PanelUpdate/>
+    <div className="settings-scroll" ref={page}><h1>Settings</h1>
+      <section data-category="general"><Profile/></section>
+      <section data-category="cloud"><Cloud/></section>
+      {desktop && <section data-category="app"><DesktopSettings/></section>}
+      <Storage/></div></div>;
 }

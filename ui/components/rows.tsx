@@ -5,6 +5,8 @@ import { Status } from './status';
 import { closed, contentLink, isDocument } from '../project-model.mjs';
 import { cap, placePath, projectSearchText, recordKey, recordPath, useProjects, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
+import { useDesk } from './desk';
+import { Ring } from './glyphs';
 import { Icon, type IconName } from './icons';
 
 const shapes: Record<string, [string,string,string,string]> = {
@@ -31,10 +33,12 @@ export const Art = ({item, size = 27}: {item: RecordItem; size?: number}) =>
   <span className="o-art" style={{width: size, height: size}}><Kind kind={item.kind} size={size}/>
     {item.visibleTo && <i title={onlyMe}><Lock size={11} strokeWidth={2.4} aria-hidden="true"/></i>}</span>;
 
+const seen = new Set<string>();
 export function Portrait({name, logo, src}: {name:string; logo?:boolean; src?:string}) {
-  const [loaded, setLoaded] = useState('');
+  const [, load] = useState(''), loaded = src && seen.has(src) ? src : '';
+  const setLoaded = (now: string) => { if (now) seen.add(now); else if (src) seen.delete(src); load(now); };
   return <>
-    {src && <img key={src} className={logo ? 'logo' : 'initial'} src={src} alt="" hidden={loaded !== src}
+    {src && <img key={src} className={logo ? 'logo' : 'initial'} src={src} alt="" decoding="sync" hidden={loaded !== src}
       onLoad={() => setLoaded(src)} onError={() => setLoaded('')}/>}
     {(!src || loaded !== src) && <span className={logo ? 'project-mark' : 'initial'} aria-hidden="true">
       {Array.from(name)[0]?.toUpperCase() ?? '?'}
@@ -61,18 +65,14 @@ export function Mark({id}: {id: string}) {
   return <Portrait name={project?.name ?? '?'} logo src={project?.logo?.src}/>;
 }
 
-// A team record moves only among the projects of its own workspace.
-export const projectsFor = (projects: Project[], item?: RecordItem) =>
-  projects.filter(p => !item?.scope || (p.scope === item.scope && (!item.shared || p.shared)));
-
-export function ProjectPicker({value, onChange, item}: {value: string; onChange: (value: string) => void; item?: RecordItem}) {
+export function ProjectPicker({value, onChange}: {value: string; onChange: (value: string) => void}) {
   const {projects, projectFor, projectLabel} = useProjects();
-  const available = projectsFor(projects, item);
-  const options = Object.fromEntries(available.map(p => [p.id, projectLabel(p, available)]));
+  const {writable} = useDesk();
+  const options = Object.fromEntries(writable.map(p => [p.id, projectLabel(p, projects)]));
   const selected = projectFor(value);
   if (value && !Object.hasOwn(options, value)) options[value] = selected ? projectLabel(selected) : 'Unavailable project';
   return <div className="project"><Picker label="Project" options={options} value={value} missing="Choose project"
-    searchText={item?.scope ? undefined : id => { const p = projectFor(id); return p && projectSearchText(p); }}
+    searchText={id => { const p = projectFor(id); return p && projectSearchText(p); }}
     onChange={onChange} searchable icon={id => id && <Mark id={id}/>}/></div>;
 }
 
@@ -121,14 +121,9 @@ export function SubtaskCount({item}: {item: RecordItem}) {
 function Subtasks({item, list}: {item: RecordItem; list: RecordItem[]}) {
   const done = list.filter(closed).length;
   const label = done + ' of ' + list.length + ' subtasks done';
-  const angle = 2 * Math.PI * 7;
   return <Popover.Root>
     <Popover.Trigger className="progress" aria-label={label} openOnHover delay={300} closeDelay={150}>
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-        <circle cx="9" cy="9" r="7" fill="none" stroke="var(--line)" strokeWidth="2.4"/>
-        <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray={angle}
-          strokeDashoffset={angle * (1 - done / list.length)} strokeLinecap={done && done < list.length ? 'round' : 'butt'} transform="rotate(-90 9 9)"/>
-      </svg>{done}/{list.length}
+      <Ring done={done / list.length}/>{done}/{list.length}
     </Popover.Trigger>
     <Popover.Portal><Popover.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}>
       <Popover.Popup className="menu subtasks">
@@ -140,7 +135,7 @@ function Subtasks({item, list}: {item: RecordItem; list: RecordItem[]}) {
 }
 
 // Open subtasks first, the first few of a long list; finished ones stay folded.
-function SubtaskList({list, owner}: {list: RecordItem[]; owner?: string}) {
+export function SubtaskList({list, owner}: {list: RecordItem[]; owner?: string}) {
   const [all, setAll] = useState(false);
   const open = list.filter(i => !closed(i));
   const [finished, setFinished] = useState(!open.length);

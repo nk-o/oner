@@ -308,7 +308,8 @@ test('touch links, clipboard lines, imported embeds and retired assignees stay e
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   assert.equal(await page.inputValue('[name=description]'), '# **Plan**\n- **Detail**\n~~~json\n{"linear-image":"example"}\n~~~');
   assert.equal(await body.locator('.embedded').count(), 0);
+  await page.getByRole('button', { name: 'Show details' }).tap();
   await page.getByRole('button', { name: 'Assignee: Outside team' }).tap();
-  await page.getByRole('button', { name: 'Nobody' }).tap();
+  await page.getByRole('menuitemradio', { name: 'Nobody' }).tap();
   await until(async () => (await current()).assignee === null);
 });

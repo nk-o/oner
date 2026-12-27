@@ -18,10 +18,8 @@ const artwork = new Map<string, Artwork>([
   ['Duplicate', { color: '#858993', lines: ['M16.25 11.25L9.75 11.25', 'M16.25 15.25L9.75 15.25'] }],
 ]);
 
-export function statusOptions(current: string) {
-  const labels = [...artwork.keys(), current];
-  return Object.fromEntries(labels.map(label => [label, label]));
-}
+const groups = [['To do', 'In progress', 'In review', 'Done'], ['Needs decision', 'Paused', 'Backlog'], ['Canceled', 'Duplicate']];
+export const statusGroups = (current: string) => !current || current === '-' || artwork.has(current) ? groups : [...groups, [current]];
 
 export function Status({value, standalone = false}: {value: string; standalone?: boolean}) {
   const id = useId();

@@ -15,7 +15,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 test('a person arranges projects by hand: a group with a page of its own, what they use, rules and repositories', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const { page, open, add, until, write, projects, lost } = await openToday(t, chromium, 10100 + process.pid % 160);
+  const { page, open, add, until, write, projects, lost, slow, held } = await openToday(t, chromium, 10100 + process.pid % 160);
   const make = name => write({ action: 'project', operation: crypto.randomUUID(), name }).id;
   const ids = Object.fromEntries(['Gallery', 'Slider', 'Toolkit', 'Player'].map(name => [name, make(name)]));
   const task = (project, title) => write({ action: 'create', uuid: crypto.randomUUID(), project, kind: 'task', title });
@@ -26,15 +26,18 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await page.addInitScript(() => localStorage.setItem('oner:side', '260'));
   await open();
   const nav = page.getByRole('navigation', { name: 'Projects' }), toast = page.locator('.o-toast');
+  const side = page.getByRole('complementary', { name: 'Details' }), settings = page.getByRole('dialog', { name: 'Group settings' });
   const menu = async (name, ...path) => { await nav.getByRole('link', { name }).click({ button: 'right' }); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
 
   // A group starts from the same button as a project, asks for its name at once, and is filled from the menu of a project.
   await page.getByRole('button', { name: 'New project' }).click();
   await page.getByRole('button', { name: 'New group of projects' }).dblclick();
-  await page.getByRole('textbox', { name: 'Group name' }).waitFor();
+  await settings.getByRole('textbox', { name: 'Group name' }).waitFor();
+  assert.equal(await page.evaluate(() => getSelection().toString()), 'New group');
   await page.keyboard.type('Plugins');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Edit group' }).waitFor();
+  await settings.getByRole('button', { name: 'Save changes', disabled: true }).waitFor();
+  await settings.getByText('Only on this device').waitFor();
   await page.keyboard.press('Escape');
   for (const name of ['Gallery', 'Slider']) await menu(name, 'Move to group', 'Plugins');
   const inside = nav.getByRole('group', { name: 'Plugins' });
@@ -55,9 +58,11 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await until(() => projects().items.some(i => i.title === 'Name the layouts' && [ids.Gallery, ids.Slider].includes(i.project)), 'the task is in the group');
 
   // A link says what the other project is for, and the other project says who uses it.
-  const about = page.getByRole('dialog', { name: 'About this project' });
-  const details = async name => { await nav.getByRole('link', { name, exact: true }).click(); await page.locator('.o-pill').click(); await about.getByRole('heading', { name }).waitFor(); };
+  const about = page.locator('.o-flyout');
+  const details = async name => { await nav.getByRole('link', { name, exact: true }).click(); await side.locator('.o-ref', { hasText: name }).waitFor(); };
+  const linked = () => side.getByRole('button', { name: 'Linked projects' }).click();
   const link = async (name, note) => {
+    await linked();
     await about.getByRole('button', { name: 'Add a project it uses' }).click();
     await about.getByRole('searchbox', { name: 'Find a project' }).fill(name.toLowerCase());
     await page.keyboard.press('Enter');
@@ -70,8 +75,8 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the note is saved');
   assert.equal(await nav.getByRole('button', { name: 'Shared tools' }).count(), 0, 'one of two is not shared');
   await about.getByRole('link', { name: 'Toolkit' }).click();
-  await page.locator('.o-pill', { hasText: 'Toolkit' }).waitFor();
-  if (!await about.isVisible()) await page.locator('.o-pill').click();
+  await side.locator('.o-ref', { hasText: 'Toolkit' }).waitFor();
+  await linked();
   await about.getByRole('heading', { name: 'Used by' }).waitFor();
   await about.getByRole('link', { name: 'Gallery' }).getByText('Build and tests').waitFor();
   await page.keyboard.press('Escape');
@@ -84,37 +89,54 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   assert.deepEqual(await page.getByRole('dialog', { name: 'Shared tools of Plugins' }).getByRole('link').allTextContents(), ['TToolkit']);
   await page.keyboard.press('Escape');
 
-  // Removed by mistake, a link comes back with its note. A refused change says why and leaves what was there.
+  // Removed by mistake, a link comes back with its note, in a low window too, where the card reaches down to the message, and beside open notes, which move the message to the card.
+  // A refused change says why and leaves what was there.
   await details('Gallery');
   const drop = async () => { await about.getByRole('button', { name: 'Edit the link to Toolkit' }).click(); await about.getByRole('button', { name: 'Remove' }).click(); };
-  await drop();
-  await until(() => !saved('Gallery').related, 'the link is gone');
-  await toast.getByRole('button', { name: 'Undo' }).click();
-  await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the link is back with its note');
+  const notes = page.getByRole('button', { name: 'Notes', exact: true });
+  await notes.click();
+  for (const width of [1640, 1280]) {
+    await page.setViewportSize({ width, height: 480 });
+    if (width === 1280) await notes.click();
+    await linked();
+    await drop();
+    await until(() => !saved('Gallery').related, 'the link is gone');
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the link is back with its note');
+    if (width === 1640) await page.keyboard.press('Escape');
+  }
   await lost();
   await drop();
   await toast.getByRole('alert').or(toast).first().waitFor();
   await about.getByRole('link', { name: 'Toolkit' }).waitFor();
   assert.deepEqual(saved('Gallery').related, [ids.Toolkit]);
+  await page.setViewportSize({ width: 1280, height: 860 });
 
-  await about.getByRole('button', { name: 'Rules for agents' }).click();
+  await side.getByRole('button', { name: 'Rules for agents' }).click();
   await about.getByRole('button', { name: 'Add a rule' }).click();
   await about.getByRole('textbox', { name: 'Rule' }).fill('Check on a phone');
-  // What is being written outlives a click beside the card, on a link too, and Escape.
+  // What is being written outlives a click beside the card, on a link too, and Escape. The search does not open over it.
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.locator('.dialog').count(), 0);
+  await side.getByRole('button', { name: 'Project settings' }).click();
   await nav.getByRole('link', { name: 'Slider' }).click();
   await toast.getByText('Unsaved changes in Gallery').waitFor();
   assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
   await about.getByRole('checkbox', { name: 'Required' }).check();
-  // Refused, it says why beside the words.
+  // Refused, it says why beside the words and leaves the keyboard on Save. A window made low, as by the keyboard of a phone, keeps all of it in sight.
+  await page.setViewportSize({ width: 1280, height: 260 });
   await lost();
   await about.getByRole('button', { name: 'Save' }).click();
-  await about.locator('form').getByRole('alert').waitFor();
+  const refused = about.locator('form').getByRole('alert');
+  await refused.waitFor();
+  await until(() => refused.evaluate(e => { const { top, bottom } = e.getBoundingClientRect(), card = e.closest('.o-flyout').getBoundingClientRect(); return top >= card.top && bottom <= card.bottom; }), 'why it was refused is in sight');
   assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
-  await about.getByRole('button', { name: 'Save' }).click();
+  await until(() => page.evaluate(() => document.activeElement.textContent === 'Save'), 'the keyboard is still on Save');
+  await page.keyboard.press('Enter');
   await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
-  await about.getByRole('button', { name: 'Repositories' }).click();
-  await about.getByRole('button', { name: 'Add a repository' }).click();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await side.getByRole('button', { name: 'Add a repository' }).click();
   const repository = about.getByRole('textbox', { name: 'Repository' });
   await repository.fill('gallery');
   await about.getByRole('button', { name: 'Save' }).click();
@@ -122,9 +144,10 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await repository.fill('git@github.com:Acme/Gallery.git');
   await about.getByRole('textbox', { name: 'What it holds' }).fill('Free plugin');
   await about.getByRole('button', { name: 'Save' }).click();
-  await about.getByRole('link', { name: 'github.com/acme/gallery' }).waitFor();
+  const repo = side.getByRole('link', { name: 'gallery Free plugin' });
+  assert.equal(await repo.getAttribute('href'), 'https://github.com/acme/gallery');
   // Added once more, it keeps what is said about it.
-  await until(() => page.evaluate(() => document.activeElement.textContent === 'Add a repository'), 'the focus is on what adds the next one');
+  await until(() => page.evaluate(() => document.activeElement.getAttribute('aria-label') === 'Add a repository'), 'the focus is on what adds the next one');
   await page.keyboard.press('Enter');
   await repository.fill('https://github.com/acme/gallery');
   await page.keyboard.press('Enter');
@@ -133,20 +156,26 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   const { rules, links } = saved('Gallery');
   assert.deepEqual([Object.values(rules), links], [[{ text: 'Check on a phone', mandatory: true }], [{ title: 'github.com/acme/gallery', url: 'https://github.com/acme/gallery', role: 'Free plugin' }]]);
 
-  await about.getByRole('button', { name: 'Manage project' }).click();
-  await about.getByRole('button', { name: 'Edit project' }).click();
-  await about.getByRole('textbox', { name: 'Project description' }).fill('Photo layouts');
-  await about.getByRole('button', { name: 'Save' }).click();
-  await about.getByRole('button', { name: 'Edit project' }).waitFor();
-  await about.getByRole('button', { name: 'Gallery' }).click();
-  await about.getByText('Photo layouts').waitFor();
-  await page.keyboard.press('Escape');
+  await side.getByRole('button', { name: 'Project settings' }).click();
+  await side.getByRole('textbox', { name: 'What it is for' }).fill('Photo layouts');
+  // While it is being saved the keyboard is nowhere, and a letter typed on does nothing to the row under the pointer.
+  const photos = page.locator('.o-page .o-row', { hasText: 'Crop the photos' });
+  await photos.hover();
+  await slow(route => route.continue());
+  await side.getByRole('button', { name: 'Save changes' }).press('Enter');
+  await until(() => held.release, 'it is on its way');
+  await page.keyboard.press('d');
+  assert.equal(await photos.count(), 1);
+  held.release();
+  await until(() => saved('Gallery').description === 'Photo layouts', 'it is saved');
+  await side.getByText('Photo layouts').waitFor();
 
   // A note that does not fit is read whole at the first hover.
   const long = 'Builds the layouts, checks them in a browser and packs what goes to the store';
   write({ action: 'project', operation: crypto.randomUUID(), id: ids.Gallery, uses: { [ids.Toolkit]: long } });
   await page.reload();
   await details('Gallery');
+  await linked();
   await about.getByRole('link', { name: 'Toolkit' }).hover();
   await page.locator('.tooltip', { hasText: long }).waitFor();
   await page.mouse.move(1200, 700);
@@ -155,62 +184,212 @@ test('a person arranges projects by hand: a group with a page of its own, what t
 
   // What a group says shows in the details of Personal too, which nobody can edit.
   const [{ id: group }] = projects().groups;
-  write({ action: 'group', operation: crypto.randomUUID(), id: group, rules: { phone: { text: 'Hold it in one hand' } } });
+  write({ action: 'group', operation: crypto.randomUUID(), id: group, description: 'Tools for photographers', rules: { phone: { text: 'Hold it in one hand' } } });
   write({ action: 'regroup', operation: crypto.randomUUID(), project: 'personal', group });
   await page.reload();
   await details('Personal');
-  await about.getByRole('button', { name: 'From the group Plugins, 1' }).click();
+  await side.getByRole('button', { name: 'Rules for agents 1' }).click();
+  await about.getByRole('heading', { name: 'From Plugins' }).waitFor();
+  await about.getByText('Tools for photographers').waitFor();
   await about.getByText('Hold it in one hand').waitFor();
+  assert.equal(await about.getByRole('button').count(), 0);
   await page.keyboard.press('Escape');
+  await side.getByRole('button', { name: 'Project settings' }).click();
+  await side.getByRole('button', { name: 'Add logo' }).waitFor();
+  await side.getByText('Edits and new records stay on this device.').waitFor();
+  assert.equal(await side.getByRole('textbox').count(), 0);
+  assert.equal(await side.getByRole('button', { name: /Move to/ }).count(), 0);
   write({ action: 'regroup', operation: crypto.randomUUID(), project: 'personal', group: null });
   // In the rail an open group is its logos alone, and the menu of each leads to its page.
   await page.reload();
   await page.getByRole('separator', { name: 'Sidebar width' }).press('Home');
   await menu('Gallery', 'Open Plugins');
-  await page.locator('.o-pill', { hasText: 'Plugins' }).waitFor();
+  await side.locator('.o-ref', { hasText: 'Plugins' }).waitFor();
   await page.getByRole('separator', { name: 'Sidebar width' }).press('End');
 
   // A group that is deleted while its page is open leaves the person on all projects.
   await menu('Plugins', 'Group settings');
   // A link beside the settings does not take words that are not saved along.
-  await page.getByRole('button', { name: 'Edit group' }).click();
-  await page.getByRole('textbox', { name: 'Group name' }).fill('Add-ons');
+  await settings.getByRole('textbox', { name: 'Group name' }).fill('Add-ons');
   await nav.getByRole('link', { name: 'Slider' }).click();
   await toast.getByText('Unsaved changes in Plugins').waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Group name' }).inputValue(), 'Add-ons');
   await page.getByRole('button', { name: 'Cancel' }).click();
+  await toast.waitFor({ state: 'hidden', timeout: 1500 });
   await nav.getByRole('link', { name: 'Plugins, 2 projects' }).click();
-  await menu('Plugins', 'Group settings');
-  await page.getByRole('button', { name: 'Delete group' }).click();
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await side.getByRole('button', { name: 'Group settings' }).click();
+  await side.getByRole('button', { name: 'Delete group' }).click();
+  // Refused, it stays as it was, with the reason under the button that has the keyboard. Taken back, the keyboard goes to the one that asked.
+  const has = name => until(() => page.evaluate(() => document.activeElement.textContent).then(text => text === name), 'the keyboard is on ' + name);
+  await lost();
+  await side.getByRole('button', { name: 'Delete', exact: true }).click();
+  await side.locator('form').getByRole('alert').waitFor();
+  await has('Delete');
+  await side.getByRole('button', { name: 'Cancel' }).click();
+  await has('Delete group');
+  await page.keyboard.press('Enter');
+  await side.getByRole('button', { name: 'Delete', exact: true }).press('Enter');
   await page.waitForURL(url => url.pathname === '/');
   assert.deepEqual(['Gallery', 'Slider'].map(name => saved(name).group), [undefined, undefined]);
+});
+
+test('Personal moves only to a writable team and a new project starts private in each team', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { page, open } = await openToday(t, chromium, 10100 + process.pid % 160);
+  const team = (name, colleague) => ({ name, version: name + '-version', writer: 'Alex', memberId: 'a', avatars: {}, people: ['Alex', colleague],
+    members: [{ id: 'a', name: 'Alex' }, { id: colleague, name: colleague }] });
+  const scope = 'a'.repeat(64), read = { id: `team:${scope}:p-1234567890`, scope, shared: true, name: 'Guide', members: null };
+  const workspaces = { [scope]: { ...team('Archive', 'Rae'), readOnly: true }, ['b'.repeat(64)]: team('Studio', 'Pat'), ['c'.repeat(64)]: team('Field', 'Kim') };
+  const writes = [];
+  await page.route(url => url.pathname === '/api/projects', route => {
+    const body = route.request().postDataJSON();
+    if (!body) return route.fulfill({ json: { cloud: 'signed_in', me: 'Alex', projects: [{ id: 'personal', name: 'Personal' }, read], workspaces, items: [], people: [], projectAliases: {} } });
+    writes.push(body);
+    return route.fulfill({ status: 409, json: { error: 'Try again later' } });
+  });
+  await page.route('**/api/workspace?*', route => route.fulfill({ json: { repos: [], tasks: [], rules: [{ key: 'review', text: 'Check the copy' }] } }));
+  await page.addInitScript(() => localStorage.setItem('oner:side', '260'));
+  const side = page.getByRole('complementary', { name: 'Details' });
+  await open('/?project=' + read.id);
+  await side.getByText('Archive · Read only').waitFor();
+  await side.getByRole('button', { name: 'Rules for agents' }).click();
+  await page.getByText('Check the copy').waitFor();
+  assert.equal(await page.locator('.o-flyout button').count(), 0);
+  assert.equal(await side.getByRole('button', { name: /Project settings|Add a repository/ }).count(), 0);
+
+  await open('/project/personal');
+  await side.getByRole('button', { name: 'Project settings' }).click();
+  assert.deepEqual(await side.getByRole('button', { name: /Move to/ }).allTextContents(), ['Move to Studio', 'Move to Field']);
+  await side.getByRole('button', { name: 'Move to Field' }).click();
+  await side.getByText('Only you will see it in Field').waitFor();
+  assert.equal(writes.length, 0);
+  await side.getByRole('button', { name: 'Move', exact: true }).click();
+  await side.getByRole('alert').getByText('Try again later').waitFor();
+  assert.deepEqual(writes.map(w => [w.action, w.team, w.project]), [['move', 'Field-version', 'personal']]);
+
+  const edge = page.getByRole('separator', { name: 'Sidebar width' });
+  await edge.press('Home');
+  await page.getByRole('button', { name: /\d more project/ }).click();
+  await page.getByRole('button', { name: 'New project' }).click();
+  const form = page.getByRole('dialog', { name: 'New project' });
+  await form.getByLabel('New project name').fill('Photos');
+  assert.ok(await form.getByLabel('Only me').isChecked());
+  await form.getByText('People I choose').click();
+  await form.getByText('Pat', { exact: true }).click();
+  await form.getByRole('button', { name: 'Workspace' }).click();
+  await page.getByRole('menu').getByText('Field', { exact: true }).click();
+  assert.ok(await form.getByLabel('Only me').isChecked());
+  await form.getByText('People I choose').click();
+  await form.getByText('Kim', { exact: true }).click();
+  await form.getByRole('button', { name: 'Create' }).click();
+  await form.getByRole('alert').getByText('Try again later').waitFor();
+  assert.deepEqual(writes.slice(1).map(w => [w.action, w.team, w.members, w.name]), [['project', 'Field-version', ['Kim'], 'Photos']]);
+  // The name stays through a refusal, a press beside and a change of the list, until the person cancels or makes a group instead.
+  await page.mouse.click(700, 300);
+  await page.locator('.o-toast').getByText('Unsaved changes in the new project').waitFor();
+  await edge.press('End');
+  assert.equal(await form.getByLabel('New project name').inputValue(), 'Photos');
+  const request = page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().action === 'group');
+  await form.getByRole('button', { name: 'New group of projects' }).click();
+  assert.equal((await request).postDataJSON().team, 'Field-version');
 });
 
 test('on a phone Undo, the settings of a group and its chevron are in reach', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const { page, open, until, write, projects } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const { page, open, until, write, projects, nextWrite } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // Its details fill the screen, so what they say has to lie over them.
   const make = name => write({ action: 'project', operation: crypto.randomUUID(), name, description: 'Wooden frames for photos. '.repeat(40) }).id;
-  const [frames, glue] = ['Frames', 'Glue'].map(make), name = 'Open source packages our plugins and themes are built on';
-  write({ action: 'project', operation: crypto.randomUUID(), id: frames, uses: { [glue]: 'Holds the corners' } });
+  const [frames, glue, ...clamps] = ['Frames', 'Glue', ...Array.from({ length: 9 }, (_, n) => 'Clamp ' + n)].map(make), name = 'Open source packages our plugins and themes are built on';
+  write({ action: 'project', operation: crypto.randomUUID(), id: frames, uses: Object.fromEntries([glue, ...clamps].map(id => [id, 'Holds the corners'])) });
   write({ action: 'group', operation: crypto.randomUUID(), name, projects: [frames] });
   await open('/project/' + frames);
-  const nav = page.getByRole('navigation', { name: 'Projects' }), about = page.getByRole('dialog', { name: 'About this project' });
+  const nav = page.getByRole('navigation', { name: 'Projects' }), about = page.getByRole('dialog', { name: 'Linked projects' });
+  const side = page.getByRole('complementary', { name: 'Details' });
+  // A list as long as the window ends above the message.
+  await page.setViewportSize({ width: 390, height: 560 });
   await page.locator('.o-pill').tap();
+  await side.getByRole('button', { name: 'Linked projects' }).tap();
   await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
   await about.getByRole('button', { name: 'Remove' }).tap();
-  await page.locator('.o-toast').getByRole('button', { name: 'Undo' }).tap();
+  await side.getByRole('button', { name: 'Undo' }).tap();
   await until(() => projects().projects.find(p => p.id === frames).usesFor?.[glue] === 'Holds the corners', 'the link is back');
+  // What can be linked shows with the field that finds it, also at the end of a long card.
+  await about.getByRole('button', { name: 'Add a project it uses' }).tap();
+  const found = about.getByRole('button', { name: 'Personal' });
+  await until(() => found.evaluate(e => { const { bottom } = e.getBoundingClientRect(); return bottom <= e.closest('.o-flyout').getBoundingClientRect().bottom; }), 'the projects found are in sight');
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await about.waitFor({ state: 'hidden' });
+  // A card with nothing to type leaves its line free in half a window too, so a second tap there closes it and follows no link.
+  await page.setViewportSize({ width: 390, height: 480 });
+  const line = side.getByRole('button', { name: 'Linked projects' }), address = page.url();
+  await line.tap();
+  await about.waitFor();
+  await page.waitForTimeout(600);
+  const { x, y, width, height } = await line.boundingBox();
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await about.waitFor({ state: 'hidden' });
+  assert.equal(page.url(), address);
+  // Words that are not saved stay in the window as the sidebar moves under them.
+  const at = locator => locator.evaluate(e => { const { x, y, right, bottom } = e.getBoundingClientRect(); return { x, y, right, bottom }; });
+  await page.setViewportSize({ width: 390, height: 664 });
+  await line.tap();
+  await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
+  const words = about.getByLabel('What Glue is for here');
+  await words.fill('Holds');
+  for (const top of [0, 9999]) {
+    await side.evaluate((e, top) => { e.scrollTop = top; }, top);
+    await page.waitForTimeout(200);
+    const { y, bottom } = await at(words);
+    assert.ok(y >= 0 && bottom <= 664, 'the words are in the window');
+  }
+  await words.fill('Holds the corners');
+  // A refusal of several lines stays free, too.
+  await about.getByRole('button', { name: 'Remove' }).tap();
+  await nextWrite(route => route.fulfill({ status: 409, json: { error: 'The projects changed meanwhile. '.repeat(6) } }));
+  await side.getByRole('button', { name: 'Undo' }).tap();
+  const refusal = side.getByRole('alert');
+  await refusal.waitFor();
+  await until(async () => (await at(about)).bottom <= (await at(refusal)).y, 'the card ends above the message');
+  await side.getByRole('button', { name: 'Close' }).tap();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  // A long list stays whole in the window, under its line or over it, whatever room the line leaves.
+  write({ action: 'create', uuid: crypto.randomUUID(), project: frames, kind: 'task', title: 'Sand the corners', description: '' });
+  await open('/project/' + frames + '/backlog');
+  await page.getByRole('link', { name: 'Sand the corners' }).tap();
+  await page.getByRole('button', { name: 'Show details' }).tap();
+  const project = side.getByRole('button', { name: 'Project: Frames' }), menu = page.getByRole('menu'), undo = side.getByRole('button', { name: 'Undo' });
+  await project.tap();
+  await menu.waitFor();
+  for (let height = 680; height > 520; height -= 8) {
+    await page.setViewportSize({ width: 390, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const list = await at(menu), from = await at(side.locator('[data-popup-open]'));
+    assert.ok(list.x >= 0 && list.right <= 390 && list.y >= 0 && list.bottom <= height && (list.y >= from.bottom || list.bottom <= from.y), height + ' px');
+  }
+  // It ends above a message, so Undo of what was just changed stays in reach.
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await side.locator('[data-field=priority]').tap();
+  await page.getByRole('menuitemradio', { name: 'High' }).tap();
+  await undo.waitFor();
+  await project.tap();
+  await menu.waitFor();
+  assert.ok((await at(menu)).bottom <= (await at(undo)).y, 'the list ends above Undo');
+  await open('/project/' + frames);
 
   await page.getByRole('button', { name: 'Projects', exact: true }).tap();
   await nav.getByRole('button', { name: 'Unfold ' + name }).tap();
   await nav.getByRole('button', { name: 'Fold ' + name }).tap();
   await nav.getByRole('link', { name }).tap();
   await page.locator('.o-pill', { hasText: 'Open source' }).tap();
-  await page.getByRole('button', { name: 'Group settings' }).tap();
-  const settings = page.getByRole('dialog', { name: 'Group settings' });
+  await side.getByRole('button', { name: 'Group settings' }).tap();
+  const settings = side.locator('.o-managing');
+  assert.equal(await settings.getByLabel('Name').inputValue(), name);
   await until(async () => { const box = await settings.boundingBox(); return box?.x >= 0 && box.x + box.width <= 390 && box.y >= 0; }, 'the settings are on the screen');
 });

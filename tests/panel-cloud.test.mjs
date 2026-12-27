@@ -345,6 +345,9 @@ test('one list holds local and team projects in the order the person drags them 
   const menu = async (name, ...path) => { await row(name).click({ button: 'right' }); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
   const open = async () => { await page.goto(url('/')); await row('Personal').waitFor(); };
   const toast = page.locator('.o-toast'), places = async (...ids) => { const { order } = await read(); return ids.map(id => order[id]); };
+  const settings = page.getByRole('dialog', { name: 'Group settings' });
+  const word = settings.getByRole('textbox', { name: 'Group name' });
+  const saved = settings.getByRole('button', { name: 'Save changes', disabled: true });
   // A lock marks what only this person sees, not what they share with some of the team.
   for (const [name, members] of [['Blog', []], ['Icons', ['m-2']]]) await write({ action: 'access', project: id[name], members, ...team });
   await open();
@@ -380,10 +383,10 @@ test('one list holds local and team projects in the order the person drags them 
   await page.keyboard.type('Looks');
   // A click beside the settings keeps them open while they hold words that are not saved.
   await page.mouse.click(900, 700);
-  assert.equal(await page.getByRole('textbox', { name: 'Group name' }).inputValue(), 'Looks');
-  await page.getByRole('textbox', { name: 'Group name' }).press('Enter');
+  assert.equal(await word.inputValue(), 'Looks');
+  await word.press('Enter');
   await lists('Personal Blog Icons Looks');
-  await page.getByRole('button', { name: 'Edit group' }).waitFor();
+  await saved.waitFor();
   await page.keyboard.press('Escape');
   const focused = name => until(async () => assert.equal(await row(name).evaluate(e => e === document.activeElement), true), 'the focus is on ' + name);
   await focused('Looks');
@@ -438,7 +441,6 @@ test('one list holds local and team projects in the order the person drags them 
 
   // The list and the group are the person's own until they, the owner, set them for the team. Then nothing in it is theirs alone.
   await menu('Looks', 'Group settings');
-  const settings = page.getByRole('dialog', { name: 'Group settings' });
   await settings.getByText('Only you see it until you set your order for the team').waitFor();
   assert.equal(await settings.getByRole('button', { name: 'Add a rule' }).count(), 0);
   await page.keyboard.press('Escape');
@@ -469,7 +471,7 @@ test('one list holds local and team projects in the order the person drags them 
   await settings.getByRole('textbox', { name: 'Rule' }).fill('Test on a phone');
   await page.mouse.click(900, 700);
   await settings.getByRole('checkbox', { name: 'Required' }).check();
-  await settings.getByRole('button', { name: 'Save' }).click();
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await settings.getByText('Test on a phone').waitFor();
   await until(async () => assert.deepEqual((await read()).groups.map(g => Object.values(g.rules)), [[{ text: 'Test on a phone', mandatory: true }]]), 'the rule is saved');
   // Required alone is a change too, and a click beside the settings keeps it.
@@ -487,22 +489,25 @@ test('one list holds local and team projects in the order the person drags them 
   await settings.waitFor({ state: 'detached' });
   await menu('Looks', 'Group settings');
   // A teammate changes one thing while the person has the form open for another, and both stay.
-  const rename = async name => { await settings.getByRole('textbox', { name: 'Group name' }).fill(name); await settings.getByRole('button', { name: 'Save' }).click(); await settings.getByRole('heading', { name, exact: true }).waitFor(); };
-  await settings.getByRole('button', { name: 'Edit group' }).click();
-  await write({ action: 'group', id: (await read()).groups[0].id, description: 'Type and icons', ...team });
-  await page.evaluate(() => dispatchEvent(new Event('focus')));
-  await settings.getByText('Type and icons').waitFor();
+  const rename = async name => { await word.fill(name); await settings.getByRole('button', { name: 'Save changes' }).click(); await saved.waitFor(); await row(name).waitFor(); };
+  const groupPurpose = settings.getByRole('textbox', { name: 'What these projects are for' });
+  assert.equal(await groupPurpose.inputValue(), '');
+  await write({ action: 'group', id: looks, description: 'Type and icons', ...team });
+  await t.test('the open group form shows the teammate’s change to an untouched field', async () => {
+    const [update] = await Promise.all([page.waitForResponse(answer => answer.request().method() === 'GET' && answer.url().endsWith('/api/projects') && answer.ok()), page.evaluate(() => dispatchEvent(new Event('focus')))]);
+    assert.equal((await update.json()).groups.find(g => g.id === looks).description, 'Type and icons');
+    await until(async () => assert.equal(await groupPurpose.inputValue(), 'Type and icons'), 'the purpose in the form');
+  });
   await rename('Looks 2');
   await until(async () => assert.deepEqual((await read()).groups.map(g => [g.name, g.description]), [['Looks 2', 'Type and icons']]), 'both changes stay');
-  await settings.getByRole('button', { name: 'Edit group' }).click();
   await rename('Looks');
-  await settings.getByRole('button', { name: 'Edit group' }).waitFor();
   await page.keyboard.press('Escape');
   await inside.getByRole('link', { name: 'Fonts' }).click();
-  await page.getByRole('button', { name: 'Fonts', exact: true }).click();
-  const about = page.getByRole('dialog', { name: 'About this project' });
-  await about.getByRole('button', { name: 'From the group Looks' }).click();
-  await about.getByText('Test on a phone').waitFor();
+  await page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Rules for agents' }).click();
+  const guidance = page.getByRole('dialog', { name: 'Rules for agents' });
+  await guidance.getByRole('heading', { name: 'From Looks' }).waitFor();
+  await guidance.getByText('Type and icons').waitFor();
+  await guidance.getByText('Test on a phone').waitFor();
   await page.keyboard.press('Escape');
 
   // A refused move goes back whole and says why; a deleted group leaves its projects in its place.
@@ -527,14 +532,25 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Personal Looks');
   await until(async () => assert.equal((await state()).places[id.Blog.split(':').at(-1)] !== undefined, true), 'kept there');
   const { teamOrder: stands, order: { personal } } = await read();
-  await page.route('**/api/projects', route => route.request().postDataJSON()?.remove ? route.fulfill({ status: 409, json: { error: 'The group is in use' } }) : route.fallback());
-  await menu('Looks', 'Group settings');
-  await settings.getByRole('button', { name: 'Delete group' }).click();
-  await settings.getByRole('button', { name: 'Delete', exact: true }).click();
-  await toast.getByText('The group is in use').waitFor();
-  await lists('Personal Looks');
+  let refuse;
+  await page.route('**/api/projects', async route => { if (!route.request().postDataJSON()?.remove) return route.fallback(); await new Promise(done => { refuse = done; }); return route.fulfill({ status: 409, json: { error: 'The group is in use' } }); });
+  // Whoever writes on meanwhile keeps the keyboard; whoever waits finds it where it was.
+  const fresh = page.getByRole('textbox', { name: 'New record' });
+  for (const words of ['Half a thought', '']) {
+    refuse = undefined;
+    await menu('Looks', 'Group settings');
+    await settings.getByRole('button', { name: 'Delete group' }).click();
+    await settings.getByRole('button', { name: 'Delete', exact: true }).click();
+    await until(async () => assert.ok(refuse), 'the deletion is on its way');
+    if (words) { await fresh.click(); await page.keyboard.type('Half'); }
+    refuse();
+    await toast.getByText('The group is in use').waitFor();
+    await lists('Personal Looks');
+    if (words) { await page.keyboard.type(' a thought'); assert.equal(await fresh.inputValue(), words); await fresh.fill(''); }
+  }
   await page.unrouteAll();
-  await settings.getByRole('button', { name: 'Delete group' }).click();
+  await until(async () => assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Delete group'), 'the keyboard is back at the button');
+  await page.keyboard.press('Enter');
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
   await lists('Personal Icons Fonts Blog');
   await focused('Icons');
@@ -552,7 +568,7 @@ test('one list holds local and team projects in the order the person drags them 
   await page.keyboard.type('Alone');
   await page.keyboard.press('Enter');
   await lists('Personal Icons Fonts Alone');
-  await page.getByRole('button', { name: 'Edit group' }).waitFor();
+  await saved.waitFor();
   await page.keyboard.press('Escape');
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Personal Icons Fonts Blog');
@@ -562,8 +578,7 @@ test('one list holds local and team projects in the order the person drags them 
   await page.locator('.menu').first().waitFor({ state: 'detached' });
   await page.keyboard.type('First');
   await page.keyboard.press('Enter');
-  await settings.getByRole('button', { name: 'Edit group' }).click();
-  const word = settings.getByRole('textbox', { name: 'Group name' });
+  await saved.waitFor();
   await word.fill('First of all');
   await menu('Fonts', 'Move to group', 'New group');
   await lists('Personal Icons New group First');
@@ -578,7 +593,7 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Personal Icons New group First');
   await word.press('Enter');
   await lists('Personal Icons New group First of all');
-  await settings.getByRole('button', { name: 'Edit group' }).waitFor();
+  await saved.waitFor();
   await page.keyboard.press('Escape');
   for (const [name, left] of [['First of all', 'Personal Icons Blog New group'], ['New group', 'Personal Icons Fonts Blog']]) {
     await menu(name, 'Group settings');
@@ -609,20 +624,20 @@ test('one list holds local and team projects in the order the person drags them 
   await page.setViewportSize({ width: 390, height: 600 });
   await menu('Fonts', 'Move to group', 'New group');
   await toast.getByText('Group made').waitFor();
-  const said = await toast.boundingBox(), form = await settings.boundingBox(), save = await settings.getByRole('button', { name: 'Save' }).boundingBox();
+  const said = await toast.boundingBox(), form = await settings.boundingBox(), save = await saved.boundingBox();
   assert.ok(save.y + save.height <= form.y + form.height, 'the whole Save is in sight: ' + JSON.stringify([save, form]));
   assert.deepEqual([said.x >= 10, said.x + said.width <= 380, form.y + form.height <= said.y, await toast.locator('span').evaluate(e => e.scrollWidth <= e.clientWidth)], [true, true, true, true], JSON.stringify([said, form]));
   // A tap beside the list leaves it open under words that are not saved.
-  await settings.getByRole('textbox', { name: 'Group name' }).fill('Draft');
+  await word.fill('Draft');
   await page.mouse.click(385, 300);
   assert.equal(await page.locator('.o-left[data-open]').count(), 1);
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Personal Icons Fonts Blog');
   // A refused deletion says more, and the settings that come back leave all of it in sight.
   await menu('Fonts', 'Move to group', 'New group');
-  await settings.getByRole('textbox', { name: 'Group name' }).fill('Open source packages our plugins and themes are built on');
+  await word.fill('Open source packages our plugins and themes are built on');
   await page.keyboard.press('Enter');
-  await settings.getByRole('button', { name: 'Edit group' }).waitFor();
+  await saved.waitFor();
   await page.keyboard.press('Escape');
   await menu('Blog', 'Move to group', 'Open source packages our plugins and themes are built on');
   await toast.getByText('Moved to Open source').waitFor();
@@ -650,18 +665,18 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Personal Icons Fonts Blog');
 
   // Words that are not saved keep a project's details open under a tap on a link beside them.
-  const touch = await browser.newPage({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference' }), asked = [];
+  const touch = await browser.newPage({ viewport: { width: 1280, height: 768 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference' }), asked = [];
   touch.on('dialog', dialog => { asked.push(dialog.type()); return dialog.accept(); });
   await touch.goto(url('/project/' + id.Quiet));
-  await touch.getByRole('button', { name: 'Quiet', exact: true }).tap();
-  await touch.getByRole('button', { name: 'Manage project' }).tap();
-  await touch.getByRole('button', { name: 'Edit project' }).tap();
-  await touch.getByRole('textbox', { name: 'Project description' }).fill('Not saved');
-  await touch.getByRole('link', { name: 'Backlog' }).first().tap();
+  const details = touch.getByRole('complementary', { name: 'Details' });
+  await details.getByRole('button', { name: 'Project settings' }).tap();
+  const purpose = details.getByRole('textbox', { name: 'What it is for' });
+  await purpose.fill('Not saved');
+  await touch.getByRole('link', { name: 'Backlog' }).tap();
   await touch.getByText('Unsaved changes in Quiet').waitFor();
-  assert.equal(await touch.getByRole('textbox', { name: 'Project description' }).inputValue(), 'Not saved');
-  await touch.getByRole('button', { name: 'Cancel' }).tap();
-  await touch.getByRole('link', { name: 'Backlog' }).first().tap();
+  assert.equal(await purpose.inputValue(), 'Not saved');
+  await details.getByRole('button', { name: 'Cancel' }).tap();
+  await touch.getByRole('link', { name: 'Backlog' }).tap();
   await touch.waitForURL('**/backlog');
   assert.deepEqual(asked, []);
 });
@@ -756,18 +771,20 @@ test('a member starts from the team’s order and keeps only what they change', 
   await lists('Birch Cedar Ash Date Elm Trees Fig');
   await until(async () => assert.equal((await read()).projects.find(p => p.id === id.Elm).group, undefined), 'still out of the group');
   await row('Elm').click();
-  await page.getByRole('button', { name: 'Elm', exact: true }).click();
-  const about = page.getByRole('dialog', { name: 'About this project' });
-  await about.getByRole('button', { name: 'From the group Trees' }).click();
-  await about.getByText('Water it first').waitFor();
+  await page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Rules for agents' }).click();
+  const guidance = page.getByRole('dialog', { name: 'Rules for agents' });
+  await guidance.getByRole('heading', { name: 'From Trees' }).waitFor();
+  await guidance.getByText('Water it first').waitFor();
   await page.keyboard.press('Escape');
   // Their own group is theirs to name and delete, and a project of the team's group goes back there.
   await menu('Elm', 'Move to group', 'New group');
   await page.keyboard.type('Later');
   await page.keyboard.press('Enter');
   await settings.getByText('Only you see it', { exact: true }).waitFor();
-  await settings.getByRole('button', { name: 'Edit group' }).waitFor();
-  assert.deepEqual(await settings.getByRole('button').allTextContents(), ['Add logo', 'Edit group', 'Delete group']);
+  const saved = settings.getByRole('button', { name: 'Save changes', disabled: true });
+  await saved.waitFor();
+  assert.equal(await settings.getByRole('textbox', { name: 'Group name' }).inputValue(), 'Later');
+  assert.deepEqual(await settings.getByRole('button').allTextContents(), ['Add logo', 'Save changes', 'Delete group']);
   await settings.getByRole('button', { name: 'Delete group' }).click();
   await settings.getByText('go back to where the team keeps them').waitFor();
   await settings.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -778,7 +795,7 @@ test('a member starts from the team’s order and keeps only what they change', 
   await menu('Fig', 'Move to group', 'New group');
   await page.keyboard.type('Reading');
   await page.keyboard.press('Enter');
-  await settings.getByRole('button', { name: 'Edit group' }).waitFor();
+  await saved.waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Settings and tools' }).click();
   await page.getByRole('menuitem', { name: 'Back to the team’s order' }).waitFor();

@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Code, Plus } from 'lucide-react';
+import { ChevronDown, Code, Columns2, Heading1, Heading2, Heading3, Image, List, ListChecks, ListOrdered, Pilcrow, Plus, Quote, Redo2, Rows2, SquareCode, Table, Trash2, Undo2, type LucideIcon } from 'lucide-react';
+import { Act, Line } from './choose';
 import { Icon } from './icons';
 import { Menu } from '@base-ui/react/menu';
 import { contentLink, sharedDestination } from '../project-model.mjs';
@@ -12,15 +13,28 @@ type Editor = ReturnType<typeof import('./markdown.js').markdown>;
 type Action = { label: string; run: () => void; disabled?: boolean; active?: boolean };
 type Upload = { file: File; pos: number; request?: XMLHttpRequest; progress: number; error?: string };
 
+const signs: Record<string, LucideIcon> = {
+  Paragraph: Pilcrow, 'Heading 1': Heading1, 'Heading 2': Heading2, 'Heading 3': Heading3,
+  'Bulleted list': List, 'Numbered list': ListOrdered, 'Task list': ListChecks, Quote, 'Code block': SquareCode,
+  'Insert table': Table, 'Image or video': Image, Undo: Undo2, Redo: Redo2,
+  'Paragraph after table': Pilcrow, 'Add row above': Rows2, 'Add row below': Rows2,
+  'Add column left': Columns2, 'Add column right': Columns2, 'Delete row': Rows2, 'Delete column': Columns2, 'Delete table': Trash2,
+};
+
 function Actions({label, children, actions, editor}: {
   label: string; children: ReactNode; actions: Action[]; editor: Editor;
 }) {
   return <Menu.Root modal={false}>
     <Menu.Trigger aria-label={label}>{children}</Menu.Trigger>
     <Menu.Portal><Menu.Positioner className="overlay" sideOffset={6} collisionPadding={10}>
-      <Menu.Popup className="menu editor-menu" aria-label={label} finalFocus={() => document.querySelector('[role=dialog]') ? false : editor.view.dom}>
-        {actions.map(action => <Menu.Item className="option" key={action.label} disabled={action.disabled}
-          onClick={() => { action.run(); editor.view.focus(); }}>{action.label}{action.active && <Check size={16}/>}</Menu.Item>)}
+      <Menu.Popup className="menu o-menu editor-menu" aria-label={label} finalFocus={() => editor.isDestroyed || document.querySelector('[role=dialog]') ? false : editor.view.dom}>
+        {actions.map(action => {
+          const Sign = signs[action.label];
+          return <Fragment key={action.label}>
+            {['Bulleted list', 'Insert table', 'Delete row', 'Undo'].includes(action.label) && <Line/>}
+            <Act {...action} icon={<Sign size={17}/>} danger={action.label.startsWith('Delete ')} run={() => { action.run(); editor.view.focus(); }}/>
+          </Fragment>;
+        })}
       </Menu.Popup>
     </Menu.Positioner></Menu.Portal>
   </Menu.Root>;
@@ -74,13 +88,14 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
     if (!bar) return;
     const host = editor.view.dom;
     const article = host.closest('article')!;
+    const page = article.closest('.o-record')!;
+    const lead = page.querySelector('.o-lead')!, input = document.querySelector('.o-dock')!;
     function position() {
       if (!bar || editor.isDestroyed) return;
-      const panel = article.getBoundingClientRect();
       const bounds = host.getBoundingClientRect();
       const viewport = window.visualViewport;
-      const top = Math.max(bounds.top, panel.top, viewport?.offsetTop ?? 0);
-      const bottom = Math.min(panel.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+      const top = Math.max(bounds.top, lead.getBoundingClientRect().bottom, viewport?.offsetTop ?? 0);
+      const bottom = Math.min(...[...page.querySelectorAll('.o-under'), input].map(node => node.getBoundingClientRect().top), viewport ? viewport.offsetTop + viewport.height : innerHeight);
       bar.hidden = false;
       if (editor.state.selection !== selection) return;
       const start = editor.view.coordsAtPos(selection.from);
@@ -97,7 +112,7 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
       bar.style.top = y + 'px';
       const center = dock ? (bounds.left + bounds.right - bar.offsetWidth) / 2 : (start.left + end.right - bar.offsetWidth) / 2;
       const right = bounds.right - bar.offsetWidth;
-      const left = Math.min(bounds.left, panel.right - bar.offsetWidth - 8);
+      const left = Math.min(bounds.left, page.getBoundingClientRect().right - bar.offsetWidth - 8);
       bar.style.left = (table && selection.empty ? right : Math.max(left, Math.min(right, center))) + 'px';
     }
     const controller = new AbortController();
@@ -105,6 +120,7 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
     const observer = new ResizeObserver(position);
     observer.observe(article);
     observer.observe(host);
+    observer.observe(input);
     document.addEventListener('scroll', position, options);
     window.visualViewport?.addEventListener('resize', position, options);
     position();
@@ -225,7 +241,7 @@ export function Description({item,value,onChange,ready,busy}: {busy?:boolean; it
           await renewToken();
           if (uploads.current.has(upload) && !instance.isDestroyed && request === upload.request) start(instance,upload,true);
           return;
-        } catch { upload.error = 'Reconnect to the original panel and retry.'; refresh(); return; }
+        } catch { upload.error = 'Reconnect to Oner and retry.'; refresh(); return; }
       }
       const href = request.response?.href;
       if (request.status >= 200 && request.status < 300 && href && contentLink(href,item)?.startsWith('/project-media/') &&

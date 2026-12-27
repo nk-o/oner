@@ -1,19 +1,21 @@
 // The input at the bottom, what it says back, and the actions for several picked records.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp, MessageCircle, Plus, X } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { kinds, priorities } from '../project-model.mjs';
+import { kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
-import { Picker, Tip } from './controls';
-import { useDesk } from './desk';
+import { Act, Chip, Destination, letterOf } from './choose';
+import { sending, Tip, useHeight } from './controls';
+import { paper, useDesk } from './desk';
 import { useDraft } from './forms';
-import { useShared } from './menu';
-import { cap, choices, kept as keep, opened, place, recordKey, useProjects } from './model';
-import { Initial, Kind, ProjectPicker } from './rows';
-import { Status, statusOptions } from './status';
+import { useFields } from './fields';
+import { Glyph } from './glyphs';
+import { cap, kept as keep, opened, place, recordKey, useProjects, type RecordItem } from './model';
+import { Kind, ProjectPicker } from './rows';
 import { usePanel } from './store';
+import { useView } from './view';
 
 export function Toast() {
   const {toast, show} = useDesk();
@@ -22,20 +24,16 @@ export function Toast() {
     {toast.alert && <button type="button" onClick={() => show(null)}>Close</button>}</>}</div>;
 }
 
-function Bulk() {
-  const {items} = useProjects();
-  const {chosen, clear, toNext, patch, set, family, isMe} = useDesk();
-  const list = items.filter(i => chosen.has(recordKey(i)));
+function Bulk({list}: {list: RecordItem[]}) {
+  const {clear, toNext, patch, set, family} = useDesk();
   const inside = family(list).length - list.length;
-  const names = useShared(list);
-  const pick = (key: string) => (value: string) => { void set(list, key, value); clear(); };
+  const fields = useFields(list, clear), papers = list.some(paper), one = list.every(i => i.scope === list[0].scope);
   return <div className="o-composer o-bulk" role="toolbar" aria-label="Change selected"><b>{list.length} selected{inside > 0 && <small> and {inside} open subtasks</small>}</b>
-    <button type="button" className="o-chip" onClick={() => { void toNext(list); clear(); }}>Do next</button>
-    <Picker label="Status" value="" missing="Status" options={statusOptions('Backlog')} separateAt="Backlog" icon={value => value && <Status value={value}/>} onChange={pick('status')}/>
-    <Picker label="Priority" value="" missing="Priority" options={choices(priorities)} onChange={pick('priority')}/>
-    {!!names.length && <Picker label="Assign" value="" missing="Assign" options={choices(names.toSorted((a, b) => Number(isMe(b)) - Number(isMe(a))))}
-      icon={name => name && <Initial name={name} scope={list[0]?.scope}/>} onChange={pick('assignee')}/>}
-    <button type="button" className="o-chip" data-danger onClick={() => { void patch(family(list), {status: 'Canceled'}, list.length + ' dropped'); clear(); }}>Drop</button>
+    {!papers && <><button type="button" className="o-chip" onClick={() => { void set(list, 'status', 'Done'); clear(); }}><Glyph name="done" size={17}/>Done</button>
+      <button type="button" className="o-chip" onClick={() => { void toNext(list); clear(); }}><Glyph name="up" size={17}/>Do next</button></>}
+    {[fields.status, fields.priority, fields.assignee].map(field => <Chip key={field.key} field={{...field, text: field.label}} name={field.label + ' of the picked'}/>)}
+    {one && <Chip field={{...fields.project, text: 'Project'}} name="Project of the picked"/>}
+    {!papers && <Tip label="Drop"><button type="button" className="o-act" data-danger aria-label="Drop" onClick={() => { void patch(family(list), {status: 'Canceled'}, list.length + ' dropped'); clear(); }}><Glyph name="drop"/></button></Tip>}
     <button type="button" className="o-act" aria-label="Clear selection" onClick={clear}><X size={17}/></button></div>;
 }
 
@@ -49,7 +47,8 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
   const agent = agency.name && agentNames[agency.name];
   const picked = values.mode ?? mode;
-  const kind = kinds.includes(picked) ? picked : place.tab === 'documents' ? 'document' : 'task';
+  const {only} = useView(), shown = !opened && !text && !picked && kinds.includes(only) ? only : '';
+  const kind = kinds.includes(picked) ? picked : shown || (place.tab === 'documents' ? 'document' : 'task');
   const [title, ...lines] = unprefixed(text).trim().split('\n');
   const target = writable.find(p => p.id === values.projectId) ?? (projectFor(place.project ?? '') ? home : named(text) ?? home);
   const team = workspace(target?.scope);
@@ -105,17 +104,17 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
       {agent ? null : note ? <span className="o-type"><i className="o-dot"/></span> : <Menu.Root modal={false}><Menu.Trigger className="o-type" aria-label={'Kind: ' + cap(kind)}>
         {text || picked ? <Kind key={kind} kind={kind} size={27}/> : <Plus size={19}/>}</Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="overlay" align="start" side="top" sideOffset={12} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={input}>
-          {kinds.map(name => <Menu.Item key={name} className="option" onClick={() => { setMode(name); edit({mode: name}); }}><Kind kind={name} size={22}/>{cap(name)}</Menu.Item>)}
+          {kinds.map(name => <Act key={name} icon={<Kind kind={name} size={22}/>} label={cap(name)} run={() => { setMode(name); edit({mode: name}); }}/>)}
         </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}
       <textarea ref={input} name="text" rows={1} aria-label={agent ? 'Tell ' + agent + ' what needs doing' : 'New record'}
         placeholder={agent ? 'Tell ' + agent + ' what needs doing…' : note ? 'Write yourself a note…' : 'Add ' + (kind === 'idea' ? 'an ' : 'a ') + kind + '…'} value={text}
-        aria-describedby={text && unplaced ? 'choose-project' : undefined} onChange={event => edit({text: event.target.value})}
+        aria-describedby={text && unplaced ? 'choose-project' : undefined} onChange={event => edit({...(shown && {mode: shown}), text: event.target.value})}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
           if (event.key === 'Escape') event.currentTarget.blur();
         }}/>
       {!agent && !note && <ProjectPicker value={target?.id ?? ''} onChange={projectId => edit({projectId, version: workspace(projectFor(projectId)?.scope)?.version ?? ''})}/>}
-      {!agent && <Picker label="Add to" value={to} options={{backlog: place.tab === 'documents' ? 'Documents' : 'Backlog', next: 'Next', note: 'My notes'}} onChange={setTo}/>}
+      {!agent && <Destination creating={place.tab === 'documents' ? 'Documents' : 'Backlog'} value={to} onChange={setTo}/>}
       <button type="submit" className="o-send" aria-label={agent ? 'Send' : 'Add'} disabled={!text.trim() || unplaced || stale && !agent && !note}><ArrowUp size={19}/></button>
     </form></>;
 }
@@ -130,10 +129,10 @@ function Turn({adding, turn, agent}: {adding: boolean; turn: (adding: boolean) =
 }
 
 export function Dock({toast}: {toast: boolean}) {
-  const {chosen} = useDesk();
-  const {project, item} = useProjects();
+  const {chosen, canEdit} = useDesk();
+  const {project, item, items} = useProjects();
   const agency = useAgent();
-  const page = usePanel(state => state.page), line = useRef<HTMLDivElement>(null);
+  const page = usePanel(state => state.page), box = useRef<HTMLDivElement>(null), line = useRef<HTMLDivElement>(null);
   // A record opens on its own discussion; a switch to adding holds until another one opens.
   const [asked, ask] = useState('');
   const about = opened && item && !item.readOnly ? item : undefined, adding = !about || asked === page;
@@ -146,29 +145,29 @@ export function Dock({toast}: {toast: boolean}) {
   keys.current = {n: () => turn(true), ...(about && {c: () => turn(false)})};
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      const act = keys.current[event.key.toLowerCase()];
-      if (!act || event.metaKey || event.ctrlKey || event.altKey || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+      const act = keys.current[letterOf(event)];
+      if (!act || event.metaKey || event.ctrlKey || event.altKey || sending() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
       event.preventDefault();
       act();
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
-  // An open record ends where the input, or the agent's cards above it, begins.
-  useLayoutEffect(() => {
-    const box = line.current!, watch = new ResizeObserver(() => box.closest<HTMLElement>('.o-main')!.style.setProperty('--dock', box.offsetHeight + 'px'));
-    watch.observe(box);
-    return () => watch.disconnect();
-  }, []);
+  // An open record ends where the input, or the agent's cards above it, begins. A message stands over them, and the reason of a refusal over that.
+  useHeight('--dock', line);
+  useHeight('--stack', box);
   // The draft outlives the input, which gives its place to the actions for picked rows.
   // Before 0.20 Today also opened at /projects?view=projects, which kept its own draft.
   const draft = useDraft(undefined, 'composer', project ?? {id: 'projects'}), written = useRef(draft);
   written.current = draft;
+  // A record that goes may leave its words for the input, such as a subtask that was not saved. They are there only after this render.
+  const [, look] = useReducer(n => n + 1, 0);
+  useEffect(look, [page]);
   // Where new words go, and a kind chosen before the first of them, outlive it too.
   const to = useState('backlog'), mode = useState('');
   // The input belongs to an open record; the actions for picked rows come back once it closes.
-  const picked = !!chosen.size && !opened;
+  const picked = chosen.size && !opened ? items.filter(i => chosen.has(recordKey(i)) && canEdit(i)) : [];
   const start = about ? <Turn adding={adding} turn={turn} agent={agency.name}/> : <AgentMenu agency={agency}/>;
-  return <div className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked && <Jobs agency={agency}/>}
-    <div className="o-line">{picked ? <Bulk/> : adding ? <Composer agency={agency} written={written} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
+  return <div ref={box} className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked.length && <Jobs agency={agency}/>}
+    <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
 }

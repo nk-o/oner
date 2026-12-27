@@ -1,7 +1,7 @@
 # Oner design
 
-The application lives in `ui/components/`. Use the tokens in `style.css` and `desk.css` and the
-shared controls in `controls.tsx` for work and settings.
+The application lives in `ui/components/`. Use the tokens in `style.css` and `desk.css`, the controls
+in `controls.tsx` and the same fields and menus (`fields.tsx`, `choose.tsx`) across the application.
 
 ## Direction
 
@@ -21,22 +21,22 @@ shared controls in `controls.tsx` for work and settings.
 - `--lift` raises small controls, `--float` the input, cards and notes, `--shadow-menu` menus and
   `--shadow-lg` dialogs. Resting lists stay flat.
 
-## Layout
+## The project list on the left
 
-The sidebar lists projects in the team's order, which the workspace's owner sets, with what the person
+The left rail lists projects in the team's order, which the workspace's owner sets, with what the person
 moved for themselves by dragging or from a row's menu. It is one list, never the team's beside their own,
 so no project stands in it twice. A move is only the person's: setting the order for everyone, and going
 back to the team's, are in the menu under their face while there is a difference, and ask first. With no
 order set, the list sorts itself until the first move: projects that wait, run or are next lead, then the
 ones touched in the last two weeks. After it the list stays as it was left, only a project that has no
 place yet joins its end, and the rest is kept under More. Projects outside groups come first, because
-below a group's they would read as part of it. The sidebar starts as a 64px rail of logos and has no
+below a group's they would read as part of it. The list starts as a 64px rail of logos and has no
 border; its edge shows only under the pointer and drags out to names, between 208 and 380px. Every item of
 the rail, a folded group, the notes button and the person's face included, is the same 40px square, 2px
 from the next. A red dot means the project waits on a person, a blue ring that an agent works in it; the
 tooltip says how many wait, never the list. A small lock after the name means only the person sees the
 project; one shared with some of the team has none, and its details name them. A group and More carry the mark of what is inside them, so
-nothing out of sight waits unheard. Below 760px the sidebar is a drawer.
+nothing out of sight waits unheard. At 760px and below the project list is a drawer.
 
 A group keeps projects together, a new one only for the person who made it, until the owner sets their
 order for the team. Where names show it is a quiet heading without artwork. A gap follows only
@@ -54,31 +54,66 @@ that uses the other, which shows it back under Used by. A project never stands i
 than half of a group's projects use, and at least two, is behind Shared tools at the group's end. Oner works
 that out from the links, so nobody keeps a second list. There is no graph and no kinds of links.
 
-Four tabs hold every list, for one project, a group or all: Today, Backlog, Documents, History. The faces
-beside them narrow any list to one person. The project's name opens its details: what it is for, what it
-uses and what uses it, then rules for agents and repositories, folded with a count. Each line is changed
-in its place. Name, logo, access and the move to Oner Cloud are behind the button beside the name, because
-they are rarely needed. A group's name opens the same for the group.
+## The page and its right sidebar
 
-A record opens on a panel that rises from behind the input, over its list, and Settings in a window.
-The panel stands 32px out past the list at each side, which tells the two apart, and its text keeps the
-list's edges. Both keep the list they were opened from, and the cross or Escape returns to it. Fields on
-the panel save at once. Title and description keep Save changes and a draft. More details holds the rest.
+Today, Backlog, Documents and History show one project, a group or all projects. Opening a record
+replaces the list with a page. The list, the record and the input share an 800px reading width.
+Align the titles of projects, records and the unsorted pile. Keep a record's actions on one line:
+as its page narrows, in a wide window too, the line leaves to its menu what that also holds, then
+shows signs without words, and a long ID is cut before a button leaves the page.
+Return to the same list, scroll position and selection on close. The keyboard goes to the text,
+even when it loads later or when a dialog over it closes, then back to the row. Show the focus ring
+only for keyboard navigation.
+Ignore the second click of a double click that changed pages. Where room is short, a question's
+text scrolls and its answers stay in sight. In a low window it waits at the end of a record that has
+words not saved yet. A message never covers its answers.
 
-People open records all day, so nothing else moves when one opens, gives way to another or closes:
-the rows, the scroll position, the tabs and the input keep their pixels, and the record is laid out
-in full before its first frame. Only `transform` and `opacity` play, 0.2s up and 0.15s down. Another
-record takes the place of the open one at once. The list gets room at its end instead of scrolling
-to the open row; one scrolled into that room glides down as the panel lowers or closes. The panel's
-edge drags between three heights, kept on the device, and all the way down closes it. On a phone it
-starts at its full height and covers the list. The keyboard goes to the record's text, which the
-scroll keys move, and back to its row. The second click of a double click never reaches what came
-under the pointer as a record opened or closed. Where room is short, a question's text scrolls and
-its answers stay in sight.
+One Details button controls one right sidebar (`beside.tsx`) across lists, archives and records.
+Remember that choice on this device. The sidebar takes 312px when the middle can keep at least
+700px, or 900px while notes are open. Otherwise it opens over the page for this visit. Leave 44px
+beside it on small phones.
+Use a sticky 72px header, 16px side padding, 20px between sections and 13px quiet headings. Lines
+are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned to the right.
+
+- On lists, lead with the logo, name, group and purpose. The project name copies its link. Faces
+  filter by person. Backlog adds types, sorting and grouping. History offers Finished, Comments
+  and Archive. Keep the sections below stable while filtering: current work, plans with progress,
+  repositories, links, inherited and own rules, agent tasks and prompts for missing details.
+  Groups and All projects show projects in rail order. Groups also show shared tools.
+- The gear opens settings in place. Use the same `Manage` form for a group reached from either
+  side. A local project says where edits stay and offers the move to Oner Cloud when available.
+  Show who may change a group and which projects follow its rules. Hide unavailable actions.
+- On a record, lead with the type artwork, ID and status or document section. Show a live session,
+  document outline, priority, assignee, project, plan and subtasks where relevant. A document shows
+  its status, priority and assignee only once they say something. A line that is cleared stays until
+  the record is left, so nothing under it moves. Offer the last
+  comment when it scrolls out of view, then links, dates and import details. What is made of a text
+  that is still loading waits for it, with all that stands below, so no line jumps. Fold topic, area,
+  milestone, labels and the import note together. Once no session is live, the end names the
+  executor: Done by on finished work, Worked on by on any other. Fields save at once. Title and
+  description keep Save changes and a draft.
+- When the sidebar has no column of its own, return the name and filters to the list and the
+  record controls to its page, where a document's status replaces its section once it says
+  something. Never show a second copy beside an open column.
+- Open menus and cards to the left of the sidebar at one common edge, level with their trigger.
+  Shift up only to fit, and stay in the window with Save in sight when the window gets low. Under
+  682px there is no room at the left, so open below or above the line and a second tap closes it;
+  only what has a field to type in may cover it while the keyboard leaves no other room. Why a form
+  was refused, and what a search found, come in sight by themselves. Only status and rows that
+  unfold in place need a down arrow. Dismiss
+  one layer per outside press or Escape. A card or a form with unsaved words stays in sight and
+  blocks other cards and the search, even when the window changes size. The text of a record and a
+  new subtask hold nothing back, because they wait on their record until the person returns. An open
+  list keeps its line in sight the same way as a card.
+- A record opened from the sidebar gives the keyboard back to the line that led to it, in sight.
+
+Settings opens in a single column up to 560px wide. Fit the content, scroll after 84% of the
+window height, and take a link to a section straight to it. Keep the close button in reach.
 
 Every action answers at once. A change, a new record or a comment shows before it is saved; a
-refusal takes it back, says why and returns the words to their form. A team record opens with its
-title and fields while its text is read.
+refusal takes it back, says why and returns the words to their form, but never over what the person
+went on to. A group deleted from its own page stays until it is gone, because the page goes with it.
+A team record opens with its title and fields while its text is read.
 
 ## Today, Backlog, Documents, History
 
@@ -92,10 +127,10 @@ title and fields while its text is read.
   and with a status only when it is unusual. New records to sort wait behind one line and are dealt
   one at a time.
 - Picking the artwork selects a row, and the input turns into actions for the picked ones. They wait
-  while a record is open, and picking a row closes it unless words are being written in it.
+  while a record is open. Picking a type filter makes the input add that type.
 - A right click on a record opens the same short menu as its button: what to do next, status,
   priority, assignee, project, links, Drop. On one of several picked rows it changes them all. Rare
-  fields stay in More details. A project in the sidebar has its own menu. Text, inputs and other
+  fields stay in More. A project in the rail has its own menu. Text, inputs and other
   links keep the system's menu.
 - Every change made from a list or a card's field offers Undo, and so does a record just added.
 - Documents stand in the project's own sections, in the order people and agents gave them, an empty one
@@ -104,13 +139,13 @@ title and fields while its text is read.
   documents under No section, last. Inside a section the latest changed lead until a person puts a document
   somewhere, by dragging or from its menu; after that they stay as they were left, and a new one comes on
   top. None of this changes when a document was last changed.
-- A record only the person sees carries a small lock on its type artwork, in every list, on its panel and in
-  search. Its menu and More details say who sees it, only to someone who may change that, and never on this
+- A record only the person sees carries a small lock on its type artwork, in every list, on its page and in
+  search. Its menu offers Show only to me or Show to everyone only to someone who may change that, and never on this
   computer's own records, which nobody else sees anyway.
 - What is dragged in a list goes along as a small chip with its name, and what it leaves behind fades. A
   line shows where it lands, a filled section that it goes inside. Where it stands already nothing shows.
-- History shows the last 30 days by day. The archive is one quiet link with a count at its end, and
-  Restore stands on an archived record. Search lists the archive last.
+- History groups finished work and the last 30 days of comments by day. Without the sidebar the
+  archive link stands at the end. Restore stands on an archived record. Search lists the archive last.
 
 Lists show main tasks. A subtask folds into a main task listed with it and stays a row of its own
 only when it waits on a person or someone else owns it. The main task shows a small ring with
@@ -133,28 +168,49 @@ the words and offers Try again and Add as is.
 Notes are private, on a small card at the lower left, beside its button above the person's face; on
 a phone the button is in the top bar. The card opens and closes with its button or its cross, has no
 pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
-page stays where it is; under 1100px there is no room to give and the card lies over it. The columns, or a record on a narrow page, take its place for a while.
+page stays where it is. Notes and the sidebar stand together only where both have room, otherwise the
+sidebar gives way until the notes close. Under 1100px without a sidebar there is no room to give and
+the card lies over the page, under what is being written, the actions for picked rows and the reason of
+a refusal. The columns, or a record on a narrow page, take its place for a while and leave its room to
+the sidebar.
 
 ## Unsaved edits
 
 A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
 an ended session, and opens a list over the page. Never put a notice above the content. A change
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
+On a record Save stands above the input from any place of a long text, and a toast on one line with it.
+After a refusal the reason, Copy draft and Retry share a card there, which stands over a toast and quotes
+only the start of long words that someone else saved meanwhile. The line being written keeps clear of all
+that stands above the input, and the page does not move as the keyboard goes there.
 On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
-group, which stay open with a word about it while they hold text that is not saved.
+group, which stay open with a word about it while they hold text that is not saved, and no longer.
+Beside a card of the sidebar it moves to the left, and in a narrow window cards and lists end above it, so
+its text and Undo are never covered.
 
 ## Controls
 
 A person has one name and one avatar everywhere, their account's when signed in. In Settings a click on the
 avatar picks another picture, which shows and saves at once, without a dialog.
 
-Use the searchable picker for people and projects and the short select for fixed choices. Use Base
-UI portals for floating controls, short delayed tooltips and named actions. Keep a visible keyboard
-focus, a touch path for each action and Escape scoped to the innermost open control. Long menus
-scroll within the viewport. Keep the submit action visible above the software keyboard.
+Use one menu list with signs before actions, separators between meanings and a check on the selected
+value. Search projects and long lists of people. The same field supplies the chip, submenu, selection
+bar and keyboard action. Keep shortcuts active without printing them in menus or tooltips. They follow
+the Latin letter that is typed, and the place of the key where the layout types another alphabet. They
+act on the row that is lit, under the pointer or the keyboard, whichever moved last, a subtask too,
+before the record that is open. A pointer that only rests where a record opened, or was scrolled, under
+it means that record. When a finished row leaves, the next one under the pointer is lit and takes the
+next key. While a form is being saved the letters do nothing. Use Base UI portals for floating controls,
+short delayed tooltips and named actions. For the keyboard a tooltip opens only on Tab, not on focus that
+comes back when a list, a card or a page closes.
+Keep a visible keyboard focus, a touch path for each action and Escape scoped to the innermost open
+control. Long menus scroll within the viewport and long names wrap. Keep the submit action visible above
+the software keyboard. Neither the second press of a double click nor a key held down acts on what the
+first press put there.
 
-Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Only
-Done has a solid fill. Show an unknown status by name with the neutral icon. Use workspace names
+Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Group
+To do, In progress, In review and Done first, then Needs decision, Paused and Backlog, then Canceled
+and Duplicate. Only Done has a solid fill. Show an unknown status by name with the neutral icon. Use workspace names
 only to tell matching projects or people apart, or to name the workspace an action involves when
 several are connected.
 

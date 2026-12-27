@@ -84,6 +84,15 @@ test('one application links project work and settings', {
   await page.reload();
   await page.waitForSelector('#settings-location');
   await page.getByRole('button', { name: 'Close settings' }).click();
+  // An address of a section leads to it, although what stands there loads after the page.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto(url('/settings/data'));
+  await page.waitForFunction(() => {
+    const place = document.querySelector('#settings-location');
+    return place && place.getBoundingClientRect().bottom <= place.closest('.settings-scroll').getBoundingClientRect().bottom;
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: 'Close settings' }).click();
   await page.waitForSelector('.o-composer textarea');
   assert.equal(page.url(), url('/'));
   // Moving between pages keeps the document: the page shows them from what it already loaded.
@@ -97,15 +106,45 @@ test('one application links project work and settings', {
   assert.deepEqual(external, []);
 });
 
+test('the prompt can still be copied by hand without clipboard access', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  seed([{ ...sourceItem, kind: 'task', bucket: 'work' }]);
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await launch(chromium, cookie);
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(url('/local/task/TEST-42/field-guide'));
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.getByRole('button', { name: 'Copy prompt for an agent' }).click();
+  assert.deepEqual(errors, []);
+  const manual = page.getByRole('textbox', { name: 'Copy manually' });
+  assert.equal(await manual.inputValue(), 'Study TEST-42 and start implementation.\n' + page.url() + '\nhttps://example.test/guide');
+  await page.keyboard.press('Escape');
+  await manual.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Copy prompt for an agent');
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
+  assert.deepEqual(errors, []);
+  assert.equal(await manual.inputValue(), page.url());
+});
+
+// The assignee menu offers search only for a long list of names.
+const people = ['Robin', 'Alex', 'Chris', 'Dean', 'Ellis', 'Fran', 'Gail', 'Harry', 'Iris'];
+
 test('project pages link to search results, protect drafts and copy a stable prompt', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   const description = 'Read about redwoods\r\n\r\n![Example](https://example.test/a.jpg)\r\n' +
     '[Field guide](https://example.test/guide)\r\n~~~js\r\nconst x = 1;\r\n~~~';
+  const createdAt = new Date().toISOString();
   seed([{ ...sourceItem, kind: 'task', bucket: 'work', description, status: 'In progress',
-    comments: [...sourceItem.comments, { author: 'Sam', client: 'Amp', body: 'Watered the beds' }, { author: 'Sam', client: 'Amp', executor: 'Amp · Claude Opus 5.5', body: 'Agent checklist\n\nhttps://github.com/example/app/pull/7', agentActivity: true, createdAt: new Date().toISOString() }] },
+    comments: [...sourceItem.comments, { author: 'Sam', client: 'Amp', body: 'Watered the beds' }, { author: 'Sam', client: 'Amp', executor: 'Amp · Claude Opus 5.5', body: 'Agent checklist\n\nhttps://github.com/example/app/pull/7', agentActivity: true, createdAt }] },
     { ...sourceItem, uuid: 'agent', id: 'TEST-43', title: 'Agent summary', agentActivity: true }]);
-  writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
+  writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people, me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
@@ -133,13 +172,12 @@ test('project pages link to search results, protect drafts and copy a stable pro
   await search.press('Enter');
   await page.waitForSelector('article');
   assert.equal(page.url(), url('/local/task/TEST-42/field-guide'));
-  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
-  await page.getByRole('button', { name: 'More details' }).click();
-  await page.click('.copy button');
-  assert.equal(await page.inputValue('.copy textarea'),
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } }));
+  await details.getByRole('button', { name: 'Copy prompt for an agent' }).click();
+  await page.getByText('Prompt copied').waitFor();
+  assert.equal(await page.evaluate(() => window.copied),
     'Study TEST-42 and start implementation.\n' + page.url() + '\nhttps://example.test/guide');
-  await page.keyboard.press('Escape');
-  await page.locator('.copy').waitFor({ state: 'detached' });
   const other = await context.newPage();
   await other.goto(page.url());
   const comment = page.getByRole('textbox', { name: 'Comment' });
@@ -148,7 +186,7 @@ test('project pages link to search results, protect drafts and copy a stable pro
   assert.equal(await page.getByText('Agent checklist').count(), 0);
   // An agent comment from before models were stored names the agent alone.
   assert.equal(await page.locator('.comment:has-text("Watered the beds") .line').innerText(), 'Amp\nfor Sam');
-  await page.locator('.o-props a[href="https://github.com/example/app/pull/7"]').waitFor();
+  await details.locator('a[href="https://github.com/example/app/pull/7"]').waitFor();
   const body = page.getByRole('textbox', { name: 'Description' });
   await body.focus();
   await page.keyboard.press('Control+Home');
@@ -195,22 +233,24 @@ test('project pages link to search results, protect drafts and copy a stable pro
   assert.equal(await page.isVisible('a:text-is("Compare in a new tab")'), true);
   assert.equal((await current()).title, 'Other draft');
   await page.setViewportSize({ width: 390, height: 800 });
-  const assignee = page.getByRole('button', { name: 'Assignee', exact: true });
-  await assignee.click();
-  const options = page.getByRole('textbox', { name: 'Search Assignee' });
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await details.getByRole('button', { name: 'Assignee: Robin' }).click();
+  const options = page.getByLabel('Find: Assignee');
   await options.fill('Alex');
   await options.press('Enter');
   await until(async () => (await current()).assignee === 'Alex');
   for (const status of ['Paused', 'In progress']) {
-    await other.getByRole('combobox', { name: 'Status' }).click();
-    await other.getByRole('option', { name: status, exact: true }).click();
+    await other.getByRole('button', { name: /^Status:/ }).click();
+    await other.getByRole('menuitemradio', { name: status, exact: true }).click();
     await until(async () => (await current()).status === status);
   }
-  const today = new Date().toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
+  const today = new Date(createdAt).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
   await other.evaluate(() => { window.article = document.querySelector('article'); });
   await other.getByRole('button', { name: 'Show agent notes' }).click();
   await other.getByText('Agent checklist').waitFor();
-  assert.equal(await other.locator('.comment:has-text("Agent checklist") .line').innerText(), 'Amp · Claude Opus 5.5\nfor Sam\n' + today + '\nNote');
+  const byline = other.locator('.comment:has-text("Agent checklist") .line');
+  assert.equal(await byline.innerText(), 'Amp · Claude Opus 5.5\nfor Sam\n1 min ago\nNote');
+  assert.equal(await byline.locator('small[title]').getAttribute('title'), today);
   assert.ok(await other.evaluate(() => window.article.isConnected), 'agent comments open without rebuilding the page');
   await other.getByRole('button', { name: 'Hide agent notes' }).click();
   await other.getByText('Agent checklist').waitFor({ state: 'detached' });
@@ -260,24 +300,28 @@ test('project capture keeps its scope, retries once and searches only visible an
   assert.equal(await page.locator('#results .row .found').innerText(), 'Maple season');
   await page.keyboard.press('Escape');
   await page.goto(url('/projects?item=large-document#discussion'));
-  const article = page.locator('article');
-  await article.locator('.prose[contenteditable]').waitFor();
-  assert.equal(await article.evaluate(el => el.querySelector('#discussion').getBoundingClientRect().top < el.getBoundingClientRect().bottom), true);
-  assert.equal(await article.evaluate(e => e.scrollWidth === e.clientWidth && e.scrollHeight > e.clientHeight), true);
+  const record = page.getByRole('region', { name: 'Record', exact: true });
+  await record.locator('article .prose[contenteditable]').waitFor();
+  await page.waitForFunction(() => {
+    const top = document.querySelector('#discussion').getBoundingClientRect().top;
+    return top >= document.querySelector('.o-lead').getBoundingClientRect().bottom && top < document.querySelector('.o-dock').getBoundingClientRect().top;
+  });
+  assert.equal(await record.evaluate(e => e.scrollWidth === e.clientWidth && e.scrollHeight > e.clientHeight), true);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.mouse.move(0, 0);
-  const width = await article.evaluate(e => e.clientWidth);
-  await article.hover();
-  assert.equal(await article.evaluate(e => e.clientWidth), width);
+  await page.getByRole('complementary', { name: 'Details' }).waitFor();
+  const width = await record.evaluate(e => e.clientWidth);
+  await record.hover();
+  assert.equal(await record.evaluate(e => e.clientWidth), width);
   await page.getByRole('textbox', { name: 'Comment' }).fill('Review the notes');
   await page.getByRole('button', { name: 'Send comment' }).click();
-  await article.locator('.comment').getByText('Review the notes', { exact: true }).waitFor();
-  await page.waitForFunction(() => { const el = document.querySelector('article'); return el.querySelector('.comment:last-child').getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom; });
+  await record.locator('.comment').getByText('Review the notes', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('#discussion .comment:last-child').getBoundingClientRect().bottom <= document.querySelector('.o-dock').getBoundingClientRect().top);
   const comments = (await getProjects()).items.find(i => i.uuid === 'large-document').comments;
   assert.equal(comments.at(-1).body, 'Review the notes');
 });
 
-test('a priority set in the task panel is saved and survives a reload', {
+test('a priority set in the record sidebar is saved and survives a reload', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   seed([{ ...sourceItem, uuid: 'ranked', kind: 'task', bucket: 'work', status: 'To do', priority: { value: 0, name: 'No priority' } }]);
@@ -287,10 +331,10 @@ test('a priority set in the task panel is saved and survives a reload', {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(5000);
   await page.goto(url('/projects?item=ranked'));
-  const picker = page.locator('.o-props').getByRole('combobox', { name: 'Priority', exact: true });
-  assert.equal(await picker.innerText(), 'Priority');
+  const picker = page.getByRole('complementary', { name: 'Details' }).locator('[data-field=priority]');
+  assert.equal(await picker.innerText(), 'Set priority');
   await picker.click();
-  await page.getByRole('option', { name: 'High' }).click();
+  await page.getByRole('menuitemradio', { name: 'High' }).click();
   await until(async () => (await getProjects()).items.find(i => i.uuid === 'ranked').priority?.value === 2);
   assert.deepEqual((await getProjects()).items.find(i => i.uuid === 'ranked').priority, { value: 2, name: 'High' });
   await page.reload();
@@ -317,7 +361,7 @@ test('Home asks where a new task goes and then offers the project used last', {
   assert.equal(await picker.getAttribute('aria-label'), 'Project: Choose project');
   assert.equal(await create.isDisabled(), true);
   await picker.click();
-  await page.locator('.menu').getByRole('button').filter({ hasNotText: 'Personal' }).first().click();
+  await page.getByRole('menuitemradio', { name: /Visual Portfolio/i }).click();
   await input.press('Enter');
   await page.locator('.o-toast', { hasText: 'Added to the backlog' }).waitFor();
   await until(async () => (await getProjects()).items.some(i => i.title === 'Refund webhook retries'));
@@ -397,16 +441,32 @@ test('current work stays separate from closed work and exact search opens an arc
   await search.press('Enter');
   await page.waitForSelector('article');
   assert.equal(await page.inputValue('[name=title]'), 'Archived gallery');
-  assert.equal(await page.locator('.o-id').innerText(), 'TEST-15 · Archived');
+  const details = page.getByRole('complementary', { name: 'Details' });
+  const hide = page.getByRole('button', { name: 'Hide details', expanded: true });
+  await page.getByRole('button', { name: 'Show details' }).tap();
+  await details.getByText('TEST-15', { exact: true }).waitFor();
+  await details.getByText('Archived', { exact: true }).waitFor();
+  await hide.tap();
+  // The archive keeps every property within reach.
+  await page.getByRole('button', { name: 'More actions' }).tap();
+  await page.getByRole('menuitem', { name: 'More', exact: true }).tap();
+  for (const name of ['Status', 'Assignee', 'Priority', 'Plan']) await page.getByRole('menuitem', { name: new RegExp('^' + name) }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Restore', exact: true }).tap();
   await until(async () => (await getProjects()).items.find(i => i.uuid === 'record-5').bucket === 'library');
-  assert.equal(await page.locator('.o-id').innerText(), 'TEST-15');
-  const picker = page.getByRole('button', { name: 'Assignee', exact: true });
+  await page.getByRole('button', { name: 'Show details' }).tap();
+  await details.getByText('TEST-15', { exact: true }).waitFor();
+  assert.equal(await details.getByText('Archived', { exact: true }).count(), 0);
+  const picker = details.getByRole('button', { name: 'Assignee: Robin' });
   await picker.tap();
-  await page.getByLabel('Search Assignee').press('Escape');
+  await page.getByRole('menuitemradio', { name: 'Robin', checked: true }).waitFor();
+  await page.keyboard.press('Escape');
   await page.locator('.menu').waitFor({ state: 'detached' });
   assert.equal(await picker.evaluate(node => document.activeElement === node), true);
-  assert.equal(await page.locator('.o-id').isVisible(), true);
+  assert.equal(await details.isVisible(), true);
+  await hide.tap();
+  await page.locator('.o-id').getByText('TEST-15', { exact: true }).waitFor();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('button', { name: 'Search', exact: true }).focus();
   await page.keyboard.press('Enter');
@@ -420,7 +480,7 @@ test('a picker takes a keyboard choice and an unsent comment follows a moved rec
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   seed([{ ...sourceItem, uuid: 'movable' }]);
-  writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people: ['Robin', 'Alex'], me: 'Alex' }));
+  writeFileSync(join(projectsDir(), 'roster.json'), JSON.stringify({ version: 1, people, me: 'Alex' }));
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
   const browser = await launch(chromium, cookie);
   t.after(() => browser.close());
@@ -430,11 +490,12 @@ test('a picker takes a keyboard choice and an unsent comment follows a moved rec
   const comment = page.getByRole('textbox', { name: 'Comment' });
   await comment.fill('Already drafted');
   const moved = async () => (await getProjects()).items.find(i => i.uuid === 'movable');
-  await page.locator('.o-props').getByRole('button', { name: 'Project', exact: true }).click();
-  await page.getByRole('button', { name: 'Personal', exact: true }).click();
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await details.getByRole('button', { name: /^Project:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Personal', exact: true }).click();
   await until(async () => (await moved()).project === 'personal');
-  await page.getByRole('button', { name: 'Assignee', exact: true }).click();
-  const input = page.getByLabel('Search Assignee');
+  await details.getByRole('button', { name: 'Assignee: Robin' }).click();
+  const input = page.getByLabel('Find: Assignee');
   await input.fill('Alex');
   await input.press('Control+Enter');
   await until(async () => (await moved()).assignee === 'Alex');

@@ -1,5 +1,5 @@
 // The project list as the person keeps it: the team's order and groups with their own changes, and what stays out of sight.
-import { createContext, useContext, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronRight, Ellipsis, Lock, Wrench } from 'lucide-react';
 import { Pop, Tip } from './controls';
 import { day, isLive, open, time, useDesk, waiting, working } from './desk';
@@ -77,15 +77,15 @@ const amended = (p: Project, {uses = {}, rules, repos = {}, ...said}: Said): Pro
   related: [...(p.related ?? []).filter(id => uses[id] !== null), ...Object.keys(uses).filter(id => uses[id] !== null && !p.related?.includes(id))], usesFor: merged(p.usesFor, uses),
   links: [...(p.links ?? []).filter(link => !Object.hasOwn(repos, link.title)), ...Object.entries(repos).flatMap(([title, repo]) => repo ? [{...p.links?.find(link => link.title === title), title, url: 'https://' + title, ...repo}] : [])]});
 
-/** Whether the open settings of a group, or a project's details, hold words that are not saved. */
-const unsaved = () => !!document.querySelector('.o-slip [data-dirty]');
+/** The form with words that are not saved: of a new project, of the open settings of a group, or in a project's details. `but` is the one that asks. */
+const unsaved = (but?: Element) => [...document.querySelectorAll(':is(.o-setup,.o-beside,.o-flyout) [data-dirty]')].find(form => form !== but);
 
 function useShelfState() {
   const data = useProjects(), {items, projects, project, group: page, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
   const {show, toast} = useDesk();
   // `leaving` holds the groups whose deletion is on its way, `last` the last move that offers Undo.
   const held = useRef<string[]>([]), leaving = useRef(new Set<string>()), last = useRef<{text: string; about: (string | null | undefined)[]; undo: () => void}>(undefined);
-  const [settings, set] = useState<string>(), [telling, tell] = useState(false);
+  const [settings, set] = useState<string>();
   const queued = new Set(next.map(n => (n.scope ?? '') + n.uuid));
   const byProject = Map.groupBy(items, i => i.project);
   const entries = projects.map(p => {
@@ -116,21 +116,22 @@ function useShelfState() {
   const rest = nodes.filter(n => !shown.includes(n)).sort((a, b) => a.name.localeCompare(b.name));
   const ids = main.map(n => n.id);
 
-  /** Opens a group's settings, with `telling` on what its projects are for, or closes them. While they hold words that are not saved, they stay. */
-  function setSettings(id?: string, telling = false) {
-    if (id === settings || !unsaved()) { set(id); tell(telling); }
-    else if (id || !toast?.undo) warn();
+  function setSettings(id?: string) {
+    const form = id === settings ? undefined : unsaved();
+    if (!form) set(id);
+    else if (id || !toast?.undo) warn(form);
   }
-  const warn = () => show({text: 'Unsaved changes in ' + (nodeOf(settings) ?? project)?.name});
+  const warn = (form: Element) => show({unsaved: form, text: 'Unsaved changes in ' + (form.closest('.o-setup:not(.o-slip)') ? 'the new project' : (nodeOf(settings) ?? project ?? page)?.name)});
   /** Whether what is open stays open for the words in it that are not saved. It says so, unless that would take an Undo away. */
-  function stays() {
-    if (!unsaved()) return false;
-    if (!toast?.undo) warn();
+  function stays(but?: Element) {
+    const form = unsaved(but);
+    if (!form) return false;
+    if (!toast?.undo) warn(form);
     return true;
   }
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;
   const write = (body: object, id: string) => post('/api/projects', {operation: crypto.randomUUID(), ...body, ...(scopeOf(id) && {team: workspace(scopeOf(id))!.version})});
-  const send = (next: Move) => {
+  const send = (next: Move, run: typeof change = change) => {
     const {make, drop, into = [], order = {}, still = {}} = next, homes = new Map(into), bodies: [object, string][] = [];
     if (make) bodies.push([{action: 'group', operation: operationOf(make.id), name: make.name, projects: into.map(([id]) => id)}, make.id]);
     if (drop) bodies.push([{action: 'group', id: drop, remove: true}, drop]);
@@ -143,7 +144,7 @@ function useShelfState() {
       const within = Object.fromEntries(ids.filter(projectFor).map(id => { const group = homes.has(id) ? homes.get(id) : projectFor(id)!.group; return [id, group && group !== drop ? group : null]; }));
       if (canMove(scope)) bodies.push([{action: 'order', ...(scope ? {order: here(order), standing: here(still), within} : {order: here({...still, ...order})})}, ids[0]]);
     }
-    return change(data => moved(data, next), async () => { for (const body of bodies) try { await write(...body); } catch (error) {
+    return run(data => moved(data, next), async () => { for (const body of bodies) try { await write(...body); } catch (error) {
       throw body === bodies[0] ? error : Object.assign(new Error('Only a part of this was saved. ' + (error as Error).message), {partly: true}); } }, bodies.length > 1);
   };
   // The first move keeps the list as it stands: from then on nothing comes or goes in it by itself.
@@ -204,15 +205,15 @@ function useShelfState() {
     move([id], {order: inGroup(to, [...to.list.map(p => p.id), id], [id]), into: [[id, target]]}, 'Moved to ' + to.name);
   }
   /** A new group of these projects in the place of the first, in this person's own list; its settings open to name it. With none
-   * it stands last, in the team when one is signed in. */
-  function group(list: string[]) {
-    const [first] = list, scope = first ? scopeOf(first) : Object.keys(workspaces).find(scope => workspaces[scope].members && canMove(scope)), from = first ? nodeOf(first) : undefined;
+   * it stands last in the workspace picked in the new project form. */
+  function group(list: string[], scope = list.length ? scopeOf(list[0]) : undefined) {
+    const [first] = list, from = first ? nodeOf(first) : undefined;
     const id = (scope ? 'team:' + scope + ':' : '') + 'g-' + crypto.randomUUID().replaceAll('-', '');
     const left = ids.filter(other => !list.includes(other)), at = ids.filter(other => other === from?.id || !list.includes(other)).indexOf(from?.id ?? '');
     kept('group:' + id, 'open');
     move([id, ...list], {make: {id, name: 'New group', scope, shared: !!scope, description: '', rules: {}, mine: true, personal: !!scope}, into: list.map(project => [project, id]),
       order: {...ranked(left.toSpliced(at < 0 ? left.length : from?.id === first ? at : at + 1, 0, id), [id], ranks), ...Object.fromEntries(list.map((project, i) => [project, 1e6 + i]))}}, 'Group made');
-    if (!unsaved()) { set(id); tell(false); }
+    if (!unsaved()) set(id);
   }
   /** Takes a project out of its group, to the place after it. */
   function leave(id: string) {
@@ -235,9 +236,9 @@ function useShelfState() {
     const step = Math.min(2 ** -20, (place - Math.max(...before)) / (inside.length + 1));
     return Object.fromEntries(inside.map(project => [project, place - (inside.length - steps.indexOf(at(project))) * step]));
   }
-  /** Deletes a group; its projects go back to the group the team keeps them in, or take its place in the list. The form that asked
-   * for it goes with the group, so the message says when it was refused. */
-  function remove(id: string) {
+  /** Deletes a group; its projects go back to the group the team keeps them in, or take its place in the list. The `form` that asked
+   * for it goes with the group, so the message says when it was refused. On its own page both stay until it is deleted, and the message is for a form out of sight. */
+  function remove(id: string, form: RefObject<HTMLElement | null>) {
     const {list} = nodeOf(id)!, at = ids.indexOf(id), [home, out] = [true, false].map(back => list.filter(p => (!!p.teamGroup && p.teamGroup !== id) === back).map(p => p.id));
     const all = (inside: string[], place: Rank | null) => Object.fromEntries(inside.map(project => [project, place])), back = all(home, null);
     // Each gets its place anew, also one whose rank from inside the group would do: that goes with the group.
@@ -249,17 +250,20 @@ function useShelfState() {
     const room = placing(close.length ? ranked(ids.toSpliced(at, 1, ...out), close, {...ranks, ...team}) : {}, close);
     if (toast?.about?.includes(id)) show(null); else last.current = undefined;
     leaving.current.add(id);
-    return send({drop: id, team, still: {...still, ...room.still}, order: {...own, ...back, ...(same && all(out, null)), ...room.order}}).catch(error => {
+    const onPage = page?.id === id, answered = new AbortController();
+    // Refused, it comes back with its settings, but not over what the person went on to meanwhile.
+    if (!onPage) addEventListener('focusin', ({target}) => { if (!(target as Element).closest('.o-setup')) set(undefined); }, {signal: answered.signal});
+    return send({drop: id, team, still: {...still, ...room.still}, order: {...own, ...back, ...(same && all(out, null)), ...room.order}}, onPage ? settled : change).catch(error => {
       // Refused, the group stays, so a move of it, into it or out of it can be undone after all.
       const move = !error.partly && last.current?.about.includes(id) ? last.current : undefined;
-      show({text: move ? error.message.replace(/\.?$/, '. ') + move.text : error.message, alert: true, undo: move?.undo, about: [id, ...(move?.about ?? [])]});
+      if (move || error.partly || !form.current?.closest('[data-open]')) show({text: move ? error.message.replace(/\.?$/, '. ') + move.text : error.message, alert: true, undo: move?.undo, about: [id, ...(move?.about ?? [])]});
       throw error;
-    }).finally(() => leaving.current.delete(id));
+    }).finally(() => { answered.abort(); leaving.current.delete(id); });
   }
   /** Shows a change once it is saved. The form of a rule or a repository moves in the page with what it adds, so shown at once it would lose its words to a refusal. */
-  function settled<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>) {
+  function settled<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>, asks?: boolean) {
     let done = false;
-    return change(data => done ? apply(data) : data, async () => { const result = await send(); done = true; return result; });
+    return change(data => done ? apply(data) : data, async () => { const result = await send(); done = true; return result; }, asks);
   }
   /** Changes what a group says for its projects; a rule given as null goes. */
   const edit = (id: string, {rules, ...said}: {name?: string; description?: string; rules?: Record<string, Rule | null>}) => (rules ? settled : change)(data => ({...data, groups: data.groups?.map(g => g.id !== id ? g :
@@ -290,7 +294,7 @@ function useShelfState() {
     projects: data.projects.map(p => p.scope === scope ? {...p, group: p.teamGroup ?? undefined} : p)}), () => write({action: 'order', reset: true}, 'team:' + scope + ':'));
   // A project outside any group would read as part of the group above it, so those stand first.
   const lines = [...shown.filter(n => !n.group), ...shown.filter(n => n.group)];
-  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, settings, telling, setSettings, stays};
+  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, isLeaving: (id: string) => leaving.current.has(id), settings, setSettings, stays};
 }
 
 const ShelfContext = createContext<ReturnType<typeof useShelfState>>(null!);

@@ -4,9 +4,8 @@ import { ArrowUp, Check, ChevronDown, GripVertical } from 'lucide-react';
 import { Tip } from './controls';
 import { age, open, useDesk, working } from './desk';
 import { RowMenu } from './menu';
-import { opened as address, recordKey, recordPath, useProjects, type RecordItem } from './model';
+import { recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Art, Initial, Mark, onlyMe, SubtaskCount } from './rows';
-import { leave } from './store';
 
 export type Type = 'bug' | 'idea' | 'task' | 'document';
 export const typeNames: Record<Type, string> = {bug: 'Bugs', idea: 'Ideas', task: 'Tasks', document: 'Documents'};
@@ -83,8 +82,6 @@ export function Row({item, end, order, loose, plain, home}: {item: RecordItem; e
     const from = event.shiftKey ? ids.indexOf(anchor) : -1, to = ids.indexOf(id);
     choose(from < 0 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1), !on);
     anchor = id;
-    // The actions for picked rows take the input's place, so an open record gives way to them, unless words are being written in it.
-    if (address && !on && !document.querySelector('[data-dirty],:is(.subtask-form input,.o-dock textarea):not(:placeholder-shown)')) leave(opened);
   };
   return <div className="o-row" data-record={id} data-id={editable && !plain ? id : undefined} data-on={on || undefined} data-current={opened && recordKey(opened) === id || undefined}
     draggable={order || loose || undefined}

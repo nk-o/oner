@@ -1,0 +1,29 @@
+/* The rail opens the same settings in a card rather than in the sidebar. */
+.o-setup.o-pop { width: min(328px, 100vw - 24px); padding: 16px; background: var(--page); font-size: 14px; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.o-setup .o-ident { margin-bottom: 18px; }
+.o-setup section + section, .o-setup .o-group-rules { margin-top: 16px; }
+.o-setup.o-pop section > h3 { margin-bottom: 7px; padding-inline: 14px; font-size: 13px; font-weight: 480; color: var(--quiet); }
+.o-setup .o-line-fact > :is(svg,.initial) { flex: none; }
+.o-setup .o-group-rules { padding-inline: 14px; }
+.o-setup.o-pop .o-group-rules > h3 { padding: 0; }
+.o-setup .o-group-rules .edit-project { margin-inline: -8px; grid-template-columns: minmax(0,1fr); }
+:is(.o-ends,.o-group-rules) .actions { gap: 2px; justify-content: flex-end; }
+.o-setup .o-group-rules .actions .remove-image { margin-right: auto; }
+.o-location { display: block; margin: 12px 14px 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.o-ident > .o-location { margin-top: 10px; text-align: center; }
+.o-location > span { display: block; margin-top: 6px; }
+.o-managing > [role=alert] { margin: 12px 14px 0; }
+/* What moves the project away or deletes the group stands at the end, on the edge of the other words. */
+.o-ends { margin-top: 12px; padding: 0 14px; overflow-wrap: anywhere; }
+.o-ends > button { margin-left: -10px; }
+.o-managing .o-cancel { justify-content: center; color: var(--quiet); margin-top: 4px; }
+.o-managing label.o-line-fact { cursor: pointer; }
+.o-managing .o-box label.o-line-fact > span:not(.initial) { white-space: normal; overflow-wrap: anywhere; }
+.o-ident > :is(.o-up,.o-private,small), .o-flyout :is(.rule,.o-purpose,h4,.o-write-link) { max-width: 100%; overflow-wrap: anywhere; }
+.o-flyout .o-purpose { white-space: pre-line; }
+.o-box .o-repo { padding: 8px 10px; overflow-wrap: anywhere; }
+.o-can > .o-repo { padding-right: 38px; }
+.o-box .o-repo small { display: block; }
+@media (hover: none) {
+  .o-flyout .o-can > .o-tie > span { -webkit-line-clamp: unset; }
+}

@@ -136,7 +136,6 @@ export const isNamed = ({ref, team, scope}: Named, item: Ref & {id?: string}) =>
   !!item.scope === team && (!scope || item.scope === scope) && (item.uuid === ref || item.id === ref);
 export const isOpen = (item: Ref & {id?: string}) => !!opened && isNamed(opened, item);
 export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
-export const choices = (values: string[]) => Object.fromEntries(values.map(value => [value, cap(value)]));
 export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 export const projectSearchText = (project: Project) => [project.name, project.workspace].filter(Boolean).join(' · ');
 const displayName = (name: string) => name.trim().replace(/\s+/g, ' ');
