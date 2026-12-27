@@ -43,6 +43,8 @@ body { margin: 0; color: #19191b; font: 15px/1.53 Geist,system-ui,sans-serif; le
 a { color: inherit; text-decoration: none; }
 p, h1, h2, h3, figure { margin: 0; }
 button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; border: 0; background: none; min-width: 0; }
+/* Chromium's own hint. Safari's is #a9a9a9, too pale to read. */
+::placeholder { color: #757575; }
 button, summary { cursor: pointer; }
 button { min-height: 38px; padding: 6px 10px; border-radius: 12px; font-size: 14px; font-weight: 480; }
 :where(button:enabled):hover, .row:hover, .row[data-menu], .trigger[data-popup-open] { background: var(--hover); }
