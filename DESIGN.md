@@ -174,10 +174,12 @@ list scrolls without moving the message or its Undo. Buttons are at least 40px t
 takes touches on 44px.
 
 Open another sheet over the first for a submenu. A choice finishes the menu. A swipe down, a tap
-outside or Escape closes one layer and returns focus to its opener. Ignore the second tap of a
-double tap. Never dismiss a form with unsaved words this way: it stays and says why. A name or an
-address of one line gives way to the cross, a longer text only to its own Cancel. Keep the form
-mounted through rotation. Focus the sheet rather than its filter; only search opens with the keyboard.
+outside or Escape closes one layer and returns focus to its opener; when the page changes, what lay
+over it goes. The second tap of a double tap presses nothing that the first one opened, uncovered or
+put in its place. Never dismiss a form with unsaved words this way: it stays and says why, unless
+that would take an Undo away. A name or an address of one line gives way to the cross, a longer text
+only to its own Cancel. Keep the form mounted through rotation. Focus the sheet rather than its
+filter; only search opens with the keyboard.
 While typing, keep the line above the keyboard whether the browser resizes the page or only the
 visible part of it. The sheet itself reaches down behind the keyboard. Where a phone on its side has no
 room left above it, the field lets go and a message asks to turn the phone.

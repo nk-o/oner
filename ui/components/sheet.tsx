@@ -1,18 +1,16 @@
-import { createContext, useContext, useEffect, useRef, type MouseEventHandler, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type MouseEventHandler, type ReactElement, type ReactNode } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { X } from 'lucide-react';
 import { Toast } from './dock';
-import { single } from './controls';
+import { single, worked } from './controls';
 import { useDesk } from './desk';
 import { useShelf } from './shelf';
+import { usePanel } from './store';
 
 export const Phone = createContext(false);
 
 // Safari does not focus a tapped button. Without a Drawer.Trigger the drawer would return to an older one.
-const remember: MouseEventHandler<HTMLButtonElement> = event => {
-  event.currentTarget.focus({preventScroll: true});
-  single(event);
-};
+const remember: MouseEventHandler<HTMLButtonElement> = event => event.currentTarget.focus({preventScroll: true});
 export function useSheetButton() {
   return useContext(Phone) ? {'aria-haspopup': 'dialog' as const, onClickCapture: remember} : undefined;
 }
@@ -29,7 +27,16 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
   label: string; trigger?: ReactElement; open: boolean; setOpen: (on: boolean) => void; children: ReactNode;
   headed?: boolean; finalFocus?: Drawer.Popup.Props['finalFocus'];
 }) {
-  const popup = useRef<HTMLDivElement>(null), shelf = useShelf(), desk = useDesk();
+  const popup = useRef<HTMLDivElement>(null), shelf = useShelf(), desk = useDesk(), page = usePanel(state => state.page), on = useRef(page);
+  // Whatever stood or stands under the finger, the second tap of a double one is not for it.
+  useLayoutEffect(() => {
+    if (!open) return;
+    on.current = page;
+    single();
+    return () => single();
+  }, [open]);
+  // What was opened on one page does not lie over the next. Details and search see to it themselves.
+  useLayoutEffect(() => { if (open && !headed && on.current !== page) setOpen(false); }, [page]);
   useEffect(() => {
     if (!open || !visualViewport) return;
     const viewport = visualViewport;
@@ -38,7 +45,8 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
     function resize() {
       const field = document.activeElement;
       if (viewport.scale !== 1) return;
-      if (viewport.height >= 80) {
+      // Under its heading the sheet needs room for the line being typed.
+      if (viewport.height - (popup.current?.querySelector<HTMLElement>('.o-caption')?.offsetHeight ?? 0) >= 75) {
         reveal?.scrollIntoView({block: 'center'});
         reveal = undefined;
       } else if (field instanceof HTMLElement && popup.current?.contains(field) && field.matches('input,textarea')) {
@@ -51,21 +59,23 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
     return () => viewport.removeEventListener('resize', resize);
   }, [open]);
   return <Drawer.Root open={open} onOpenChange={(on, change) => {
-    // A short word is lost by accident only, not by the cross.
-    const unsaved = on ? null : popup.current?.querySelector(change.reason === 'close-press' ? '[data-dirty]' : '[data-dirty],[data-typed]');
+    const words = on ? [] : [...popup.current?.querySelectorAll('[data-dirty],[data-typed]') ?? []];
+    const unsaved = words.find(form => change.reason !== 'close-press' || !form.hasAttribute('data-typed'));
     if (unsaved) {
       change.cancel();
-      if (!shelf?.stays()) desk?.show({text: 'Unsaved changes here', unsaved});
+      if (!shelf?.stays() && !desk?.toast?.undo) desk?.show({text: 'Unsaved changes here', unsaved});
       return;
     }
-    if (change.event instanceof MouseEvent) single(change.event);
+    // A short word is lost by accident only, not by the cross, and then nothing else holds the sheet for it.
+    for (const form of words) form.removeAttribute('data-dirty');
     setOpen(on);
   }}>
     {trigger && <Drawer.Trigger render={trigger}/>}
     <Drawer.Portal><Drawer.VirtualKeyboardProvider>
       <Drawer.Backdrop forceRender className="o-veil"/>
       <Drawer.Viewport className="o-tray">
-        <Drawer.Popup ref={popup} className="o-sheet" finalFocus={finalFocus} initialFocus={() => {
+        {/* What changes in the sheet under the finger is not for the second tap either. */}
+        <Drawer.Popup ref={popup} className="o-sheet" onClickCapture={event => single(event, worked(event.target))} finalFocus={finalFocus} initialFocus={() => {
           // Search gets the keyboard here: `autoFocus` would come before the drawer remembers what to return to, and Safari shows no keyboard for a focus that comes later.
           // The sheet is still below the window. Told not to, Safari does not move the page to the field, which would end above the window once the sheet has risen.
           const field = popup.current?.querySelector<HTMLElement>(headed ? 'input' : ':focus');

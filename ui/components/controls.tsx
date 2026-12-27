@@ -128,13 +128,23 @@ export function useAway() {
   };
 }
 
-/** Keeps the second press of a double one off whatever the first opens under it. A press at another place, and the keyboard, whose clicks have no count, work at once. */
-export function single({detail, clientX, clientY}: {detail: number; clientX: number; clientY: number}) {
-  if (!detail) return;
+// The press being handled, for what comes or goes by one without being told which.
+let pressed: MouseEvent | undefined;
+addEventListener('click', event => { pressed = event; setTimeout(() => { pressed = undefined; }); }, true);
+
+/** What a press at `at` works, by the name a person knows it by. */
+export const worked = (at: EventTarget | null) => {
+  const on = (at as Element).closest('button,a,label,input,textarea');
+  return on?.getAttribute('aria-label') ?? (on?.textContent || on);
+};
+/** Keeps the second press of a double one off whatever the first opens under it, except what is the `same` control by name. A press at another place, and the keyboard, whose clicks have no count, work at once. */
+export function single(press: {detail: number; clientX: number; clientY: number} | undefined = pressed, same?: ReturnType<typeof worked>) {
+  if (!press?.detail) return;
+  const {clientX, clientY} = press;
   const stop = new AbortController();
   let again = false;
   for (const name of ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'pointerup', 'mouseup', 'click']) addEventListener(name, event => {
-    if (event instanceof PointerEvent && name === 'pointerdown') again = Math.hypot(event.clientX - clientX, event.clientY - clientY) < 24;
+    if (event instanceof PointerEvent && name === 'pointerdown') again = Math.hypot(event.clientX - clientX, event.clientY - clientY) < 24 && (same === undefined || worked(event.target) !== same);
     if (!again) return name === 'pointerdown' ? stop.abort() : undefined;
     event.preventDefault();
     event.stopImmediatePropagation();

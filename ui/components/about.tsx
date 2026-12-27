@@ -34,8 +34,8 @@ export function LinkedProject({to, note, edit}: {to: Project; note?: string; edi
 }
 
 export function Note({to, was, drop, save, close}: {to: Project; was: string; drop: () => void; save: (note: string) => Promise<unknown>; close: () => void}) {
-  const [note, set] = useState(was), {busy, error, send} = useSend();
-  return <form className="o-write-link" data-dirty={note.trim() !== was ? '' : undefined} onSubmit={event => { event.preventDefault(); void send(async () => { if (note.trim() !== was) await save(note.trim()); close(); }); }}>
+  const [note, set] = useState(was), {busy, error, send} = useSend(), dirty = note.trim() !== was ? '' : undefined;
+  return <form className="o-write-link" data-dirty={dirty} data-typed={dirty} onSubmit={event => { event.preventDefault(); void send(async () => { if (note.trim() !== was) await save(note.trim()); close(); }); }}>
     <div><Mark id={to.id}/><b>{to.name}</b><button type="button" className="o-drop" disabled={busy} onClick={drop}>Remove</button></div>
     <input autoFocus aria-label={'What ' + to.name + ' is for here'} placeholder="What it is for here, optional" maxLength={200} value={note} onChange={event => set(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape' && note.trim() === was) { event.stopPropagation(); event.preventDefault(); close(); } }}/>
@@ -45,7 +45,7 @@ export function Note({to, was, drop, save, close}: {to: Project; was: string; dr
 export type Repository = {name: string; role?: string; url?: string};
 export type SaveRepository = (repos: Record<string, {role?: string} | null>) => Promise<unknown>;
 export function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: SaveRepository; close: () => void}) {
-  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), {undoable, outdate} = useDesk(), {project} = useProjects(), dirty = !!name || role !== (repo?.role ?? '');
+  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), {undoable, outdate} = useDesk(), {project} = useProjects(), dirty = name || role !== (repo?.role ?? '') ? '' : undefined;
   // Added once more, a repository would lose what is said about it.
   const put = (value: {role?: string} | null) => void send(async () => {
     const typed = repositoryName(name) ?? '', here = project!.id + ' ';
@@ -55,8 +55,8 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
     if (repo && !value) undoable('Repository removed', () => save({[repo.name]: {role: repo.role ?? ''}}), [here + repo.name]);
     close();
   });
-  const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
-  return <form className="edit-project" data-dirty={dirty ? '' : undefined} onKeyDown={escape} onSubmit={event => { event.preventDefault(); put(repo || role.trim() ? {role: role.trim()} : {}); }}>
+  const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && dirty === undefined) { event.stopPropagation(); event.preventDefault(); close(); } };
+  return <form className="edit-project" data-dirty={dirty} data-typed={dirty} onKeyDown={escape} onSubmit={event => { event.preventDefault(); put(repo || role.trim() ? {role: role.trim()} : {}); }}>
     {!repo && <input autoFocus aria-label="Repository" placeholder="github.com/owner/name" maxLength={300} value={name} onChange={event => setName(event.target.value)}/>}
     <input autoFocus={!!repo} aria-label="What it holds" placeholder="What it holds, optional" maxLength={100} value={role} onChange={event => setRole(event.target.value)}/>
     <div className="actions">{repo && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}<button type="button" disabled={busy} onClick={close}>Cancel</button>

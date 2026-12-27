@@ -227,6 +227,14 @@ test('subtasks fold into their main task, which counts every level and lists the
   assert.equal(await page.locator('.o-part').innerText(), 'Part of Main task');
   await page.locator('.o-part').click();
   await page.waitForURL('**/local/task/S-1/main-task');
+  // On a phone the list lies over the page, so it gives way to the subtask picked from it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + '?project=personal&tab=backlog');
+  await progress.click();
+  await lines.first().click();
+  await page.waitForURL('**/local/task/S-2/open-part');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 870 });
   await page.goto(origin + '?project=personal');
   await page.getByRole('heading', { name: 'Waiting on you' }).waitFor();
   assert.deepEqual(await titles.allInnerTexts(), ['Decision part']);
@@ -1317,6 +1325,24 @@ test('a phone offers every action for several picked tasks', chromiumTest, async
   assert.deepEqual(writes.map(w => w.changes.priority), ['High', 'High']);
 });
 
+test('a phone that is turned keeps the place in sorting', chromiumTest, async t => {
+  const { page, items } = await deskPage(t, { width: 390, height: 844 });
+  for (const n of [4, 5, 6]) items.push({ ...items[4], id: 'B-' + n, uuid: 'u-B-' + n, title: 'New task ' + n, bucket: 'review' });
+  await page.goto(origin + '?tab=backlog');
+  await page.getByRole('button', { name: /new to sort/ }).click();
+  const sorter = page.getByRole('region', { name: 'Sort new tasks' }), title = sorter.getByRole('heading', { level: 1 });
+  for (const left of ['3 left', '2 left']) {
+    await sorter.getByText(left).waitFor();
+    await sorter.getByRole('button', { name: 'Skip' }).click();
+  }
+  const last = await title.innerText();
+  for (const [width, height] of [[844, 390], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.deepEqual([await sorter.getByText('1 left').count(), await title.innerText()], [1, last], width + ' px');
+  }
+});
+
 test('a person can comment while a question stays open, and Undo follows a change from a row', chromiumTest, async t => {
   const { page, writes } = await deskPage(t, { width: 1440, height: 870 });
   await page.goto(origin + '?item=u-A-2');
@@ -1577,6 +1603,19 @@ test('Settings on a phone stacks the sections and keeps the title clear of the c
   assert.equal(await name.inputValue(), 'Unfinished');
   await close.click();
   await dialog.waitFor({ state: 'detached' });
+  // An Undo that is still there is worth more than that.
+  await page.goto(origin + '?tab=backlog');
+  await page.getByRole('link', { name: 'Plain task' }).click({ button: 'right' });
+  await page.getByRole('button', { name: /^Status/ }).click();
+  await page.getByRole('button', { name: 'In progress', pressed: false }).click();
+  await page.getByRole('button', { name: 'Undo' }).waitFor();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings and tools' }).click();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await name.fill('Unfinished');
+  await page.mouse.click(20, 8);
+  await dialog.getByRole('button', { name: 'Undo' }).click();
+  assert.equal(await name.inputValue(), 'Unfinished');
 });
 
 // A team page whose writes, and at first its reads of a text, wait until the test lets them go or refuses them.

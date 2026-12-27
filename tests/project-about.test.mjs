@@ -402,6 +402,15 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   assert.equal(page.url(), address);
   // Compare the same swipe on a dirty card and on a clean list.
   const at = locator => locator.evaluate(e => { const { x, y, right, bottom } = e.getBoundingClientRect(); return { x, y, right, bottom }; });
+  // Two quick taps at one place, and time for what they do.
+  const twice = async button => {
+    await button.tap({ trial: true });
+    const { x, y, right, bottom } = await at(button);
+    for (const pause of [80, 600]) {
+      await page.touchscreen.tap((x + right) / 2, (y + bottom) / 2);
+      await page.waitForTimeout(pause);
+    }
+  };
   const input = await page.context().newCDPSession(page);
   async function swipe(sheet) {
     const { y, bottom } = await at(sheet);
@@ -425,7 +434,12 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   assert.equal(await words.inputValue(), 'Holds');
   const { y, bottom } = await at(words);
   assert.ok(y >= 0 && bottom <= 664, 'the words are in the window');
-  await words.fill('Holds the corners');
+  // Only the cross gives one line up.
+  await about.getByRole('button', { name: 'Close', exact: true }).tap();
+  await about.waitFor({ state: 'hidden' });
+  await line.tap();
+  await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
+  assert.equal(await words.inputValue(), 'Holds the corners');
   // A refusal of several lines stays free, too.
   await about.getByRole('button', { name: 'Remove' }).tap();
   await nextWrite(route => route.fulfill({ status: 409, json: { error: 'The projects changed meanwhile. '.repeat(6) } }));
@@ -436,6 +450,10 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await refusal.getByRole('button', { name: 'Close' }).tap();
   await page.keyboard.press('Escape');
 
+  // The settings are lower than what they take the place of, and the second tap of a double one does not fall beside them.
+  await twice(side.getByRole('button', { name: 'Project settings' }));
+  await side.getByRole('button', { name: 'Back' }).tap();
+
   // The keyboard comes while the card still rises. The card reaches down behind it, and what is typed and Save end above it.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await side.getByRole('button', { name: 'Add a repository' }).tap();
@@ -445,7 +463,7 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   assert.ok((await at(repository)).y >= 0 && (await at(repository)).bottom <= (await at(save)).y, 'the words and Save are in sight');
   // On its side a phone has no room left to type in.
   await page.setViewportSize({ width: 664, height: 290 });
-  await keyboard(230);
+  await keyboard(180);
   await card.getByText('Turn the phone upright to type').waitFor();
   assert.equal(await repository.evaluate(e => e === document.activeElement), false);
   await keyboard(0);
@@ -502,13 +520,12 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
     const [left, right] = [await at(burger), await at(details)];
     assert.deepEqual([left.y, left.bottom], [right.y, right.bottom], width + ' px');
   }
-  // The list of projects opens under the finger, and the second tap of a double one follows no link in it.
-  const place = await at(burger);
-  for (const pause of [80, 600]) {
-    await page.touchscreen.tap(place.x + 18, place.y + 18);
-    await page.waitForTimeout(pause);
-  }
+  // The list of projects opens under the finger, and the second tap of a double one follows no link in it. Nor does it reach the list from the cross of the search.
+  await twice(burger);
   assert.equal(page.url(), address);
+  await page.getByRole('button', { name: 'Search', exact: true }).tap();
+  await twice(page.getByRole('button', { name: 'Close search' }));
+  assert.equal(await page.locator('.o-left[data-open]').count(), 1);
   await nav.getByRole('button', { name: 'Unfold ' + name }).tap();
   await nav.getByRole('button', { name: 'Fold ' + name }).tap();
   await nav.getByRole('link', { name }).tap();

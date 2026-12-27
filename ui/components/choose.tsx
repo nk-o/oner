@@ -1,8 +1,8 @@
 // The one list a value is picked from, and the three ways to reach it: a row of a menu, a chip on the record, a key.
-import { createContext, Fragment, useContext, useRef, useState, type KeyboardEvent, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
+import { createContext, Fragment, useContext, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react';
 import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { single, Tip } from './controls';
+import { Tip } from './controls';
 import { Sheet, useSheet } from './sheet';
 import type { Field, Option } from './fields';
 import { InSidebar, leftOf } from './flyout';
@@ -10,7 +10,7 @@ import { Glyph, type GlyphName } from './glyphs';
 import { useShelf } from './shelf';
 
 // A pick finishes the whole menu. Dismissing a nested sheet returns to its own trigger instead.
-const Pick = createContext<MouseEventHandler | null>(null);
+const Pick = createContext<(() => void) | null>(null);
 
 export function Options({label, trigger, children, position, state, popup, finalFocus, className = '', field, keys, tip}: {
   label: string; trigger?: ReactElement; children?: ReactNode; position?: Menu.Positioner.Props; state?: [boolean, (open: boolean) => void];
@@ -19,7 +19,7 @@ export function Options({label, trigger, children, position, state, popup, final
   const own = useState(false), [open, set] = state ?? own, pick = useContext(Pick);
   const name = 'menu o-menu ' + className, list = (query: string) => <>{children}{field && <Choices field={field} query={query}/>}</>;
   if (useSheet(open)) return <Sheet label={label} trigger={trigger} open={open} setOpen={set} finalFocus={finalFocus}>
-    <Pick.Provider value={pick ?? (event => { single(event); set(false); })}><div className={name} ref={popup} data-find={field?.find || undefined} onKeyDown={press}>{list('')}</div></Pick.Provider>
+    <Pick.Provider value={pick ?? (() => set(false))}><div className={name} ref={popup} data-find={field?.find || undefined} onKeyDown={press}>{list('')}</div></Pick.Provider>
   </Sheet>;
   const button = trigger && <Menu.Trigger render={trigger}/>;
   const menu = (query: string) => <Menu.Root modal={false} open={open} onOpenChange={set}>
@@ -42,7 +42,7 @@ export function Act({icon, label, run, danger, letter, disabled, active}: {icon?
   const sign = icon ?? signs[label], pick = useContext(Pick);
   const props = {className: 'option', disabled, 'data-danger': danger || undefined, 'data-letter': letter?.toLowerCase()};
   const row = <><i className="o-ic">{typeof sign === 'string' ? <Glyph name={sign}/> : sign}</i><span>{label}</span>{active && <Check className="check" size={15}/>}</>;
-  return pick ? <button type="button" {...props} onClick={event => { run(); pick(event); }}>{row}</button> : <Menu.Item {...props} onClick={run}>{row}</Menu.Item>;
+  return pick ? <button type="button" {...props} onClick={() => { run(); pick(); }}>{row}</button> : <Menu.Item {...props} onClick={run}>{row}</Menu.Item>;
 }
 
 export type Pressed = KeyboardEvent<HTMLElement> & {preventBaseUIHandler?: () => void};
@@ -83,7 +83,7 @@ export function Choices({field, query}: {field: Field; query: string}) {
   const fresh = field.custom && !!term && !all.some(o => o.label.toLowerCase() === needle);
   const rows = groups.map((options, at) => <Fragment key={at}>{at > 0 && !!options.length && !!groups[at - 1].length && <Line/>}{options.map(({value, label, icon, digit}) => {
     const row = <>{icon && <i className="o-ic">{icon}</i>}<span>{label}</span></>, selected = field.value === value;
-    return pick ? <button key={value} type="button" className="option" aria-pressed={selected} data-digit={digit} onClick={event => { if (!selected) field.set(value); pick(event); }}>
+    return pick ? <button key={value} type="button" className="option" aria-pressed={selected} data-digit={digit} onClick={() => { if (!selected) field.set(value); pick(); }}>
       {row}{selected && <Check className="check" size={15}/>}</button> : <Menu.RadioItem key={value} className="option" value={value} label={label} closeOnClick data-digit={digit}>
       {row}<Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>;
   })}</Fragment>);

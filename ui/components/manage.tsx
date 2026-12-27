@@ -35,7 +35,7 @@ export function NewProject({done}: {done: () => void}) {
   const [name, setName] = useState(''), [members, setMembers] = useState<string[] | null>([]);
   // The form closes and the page may change only once it holds no words.
   const close = () => { flushSync(() => setName('')); done(); };
-  return <form className="o-managing" data-dirty={name ? '' : undefined} onSubmit={event => {
+  return <form className="o-managing" data-dirty={name ? '' : undefined} data-typed={name ? '' : undefined} onSubmit={event => {
     event.preventDefault();
     if (name.trim() && !stays(event.currentTarget)) void send(async () => {
       if (scope && !team) throw new Error('This workspace changed. Reopen to try again.');

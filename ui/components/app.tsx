@@ -15,7 +15,7 @@ import { People, useMedia } from './people';
 import { BesideList } from './place';
 import { Mark } from './rows';
 import { Settings } from './settings';
-import { Phone, Sheet } from './sheet';
+import { Phone, Sheet, useSheet } from './sheet';
 import { ShelfProvider, useShelf } from './shelf';
 import { Side, useSideWidth } from './side';
 import { context, leave, load, navigate, usePanel } from './store';
@@ -66,7 +66,7 @@ function LostProject() {
 function Shell() {
   const page = usePanel(state => state.page), waiting = usePanel(state => state.waiting);
   const {item, project, group} = useProjects();
-  const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf();
+  const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf(), sorted = useSheet(sorting);
   const {grouping} = useView(), wall = place.tab === 'backlog' && grouping === 'columns', size = useSideWidth();
   // `over`: their button brought the notes back over a page that had taken their place.
   // A phone shows them over the whole page, so there nobody meets them on coming back.
@@ -101,7 +101,7 @@ function Shell() {
     <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined} data-beside={docked || undefined}>
       <div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={event => { if (!stays()) { single(event); setDrawer(true); } }}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
-          {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => { if (phone) single(event); beside.turn(true, event.currentTarget); }}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
+          {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => beside.turn(true, event.currentTarget)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
         <Tabs/><span className="o-to"><Unsaved/>{!docked && <People bar/>}
           {phone && <Sheet label="Notes" open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
             <Notes close={() => setNotes(false)}/></Sheet>}</span></div>
@@ -114,7 +114,7 @@ function Shell() {
       <Dock toast={!drawer && !carded}/></div>
     {!nothing && <Beside/>}{!opened && <BesideList/>}
     {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}
-    {phone ? <Sheet label="Sort new tasks" open={sorting} setOpen={sort}><Sorter/></Sheet> : sorting && <Sorter/>}
+    {sorted ? <Sheet label="Sort new tasks" open={sorting} setOpen={sort}><Sorter/></Sheet> : sorting && <Sorter/>}
     <ContextMenu about={id => {
       if (id !== project?.id || opened) {
         if (stays()) return;

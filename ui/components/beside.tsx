@@ -70,7 +70,7 @@ export function InBeside({children}: {children: ReactNode}) {
     }}>
       <div className="o-beside-in">{content}</div>
     </aside>
-    <button className="o-round o-toggle" type="button" aria-label="Hide details" aria-expanded aria-controls="beside" onClick={event => { if (!stays()) { single(event); lower(); } }}><PanelRight size={18}/></button>
+    <button className="o-round o-toggle" type="button" aria-label="Hide details" aria-expanded aria-controls="beside" onClick={() => { if (!stays()) lower(); }}><PanelRight size={18}/></button>
   </Sheet>;
   return box && createPortal(content, box);
 }
@@ -105,7 +105,7 @@ export function Beside() {
     };
   }, [lifted, sheet]);
   const label = shown ? 'Hide details' : 'Show details';
-  if (sheet) return <button type="button" className="o-round o-toggle" aria-label={label} aria-expanded={shown} aria-controls="beside" onClick={event => { single(event); turn(true, event.currentTarget); }}><PanelRight size={18}/></button>;
+  if (sheet) return <button type="button" className="o-round o-toggle" aria-label={label} aria-expanded={shown} aria-controls="beside" onClick={event => turn(true, event.currentTarget)}><PanelRight size={18}/></button>;
   return <>
     {/* A press beside puts away one thing at a time: first what opened from the sidebar, then the sidebar. */}
     {lifted && <button type="button" className="o-dim" tabIndex={-1} aria-label="Hide details" onPointerDownCapture={() => { held.current = overlaid(); }} onClick={event => { if (!held.current && !stays()) { single(event); lower(); } held.current = false; }}/>}
