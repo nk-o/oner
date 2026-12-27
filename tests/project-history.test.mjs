@@ -228,13 +228,14 @@ test('Undo of More returns to the saved rank, not the rejected move that was on 
 test('an explanation sent during a failed link creates the whole link and Undo removes it', { skip: !chromium }, async t => {
   const { page, garden, open, slow, held, until, saved, button, write } = await desk(t, 17837);
   const { id } = write({ action: 'project', operation: crypto.randomUUID(), name: 'Tools' });
+  await slow(route => route.abort());
   await open('/project/' + garden);
   await button('Linked projects').click();
   await button('Add a project it uses').click();
   await page.locator('.o-find input').fill('Tools');
-  await slow(route => route.abort());
   await page.keyboard.press('Enter');
   await until(() => held.release);
+  assert.equal(saved().related, undefined);
   const note = page.locator('.o-write-link input');
   await note.fill('Check tools');
   await note.press('Enter');

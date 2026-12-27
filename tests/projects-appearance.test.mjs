@@ -1540,11 +1540,13 @@ for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) 
     const { page, writes } = await deskPage(t, size);
     await page.goto(origin + '?item=u-A-1');
     const answers = page.locator('.o-task .o-replies .o-chip');
+    const description = page.getByRole('textbox', { name: 'Description' });
     await answers.first().waitFor();
+    await description.waitFor();
     assert.ok(await page.locator('.o-task article').evaluate(e => e.clientHeight) >= 180, 'the record keeps room to be read');
     const seen = await answers.first().evaluate(e => { const a = e.getBoundingClientRect(), box = e.closest('.o-foot').getBoundingClientRect(); return a.top >= box.top && a.bottom <= box.bottom; });
     assert.ok(seen, 'the first answer shows without scrolling at ' + size.width + ' px');
-    await page.getByRole('textbox', { name: 'Description' }).fill('A long description. '.repeat(300));
+    await description.fill('A long description. '.repeat(300));
     await page.locator('.o-record').evaluate(node => node.scrollTop = 0);
     const save = page.getByRole('button', { name: 'Save changes' });
     await save.waitFor();
