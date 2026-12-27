@@ -78,23 +78,28 @@ function useDeskState() {
   const [landed, setLanded] = useState<string[]>([]);
   // Counts what a person did to sections and the order in them: only the latest offers its Undo.
   const writes = useRef(0);
-  const timer = useRef(0);
+  const timer = useRef(0), said = useRef<Toast>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   function show(next: Toast) {
     clearTimeout(timer.current);
-    setToast(next);
-    if (next) timer.current = window.setTimeout(() => setToast(null), next.alert ? 12000 : 6000);
+    setToast(said.current = next);
+    if (next) timer.current = window.setTimeout(() => show(null), next.alert ? 12000 : 6000);
   }
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
   /** Says what was saved, with an Undo that says why when it is refused. */
   const undoable = (text: string, undo: () => Promise<unknown>, about?: string[]) => show({text, about, undo: () => { show(null); undo().catch(failed); }});
-  /** Takes a message back once its Undo would take something newer along. */
-  const unsay = (about: string) => setToast(now => now?.about?.includes(about) ? null : now);
+  /** Saves what the Undo of a message would take along. The message goes meanwhile and comes back when that is refused. */
+  async function outdate<T>(about: string, save: () => Promise<T>) {
+    const old = said.current;
+    if (!old?.about?.includes(about)) return save();
+    show(null);
+    try { return await save(); } catch (error) { if (!said.current) show(old); throw error; }
+  }
   // Once the words are saved, or taken back, it is no longer true.
   useEffect(() => {
     const form = toast?.unsaved;
     if (!form) return;
-    const watch = new MutationObserver(() => { if (!form.matches('body :is([data-dirty],[data-typed])')) setToast(now => now === toast ? null : now); });
+    const watch = new MutationObserver(() => { if (!form.matches('body :is([data-dirty],[data-typed])') && said.current === toast) show(null); });
     watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty', 'data-typed']});
     return () => watch.disconnect();
   }, [toast]);
@@ -401,7 +406,7 @@ function useDeskState() {
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
   const isMe = (name: string) => name === me || Object.values(workspaces).some(w => w.writer === name);
 
-  return {writer, isMe, toast, show, failed, undoable, unsay, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
+  return {writer, isMe, toast, show, failed, undoable, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};

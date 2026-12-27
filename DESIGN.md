@@ -131,7 +131,8 @@ A team record opens with its title and fields while its text is read.
   fields stay in More. A project in the rail has its own menu. Text, inputs and other
   links keep the system's menu.
 - Every change made from a list or a card's field offers Undo, and so does a record just added and a link,
-  a rule or a repository taken off a project. An Undo that would take newer words along goes away.
+  a rule or a repository taken off a project. An Undo that would take newer words along goes away while
+  they are saved and comes back when they are refused.
 - Documents stand in the project's own sections, in the order people and agents gave them, an empty one
   too. A new section is made once it has a name. It is renamed in place, moved by its heading or from its
   menu, and filled by dropping a document on it or from the document's menu. Deleting one leaves its

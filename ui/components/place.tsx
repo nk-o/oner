@@ -76,7 +76,7 @@ let linking: Promise<void> | undefined;
 /** The projects it uses and those that use it, each with a few words on what for. A link is kept once, by the project that uses the other. */
 function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[]; writable: boolean}) {
   const phone = useContext(Phone);
-  const {projects} = useProjects(), {failed, undoable, unsay} = useDesk(), {amend, stays} = useShelf();
+  const {projects} = useProjects(), {failed, undoable, outdate} = useDesk(), {amend, stays} = useShelf();
   const [query, find] = useState<string>(), {editing, edit, adder} = useOneForm();
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
   const words = query?.trim().toLowerCase() ?? '', free = projects.filter(p => p.scope === project.scope && p.id !== project.id && !project.related?.includes(p.id) && p.name.toLowerCase().includes(words)).slice(0, 6);
@@ -87,7 +87,7 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
   function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); linking = save(to, '').then(() => undoable('Linked to ' + to.name, () => save(to, null), [link(to)]), failed); }
   function drop(to: Project) { const note = said(to); edit(undefined); save(to, null).then(() => undoable('No longer linked to ' + to.name, () => save(to, note)), failed); }
   // Undo of the link would take these words along, so it goes before they are sent, also where the link itself is still on its way.
-  async function write(to: Project, note: string) { await linking; unsay(link(to)); return save(to, note); }
+  async function write(to: Project, note: string) { await linking; return outdate(link(to), () => save(to, note)); }
   return <>
     {!uses.length && !usedBy.length && <p>A library, a service or a site this project relies on.</p>}
     {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => write(p, note)} close={() => edit(undefined)}/> :

@@ -313,10 +313,10 @@ body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(-
 /* Notes that lie over the page cover the start of that line. The message keeps to the right of them as long as it has 440px there. */
 @property --under-notes { syntax: '<length>'; inherits: true; initial-value: 0px; }
 .o-dock > .o-toast { --taken: max(var(--under-card), var(--save, 0px)); --lift: 10px; margin-bottom: var(--lift); max-width: calc(100cqi - var(--taken) - var(--under-notes)); translate: calc(max(0px, var(--under-notes) - 50cqi + 50%) + min(0px, 50cqi - var(--taken) - 50%)) var(--level, 0px); transition: translate .2s cubic-bezier(.2,.8,.2,1); }
-/* Above a question with its answers, where it is level with Save already. */
-.o-main:has(.o-under .o-talk) > .o-dock > .o-toast { --level: 0px; --lift: calc(42px - var(--low) + var(--answers)); }
+/* Above a question with its answers, where it is level with Save already. It never rises above the window. */
+.o-main:has(.o-under .o-talk) > .o-dock > .o-toast { --level: 0px; --lift: min(42px - var(--low) + var(--answers), 100dvh - var(--low) - var(--dock, 54px) - 58px); }
 /* A long reason scrolls rather than take its buttons out of the window. */
-.o-dock > .o-toast[data-alert] span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 24px); overflow-y: auto; }
+.o-dock > .o-toast[data-alert] span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 24px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
