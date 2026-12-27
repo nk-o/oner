@@ -82,6 +82,8 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     }
   }
 
+  // Going back past a thread can also uncover the room. Only report reads from the restored render.
+  let restoring = false;
   useLayoutEffect(() => {
     const closing = previousRoot.current && !beside;
     previousRoot.current = beside;
@@ -99,6 +101,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         request.current?.abort();
         fail(undefined);
         revision.current = saved.revision;
+        restoring = true;
         moveTo({top: saved.top});
         set(saved.page);
         return;
@@ -111,7 +114,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     return () => { request.current?.abort(); request.current = null; };
   }, []);
   useEffect(() => {
-    if (!active || !page || loading || failure || pending.current.size) return;
+    if (restoring || !active || !page || loading || failure || pending.current.size) return;
     if (revision.current === room.revision && !(newer && end.current && !page.newer)) return;
     if (page.newer || !end.current) {
       if (beside || thread && last) void load({around: beside ?? last}, true);
@@ -147,7 +150,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   // A successful directory poll also retries an acknowledgement lost while offline.
   useEffect(() => { acknowledge(); }, [room]);
   useLayoutEffect(() => {
-    if (!active || !page) return;
+    if (restoring || !active || !page) return;
     const el = feed.current!;
     const report = () => {
       const visible = scroll();
