@@ -67,7 +67,15 @@ test('a person arranges projects by hand: a group with a page of its own, what t
     await about.getByRole('searchbox', { name: 'Find a project' }).fill(name.toLowerCase());
     await page.keyboard.press('Enter');
     await about.getByRole('textbox', { name: `What ${name} is for here` }).fill(note);
-    await page.keyboard.press('Enter');
+    await toast.getByText('Linked to ' + name).waitFor();
+    if (note) {
+      // Undo of the link would take the note along, also while the note is on its way.
+      await slow(route => route.continue());
+      await page.keyboard.press('Enter');
+      await until(() => held.release, 'the note is on its way');
+      assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+      held.release();
+    } else await page.keyboard.press('Enter');
     await about.getByRole('link', { name: name }).waitFor();
   };
   await details('Gallery');
@@ -155,6 +163,30 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('button', { name: 'Cancel' }).click();
   const { rules, links } = saved('Gallery');
   assert.deepEqual([Object.values(rules), links], [[{ text: 'Check on a phone', mandatory: true }], [{ title: 'github.com/acme/gallery', url: 'https://github.com/acme/gallery', role: 'Free plugin' }]]);
+  // Removed by mistake, each comes back as it was.
+  await side.getByRole('button', { name: 'Edit github.com/acme/gallery' }).click();
+  await about.getByRole('button', { name: 'Remove' }).click();
+  await until(() => !saved('Gallery').links.length, 'the repository is gone');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await repo.waitFor();
+  await side.getByRole('button', { name: 'Rules for agents' }).click();
+  await about.getByRole('button', { name: 'Check on a phone' }).click();
+  await about.getByRole('button', { name: 'Remove' }).click();
+  await until(() => !Object.keys(saved('Gallery').rules).length, 'the rule is gone');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
+  assert.deepEqual([saved('Gallery').rules, saved('Gallery').links], [rules, links]);
+  await page.keyboard.press('Escape');
+  // Added anew with other words, a repository keeps them.
+  await side.getByRole('button', { name: 'Edit github.com/acme/gallery' }).click();
+  await about.getByRole('button', { name: 'Remove' }).click();
+  await toast.getByText('Repository removed').waitFor();
+  await side.getByRole('button', { name: 'Add a repository' }).click();
+  await repository.fill('github.com/acme/gallery');
+  await about.getByRole('textbox', { name: 'What it holds' }).fill('Paid plugin');
+  await page.keyboard.press('Enter');
+  await until(() => saved('Gallery').links[0]?.role === 'Paid plugin', 'the repository is added anew');
+  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
 
   await side.getByRole('button', { name: 'Project settings' }).click();
   await side.getByRole('textbox', { name: 'What it is for' }).fill('Photo layouts');

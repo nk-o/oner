@@ -1,6 +1,7 @@
 // The parts of a project's details edited beside the sidebar.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Refused, Tip, useSend } from './controls';
+import { useDesk } from './desk';
 import { placePath, type Group, type Project, type Rule } from './model';
 import { repositoryName } from '../project-model.mjs';
 import { Tie } from './overview';
@@ -44,11 +45,15 @@ export function Note({to, was, drop, save, close}: {to: Project; was: string; dr
 export type Repository = {name: string; role?: string; url?: string};
 export type SaveRepository = (repos: Record<string, {role?: string} | null>) => Promise<unknown>;
 export function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: SaveRepository; close: () => void}) {
-  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), dirty = !!name || role !== (repo?.role ?? '');
+  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), {undoable, unsay} = useDesk(), dirty = !!name || role !== (repo?.role ?? '');
   // Added once more, a repository would lose what is said about it.
   const put = (value: {role?: string} | null) => void send(async () => {
-    if (!repo && others.includes(repositoryName(name) ?? '')) throw new Error('This project already has this repository.');
+    const typed = repositoryName(name) ?? '';
+    if (!repo && others.includes(typed)) throw new Error('This project already has this repository.');
+    // Undo of its removal would put back what was said about it before.
+    unsay(typed);
     await save({[repo?.name ?? name.trim()]: value});
+    if (repo && !value) undoable('Repository removed', () => save({[repo.name]: {role: repo.role ?? ''}}), [repo.name]);
     close();
   });
   const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
@@ -61,18 +66,22 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
 }
 
 type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; role: string}[]; tasks: {goal: string; repo: string; status: string; next?: string}[]};
-// What was read stays for this visit, so the sidebar stands at once when a person comes back to the project.
-const known = new Map<string, Guidance>();
+// What was read stays for this visit, so the sidebar stands at once when a person comes back to the project. It is kept apart from the sidebar, because an Undo may be pressed once that has gone or stands anew.
+const known = new Map<string, Guidance>(), turns = new Map<string, number>(), watchers = new Set<() => void>();
+const watch = (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; };
+/** Whether what a project says could be read. Of two reads the later one counts. */
+async function read(id: string) {
+  const turn = (turns.get(id) ?? 0) + 1;
+  turns.set(id, turn);
+  const data = await request<Guidance>('workspace?' + new URLSearchParams({project: id.split(':').at(-1)!})).catch(() => null);
+  if (turn !== turns.get(id)) return true;
+  if (data) { known.set(id, data); for (const tell of watchers) tell(); }
+  return !!data;
+}
 /** What a team project says to agents, read anew each time its details open; null when it could not be read. */
 export function useGuidance(project: Project) {
-  const [guidance, set] = useState<Guidance | null | undefined>(known.get(project.id)), latest = useRef(0);
-  const load = async () => {
-    const read = ++latest.current;
-    const data = await request<Guidance>('workspace?' + new URLSearchParams({project: project.id.split(':').at(-1)!})).catch(() => null);
-    if (read !== latest.current) return;
-    if (data) known.set(project.id, data);
-    set(data ?? known.get(project.id) ?? null);
-  };
+  const guidance = useSyncExternalStore(watch, () => known.get(project.id)), [failed, fail] = useState(false);
+  const load = async () => fail(!await read(project.id));
   useEffect(() => { if (project.scope) void load(); }, [project.id]);
-  return {guidance, load};
+  return {guidance: guidance ?? (failed ? null : undefined), load};
 }

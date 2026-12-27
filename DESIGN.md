@@ -130,7 +130,8 @@ A team record opens with its title and fields while its text is read.
   priority, assignee, project, links, Drop. On one of several picked rows it changes them all. Rare
   fields stay in More. A project in the rail has its own menu. Text, inputs and other
   links keep the system's menu.
-- Every change made from a list or a card's field offers Undo, and so does a record just added.
+- Every change made from a list or a card's field offers Undo, and so does a record just added and a link,
+  a rule or a repository taken off a project. An Undo that would take newer words along goes away.
 - Documents stand in the project's own sections, in the order people and agents gave them, an empty one
   too. A new section is made once it has a name. It is renamed in place, moved by its heading or from its
   menu, and filled by dropping a document on it or from the document's menu. Deleting one leaves its
@@ -182,13 +183,15 @@ visible part of it.
 ## Notes
 
 Notes are private. On a phone the button in the top bar opens a sheet, which closes with half a note
-kept in it and stays closed after a reload. Elsewhere notes sit on a small card at the lower left, beside the button above the person's face. The card opens and closes with its button or its cross, has no
-pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
-page stays where it is. Notes and the sidebar stand together only where both have room, otherwise the
-sidebar gives way until the notes close. Under 1100px without a sidebar there is no room to give and
-the card lies over the page, under what is being written, the actions for picked rows and the reason of
-a refusal. The columns, or a record on a narrow page, take its place for a while and leave its room to
-the sidebar.
+kept in it and stays closed after a reload. Elsewhere they are a small card at the lower left, beside its
+button above the person's face. The card opens and closes with its button or its cross, has no pin, and is
+still there after a reload. The page moves only by what the card would cover, so a wide page stays where it
+is. Notes and the sidebar stand together only where both have room, otherwise the sidebar gives way until
+the notes close. Under 1100px without a sidebar there is no room to give and the card lies over the page:
+beside a message, above a question and the agent's cards, and under what is being written, the actions for
+picked rows and the reason of a refusal. Where the page is too narrow or too low for both, it goes under
+the message, the question and the cards too. The columns, or a record on a narrow page, take its place for
+a while and leave its room to the sidebar.
 
 ## Unsaved edits
 
@@ -209,7 +212,8 @@ A person has one name and one avatar everywhere, their account's when signed in.
 avatar picks another picture, which shows and saves at once, without a dialog.
 
 Use one menu list with signs before actions, separators between meanings and a check on the selected
-value. Search projects and long lists of people. The same field supplies the chip, submenu, selection
+value. Search projects and long lists of people. A record is given only to people who see it, and whoever
+had it before keeps their name on it. The same field supplies the chip, submenu, selection
 bar and keyboard action. Keep shortcuts active without printing them in menus or tooltips. They follow
 the Latin letter that is typed, and the place of the key where the layout types another alphabet. They
 act on the row that is lit, under the pointer or the keyboard, whichever moved last, a subtask too,
@@ -218,10 +222,11 @@ it means that record. When a finished row leaves, the next one under the pointer
 next key. While a form is being saved the letters do nothing. Use Base UI portals for floating controls,
 short delayed tooltips and named actions. For the keyboard a tooltip opens only on Tab, not on focus that
 comes back when a list, a card or a page closes.
-Keep a visible keyboard focus, a touch path for each action and Escape scoped to the innermost open
-control. Long menus scroll within the viewport and long names wrap. Keep the submit action visible above
-the software keyboard. Neither the second press of a double click nor a key held down acts on what the
-first press put there.
+A field that opens with words in it has the caret after them, in sight; later the caret stays where the
+person left it. Keep a visible keyboard focus, a touch path for each action and Escape scoped to the
+innermost open control. Long menus and long messages scroll within the window and long names wrap. Keep
+the submit action visible above the software keyboard. Neither the second press of a double click nor a
+key held down acts on what the first press put there.
 
 Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Group
 To do, In progress, In review and Done first, then Needs decision, Paused and Backlog, then Canceled

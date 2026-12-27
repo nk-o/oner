@@ -43,7 +43,7 @@ export const idle = (i: RecordItem) => i.status === 'Backlog' || i.status === 'T
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
 export type Naming = {from?: string; papers?: RecordItem[]};
-/** `about` names the projects and groups an Undo needs, `unsaved` the form whose words it says are not saved. */
+/** `about` names the projects and groups an Undo needs, or the link it takes back, `unsaved` the form whose words it says are not saved. */
 type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
 const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
@@ -86,6 +86,10 @@ function useDeskState() {
     if (next) timer.current = window.setTimeout(() => setToast(null), next.alert ? 12000 : 6000);
   }
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
+  /** Says what was saved, with an Undo that says why when it is refused. */
+  const undoable = (text: string, undo: () => Promise<unknown>, about?: string[]) => show({text, about, undo: () => { show(null); undo().catch(failed); }});
+  /** Takes a message back once its Undo would take something newer along. */
+  const unsay = (about: string) => setToast(now => now?.about?.includes(about) ? null : now);
   // Once the words are saved, or taken back, it is no longer true.
   useEffect(() => {
     const form = toast?.unsaved;
@@ -397,7 +401,7 @@ function useDeskState() {
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
   const isMe = (name: string) => name === me || Object.values(workspaces).some(w => w.writer === name);
 
-  return {writer, isMe, toast, show, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
+  return {writer, isMe, toast, show, failed, undoable, unsay, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};

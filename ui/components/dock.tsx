@@ -6,7 +6,7 @@ import { kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
 import { Act, Chip, Destination, letterOf, Options } from './choose';
-import { sending, Tip, useHeight } from './controls';
+import { atEnd, sending, Tip, useHeight } from './controls';
 import { paper, useDesk } from './desk';
 import { useDraft } from './forms';
 import { useFields } from './fields';
@@ -108,7 +108,7 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
         </Options>}
       <textarea ref={input} name="text" rows={1} aria-label={agent ? 'Tell ' + agent + ' what needs doing' : 'New record'}
         placeholder={agent ? 'Tell ' + agent + ' what needs doing…' : note ? 'Write yourself a note…' : 'Add ' + (kind === 'idea' ? 'an ' : 'a ') + kind + '…'} value={text}
-        aria-describedby={text && unplaced ? 'choose-project' : undefined} onChange={event => edit({...(shown && {mode: shown}), text: event.target.value})}
+        aria-describedby={text && unplaced ? 'choose-project' : undefined} onFocus={atEnd} onChange={event => edit({...(shown && {mode: shown}), text: event.target.value})}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
           if (event.key === 'Escape') event.currentTarget.blur();
