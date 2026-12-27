@@ -121,7 +121,7 @@ function useShelfState() {
     if (!form) set(id);
     else if (id || !toast?.undo) warn(form);
   }
-  const warn = (form: Element) => show({text: 'Unsaved changes in ' + (form.closest('.o-setup:not(.o-slip)') ? 'the new project' : (nodeOf(settings) ?? project ?? page)?.name)});
+  const warn = (form: Element) => show({unsaved: form, text: 'Unsaved changes in ' + (form.closest('.o-setup:not(.o-slip)') ? 'the new project' : (nodeOf(settings) ?? project ?? page)?.name)});
   /** Whether what is open stays open for the words in it that are not saved. It says so, unless that would take an Undo away. */
   function stays(but?: Element) {
     const form = unsaved(but);

@@ -1,7 +1,7 @@
 // Rules and confirmations shared by the sidebar and the project list.
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { useOneForm, useSend } from './controls';
+import { Refused, useOneForm, useSend } from './controls';
 import { place, placePath, type Project, type Rule, type Workspace } from './model';
 import { seat, useShelf, type Node } from './shelf';
 import { navigate, organize } from './store';
@@ -29,7 +29,7 @@ function ConfirmMove({project, cloud, close}: {project: Project; cloud: Workspac
       links to other projects, subtask links and original dates stay only in the copy on this computer, which stays as a backup.</p>
     <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Moving…' : 'Move'}</button></div>
-    {error && <p role="alert">{error}</p>}
+    <Refused error={error}/>
   </form>;
 }
 
@@ -60,7 +60,7 @@ function EditRule({rule, hint, save, close}: {rule?: Rule; hint: string; save: (
     <div className="actions">{rule && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}
       <button type="button" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
-    {error && <p role="alert">{error}</p>}
+    <Refused error={error}/>
   </form>;
 }
 
@@ -74,6 +74,6 @@ export function DeleteGroup({node, team, close}: {node: Node; team?: string; clo
       {node.group!.personal ? ' The logo and description of the group are deleted.' : ` The logo, description and rules of the group are deleted${team ? ' for everyone in ' + team : ''}.`}</p>
     <div className="actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Deleting…' : 'Delete'}</button></div>
-    {error && <p role="alert">{error}</p>}
+    <Refused error={error}/>
   </form>;
 }

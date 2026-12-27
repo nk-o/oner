@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { Tip } from './controls';
 import type { Field, Option } from './fields';
-import { InSidebar, leftOf } from './flyout';
+import { InSidebar, useLeftOf } from './flyout';
 import { Glyph, type GlyphName } from './glyphs';
 import { useShelf } from './shelf';
 
@@ -84,11 +84,11 @@ export function More({icon, label, children}: {icon: GlyphName; label: string; c
 /** The same property as a chip or a line on the record. Without a value it says what a press would do. `named` says the property first and its value at the end of the line. In the sidebar its list opens beside it. */
 export function Chip({field, named, className = '', arrow, name, end}: {field: Field; named?: boolean; className?: string; arrow?: boolean; name?: string; end?: ReactNode}) {
   // A list closed by Escape gives the keyboard back to its chip, which is no reason to explain the chip.
-  const [open, setOpen] = useState(false), [back, setBack] = useState(false), line = useRef<HTMLButtonElement>(null), inside = useContext(InSidebar), {stays} = useShelf();
+  const [open, setOpen] = useState(false), [back, setBack] = useState(false), line = useRef<HTMLButtonElement>(null), left = useLeftOf(line, !!field.find), inside = useContext(InSidebar), {stays} = useShelf();
   return <Found field={field}>{query => <Menu.Root modal={false} open={open} onOpenChange={on => { if (on && inside && stays()) return; setOpen(on); setBack(!on); }} onOpenChangeComplete={on => { if (!on) requestAnimationFrame(() => setBack(false)); }}>
     <Tip label={!field.value ? field.empty : field.text.length > 24 ? field.label + ': ' + field.text : field.label} disabled={open || back || !!name || named}><Menu.Trigger ref={line} className={'trigger ' + className} data-field={field.key} data-empty={!field.value || undefined} aria-label={name ?? (field.text ? field.label + ': ' + field.text : field.empty)}>
       {field.icon}<span>{named ? field.label : field.text || field.empty}</span>{(named || end) && <small>{named ? field.text : end}</small>}{arrow && <ChevronDown size={14}/>}</Menu.Trigger></Tip>
-    <Menu.Portal><Menu.Positioner className="overlay" {...inside ? leftOf(line) : {align: 'start', sideOffset: 6, collisionPadding: 12}}><Menu.Popup className="menu o-menu o-choose" data-find={field.find || undefined} onKeyDown={press}><Choices field={field} query={query}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</Found>;
+    <Menu.Portal><Menu.Positioner className="overlay" {...inside ? left : {align: 'start', sideOffset: 6, collisionPadding: 12}}><Menu.Popup className="menu o-menu o-choose" data-find={field.find || undefined} onKeyDown={press}><Choices field={field} query={query}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</Found>;
 }
 
 /** Where a new record goes. An agent can move work between the same two lists, but cannot write private notes. */

@@ -33,6 +33,10 @@ export function useSend() {
   return {busy, error, send};
 }
 
+const reveal = (node: Element | null) => { node?.scrollIntoView({block: 'nearest'}); };
+/** Why a form was not saved. It stands at its end, and comes in sight also where the form is longer than its card. */
+export const Refused = ({error}: {error: string}) => error ? <p role="alert" ref={reveal}>{error}</p> : null;
+
 /** Which form of a list is open, by its key. Once it closes, the focus goes to the button that adds another. */
 export function useOneForm() {
   const [editing, edit] = useState<string>(), adder = useRef<HTMLButtonElement>(null), was = useRef(editing);

@@ -58,6 +58,8 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
       node.style.setProperty('--gutter', (node.offsetWidth - node.clientWidth) / 2 + 'px');
       node.toggleAttribute('data-keys', !press.current.pointer);
       text.current = node.querySelector('article') ?? node;
+      // A sidebar that lies over the page and led here holds the page back until it has gone.
+      node.closest<HTMLElement>('.o-main')!.inert = false;
       text.current.focus({preventScroll: true});
       return;
     }
@@ -78,6 +80,8 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
         setTimeout(() => { delete row.dataset.back; }, 1400);
       }
       link?.focus({preventScroll: true});
+      // The sidebar starts at its top again, which may leave the line under its end.
+      if (beside) requestAnimationFrame(() => beside.scrollIntoView({block: 'nearest'}));
       if (!back.keyboard && press.current.pointer) link?.blur();
     }
   }, [open, page]);
@@ -150,14 +154,15 @@ function Facts({item, fields, editable}: {item: RecordItem; fields: Fields; edit
 
 export function OnPage({item, children}: {item: RecordItem; children?: ReactNode}) {
   const {canEdit} = useDesk(), {docked} = useBeside(), editable = canEdit(item);
-  const fields = useFields([item]), stand = isDocument(item.kind) ? fields.section : fields.status, gone = useGone(item);
-  const back = tabs[place.tab];
+  const fields = useFields([item]), paper = isDocument(item.kind), stand = paper ? fields.section : fields.status, gone = useGone(item);
+  // The line has room for one of the two, so the status of a document takes the place of its section once it says something.
+  const alone = !docked && (paper && !idle(item) ? fields.status : stand), back = tabs[place.tab];
   return <section className="o-task" aria-label={item.title}>
     <header className="o-lead" data-alone={!docked || undefined}>
       <button type="button" className="o-pill o-return" aria-label={'Back to ' + back} onClick={() => leave(item)}><ArrowLeft size={17}/><span>{back}</span></button>
       {!docked && <span className="o-id" title={oddities(item, editable) || undefined}>{editable ? <Chip className="o-type-chip" field={{...fields.kind, icon: <Kind kind={item.kind} size={22}/>}}/> : <Kind kind={item.kind} size={22}/>}<small>{item.id}</small><Private item={item} sign/></span>}
       <span className="o-again" data-on={gone || undefined} aria-hidden="true">{item.title}</span>
-      <span className="o-does"><Unsaved/>{!docked && stand && (editable ? <Chip className="o-stand" field={stand} arrow/> : <Fact className="o-stand" field={stand}/>)}
+      <span className="o-does"><Unsaved/>{alone && (editable ? <Chip className="o-stand" field={alone} arrow/> : <Fact className="o-stand" field={alone}/>)}
         <Does item={item}/>{!docked && <CopyPrompt item={item}/>}<RowMenu item={item} label="More actions" beside={docked}/></span>
     </header>
     <PartOf item={item}/><Text item={item}/><Waiting item={item}>{children}</Waiting>

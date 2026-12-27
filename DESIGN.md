@@ -91,15 +91,18 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
   milestone, labels and the import note together. Done by reports the executor. Fields save at
   once. Title and description keep Save changes and a draft.
 - When the sidebar has no column of its own, return the name and filters to the list and the
-  record controls to its page. Never show a second copy beside an open column.
+  record controls to its page, where a document's status replaces its section once it says
+  something. Never show a second copy beside an open column.
 - Open menus and cards to the left of the sidebar at one common edge, level with their trigger.
   Shift up only to fit, and stay in the window with Save in sight when the window gets low. On a
-  phone open below or above. Only status and rows that unfold in place need a down arrow. Dismiss
+  phone open below or above the line, so a second tap closes it; only what is typed into may cover
+  it while the keyboard leaves no other room. Why a form was refused, and what a search found, come
+  in sight by themselves. Only status and rows that unfold in place need a down arrow. Dismiss
   one layer per outside press or Escape. A card or a form with unsaved words stays in sight and
   blocks other cards and the search, even when the window changes size. The text of a record and a
   new subtask hold nothing back, because they wait on their record until the person returns. An open
   list keeps its line in sight the same way as a card.
-- A record opened from the sidebar gives the keyboard back to the line that led to it.
+- A record opened from the sidebar gives the keyboard back to the line that led to it, in sight.
 
 Settings opens in a single column up to 560px wide. Fit the content, scroll after 84% of the
 window height, and take a link to a section straight to it. Keep the close button in reach.
@@ -163,7 +166,8 @@ a phone the button is in the top bar. The card opens and closes with its button 
 pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
 page stays where it is. Notes and the sidebar stand together only where both have room, otherwise the
 sidebar gives way until the notes close. Under 1100px without a sidebar there is no room to give and
-the card lies over the page. The columns, or a record on a narrow page, take its place for a while.
+the card lies over the page. The columns, or a record on a narrow page, take its place for a while
+and leave its room to the sidebar.
 
 ## Unsaved edits
 
@@ -171,9 +175,9 @@ A quiet pill in the top bar names what stops edits from saving at all, such as a
 an ended session, and opens a list over the page. Never put a notice above the content. A change
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
 On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
-group, which stay open with a word about it while they hold text that is not saved. Beside a card of
-the sidebar it moves to the left, and on a phone the card ends above it, so its text and Undo are never
-covered.
+group, which stay open with a word about it while they hold text that is not saved, and no longer.
+Beside a card of the sidebar it moves to the left, and on a phone the card ends above it, so its text
+and Undo are never covered.
 
 ## Controls
 
@@ -185,8 +189,9 @@ value. Search projects and long lists of people. The same field supplies the chi
 bar and keyboard action. Keep shortcuts active without printing them in menus or tooltips. They follow
 the Latin letter that is typed, and the place of the key where the layout types another alphabet. They
 act on the row that is lit, under the pointer or the keyboard, whichever moved last, a subtask too,
-before the record that is open. When a finished row leaves, the next one under the pointer is lit and
-takes the next key. Use Base UI portals for floating controls, short delayed tooltips and named actions.
+before the record that is open. A pointer that only rests where a record opened, or was scrolled, under
+it means that record. When a finished row leaves, the next one under the pointer is lit and takes the
+next key. Use Base UI portals for floating controls, short delayed tooltips and named actions.
 Keep a visible keyboard focus, a touch path for each action and Escape scoped to the innermost open
 control. Long menus scroll within the viewport and long names wrap. Keep the submit action visible above
 the software keyboard. The second press of a double click never lands on what the first one put under it.

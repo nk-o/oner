@@ -42,9 +42,9 @@ export const isLive = (i: RecordItem) => open(i) && !!i.working;
 export const idle = (i: RecordItem) => i.status === 'Backlog' || i.status === 'To do';
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
-/** `about` names the projects and groups an Undo needs. */
 export type Naming = {from?: string; papers?: RecordItem[]};
-type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]} | null;
+/** `about` names the projects and groups an Undo needs, `unsaved` the form whose words it says are not saved. */
+type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
 const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
 export const useDesk = () => useContext(DeskContext);
@@ -100,6 +100,14 @@ function useDeskState() {
     if (next) timer.current = window.setTimeout(() => setToast(null), next.alert ? 12000 : 6000);
   }
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
+  // Once the words are saved, or taken back, it is no longer true.
+  useEffect(() => {
+    const form = toast?.unsaved;
+    if (!form) return;
+    const watch = new MutationObserver(() => { if (!form.matches('body [data-dirty]')) setToast(now => now === toast ? null : now); });
+    watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty']});
+    return () => watch.disconnect();
+  }, [toast]);
 
   // One order for the page: records that closed, wait or run since leave it by themselves.
   const order = new Map((ctx.next ?? []).map((n, at) => [recordKey(n), at]));
@@ -414,7 +422,7 @@ export function DeskProvider({children}: {children: ReactNode}) {
   return <DeskContext.Provider value={desk}>{children}
     <Modal title="Copy manually" open={!!desk.manual} onClose={close}>
       <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" readOnly value={desk.manual}
-        autoFocus onFocus={event => event.currentTarget.select()}/></label>
+        onFocus={event => event.currentTarget.select()}/></label>
         <div className="actions"><button type="button" onClick={close}>Close</button></div></div>
     </Modal>
   </DeskContext.Provider>;

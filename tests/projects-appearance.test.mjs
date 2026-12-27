@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { after, before, describe, test } from 'node:test';
-import { isPage } from '../ui/project-model.mjs';
+import { isPage, priorityOf } from '../ui/project-model.mjs';
 
 const chromiumTest = {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
@@ -263,6 +263,10 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: /^Status/ }).click();
   await page.getByRole('menuitemradio', { name: 'In review' }).click();
+  await status.waitFor();
+  await page.getByRole('button', { name: 'Hide details' }).click();
+  await page.locator('.o-lead').getByRole('button', { name: 'Status: In review' }).waitFor();
+  await page.getByRole('button', { name: 'Show details' }).click();
   await status.click();
   await page.getByRole('menuitemradio', { name: 'To do' }).click();
   await page.getByRole('button', { name: 'Back to Documents' }).click();
@@ -705,9 +709,28 @@ test('a task page lists its open subtasks, adds more and picks its main task', c
   await page.waitForFunction(() => document.querySelector('.o-toast')?.innerText.startsWith('Done'));
   assert.deepEqual([writes.at(-1).uuid, writes.at(-1).changes], ['u-S-3', { status: 'Done' }]);
   await title.fill('Write the docs');
-  await page.getByRole('button', { name: /^Back to/ }).click();
+  await title.blur();
+  // A pointer left where a subtask comes to lie as the record opens means the record, until it moves.
+  const part = await section.locator('.row', { hasText: 'Part 4' }).boundingBox();
+  await page.mouse.move(part.x + 90, part.y + part.height / 2);
+  await page.keyboard.press('Escape');
+  await title.waitFor({ state: 'detached' });
   await page.goBack();
   assert.equal(await title.inputValue(), 'Write the docs');
+  for (const [name, uuid] of [['High', 'u-S-1'], ['Low', 'u-S-4']]) {
+    await page.keyboard.press('p');
+    await page.getByRole('menuitemradio', { name }).press('Enter');
+    await page.waitForFunction(name => document.querySelector('.o-toast')?.innerText.startsWith('Priority set to ' + name), name);
+    assert.deepEqual([writes.at(-1).uuid, writes.at(-1).changes], [uuid, { priority: name }]);
+    await page.mouse.move(part.x + 130, part.y + part.height / 2);
+  }
+
+  // Every action for a picked task stands inside the bar, beside a count of what comes along.
+  await page.goto(origin + '?tab=backlog');
+  await page.getByRole('button', { name: 'Select Main task' }).click();
+  const bar = page.getByRole('toolbar', { name: 'Change selected' });
+  await bar.getByText('open subtasks').waitFor();
+  assert.deepEqual(await bar.evaluate(e => [...e.querySelectorAll('button')].filter(b => b.getBoundingClientRect().right > e.getBoundingClientRect().right).map(b => b.ariaLabel ?? b.textContent)), []);
 
   await page.goto(origin + '?item=u-S-2');
   assert.equal(await page.locator('.o-part').innerText(), 'Part of Main task');
@@ -966,7 +989,7 @@ async function deskPage(t, size, cloudUrl = 'https://app.oner.so', reducedMotion
     const change = route.request().postDataJSON(), found = items.find(i => i.uuid === change.uuid);
     writes.push(change);
     if (change.action === 'comment') Object.assign(found, { question: null });
-    if (change.action === 'edit') Object.assign(found, change.changes);
+    if (change.action === 'edit') Object.assign(found, change.changes, 'priority' in change.changes && { priority: priorityOf(change.changes.priority) });
     return route.fulfill({ json: { uuid: change.uuid } });
   });
   return { page, writes, items };
@@ -1003,7 +1026,9 @@ test('opening a record keeps the list’s text and input in place, and hiding de
 
   // A window that narrows under an open list keeps the line it belongs to, now over the page.
   await sort.click();
+  await page.getByRole('menu').waitFor();
   await page.setViewportSize({ width: 900, height: 900 });
+  await page.locator('.o-dim').waitFor();
   await page.waitForFunction(() => document.querySelector('.menu').getBoundingClientRect().right <= innerWidth);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Sort by: Priority');
@@ -1038,12 +1063,13 @@ test('open notes leave the titles beside them free, with the sidebar and without
     await page.waitForFunction(() => document.querySelector('.o-notes').getBoundingClientRect().right <= document.querySelector('.o-page .o-col').getBoundingClientRect().left);
   }
 
-  // On a record with room for one of the two, one press swaps them.
+  // A record with room for one of the two leaves it to the sidebar, and one press swaps them.
   const button = page.getByRole('button', { name: 'Notes', exact: true }), notes = page.getByRole('complementary', { name: 'Notes' }), details = page.getByRole('complementary', { name: 'Details' });
-  await button.click();
   await page.setViewportSize({ width: 1300, height: 900 });
+  await details.waitFor({ state: 'hidden' });
   await page.getByRole('link', { name: 'Plain task' }).click();
   await details.waitFor();
+  await notes.waitFor({ state: 'hidden' });
   await button.click();
   await notes.waitFor();
   await details.waitFor({ state: 'hidden' });
@@ -1053,7 +1079,7 @@ test('open notes leave the titles beside them free, with the sidebar and without
 });
 
 test('a record on a phone keeps the keyboard, and going back returns it to the same row', chromiumTest, async t => {
-  const { page } = await deskPage(t, { width: 390, height: 800 }, undefined, 'no-preference');
+  const { page, writes } = await deskPage(t, { width: 390, height: 800 }, undefined, 'no-preference');
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await page.goto(origin + '?tab=backlog');
@@ -1077,6 +1103,18 @@ test('a record on a phone keeps the keyboard, and going back returns it to the s
   await page.locator('.o-dim').dblclick({ position: { x: 25, y: 30 } });
   await page.getByRole('button', { name: 'Show details' }).waitFor();
   assert.equal(await page.locator('.o-task').count(), 1);
+  // A list opens under or over its line also in a low window, so a second tap there closes it and picks nothing.
+  await page.setViewportSize({ width: 360, height: 540 });
+  await page.getByRole('button', { name: 'Show details' }).click();
+  const status = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Status: To do' }), list = page.getByRole('menu');
+  await status.click();
+  await list.waitFor();
+  await page.waitForTimeout(600);
+  await page.mouse.click(...await status.evaluate(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [x + width / 2, y + height / 2]; }));
+  await list.waitFor({ state: 'detached' });
+  assert.deepEqual(writes, []);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 800 });
   await page.getByRole('button', { name: 'Edit description' }).click();
   await page.getByRole('menuitem', { name: 'Paragraph' }).waitFor();
   await page.getByRole('button', { name: 'Back to Backlog' }).click();
@@ -1202,6 +1240,15 @@ test('a right click changes one task or every picked one, and Undo follows a cha
   await page.keyboard.press('p');
   await page.getByRole('menuitemradio', { name: 'Low' }).click();
   assert.deepEqual(await saved(1, 'priority'), [['u-B-2', 'Low']]);
+  // As its list closes, the focus goes back to where it was, and the next key still changes the row under the pointer.
+  await row('Plain task').getByRole('link').focus();
+  await row('Another task').hover();
+  for (const [name, value] of [['Rae', 'Rae'], ['Nobody', null]]) {
+    await page.keyboard.press('a');
+    await page.getByRole('menuitemradio', { name }).press('Enter');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    assert.deepEqual(await saved(1, 'assignee'), [['u-B-2', value]]);
+  }
   // D does what Done in the bar does: nothing stays picked for the next change.
   for (const title of ['Plain task', 'Another task']) await page.getByRole('button', { name: 'Select ' + title }).click();
   await bar.waitFor();

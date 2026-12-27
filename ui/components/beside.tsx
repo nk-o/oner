@@ -11,8 +11,8 @@ import { usePanel } from './store';
 
 // Its own width, and the least it leaves beside it: the page, and the notes while they are open.
 const width = 312, least = (notes: boolean) => width + (notes ? 900 : 700);
-/** Whether both fit before the page is there to be measured. */
-export const fitsAtFirst = (side: number) => innerWidth - (innerWidth <= 760 ? 0 : side) >= least(kept('notes') === 'on');
+/** Whether all of it fits before the page is there to be measured. */
+export const fitsAtFirst = (side: number, notes: boolean) => innerWidth - (innerWidth <= 760 ? 0 : side) >= least(notes);
 export const wantedAtFirst = () => kept('beside') !== 'off';
 
 function useRoom(notes: boolean) {
@@ -79,14 +79,17 @@ export function Beside() {
       behind.forEach(node => node.inert = false);
       removeEventListener('keydown', key, true);
       side.removeEventListener('click', led);
-      if (side.inert) toggle.current?.focus({preventScroll: true});
+      // A record opened from it has the keyboard already.
+      if (side.inert && (document.activeElement === document.body || side.contains(document.activeElement))) toggle.current?.focus({preventScroll: true});
     };
   }, [lifted]);
-  const label = shown ? 'Hide details' : 'Show details';
+  // Put away, it gives the keyboard back to its button, which is no reason to explain the button.
+  const [before, keep] = useState(lifted), label = shown ? 'Hide details' : 'Show details';
+  useEffect(() => keep(lifted), [lifted]);
   return <>
     {/* A press beside puts away one thing at a time: first what opened from the sidebar, then the sidebar. */}
     {lifted && <button type="button" className="o-dim" tabIndex={-1} aria-label="Hide details" onPointerDownCapture={() => { held.current = overlaid(); }} onClick={event => { if (!held.current && !stays()) { single(event); lower(); } held.current = false; }}/>}
     <aside ref={aside} id="beside" className="o-beside" aria-label="Details" tabIndex={-1} data-docked={fits || undefined} data-open={shown || undefined} inert={!shown}>
       <div className="o-beside-in" ref={setBox}/>{lifted && <Toast/>}</aside>
-    <Tip label={label}><button ref={toggle} type="button" className="o-round o-toggle" aria-label={label} aria-expanded={shown} aria-controls="beside" onClick={() => { if (!shown || !stays()) turn(); }}><PanelRight size={18}/></button></Tip></>;
+    <Tip label={label} disabled={before && !lifted}><button ref={toggle} type="button" className="o-round o-toggle" aria-label={label} aria-expanded={shown} aria-controls="beside" onClick={() => { if (!shown || !stays()) turn(); }}><PanelRight size={18}/></button></Tip></>;
 }

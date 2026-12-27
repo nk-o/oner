@@ -3,7 +3,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactEl
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { useGroupWritable } from './about';
-import { Modal, overlaid, Pop, single, Tip, useSend } from './controls';
+import { Modal, overlaid, Pop, Refused, single, Tip, useSend } from './controls';
 import { useDesk, useToastHeight } from './desk';
 import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
@@ -67,7 +67,7 @@ function TeamOrder({scope, what, close}: Asked & {close: () => void}) {
   }); }}>
     <p>{what === 'share' ? `Everyone in ${workspace(scope)!.name} will start from your order and your groups. What people moved for themselves stays where they put it.` :
       'Your list goes back to the team’s order.' + (!mine.length ? '' : mine.length === 1 ? ` Your group ${mine[0]} is deleted; its projects stay.` : ` Your groups ${mine.join(', ')} are deleted; their projects stay.`)}</p>
-    {error && <p role="alert">{error}</p>}
+    <Refused error={error}/>
     <div className="actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
       {/* Not disabled while it works: that would drop the focus, and a second press does nothing. */}
       <button type="submit" className="primary" aria-busy={busy}>{busy ? 'Saving…' : what === 'share' ? 'Set for the team' : 'Go back'}</button></div>

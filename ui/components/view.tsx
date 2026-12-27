@@ -23,6 +23,8 @@ let look: Look = {at: '', only: '', by: kept('sort') ?? '', group: kept('group')
 const heard = new Set<() => void>();
 const subscribe = (hear: () => void) => { heard.add(hear); return () => { heard.delete(hear); }; };
 const put = (next: Partial<Look>) => { look = {...look, ...next}; for (const hear of heard) hear(); };
+/** Whether the backlog stands in columns, known before its data. */
+export const inColumns = () => place.tab === 'backlog' && look.group === 'columns';
 const where = (at = place) => JSON.stringify([at.project, at.group, at.tab, !!at.archive, at.person, at.team]);
 
 export function useView() {

@@ -89,15 +89,22 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   assert.deepEqual(await page.getByRole('dialog', { name: 'Shared tools of Plugins' }).getByRole('link').allTextContents(), ['TToolkit']);
   await page.keyboard.press('Escape');
 
-  // Removed by mistake, a link comes back with its note, in a low window too, where the card reaches down to the message. A refused change says why and leaves what was there.
+  // Removed by mistake, a link comes back with its note, in a low window too, where the card reaches down to the message, and beside open notes, which move the message to the card.
+  // A refused change says why and leaves what was there.
   await details('Gallery');
-  await page.setViewportSize({ width: 1280, height: 480 });
-  await linked();
   const drop = async () => { await about.getByRole('button', { name: 'Edit the link to Toolkit' }).click(); await about.getByRole('button', { name: 'Remove' }).click(); };
-  await drop();
-  await until(() => !saved('Gallery').related, 'the link is gone');
-  await toast.getByRole('button', { name: 'Undo' }).click();
-  await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the link is back with its note');
+  const notes = page.getByRole('button', { name: 'Notes', exact: true });
+  await notes.click();
+  for (const width of [1640, 1280]) {
+    await page.setViewportSize({ width, height: 480 });
+    if (width === 1280) await notes.click();
+    await linked();
+    await drop();
+    await until(() => !saved('Gallery').related, 'the link is gone');
+    await toast.getByRole('button', { name: 'Undo' }).click();
+    await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the link is back with its note');
+    if (width === 1640) await page.keyboard.press('Escape');
+  }
   await lost();
   await drop();
   await toast.getByRole('alert').or(toast).first().waitFor();
@@ -118,10 +125,12 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
   await about.getByRole('checkbox', { name: 'Required' }).check();
   // Refused, it says why beside the words and leaves the keyboard on Save. A window made low, as by the keyboard of a phone, keeps all of it in sight.
-  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.setViewportSize({ width: 1280, height: 260 });
   await lost();
   await about.getByRole('button', { name: 'Save' }).click();
-  await about.locator('form').getByRole('alert').waitFor();
+  const refused = about.locator('form').getByRole('alert');
+  await refused.waitFor();
+  await until(() => refused.evaluate(e => { const { top, bottom } = e.getBoundingClientRect(), card = e.closest('.o-flyout').getBoundingClientRect(); return top >= card.top && bottom <= card.bottom; }), 'why it was refused is in sight');
   assert.equal(await about.getByRole('textbox', { name: 'Rule' }).inputValue(), 'Check on a phone');
   await until(() => page.evaluate(() => document.activeElement.textContent === 'Save'), 'the keyboard is still on Save');
   await page.keyboard.press('Enter');
@@ -198,6 +207,7 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await toast.getByText('Unsaved changes in Plugins').waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Group name' }).inputValue(), 'Add-ons');
   await page.getByRole('button', { name: 'Cancel' }).click();
+  await toast.waitFor({ state: 'hidden', timeout: 1500 });
   await nav.getByRole('link', { name: 'Plugins, 2 projects' }).click();
   await menu('Plugins', 'Group settings');
   await page.getByRole('button', { name: 'Delete group' }).click();
@@ -288,6 +298,11 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await about.getByRole('button', { name: 'Remove' }).tap();
   await side.getByRole('button', { name: 'Undo' }).tap();
   await until(() => projects().projects.find(p => p.id === frames).usesFor?.[glue] === 'Holds the corners', 'the link is back');
+  // What can be linked shows with the field that finds it, also at the end of a long card.
+  await about.getByRole('button', { name: 'Add a project it uses' }).tap();
+  const found = about.getByRole('button', { name: 'Personal' });
+  await until(() => found.evaluate(e => { const { bottom } = e.getBoundingClientRect(); return bottom <= e.closest('.o-flyout').getBoundingClientRect().bottom; }), 'the projects found are in sight');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await about.waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');

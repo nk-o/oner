@@ -125,6 +125,7 @@ test('the prompt can still be copied by hand without clipboard access', {
   assert.equal(await manual.inputValue(), 'Study TEST-42 and start implementation.\n' + page.url() + '\nhttps://example.test/guide');
   await page.keyboard.press('Escape');
   await manual.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Copy prompt for an agent');
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
   assert.deepEqual(errors, []);

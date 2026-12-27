@@ -196,6 +196,7 @@ test('a record takes the page and returns to the same place in the list', browse
   const plans = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: /^(Spring|Summer)/ }), order = async () => (await plans.allTextContents()).map(text => text.slice(0, 6));
   await plans.first().waitFor();
   assert.deepEqual(await order(), ['Summer', 'Spring']);
+  await page.setViewportSize({ width: 1920, height: 340 });
   await plans.last().press('Enter');
   await page.locator('.o-flyout').getByRole('link', { name: two }).press('Enter');
   await title.waitFor();
@@ -206,6 +207,16 @@ test('a record takes the page and returns to the same place in the list', browse
   await title.waitFor({ state: 'detached' });
   assert.deepEqual(await order(), ['Spring', 'Summer']);
   assert.equal(await focused(plans.first()), true);
+  await until(() => plans.first().evaluate(e => { const { top, bottom } = e.getBoundingClientRect(); return top >= 72 && bottom <= innerHeight; }), 'the plan is in sight');
+  // A sidebar that lies over the page leaves the keyboard to the record it opened, and one press of Escape goes back.
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.getByRole('button', { name: 'Show details' }).press('Enter');
+  await plans.first().press('Enter');
+  await page.locator('.o-flyout').getByRole('link', { name: two }).press('Enter');
+  await title.waitFor();
+  await until(() => focused(record.locator('article')), 'the keyboard is on the text');
+  await page.keyboard.press('Escape');
+  await title.waitFor({ state: 'detached' });
 });
 
 test('a team record keeps keyboard focus through loading and hides the names of agent records', browser, async t => {

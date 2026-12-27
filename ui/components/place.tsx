@@ -1,5 +1,5 @@
 // What stands beside a list: where the person is, whose and which work the list shows, and what there is to know about the project, the group or all of them.
-import { useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Layers, Pencil, Plus } from 'lucide-react';
 import { closed, isDocument, ruling } from '../project-model.mjs';
 import { EditRepository, LinkedProject, Note, useGroupWritable, useGuidance, useWritable, type Repository, type SaveRepository } from './about';
@@ -78,7 +78,9 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
   const words = query?.trim().toLowerCase() ?? '', free = projects.filter(p => p.scope === project.scope && p.id !== project.id && !project.related?.includes(p.id) && p.name.toLowerCase().includes(words)).slice(0, 6);
   const save = (to: Project, note: string | null) => amend(project, {uses: {[to.id]: note}}), failed = (error: unknown) => show({text: (error as Error).message, alert: true});
   const undoable = (sent: Promise<unknown>, text: string, undo: () => Promise<unknown>) => void sent.then(() => show({text, undo: () => { show(null); undo().catch(failed); }}), failed);
-  const stop = () => find(undefined);
+  const stop = () => find(undefined), found = useRef<HTMLDivElement>(null);
+  // What is found stands under the field, which may be at the very end of the card.
+  useLayoutEffect(() => { found.current?.scrollIntoView({block: 'nearest'}); }, [query]);
   function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); undoable(save(to, ''), 'Linked to ' + to.name, () => save(to, null)); }
   function drop(to: Project) { const note = said(to); edit(undefined); undoable(save(to, null), 'No longer linked to ' + to.name, () => save(to, note)); }
   return <>
@@ -86,7 +88,7 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
     {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => save(p, note)} close={() => edit(undefined)}/> :
       <LinkedProject key={p.id} to={p} note={said(p)} edit={writable && <Edit aria-label={'Edit the link to ' + p.name} onClick={() => { if (!editing || !stays()) edit(p.id); }}/>}/>)}
     {writable && (query === undefined ? <Missing ref={adder} label="Add a project it uses" onClick={() => { if (!stays()) find(''); }}/> :
-      <div className="o-find"><input type="search" autoFocus aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}
+      <div ref={found} className="o-find"><input type="search" autoFocus aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && free[0]) { event.preventDefault(); add(free[0]); } if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); stop(); } }}/>
         {free.map(p => <button key={p.id} type="button" onClick={() => add(p)}><Mark id={p.id}/><span>{p.name}</span></button>)}{!free.length && <small>{words ? 'No other project with this name' : 'No other project to link'}</small>}</div>)}
     {!!usedBy.length && <h4>Used by</h4>}{usedBy.map(o => <LinkedProject key={o.id} to={o} note={o.usesFor?.[project.id]}/>)}</>;

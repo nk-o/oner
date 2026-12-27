@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, Check, Plus } from 'lucide-react';
 import { ruling } from '../project-model.mjs';
-import { Picker, single, Tip, useSend } from './controls';
+import { Picker, Refused, single, Tip, useSend } from './controls';
 import { useDesk } from './desk';
 import { Glyph, type GlyphName } from './glyphs';
 import { LogoButton } from './images';
@@ -49,7 +49,7 @@ export function NewProject({done}: {done: () => void}) {
     {team && <Access key={scope} team={team} scope={scope} value={members} set={setMembers} busy={busy}/>}
     <button type="submit" className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create'}</button>
     {name && <button type="button" className="o-cancel" disabled={busy} onClick={close}>Cancel</button>}
-    {error && <p role="alert">{error}</p>}
+    <Refused error={error}/>
     <button type="button" className="o-new-group" disabled={busy || !!scope && !team} onClick={event => {
       if (stays(event.currentTarget.form!)) return;
       single(event);
@@ -108,7 +108,7 @@ export function Manage({project, node, writable, rail, telling, done}: {project?
       {shared && <Access team={team} scope={target.scope} value={members.value} set={members.change} busy={busy}/>}
       <button type="submit" className="primary" disabled={busy || !name.value.trim() || !told && !opened}>{busy ? 'Saving…' : 'Save changes'}</button>
       {(told || opened) && <button type="button" className="o-cancel" disabled={busy} onClick={() => { if (!rail) done(); else { name.reset(); description.reset(); } }}>Cancel</button>}
-      {error && <p role="alert">{error}</p>}</form>}
+      <Refused error={error}/></form>}
     {node && <GroupAccess node={node} team={team} writable={writable}/>}
     {rail && group && !group.personal && (writable || !!Object.keys(group.rules).length) && <section className="o-group-rules"><h3>Rules for agents</h3>
       <Rules rules={group.rules} hint="What agents do in every project here" save={writable ? rules => edit(group.id, {rules}) : undefined}/></section>}

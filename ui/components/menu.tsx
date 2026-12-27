@@ -12,6 +12,7 @@ import { useFields, type Field } from './fields';
 import { Glyph } from './glyphs';
 import { archived, opened, place, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Cover, seat, useShelf, type Node } from './shelf';
+import { usePanel } from './store';
 
 function Links({item}: {item: RecordItem}) {
   const {copy} = useDesk(), links = useLinks();
@@ -112,16 +113,20 @@ function Chooser({asking: {key, list, row}, close}: {asking: Asking; close: () =
 
 /** Changes a record without opening it or a menu: the row under the pointer or the keyboard, the picked ones, or the open record. */
 function Keys() {
-  const {items, item: shown} = useProjects(), {chosen, clear, canEdit, set} = useDesk();
+  const {items, item: shown} = useProjects(), {chosen, clear, canEdit, set} = useDesk(), page = usePanel(state => state.page);
   const [asking, ask] = useState<Asking>();
   const run = useRef<(event: KeyboardEvent) => void>(() => {});
-  // Whether the keyboard came to its row after the pointer last moved. A pointer that only rests on another row does not mean that one.
-  const led = useRef(false);
+  // The record whose row the keyboard came to, and whether the pointer has moved since. A pointer that only rests on another row does not mean that one.
+  const led = useRef<{to?: string; last?: boolean}>({});
+  // Where the pointer rests since the open record came, or was scrolled, under it. Until it moves on from there a letter means the record, not a subtask that came to lie there.
+  const rest = useRef<{x?: number; y?: number}>(undefined);
+  useEffect(() => { rest.current = {}; }, [page]);
   run.current = event => {
     const letter = letterOf(event), field = letters[letter];
     if (!field && letter !== 'd' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || overlaid() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
-    const held = document.activeElement?.closest<HTMLElement>(rowAt());
-    const picked = chosen.size && !opened, row = picked ? null : led.current && held || (document.querySelector<HTMLElement>(rowAt() + ':hover') ?? held);
+    // A press, or a menu that closed, may leave the focus on a subtask while the person is back at the record.
+    const {to, last} = led.current, at = document.activeElement?.closest<HTMLElement>(rowAt()), held = !opened || at?.dataset.record === to ? at : null, under = opened && rest.current ? null : document.querySelector<HTMLElement>(rowAt() + ':hover');
+    const picked = chosen.size && !opened, row = picked ? null : last && held || under || held;
     const list = items.filter(i => canEdit(i) && (picked ? chosen.has(recordKey(i)) : recordKey(i) === row?.dataset.record));
     // A subtask that cannot be changed does not pass the key on to the record around it.
     if (row && !list.length) return;
@@ -136,15 +141,24 @@ function Keys() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => run.current(event);
     let typed = false;
-    // A list that moves under a pointer that rests also sends it a move, one of no length.
     const reach = (event: Event) => {
-      if (event.type === 'focusin') led.current = typed;
-      else if (event.type === 'keydown') typed = true;
-      else if (event.type === 'pointerdown' || (event as PointerEvent).movementX || (event as PointerEvent).movementY) led.current = typed = false;
+      const {type} = event, {clientX: x, clientY: y, movementX, movementY} = event as PointerEvent;
+      // A list or the search gives the focus back as it closes, which brings the keyboard to no other row.
+      if (type === 'focusin') { const row = typed && (event.target as Element).closest?.<HTMLElement>(rowAt()); if (row) led.current = {to: row.dataset.record, last: true}; }
+      else if (type === 'keydown') { typed = !overlaid(); if (typed && /^(Arrow|Page|Home|End| )/.test((event as KeyboardEvent).key)) rest.current = {}; }
+      else if (type === 'wheel') rest.current = {};
+      // A list that moves under a pointer that rests also sends it a move, one of no length.
+      else if (type === 'pointerdown' || movementX || movementY) {
+        typed = false;
+        led.current = type === 'pointerdown' ? {} : {...led.current, last: false};
+        // A hand that only holds the mouse does not point at anything.
+        const at = rest.current;
+        if (at && (type === 'pointerdown' || Math.hypot(x - (at.x ??= x - movementX), y - (at.y ??= y - movementY)) > 8)) rest.current = undefined;
+      }
     };
-    const kinds = ['focusin', 'keydown', 'pointerdown', 'pointermove'];
+    const kinds = ['focusin', 'keydown', 'wheel', 'pointerdown', 'pointermove'];
     addEventListener('keydown', key);
-    for (const kind of kinds) addEventListener(kind, reach, true);
+    for (const kind of kinds) addEventListener(kind, reach, {capture: true, passive: true});
     return () => { removeEventListener('keydown', key); for (const kind of kinds) removeEventListener(kind, reach, true); };
   }, []);
   // The row stays lit while its value is picked, so it is plain what will change.

@@ -1,6 +1,6 @@
 // The parts of a project's details edited beside the sidebar.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Tip, useSend } from './controls';
+import { Refused, Tip, useSend } from './controls';
 import { placePath, type Group, type Project, type Rule } from './model';
 import { repositoryName } from '../project-model.mjs';
 import { Tie } from './overview';
@@ -38,7 +38,7 @@ export function Note({to, was, drop, save, close}: {to: Project; was: string; dr
     <div><Mark id={to.id}/><b>{to.name}</b><button type="button" className="o-drop" disabled={busy} onClick={drop}>Remove</button></div>
     <input autoFocus aria-label={'What ' + to.name + ' is for here'} placeholder="What it is for here, optional" maxLength={200} value={note} onChange={event => set(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape' && note.trim() === was) { event.stopPropagation(); event.preventDefault(); close(); } }}/>
-    <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>{error && <p role="alert">{error}</p>}</form>;
+    <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><Refused error={error}/></form>;
 }
 
 export type Repository = {name: string; role?: string; url?: string};
@@ -57,7 +57,7 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
     <input autoFocus={!!repo} aria-label="What it holds" placeholder="What it holds, optional" maxLength={100} value={role} onChange={event => setRole(event.target.value)}/>
     <div className="actions">{repo && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}<button type="button" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !repo && !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
-    {error && <p role="alert">{error}</p>}</form>;
+    <Refused error={error}/></form>;
 }
 
 type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; role: string}[]; tasks: {goal: string; repo: string; status: string; next?: string}[]};
