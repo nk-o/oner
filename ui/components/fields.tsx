@@ -13,14 +13,14 @@ export type Option = {value: string; label: string; icon?: ReactNode; words?: st
 export type Field = {key: string; label: string; letter?: string; value: string; text: string; icon: ReactNode; empty: string; groups: Option[][]; set: (value: string) => void; find?: boolean; custom?: boolean};
 const mixed = '-';
 
-/** The people every one of these records can be given to: they differ between workspaces. */
+/** The people every one of these records can be given to: those who see it. */
 function useShared(list: RecordItem[]) {
-  const {roster} = useProjects();
-  return list.map(i => roster(i.scope)).reduce((shared, names) => shared.filter(name => names.includes(name)), roster(list[0]?.scope));
+  const {readers, projectFor} = useProjects();
+  return list.map(i => readers(i.scope, projectFor(i.project), !!i.visibleTo)).reduce((shared, names) => shared.filter(name => names.includes(name)));
 }
 
 export function useFields(list: RecordItem[], done?: () => void) {
-  const {items, projectLabel, projectFor, subtasks, parentOf} = useProjects();
+  const {items, roster, projectLabel, projectFor, subtasks, parentOf} = useProjects();
   const {set, isMe, writable} = useDesk();
   const names = useShared(list).toSorted((a, b) => Number(isMe(b)) - Number(isMe(a)));
   const [item] = list, sections = useSections(item.project);
@@ -36,9 +36,10 @@ export function useFields(list: RecordItem[], done?: () => void) {
   const status = field('status', 'Status', state, value => <Status value={value || 'Backlog'}/>, groups.map(values => values.map(value => ({value, label: value, icon: <Status value={value}/>, digit: String(at.indexOf(value) + 1)}))), {letter: 'S'});
   const priority = field('priority', 'Priority', shared(i => priorityLevel(i.priority) ?? ''), value => <Priority value={value}/>,
     [priorities.map((value, n) => ({value, label: value, icon: <Priority value={value}/>, digit: String(n + 1)})), [{value: '', label: 'No priority', icon: <Priority value=""/>, digit: '0'}]], {letter: 'P', empty: 'Set priority'});
-  const face = (name: string) => name && names.includes(name) ? <Initial name={name} scope={item.scope}/> : <Glyph name="person"/>;
+  // Whoever had it before the project was shown to fewer keeps their name on it.
+  const inside = (name: string) => roster(item.scope).includes(name), face = (name: string) => inside(name) ? <Initial name={name} scope={item.scope}/> : <Glyph name="person"/>;
   const assignee = field('assignee', 'Assignee', shared(i => i.assignee ?? ''), face, [options(names, face).map((o, n) => ({...o, digit: n < 9 ? String(n + 1) : undefined})), [{value: '', label: 'Nobody', icon: <Glyph name="person"/>, digit: '0'}]], {letter: 'A', empty: 'Assign', find: names.length > 8});
-  if (assignee.value && assignee.value !== mixed && !names.includes(assignee.value)) assignee.text = 'Outside team';
+  if (assignee.value && assignee.value !== mixed && !inside(assignee.value)) assignee.text = 'Outside team';
 
   // A team record moves only among the projects of its own workspace.
   const places = writable.filter(p => !item.scope || p.scope === item.scope), here = projectFor(item.project);

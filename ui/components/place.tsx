@@ -72,20 +72,21 @@ function Repositories({list, save, adder}: {list: Repository[]; save?: SaveRepos
 
 /** The projects it uses and those that use it, each with a few words on what for. A link is kept once, by the project that uses the other. */
 function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[]; writable: boolean}) {
-  const {projects} = useProjects(), {show} = useDesk(), {amend, stays} = useShelf();
+  const {projects} = useProjects(), {failed, undoable, unsay} = useDesk(), {amend, stays} = useShelf();
   const [query, find] = useState<string>(), {editing, edit, adder} = useOneForm();
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
   const words = query?.trim().toLowerCase() ?? '', free = projects.filter(p => p.scope === project.scope && p.id !== project.id && !project.related?.includes(p.id) && p.name.toLowerCase().includes(words)).slice(0, 6);
-  const save = (to: Project, note: string | null) => amend(project, {uses: {[to.id]: note}}), failed = (error: unknown) => show({text: (error as Error).message, alert: true});
-  const undoable = (sent: Promise<unknown>, text: string, undo: () => Promise<unknown>) => void sent.then(() => show({text, undo: () => { show(null); undo().catch(failed); }}), failed);
+  const save = (to: Project, note: string | null) => amend(project, {uses: {[to.id]: note}}), fresh = (to: Project) => 'Linked to ' + to.name;
   const stop = () => find(undefined), found = useRef<HTMLDivElement>(null);
   // What is found stands under the field, which may be at the very end of the card.
   useLayoutEffect(() => { found.current?.scrollIntoView({block: 'nearest'}); }, [query]);
-  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); undoable(save(to, ''), 'Linked to ' + to.name, () => save(to, null)); }
-  function drop(to: Project) { const note = said(to); edit(undefined); undoable(save(to, null), 'No longer linked to ' + to.name, () => save(to, note)); }
+  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); save(to, '').then(() => undoable(fresh(to), () => save(to, null)), failed); }
+  function drop(to: Project) { const note = said(to); edit(undefined); save(to, null).then(() => undoable('No longer linked to ' + to.name, () => save(to, note)), failed); }
+  // From here on Undo of the link would take these words along.
+  const write = (to: Project, note: string) => save(to, note).then(() => unsay(fresh(to)));
   return <>
     {!uses.length && !usedBy.length && <p>A library, a service or a site this project relies on.</p>}
-    {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => save(p, note)} close={() => edit(undefined)}/> :
+    {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => write(p, note)} close={() => edit(undefined)}/> :
       <LinkedProject key={p.id} to={p} note={said(p)} edit={writable && <Edit aria-label={'Edit the link to ' + p.name} onClick={() => { if (!editing || !stays()) edit(p.id); }}/>}/>)}
     {writable && (query === undefined ? <Missing ref={adder} label="Add a project it uses" onClick={() => { if (!stays()) find(''); }}/> :
       <div ref={found} className="o-find"><input type="search" autoFocus aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}

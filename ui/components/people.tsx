@@ -3,7 +3,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { Pop, Tip } from './controls';
 import { useDesk } from './desk';
 import { Flyout } from './flyout';
-import { others, place, placePath, useProjects } from './model';
+import { place, placePath, useProjects } from './model';
 import { Initial } from './rows';
 
 export function useMedia(query: string) {
@@ -17,14 +17,12 @@ export function useMedia(query: string) {
 /** `bar` stands in the top bar, where a phone has room only for the person already picked. */
 export function People({bar}: {bar?: boolean}) {
   const phone = useMedia('(max-width: 760px)');
-  const {project, group, roster, workspace, workspaces, projects, account, me, personSuffix} = useProjects();
+  const {project, group, readers, workspaces, projects, account, me, personSuffix} = useProjects();
   const {isMe} = useDesk();
   const scopeOfList = project ?? group;
   const scopes = scopeOfList ? [scopeOfList.scope] : [...Object.keys(workspaces), ...(projects.some(p => !p.scope) ? [undefined] : [])];
   // A project shown to some has the work of those alone.
-  const seen = project && others(project, workspace(project.scope));
-  const list = scopes.flatMap(scope => roster(scope).flatMap(name => {
-    if (seen && workspace(scope)?.writer !== name && !seen.some(m => m.name === name)) return [];
+  const list = scopes.flatMap(scope => readers(scope, project).flatMap(name => {
     // A local profile and its signed-in account represent one person. Namesakes in other teams do not.
     const self = name === me && name === account?.name;
     if (!scopeOfList && !scope && self) return [];

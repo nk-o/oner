@@ -73,6 +73,7 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await details('Gallery');
   await link('Toolkit', 'Build and tests');
   await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the note is saved');
+  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0, 'Undo of the link would take the note along');
   assert.equal(await nav.getByRole('button', { name: 'Shared tools' }).count(), 0, 'one of two is not shared');
   await about.getByRole('link', { name: 'Toolkit' }).click();
   await side.locator('.o-ref', { hasText: 'Toolkit' }).waitFor();
@@ -155,6 +156,20 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('button', { name: 'Cancel' }).click();
   const { rules, links } = saved('Gallery');
   assert.deepEqual([Object.values(rules), links], [[{ text: 'Check on a phone', mandatory: true }], [{ title: 'github.com/acme/gallery', url: 'https://github.com/acme/gallery', role: 'Free plugin' }]]);
+  // Removed by mistake, each comes back as it was.
+  await side.getByRole('button', { name: 'Edit github.com/acme/gallery' }).click();
+  await about.getByRole('button', { name: 'Remove' }).click();
+  await until(() => !saved('Gallery').links.length, 'the repository is gone');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await repo.waitFor();
+  await side.getByRole('button', { name: 'Rules for agents' }).click();
+  await about.getByRole('button', { name: 'Check on a phone' }).click();
+  await about.getByRole('button', { name: 'Remove' }).click();
+  await until(() => !Object.keys(saved('Gallery').rules).length, 'the rule is gone');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
+  assert.deepEqual([saved('Gallery').rules, saved('Gallery').links], [rules, links]);
+  await page.keyboard.press('Escape');
 
   await side.getByRole('button', { name: 'Project settings' }).click();
   await side.getByRole('textbox', { name: 'What it is for' }).fill('Photo layouts');

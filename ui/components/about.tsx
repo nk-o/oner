@@ -1,6 +1,7 @@
 // The parts of a project's details edited beside the sidebar.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Refused, Tip, useSend } from './controls';
+import { useDesk } from './desk';
 import { placePath, type Group, type Project, type Rule } from './model';
 import { repositoryName } from '../project-model.mjs';
 import { Tie } from './overview';
@@ -44,11 +45,12 @@ export function Note({to, was, drop, save, close}: {to: Project; was: string; dr
 export type Repository = {name: string; role?: string; url?: string};
 export type SaveRepository = (repos: Record<string, {role?: string} | null>) => Promise<unknown>;
 export function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: SaveRepository; close: () => void}) {
-  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), dirty = !!name || role !== (repo?.role ?? '');
+  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), {undoable} = useDesk(), dirty = !!name || role !== (repo?.role ?? '');
   // Added once more, a repository would lose what is said about it.
   const put = (value: {role?: string} | null) => void send(async () => {
     if (!repo && others.includes(repositoryName(name) ?? '')) throw new Error('This project already has this repository.');
     await save({[repo?.name ?? name.trim()]: value});
+    if (repo && !value) undoable('Repository removed', () => save({[repo.name]: {role: repo.role ?? ''}}));
     close();
   });
   const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
