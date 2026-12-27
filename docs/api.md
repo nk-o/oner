@@ -232,9 +232,9 @@ for one account never writes as another. Oner Cloud answers only team changes.
 ### Team chats
 
 Every request carries `action` and `team`, including reads. Cloud requires the app origin and a
-member session or a local Oner grant with explicit chat consent. The local sign-in asks for
-`scope=chats`; declining this optional permission or using a previous grant leaves projects
-available without chats. The local server forwards the request after
+member session or a local Oner grant with chat access. Signing in to the local app includes
+`scope=chats` without a separate checkbox. Older project-only grants still need a new sign-in;
+an agent grant cannot gain access by refreshing. The local server forwards the request after
 checking the profile and account. The project snapshot, record comments and agent tools never
 carry chat history. A direct conversation belongs to its two members, including in search and
 when following a link. A missing or inaccessible room or message answers 404.
@@ -242,6 +242,7 @@ when following a link. A missing or inaccessible room or message answers 404.
 | Action | Fields and result |
 | --- | --- |
 | `list` | `{ rooms }` includes `general`, team channels and this member's direct conversations. |
+| `unread` | `{ feeds: [{ room, channel?, thread?, count, latest }] }` for incoming unread messages, newest feed first. `channel` is absent in DMs, `thread` is the root id for replies and `latest` is the newest unread incoming id. No message text. |
 | `channel` | `operation` (UUID), `name` (1 to 60 characters after trimming) creates a team channel and returns `{ room }`. |
 | `direct` | `peer` (member id) returns `{ room }`, reusing the same conversation from either side. |
 | `history` | `room`, `thread?` and at most one of `before`, `after`, `around` return a page in chronological order. Without a cursor it ends at the latest message. |

@@ -66,6 +66,23 @@ test('sign-in stores the session privately, and signed out nothing leaves the co
   assert.equal((await fetch(`${f.url}/api/me`, { headers: { authorization: `Bearer ${session.accessToken}` } })).status, 401);
 });
 
+test('a sign-out while reconnecting also stops the browser reporting success', async t => {
+  const f = await fixture(t);
+  await f.signIn();
+  const attempt = f.run('--input-type=module', ['-e', `
+    import { login, logout } from ${JSON.stringify(resolve('panel/cloud.mjs'))};
+    const browser = Promise.withResolvers();
+    const loginResult = login({ open: browser.resolve, log() {} }).catch(error => error.code);
+    const { redirect } = await (await fetch(await browser.promise)).json();
+    logout();
+    console.log(await (await fetch(redirect)).text(), await loginResult);
+  `]);
+  assert.equal(attempt.status, 0, attempt.stderr);
+  assert.match(attempt.stdout, /session_expired/);
+  assert.doesNotMatch(attempt.stdout, /Signed in to Oner/);
+  assert.equal(existsSync(join(f.home, '.oner/cloud/session.json')), false);
+});
+
 for (const action of ['sign out', 'sign in again', 'sign in after revocation']) test(`a late refresh cannot undo ${action}`, async (t) => {
   const f = await fixture(t, { holdRefresh: true });
   await f.signIn();

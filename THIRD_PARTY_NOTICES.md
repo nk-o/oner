@@ -1,13 +1,13 @@
 # Third-party notices
 
-Parts of oner are adapted from the projects below. Every adapted file was rewritten here, so it
-is a modified version of the original. Those parts stay under the original project's license.
+Parts of Oner are adapted from the projects below and retain their original licenses.
 
 | Project | License | Copyright | Adapted into |
 | --- | --- | --- | --- |
 | [shadcn/ui](https://github.com/shadcn-ui/ui) | MIT | Copyright (c) 2023 shadcn | Popover and Select in `ui/components/controls.tsx` |
+| [Minimal 1.0.0](https://audio.raphaelsalaja.com/library/minimal) | MIT | Copyright (c) 2026 Raphael Salaja | Hover rendered to `desktop/Message.wav` with `@web-kits/audio` 0.2.0 |
 
-The project above is used under this notice:
+Both projects are used under this notice:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software
 > and associated documentation files (the "Software"), to deal in the Software without

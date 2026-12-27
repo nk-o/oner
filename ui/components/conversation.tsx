@@ -6,6 +6,7 @@ import { CreateFromMessage } from './chat-task';
 import { Refused, useSend } from './controls';
 import { useDesk } from './desk';
 import { useProjects } from './model';
+import { desktop } from './settings-desktop';
 import { navigate } from './store';
 
 type Cursor = {before?: number; after?: number; around?: number};
@@ -120,28 +121,37 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     const through = reached.current;
     if (through <= read.current) return;
     read.current = through;
-    void call({action: 'read', room: room.id, thread, through}).then(refresh).catch(() => {
+    void call({action: 'read', room: room.id, thread, through}).then(() => {
+      desktop?.refreshChats();
+      void refresh();
+    }).catch(() => {
       if (read.current === through) read.current = 0;
     });
   }
   function scroll() {
     const el = feed.current;
-    if (!active || !el?.clientHeight || document.hidden) return;
+    if (!active || !el?.clientHeight || document.hidden) return false;
     end.current = bottom(el);
     stay(!end.current);
+    if (desktop && !document.hasFocus()) return false;
     const first = stream?.firstUnread;
     if (end.current && first && stream.unread && last >= first && page && page.messages[0].id <= Math.max(first, reached.current)) {
       reached.current = Math.max(reached.current, last);
       acknowledge();
     }
+    return end.current;
   }
   // A successful directory poll also retries an acknowledgement lost while offline.
   useEffect(() => { acknowledge(); }, [room]);
   useLayoutEffect(() => {
     if (!active || !page) return;
     const el = feed.current!;
+    const report = () => {
+      const visible = scroll();
+      desktop?.readingChat(version, room.id, thread, visible && !failure && !page.newer);
+    };
     const place = () => {
-      if (!el.clientHeight) return;
+      if (!el.clientHeight) return report();
       const p = position.current;
       if (typeof p === 'number') {
         const row = el.querySelector<HTMLElement>(`[data-message="${p}"]`);
@@ -150,14 +160,22 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       } else if (p && p !== 'end') el.scrollTop = p.top + (p.height ? el.scrollHeight - p.height : 0);
       else if (p === 'end' || end.current && !page.newer) el.scrollTop = el.scrollHeight;
       position.current = null;
-      scroll();
+      report();
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(el);
-    document.addEventListener('visibilitychange', scroll);
-    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', scroll); };
-  }, [page, active, stream?.unread]);
+    document.addEventListener('visibilitychange', report);
+    addEventListener('focus', report);
+    addEventListener('blur', report);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', report);
+      removeEventListener('focus', report);
+      removeEventListener('blur', report);
+      desktop?.readingChat(version, room.id, thread, false);
+    };
+  }, [page, active, stream?.unread, away, failure, version]);
 
   function change(next: ChatDraft) {
     const value = {...next, operation: crypto.randomUUID()};

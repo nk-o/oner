@@ -6,6 +6,7 @@ import { Modal, overlaid, Refused, Tip, useSend } from './controls';
 import { messageTime } from './message-time.mjs';
 import { settingsPath, useProjects } from './model';
 import { Initial } from './rows';
+import { Cloud } from './settings-workspace';
 import { navigate } from './store';
 
 type Find = {filter?: 'mentions' | 'saved' | 'tasks' | 'threads'; room?: Room};
@@ -96,6 +97,7 @@ function RoomLink({room, current}: {room: Room; current?: boolean}) {
 }
 
 export function Chats({url, active, projects}: {url: URL; active: boolean; projects: () => void}) {
+  const {workspace, account} = useProjects();
   const chat = useContext(ChatContext), [start, add] = useState<'channel' | 'direct'>(), [find, search] = useState<Find>();
   const selected = url.searchParams.get('room'), rooms = chat?.rooms, room = rooms?.find(r => r.id === (selected ?? 'general'));
   const target = messageId(url.searchParams.get('message')), thread = room && messageId(url.searchParams.get('thread'));
@@ -112,6 +114,8 @@ export function Chats({url, active, projects}: {url: URL; active: boolean; proje
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, [active, thread, room]);
+  if (workspace(account?.scope)?.chats === false) return <div className="o-calm o-chat-login" inert={!active}>
+    <Cloud forChats/><a className="o-chip" href="/">Back home</a></div>;
   if (!chat) return <div className="o-calm" inert={!active}><h1>Chats need Oner Cloud</h1><a className="o-chip" href={settingsPath('cloud')}>Open settings</a><a className="o-chip" href="/">Back home</a></div>;
   const section = (direct: boolean) => {
     const label = direct ? 'New direct message' : 'New channel', list = rooms?.filter(r => !!r.peer === direct);

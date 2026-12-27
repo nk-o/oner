@@ -8,12 +8,11 @@ type CloudState = {
 };
 
 // Signs this computer in to Oner Cloud through the browser, the same sign-in as `oner login`.
-export function Cloud() {
+export function Cloud({forChats = false}: {forChats?: boolean}) {
   const [state, setState] = useState<CloudState>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const account = usePanel(state => state.data?.account);
-  const chats = usePanel(state => state.data?.workspace(account?.scope)?.chats);
   const waiting = Boolean(state?.signing && !state.signing.error);
   async function act(body?: { action: 'login' | 'logout' }) {
     setBusy(true);
@@ -24,12 +23,21 @@ export function Cloud() {
   }
   useEffect(() => { act(); }, []);
   // The rest of the page, the profile above all, belongs to the account that is signed in by now.
-  useEffect(() => { if (state) void wake(); }, [state?.status]);
+  useEffect(() => { if (state && !waiting) void wake(); }, [state?.status, waiting]);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => request<CloudState>('cloud').then(setState, () => {}), 1000);
     return () => clearInterval(timer);
   }, [waiting]);
+  const signIn = <button className="primary" id="cloud-sign-in" disabled={busy || waiting} onClick={() => act({ action: 'login' })}>
+    {waiting ? 'Waiting for the browser…' : 'Sign in'}</button>;
+  const link = waiting && state?.signing?.url && <a href={state.signing.url} target="_blank" rel="noopener">Open the sign-in page</a>;
+  const error = (failure || state?.signing?.error) && <p id="cloud-error" role="alert">{failure || state!.signing!.error}</p>;
+  if (forChats) return <>
+    <h1>Sign in again to use Chats</h1>
+    <p>Your projects will stay open.</p>
+    {signIn}{link}{error}
+  </>;
   return <>
     <h2>Oner Cloud</h2>
     <p id="cloud-status" role={state?.status === 'expired' ? 'alert' : 'status'}>
@@ -38,12 +46,9 @@ export function Cloud() {
         'Not signed in. Projects show what is on this computer.'}
     </p>
     {state && <div className="actions">
-      {state.status === 'signed_in' ? <button className="o-chip" id="cloud-sign-out" disabled={busy} onClick={() => act({ action: 'logout' })}>Sign out</button> :
-        <button className="primary" id="cloud-sign-in" disabled={busy || waiting} onClick={() => act({ action: 'login' })}>
-          {waiting ? 'Waiting for the browser…' : 'Sign in'}</button>}
-      {waiting && state.signing?.url && <a href={state.signing.url} target="_blank" rel="noopener">Open the sign-in page</a>}
+      {state.status === 'signed_in' ? <button className="o-chip" id="cloud-sign-out" disabled={busy} onClick={() => act({ action: 'logout' })}>Sign out</button> : signIn}
+      {link}
     </div>}
-    {state?.status === 'signed_in' && chats === false && <p>To use Chats on this computer, sign out and sign back in with chat access.</p>}
-    {(failure || state?.signing?.error) && <p id="cloud-error" role="alert">{failure || state!.signing!.error}</p>}
+    {error}
   </>;
 }

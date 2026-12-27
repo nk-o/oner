@@ -1451,6 +1451,10 @@ a.o-chip { display: inline-flex; align-items: center; }
 
 .o-main[data-chatting]::after, .o-main[data-chatting] > .o-dock { display: none; }
 .o-main[data-opened] > .o-chats { visibility: hidden; }
+.o-chat-login { overflow: auto; padding-inline: 20px; }
+.o-chat-login .primary { display: flex; margin: 20px auto 0; }
+.o-chat-login a[target] { display: block; text-decoration: underline; margin-top: 10px; }
+.o-chat-login p[role=alert] { color: var(--danger); margin-top: 12px; }
 .o-chats { grid-area: 1 / 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: clamp(216px,24cqi,280px) minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
 .o-chats > nav { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-height: 0; padding-inline: 14px; }
 .o-chats > nav header, .o-chat-room > header { flex: none; display: flex; align-items: center; gap: 8px; height: 72px; padding-left: 9px; }
