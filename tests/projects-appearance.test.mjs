@@ -1168,6 +1168,18 @@ for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) 
       const line = await page.evaluate(() => { const { x, top, bottom } = getSelection().getRangeAt(0).getBoundingClientRect(); return document.elementFromPoint(x - 4, (top + bottom) / 2)?.closest('.ProseMirror') ? 'free' : [x, top, bottom]; });
       assert.equal(line, 'free', height + ' px high');
     }
+    // There a message leaves the answers free at the end of the record.
+    const refuse = route => route.request().method() === 'POST' ? route.abort() : route.fallback(), toast = page.locator('.o-toast');
+    await page.route('**/api/**', refuse);
+    await page.getByRole('button', { name: /^Status: / }).click();
+    await page.getByRole('menuitemradio', { name: 'In progress' }).click();
+    await toast.waitFor();
+    await page.unroute('**/api/**', refuse);
+    const said = await toast.boundingBox();
+    await page.locator('.o-record').evaluate(node => node.scrollTop = node.scrollHeight);
+    const asked = await page.locator('.o-task .o-foot').boundingBox();
+    assert.ok(asked.y + asked.height <= said.y, `the question ends at ${asked.y + asked.height}, the message begins at ${said.y}`);
+    await toast.getByRole('button', { name: 'Close' }).click();
     await page.setViewportSize(size);
     await answers.nth(5).click();
     for (let i = 0; i < 50 && !writes.length; i++) await page.waitForTimeout(20);

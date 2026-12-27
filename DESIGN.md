@@ -66,7 +66,7 @@ even when it loads later or when a dialog over it closes, then back to the row. 
 only for keyboard navigation.
 Ignore the second click of a double click that changed pages. Where room is short, a question's
 text scrolls and its answers stay in sight. In a low window it waits at the end of a record that has
-words not saved yet.
+words not saved yet. A message never covers its answers.
 
 One Details button controls one right sidebar (`beside.tsx`) across lists, archives and records.
 Remember that choice on this device. The sidebar takes 312px when the middle can keep at least

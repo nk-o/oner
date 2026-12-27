@@ -925,10 +925,10 @@ a.o-chip { display: inline-flex; align-items: center; }
 /* Where room is short the question scrolls and its answers stay in sight. */
 .o-under { grid-row: 5; position: sticky; z-index: 2; bottom: calc(var(--dock, 54px) + 32px); }
 .o-task article > :not(form) :is(a,button,input) { scroll-margin-bottom: calc(var(--answers, 0px) + 12px); }
-/* A low window has no room for it over words that are not saved, so until then it waits at the end of the record. */
+/* A low window has no room for it over words that are not saved, so until then it waits at the end of the record, which goes on past a message. */
 @media (max-height: 640px) {
   .o-main:has(.o-record article > form[data-dirty]) { --answers: 0px !important; }
-  .o-record:has(article > form[data-dirty]) .o-under { position: static; }
+  .o-record:has(article > form[data-dirty]) .o-under { position: static; margin-bottom: calc(var(--stack) - var(--dock)); }
 }
 .o-foot:not(.o-talk) { margin: 0 var(--pad) 8px; }
 .o-foot.o-talk { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; margin-bottom: 4px; padding: 10px; max-height: min(46dvh, 420px); border-radius: 22px; background: #fff; box-shadow: var(--float); }
