@@ -1,7 +1,7 @@
 import { Fragment, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { ShareToChat } from './chat-task';
-import { Pop, Tip } from './controls';
+import { Pop, single, Tip } from './controls';
 import { Comment } from './detail';
 import { Glyph } from './glyphs';
 import { Icon } from './icons';
@@ -70,10 +70,10 @@ function Find({label, value, change, close, quiet}: {label: string; value: strin
 }
 
 function Notes({notes, item, close}: {notes: Entry[]; item: RecordItem; close: () => void}) {
-  const [query, set] = useState(''), phone = useContext(Phone);
+  const [query, set] = useState('');
   const found = notes.filter(note => matches(note, query.trim().toLowerCase()));
-  return <><Find label="Search agent notes" value={query} change={set} close={close} quiet={phone}/>
-    <div className="o-thread-notes" tabIndex={0} data-first={phone ? '' : undefined}>
+  return <><Find label="Search agent notes" value={query} change={set} close={close} quiet={useContext(Phone)}/>
+    <div className="o-thread-notes" tabIndex={0}>
       {found.length ? found.map((note, i) => <Comment key={note.id ?? i} comment={note} item={item}/>) : <p role="status">No matching notes</p>}
     </div></>;
 }
@@ -142,7 +142,7 @@ export function Discussion({item, children}: {item: RecordItem; children: ReactN
   return <article id="task-discussion" role="tabpanel" aria-labelledby="discussion-tab" tabIndex={0} className="o-thread">
     <header><h1 title={item.title}>{item.title}</h1>
       {search === undefined && <ShareToChat item={item}/>}
-      <Tip label="Search discussion"><button type="button" aria-label="Search discussion" ref={find} hidden={search !== undefined} onClick={() => set('')}><Icon name="search"/></button></Tip>
+      <Tip label="Search discussion"><button type="button" aria-label="Search discussion" ref={find} hidden={search !== undefined} onClick={event => { single(event); set(''); }}><Icon name="search"/></button></Tip>
       {search !== undefined && <Find label="Search discussion" value={search} change={set} close={() => { set(undefined); requestAnimationFrame(() => find.current?.focus({preventScroll: true})); }}/>}
     </header>
     {children}

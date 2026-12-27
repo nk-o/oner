@@ -160,15 +160,15 @@ scrolls up. Count replies separately from notes. Mark the writer's avatar with t
 an agent wrote for them. Group consecutive notes for the day on a quiet centered line, with stacked
 faces and logos. Open the notes together in a searchable popover. Documents keep their discussion inline.
 
-Chats opens from the project rail. Show team channels and direct conversations, never an automatic
-room per task. On a phone, show the conversation or the list, one at a time. Keep the feed chronological,
-with 34px avatars and 42px navigation rows. Group successive messages from the same person and agent
-up to two minutes apart, stopping at a new day or the unread line. Use local time, preceded by Yesterday
-or the date for older messages. Hover, keyboard focus or a touch menu reveals each message's actions.
-On a phone they are one sheet named by the message, with the reactions in a row above named lines. With a
-mouse in a narrow window the signs stay beside the message, and Add reaction opens that sheet. The people
-offered after an @ stay a small list over the input, because the person is typing. A toast stands over the
-input of the conversation, and over the way to its latest message.
+Chats opens from the project rail. Show team channels and direct conversations, never an automatic room
+per task. On a phone, show the conversation or the list, one at a time. Keep the feed chronological, with
+34px avatars and 42px navigation rows. Group successive messages from the same person and agent up to two
+minutes apart, stopping at a new day or the unread line. Use local time, preceded by Yesterday or the date
+for older messages. Hover, keyboard focus or a touch menu reveals each message's actions. On a phone they
+are one sheet named by the message, with the reactions in a row, who gave them and named lines under it.
+With a mouse in a narrow window the signs stay beside the message, and Add reaction opens that sheet. The
+people offered after an @ stay a small list over the input, because the person is typing. A toast stands
+over the input of the conversation, and over the way to its latest message.
 
 Reply quotes a message in the same feed. Reply in thread opens the original and its replies beside
 the feed, or in its place on small screens. Show recent faces, reply count and unread replies below
@@ -202,24 +202,26 @@ only then down over the heading, where it leaves the cross free. A longer reason
 it goes on, so what is being typed stays in sight. In sorting the answers stay at the foot, and the task
 scrolls behind them.
 
-Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A
-swipe down, a tap outside or Escape closes one layer and returns focus to its opener; when the page
-changes, what lay over it goes. The second tap of a double tap presses nothing that the first one
-opened, uncovered or put in its place. Two quick taps on the same answer in sorting do count as two, for
-two tasks. Never dismiss a form with unsaved words this way: it stays and says why, unless that would take
-an Undo away. A name or an address of one line gives way to the cross, though not while anything is being
-saved, and a longer text only to its own Cancel. Keep the form mounted, and the keyboard in it, as a window
-becomes a phone's or grows out of it. Details without a form stand beside the page again as soon as the
-window has room for them.
+Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A swipe
+down, a tap outside or Escape closes one layer, also when Escape is held, and returns focus to its opener;
+when the page changes, what lay over it goes. The second tap of a double tap presses nothing that the
+first one opened, uncovered or put in its place, on the next page either. Two quick taps on the same
+answer in sorting do count as two, for two tasks. Never dismiss a form with unsaved words this way: it
+stays and says why, unless that would take an Undo away. A name or an address of one line gives way to the
+cross, though not while anything is being saved, and a longer text only to its own Cancel. Keep the form
+mounted, and the keyboard in it, as a window becomes a phone's or grows out of it. Details without a form
+stand beside the page again as soon as the window has room for them.
 
 Focus the part that scrolls, so keys scroll it, rather than a filter; only search opens with the keyboard.
-In a narrow window on a computer a sheet answers the keys a menu does: one opened by Enter, Space or an
-arrow starts on its first line, the arrows, Home, End, letters and digits move in it, and what is typed,
-with its spaces, goes to its filter or finds a name. Search opens over details, notes and sorting too.
-While typing, keep the line above the keyboard whether the browser resizes the page or only the visible
-part of it. The sheet itself reaches down behind the keyboard. In a low window that line comes before Save,
-the line with Back and the field for a new note, and where a phone on its side has no room even for it, the
-field lets go and a message asks to turn the phone.
+Once a search or a filter has it, the sheet is as tall as the window, so the field keeps its place
+whatever it finds. In a narrow window on a computer a sheet answers the keys a menu does: one opened by
+Enter, Space or an arrow starts on its first line, the arrows, Home, End, letters and digits move in it,
+and what is typed, with its spaces, goes to its filter or finds a name. Any other list with a filter
+starts in it there. Search opens over details, notes and sorting too. While typing, keep the line above
+the keyboard whether the browser resizes the page or only the visible part of it. The sheet itself reaches
+down behind the keyboard. In a low window that line comes before Save, the line with Back and the field
+for a new note, and where a phone on its side has no room even for it, the field lets go and a message
+asks to turn the phone.
 
 ## Notes
 

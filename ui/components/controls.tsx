@@ -130,9 +130,9 @@ export function useAway() {
   };
 }
 
-// The press being handled, for what comes or goes by one without being told which.
-let pressed: MouseEvent | undefined;
-addEventListener('click', event => { pressed = event; setTimeout(() => { pressed = undefined; }); }, true);
+// The press being handled, for what comes or goes by one without being told which, and the latest one.
+let pressed: MouseEvent | undefined, last: MouseEvent | undefined;
+addEventListener('click', event => { pressed = last = event; setTimeout(() => { pressed = undefined; }); }, true);
 /** Whether what comes now comes by a key: a press by the keyboard has no count. */
 export const byKey = () => !pressed?.detail;
 
@@ -146,17 +146,25 @@ export function single(press: {detail: number; clientX: number; clientY: number}
   if (!press?.detail) return;
   const {clientX, clientY} = press;
   const stop = new AbortController();
-  let again = false;
+  let again = false, finger = false;
   for (const name of ['pointerdown', 'mousedown', 'touchstart', 'touchend', 'pointerup', 'mouseup', 'click']) addEventListener(name, event => {
-    if (event instanceof PointerEvent && name === 'pointerdown') again = Math.hypot(event.clientX - clientX, event.clientY - clientY) < 24 && (same === undefined || worked(event.target) !== same);
-    if (!again) return name === 'pointerdown' ? stop.abort() : undefined;
-    if (name === 'click' && !(event as MouseEvent).detail) return;
+    const at = event as PointerEvent;
+    if (name === 'pointerdown') finger = at.pointerType !== 'mouse';
+    // The presses of a mouse the browser counts itself. Of a finger the second is one that comes soon at the same place.
+    if (name === (finger ? 'pointerdown' : 'mousedown')) {
+      again = (finger || at.detail > 1) && Math.hypot(at.clientX - clientX, at.clientY - clientY) < 24 && (same === undefined || worked(at.target) !== same);
+      if (!again) stop.abort();
+    }
+    if (!again || name === 'click' && !at.detail) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (name === 'click') stop.abort();
   }, {capture: true, passive: false, signal: stop.signal});
   setTimeout(() => stop.abort(), 500);
 }
+
+/** Another page has come, by a link at once or by going back a moment after the press: the second one of a double press is not for it either. */
+export const turned = () => { if (last && performance.now() - last.timeStamp < 500) single(last); };
 
 /** Without a trigger it opens by `state` beside the element `anchor` finds, or the whole row it is in. */
 export function Pop({trigger, tip, anchor, label, children, side, align = 'end', className = '', state}: {

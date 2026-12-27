@@ -1,11 +1,11 @@
-import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { PanelLeft, StickyNote, X } from 'lucide-react';
 import { Beside, BesideContext, fitsAtFirst, useBesideState, wantedAtFirst } from './beside';
 import { ChatContext, useChatIndex } from './chat-data';
 import { Chats } from './chats';
-import { Modal, single } from './controls';
+import { Modal, single, turned } from './controls';
 import { DeskContext, DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
@@ -101,6 +101,7 @@ function Shell() {
   // Picks wait behind a record or Settings; sorting ends as soon as another page opens.
   useEffect(() => clear(), [here]);
   useEffect(() => sort(false), [here, page]);
+  useLayoutEffect(turned, [page]);
   const title = settings !== undefined ? 'Settings' : chatting ? 'Chats' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <ChatContext.Provider value={chats}><BesideContext.Provider value={beside}><div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>

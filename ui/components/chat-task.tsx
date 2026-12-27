@@ -63,7 +63,7 @@ export function CreateFromMessage({message, room, thread, close}: {message: Mess
     {!available.length ? <p>No projects shared with the whole team.</p> : <>
       <input aria-label="Task title" placeholder="Task title" data-first={created ? undefined : ''} value={title} required maxLength={500} disabled={busy || created} onChange={e => edit(e.target.value)}/>
       <div inert={busy || created}><Picker label="Project" value={project} options={Object.fromEntries(available.map(p => [p.id,p.name]))} onChange={pick} searchable icon={id => <Mark id={id}/>}/></div>
-      <p>{created ? `Task created. Retry sending the link to ${ids.thread ? 'the thread' : roomLabel(room)}.` : room.peer ? 'Everyone on the team can see the task. Your private message stays here.' : `The team will see the task and its link to ${roomLabel(room)}.`}</p>
+      <p>{created ? `Task created. ${busy ? 'Sending' : 'Retry sending'} the link to ${ids.thread ? 'the thread' : roomLabel(room)}.` : room.peer ? 'Everyone on the team can see the task. Your private message stays here.' : `The team will see the task and its link to ${roomLabel(room)}.`}</p>
     </>}
     <Refused error={error}/>
     <div className="actions">

@@ -1363,8 +1363,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-veil:is([data-starting-style],[data-ending-style]) { opacity: 0; }
 .o-tray { display: flex; align-items: end; overflow: clip; padding-top: min(6dvh, 44px); -webkit-text-size-adjust: 100%; }
 /* The sheet reaches down behind the keyboard, which lets the page through at its corners and between it and what the browser shows above it. */
-.o-sheet { display: flex; flex-direction: column; width: 100%; min-width: 0; max-height: 100%; outline: none; background: white; box-shadow: var(--shadow-lg); border-radius: 22px 22px 0 0; padding-bottom: max(10px, env(safe-area-inset-bottom), var(--drawer-keyboard-inset, 0px));
-  transform: translateY(var(--drawer-swipe-movement-y, 0px)); transition: transform calc(.24s * var(--drawer-swipe-strength, 1)) cubic-bezier(.2,.8,.2,1); }
+.o-sheet { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 0; max-height: 100%; outline: none; background: white; box-shadow: var(--shadow-lg); border-radius: 22px 22px 0 0; padding-bottom: max(10px, env(safe-area-inset-bottom), var(--drawer-keyboard-inset, 0px));
+  transform: translateY(var(--drawer-swipe-movement-y, 0px)); transition: transform calc(.24s * var(--drawer-swipe-strength, 1)) cubic-bezier(.2,.8,.2,1), min-height .24s cubic-bezier(.2,.8,.2,1); }
+.o-sheet[data-tall]:has([type=search],[role=searchbox]) { min-height: 100%; }
 .o-sheet:is([data-starting-style],[data-ending-style]) { transform: translateY(100%); }
 :is(.o-veil,.o-sheet)[data-swiping] { transition: none; }
 @media (prefers-reduced-motion: reduce) { .o-sheet, .o-veil { transition: none; } }
@@ -1379,7 +1380,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 /* The sheet names what it holds and has the cross, so what has both of its own elsewhere leaves them to it. */
 .o-sheet :is(.image-editor h2, .o-fly header, .o-notes > header, .o-settings h1, .o-leave, .o-sorter > .o-round) { display: none; }
 .o-sheet > .dialog { padding: 0 20px 8px; }
-.o-sheet > .dialog:has(> div > [type=search]) { padding: 0 8px; }
+.o-tray .o-sheet > .dialog:has(#results) { display: flex; flex-direction: column; overflow: hidden; padding: 0 8px; }
+.o-sheet #results { max-height: none; }
 .o-sheet > .dialog:has(.o-settings) { padding: 0; }
 /* The sheet ends above the keyboard, so what scrolls in it needs no room of its own there. The drawer adds that by where it finds a sheet that still rises, and it would lift the buttons over the field. */
 .o-tray .o-sheet > :is(.o-pop,.dialog:not(:has(.o-settings))) { padding-bottom: 10px !important; }
@@ -1411,8 +1413,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet .tips { display: none; }
 /* A finger needs more room than a sign or a short word takes. */
 .o-tray .o-sheet :is(.actions button, .o-drop) { min-height: 40px; }
-.o-sheet h3 > .o-act { position: relative; }
-.o-sheet :is(.o-can,h3) > .o-act::after { content: ''; position: absolute; inset: calc((100% - 44px) / 2); }
+.o-sheet :is(h3 > .o-act, .o-caption > .o-act, button[aria-label="Close search"]) { position: relative; }
+.o-sheet :is(.o-can > .o-act, h3 > .o-act, .o-caption > .o-act, button[aria-label="Close search"], .o-toggle)::after { content: ''; position: absolute; inset: calc((100% - 44px) / 2); }
 .o-sheet :is(input:not([type=checkbox],[type=radio]),textarea) { font-size: 16px; }
 /* Save stands over the end of a long form, and the line being typed keeps clear of it. Without room for both Save waits at the end. */
 .o-sheet > :has(.edit-project) { scroll-padding-bottom: 52px; }
@@ -1507,7 +1509,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-thread > header > button:hover, .o-thread-find button:hover { color: var(--ink); }
 .o-thread > header:has(input) h1 { display: none; }
 .o-thread-find { display: flex; align-items: center; width: 100%; gap: 6px; padding-left: 12px; border-radius: 12px; color: var(--quiet); background: var(--fill1); }
-.o-thread-find input { flex: 1; color: var(--ink); outline: none; }
+.o-thread-find input { flex: 1; align-self: stretch; color: var(--ink); outline: none; }
+.o-thread-find input::-webkit-search-cancel-button { display: none; }
 .o-thread-find:focus-within { box-shadow: 0 0 0 1.5px #8b79cf; background: #fff; }
 .o-thread-empty { display: grid; justify-items: center; gap: 8px; margin: auto; padding-bottom: 60px; color: var(--quiet); font-size: 14px; }
 .o-thread .discussion { display: flex; flex-direction: column; gap: 20px; flex: none; }
@@ -1603,6 +1606,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-chat-history:has(> .o-chat-empty) { height: 100%; }
 .o-chat-warning, .o-chat-write > [role=alert] { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .o-chat-warning { position: absolute; top: 68px; justify-self: center; max-width: calc(100% - 24px); background: #fff; box-shadow: var(--float); border-radius: 15px; padding-inline: 14px; }
+.o-chat-warning button { flex: none; }
 .o-chat-scroll:hover, .o-chat-rooms:hover, .o-chat-find .o-list:hover, .o-chat-people:hover { scrollbar-color: #0003 transparent; }
 .o-chat-form { padding: 14px; display: flex; flex-direction: column; gap: 16px; }
 .o-chat-form h2 { color: var(--ink); font-size: 20px; font-weight: 590; letter-spacing: -.03em; margin: 0; }
@@ -1653,6 +1657,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet .o-chat-form { padding: 14px 0 0; }
 .o-sheet > .dialog:has(.o-chat-find) { padding: 0 8px; }
 .o-sheet .o-chat-find > header { position: sticky; top: 0; z-index: 1; background: white; }
+.o-sheet .o-chat-find .o-chip { min-height: 40px; }
 .o-sheet > .o-caption ~ .dialog .o-chat-find > header { top: 8px; min-height: 42px; margin: 8px 4px 4px; background: var(--fill1); border-radius: 12px; box-shadow: 0 -8px 0 8px white; }
 .o-sheet :is(.o-chat-people, .o-chat-find .o-list) { max-height: none; overflow: visible; }
 @media (max-width: 760px) {
@@ -1737,3 +1742,4 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-chat-signs { display: grid; grid-template-columns: repeat(8,1fr); padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .o-chat-signs button { justify-content: center; height: 44px; padding: 0; border-radius: 12px; font-size: 22px; }
 .o-chat-signs button[aria-pressed=true] { background: #eeeafc; box-shadow: inset 0 0 0 1px #6b54b536; }
+.o-chat-signs p { grid-column: 1 / -1; display: flex; gap: 10px; margin: 0; padding: 4px 12px 0; font-size: 14px; line-height: 20px; color: var(--quiet); overflow-wrap: anywhere; }

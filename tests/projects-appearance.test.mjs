@@ -174,8 +174,7 @@ test('task tabs preserve edits, group adjacent notes and search their full text 
   const popup = page.getByRole('dialog', { name: 'Agent notes' }), search = popup.getByRole('searchbox');
   await popup.locator('strong', { hasText: 'receipts' }).waitFor();
   assert.equal(await popup.locator('.comment').count(), 2);
-  // The notes have the focus and not the search, so no keyboard comes over them.
-  assert.equal(await search.evaluate(node => node === document.activeElement), false);
+  assert.equal(await search.evaluate(node => node === document.activeElement), true);
   assert.equal(await popup.getByRole('button', { name: /Close/ }).count(), 1);
   await search.fill('RECEIPTS');
   assert.equal(await popup.locator('.comment').count(), 1);
@@ -494,10 +493,11 @@ test('the narrow chat list leaves messages unread and a jump leaves the search r
 
 test('on a phone what Chats opens rises from the bottom, says what it is about and holds the words typed in it', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 }, reactions = [];
-  const message = { id: 1, author: 'ben', room: room.id, text: 'The cross is small', mentions: [], reactions: {}, createdAt: new Date().toISOString() };
+  const message = { id: 1, author: 'ben', room: room.id, text: 'The cross is small', mentions: [], reactions: { '🎉': ['ben', 'rae'] }, createdAt: new Date().toISOString() };
   const { page } = await chatsPage(t, body => {
     if (body.action === 'list') return { rooms: [room] };
     if (body.action === 'history') return { messages: [message], older: false, newer: false };
+    if (body.action === 'search') return { messages: [], older: false, newer: false };
     if (body.action === 'react') { reactions.push([body.message, body.emoji, body.on]); return { ok: true }; }
   }, chatTasks, { viewport: { width: 390, height: 844 }, hasTouch: true });
   await page.goto(new URL('/chats?room=general', origin).href);
@@ -506,6 +506,13 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   await more.tap();
   const box = await about.boundingBox();
   assert.deepEqual([box.x, box.width, box.y + box.height], [0, 390, 844]);
+  // It says who reacted, and stays as the phone turns.
+  await about.getByText('Ben, Rae').waitFor();
+  for (const [width, height] of [[844, 390], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.ok(await about.isVisible(), `at ${width}px`);
+  }
   await about.getByRole('button', { name: 'Love' }).tap();
   await about.waitFor({ state: 'detached' });
   assert.deepEqual(reactions, [[1, '❤️', true]]);
@@ -529,6 +536,16 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   await sheets.waitFor({ state: 'detached' });
   assert.equal(await focused(), 'Message #General');
   await page.locator('.o-chat-preview', { hasText: 'T-1 · One header' }).waitFor();
+  // The field of a search stays where it is, whatever it finds.
+  await page.getByRole('button', { name: 'Search this chat' }).tap();
+  const search = sheets.getByRole('searchbox');
+  await page.waitForFunction(() => document.activeElement.type === 'search' && document.activeElement.closest('.o-sheet').getBoundingClientRect().bottom === innerHeight);
+  const { y } = await search.boundingBox();
+  await page.keyboard.type('saved');
+  await sheets.getByText('No matches').waitFor();
+  assert.equal((await search.boundingBox()).y, y);
+  await sheets.getByRole('button', { name: 'Close search' }).tap();
+  await sheets.waitFor({ state: 'detached' });
   // A refusal stands over the input and covers neither it nor what waits there.
   await more.tap();
   await about.getByRole('button', { name: 'Save message' }).tap();
@@ -537,6 +554,20 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   await sheets.waitFor({ state: 'detached' });
   const [said, input] = [await refusal.boundingBox(), await page.locator('.o-chat-compose').boundingBox()];
   assert.ok(said.y > 0 && said.y + said.height <= input.y, JSON.stringify([said, input]));
+  // Nor does a list with a filter bring the keyboard.
+  await page.goto(new URL('/chats', origin).href);
+  await page.getByRole('button', { name: 'New direct message' }).tap();
+  await sheets.getByRole('searchbox', { name: 'Find a teammate' }).waitFor();
+  assert.notEqual(await focused(), 'Find a teammate');
+  await sheets.getByRole('button', { name: 'Close', exact: true }).tap();
+  await sheets.waitFor({ state: 'detached' });
+  // The second tap on the cross of Chats does not open what stands there on the next page.
+  const cross = await page.getByRole('link', { name: 'Close chats' }).boundingBox(), middle = [cross.x + cross.width / 2, cross.y + cross.height / 2];
+  await page.touchscreen.tap(...middle);
+  await page.locator('.o-toggle').waitFor();
+  assert.ok(await page.locator('.o-toggle').evaluate((toggle, at) => toggle.contains(document.elementFromPoint(...at)), middle));
+  await page.touchscreen.tap(...middle);
+  assert.equal(await sheets.count(), 0);
 });
 
 test('what Chats opened is held by nothing else, gives the focus back and does not return with the page', chromiumTest, async t => {
@@ -548,6 +579,7 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
     if (body.action === 'list') return { rooms: [room] };
     if (body.action === 'history') return { messages, older: false, newer: false };
     if (body.action === 'search') return { messages: [], older: false, newer: false };
+    if (body.action === 'save') return { ok: true };
     if (body.action === 'send') { await new Promise(done => { answer = done; }); return { message: { ...base, id: 3, text: body.text } }; }
   }, chatTasks);
   await page.goto(new URL('/chats?room=general', origin).href);
@@ -574,6 +606,11 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
     answer();
     await page.waitForFunction(() => document.querySelector('.o-chat-compose').ariaBusy === 'false');
   }
+  // On a computer what is typed right away goes to the list, in a narrow window too.
+  await page.getByRole('button', { name: 'New direct message' }).click();
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Find a teammate');
+  await page.keyboard.press('Escape');
+  await opened.waitFor({ state: 'detached' });
   // Beside the message in a narrow window its reactions are in the one sheet that names it.
   await said.hover();
   await said.getByRole('button', { name: 'Add reaction' }).click();
@@ -581,6 +618,11 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
   await page.keyboard.press('Escape');
   await opened.waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1280, height: 844 });
+  // The button that saves a message changes its name and keeps the focus.
+  await said.hover();
+  await said.getByRole('button', { name: 'Save message' }).click();
+  await said.getByRole('button', { name: 'Remove from saved' }).waitFor();
+  assert.equal(await focused(), 'Remove from saved');
   await page.getByRole('link', { name: /One header/ }).click();
   await page.getByRole('tab', { name: /Discussion/ }).waitFor();
   await page.goBack();

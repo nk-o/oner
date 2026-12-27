@@ -6,7 +6,7 @@ import { isDocument, kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
 import { Act, Chip, Destination, letterOf, Options } from './choose';
-import { atEnd, sending, Tip, useHeight } from './controls';
+import { atEnd, sending, single, Tip, useHeight } from './controls';
 import { paper, useDesk } from './desk';
 import { useDraft } from './forms';
 import { useFields } from './fields';
@@ -21,7 +21,7 @@ export function Toast() {
   if (!desk) return null;
   const {toast, show, pause, resume} = desk;
   return <div className="o-toast" role={toast?.alert ? 'alert' : 'status'} data-alert={toast?.alert || undefined} hidden={!toast}
-    onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume}>{toast && <><span>{toast.text}</span>
+    onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume} onClickCapture={event => single(event)}>{toast && <><span>{toast.text}</span>
     {toast.href && <a href={toast.href} onClick={() => show(null)}>Open</a>}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}
     {toast.redo && <button type="button" onClick={toast.redo}>Redo</button>}
     {toast.alert && <button type="button" onClick={() => show(null)}>Close</button>}</>}</div>;

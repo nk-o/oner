@@ -1,4 +1,4 @@
-import { Fragment, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Popover } from '@base-ui/react/popover';
 import { AtSignIcon, Bookmark01Icon, ReplyIcon, SmilePlusIcon } from '@hugeicons/core-free-icons';
@@ -7,14 +7,14 @@ import { ArrowUp, MessagesSquare, X } from 'lucide-react';
 import { isDocument } from '../project-model.mjs';
 import { chatPath, replyCount, roomLabel, type ChatDraft, type Message, type Room } from './chat-data';
 import { Act, Options } from './choose';
-import { atEnd, Pop, Tip } from './controls';
+import { atEnd, Pop, single, Tip } from './controls';
 import { Glyph } from './glyphs';
 import { bareLink } from './link.js';
 import { closeInTime, messageTime } from './message-time.mjs';
 import { recordPath, useProjects, type RecordItem } from './model';
 import { useMedia } from './people';
 import { Art, Initial } from './rows';
-import { Phone, useSheetButton } from './sheet';
+import { useSheet, useSheetButton } from './sheet';
 import { navigate } from './store';
 
 type Member = {id: string; name: string};
@@ -117,7 +117,10 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
   const name = (id: string) => names.get(id) ?? 'Former member';
   const today = new Date(), yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  const touch = useMedia('(hover: none)'), phone = useContext(Phone), opener = useSheetButton(), [asked, ask] = useState<Message>();
+  const touch = useMedia('(hover: none)'), opener = useSheetButton(), [asked, ask] = useState<Message>(), [card, lay] = useState<number>();
+  const about = messages.find(m => m.id === asked?.id);
+  // What is open on a message stays through a turn of the phone, in the frame it was opened in.
+  const phone = useSheet(!!about || messages.some(m => m.id === card));
   const branch = (m: Message) => !root && !m.thread ? chatPath(m.room, undefined, m.id) : undefined;
   const mine = (m: Message, sign: string) => !!team?.memberId && !!m.reactions[sign]?.includes(team.memberId);
   const who = (m: Message, sign: string) => m.reactions[sign]?.map(name).join(', ');
@@ -134,10 +137,10 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
   const signs = (m: Message, close?: () => void) => { const smile = opens(m, 'Add reaction', <HugeiconsIcon icon={SmilePlusIcon} size={18}/>); return <div role="group" aria-label="Message actions" className="o-chat-tools">
     {phone ? <Tip label="Add reaction">{smile}</Tip> : <Options label="Reactions" tip="Add reaction" className="o-chat-emoji" position={{align: 'end'}} trigger={smile}>
       {Object.entries(emoji).map(([sign, label]) => <Act key={sign} icon={<span>{sign}</span>} label={who(m, sign) || label} active={mine(m, sign)} run={() => { close?.(); react(m, sign); }}/>)}</Options>}
-    {does(m).map(({label, icon, run, pressed}) => <Tip key={label} label={label}><button type="button" className="o-act" aria-label={label} aria-pressed={pressed} onClick={() => { close?.(); run(); }}>{icon}</button></Tip>)}
+    {/* The name of a button changes with what it did, and the button stays the one that has the focus. */}
+    {does(m).map(({label, icon, run, pressed}, at) => <Tip key={at} label={label}><button type="button" className="o-act" aria-label={label} aria-pressed={pressed} onClick={() => { close?.(); run(); }}>{icon}</button></Tip>)}
   </div>; };
   const more = (m: Message) => opens(m, 'Message actions', <Glyph name="more"/>);
-  const about = messages.find(m => m.id === asked?.id);
   return <>{messages.map((m, index) => {
     const previous = messages[index - 1], date = new Date(m.createdAt), day = date.toDateString();
     const first = !previous || day !== new Date(previous.createdAt).toDateString(), unread = m.id === firstUnread;
@@ -146,7 +149,7 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
     return <Fragment key={m.id}>
       {first && !root && (!m.thread || previous) && <div className="o-chat-date">{day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday' : calendar.format(date)}</div>}
       {unread && <div className="o-chat-date" data-unread>New</div>}
-      <MessageRow id={m.id} joined={joined} touch={touch} actions={folded => !folded ? signs(m) : phone ? more(m) : <Pop label="Message actions" className="o-chat-touch" trigger={more(m)}>{close => signs(m, close)}</Pop>}>
+      <MessageRow id={m.id} joined={joined} touch={touch} actions={folded => !folded ? signs(m) : phone ? more(m) : <Pop label="Message actions" className="o-chat-touch" state={[card === m.id, on => lay(on ? m.id : undefined)]} trigger={more(m)}>{close => signs(m, close)}</Pop>}>
         {!joined && <Initial name={author} scope={scope}/>}
         <div className="o-chat-words">
           <div className="o-chat-by"><b>{author}</b><time dateTime={m.createdAt} title={date.toLocaleString()}>{joined ? clock.format(date) : messageTime(m.createdAt, today)}</time></div>
@@ -156,7 +159,7 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
           {m.text && <div className="o-chat-text" dir="auto">{words(m, members)}</div>}
           {task ? <TaskCard item={task}/> : !m.text && <small>Task unavailable</small>}
           <div className="o-chat-reactions">{Object.entries(m.reactions).map(([sign, ids]) => ids.length > 0 &&
-            <Tip key={sign} label={who(m, sign)}><button type="button" aria-label={`${sign}: ${who(m, sign)}`} aria-pressed={mine(m, sign)} onClick={() => react(m, sign)}>{sign} <span>{ids.length}</span></button></Tip>)}</div>
+            <Tip key={sign} label={who(m, sign)}><button type="button" aria-label={`${sign}: ${who(m, sign)}`} aria-pressed={mine(m, sign)} onClick={event => { single(event); react(m, sign); }}>{sign} <span>{ids.length}</span></button></Tip>)}</div>
           {threadPath && (info || task) && <a className="o-chat-branch" href={threadPath} aria-current={beside === m.id || undefined}>
             {info ? <><span>{info.authors.map(id => <Initial key={id} name={name(id)} scope={scope}/>)}</span>
               <b>{replyCount(info.count)}</b>{!!info.unread && <b>{info.unread} new</b>}<time dateTime={info.lastAt}>{messageTime(info.lastAt, today)}</time></>
@@ -167,7 +170,8 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
   })}
     {phone && <Options label={about ? `${name(about.author)}: ${about.text.slice(0, 200) || 'Shared a task'}` : ''} className="o-chat-do" state={[!!about, () => ask(undefined)]}>{about && <>
       <div role="group" aria-label="Reactions" className="o-chat-signs">{Object.entries(emoji).map(([sign, label]) =>
-        <button key={sign} type="button" aria-label={label} aria-pressed={mine(about, sign)} onClick={() => { ask(undefined); react(about, sign); }}>{sign}</button>)}</div>
+        <button key={sign} type="button" aria-label={label} aria-pressed={mine(about, sign)} onClick={() => { ask(undefined); react(about, sign); }}>{sign}</button>)}
+        {Object.keys(about.reactions).map(sign => who(about, sign) && <p key={sign}><span>{sign}</span>{who(about, sign)}</p>)}</div>
       {does(about).map(({label, icon, run}) => <Act key={label} icon={icon} label={label} run={run}/>)}</>}</Options>}
   </>;
 }

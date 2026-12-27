@@ -30,6 +30,9 @@ export function useHeld<T>(open: boolean, now: T) {
   return held.current;
 }
 
+// A field whose list comes and goes under it with every letter.
+const seeks = '[type=search],[role=searchbox]';
+
 /** The grip stays outside the scrollable part. One that is `headed` has a line of its own at the top, with its own way out. */
 export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
   label: string; trigger?: ReactElement; open: boolean; setOpen: (on: boolean) => void; children: ReactNode;
@@ -105,7 +108,10 @@ export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
       <Drawer.Backdrop forceRender className="o-veil"/>
       <Drawer.Viewport className="o-tray">
         {/* What changes in the sheet under the finger is not for the second tap either. */}
-        <Drawer.Popup ref={popup} className="o-sheet" onKeyDown={keys} onClickCapture={event => single(event, worked(event.target))} onTouchStart={({target}) => {
+        <Drawer.Popup ref={popup} className="o-sheet" onKeyDown={keys} onClickCapture={event => single(event, worked(event.target))} onFocus={({target, currentTarget}) => {
+          // It stays in its place from then on: the sheet is as tall as the window, whatever it finds.
+          if (currentTarget.contains(target) && target.matches(seeks)) currentTarget.toggleAttribute('data-tall', true);
+        }} onTouchStart={({target}) => {
           // The drawer follows no finger while words are selected, as a new name and a text to copy are from the start. By its upper edge it does.
           const field = document.activeElement;
           if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionStart !== field.selectionEnd && (target as Element).closest('.o-handle,.o-caption,.o-brim')) field.selectionStart = field.selectionEnd;
@@ -113,10 +119,12 @@ export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
           // Search gets the keyboard here: `autoFocus` would come before the drawer remembers what to return to, and Safari shows no keyboard for a focus that comes later.
           // The sheet is still below the window. Told not to, Safari does not move the page to the field, which would end above the window once the sheet has risen.
           // `data-first` is what else starts with it: the one field of a short form, or text to copy by hand, which is read only and brings no keyboard.
-          // A menu opened by a key starts on its first line, as one that is no sheet does. Without any of these the part that scrolls has the focus, so the keys of a computer scroll it.
-          const body = popup.current!.querySelector<HTMLElement>('.settings-scroll,.o-deal') ?? popup.current!.children[2] as HTMLElement;
-          const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ?? (keys && keyed.current && body.querySelector<HTMLElement>('.option:not(:disabled)'));
-          if (!first) body.tabIndex = -1;
+          // A menu opened by a key starts on its first line, as one that is no sheet does, and another list in a narrow window on a computer in its search.
+          // Without any of these the part that scrolls has the focus, so the keys of a computer scroll it.
+          const body = popup.current!.querySelector<HTMLElement>('.settings-scroll,.o-deal,.o-thread-notes') ?? popup.current!.children[2] as HTMLElement;
+          const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ??
+            (keys ? keyed.current && body.querySelector<HTMLElement>('.option:not(:disabled)') : matchMedia('(hover: hover)').matches && popup.current!.querySelector<HTMLElement>(seeks));
+          if (!first && !body.hasAttribute('tabindex')) body.tabIndex = -1;
           (first || body).focus({preventScroll: true});
           return false;
         }}>

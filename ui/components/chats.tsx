@@ -34,7 +34,7 @@ function StartChat({direct, close}: {direct: boolean; close: () => void}) {
   });
   return <form ref={form} className="o-chat-form" data-dirty={dirty} data-typed={dirty} onSubmit={e => { e.preventDefault(); if (!direct || people?.length === 1) void start(direct ? people![0].id : undefined); }}>
     <h2>{starts[direct ? 'direct' : 'channel']}</h2>
-    <input data-first={direct ? undefined : ''} aria-label={direct ? 'Find a teammate' : 'Channel name'} placeholder={direct ? 'Find a teammate…' : 'Channel name'} disabled={busy}
+    <input role={direct ? 'searchbox' : undefined} data-first={direct ? undefined : ''} aria-label={direct ? 'Find a teammate' : 'Channel name'} placeholder={direct ? 'Find a teammate…' : 'Channel name'} disabled={busy}
       value={name} maxLength={direct ? undefined : 60} onChange={e => edit(e.target.value)}/>
     {direct ? <div className="o-chat-people">{people?.length ? people.map(person => <button key={person.id} type="button" className="o-proj" disabled={busy} onClick={() => void start(person.id)}>
       <Initial name={person.name} scope={scope}/><span>{person.name}</span></button>) : <p>{name ? 'No matches' : 'No other team members yet'}</p>}</div>

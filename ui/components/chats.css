@@ -41,6 +41,7 @@
 .o-chat-history:has(> .o-chat-empty) { height: 100%; }
 .o-chat-warning, .o-chat-write > [role=alert] { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .o-chat-warning { position: absolute; top: 68px; justify-self: center; max-width: calc(100% - 24px); background: #fff; box-shadow: var(--float); border-radius: 15px; padding-inline: 14px; }
+.o-chat-warning button { flex: none; }
 .o-chat-scroll:hover, .o-chat-rooms:hover, .o-chat-find .o-list:hover, .o-chat-people:hover { scrollbar-color: #0003 transparent; }
 .o-chat-form { padding: 14px; display: flex; flex-direction: column; gap: 16px; }
 .o-chat-form h2 { color: var(--ink); font-size: 20px; font-weight: 590; letter-spacing: -.03em; margin: 0; }
@@ -91,6 +92,7 @@
 .o-sheet .o-chat-form { padding: 14px 0 0; }
 .o-sheet > .dialog:has(.o-chat-find) { padding: 0 8px; }
 .o-sheet .o-chat-find > header { position: sticky; top: 0; z-index: 1; background: white; }
+.o-sheet .o-chat-find .o-chip { min-height: 40px; }
 .o-sheet > .o-caption ~ .dialog .o-chat-find > header { top: 8px; min-height: 42px; margin: 8px 4px 4px; background: var(--fill1); border-radius: 12px; box-shadow: 0 -8px 0 8px white; }
 .o-sheet :is(.o-chat-people, .o-chat-find .o-list) { max-height: none; overflow: visible; }
 @media (max-width: 760px) {
