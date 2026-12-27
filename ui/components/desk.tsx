@@ -5,7 +5,7 @@ import type { Plan, Ref } from './agent';
 import { letterOf } from './choose';
 import { Modal, overlaid, sending } from './controls';
 import { ActionHistory, type Direction } from './history.mjs';
-import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type Project, type RecordItem, type Snapshot, type Values } from './model';
+import { archived, cap, kept, place, proposalKey, recordKey, recordPath, useProjects, type Choice, type Note, type Pending, type Project, type RecordItem, type Snapshot, type Values } from './model';
 import { change, navigate, post, readSnapshot, saveMine, usePanel, type Mine, type Refusal } from './store';
 
 export const day = 864e5;
@@ -487,6 +487,44 @@ function useDeskState() {
     await saving;
   }
 
+  // Rejecting changes only the proposal. Accepting changes the task, so its Undo is an ordinary guarded edit.
+  async function decide(list: Pending[], accept: boolean) {
+    const ids = new Set(list.map(proposalKey));
+    const remove = (data: Snapshot) => ({...data, proposals: data.proposals?.filter(p => !ids.has(proposalKey(p)))});
+    if (!accept) {
+      const {item, ...p} = list[0], team = workspace(p.scope)!.version;
+      const send = (action: 'reject'|'reopen') => () => post('/api/projects', {action: 'decide', team, [action]: [p.id]});
+      const reject = {apply: remove, send: send('reject')}, saving = change(remove, reject.send, true);
+      track('Rejected · ' + item.title, saving, {apply: data => ({...data, proposals: [p, ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
+      await saving.catch(failed);
+      return [];
+    }
+    const stale: Pending[] = [];
+    const accepted = () => list.filter(p => ids.has(proposalKey(p)) && !stale.includes(p));
+    const saving = change(data => withItems(remove(data), new Map(accepted().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {
+      let problem: string | undefined;
+      for (const [scope, group] of Map.groupBy(list, p => p.scope)) {
+        for (let at = 0; at < group.length; at += 25) {
+          const batch = group.slice(at, at + 25);
+          try {
+            const answer = await post('/api/projects', {action: 'decide', team: workspace(scope)!.version, accept: batch.map(p => p.id)});
+            stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+          } catch (error) {
+            problem = (error as Error).message;
+            for (const p of group.slice(at)) ids.delete(proposalKey(p));
+            break;
+          }
+        }
+      }
+      const done = accepted();
+      if (!problem && stale.length) problem = (done.length ? done.length + ' accepted, ' : '') + stale.length + (stale.length === 1 ? ' change skipped.' : ' changes skipped.');
+      return {done, problem};
+    }, true);
+    remember(list.length === 1 ? 'Accepted · ' + list[0].item.title : list.length + ' changes accepted', list, saving);
+    await saving;
+    return stale;
+  }
+
   async function patch(list: RecordItem[], values: Values | ((i: RecordItem) => Values), text?: string, queued: RecordItem[] = []) {
     const batch = changesFor(list.filter(canEdit), values);
     if (!text) {
@@ -859,7 +897,7 @@ function useDeskState() {
   return {writer, isMe, toast, show, pause, resume, commands, failed, track, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, canQueue, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
-    lit, light, pickedTask, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+    lit, light, pickedTask, decide, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {
