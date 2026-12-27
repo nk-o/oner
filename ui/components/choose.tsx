@@ -66,13 +66,13 @@ export function press(event: Pressed) {
   if (plain(event) && !(event.target instanceof HTMLInputElement) && (event.target as Element).closest('.menu') === event.currentTarget) pressRow(event.currentTarget, event);
 }
 
-// The first letters of a name typed in a list without a filter, and when the last one came.
-let typed = '', last = 0;
+// The first letters of a name typed in a list without a filter, when the last one came, and to which list.
+let typed = '', last = 0, list: Element;
 /** A narrow window on a computer has sheets too, and there a keyboard goes through one as through a menu. `leave` goes back from a list to the menu it was opened from. */
 function steer(event: Pressed, leave?: () => void) {
   const sheet = event.currentTarget, from = event.target as HTMLElement, writes = from instanceof HTMLInputElement;
   if (from.closest('.o-sheet') !== sheet) return;
-  const rows = [...sheet.querySelectorAll<HTMLElement>('.option:not(:disabled)')], at = rows.indexOf(from);
+  const rows = [...sheet.querySelectorAll<HTMLElement>('.option:not(:disabled)')], at = rows.indexOf(from), goes = list === sheet && event.timeStamp - last < 750;
   const to = {ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, ...(!writes && {Home: 0, End: -1})}[event.key];
   if (to !== undefined) {
     event.preventDefault();
@@ -80,13 +80,14 @@ function steer(event: Pressed, leave?: () => void) {
   } else if (writes) return;
   else if (event.key === 'ArrowRight' && from.matches('[aria-haspopup]')) from.click();
   else if (event.key === 'ArrowLeft') leave?.();
-  else if (plain(event)) {
+  else if (plain(event) || event.key === ' ' && goes) {
     const seek = sheet.querySelector<HTMLElement>('.o-seek');
     if (seek) return seek.focus({preventScroll: true});
     if (pressRow(sheet, event)) return;
-    // The same letter once more goes on to the next name with it.
-    const letter = event.key.toLowerCase(), more = event.timeStamp - last < 750 && typed !== letter, start = Math.max(0, more ? at : at + 1);
-    [typed, last] = [more ? typed + letter : letter, event.timeStamp];
+    // The same letter once more goes on to the next name with it. A space in the middle of a name presses nothing.
+    const letter = event.key.toLowerCase(), more = goes && typed !== letter, start = Math.max(0, more ? at : at + 1);
+    if (letter === ' ') event.preventDefault();
+    [typed, last, list] = [more ? typed + letter : letter, event.timeStamp, sheet];
     [...rows.slice(start), ...rows.slice(0, start)].find(row => row.querySelector(':scope > span')?.textContent.toLowerCase().startsWith(typed))?.focus();
   }
 }

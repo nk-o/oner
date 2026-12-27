@@ -15,7 +15,7 @@ const bottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHe
 export function Conversation({room, target, thread, beside, active}: {room: Room; target?: number; thread?: number; beside?: number; active: boolean}) {
   const {call, member, refresh, scope, version} = useChat(), {copy, show} = useDesk(), {cloudUrl} = useProjects();
   const key = draftKey(version, room.id, thread);
-  const [draft, edit] = useState(() => readDraft(key)), {busy, error, send} = useSend();
+  const [draft, edit] = useState(() => readDraft(key)), {busy, error, send} = useSend({aside: true});
   const [create, open] = useState<Message>(), unread = useRef(thread ? undefined : room.firstUnread);
   const [page, set] = useState<History>(), [loading, wait] = useState(false), [failure, fail] = useState('');
   const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true), write = useRef<HTMLDivElement>(null);
@@ -185,7 +185,9 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     catch { show({text: 'This browser could not keep the draft.', alert: true}); }
   }
   useEffect(() => {
-    if (active && !draft.text && !draft.task && !draft.reply) edit(readDraft(key));
+    // What was opened here does not come back, without its words, when the person does.
+    if (!active) open(undefined);
+    else if (!draft.text && !draft.task && !draft.reply) edit(readDraft(key));
     const sent = (event: Event) => {
       const operation = (event as CustomEvent<string>).detail;
       edit(current => current.operation === operation ? readDraft(key) : current);

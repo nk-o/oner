@@ -507,6 +507,58 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   assert.ok(said.y > 0 && said.y + said.height <= input.y, JSON.stringify([said, input]));
 });
 
+test('what Chats opened is held by nothing else, gives the focus back and does not return with the page', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 0, latest: 2, revision: 1 };
+  const base = { author: 'ben', room: room.id, mentions: [], reactions: {}, createdAt: new Date().toISOString() };
+  const messages = [{ ...base, id: 1, text: 'The cross is small' }, { ...base, id: 2, author: 'rae', text: '', task: 'u-1' }];
+  let answer;
+  const { page } = await chatsPage(t, async body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'history') return { messages, older: false, newer: false };
+    if (body.action === 'search') return { messages: [], older: false, newer: false };
+    if (body.action === 'send') { await new Promise(done => { answer = done; }); return { message: { ...base, id: 3, text: body.text } }; }
+  });
+  await page.goto(new URL('/chats?room=general', origin).href);
+  const opened = page.getByRole('dialog'), input = page.getByRole('textbox', { name: 'Message #General' }), said = page.locator('[data-message="1"]');
+  const focused = () => page.evaluate(() => document.activeElement.ariaLabel);
+  for (const width of [1280, 760]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.getByRole('button', { name: 'Search this chat' }).click();
+    await opened.getByRole('button', { name: 'Close search' }).click();
+    // The message is still on its way to the server.
+    await input.fill('On my way');
+    await input.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.o-chat-compose').ariaBusy === 'true');
+    await page.getByRole('button', { name: 'New channel' }).click();
+    await page.waitForFunction(() => document.activeElement.ariaLabel === 'Channel name');
+    await page.keyboard.type('design');
+    if (width > 760) await page.keyboard.press('Escape');
+    else await opened.getByRole('button', { name: 'Close', exact: true }).click();
+    await opened.waitFor({ state: 'detached' });
+    assert.equal(await focused(), 'New channel', `at ${width}px`);
+    answer();
+    await page.waitForFunction(() => document.querySelector('.o-chat-compose').ariaBusy === 'false');
+  }
+  // Beside the message in a narrow window its reactions are in the one sheet that names it.
+  await said.hover();
+  await said.getByRole('button', { name: 'Add reaction' }).click();
+  await page.getByRole('dialog', { name: 'Ben: The cross is small' }).getByRole('button', { name: 'Create task' }).waitFor();
+  await page.keyboard.press('Escape');
+  await opened.waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.getByRole('link', { name: /One header/ }).click();
+  await page.getByRole('tab', { name: /Discussion/ }).waitFor();
+  await page.goBack();
+  await said.hover();
+  await said.getByRole('button', { name: 'Create task' }).click();
+  await opened.getByRole('textbox', { name: 'Task title' }).fill('Bigger cross');
+  await page.goForward();
+  await opened.waitFor({ state: 'detached' });
+  await page.goBack();
+  await input.waitFor();
+  assert.equal(await opened.count(), 0);
+});
+
 test('work that waits on a person leads its project and keeps its own icon', chromiumTest, async t => {
   const items = ['In progress', 'In review', 'Done', 'Needs decision', 'Awaiting release'].map((status, i) => ({
     id: 'Q-' + i, uuid: 'sample-' + i, project: 'personal', status, kind: 'task', bucket: 'work',
@@ -1707,16 +1759,17 @@ test('in a narrow window a keyboard goes through a sheet as through a menu', chr
   const { page, writes } = await deskPage(t, { width: 720, height: 800 });
   const sheet = page.getByRole('dialog'), risen = name => page.waitForFunction(name => document.activeElement.closest('.o-sheet')?.querySelector('h2').textContent === name, name);
   await page.goto(origin + '?tab=backlog');
-  const row = page.locator('.o-row a', { hasText: 'Plain task' }), changes = () => writes.map(w => w.changes);
-  for (const [letter, name, keys] of [['p', 'Priority', ['1']], ['a', 'Assignee', ['s', 'a', 'Enter']]]) {
-    await row.focus();
+  const changes = () => writes.map(w => w.changes);
+  // A space in the middle of a typed name picks nothing.
+  for (const [title, letter, name, keys] of [['Plain task', 'p', 'Priority', ['1']], ['Plain task', 'a', 'Assignee', ['s', 'a', 'Enter']], ['Another task', 's', 'Status', [...'in r', 'Enter']]]) {
+    await page.locator('.o-row a', { hasText: title }).focus();
     await page.keyboard.press(letter);
     await risen(name);
     for (const key of keys) await page.keyboard.press(key);
     await sheet.waitFor({ state: 'detached' });
   }
   // A menu opened by a key starts on its first line. Right goes into the list of a line, and Left back to that line.
-  await page.getByRole('button', { name: 'More for Plain task' }).press('Enter');
+  await page.getByRole('button', { name: 'More for Plain task' }).press('ArrowDown');
   await risen('Plain task');
   const line = () => page.evaluate(() => document.activeElement.querySelector('span').textContent), lines = [await line()];
   for (const key of ['End', 'Home', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowLeft']) {
@@ -1738,15 +1791,24 @@ test('in a narrow window a keyboard goes through a sheet as through a menu', chr
   assert.equal(await find.inputValue(), 'Shed');
   await page.keyboard.press('Enter');
   await sheet.first().waitFor({ state: 'detached' });
-  assert.deepEqual(changes(), [{ priority: 'Urgent' }, { assignee: 'Sam' }, { plan: 'Shed' }]);
-  // The keys scroll details longer than the window, and search opens over them.
+  assert.deepEqual(changes(), [{ priority: 'Urgent' }, { assignee: 'Sam' }, { status: 'In review' }, { plan: 'Shed' }]);
+  // The keys scroll what is longer than the window, and search opens over it, over notes too.
   await page.setViewportSize({ width: 720, height: 420 });
-  await page.getByRole('button', { name: 'Show details' }).press('Enter');
-  await risen('Details');
-  await page.keyboard.press('End');
-  await page.waitForFunction(() => document.querySelector('.o-sheet .o-beside').scrollTop > 0);
-  await page.keyboard.press('Control+k');
-  await risen('Search projects');
+  const scrolled = async part => {
+    await page.keyboard.press('End');
+    await page.waitForFunction(part => document.querySelector('.o-sheet ' + part).scrollTop > 0, part);
+  };
+  for (const [button, name, part] of [['Show details', 'Details', '.o-beside'], ['Notes', 'Notes']]) {
+    await page.getByRole('button', { name: button, exact: true }).press('Enter');
+    await risen(name);
+    if (part) await scrolled(part);
+    await page.keyboard.press('Control+k');
+    await risen('Search projects');
+    await page.keyboard.press('Escape');
+  }
+  await page.goto(new URL('/settings', origin).href);
+  await risen('Settings');
+  await scrolled('.settings-scroll');
 });
 
 test('sorting on a phone leaves its answers under the finger, and a turn keeps the place in it', chromiumTest, async t => {
@@ -1755,6 +1817,13 @@ test('sorting on a phone leaves its answers under the finger, and a turn keeps t
   await page.goto(origin + '?tab=backlog');
   await page.getByRole('button', { name: /new to sort/ }).click();
   const sorter = page.getByRole('region', { name: 'Sort new tasks' }), title = sorter.getByRole('heading', { level: 1 }), skip = sorter.getByRole('button', { name: 'Skip' });
+  // The keys scroll a card taller than the window, and nothing they come to stays behind the answers.
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.querySelector('.o-deal').scrollTop > 0);
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => !document.querySelector('.o-deal').scrollTop);
+  await sorter.getByRole('button', { name: /^Drop all 2 older/ }).focus();
+  assert.ok(await page.evaluate(() => document.activeElement.getBoundingClientRect().bottom <= document.querySelector('.o-deal-foot').getBoundingClientRect().top));
   // Only the first card is taller than the window and offers to drop all the old ones.
   const places = [];
   for (const left of ['3 left', '2 left', '1 left']) {

@@ -93,7 +93,12 @@ export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
     for (const form of words) form.removeAttribute('data-dirty');
     setOpen(on);
   }}>
-    {trigger && <Drawer.Trigger render={trigger}/>}
+    {trigger && <Drawer.Trigger render={trigger} onKeyDown={keys && (event => {
+      // As the button of a menu does. In a menu the arrows go on to the next line.
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' || event.currentTarget.matches('.option')) return;
+      event.preventDefault();
+      event.currentTarget.click();
+    })}/>}
     <Drawer.Portal><Drawer.VirtualKeyboardProvider>
       <Drawer.Backdrop forceRender className="o-veil"/>
       <Drawer.Viewport className="o-tray">
@@ -105,9 +110,9 @@ export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
         }} finalFocus={finalFocus} initialFocus={() => {
           // Search gets the keyboard here: `autoFocus` would come before the drawer remembers what to return to, and Safari shows no keyboard for a focus that comes later.
           // The sheet is still below the window. Told not to, Safari does not move the page to the field, which would end above the window once the sheet has risen.
-          // `data-first` is for text to copy by hand, which is selected by the focus. It is read only and brings no keyboard.
+          // `data-first` is what else starts with it: the one field of a short form, or text to copy by hand, which is read only and brings no keyboard.
           // A menu opened by a key starts on its first line, as one that is no sheet does. Without any of these the part that scrolls has the focus, so the keys of a computer scroll it.
-          const [, , body] = popup.current!.children as HTMLCollectionOf<HTMLElement>;
+          const body = popup.current!.querySelector<HTMLElement>('.settings-scroll,.o-deal') ?? popup.current!.children[2] as HTMLElement;
           const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ?? (keys && keyed.current && body.querySelector<HTMLElement>('.option:not(:disabled)'));
           if (!first) body.tabIndex = -1;
           (first || body).focus({preventScroll: true});

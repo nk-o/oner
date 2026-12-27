@@ -41,7 +41,7 @@ export function Search() {
       if (event.isComposing || !(event.ctrlKey || event.metaKey) || letterOf(event) !== 'k') return;
       event.preventDefault();
       if (open) document.querySelector<HTMLInputElement>('.dialog input')?.select();
-      else if (!overlaid('[role=dialog]:not(:has(> .o-beside)),.menu')) show();
+      else if (!overlaid('[role=dialog]:not(:has(> :is(.o-beside,.o-notes,.o-sorter))),.menu')) show();
     };
     document.addEventListener('keydown',shortcut);
     return () => document.removeEventListener('keydown',shortcut);

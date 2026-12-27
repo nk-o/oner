@@ -65,7 +65,7 @@ export function LogoButton({project, group, name, current}: Target) {
     finally { setBusy(''); }
   }
   return <>
-    <button className="image-action" type="button" ref={trigger} {...button} onClick={() => {
+    <button className="image-action" type="button" ref={trigger} {...button} data-popup-open={!!dialog || undefined} onClick={() => {
       setImage(undefined);
       setError('');
       setDialog({previous:current?.revision ?? null,version:team?.version,writer:team?.writer});

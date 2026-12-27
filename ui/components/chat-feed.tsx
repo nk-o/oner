@@ -129,12 +129,14 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
     {label: 'Copy link', icon: <Glyph name="link"/>, run: () => copy(m)},
     m.text && {label: 'Create task', icon: <Glyph name="add" size={19}/>, run: () => create(m)},
   ].filter(one => !!one); };
-  const signs = (m: Message, close?: () => void) => <div role="group" aria-label="Message actions" className="o-chat-tools">
-    <Options label="Reactions" tip="Add reaction" className="o-chat-emoji" position={{align: 'end'}} trigger={<button type="button" className="o-act" aria-label="Add reaction"><HugeiconsIcon icon={SmilePlusIcon} size={18}/></button>}>
-      {Object.entries(emoji).map(([sign, label]) => <Act key={sign} icon={<span>{sign}</span>} label={who(m, sign) || label} active={mine(m, sign)} run={() => { close?.(); react(m, sign); }}/>)}</Options>
+  // The two buttons that open more. On a phone each of them opens that one sheet.
+  const opens = (m: Message, label: string, icon: ReactNode) => <button type="button" className="o-act" aria-label={label} {...phone && {...opener, onClick: () => ask(m), 'data-popup-open': asked?.id === m.id || undefined}}>{icon}</button>;
+  const signs = (m: Message, close?: () => void) => { const smile = opens(m, 'Add reaction', <HugeiconsIcon icon={SmilePlusIcon} size={18}/>); return <div role="group" aria-label="Message actions" className="o-chat-tools">
+    {phone ? <Tip label="Add reaction">{smile}</Tip> : <Options label="Reactions" tip="Add reaction" className="o-chat-emoji" position={{align: 'end'}} trigger={smile}>
+      {Object.entries(emoji).map(([sign, label]) => <Act key={sign} icon={<span>{sign}</span>} label={who(m, sign) || label} active={mine(m, sign)} run={() => { close?.(); react(m, sign); }}/>)}</Options>}
     {does(m).map(({label, icon, run, pressed}) => <Tip key={label} label={label}><button type="button" className="o-act" aria-label={label} aria-pressed={pressed} onClick={() => { close?.(); run(); }}>{icon}</button></Tip>)}
-  </div>;
-  const more = (m: Message) => <button type="button" className="o-act" aria-label="Message actions" {...phone && {...opener, onClick: () => ask(m), 'data-popup-open': asked?.id === m.id || undefined}}><Glyph name="more"/></button>;
+  </div>; };
+  const more = (m: Message) => opens(m, 'Message actions', <Glyph name="more"/>);
   const about = messages.find(m => m.id === asked?.id);
   return <>{messages.map((m, index) => {
     const previous = messages[index - 1], date = new Date(m.createdAt), day = date.toDateString();

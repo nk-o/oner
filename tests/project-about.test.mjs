@@ -357,7 +357,7 @@ test('Personal moves only to a writable team and a new project starts private in
 test('on a phone Undo, the settings of a group and its chevron are in reach', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const { page, open, until, write, projects, nextWrite } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const { page, open, until, write, projects, nextWrite, slow, held } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // Its details fill the screen, so what they say has to lie over them.
   const make = name => write({ action: 'project', operation: crypto.randomUUID(), name, description: 'Wooden frames for photos. '.repeat(40) }).id;
   const [frames, glue, ...clamps] = ['Frames', 'Glue', ...Array.from({ length: 9 }, (_, n) => 'Clamp ' + n)].map(make), name = 'Open source packages our plugins and themes are built on';
@@ -443,6 +443,15 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await line.tap();
   await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
   assert.equal(await words.inputValue(), 'Holds the corners');
+  // While the line is being saved not even the cross does, and the refusal is read beside it.
+  await words.fill('Holds the frame');
+  await slow(route => route.fulfill({ status: 409, json: { error: 'The link has changed.' } }));
+  await about.getByRole('button', { name: 'Save' }).tap();
+  await until(() => held.release, 'the line is on its way');
+  await about.getByRole('button', { name: 'Close', exact: true }).tap();
+  held.release();
+  await about.getByText('The link has changed.').waitFor();
+  assert.equal(await words.inputValue(), 'Holds the frame');
   // A refusal of several lines leaves the cross free.
   await about.getByRole('button', { name: 'Remove' }).tap();
   await nextWrite(route => route.fulfill({ status: 409, json: { error: 'The projects changed meanwhile. '.repeat(6) } }));
@@ -525,6 +534,13 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await notes.getByLabel('Note', { exact: true }).fill('Buy cork and tape');
   await swipe(notes);
   await until(() => projects().notes.some(n => n.text === 'Buy cork and tape'), 'the note is saved');
+  // With the phone on its side the note being changed has the room over the keyboard, not the field for a new one.
+  await page.setViewportSize({ width: 667, height: 331 });
+  await sticker.tap();
+  await notes.getByLabel('Note', { exact: true }).tap();
+  await keyboard(181);
+  await until(() => page.evaluate(() => { const { left, top, height } = document.activeElement.getBoundingClientRect(); return top + height <= visualViewport.height && [4, height - 4].every(y => document.elementFromPoint(left + 40, top + y) === document.activeElement); }), 'the note is in sight');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await sticker.waitFor();
   assert.equal(await notes.count(), 0);
@@ -566,7 +582,7 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
   const { page, open, until, write, projects, add, slow, held } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const { id: shed } = write({ action: 'project', operation: crypto.randomUUID(), name: 'Shed', description: '' }), seeds = add('Order seeds');
+  const { id: shed } = write({ action: 'project', operation: crypto.randomUUID(), name: 'Shed', description: 'Tools and seeds. '.repeat(60) }), seeds = add('Order seeds');
   const button = name => page.getByRole('button', { name, exact: true }), dialog = page.getByRole('dialog'), item = () => projects().items.find(i => i.uuid === seeds);
   const focused = locator => until(() => locator.evaluate(e => e === document.activeElement), 'the focus is on ' + locator);
 
@@ -614,7 +630,18 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
   await page.setViewportSize({ width: 390, height: 844 });
   await button('Close').tap();
 
-  // As a tablet is turned upright, words begun in the sidebar stay. With none there the keyboard stays on the page.
+  // As a tablet is turned upright, the picture chosen for a logo stays, and words begun in the sidebar. With none there the keyboard stays on the page.
+  await page.setViewportSize({ width: 1133, height: 744 });
+  await open('/project/' + shed);
+  await button('Project settings').tap();
+  await button('Add logo').tap();
+  const picture = page.locator('.image-editor canvas');
+  await page.locator('.image-editor input').setInputFiles('desktop/icon.png');
+  await picture.waitFor();
+  await page.setViewportSize({ width: 744, height: 1133 });
+  await page.locator('.o-burger').waitFor();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await picture.count(), 1);
   const input = page.getByRole('textbox', { name: 'New record' }), repository = page.getByLabel('Repository', { exact: true });
   for (const [path, field] of [['/project/' + shed, repository], ['/backlog', input]]) {
     await page.setViewportSize({ width: 1133, height: 744 });
@@ -673,13 +700,22 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
   assert.equal(await called.inputValue(), 'Bakery');
   await cross.tap();
 
-  // A long refusal leaves the name being typed over the keyboard free, and in a low window the projects.
-  await open('/backlog');
-  await refuse('The projects changed meanwhile. '.repeat(9));
-  await more.tap();
-  await page.getByRole('button', { name: /^Priority/ }).tap();
-  await button('Low').tap();
-  await until(() => held.release, 'the priority is on its way');
+  // A refusal is read whole over Details as tall as the window. A long one leaves the name being typed over the keyboard free, and in a low window the projects.
+  const refused = async (path, error) => {
+    await open(path);
+    await refuse(error);
+    await more.tap();
+    await page.getByRole('button', { name: /^Priority/ }).tap();
+    await button('Low').tap();
+    await until(() => held.release, 'the priority is on its way');
+  };
+  const whole = () => page.getByRole('alert').locator('span').evaluate(e => e.scrollHeight <= e.clientHeight);
+  await refused('/project/' + shed + '/backlog', 'The task changed in another window. Load it and try again.');
+  await button('Show details').tap();
+  held.release();
+  await dialog.getByRole('alert').waitFor();
+  assert.ok(await whole());
+  await refused('/backlog', 'The projects changed meanwhile. '.repeat(9));
   await button('Projects').tap();
   await button('New project').tap();
   await called.tap();
@@ -691,7 +727,7 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
   await page.setViewportSize({ width: 750, height: 330 });
   await page.getByRole('alert').waitFor();
   assert.ok(await page.locator('.o-left nav').evaluate(e => e.clientHeight) > 80);
-  assert.ok(await page.getByRole('alert').locator('span').evaluate(e => e.scrollHeight <= e.clientHeight), 'the reason is whole');
+  assert.ok(await whole(), 'the reason is whole');
   await page.setViewportSize({ width: 390, height: 844 });
 
   // The name saved by its button leaves the keyboard in Settings.

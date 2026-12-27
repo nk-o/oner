@@ -34,11 +34,11 @@ export function LinkedProject({to, note, edit}: {to: Project; note?: string; edi
 }
 
 export function Note({to, was, drop, save, close}: {to: Project; was: string; drop: () => void; save: (note: string) => Promise<unknown>; close: () => void}) {
-  const [note, set] = useState(was), {busy, error, send} = useSend(), dirty = note.trim() !== was ? '' : undefined;
+  const [note, set] = useState(was), {busy, error, send} = useSend(), dirty = busy || note.trim() !== was ? '' : undefined;
   return <form className="o-write-link" data-dirty={dirty} data-typed={dirty} onSubmit={event => { event.preventDefault(); void send(async () => { if (note.trim() !== was) await save(note.trim()); close(); }); }}>
     <div><Mark id={to.id}/><b>{to.name}</b><button type="button" className="o-drop" disabled={busy} onClick={drop}>Remove</button></div>
     <input autoFocus aria-label={'What ' + to.name + ' is for here'} placeholder="What it is for here, optional" maxLength={200} value={note} onChange={event => set(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Escape' && note.trim() === was) { event.stopPropagation(); event.preventDefault(); close(); } }}/>
+      onKeyDown={event => { if (event.key === 'Escape' && dirty === undefined) { event.stopPropagation(); event.preventDefault(); close(); } }}/>
     <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><Refused error={error}/></form>;
 }
 

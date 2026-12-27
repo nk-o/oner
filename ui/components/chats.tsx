@@ -7,7 +7,7 @@ import { messageTime } from './message-time.mjs';
 import { settingsPath, useProjects } from './model';
 import { Initial } from './rows';
 import { Cloud } from './settings-workspace';
-import { Phone } from './sheet';
+import { Phone, useSheetButton } from './sheet';
 import { navigate } from './store';
 
 type Find = {filter?: 'mentions' | 'saved' | 'tasks' | 'threads'; room?: Room};
@@ -17,7 +17,7 @@ const nameOf = ({filter, room}: Find) => filter ? filters[filter] : room ? 'Sear
 const messageId = (id: string | null) => Number.isSafeInteger(Number(id)) && Number(id) > 0 ? Number(id) : undefined;
 
 function StartChat({direct, close}: {direct: boolean; close: () => void}) {
-  const {scope, member, call, refresh} = useChat(), {workspace} = useProjects(), phone = useContext(Phone);
+  const {scope, member, call, refresh} = useChat(), {workspace} = useProjects();
   const [name, edit] = useState(''), [operation] = useState(() => crypto.randomUUID()), {busy, error, send} = useSend();
   const people = workspace(scope)?.members?.filter(p => p.id !== member && p.name.toLowerCase().includes(name.trim().toLowerCase()));
   const form = useRef<HTMLFormElement>(null);
@@ -31,7 +31,7 @@ function StartChat({direct, close}: {direct: boolean; close: () => void}) {
   });
   return <form ref={form} className="o-chat-form" data-typed={!direct && name ? '' : undefined} onSubmit={e => { e.preventDefault(); if (!direct || people?.length === 1) void start(direct ? people![0].id : undefined); }}>
     <h2>{starts[direct ? 'direct' : 'channel']}</h2>
-    <input autoFocus={!phone || !direct} aria-label={direct ? 'Find a teammate' : 'Channel name'} placeholder={direct ? 'Find a teammate…' : 'Channel name'} disabled={busy}
+    <input data-first={direct ? undefined : ''} aria-label={direct ? 'Find a teammate' : 'Channel name'} placeholder={direct ? 'Find a teammate…' : 'Channel name'} disabled={busy}
       value={name} maxLength={direct ? undefined : 60} onChange={e => edit(e.target.value)}/>
     {direct ? <div className="o-chat-people">{people?.length ? people.map(person => <button key={person.id} type="button" className="o-proj" disabled={busy} onClick={() => void start(person.id)}>
       <Initial name={person.name} scope={scope}/><span>{person.name}</span></button>) : <p>{name ? 'No matches' : 'No other team members yet'}</p>}</div>
@@ -95,7 +95,7 @@ function RoomLink({room, current}: {room: Room; current?: boolean}) {
 
 export function Chats({url, active, projects}: {url: URL; active: boolean; projects: MouseEventHandler}) {
   const {workspace, account} = useProjects();
-  const chat = useContext(ChatContext), [start, add] = useState<Start>(), [find, search] = useState<Find>();
+  const chat = useContext(ChatContext), [start, add] = useState<Start>(), [find, search] = useState<Find>(), opener = useSheetButton();
   const selected = url.searchParams.get('room'), rooms = chat?.rooms, room = rooms?.find(r => r.id === (selected ?? 'general'));
   const target = messageId(url.searchParams.get('message')), thread = room && messageId(url.searchParams.get('thread'));
   const unread = rooms?.reduce((n, r) => n + (r.threadUnread ?? 0), 0);
@@ -116,28 +116,28 @@ export function Chats({url, active, projects}: {url: URL; active: boolean; proje
   if (!chat) return <div className="o-calm" inert={!active}><h1>Chats need Oner Cloud</h1><a className="o-chip" href={settingsPath('cloud')}>Open settings</a><a className="o-chip" href="/">Back home</a></div>;
   const section = (direct: boolean) => {
     const label = starts[direct ? 'direct' : 'channel'], list = rooms?.filter(r => !!r.peer === direct);
-    return <section><h3>{direct ? 'Direct messages' : 'Channels'}<Tip label={label}><button type="button" className="o-act" aria-label={label} onClick={() => add(direct ? 'direct' : 'channel')}><Plus size={17}/></button></Tip></h3>
+    return <section><h3>{direct ? 'Direct messages' : 'Channels'}<Tip label={label}><button type="button" className="o-act" aria-label={label} {...opener} onClick={() => add(direct ? 'direct' : 'channel')}><Plus size={17}/></button></Tip></h3>
       {list?.map(r => <RoomLink key={r.id} room={r} current={room?.id === r.id}/>)}
-      {direct && !list?.length && rooms && <button type="button" className="o-chat-link" onClick={() => add('direct')}><Plus size={16}/>Message a teammate</button>}
+      {direct && !list?.length && rooms && <button type="button" className="o-chat-link" {...opener} onClick={() => add('direct')}><Plus size={16}/>Message a teammate</button>}
     </section>;
   };
   return <div className="o-chats" inert={!active} data-room={selected !== null || !!thread || undefined} data-thread={thread}>
     <nav aria-label="Chats"><header><button className="o-act o-burger" aria-label="Projects" onClick={projects}><PanelLeft size={19}/></button><h1>Chats</h1>
       <Tip label="Close chats"><a className="o-act" aria-label="Close chats" href="/"><X size={17}/></a></Tip></header>
-      <button className="o-chat-search" onClick={() => search({})}><Search size={16}/>Search chats<kbd>/</kbd></button>
+      <button className="o-chat-search" {...opener} onClick={() => search({})}><Search size={16}/>Search chats<kbd>/</kbd></button>
       <div className="o-chat-rooms">
-        <button type="button" className="o-chat-link" onClick={() => search({filter: 'threads'})}><MessagesSquare size={17}/>Threads
+        <button type="button" className="o-chat-link" {...opener} onClick={() => search({filter: 'threads'})}><MessagesSquare size={17}/>Threads
           {!!unread && <small aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</small>}</button>
-        <button type="button" className="o-chat-link" onClick={() => search({filter: 'mentions'})}><AtSign size={17}/>Mentions</button>
-        <button type="button" className="o-chat-link" onClick={() => search({filter: 'saved'})}><Bookmark size={17}/>Saved</button>
+        <button type="button" className="o-chat-link" {...opener} onClick={() => search({filter: 'mentions'})}><AtSign size={17}/>Mentions</button>
+        <button type="button" className="o-chat-link" {...opener} onClick={() => search({filter: 'saved'})}><Bookmark size={17}/>Saved</button>
         {section(false)}{section(true)}
       </div>
     </nav>
     <section className="o-chat-room" aria-label={room && roomLabel(room)}>
       <header><a href="/chats" className="o-act o-chat-back" aria-label="All chats"><ArrowLeft size={19}/></a>
         {room && <>{room.peer ? <Initial name={room.name} scope={chat.scope}/> : <Hash size={19}/>}<h2 title={room.name}>{room.name}</h2>
-          <button type="button" className="o-chip" data-quiet="" aria-label="Tasks in this chat" onClick={() => search({room, filter: 'tasks'})}><ListChecks size={17}/><span>Tasks</span></button>
-          <Tip label="Search this chat"><button type="button" className="o-act" aria-label="Search this chat" onClick={() => search({room})}><Search size={18}/></button></Tip></>}
+          <button type="button" className="o-chip" data-quiet="" aria-label="Tasks in this chat" {...opener} onClick={() => search({room, filter: 'tasks'})}><ListChecks size={17}/><span>Tasks</span></button>
+          <Tip label="Search this chat"><button type="button" className="o-act" aria-label="Search this chat" {...opener} onClick={() => search({room})}><Search size={18}/></button></Tip></>}
       </header>
       {room ? <Conversation key={room.id} room={room} target={thread ? undefined : target} beside={thread} active={active}/> :
         <div className="o-chat-empty">{rooms ? <><p>Conversation unavailable</p><a className="o-chip" href="/chats">All chats</a></> : !chat.error && <p role="status">Loading chats…</p>}</div>}

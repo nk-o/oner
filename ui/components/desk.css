@@ -304,8 +304,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
 .o-toast a { display: inline-flex; align-items: center; min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
 .o-toast a:hover { background: #ffffff24; }
-/* A reason longer than its place fades where it goes on. */
-.o-toast[data-alert] span { white-space: normal; padding-block: 6px; mask: linear-gradient(#000 calc(100% - 26px), #0000) top / 100% calc(100% + 26px) no-repeat; animation: goes-on linear; animation-timeline: scroll(self); }
+/* A reason longer than its place fades where it goes on, by no more than there is to come. */
+.o-toast[data-alert] span { white-space: normal; padding-block: 6px; mask: linear-gradient(#000 calc(100% - 26px), #0000) top / 100% calc(100% + 26px) no-repeat; animation: goes-on linear backwards; animation-timeline: scroll(self); animation-range: calc(100% - 26px) 100%; }
 @keyframes goes-on { from { mask-size: 100% 100%; } }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 .o-left > .o-toast { flex: none; max-width: calc(100% - 20px); margin: 0 auto; }
@@ -938,14 +938,15 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet > .dialog:has(.o-settings) { padding: 0; }
 /* The sheet ends above the keyboard, so what scrolls in it needs no room of its own there. The drawer adds that by where it finds a sheet that still rises, and it would lift the buttons over the field. */
 .o-tray .o-sheet > :is(.o-pop,.dialog:not(:has(.o-settings))) { padding-bottom: 10px !important; }
-.o-sheet .settings-scroll { padding: 0 20px 28px; }
+.o-sheet .settings-scroll { padding: 0 20px 28px; outline: none; }
 .o-sheet #panel-update { padding: 16px 20px 0; }
 .o-sheet .add-file { padding: 10px 0 0; }
 .o-sheet .add-file textarea { display: block; width: 100%; margin-top: 6px; }
 .o-sheet .image-editor { padding-top: 10px; }
 /* The task scrolls behind its answers. */
 .o-sheet .o-sorter { display: flex; flex-direction: column; padding: 0; }
-.o-sheet .o-deal { width: min(100%, 600px); padding: 24px 20px 0; overflow: auto; overscroll-behavior: contain; }
+.o-sheet .o-deal { width: min(100%, 600px); padding: 24px 20px 0; overflow: auto; overscroll-behavior: contain; outline: none; }
+.o-sheet .o-deal > .o-deal-more button { scroll-margin-bottom: 130px; }
 .o-sheet .o-deal-foot { position: sticky; bottom: 0; margin: 20px -20px 0; padding: 12px 20px 14px; background: var(--page); }
 .o-sheet .o-deal-acts { margin-top: 0; }
 .o-sheet .o-deal-more > * { text-align: left; }
@@ -981,12 +982,15 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet .o-notes ul { margin: 0; padding: 0; list-style: none; }
 .o-sheet .o-notes { display: flex; flex-direction: column; }
 .o-sheet .o-notes form { flex: none; }
+/* The field for a new note leaves no room above the keyboard for the one being changed, so it scrolls away with the list. */
+.o-tray .o-sheet[data-low] > .o-notes { overflow: auto; }
+.o-sheet[data-low] .o-notes-list { flex: none; overflow: visible; }
 .o-sheet .o-sorter > .o-toast, .o-sheet[data-closed] .o-toast, body:has(.o-sheet[data-open]) :is(#app,.o-heard,.o-sheet[data-nested-drawer-open]) .o-toast { display: none; }
 /* It rides on the upper edge, over the grip, so what the sheet holds stays under the finger as a message comes and goes. It grows up to the edge of the window, and only then down over the heading, where a long reason leaves the cross free. What does not fit there scrolls, so the field being typed in stays in sight. */
 .o-brim { position: absolute; z-index: 12; top: calc(100% - 100dvh + 4px); bottom: calc(100% - 14px); inset-inline: 12px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
 .o-brim:has([data-alert]) { right: 62px; }
 .o-brim .o-toast { flex: none; max-height: calc(100% + 49px); margin: auto 0 0; pointer-events: auto; }
-.o-sheet > .sr-only ~ .o-brim .o-toast { max-height: calc(100% + 4px); }
+.o-sheet > .sr-only ~ .o-brim .o-toast { max-height: calc(100% + 18px); }
 .o-brim .o-toast[data-alert] { align-items: stretch; }
 .o-brim .o-toast[data-alert] span { overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 .o-brim .o-toast[data-alert] > :is(a,button) { align-self: center; }
