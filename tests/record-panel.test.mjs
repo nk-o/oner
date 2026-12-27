@@ -170,7 +170,8 @@ test('a record takes the page and returns to the same place in the list', browse
     return discussion.y >= 72 && discussion.y + discussion.height <= dock.y;
   }, 'the discussion is in sight');
   assert.equal((await box(page.locator('.o-main'))).y, 0);
-  assert.equal((await box(record.locator('h1'))).x, wide.x);
+  assert.equal((await box(record.getByRole('heading', { level: 1 }))).x, wide.x);
+  assert.equal(await focused(record.getByRole('tabpanel', { name: /Discussion/ })), true);
   await page.keyboard.press('Escape');
   assert.equal(await focused(said), true);
 

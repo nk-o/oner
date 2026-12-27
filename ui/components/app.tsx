@@ -3,12 +3,14 @@ import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { PanelLeft, StickyNote, X } from 'lucide-react';
 import { Beside, BesideContext, fitsAtFirst, useBesideState, wantedAtFirst } from './beside';
+import { ChatContext, useChatIndex } from './chat-data';
+import { Chats } from './chats';
 import { Modal } from './controls';
 import { DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
 import { ContextMenu } from './menu';
-import { agents, Context, kept, opened as address, place, placePath, settings, tabs, useProjects } from './model';
+import { agents, chatPage, Context, kept, opened as address, place, placePath, settings, tabs, useProjects } from './model';
 import { Notes } from './notes';
 import { OnPage, RecordPage } from './page';
 import { People, useMedia } from './people';
@@ -67,17 +69,18 @@ function Shell() {
   const {item, project, group} = useProjects();
   const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf();
   const {grouping} = useView(), wall = place.tab === 'backlog' && grouping === 'columns', size = useSideWidth();
+  const chatting = !!chatPage && !address, chats = useChatIndex(chatting);
   // `over`: their button brought the notes back over a page that had taken their place.
   const [notes, keepNotes] = useState(() => kept('notes') === 'on'), [over, setOver] = useState(false);
-  const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)), shown = notes && (!covered || over);
+  const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)) || chatting, shown = notes && (!covered || over);
   // Notes that are out of sight leave their room to the sidebar.
   const beside = useBesideState(shown && !wall);
   const [drawer, setDrawer] = useState(false);
-  const opened = !!address, here = JSON.stringify([place, agents]);
+  const opened = !!address, here = JSON.stringify([place, agents, !!chatPage]);
   const phone = useMedia('(max-width: 760px)');
   const lost = place.project ? !project : !!place.group && !group;
   // About a page that is not there the sidebar has nothing to say.
-  const nothing = !waiting && (opened ? !item : lost), docked = beside.docked && !nothing;
+  const nothing = chatting || !waiting && (opened ? !item : lost), docked = beside.docked && !nothing;
   // The settings of a group, opened from the list of projects, lie over the page, and over them what a change made there says, with its Undo.
   const carded = !!arranged && !drawer;
   // A link would take the words being written in the sidebar, or in the settings of a group, along.
@@ -93,26 +96,26 @@ function Shell() {
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
   useEffect(() => setOver(false), [wall, page]);
   useEffect(() => { clear(); sort(false); }, [here]);
-  const title = settings !== undefined ? 'Settings' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
+  const title = settings !== undefined ? 'Settings' : chatting ? 'Chats' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
-  return <BesideContext.Provider value={beside}><div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
+  return <ChatContext.Provider value={chats}><BesideContext.Provider value={beside}><div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark} notes={phone ? undefined : {shown, set: setNotes}}/>
-    <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined} data-beside={docked || undefined}>
-      <div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => { if (!stays()) setDrawer(true); }}><PanelLeft size={18}/></button>
+    <div className="o-main" role="main" data-chatting={chatting || undefined} data-opened={opened || undefined} data-notes={shown && !covered || undefined} data-beside={docked || undefined}>
+      {chatPage ? <Chats key={chats?.version} url={chatPage} active={chatting && settings === undefined} projects={() => { if (!stays()) setDrawer(true); }}/> : <><div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => { if (!stays()) setDrawer(true); }}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
           {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={() => beside.turn(true)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
         <Tabs/><span className="o-to"><Unsaved/>{!docked && <People bar/>}
           {phone && <button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
-        {lost ? <LostProject/> : <View aside={docked}/>}</div></div>
+        {lost ? <LostProject/> : <View aside={docked}/>}</div></div></>}
       {shown && <Notes close={() => setNotes(false)}/>}
       <RecordPage page={page}>{address && (item ? <OnPage item={item}/> :
         waiting ? <Skeleton/> : <MissingRecord at={address}/>)}</RecordPage>
-      <Dock toast={!drawer && !carded}/></div>
-    {!nothing && <Beside/>}{!opened && <BesideList/>}
+      <Dock toast={!drawer && !carded && !chatting}/></div>
+    {!nothing && <Beside/>}{!opened && !chatting && <BesideList/>}
     {/* The open drawer covers the page, so the message lies over that. */}
-    {drawer && <Toast/>}
+    {(drawer || chatting && !carded) && <Toast/>}
     {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}
     {sorting && <Sorter/>}
     <ContextMenu about={id => {
@@ -124,7 +127,7 @@ function Shell() {
       setDrawer(false);
       beside.turn(true);
     }}/>
-  </div></BesideContext.Provider>;
+  </div></BesideContext.Provider></ChatContext.Provider>;
 }
 
 // A page load announced the new page's title; a page shown in place says it here.

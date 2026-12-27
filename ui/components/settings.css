@@ -38,6 +38,7 @@
 .o-settings code { font-size: .92em; }
 .o-settings [data-category=cloud] { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; column-gap: 16px; }
 .o-settings [data-category=cloud] > :is(h2,[role=alert]) { grid-column: 1 / -1; }
+.o-settings [data-category=cloud] .actions + p { grid-column: 1 / -1; margin-top: 8px; }
 .o-settings .o-chip { color: var(--ink); }
 .o-settings :is(button,input,textarea) { max-width: 100%; }
 :is(.o-settings, .add-file) :is(input:not([type="checkbox"]), textarea) {

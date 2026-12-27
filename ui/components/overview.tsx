@@ -5,7 +5,8 @@ import { contentLink, isDocument, relatedItem } from '../project-model.mjs';
 import { Tip } from './controls';
 import { age } from './desk';
 import { Glyph, type GlyphName } from './glyphs';
-import { agents, clean, placePath, recordPath, useProjects, when, type RecordItem } from './model';
+import { messageTime } from './message-time';
+import { agents, clean, placePath, recordPath, useProjects, when, type Comment, type RecordItem } from './model';
 import { Agent, Art, Initial, Mark } from './rows';
 import { Spin } from './list';
 
@@ -64,14 +65,28 @@ export function Outline({list}: {list: Heading[]}) {
 }
 
 const plain = (text: string) => clean(text).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/:\s*https?:\/\/\S+/g, '.').replace(/https?:\/\/\S+/g, '').replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').replace(/ ([,.:;])/g, '$1').trim();
+/** An agent writes for a person. Keep the person's face and mark it with the model's logo. */
+export function CommentFace({comment, scope}: {comment: Comment; scope?: string}) {
+  const agent = comment.executor || comment.client;
+  return <span className="o-comment-face"><Initial name={comment.author} scope={scope}/>{agent && <Agent name={agent} size={11}/>}</span>;
+}
+
+export function CommentTime({date, joined}: {date?: string; joined?: boolean}) {
+  const label = date && messageTime(date);
+  if (!label) return null;
+  // A follow-up has only the avatar's space and shares the date just above it.
+  const start = joined ? label.lastIndexOf(' ') + 1 : 0;
+  return <small><time dateTime={date} title={when(date)}>{start > 0 && <span className="sr-only">{label.slice(0, start)}</span>}{label.slice(start)}</time></small>;
+}
+
 /** The last words on a record. An agent reports there, so a task in review starts with what was done. */
-export function Latest({item}: {item: RecordItem}) {
-  const last = item.comments.at(-1);
+export function Latest({item, discuss}: {item: RecordItem; discuss: () => void}) {
+  const paper = isDocument(item.kind), last = paper ? item.comments.at(-1) : item.comments.findLast(c => !c.agentActivity);
   if (!last) return null;
-  const agent = last.client && (last.executor || last.client);
-  return <button type="button" className="o-latest" onClick={() => reach([...document.querySelectorAll('.o-task .discussion .comment')].at(-1))}>
-    <span>{agent ? <span className="model-face"><Agent name={agent} size={13}/></span> : <Initial name={last.author} scope={item.scope}/>}<b>{agent ? agent.split(' · ').at(-1) : last.author}</b>{last.createdAt && <small>{age(last.createdAt)}</small>}</span>
-    <p>{plain(last.body)}</p></button>;
+  const agent = last.executor || last.client;
+  return <section><h3>Last comment</h3><div className="o-box"><button type="button" className="o-latest" onClick={paper ? () => reach([...document.querySelectorAll('.o-task .discussion .comment')].at(-1)) : discuss}>
+    <span><CommentFace comment={last} scope={item.scope}/><b>{last.author}{agent && ' · ' + agent}</b><CommentTime date={last.createdAt}/></span>
+    <p>{plain(last.body)}</p></button></div></section>;
 }
 
 /** The agent at work on the record, and for how long. */
@@ -81,6 +96,7 @@ export const Now = ({working}: {working: NonNullable<RecordItem['working']>}) =>
 export function useOutOfSight(item: RecordItem) {
   const [out, set] = useState(false);
   useLayoutEffect(() => {
+    if (!isDocument(item.kind)) return;
     const box = scroller(), article = document.querySelector<HTMLElement>('.o-task article');
     if (!box || !article) return;
     let touched = false;
@@ -95,7 +111,7 @@ export function useOutOfSight(item: RecordItem) {
     watch.observe(article);
     article.addEventListener('keydown', stop);
     return () => { watch.disconnect(); article.removeEventListener('keydown', stop); };
-  }, [item.uuid, item.whole]);
+  }, [item.uuid, item.whole, item.kind]);
   return out;
 }
 

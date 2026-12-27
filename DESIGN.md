@@ -87,7 +87,7 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
   document outline, priority, assignee, project, plan and subtasks where relevant. A document shows
   its status, priority and assignee only once they say something. A line that is cleared stays until
   the record is left, so nothing under it moves. Offer the last
-  comment when it scrolls out of view, then links, dates and import details. What is made of a text
+  comment on the Task tab or when it scrolls out of view on a document, then links, dates and import details. What is made of a text
   that is still loading waits for it, with all that stands below, so no line jumps. Fold topic, area,
   milestone, labels and the import note together. Once no session is live, the end names the
   executor: Done by on finished work, Worked on by on any other. Fields save at once. Title and
@@ -152,6 +152,26 @@ A team record opens with its title and fields while its text is read.
 Lists show main tasks. A subtask folds into a main task listed with it and stays a row of its own
 only when it waits on a person or someone else owns it. The main task shows a small ring with
 done/total that opens its subtasks, and stays in reach while the row's actions show.
+
+## Task discussion and chats
+
+Task and Discussion share the middle column and the same sidebar. Center the switch in the header;
+when actions need the room, give it a second line. Keep the editor, its undo stack and the comment
+draft across switches. Discussion opens at the latest reply and follows new replies until the reader
+scrolls up. Count replies separately from notes. Mark the writer's avatar with the model logo when
+an agent wrote for them. Group consecutive notes for the day on a quiet centered line, with stacked
+faces and logos. Open the notes together in a searchable popover. Documents keep their discussion inline.
+
+Chats opens from the project rail. Show team channels and direct conversations, never an automatic
+room per task. On a phone, show the conversation or the list, one at a time. Keep the feed chronological,
+with 34px avatars and 42px navigation rows. Group successive messages from the same person and agent
+up to two minutes apart, stopping at a new day or the unread line. Use local time, preceded by Yesterday
+or the date for older messages. Hover, keyboard focus or a touch menu reveals each message's actions.
+
+Reply quotes a message in the same feed. Reply in thread opens the original and its replies beside
+the feed, or in its place on small screens. Show recent faces, reply count and unread replies below
+the original. Keep each draft and read position in its own conversation. Sharing prepares an editable
+draft. A task card opens Discussion and returns to the same chat. Replies under the card stay in chat.
 
 ## The input and the agent
 

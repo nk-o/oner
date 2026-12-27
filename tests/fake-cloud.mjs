@@ -31,7 +31,7 @@ const seed = JSON.parse(process.argv[2] ?? '{}');
 Object.assign(state.projects, seed.projects ?? {});
 Object.assign(state.tasks, seed.tasks ?? {});
 Object.assign(state.records, seed.records ?? {});
-state.refreshMs = seed.refreshMs;
+let resumeRefresh;
 
 // The page's whole snapshot, which Oner Cloud builds in one request for X-Profile (apps/worker/src/oner-app.ts).
 function snapshot(origin, q) {
@@ -67,6 +67,7 @@ function api(method, url, body, bytes, type, headers, origin) {
   const q = Object.fromEntries(url.searchParams);
   let m;
   if (path === '/api/projects' && method === 'GET' && headers['x-profile'] !== undefined) return snapshot(origin, q);
+  if (path === '/api/chats' && method === 'POST' && headers.origin === origin && body.action === 'list') return { body: { rooms: [{ id: 'general', name: 'General' }] } };
   if (path === '/api/me' && method === 'PATCH') {
     if (body.name === 'Robin Member') return refuse(409, 'name_taken', 'Someone else here is already called Robin Member');
     for (const rec of Object.values(state.records)) {
@@ -300,18 +301,23 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/__old') { state.old = Boolean(url.searchParams.get('on')); return send(200, {}); }
   if (url.pathname === '/__owner') { state.owner = url.searchParams.get('id'); return send(200, {}); }
   if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
+  if (url.pathname === '/__resume') { resumeRefresh(); return send(200, {}); }
   if (url.pathname === '/__busy') { state.busy = Boolean(url.searchParams.get('on')); return send(200, {}); }
   if (state.busy) return send(429, { error: { code: 'too_many_requests', message: 'Too many requests from this client. Wait a minute' } });
   const origin = `http://127.0.0.1:${server.address().port}`;
   if (url.pathname === '/.well-known/oauth-authorization-server') return send(200, { authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`, revocation_endpoint: `${origin}/revoke` });
   if (url.pathname === '/revoke') {
     const form = new URLSearchParams(raw);
-    if (form.get('client_id') === 'client-1' && state.refreshes.delete(form.get('token'))) state.tokens.clear();
+    if (form.get('client_id') === 'client-1') {
+      state.tokens.delete(state.refreshes.get(form.get('token')));
+      state.refreshes.delete(form.get('token'));
+    }
     return send(200, {});
   }
   if (url.pathname === '/register') return send(201, { client_id: 'client-1', ...JSON.parse(raw) });
   if (url.pathname === '/oauth/authorize') {
     // The browser step: approve at once and send the browser back to the loopback address.
+    state.requestedScope = url.searchParams.get('scope');
     const code = `code-${++state.seq}`;
     state.codes.set(code, url.searchParams.get('code_challenge'));
     const back = new URL(url.searchParams.get('redirect_uri'));
@@ -325,7 +331,7 @@ const server = createServer(async (req, res) => {
       const access = `acc-${++state.seq}`;
       const refresh = `ref-${++state.seq}`;
       state.tokens.set(access, true);
-      state.refreshes.set(refresh, true);
+      state.refreshes.set(refresh, access);
       return { access_token: access, token_type: 'Bearer', expires_in: state.expiresIn ?? 3600, refresh_token: refresh };
     };
     if (form.get('grant_type') === 'authorization_code') {
@@ -334,7 +340,10 @@ const server = createServer(async (req, res) => {
       state.codes.delete(form.get('code'));
       return send(200, issue());
     }
-    if (state.refreshMs) await new Promise((done) => setTimeout(done, state.refreshMs));
+    if (seed.holdRefresh) {
+      state.refreshing = true;
+      await new Promise(done => { resumeRefresh = done; });
+    }
     if (!state.refreshes.delete(form.get('refresh_token'))) return send(400, { error: 'invalid_grant', error_description: 'The refresh token is used or expired' });
     state.refreshCount = (state.refreshCount ?? 0) + 1;
     return send(200, issue());

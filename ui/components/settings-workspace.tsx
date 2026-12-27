@@ -13,6 +13,7 @@ export function Cloud() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const account = usePanel(state => state.data?.account);
+  const chats = usePanel(state => state.data?.workspace(account?.scope)?.chats);
   const waiting = Boolean(state?.signing && !state.signing.error);
   async function act(body?: { action: 'login' | 'logout' }) {
     setBusy(true);
@@ -42,6 +43,7 @@ export function Cloud() {
           {waiting ? 'Waiting for the browser…' : 'Sign in'}</button>}
       {waiting && state.signing?.url && <a href={state.signing.url} target="_blank" rel="noopener">Open the sign-in page</a>}
     </div>}
+    {state?.status === 'signed_in' && chats === false && <p>To use Chats on this computer, sign out and sign back in with chat access.</p>}
     {(failure || state?.signing?.error) && <p id="cloud-error" role="alert">{failure || state!.signing!.error}</p>}
   </>;
 }
