@@ -178,7 +178,8 @@ double tap. Never dismiss a form with unsaved words this way: it stays and says 
 address of one line gives way to the cross, a longer text only to its own Cancel. Keep the form
 mounted through rotation. Focus the sheet rather than its filter; only search opens with the keyboard.
 While typing, keep the line above the keyboard whether the browser resizes the page or only the
-visible part of it.
+visible part of it. The sheet itself reaches down behind the keyboard. Where a phone on its side has no
+room left above it, the field lets go and a message asks to turn the phone.
 
 ## Notes
 

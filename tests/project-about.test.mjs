@@ -348,6 +348,14 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   const [frames, glue, ...clamps] = ['Frames', 'Glue', ...Array.from({ length: 9 }, (_, n) => 'Clamp ' + n)].map(make), name = 'Open source packages our plugins and themes are built on';
   write({ action: 'project', operation: crypto.randomUUID(), id: frames, uses: Object.fromEntries([glue, ...clamps].map(id => [id, 'Holds the corners'])) });
   write({ action: 'group', operation: crypto.randomUUID(), name, projects: [frames] });
+  // Safari lays the keyboard over the window, and only the visible part gets lower.
+  await page.addInitScript(() => {
+    let keys = 0;
+    const seen = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, type(height) { keys = height; seen.dispatchEvent(new Event('resize')); } });
+    Object.defineProperty(seen, 'height', { get: () => innerHeight - keys });
+    Object.defineProperty(window, 'visualViewport', { value: seen });
+  });
+  const keyboard = height => page.evaluate(height => visualViewport.type(height), height);
   await open('/project/' + frames);
   const nav = page.getByRole('navigation', { name: 'Projects' }), about = page.getByRole('dialog', { name: 'Linked projects' });
   const side = page.getByRole('complementary', { name: 'Details' });
@@ -412,6 +420,22 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await until(async () => (await at(about.locator('.o-flyout'))).bottom <= (await at(refusal)).y, 'the card ends above the message');
   await refusal.getByRole('button', { name: 'Close' }).tap();
   await page.keyboard.press('Escape');
+
+  // The keyboard comes while the card still rises. The card reaches down behind it, and what is typed and Save end above it.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await side.getByRole('button', { name: 'Add a repository' }).tap();
+  await keyboard(300);
+  const card = page.getByRole('dialog', { name: 'Add a repository' }), repository = card.getByLabel('Repository', { exact: true }), save = card.getByRole('button', { name: 'Save' });
+  await until(async () => (await at(card)).bottom === 664 && (await at(save)).bottom <= 364, 'the card settled');
+  assert.ok((await at(repository)).y >= 0 && (await at(repository)).bottom <= (await at(save)).y, 'the words and Save are in sight');
+  // On its side a phone has no room left to type in.
+  await page.setViewportSize({ width: 664, height: 290 });
+  await keyboard(230);
+  await card.getByText('Turn the phone upright to type').waitFor();
+  assert.equal(await repository.evaluate(e => e === document.activeElement), false);
+  await keyboard(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   // A long list keeps the bottom edge as the height changes, without summoning the keyboard.
@@ -456,8 +480,15 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await sticker.waitFor();
   assert.equal(await notes.count(), 0);
 
+  // The buttons at both ends of the bar stand on one line, on a phone turned on its side too.
+  const burger = page.getByRole('button', { name: 'Projects', exact: true }), details = page.getByRole('button', { name: 'Show details' });
+  for (const [width, height] of [[750, 330], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const [left, right] = [await at(burger), await at(details)];
+    assert.deepEqual([left.y, left.bottom], [right.y, right.bottom], width + ' px');
+  }
   // The list of projects opens under the finger, and the second tap of a double one follows no link in it.
-  const burger = page.getByRole('button', { name: 'Projects', exact: true }), place = await at(burger);
+  const place = await at(burger);
   for (const pause of [80, 600]) {
     await page.touchscreen.tap(place.x + 18, place.y + 18);
     await page.waitForTimeout(pause);

@@ -1275,7 +1275,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-shade { display: block; position: absolute; inset: 0; z-index: 6; min-height: 0; border-radius: 0; background: #15151b33 !important; animation: fade .2s; }
   .o-app:has(> .o-shade) > .o-toggle { z-index: 5; }
   .o-burger { display: inline-flex; }
-  .o-page.o-page { padding: 122px 18px 116px; scrollbar-gutter: auto; }
+  .o-page.o-page { padding: 92px 18px 116px; scrollbar-gutter: auto; }
   .o-types > div { gap: 0; }
   .o-types button { padding: 0 8px 0 5px; }
   .o-types .o-view { font-size: 0; gap: 0; }
@@ -1294,8 +1294,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-record .o-task :is(article,form) > h1 { font-size: 24px; }
   .o-toggle { top: 11px; right: 10px; width: 38px; height: 38px; border-radius: 19px; }
   /* Over a list it is one of the buttons of the bar: their size, their line, and the edge of the tabs under it. */
-  .o-app:not(:has(.o-record)) > .o-toggle { top: 12px; right: 14px; width: 36px; height: 36px; border-radius: 18px; }
-  .o-main:not([data-beside]) > .o-bar { height: 108px; padding-top: 7px; }
+  .o-app:not(:has(.o-record)) > .o-toggle { top: 18px; right: 18px; width: 36px; height: 36px; border-radius: 18px; }
   .o-beside-in > header { height: 60px; }
   .o-up { position: relative; }
   .o-up::after { content: ''; position: absolute; inset: -8px -4px; }
@@ -1308,6 +1307,11 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
   .o-composer textarea, .o-write input, .o-notes textarea, form.edit-project :is(input,textarea) { font-size: 16px; }
+}
+/* A phone on its side may have the tabs on the line of the buttons, as in the container rule for them above. */
+@media (max-width: 745px) {
+  .o-app:not(:has(.o-record)) > .o-toggle { top: 12px; right: 14px; }
+  .o-main:not([data-beside]) > .o-bar { height: 108px; padding-top: 7px; }
 }
 /* Touch has no hover: the menu is always there and the shortcuts beside it live inside it. */
 @media (hover: none) {
@@ -1335,8 +1339,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-veil, .o-tray { position: fixed; inset: 0; z-index: 22; }
 .o-veil { background: #15151b38; opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .2s; }
 .o-veil:is([data-starting-style],[data-ending-style]) { opacity: 0; }
-.o-tray { display: flex; align-items: end; overflow: clip; padding: min(6dvh, 44px) 0 var(--drawer-keyboard-inset, 0px); -webkit-text-size-adjust: 100%; }
-.o-sheet { display: flex; flex-direction: column; width: 100%; min-width: 0; max-height: 100%; overflow: clip; outline: none; background: white; box-shadow: var(--shadow-lg); border-radius: 22px 22px 0 0; padding-bottom: max(10px, env(safe-area-inset-bottom));
+.o-tray { display: flex; align-items: end; overflow: clip; padding-top: min(6dvh, 44px); -webkit-text-size-adjust: 100%; }
+/* The sheet reaches down behind the keyboard, which lets the page through at its corners and between it and what the browser shows above it. */
+.o-sheet { display: flex; flex-direction: column; width: 100%; min-width: 0; max-height: 100%; overflow: clip; outline: none; background: white; box-shadow: var(--shadow-lg); border-radius: 22px 22px 0 0; padding-bottom: max(10px, env(safe-area-inset-bottom), var(--drawer-keyboard-inset, 0px));
   transform: translateY(var(--drawer-swipe-movement-y, 0px)); transition: transform calc(.24s * var(--drawer-swipe-strength, 1)) cubic-bezier(.2,.8,.2,1); }
 .o-sheet:is([data-starting-style],[data-ending-style]) { transform: translateY(100%); }
 :is(.o-veil,.o-sheet)[data-swiping] { transition: none; }
@@ -1348,19 +1353,21 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-caption .o-act, .o-sheet button[aria-label="Close search"] { flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--fill1); }
 .o-tray .o-sheet > :is(.menu,.o-pop,.dialog,.unsaved-list,.o-notes,.o-sorter) { position: relative; inset: auto; width: 100%; max-width: none; max-height: none; min-height: 0; transform: none; box-shadow: none; border: none; border-radius: 0; overflow: auto; overscroll-behavior: contain; animation: none; }
 .o-sheet > :is(.menu,.o-flyout,.o-agents) { padding: 8px 12px; }
-.o-tray .o-sheet > .o-choose[data-find], .o-tray .o-sheet > .dialog:has(.o-settings) { overflow: hidden; }
+.o-tray .o-sheet > :is(.o-choose[data-find], .dialog:has(.o-settings), .o-notes) { overflow: hidden; }
 /* The sheet names what it holds and has the cross, so what has both of its own elsewhere leaves them to it. */
 .o-sheet :is(.image-editor h2, .o-notes > header, .o-settings h1, .o-leave, .o-sorter > .o-round) { display: none; }
 .o-sheet > .dialog { padding: 0 20px 8px; }
 .o-sheet > .dialog:has(> div > [type=search]) { padding: 0 8px; }
 .o-sheet > .dialog:has(.o-settings) { padding: 0; }
+/* The sheet ends above the keyboard, so what scrolls in it needs no room of its own there. The drawer adds that by where it finds a sheet that still rises, and it would lift the buttons over the field. */
+.o-tray .o-sheet > :is(.o-pop,.dialog:not(:has(.o-settings))) { padding-bottom: 10px !important; }
 .o-sheet .settings-scroll { padding: 0 20px 28px; }
 .o-sheet #panel-update { padding: 16px 20px 0; }
 .o-sheet .add-file { padding: 10px 0 0; }
 .o-sheet .image-editor { padding-top: 10px; }
 .o-sheet .o-sorter { padding: 24px 20px; }
 .o-sheet .o-notes form { margin: 10px 12px 5px; }
-.o-sheet .o-notes-list { padding: 0 12px; }
+.o-sheet .o-notes-list { max-height: none; padding: 0 12px; }
 .o-sheet .option { flex: none; min-height: 44px; font-size: 15px; }
 .o-sheet .o-seek { min-height: 42px; }
 /* A finger needs more room than a sign or a short word takes. */

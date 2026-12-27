@@ -44,6 +44,7 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
       } else if (field instanceof HTMLElement && popup.current?.contains(field) && field.matches('input,textarea')) {
         reveal = field;
         field.blur();
+        desk?.show({text: 'Turn the phone upright to type'});
       }
     }
     viewport.addEventListener('resize', resize);
@@ -65,10 +66,11 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
       <Drawer.Backdrop forceRender className="o-veil"/>
       <Drawer.Viewport className="o-tray">
         <Drawer.Popup ref={popup} className="o-sheet" finalFocus={finalFocus} initialFocus={() => {
-          // `autoFocus` would come before the drawer remembers what to return to, and a focus put later does not bring up Safari's keyboard.
-          const field = headed ? popup.current?.querySelector('input') : undefined;
-          field?.focus();
-          return field ?? popup.current;
+          // Search gets the keyboard here: `autoFocus` would come before the drawer remembers what to return to, and Safari shows no keyboard for a focus that comes later.
+          // The sheet is still below the window. Told not to, Safari does not move the page to the field, which would end above the window once the sheet has risen.
+          const field = popup.current?.querySelector<HTMLElement>(headed ? 'input' : ':focus');
+          field?.focus({preventScroll: true});
+          return field ? false : popup.current;
         }}>
           <div className="o-handle"/>
           <div className={headed ? 'sr-only' : 'o-caption'}><Drawer.Title>{label}</Drawer.Title>
