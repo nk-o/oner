@@ -33,7 +33,11 @@ async function shop(t, path, {old, readOnly} = {}) {
       const body = req.postDataJSON();
       writes.push(body);
       if (body.changes?.parts?.[0] === 'checkout') return route.fulfill({status: 409, json: {error: 'Placement changed elsewhere.'}});
-      if (body.action === 'map') for (const [id,values] of Object.entries(body.parts)) Object.assign(map.find(p => p.id === id),values);
+      if (body.action === 'map') for (const [id,values] of Object.entries(body.parts)) {
+        const part = map.find(p => p.id === id);
+        if (Object.entries(body.before[id]).some(([key,value]) => part[key] !== value)) return route.fulfill({status: 409, json: {error: 'The map changed meanwhile. Try again'}});
+        Object.assign(part,values);
+      }
       if (body.action === 'edit') Object.assign(items.find(i => i.uuid === body.uuid),body.changes);
       return route.fulfill({json: {id: project, uuid: body.uuid}});
     }
@@ -147,6 +151,15 @@ test('a course correction and its Undo guard the field that changed; a lost leve
   await page.locator('.o-toast').getByText('Undo', {exact:true}).click();
   await page.locator('.o-toast').getByText('Redo', {exact:true}).waitFor();
   assert.deepEqual(writes.map(w => w.before), [{gallery:{course:null}},{gallery:{course:'develop'}}]);
+  await page.getByRole('button', {name: 'Edit part'}).click();
+  await page.getByRole('button', {name: 'Rename'}).click();
+  await page.getByRole('textbox', {name: 'Name'}).fill('Photos');
+  map[1].name = 'Pictures';
+  await page.getByRole('button', {name: 'Save'}).click();
+  await page.getByText('The map changed meanwhile. Try again').waitFor();
+  await page.locator('.l-frame h1', {hasText: 'Pictures'}).waitFor();
+  await page.getByRole('button', {name: 'Save'}).click();
+  await page.locator('.l-frame h1', {hasText: 'Photos'}).waitFor();
   map.splice(1,3);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.waitForURL(/part=pages/);

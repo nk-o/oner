@@ -96,10 +96,11 @@ function Correct({part, index, close}: {part: Branch; index?: number; close: () 
   const label = field === 'name' ? 'Name' : field === 'what' ? 'Description' : 'Must stay true';
   const dirty = text !== (field === 'keep' ? rule?.text ?? '' : was[field]) || why !== (rule?.why ?? '');
   function save(remove = false) {
-    const keep = [...was.keep];
-    if (index !== undefined) keep.splice(index,1,...(remove ? [] : [{text: text.trim(), ...(why.trim() && {why: why.trim()})}]));
+    // A refusal has shown what the part says now, so the next save starts from that.
+    const from = error ? part : was, keep = [...from.keep], at = rule ? keep.findIndex(r => r.text === rule.text) : -1;
+    keep.splice(at < 0 ? keep.length : at,1,...(remove ? [] : [{text: text.trim(), ...(why.trim() && {why: why.trim()})}]));
     void send(async () => {
-      await correct(was,project!,workspace(project!.scope)!.version,track,index === undefined ? {[field!]: text.trim()} : {keep});
+      await correct(from,project!,workspace(project!.scope)!.version,track,index === undefined ? {[field!]: text.trim()} : {keep});
       close();
     });
   }
