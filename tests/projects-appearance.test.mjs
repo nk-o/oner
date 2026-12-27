@@ -595,6 +595,31 @@ test('a record only this person sees carries a lock, and who sees it changes fro
   await page.locator('#results [title="Only you can see it"]').waitFor();
 });
 
+test('work is given only to people who see it, and whoever had it keeps their name on it', chromiumTest, async t => {
+  const scope = 'a'.repeat(64), [everyone, some] = ['p-1', 'p-2'].map(id => 'team:' + scope + ':' + id);
+  const task = (n, project, more) => ({ id: 'T-' + n, uuid: 'u-' + n, title: 'Task ' + n, project, scope, shared: true, kind: 'task', bucket: 'work', status: 'To do', description: '', comments: [], assignee: null, visibleTo: null, ...more });
+  const people = ['Rae', 'Ben', 'Kim'];
+  const page = await projectsPage(t, { cloud: 'signed_in', people: [], projectAliases: {},
+    items: [task(1, everyone), task(2, everyone, { visibleTo: 'me' }), task(3, some, { assignee: 'Kim' }), task(4, some, { assignee: 'Zoe' })],
+    projects: [{ id: everyone, name: 'Themes', scope, shared: true, members: null }, { id: some, name: 'Contracts', scope, shared: true, members: ['m-1', 'm-2'] }],
+    workspaces: { [scope]: { name: 'Team', version: 'v1', people, members: people.map((name, n) => ({ id: 'm-' + (n + 1), name })), memberId: 'm-1', owner: 'm-1', writer: 'Rae', avatars: {} } } });
+  const offered = async button => {
+    await button.click();
+    await page.getByRole('menuitemradio', { name: 'Nobody' }).waitFor();
+    // A name stands after a face with its first letter.
+    return (await page.getByRole('menuitemradio').allInnerTexts()).map(text => text.split('\n').at(-1));
+  };
+  // Kim had hers before the project was shown to fewer. Zoe is not in the team at all.
+  for (const [n, had, names] of [[1, 'Assign', people], [2, 'Assign', ['Rae']], [3, 'Assignee: Kim', ['Rae', 'Ben']], [4, 'Assignee: Outside team', ['Rae', 'Ben']]]) {
+    await page.goto(new URL('/task/T-' + n, origin).href);
+    assert.deepEqual(await offered(page.getByRole('button', { name: had, exact: true })), [...names, 'Nobody'], 'Task ' + n);
+  }
+  // Several go to those who see all of them.
+  await page.goto(origin + '?tab=backlog');
+  for (const n of [1, 3]) await page.getByRole('button', { name: 'Select Task ' + n }).click();
+  assert.deepEqual(await offered(page.getByRole('button', { name: 'Assignee of the picked' })), ['Rae', 'Ben', 'Nobody']);
+});
+
 test('a document placed past the fold of a long section stays in sight', chromiumTest, async t => {
   const paper = (n, groupTitle) => ({ id: 'S-' + n, uuid: 'u-' + n, title: 'Paper ' + n, project: 'personal', kind: 'document', bucket: 'library', status: 'To do', description: '', comments: [], groupTitle, place: null, updatedAt: '2026-01-01T00:00:00.000Z' });
   const data = { items: [...Array.from({ length: 33 }, (_, at) => paper(at + 1, 'Guides')), paper(50, 'Plans')],
@@ -856,6 +881,38 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   await list.getByRole('link', { name: 'All projects' }).click();
   await list.getByRole('link', { name: 'Studio' }).click();
   await side.getByRole('button', { name: 'Rules for agents 2' }).waitFor();
+  // Rules that could not be read say so, also when an older question is answered after that.
+  const reads = [];
+  await page.route('**/api/workspace?*', route => { reads.push(route); });
+  await page.route('**/api/projects', route => route.request().method() === 'POST' ? route.fulfill({ json: {} }) : route.fallback());
+  await list.getByRole('button', { name: '3 more' }).click();
+  // One as the project opens, and one more after a save.
+  const two = async () => {
+    reads.length = 0;
+    await page.getByRole('link', { name: 'Library' }).first().click();
+    await side.getByRole('button', { name: 'Add a repository' }).click();
+    await page.getByRole('textbox', { name: 'Repository' }).fill('github.com/acme/library');
+    await page.keyboard.press('Enter');
+    for (let i = 0; i < 50 && reads.length < 2; i++) await page.waitForTimeout(20);
+    return reads;
+  };
+  const unread = side.getByRole('alert').filter({ hasText: 'Could not read the rules for agents' });
+  for (const route of (await two()).reverse()) {
+    await route.abort();
+    await unread.waitFor();
+    await page.waitForTimeout(60);
+  }
+  assert.ok(await unread.isVisible());
+  // What an older question brings stands also when the newer one is still out, and when that one fails.
+  await list.getByRole('link', { name: 'Studio' }).click();
+  const [older, newer] = await two();
+  await older.fulfill({ json: { purpose: '', repos: [], tasks: [], rules: [{ key: 'ask', text: 'Ask first', mandatory: false }] } });
+  const read = side.getByRole('button', { name: 'Rules for agents 1' });
+  await read.waitFor();
+  await newer.abort();
+  await page.waitForTimeout(60);
+  assert.ok(await read.isVisible());
+  await list.getByRole('link', { name: 'Studio' }).click();
   // A slow answer keeps the form from sending twice, and a refusal stands in it.
   let sent = 0, answer;
   await page.route('**/api/projects', route => {
@@ -1061,14 +1118,29 @@ test('open notes leave the titles beside them free, with the sidebar and without
   const { page } = await deskPage(t, { width: 1600, height: 900 });
   await page.addInitScript(() => localStorage.setItem('oner:side', '256'));
   await page.goto(origin + '?tab=backlog');
-  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  const button = page.getByRole('button', { name: 'Notes', exact: true }), notes = page.getByRole('complementary', { name: 'Notes' }), details = page.getByRole('complementary', { name: 'Details' });
+  await button.click();
+  // Opened again, they go on after the words left there.
+  await page.keyboard.type('Water');
+  const note = page.getByRole('textbox', { name: 'New note' }), again = async () => { for (let i = 0; i < 2; i++) await button.click(); };
+  await again();
+  await page.keyboard.type(' the roses');
+  assert.equal(await note.inputValue(), 'Water the roses');
+  // Of a long text the end is in sight. A caret put before the words is still there when the person comes back to the field.
+  await note.fill('Water the roses\n'.repeat(12));
+  await again();
+  assert.ok(await note.evaluate(e => e.scrollHeight > e.clientHeight && e.scrollTop + e.clientHeight >= e.scrollHeight - 1));
+  await note.evaluate(e => e.setSelectionRange(0, 0));
+  await button.focus();
+  await note.focus();
+  assert.equal(await note.evaluate(e => e.selectionStart), 0);
+  await note.fill('');
   for (const width of [1600, 1500, 1440, 1360]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForFunction(() => document.querySelector('.o-notes').getBoundingClientRect().right <= document.querySelector('.o-page .o-col').getBoundingClientRect().left);
   }
 
   // A record with room for one of the two leaves it to the sidebar, and one press swaps them.
-  const button = page.getByRole('button', { name: 'Notes', exact: true }), notes = page.getByRole('complementary', { name: 'Notes' }), details = page.getByRole('complementary', { name: 'Details' });
   await page.setViewportSize({ width: 1300, height: 900 });
   await details.waitFor({ state: 'hidden' });
   await page.getByRole('link', { name: 'Plain task' }).click();
@@ -1418,7 +1490,8 @@ test('History keeps finished work of any age', chromiumTest, async t => {
 });
 
 test('a refusal shows beside a question without covering its answers or the page', chromiumTest, async t => {
-  for (const size of [{ width: 1440, height: 900 }, { width: 1180, height: 800 }, { width: 390, height: 844 }]) {
+  // Over a page this narrow open notes lie too, and in a low window there is no room above the question for them.
+  for (const { notes, ...size } of [{ width: 1440, height: 900 }, { width: 1180, height: 800 }, { width: 1024, height: 800, notes: true }, { width: 761, height: 360, notes: true }, { width: 390, height: 844 }]) {
     // With the motion people see, which moves what this measures.
     const { page } = await deskPage(t, size, undefined, 'no-preference');
     await page.goto(origin + '?item=u-A-3');
@@ -1429,6 +1502,7 @@ test('a refusal shows beside a question without covering its answers or the page
     const toast = page.locator('.o-toast[role=alert]');
     await toast.waitFor();
     await page.locator('.o-lead .unsaved').waitFor();
+    if (notes) await page.getByRole('button', { name: 'Notes', exact: true }).click();
     await page.waitForTimeout(300);
     const wrong = await page.evaluate(() => {
       const box = e => e.getBoundingClientRect(), cross = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -1441,12 +1515,32 @@ test('a refusal shows beside a question without covering its answers or the page
         [...document.querySelectorAll('.o-lead button:not(.unsaved), .o-toggle')].some(e => cross(box(e), notice)) && 'the actions cover the notice',
       ].filter(Boolean);
     });
-    assert.deepEqual(wrong, [], size.width + ' px');
+    assert.deepEqual(wrong, [], size.width + 'x' + size.height);
+    // The message and the question stay above the notes, the question also once the message is gone.
+    const under = () => page.evaluate(() => [...document.querySelectorAll('.o-toast:not([hidden]), .o-task .o-talk')].filter(e => {
+      const { left, top, width, height } = e.getBoundingClientRect();
+      return [.02, .2, .4].some(x => [.1, .5, .9].some(y => document.elementFromPoint(left + width * x, top + height * y)?.closest('.o-notes')));
+    }).map(e => e.className));
+    if (notes) {
+      assert.deepEqual(await under(), [], size.width + 'x' + size.height);
+      await toast.getByRole('button', { name: 'Close' }).click();
+      assert.deepEqual(await under(), [], size.width + 'x' + size.height + ' without the message');
+    }
     await page.getByRole('button', { name: 'Back to Today' }).click();
     const notice = await page.locator('.o-bar .unsaved').boundingBox();
     const tabs = await page.locator('.o-tabs').boundingBox();
     assert.ok(tabs.x + tabs.width <= notice.x || notice.y + notice.height <= tabs.y, `the tabs cover the notice at ${size.width} px`);
   }
+  // Two requests that failed leave no room above the question in a low window. The message stays in reach there too.
+  const { page, items } = await deskPage(t, { width: 761, height: 440 });
+  await page.addInitScript(() => sessionStorage.setItem('oner:requests', JSON.stringify([1, 2].map(id => ({ job: { id, text: 'Move the picture', asks: [], done: [], failed: { text: 'Claude did not answer.' } }, accounts: [] })))));
+  await page.goto(origin + '?item=u-A-3');
+  await page.locator('.o-job').nth(1).waitFor();
+  await page.getByRole('button', { name: 'Status: To do' }).press('Enter');
+  await page.getByRole('menuitemradio', { name: 'In progress' }).click();
+  await page.locator('.o-toast').getByRole('button', { name: 'Undo' }).click();
+  for (let i = 0; i < 50 && items[1].status !== 'To do'; i++) await page.waitForTimeout(20);
+  assert.equal(items[1].status, 'To do');
 });
 
 test('Settings on a phone stacks the sections and keeps the title clear of the cross', chromiumTest, async t => {

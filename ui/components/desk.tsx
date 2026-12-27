@@ -43,7 +43,7 @@ export const idle = (i: RecordItem) => i.status === 'Backlog' || i.status === 'T
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
 export type Naming = {from?: string; papers?: RecordItem[]};
-/** `about` names the projects and groups an Undo needs, `unsaved` the form whose words it says are not saved. */
+/** `about` names the projects and groups an Undo needs, or the link it takes back, `unsaved` the form whose words it says are not saved. */
 type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
 const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
@@ -92,19 +92,28 @@ function useDeskState() {
   const [landed, setLanded] = useState<string[]>([]);
   // Counts what a person did to sections and the order in them: only the latest offers its Undo.
   const writes = useRef(0);
-  const timer = useRef(0);
+  const timer = useRef(0), said = useRef<Toast>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   function show(next: Toast) {
     clearTimeout(timer.current);
-    setToast(next);
-    if (next) timer.current = window.setTimeout(() => setToast(null), next.alert ? 12000 : 6000);
+    setToast(said.current = next);
+    if (next) timer.current = window.setTimeout(() => show(null), next.alert ? 12000 : 6000);
   }
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
+  /** Says what was saved, with an Undo that says why when it is refused. */
+  const undoable = (text: string, undo: () => Promise<unknown>, about?: string[]) => show({text, about, undo: () => { show(null); undo().catch(failed); }});
+  /** Saves what the Undo of a message would take along. The message goes meanwhile and comes back when that is refused. */
+  async function outdate<T>(about: string, save: () => Promise<T>) {
+    const old = said.current;
+    if (!old?.about?.includes(about)) return save();
+    show(null);
+    try { return await save(); } catch (error) { if (!said.current) show(old); throw error; }
+  }
   // Once the words are saved, or taken back, it is no longer true.
   useEffect(() => {
     const form = toast?.unsaved;
     if (!form) return;
-    const watch = new MutationObserver(() => { if (!form.matches('body [data-dirty]')) setToast(now => now === toast ? null : now); });
+    const watch = new MutationObserver(() => { if (!form.matches('body [data-dirty]') && said.current === toast) show(null); });
     watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty']});
     return () => watch.disconnect();
   }, [toast]);
@@ -411,7 +420,7 @@ function useDeskState() {
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
   const isMe = (name: string) => name === me || Object.values(workspaces).some(w => w.writer === name);
 
-  return {writer, isMe, toast, show, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
+  return {writer, isMe, toast, show, failed, undoable, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};

@@ -61,17 +61,26 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   const about = page.locator('.o-flyout');
   const details = async name => { await nav.getByRole('link', { name, exact: true }).click(); await side.locator('.o-ref', { hasText: name }).waitFor(); };
   const linked = () => side.getByRole('button', { name: 'Linked projects' }).click();
-  const link = async (name, note) => {
+  const pick = async () => {
     await linked();
     await about.getByRole('button', { name: 'Add a project it uses' }).click();
-    await about.getByRole('searchbox', { name: 'Find a project' }).fill(name.toLowerCase());
+    await about.getByRole('searchbox', { name: 'Find a project' }).fill('toolkit');
     await page.keyboard.press('Enter');
-    await about.getByRole('textbox', { name: `What ${name} is for here` }).fill(note);
-    await page.keyboard.press('Enter');
-    await about.getByRole('link', { name: name }).waitFor();
   };
+  const note = about.getByRole('textbox', { name: 'What Toolkit is for here' });
   await details('Gallery');
-  await link('Toolkit', 'Build and tests');
+  await pick();
+  await note.fill('Build and tests');
+  await toast.getByText('Linked to Toolkit').waitFor();
+  // Undo of the link would take the note along, so it goes while the note is on its way, and comes back when that is refused.
+  for (const act of [route => route.abort(), route => route.continue()]) {
+    await toast.getByRole('button', { name: 'Undo' }).waitFor();
+    await slow(act);
+    await page.keyboard.press('Enter');
+    await until(() => held.release, 'the note is on its way');
+    assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+    held.release();
+  }
   await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the note is saved');
   assert.equal(await nav.getByRole('button', { name: 'Shared tools' }).count(), 0, 'one of two is not shared');
   await about.getByRole('link', { name: 'Toolkit' }).click();
@@ -81,10 +90,23 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('link', { name: 'Gallery' }).getByText('Build and tests').waitFor();
   await page.keyboard.press('Escape');
 
-  // What most projects of a group use is one step from it.
+  // Nor does Undo show when the link is saved only after the person has been away and written the note.
   await details('Slider');
-  await link('Toolkit', '');
+  await slow(route => route.continue());
+  await pick();
+  await until(() => held.release, 'the link is on its way');
   await page.keyboard.press('Escape');
+  await details('Gallery');
+  await details('Slider');
+  await linked();
+  await about.getByRole('button', { name: 'Edit the link to Toolkit' }).click();
+  await note.fill('Move the slides');
+  await page.keyboard.press('Enter');
+  held.release();
+  await until(() => saved('Slider').usesFor?.[ids.Toolkit] === 'Move the slides', 'the note is saved');
+  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+  await page.keyboard.press('Escape');
+  // What most projects of a group use is one step from it.
   await inside.getByRole('button', { name: 'Shared tools' }).click();
   assert.deepEqual(await page.getByRole('dialog', { name: 'Shared tools of Plugins' }).getByRole('link').allTextContents(), ['TToolkit']);
   await page.keyboard.press('Escape');
@@ -155,6 +177,42 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('button', { name: 'Cancel' }).click();
   const { rules, links } = saved('Gallery');
   assert.deepEqual([Object.values(rules), links], [[{ text: 'Check on a phone', mandatory: true }], [{ title: 'github.com/acme/gallery', url: 'https://github.com/acme/gallery', role: 'Free plugin' }]]);
+  // Removed by mistake, each comes back as it was.
+  await side.getByRole('button', { name: 'Edit github.com/acme/gallery' }).click();
+  await about.getByRole('button', { name: 'Remove' }).click();
+  await until(() => !saved('Gallery').links.length, 'the repository is gone');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await repo.waitFor();
+  await side.getByRole('button', { name: 'Rules for agents' }).click();
+  await about.getByRole('button', { name: 'Check on a phone' }).click();
+  await about.getByRole('button', { name: 'Remove' }).click();
+  await until(() => !Object.keys(saved('Gallery').rules).length, 'the rule is gone');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
+  assert.deepEqual([saved('Gallery').rules, saved('Gallery').links], [rules, links]);
+  await page.keyboard.press('Escape');
+  // Added anew with other words, a repository keeps them. Until they are saved, and when another project gets it, Undo of the removal stays.
+  await side.getByRole('button', { name: 'Edit github.com/acme/gallery' }).click();
+  await about.getByRole('button', { name: 'Remove' }).click();
+  const again = async () => {
+    await side.getByRole('button', { name: 'Add a repository' }).click();
+    await repository.fill('github.com/acme/gallery');
+    await about.getByRole('textbox', { name: 'What it holds' }).fill('Paid plugin');
+    await page.keyboard.press('Enter');
+  };
+  await toast.getByText('Repository removed').waitFor();
+  await details('Slider');
+  await again();
+  await until(() => saved('Slider').links?.length, 'the other project has it');
+  assert.equal(await toast.innerText(), 'Repository removed\nUndo');
+  await details('Gallery');
+  await lost();
+  await again();
+  await refused.waitFor();
+  await toast.getByText('Repository removed').waitFor();
+  await page.keyboard.press('Enter');
+  await until(() => saved('Gallery').links[0]?.role === 'Paid plugin', 'the repository is added anew');
+  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
 
   await side.getByRole('button', { name: 'Project settings' }).click();
   await side.getByRole('textbox', { name: 'What it is for' }).fill('Photo layouts');

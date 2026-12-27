@@ -191,6 +191,11 @@ function readRecords(data: Snapshot) {
     if (![undefined, ...scopes].some(other => other !== scope && roster(other).some(person => displayName(person) === label))) return;
     return scope ? workspaceLabel(scope) ?? 'Team' : 'Personal';
   };
+  /** The names of those who see a project: all of its workspace, or the ones it is shown to. `alone`: what only this person sees. */
+  const readers = (scope?: string, project?: Project, alone?: boolean) => {
+    const team = workspace(scope), seen = alone ? [] : project && others(project, team);
+    return roster(scope).filter(name => !seen || name === team?.writer || seen.some(m => m.name === name));
+  };
   const projectFor = (id: string) => data.projects.find(p => p.id === id);
   const groupFor = (id?: string) => data.groups?.find(g => g.id === id);
   const resolveGroup = (ref: string) => findProject(data.groups?.map(g => g.id) ?? [], ref) ?? ref;
@@ -232,7 +237,7 @@ function readRecords(data: Snapshot) {
       return !main || !!i.question || i.status === 'Needs decision' || (!!i.assignee && i.assignee !== main.assignee);
     });
   };
-  return { ...data, items, originals, account, avatarOf, workspace, workspaceLabel, roster, personSuffix,
+  return { ...data, items, originals, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 

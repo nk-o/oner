@@ -1,7 +1,7 @@
 // A private list: write, tick, or turn a line into a task. Pasting several lines adds several notes.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, CornerDownRight, X } from 'lucide-react';
-import { Tip } from './controls';
+import { atEnd, Tip } from './controls';
 import { newNote, useDesk } from './desk';
 import { useDraft } from './forms';
 import { useProjects, type Note } from './model';
@@ -82,7 +82,7 @@ export function Notes({close}: {close: () => void}) {
       setText('');
       void addNotes(lines).then(offer);
     }}>
-      <textarea ref={input} rows={1} aria-label="New note" placeholder="Write anything down…" value={text} onChange={event => setText(event.target.value)}
+      <textarea ref={input} rows={1} aria-label="New note" placeholder="Write anything down…" value={text} onFocus={atEnd} onChange={event => setText(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); }
           if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.blur(); }

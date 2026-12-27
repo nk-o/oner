@@ -741,9 +741,13 @@ a.o-bubble:hover { background: var(--fill2); }
 /* What stands over the end of the line the message is on: a card beside the sidebar, which lies over the last 330px of the page, or Save. The message keeps to the left of it. */
 @property --under-card { syntax: '<length>'; inherits: true; initial-value: 0px; }
 body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(--read) + 20px) / 2 - (100cqi - var(--room)) / 2, 320px); }
-.o-dock > .o-toast { --taken: max(var(--under-card), var(--save, 0px)); max-width: calc(100cqi - var(--taken)); translate: min(0px, 50cqi - var(--taken) - 50%) var(--level, 0px); transition: translate .2s cubic-bezier(.2,.8,.2,1); }
-/* Above a question with its answers, where it is level with Save already. */
-.o-main:has(.o-under .o-talk) > .o-dock > .o-toast { --level: 0px; margin-bottom: calc(42px - var(--low) + var(--answers)); }
+/* Notes that lie over the page cover the start of that line. The message keeps to the right of them as long as it has 440px there. */
+@property --under-notes { syntax: '<length>'; inherits: true; initial-value: 0px; }
+.o-dock > .o-toast { --taken: max(var(--under-card), var(--save, 0px)); --lift: 10px; margin-bottom: var(--lift); max-width: calc(100cqi - var(--taken) - var(--under-notes)); translate: calc(max(0px, var(--under-notes) - 50cqi + 50%) + min(0px, 50cqi - var(--taken) - 50%)) var(--level, 0px); transition: translate .2s cubic-bezier(.2,.8,.2,1); }
+/* Above a question with its answers, where it is level with Save already. It never rises above the window. */
+.o-main:has(.o-under .o-talk) > .o-dock > .o-toast { --level: 0px; --lift: min(42px - var(--low) + var(--answers), 100dvh - var(--low) - var(--dock, 54px) - 58px); }
+/* A long reason scrolls rather than take its buttons out of the window. */
+.o-dock > .o-toast[data-alert] span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 24px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -756,6 +760,12 @@ body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(-
 .o-job small { display: block; font-size: 13.5px; line-height: 1.45; color: var(--quiet2); }
 .o-job-line small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .o-job-line > svg { flex: none; color: var(--quiet2); }
+/* On a narrow page the buttons take a line of their own rather than squeeze the words. */
+@container dock (max-width: 740px) {
+  .o-job-line:has(.o-chip) { flex-wrap: wrap; }
+  .o-job-line:has(.o-chip) > span { flex-basis: calc(100% - 44px); }
+  .o-job-line > .o-chip ~ .o-act { margin-left: auto; }
+}
 .o-job-ask { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: 3px 3px 7px 12px; line-height: 1.45; }
 .o-job-ask p { padding-top: 5px; overflow-wrap: anywhere; }
 .o-job-ask small[data-whole] { margin-top: 6px; color: inherit; white-space: pre-wrap; }
@@ -859,6 +869,14 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-main[data-beside] > .o-notes { bottom: 12px; }
   .o-main[data-notes][data-beside] > * { --room: 276px; }
 }
+/* Without one they lie over the page. There a message keeps to the right of them, and they stand on a question with its answers and on the agent's cards, which reach under them. Where the page is too narrow or too low for both, all these lie over the notes. */
+@media (min-width: 761px) { @container main (width < 1100px) {
+  .o-notes { z-index: 4; }
+  .o-main:has(> .o-notes) .o-under { z-index: 5; }
+  .o-main:not([data-beside]):has(> .o-notes) > .o-dock { --under-notes: clamp(0px, 280px - max(22px, (100cqi - var(--read) - 20px) / 2), 100cqi - 484px); }
+  .o-main:not([data-beside]):has(.o-under .o-talk, .o-jobs) > .o-notes { --stand: min(var(--dock, 54px) + var(--answers, 0px) + 40px, 100dvh - 242px); bottom: var(--stand); }
+  .o-main:not([data-beside]):has(.o-under .o-talk, .o-jobs) .o-notes-list { max-height: clamp(64px, 100dvh - 190px - var(--stand), 420px); }
+} }
 @container main (max-width: 1240px) { [data-notes]:not([data-beside]) > .o-bar:has(.unsaved) { --room: 0px; } }
 
 /* Page. The record scrolls as the page does, under one line that takes the place of the tabs. `--over` is how far from its end Save stands. */
@@ -1267,9 +1285,6 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-dock { width: calc(100% - 20px); }
   /* Empty, the input is one line; the choices come with the first word, under it. */
   .o-composer:not([data-active]):not(.o-bulk) :is(.trigger, .o-face-btn + .o-type) { display: none; }
-  .o-job-line:has(.o-chip) { flex-wrap: wrap; }
-  .o-job-line:has(.o-chip) > span { flex-basis: calc(100% - 44px); }
-  .o-job-line > .o-chip ~ .o-act { margin-left: auto; }
   .o-question .o-talk { padding-left: 0; }
   .o-record { padding-inline: 10px; scrollbar-gutter: auto; z-index: 4; }
   .o-main:has(> .o-record)::after { z-index: 4; }

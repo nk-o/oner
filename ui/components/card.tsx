@@ -2,7 +2,7 @@
 import { ArrowUp, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, composerDraftVersion, homeBucket, isDocument } from '../project-model.mjs';
-import { single, useHeight } from './controls';
+import { atEnd, single, useHeight } from './controls';
 import { open, useDesk, working } from './desk';
 import { Article, Comment } from './detail';
 import { DraftCopy, useDraft } from './forms';
@@ -49,7 +49,7 @@ export function CommentBox({item, start}: {item: RecordItem; start: ReactNode}) 
         else show({text: 'Your comment was not saved and waits on its record. ' + (error as Error).message, alert: true, href: recordPath(item)});
       }
     }}>{start}
-      <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text}
+      <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text} onFocus={atEnd}
         onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: !draft || draft.values.tried ? crypto.randomUUID() : draft.values.uuid, ...(version && {version})}} : null)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } if (event.key === 'Escape') event.currentTarget.blur(); }}/>
       <button type="submit" className="o-send" aria-label="Send comment" disabled={stale || !text.trim()}><ArrowUp size={19}/></button>
