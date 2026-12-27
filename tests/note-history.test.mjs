@@ -136,11 +136,19 @@ test('a lost response to conversion still restores the note; a competing edit bl
   await open();
   await page.getByRole('button', { name: 'Notes', exact: true }).click();
   await page.locator('.o-notes li').first().hover();
-  await nextWrite(async route => { assert.ok((await route.fetch()).ok()); await route.abort(); });
+  const answer = Promise.withResolvers();
+  await nextWrite(async route => {
+    assert.ok((await route.fetch()).ok());
+    await answer.promise;
+    await route.abort();
+  });
   await nextWrite(route => route.continue());
   await page.getByRole('button', { name: /^Make a task: Garden: Gather/ }).click();
-  await until(() => !note());
-  await page.keyboard.press('Control+z');
+  try {
+    await until(() => !note());
+    await page.keyboard.press('Control+z');
+    await page.locator('.o-toast', { hasText: 'Undoing' }).waitFor();
+  } finally { answer.resolve(); }
   await page.getByRole('button', { name: 'Redo' }).waitFor();
   assert.equal(note()?.text, text);
   assert.deepEqual([task().title, task().bucket], ['Gather seeds', 'archive']);

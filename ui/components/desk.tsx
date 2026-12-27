@@ -719,7 +719,7 @@ function useDeskState() {
         }
       }, true)).catch(error => {
         unsent.current.push(...added.splice(0, added.length - saved));
-        failed(error);
+        if (!saved || !said.current?.pending) failed(error);
         return saved > 0;
       });
     track('Added to your notes', saving, presence(added, false), presence(added, true));
@@ -799,7 +799,13 @@ function useDeskState() {
     const gone = change(data => removed ? drop.apply(data) : data, async () => {
       await saving;
       try { await deleteNote(note); }
-      catch (error) { removed = false; uncertain = true; dropped.current.delete(note.id); failed(error); }
+      catch (error) {
+        removed = false;
+        uncertain = true;
+        dropped.current.delete(note.id);
+        // A queued Undo checks whether the deletion reached the server and reports its own result.
+        if (!said.current?.pending) failed(error);
+      }
     }, true);
     const active = {status: 'To do', bucket: 'work'}, hidden = {status: 'Canceled', bucket: 'archive'};
     const convert = (undo: boolean): Replay => {
