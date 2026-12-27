@@ -98,6 +98,15 @@ test('the desktop app serves local projects in its window and saves to ~/.oner',
   assert.deepEqual(JSON.parse(readFileSync(saved, 'utf8')).projects.map(p => p.name), ['Desktop']);
 });
 
+async function until(check, message) {
+  for (let i = 0; i < 100; i++) {
+    const value = await check();
+    if (value) return value;
+    await new Promise(done => setTimeout(done, 200));
+  }
+  assert.fail(message);
+}
+
 test('links open in tabs that come back after a restart, and oner:// links open in the running app', {
   skip: !electron && 'Run pnpm install to test the desktop app',
 }, async t => {
@@ -123,14 +132,6 @@ test('links open in tabs that come back after a restart, and oner:// links open 
   const pages = async () => (await fetch(`http://127.0.0.1:${port}/json/list`).then(res => res.json(), () => []))
     .filter(target => target.type === 'page' && target.url.startsWith('http://127.0.0.1:'));
   const paths = async () => (await pages()).map(target => new URL(target.url)).map(url => url.pathname + url.search).sort();
-  async function until(check, message) {
-    for (let i = 0; i < 100; i++) {
-      const value = await check();
-      if (value) return value;
-      await new Promise(done => setTimeout(done, 200));
-    }
-    assert.fail(message);
-  }
 
   launch();
   const first = await until(async () => (await pages()).find(target => target.title.endsWith('· Oner')), 'The window shows the Oner app');
@@ -150,6 +151,84 @@ test('links open in tabs that come back after a restart, and oner:// links open 
   launch();
   const expected = ['/', '/backlog', '/history'];
   await until(async () => JSON.stringify(await paths()) === JSON.stringify(expected), 'The tabs come back after a restart');
+});
+
+test('desktop tab strip: keyboard navigation, close and canceled moves', {
+  skip: (!electron || !process.env.PLAYWRIGHT_CORE) && 'Install Electron and set PLAYWRIGHT_CORE to test tab input',
+}, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-tabs-'));
+  const { _electron } = require(process.env.PLAYWRIGHT_CORE);
+  const app = await _electron.launch({ executablePath: electron,
+    args: [resolve('.'), '--ozone-platform=headless', '--no-sandbox', '--user-data-dir=' + join(home, 'app'),
+      'oner://open/backlog', 'oner://open/history'],
+    env: { ...process.env, HOME: home, ONER_WORKSPACE: join(home, 'workspace'), XDG_DATA_HOME: join(home, 'data'), XDG_CONFIG_HOME: join(home, 'config') },
+  });
+  t.after(async () => {
+    await app.close();
+    rmSync(home, { recursive: true, force: true, maxRetries: 10 });
+  });
+  const isStrip = page => page.url().endsWith('/tabs.html');
+  const strip = app.windows().find(isStrip) ?? await app.waitForEvent('window', isStrip);
+  strip.setDefaultTimeout(5000);
+  const tabs = strip.locator('.tab');
+  await strip.locator('.tab:not(.loading)').nth(2).waitFor();
+  const bar = await app.evaluateHandle(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/tabs.html')));
+  const mouse = (type, { x, y, width, height }, button = 'left') => bar.evaluate((w, event) => w.sendInputEvent(event),
+    { type, button, x: Math.round(x + width / 2), y: Math.round(y + height / 2), clickCount: 1 });
+  const key = keyCode => app.evaluate(({ webContents }, keyCode) => {
+    const w = webContents.getFocusedWebContents();
+    for (const type of ['keyDown', 'keyUp']) w.sendInputEvent({ type, keyCode });
+  }, keyCode);
+
+  await t.test('F6 reaches the strip, arrows keep focus there and Enter returns to the page', async () => {
+    await tabs.last().click();
+    for (const [code, index] of [['F6', 2], ['Left', 1], ['Left', 0], ['Right', 1], ['End', 2], ['Home', 0]]) {
+      await key(code);
+      await strip.locator(`.tab:nth-child(${index + 1})[aria-selected=true]:focus-visible`).waitFor();
+      assert.ok(await bar.evaluate(w => w.isFocused()));
+    }
+    await key('Enter');
+    await until(() => app.evaluate(({ webContents }) => new URL(webContents.getFocusedWebContents().getURL()).pathname === '/'),
+      'The selected page gets the keyboard');
+  });
+
+  await t.test('a title change during a press on a background close button neither selects it nor loses the click', async () => {
+    await tabs.first().click();
+    await strip.locator('.tab:first-child[aria-selected=true]').waitFor();
+    const box = await tabs.nth(2).locator('.close').boundingBox();
+    await mouse('mouseDown', box);
+    await app.windows().find(page => page.url().endsWith('/history')).evaluate(() => { document.title = 'Updated · Oner'; });
+    await strip.getByText('Updated', { exact: true }).waitFor();
+    const selected = await tabs.nth(2).getAttribute('aria-selected');
+    await mouse('mouseUp', box);
+    assert.equal(selected, 'false');
+    await tabs.nth(2).waitFor({ state: 'detached' });
+    assert.equal(await tabs.nth(0).getAttribute('aria-selected'), 'true');
+  });
+
+  await t.test('staying after Move to New Window cancels the move even if the tab closes later', async () => {
+    const count = await tabs.count();
+    await app.windows().find(page => page.url().endsWith('/backlog')).evaluate(() => {
+      window.addEventListener('beforeunload', event => event.preventDefault(), { once: true });
+    });
+    // Choose the native menu item, then Stay in the native dialog.
+    await app.evaluate(({ Menu, dialog }) => {
+      Menu.prototype.popup = function () { this.items.find(item => item.label === 'Move to New Window').click(); };
+      dialog.showMessageBoxSync = () => { globalThis.stayed = true; return 1; };
+    });
+    const box = await tabs.nth(1).boundingBox();
+    await mouse('mouseDown', box, 'right');
+    await mouse('mouseUp', box, 'right');
+    await until(() => app.evaluate(() => globalThis.stayed), 'The move asks before leaving the page');
+    await tabs.nth(1).click();
+    await strip.locator('.tab:nth-child(2)[aria-selected=true]').waitFor();
+    const close = await tabs.nth(1).locator('.close').boundingBox();
+    await mouse('mouseDown', close);
+    await new Promise(done => setTimeout(done, 110));
+    await mouse('mouseUp', close);
+    await tabs.nth(count - 1).waitFor({ state: 'detached' });
+    assert.equal(await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length), 1);
+  });
 });
 
 // Playwright paints hidden windows, which hides a window that never comes up, so this test talks to the app directly.
