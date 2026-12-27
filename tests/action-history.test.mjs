@@ -94,15 +94,16 @@ test('the Projects drawer blocks shortcuts and a failed Undo stops later keypres
     await page.keyboard.press('d');
     await until(() => item(title === 'Prepare' ? a : b).status === 'Done');
   }
+  await slow(route => route.abort());
   await page.setViewportSize({ width: 390, height: 750 });
   await page.locator('.o-burger').click();
   await page.locator('.o-left[data-open]').waitFor();
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Escape');
   await page.locator('.o-burger:focus').waitFor();
-  assert.match(await page.locator('.o-dock .o-toast').innerText(), /Done · Review/);
+  assert.equal(await page.locator('.o-dock .o-toast span').innerText(), 'Done · Review');
+  assert.equal(held.release, undefined);
 
-  await slow(route => route.abort());
   await page.keyboard.press('Control+z');
   await until(() => held.release);
   try { await page.keyboard.press('Control+z'); } finally { held.release(); }
