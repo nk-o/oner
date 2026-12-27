@@ -881,6 +881,24 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   await list.getByRole('link', { name: 'All projects' }).click();
   await list.getByRole('link', { name: 'Studio' }).click();
   await side.getByRole('button', { name: 'Rules for agents 2' }).waitFor();
+  // Rules that could not be read say so, also when an older question is answered after that.
+  const reads = [];
+  await page.route('**/api/workspace?*', route => { reads.push(route); });
+  await page.route('**/api/projects', route => route.request().method() === 'POST' ? route.fulfill({ json: {} }) : route.fallback());
+  await list.getByRole('button', { name: '3 more' }).click();
+  await page.getByRole('link', { name: 'Library' }).first().click();
+  await side.getByRole('button', { name: 'Add a repository' }).click();
+  await page.getByRole('textbox', { name: 'Repository' }).fill('github.com/acme/library');
+  await page.keyboard.press('Enter');
+  for (let i = 0; i < 50 && reads.length < 2; i++) await page.waitForTimeout(20);
+  const unread = side.getByRole('alert').filter({ hasText: 'Could not read the rules for agents' });
+  for (const route of reads.reverse()) {
+    await route.abort();
+    await unread.waitFor();
+    await page.waitForTimeout(60);
+  }
+  assert.ok(await unread.isVisible());
+  await list.getByRole('link', { name: 'Studio' }).click();
   // A slow answer keeps the form from sending twice, and a refusal stands in it.
   let sent = 0, answer;
   await page.route('**/api/projects', route => {

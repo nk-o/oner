@@ -67,21 +67,19 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
 
 type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; role: string}[]; tasks: {goal: string; repo: string; status: string; next?: string}[]};
 // What was read stays for this visit, so the sidebar stands at once when a person comes back to the project. It is kept apart from the sidebar, because an Undo may be pressed once that has gone or stands anew.
-const known = new Map<string, Guidance>(), turns = new Map<string, number>(), watchers = new Set<() => void>();
+const known = new Map<string, Guidance | null | undefined>(), turns = new Map<string, number>(), watchers = new Set<() => void>();
 const watch = (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; };
-/** Whether what a project says could be read. Of two reads the later one counts. */
+/** Reads what a project says. Of two reads the later one counts, and one that fails leaves what was read before. */
 async function read(id: string) {
-  const turn = (turns.get(id) ?? 0) + 1;
+  const turn = (turns.get(id) ?? 0) + 1, keep = (data?: Guidance | null) => { known.set(id, data); for (const tell of watchers) tell(); };
   turns.set(id, turn);
+  if (known.get(id) === null) keep();
   const data = await request<Guidance>('workspace?' + new URLSearchParams({project: id.split(':').at(-1)!})).catch(() => null);
-  if (turn !== turns.get(id)) return true;
-  if (data) { known.set(id, data); for (const tell of watchers) tell(); }
-  return !!data;
+  if (turn === turns.get(id) && (data || !known.get(id))) keep(data);
 }
 /** What a team project says to agents, read anew each time its details open; null when it could not be read. */
 export function useGuidance(project: Project) {
-  const guidance = useSyncExternalStore(watch, () => known.get(project.id)), [failed, fail] = useState(false);
-  const load = async () => fail(!await read(project.id));
+  const guidance = useSyncExternalStore(watch, () => known.get(project.id)), load = () => read(project.id);
   useEffect(() => { if (project.scope) void load(); }, [project.id]);
-  return {guidance: guidance ?? (failed ? null : undefined), load};
+  return {guidance, load};
 }
