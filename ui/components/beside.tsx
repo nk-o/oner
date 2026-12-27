@@ -6,7 +6,7 @@ import { overlaid, single, Tip } from './controls';
 import { Toast } from './dock';
 import { InSidebar } from './flyout';
 import { kept, opened, place, placePath } from './model';
-import { Sheet, useSheet } from './sheet';
+import { Phone, Sheet, useSheet } from './sheet';
 import { useShelf } from './shelf';
 import { usePanel } from './store';
 
@@ -30,15 +30,16 @@ function useRoom(notes: boolean) {
   return fits;
 }
 
+// Changing the window or the rail must not hide a form that prevents leaving this page, nor the line an open list hangs on.
+const holds = () => !!document.querySelector('.o-beside [data-popup-open], :is(.o-beside,.o-flyout) [data-dirty]');
+
 export function useBesideState(notes: boolean) {
-  const fits = useRoom(notes), [wanted, want] = useState(wantedAtFirst), [over, setOver] = useState(false), [box, setBox] = useState<HTMLElement | null>(null);
+  // A phone never has the room, and the room is measured only after the window has become one.
+  const phone = useContext(Phone), fits = useRoom(notes) && !phone, [wanted, want] = useState(wantedAtFirst), [over, setOver] = useState(false), [box, setBox] = useState<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  // Changing the window or the rail must not hide a form that prevents leaving this page, nor the line an open list hangs on.
-  useLayoutEffect(() => {
-    setOver(!!document.querySelector('.o-beside [data-popup-open], :is(.o-beside,.o-flyout) [data-dirty]'));
-  }, [fits]);
-  // Once the window is wide enough it stands beside the page again and is a sheet no more.
-  const shown = fits && wanted || over, sheet = useSheet(over);
+  useLayoutEffect(() => setOver(holds()), [fits]);
+  // Once the window is wide enough it stands beside the page again and is a sheet no more. The other way what holds it is still in the page here, and a sheet would take its place.
+  const shown = fits && wanted || over, sheet = useSheet(over || phone && holds());
   function turn(on = !shown, from?: HTMLElement) {
     if (on) opener.current = from ?? null;
     if (!fits) return setOver(on);

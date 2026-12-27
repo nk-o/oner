@@ -174,23 +174,26 @@ are at least 40px tall, and a small sign takes touches on 44px.
 
 A sheet stands on its lower edge, and what it holds stays under the finger. A message rides on the upper
 edge, over the grip, and moves nothing as it comes and goes. It grows up to the edge of the window and
-only then down, where a long reason leaves the cross free. In sorting, what differs from task to task
-stands above the answers.
+only then down over the heading, where it leaves the cross free. A longer reason scrolls and fades where
+it goes on, so what is being typed stays in sight. In sorting the answers stay at the foot, and the task
+scrolls behind them.
 
 Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A
 swipe down, a tap outside or Escape closes one layer and returns focus to its opener; when the page
 changes, what lay over it goes. The second tap of a double tap presses nothing that the first one
 opened, uncovered or put in its place. Never dismiss a form with unsaved words this way: it stays and
 says why, unless that would take an Undo away. A name or an address of one line gives way to the cross,
-a longer text only to its own Cancel. Keep the form mounted through rotation. Details without a form
-stand beside the page again as soon as the window has room for them.
+though not while anything is being saved, and a longer text only to its own Cancel. Keep the form mounted,
+and the keyboard in it, as a window becomes a phone's or grows out of it. Details without a form stand
+beside the page again as soon as the window has room for them.
 
-Focus the sheet rather than its filter; only search opens with the keyboard. In a narrow window on a
-computer the arrows, letters and digits work in a sheet as in a menu, and what is typed goes to its
-filter. While typing, keep the line above the keyboard whether the browser resizes the page or only the
-visible part of it. The sheet itself reaches down behind the keyboard. In a low window that line comes
-before Save, and where a phone on its side has no room even for it, the field lets go and a message asks
-to turn the phone.
+Focus the part that scrolls rather than a filter; only search opens with the keyboard. In a narrow window
+on a computer a sheet answers the keys a menu does: one opened by a key starts on its first line, the
+arrows, Home, End, letters and digits move in it, and what is typed goes to its filter or finds a name.
+While typing, keep the line above the keyboard whether the browser resizes the page or only the visible
+part of it. The sheet itself reaches down behind the keyboard. In a low window that line comes before Save
+and the line with Back, and where a phone on its side has no room even for it, the field lets go and a
+message asks to turn the phone.
 
 ## Notes
 

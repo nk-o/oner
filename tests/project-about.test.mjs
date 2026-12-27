@@ -468,16 +468,19 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   assert.ok((await at(repository)).y >= 0 && (await at(repository)).bottom <= (await at(save)).y, 'the words and Save are in sight');
   // On its side a phone has room for the line being typed only, and then not even for that.
   await page.setViewportSize({ width: 664, height: 331 });
-  await keyboard(181);
+  await keyboard(201);
   await until(() => repository.evaluate(e => { const { left, top, height } = e.getBoundingClientRect(); return [4, height - 4].every(y => document.elementFromPoint(left + 40, top + y) === e) && top + height <= visualViewport.height; }), 'the line is clear of Save and the keyboard');
   await page.setViewportSize({ width: 664, height: 290 });
-  await keyboard(150);
-  await card.getByText('Turn the phone upright to type').waitFor();
+  await keyboard(190);
+  const turn = page.getByRole('dialog').getByText('Turn the phone upright to type');
+  await turn.waitFor();
   assert.equal(await repository.evaluate(e => e === document.activeElement), false);
-  await keyboard(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  await open('/settings');
+  await page.getByLabel('Your name').tap();
+  await keyboard(190);
+  await turn.waitFor();
+  await page.setViewportSize({ width: 390, height: 664 });
 
   // A long list keeps the bottom edge as the height changes, without summoning the keyboard.
   write({ action: 'create', uuid: crypto.randomUUID(), project: frames, kind: 'task', title: 'Sand the corners', description: '' });
@@ -488,7 +491,7 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await project.tap();
   await menu.waitFor();
   await until(async () => (await at(menu)).bottom === page.viewportSize().height, 'the list settled');
-  assert.ok(await menu.evaluate(e => document.activeElement === e));
+  assert.ok(await menu.evaluate(e => e.contains(document.activeElement) && !document.activeElement.matches('input')));
   for (let height = 680; height > 520; height -= 8) {
     await page.setViewportSize({ width: 390, height });
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -517,6 +520,11 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await notes.waitFor({ state: 'hidden' });
   await sticker.tap();
   assert.equal(await fresh.inputValue(), 'Buy cork');
+  // One that is whole is saved as it is left, by a swipe too.
+  await fresh.press('Enter');
+  await notes.getByLabel('Note', { exact: true }).fill('Buy cork and tape');
+  await swipe(notes);
+  await until(() => projects().notes.some(n => n.text === 'Buy cork and tape'), 'the note is saved');
   await page.reload();
   await sticker.waitFor();
   assert.equal(await notes.count(), 0);
@@ -542,12 +550,22 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   const settings = side.locator('.o-managing');
   assert.equal(await settings.getByLabel('Name').inputValue(), name);
   await until(async () => { const box = await settings.boundingBox(); return box?.x >= 0 && box.x + box.width <= 390 && box.y >= 0; }, 'the settings are on the screen');
+
+  // A new group opens with its name selected, and the sheet still goes down by its upper edge.
+  await open('/backlog');
+  await burger.tap();
+  await page.getByRole('button', { name: 'New project', exact: true }).tap();
+  await page.getByRole('button', { name: 'New group of projects' }).tap();
+  const made = page.getByRole('dialog', { name: 'Group settings' });
+  await until(async () => (await at(made)).bottom === 844 && await made.getByLabel('Group name').evaluate(e => !e.selectionStart && e.selectionEnd), 'the name is selected');
+  await swipe(made);
+  await made.waitFor({ state: 'hidden' });
 });
 
 test('on a phone a quick tap, a turn, Back and a lost connection do only what was meant', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const { page, open, until, write, projects, add, nextWrite } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const { page, open, until, write, projects, add, slow, held } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const { id: shed } = write({ action: 'project', operation: crypto.randomUUID(), name: 'Shed', description: '' }), seeds = add('Order seeds');
   const button = name => page.getByRole('button', { name, exact: true }), dialog = page.getByRole('dialog'), item = () => projects().items.find(i => i.uuid === seeds);
   const focused = locator => until(() => locator.evaluate(e => e === document.activeElement), 'the focus is on ' + locator);
@@ -585,23 +603,38 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
 
   // Half a note keeps the keyboard while the phone is turned, and a tap into a note puts the caret after its words.
   await button('Notes').tap();
-  const fresh = page.getByRole('textbox', { name: 'New note' }), note = page.getByRole('textbox', { name: 'Note', exact: true });
+  const fresh = page.getByRole('textbox', { name: 'New note' }), note = page.getByRole('textbox', { name: 'Note', exact: true }).first();
   await fresh.pressSequentially('Buy');
   await page.setViewportSize({ width: 844, height: 390 });
   await page.keyboard.type(' cork');
   await page.keyboard.press('Enter');
-  await until(async () => await note.count() === 1 && await note.inputValue() === 'Buy cork', 'the note is whole');
+  await until(async () => await note.count() && await note.inputValue() === 'Buy cork', 'the note is whole');
   await note.tap();
   assert.equal(await note.evaluate(e => e.selectionStart), 8);
   await page.setViewportSize({ width: 390, height: 844 });
   await button('Close').tap();
+
+  // As a tablet is turned upright, words begun in the sidebar stay. With none there the keyboard stays on the page.
+  const input = page.getByRole('textbox', { name: 'New record' }), repository = page.getByLabel('Repository', { exact: true });
+  for (const [path, field] of [['/project/' + shed, repository], ['/backlog', input]]) {
+    await page.setViewportSize({ width: 1133, height: 744 });
+    await open(path);
+    if (field === repository) await button('Add a repository').tap();
+    await field.fill('half');
+    await page.setViewportSize({ width: 744, height: 1133 });
+    await button('Projects').waitFor();
+    await page.keyboard.type('way');
+    assert.equal(await field.inputValue(), 'halfway', path);
+    await field.fill('');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
 
   // The list of what stops saving opens when asked, not as the connection is lost again while something is typed.
   const online = async cut => {
     await (cut ? page.route('**/api/**', route => route.abort()) : page.unroute('**/api/**'));
     await page.evaluate(() => dispatchEvent(new Event('online')));
   };
-  const pill = page.locator('.unsaved'), input = page.getByRole('textbox', { name: 'New record' });
+  const pill = page.locator('.unsaved');
   await online(true);
   await pill.tap();
   await dialog.waitFor();
@@ -629,18 +662,36 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
   }
   await dialog.getByText('Unsaved changes in the new project').waitFor();
   assert.deepEqual([await cross.boundingBox(), await called.inputValue()], [place, 'Bakery']);
+  // While the words are being saved the cross waits too, and the refusal is read beside them.
+  const refuse = error => slow(route => route.fulfill({ status: 409, json: { error } }));
+  await refuse('The name is taken.');
+  await button('Create').tap();
+  await until(() => held.release, 'the project is on its way');
+  await cross.tap();
+  held.release();
+  await dialog.getByText('The name is taken.').waitFor();
+  assert.equal(await called.inputValue(), 'Bakery');
   await cross.tap();
 
-  // In a low window a long refusal leaves room for the projects.
+  // A long refusal leaves the name being typed over the keyboard free, and in a low window the projects.
   await open('/backlog');
-  await nextWrite(route => route.fulfill({ status: 409, json: { error: 'The projects changed meanwhile. '.repeat(6) } }));
-  await button('More for Order seeds').tap();
+  await refuse('The projects changed meanwhile. '.repeat(9));
+  await more.tap();
   await page.getByRole('button', { name: /^Priority/ }).tap();
   await button('Low').tap();
-  await page.getByRole('alert').waitFor();
-  await page.setViewportSize({ width: 750, height: 330 });
+  await until(() => held.release, 'the priority is on its way');
   await button('Projects').tap();
+  await button('New project').tap();
+  await called.tap();
+  await page.setViewportSize({ width: 390, height: 330 });
+  held.release();
+  await dialog.getByRole('alert').waitFor();
+  assert.ok(await called.evaluate(e => { const { left, top, height } = e.getBoundingClientRect(); return [4, height - 4].every(y => document.elementFromPoint(left + 40, top + y) === e); }), 'the name is in sight');
+  await dialog.locator('.o-caption button').tap();
+  await page.setViewportSize({ width: 750, height: 330 });
+  await page.getByRole('alert').waitFor();
   assert.ok(await page.locator('.o-left nav').evaluate(e => e.clientHeight) > 80);
+  assert.ok(await page.getByRole('alert').locator('span').evaluate(e => e.scrollHeight <= e.clientHeight), 'the reason is whole');
   await page.setViewportSize({ width: 390, height: 844 });
 
   // The name saved by its button leaves the keyboard in Settings.

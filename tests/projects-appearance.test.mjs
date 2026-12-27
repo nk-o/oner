@@ -227,13 +227,16 @@ test('subtasks fold into their main task, which counts every level and lists the
   assert.equal(await page.locator('.o-part').innerText(), 'Part of Main task');
   await page.locator('.o-part').click();
   await page.waitForURL('**/local/task/S-1/main-task');
-  // On a phone the list lies over the page, so it gives way to the subtask picked from it.
+  // On a phone the list lies over the page, so it gives way to the subtask picked from it. The way back ends on what opened the list.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin + '?project=personal&tab=backlog');
-  await progress.click();
-  await lines.first().click();
+  await progress.press('Enter');
+  await lines.first().press('Enter');
   await page.waitForURL('**/local/task/S-2/open-part');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Back to Backlog' }).press('Enter');
+  await page.locator('.o-task').waitFor({ state: 'detached' });
+  assert.ok(await progress.evaluate(e => e === document.activeElement));
   await page.setViewportSize({ width: 1280, height: 870 });
   await page.goto(origin + '?project=personal');
   await page.getByRole('heading', { name: 'Waiting on you' }).waitFor();
@@ -1337,16 +1340,25 @@ test('in a narrow window a keyboard goes through a sheet as through a menu', chr
   const sheet = page.getByRole('dialog'), risen = name => page.waitForFunction(name => document.activeElement.closest('.o-sheet')?.querySelector('h2').textContent === name, name);
   await page.goto(origin + '?tab=backlog');
   const row = page.locator('.o-row a', { hasText: 'Plain task' }), changes = () => writes.map(w => w.changes);
-  for (const [letter, name, keys] of [['p', 'Priority', ['1']], ['a', 'Assignee', ['ArrowDown', 'ArrowDown', 'Enter']]]) {
+  for (const [letter, name, keys] of [['p', 'Priority', ['1']], ['a', 'Assignee', ['s', 'a', 'Enter']]]) {
     await row.focus();
     await page.keyboard.press(letter);
     await risen(name);
     for (const key of keys) await page.keyboard.press(key);
     await sheet.waitFor({ state: 'detached' });
   }
-  // What is typed goes to the field that finds, and without a word there Enter picks nothing.
+  // A menu opened by a key starts on its first line. Right goes into the list of a line, and Left back to that line.
   await page.getByRole('button', { name: 'More for Plain task' }).press('Enter');
   await risen('Plain task');
+  const line = () => page.evaluate(() => document.activeElement.querySelector('span').textContent), lines = [await line()];
+  for (const key of ['End', 'Home', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowLeft']) {
+    await page.keyboard.press(key);
+    if (key === 'ArrowRight') await risen('Status');
+    if (key === 'ArrowLeft') await risen('Plain task');
+    lines.push(await line());
+  }
+  assert.deepEqual(lines, ['Do next', 'Drop', 'Do next', 'Mark done', 'Status', 'To do', 'Status']);
+  // What is typed goes to the field that finds, and without a word there Enter picks nothing.
   for (const name of ['More', 'Plan']) {
     await page.getByRole('button', { name, exact: name === 'More' }).last().press('Enter');
     await risen(name);
@@ -1359,29 +1371,41 @@ test('in a narrow window a keyboard goes through a sheet as through a menu', chr
   await page.keyboard.press('Enter');
   await sheet.first().waitFor({ state: 'detached' });
   assert.deepEqual(changes(), [{ priority: 'Urgent' }, { assignee: 'Sam' }, { plan: 'Shed' }]);
+  // The keys scroll details longer than the window, and search opens over them.
+  await page.setViewportSize({ width: 720, height: 420 });
+  await page.getByRole('button', { name: 'Show details' }).press('Enter');
+  await risen('Details');
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.querySelector('.o-sheet .o-beside').scrollTop > 0);
+  await page.keyboard.press('Control+k');
+  await risen('Search projects');
 });
 
 test('sorting on a phone leaves its answers under the finger, and a turn keeps the place in it', chromiumTest, async t => {
-  const { page, items } = await deskPage(t, { width: 390, height: 844 });
-  for (const n of [4, 5, 6]) items.push({ ...items[4], id: 'B-' + n, uuid: 'u-B-' + n, title: 'New task ' + n, bucket: 'review', ...(n > 4 && { createdAt: '2020-01-01T00:00:00.000Z' }) });
+  const { page, items } = await deskPage(t, { width: 375, height: 553 });
+  for (const n of [4, 5, 6]) items.push({ ...items[4], id: 'B-' + n, uuid: 'u-B-' + n, title: n === 5 ? 'Show again what was typed '.repeat(6) : 'New task ' + n, bucket: 'review', ...(n > 4 && { createdAt: '2020-01-01T00:00:00.000Z' }) });
   await page.goto(origin + '?tab=backlog');
   await page.getByRole('button', { name: /new to sort/ }).click();
   const sorter = page.getByRole('region', { name: 'Sort new tasks' }), title = sorter.getByRole('heading', { level: 1 }), skip = sorter.getByRole('button', { name: 'Skip' });
-  // Only the first card offers to drop all the old ones.
+  // Only the first card is taller than the window and offers to drop all the old ones.
   const places = [];
   for (const left of ['3 left', '2 left', '1 left']) {
     await sorter.getByText(left).waitFor();
-    await skip.click({ trial: true });
     places.push([await sorter.getByRole('button', { name: /^Drop all 2 older/ }).count(), (await skip.boundingBox()).y]);
     if (left !== '1 left') await skip.click();
   }
   const [[, y]] = places;
   assert.deepEqual(places, [[1, y], [0, y], [0, y]]);
+  // On its side the phone still shows both the task and its answers.
   const last = await title.innerText();
-  for (const [width, height] of [[844, 390], [390, 844]]) {
+  for (const [width, height] of [[667, 331], [375, 553]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     assert.deepEqual([await sorter.getByText('1 left').count(), await title.innerText()], [1, last], width + ' px');
+    for (const part of [title, ...['Drop', 'Keep', 'Do next', 'Skip'].map(name => sorter.getByRole('button', { name, exact: true }))]) {
+      const box = await part.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= height, await part.innerText() + ' at ' + width + ' px');
+    }
   }
 });
 

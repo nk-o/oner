@@ -418,7 +418,7 @@ export function DeskProvider({children}: {children: ReactNode}) {
   useLayoutEffect(() => lend(desk));
   return <DeskContext.Provider value={desk}>{children}
     <Modal title="Copy manually" open={!!desk.manual} onClose={close}>
-      <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" readOnly value={desk.manual}
+      <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" data-first="" readOnly value={desk.manual}
         onFocus={event => event.currentTarget.select()}/></label>
         <div className="actions"><button type="button" onClick={close}>Close</button></div></div>
     </Modal>

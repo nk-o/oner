@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { archived, clean, completed, current, participants, placePath, projectSearchText, recordKey, resource, useProjects, type RecordItem } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { searchWords, titleFirst } from '../project-model.mjs';
+import { useBeside } from './beside';
 import { letterOf } from './choose';
 import { Modal, overlaid } from './controls';
 import { useSheetButton } from './sheet';
@@ -19,7 +20,7 @@ function textOf(i: RecordItem, people: (scope?: string) => string[]) {
 }
 
 export function Search() {
-  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects(), {stays} = useShelf();
+  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects(), {stays} = useShelf(), {sheet, lower} = useBeside();
   const [open,setOpen] = useState(false);
   const [query,setQuery] = useState('');
   const [selected,setSelected] = useState('');
@@ -28,6 +29,8 @@ export function Search() {
   const [list, setList] = useState<HTMLDivElement | null>(null);
   function show() {
     if (stays()) return;
+    // Details in a sheet give way to it.
+    if (sheet) lower();
     setQuery('');
     setSelected('');
     setDrawn(30);
@@ -38,7 +41,7 @@ export function Search() {
       if (event.isComposing || !(event.ctrlKey || event.metaKey) || letterOf(event) !== 'k') return;
       event.preventDefault();
       if (open) document.querySelector<HTMLInputElement>('.dialog input')?.select();
-      else if (!overlaid()) show();
+      else if (!overlaid('[role=dialog]:not(:has(> .o-beside)),.menu')) show();
     };
     document.addEventListener('keydown',shortcut);
     return () => document.removeEventListener('keydown',shortcut);

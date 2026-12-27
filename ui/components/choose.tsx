@@ -18,7 +18,7 @@ export function Options({label, trigger, children, position, state, popup, final
 }) {
   const own = useState(false), [open, set] = state ?? own, pick = useContext(Pick);
   const name = 'menu o-menu ' + className, list = (query: string) => <>{children}{field && <Choices field={field} query={query}/>}</>;
-  if (useSheet(open)) return <Sheet label={label} trigger={trigger} open={open} setOpen={set} finalFocus={finalFocus} keys={steer}>
+  if (useSheet(open)) return <Sheet label={label} trigger={trigger} open={open} setOpen={set} finalFocus={finalFocus} keys={event => steer(event, pick ? () => set(false) : undefined)}>
     <Pick.Provider value={() => { set(false); pick?.(); }}><div className={name} ref={popup} data-inner={pick ? '' : undefined} data-find={field?.find || undefined}>{list('')}</div></Pick.Provider>
   </Sheet>;
   const button = trigger && <Menu.Trigger render={trigger}/>;
@@ -52,11 +52,12 @@ export const stop = (event: Pressed) => { event.stopPropagation(); event.prevent
 export const letterOf = ({key, code}: {key: string; code: string}) => /^[a-z\d]$/i.test(key) ? key.toLowerCase() : /^Key[A-Z]$/.test(code) ? code[3].toLowerCase() : '';
 function pressRow(menu: Element, event: Pressed) {
   const key = letterOf(event), row = key && menu.querySelector<HTMLElement>(`:scope :is([data-digit="${key}"],[data-letter="${key}"])`);
-  if (!row) return;
+  if (!row) return false;
   event.preventDefault();
   stop(event);
   row.focus();
   row.click();
+  return true;
 }
 
 /** The letter of a row in a menu, or the digit of one in a list, presses it while that menu is open. */
@@ -65,18 +66,28 @@ export function press(event: Pressed) {
   if (plain(event) && !(event.target instanceof HTMLInputElement) && (event.target as Element).closest('.menu') === event.currentTarget) pressRow(event.currentTarget, event);
 }
 
-/** A narrow window on a computer has sheets too, and there a keyboard goes through one as through a menu. */
-function steer(event: Pressed) {
-  const sheet = event.currentTarget, from = event.target as HTMLElement, step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+// The first letters of a name typed in a list without a filter, and when the last one came.
+let typed = '', last = 0;
+/** A narrow window on a computer has sheets too, and there a keyboard goes through one as through a menu. `leave` goes back from a list to the menu it was opened from. */
+function steer(event: Pressed, leave?: () => void) {
+  const sheet = event.currentTarget, from = event.target as HTMLElement, writes = from instanceof HTMLInputElement;
   if (from.closest('.o-sheet') !== sheet) return;
-  const seek = sheet.querySelector<HTMLElement>('.o-seek');
-  if (step) {
-    const rows = [...sheet.querySelectorAll<HTMLElement>('.option:not(:disabled)')], at = rows.indexOf(from);
+  const rows = [...sheet.querySelectorAll<HTMLElement>('.option:not(:disabled)')], at = rows.indexOf(from);
+  const to = {ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, ...(!writes && {Home: 0, End: -1})}[event.key];
+  if (to !== undefined) {
     event.preventDefault();
-    rows.at(((at < 0 && step < 0 ? 0 : at) + step) % rows.length)?.focus();
-  } else if (plain(event) && !(from instanceof HTMLInputElement)) {
-    if (seek) seek.focus({preventScroll: true});
-    else pressRow(sheet, event);
+    rows.at(to % rows.length)?.focus();
+  } else if (writes) return;
+  else if (event.key === 'ArrowRight' && from.matches('[aria-haspopup]')) from.click();
+  else if (event.key === 'ArrowLeft') leave?.();
+  else if (plain(event)) {
+    const seek = sheet.querySelector<HTMLElement>('.o-seek');
+    if (seek) return seek.focus({preventScroll: true});
+    if (pressRow(sheet, event)) return;
+    // The same letter once more goes on to the next name with it.
+    const letter = event.key.toLowerCase(), more = event.timeStamp - last < 750 && typed !== letter, start = Math.max(0, more ? at : at + 1);
+    [typed, last] = [more ? typed + letter : letter, event.timeStamp];
+    [...rows.slice(start), ...rows.slice(0, start)].find(row => row.querySelector(':scope > span')?.textContent.toLowerCase().startsWith(typed))?.focus();
   }
 }
 

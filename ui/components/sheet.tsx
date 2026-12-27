@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Mou
 import { Drawer } from '@base-ui/react/drawer';
 import { X } from 'lucide-react';
 import { Toast } from './dock';
-import { single, worked } from './controls';
+import { sending, single, worked } from './controls';
 import { useDesk } from './desk';
+import { settings } from './model';
 import { useShelf } from './shelf';
 import { usePanel } from './store';
 
@@ -27,7 +28,11 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
   label: string; trigger?: ReactElement; open: boolean; setOpen: (on: boolean) => void; children: ReactNode;
   headed?: boolean; finalFocus?: Drawer.Popup.Props['finalFocus']; keys?: Drawer.Popup.Props['onKeyDown'];
 }) {
-  const popup = useRef<HTMLDivElement>(null), shelf = useShelf(), desk = useDesk(), page = usePanel(state => state.page), on = useRef(page);
+  // Settings are one page, whichever part of them the address names.
+  const page = usePanel(state => settings === undefined ? state.page : 'settings'), on = useRef(page);
+  const popup = useRef<HTMLDivElement>(null), shelf = useShelf(), desk = useDesk(), latest = useRef(desk);
+  latest.current = desk;
+  const typing = () => popup.current?.querySelector<HTMLElement>(':is(input,textarea):focus');
   // Whatever stood or stands under the finger, the second tap of a double one is not for it.
   useLayoutEffect(() => {
     if (!open) return;
@@ -38,33 +43,38 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
   // What was opened on one page does not lie over the next.
   useLayoutEffect(() => { if (open && on.current !== page) setOpen(false); }, [page]);
   useEffect(() => {
-    if (!open || !visualViewport) return;
-    const viewport = visualViewport;
+    if (!open) return;
+    const viewport = visualViewport!;
     let reveal: HTMLElement | undefined;
     // Safari's tab bar and landscape keyboard together can leave even a negative visible height.
     function resize() {
-      const sheet = popup.current, heading = sheet?.querySelector('.o-caption'), field = sheet?.querySelector<HTMLElement>(':is(input,textarea):focus');
+      const sheet = popup.current, field = typing();
       if (!sheet || viewport.scale !== 1) return;
       // Under its heading, where that ends when the sheet is as tall as it gets, the line being typed needs room.
-      const taken = heading ? parseFloat(getComputedStyle(sheet.parentElement!).paddingTop) + heading.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top : 0;
-      const room = viewport.height - taken;
-      // Save gives its place over the form up to that line first.
-      sheet.toggleAttribute('data-low', room < 120);
-      if (room >= 60) {
+      const heading = sheet.querySelector('.o-caption') ?? sheet.querySelector('.o-handle')!;
+      const room = viewport.height - parseFloat(getComputedStyle(sheet.parentElement!).paddingTop) - heading.getBoundingClientRect().bottom + sheet.getBoundingClientRect().top;
+      // Save over the end of the form up to that line, and the line with Back over its start, give their places first.
+      sheet.toggleAttribute('data-low', room - (sheet.querySelector<HTMLElement>('.o-beside-in > header')?.offsetHeight ?? 0) < 120);
+      if (room >= 40) {
         (reveal ?? field)?.scrollIntoView({block: 'nearest'});
         reveal = undefined;
       } else if (field) {
         reveal = field;
         field.blur();
-        desk?.show({text: 'Turn the phone upright to type'});
+        latest.current?.show({text: 'Turn the phone upright to type'});
       }
     }
     viewport.addEventListener('resize', resize);
-    return () => viewport.removeEventListener('resize', resize);
+    return () => {
+      viewport.removeEventListener('resize', resize);
+      // A swipe takes the field away with the keyboard still in it. What saves on leaving its field, as a note does, saves then too.
+      typing()?.blur();
+    };
   }, [open]);
   return <Drawer.Root open={open} onOpenChange={(on, change) => {
     const words = on ? [] : [...popup.current?.querySelectorAll('[data-dirty],[data-typed]') ?? []];
-    const unsaved = words.find(form => change.reason !== 'close-press' || !form.hasAttribute('data-typed'));
+    // While they are being saved, the answer is still to come here.
+    const unsaved = words.find(form => change.reason !== 'close-press' || sending() || !form.hasAttribute('data-typed'));
     if (unsaved) {
       change.cancel();
       if (!shelf?.stays() && !desk?.toast?.undo) desk?.show({text: 'Unsaved changes here', unsaved});
@@ -79,13 +89,20 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
       <Drawer.Backdrop forceRender className="o-veil"/>
       <Drawer.Viewport className="o-tray">
         {/* What changes in the sheet under the finger is not for the second tap either. */}
-        <Drawer.Popup ref={popup} className="o-sheet" onKeyDown={keys} onClickCapture={event => single(event, worked(event.target))} finalFocus={finalFocus} initialFocus={() => {
+        <Drawer.Popup ref={popup} className="o-sheet" onKeyDown={keys} onClickCapture={event => single(event, worked(event.target))} onTouchStart={({target}) => {
+          // The drawer follows no finger while words are selected, as a new name and a text to copy are from the start. By its upper edge it does.
+          const field = document.activeElement;
+          if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionStart !== field.selectionEnd && (target as Element).closest('.o-handle,.o-caption,.o-brim')) field.selectionStart = field.selectionEnd;
+        }} finalFocus={finalFocus} initialFocus={by => {
           // Search gets the keyboard here: `autoFocus` would come before the drawer remembers what to return to, and Safari shows no keyboard for a focus that comes later.
           // The sheet is still below the window. Told not to, Safari does not move the page to the field, which would end above the window once the sheet has risen.
-          // Text to copy by hand is read only: it brings no keyboard and is selected by the focus.
-          const field = popup.current?.querySelector<HTMLElement>(headed ? 'input' : ':focus,[readonly]');
-          field?.focus({preventScroll: true});
-          return field ? false : popup.current;
+          // `data-first` is for text to copy by hand, which is selected by the focus. It is read only and brings no keyboard.
+          // A menu opened by a key starts on its first line, as one that is no sheet does. Without any of these the part that scrolls has the focus, so the keys of a computer scroll it.
+          const [, , body] = popup.current!.children as HTMLCollectionOf<HTMLElement>;
+          const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ?? (keys && by === 'keyboard' && body.querySelector<HTMLElement>('.option:not(:disabled)'));
+          if (!first) body.tabIndex = -1;
+          (first || body).focus({preventScroll: true});
+          return false;
         }}>
           <div className="o-handle"/>
           <div className={headed ? 'sr-only' : 'o-caption'}><Drawer.Title>{label}</Drawer.Title>

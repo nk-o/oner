@@ -735,10 +735,12 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
 .o-toast a { display: inline-flex; align-items: center; min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
 .o-toast a:hover { background: #ffffff24; }
-.o-toast[data-alert] span { white-space: normal; padding-block: 6px; }
+/* A reason longer than its place fades where it goes on. */
+.o-toast[data-alert] span { white-space: normal; padding-block: 6px; mask: linear-gradient(#000 calc(100% - 26px), #0000) top / 100% calc(100% + 26px) no-repeat; animation: goes-on linear; animation-timeline: scroll(self); }
+@keyframes goes-on { from { mask-size: 100% 100%; } }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
 .o-left > .o-toast { flex: none; max-width: calc(100% - 20px); margin: 0 auto; }
-.o-left > .o-toast[data-alert] span { max-height: max(54px, 100dvh - 320px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
+.o-left > .o-toast[data-alert] span { max-height: calc(100dvh - 320px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 /* What stands over the end of the line the message is on: a card beside the sidebar, which lies over the last 330px of the page, or Save. The message keeps to the left of it. */
 @property --under-card { syntax: '<length>'; inherits: true; initial-value: 0px; }
 body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(--read) + 20px) / 2 - (100cqi - var(--room)) / 2, 320px); }
@@ -1203,7 +1205,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-deal-acts kbd { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 7px; background: #00000012; color: inherit; }
 .o-deal-acts button:last-child kbd { background: #ffffff2e; }
 .o-deal-more { display: flex; flex-wrap: wrap; gap: 2px; margin: 10px 0 0 -11px; }
-.o-deal-more > * { min-height: 34px; padding: 0 11px; border-radius: 17px; font-size: 14px; font-weight: 480; color: var(--quiet2); display: inline-flex; align-items: center; text-align: left; }
+.o-deal-more > * { min-height: 34px; padding: 0 11px; border-radius: 17px; font-size: 14px; font-weight: 480; color: var(--quiet2); display: inline-flex; align-items: center; }
 .o-deal-more > *:hover { background: var(--fill1); color: var(--ink); }
 
 .o-pop.o-agents { width: 290px; padding: 6px; }
@@ -1305,6 +1307,11 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-flyout .o-tie { padding-block: 11px; }
   .o-flyout :is(.edit-project,.o-find,.o-write-link) :is(input:not([type=checkbox]),textarea), .o-managing > section > .o-box:is(input,textarea) { font-size: 16px; }
   .o-heard > .o-toast { inset: auto 10px 12px; max-width: calc(100% - 20px); }
+  /* On its side the list has no height to spare for a message, which goes across the window over its end instead. */
+  @media (max-height: 480px) {
+    .o-left > .o-toast { position: absolute; z-index: 1; left: 10px; bottom: 12px; width: max-content; max-width: calc(100vw - 20px); }
+    .o-left > .o-toast[data-alert] span { max-height: calc(100dvh - 40px); }
+  }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
   .o-composer textarea, .o-write input, .o-notes textarea, form.edit-project :is(input,textarea) { font-size: 16px; }
@@ -1352,9 +1359,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-caption { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 6px 20px; border-bottom: 1px solid var(--line); }
 .o-caption h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 16px; line-height: 1.3; font-weight: 580; letter-spacing: -.02em; color: var(--ink); margin: 0; }
 .o-caption .o-act, .o-sheet button[aria-label="Close search"] { flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--fill1); }
-.o-tray .o-sheet > :is(.menu,.o-pop,.dialog,.unsaved-list,.o-notes,.o-sorter) { position: relative; inset: auto; width: 100%; max-width: none; max-height: none; min-height: 0; transform: none; box-shadow: none; border: none; border-radius: 0; overflow: auto; overscroll-behavior: contain; animation: none; }
+.o-tray .o-sheet > :is(.menu,.o-pop,.dialog,.unsaved-list,.o-notes,.o-sorter) { position: relative; inset: auto; width: 100%; max-width: none; max-height: none; min-height: 0; transform: none; box-shadow: none; border: none; border-radius: 0; outline: none; overflow: auto; overscroll-behavior: contain; animation: none; }
 .o-sheet > :is(.menu,.o-flyout,.o-agents) { padding: 8px 12px; }
-.o-tray .o-sheet > :is(.o-choose[data-find], .dialog:has(.o-settings), .o-notes) { overflow: hidden; }
+.o-tray .o-sheet > :is(.o-choose[data-find], .dialog:has(.o-settings), .o-notes, .o-sorter) { overflow: hidden; }
 /* The sheet names what it holds and has the cross, so what has both of its own elsewhere leaves them to it. */
 .o-sheet :is(.image-editor h2, .o-fly header, .o-notes > header, .o-settings h1, .o-leave, .o-sorter > .o-round) { display: none; }
 .o-sheet > .dialog { padding: 0 20px 8px; }
@@ -1366,7 +1373,20 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet #panel-update { padding: 16px 20px 0; }
 .o-sheet .add-file { padding: 10px 0 0; }
 .o-sheet .image-editor { padding-top: 10px; }
-.o-sheet .o-sorter { padding: 24px 20px; }
+/* The task scrolls behind its answers. */
+.o-sheet .o-sorter { display: flex; flex-direction: column; padding: 0; }
+.o-sheet .o-deal { width: min(100%, 600px); padding: 24px 20px 0; overflow: auto; overscroll-behavior: contain; }
+.o-sheet .o-deal-foot { position: sticky; bottom: 0; margin: 20px -20px 0; padding: 12px 20px 14px; background: var(--page); }
+.o-sheet .o-deal-acts { margin-top: 0; }
+.o-sheet .o-deal-more > * { text-align: left; }
+@media (max-height: 480px) {
+  .o-sheet .o-deal { padding-top: 12px; }
+  .o-sheet .o-line-up { margin-bottom: 10px; }
+  .o-sheet .o-line-up > .o-art, .o-sheet .o-line-up > .o-art > svg { width: 44px !important; height: 44px !important; }
+  .o-sheet .o-deal-foot { display: flex; align-items: center; gap: 14px; margin-top: 8px; padding-bottom: 6px; }
+  .o-sheet .o-deal-foot > .o-deal-acts { flex: 1; }
+  .o-sheet .o-deal-foot > .o-deal-more { flex: none; margin: 0; }
+}
 .o-sheet .o-notes form { margin: 10px 12px 5px; }
 .o-sheet .o-notes-list { max-height: none; padding: 0 12px; }
 .o-sheet .option { flex: none; min-height: 44px; font-size: 15px; }
@@ -1383,14 +1403,23 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet .o-group-rules .edit-project .actions { position: sticky; bottom: -2px; margin: 0; background: var(--page); box-shadow: 0 3px 0 3px var(--page); }
 .o-sheet[data-low] .edit-project .actions { position: static; }
 .o-sheet[data-low] > :has(.edit-project) { scroll-padding-bottom: 0; }
+/* So does the line with Back over the settings in Details, and the button beside it. */
+.o-sheet > .o-beside { scroll-padding-top: 60px; }
+.o-sheet[data-low] > .o-beside { scroll-padding-top: 0; }
+.o-sheet[data-low] .o-beside-in > header { position: static; }
+.o-sheet[data-low] > .o-toggle { display: none; }
 .o-sheet .o-notes ul { margin: 0; padding: 0; list-style: none; }
 .o-sheet .o-notes { display: flex; flex-direction: column; }
 .o-sheet .o-notes form { flex: none; }
 .o-sheet .o-sorter > .o-toast, .o-sheet[data-closed] .o-toast, body:has(.o-sheet[data-open]) :is(#app,.o-heard,.o-sheet[data-nested-drawer-open]) .o-toast { display: none; }
-/* It rides on the upper edge, over the grip, so what the sheet holds stays under the finger as a message comes and goes. It grows up to the edge of the window, and only then down, where a long reason leaves the cross free. */
+/* It rides on the upper edge, over the grip, so what the sheet holds stays under the finger as a message comes and goes. It grows up to the edge of the window, and only then down over the heading, where a long reason leaves the cross free. What does not fit there scrolls, so the field being typed in stays in sight. */
 .o-brim { position: absolute; z-index: 12; top: calc(100% - 100dvh + 4px); bottom: calc(100% - 14px); inset-inline: 12px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
 .o-brim:has([data-alert]) { right: 62px; }
-.o-brim .o-toast { flex: none; margin: auto 0 0; pointer-events: auto; }
+.o-brim .o-toast { flex: none; max-height: calc(100% + 49px); margin: auto 0 0; pointer-events: auto; }
+.o-sheet > .sr-only ~ .o-brim .o-toast { max-height: calc(100% + 4px); }
+.o-brim .o-toast[data-alert] { align-items: stretch; }
+.o-brim .o-toast[data-alert] span { overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
+.o-brim .o-toast[data-alert] > :is(a,button) { align-self: center; }
 .o-brim :is(a,button) { position: relative; }
 .o-brim :is(a,button)::after { content: ''; position: absolute; inset: -7px 0; }
 .o-sheet > .o-beside[data-open] { position: static; width: 100%; box-shadow: none; transition: none; padding-bottom: 12px; }

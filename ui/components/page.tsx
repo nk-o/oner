@@ -52,7 +52,7 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     if (!open && !previous) return;
     press.current.moved = press.current.pointer;
     if (open) {
-      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
+      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a') ?? document.querySelector<HTMLElement>('body:has(.o-sheet[data-open]) .o-page [data-popup-open]') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
       if (!previous && (link || line)) from.current = {link, line, record: link?.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !pointer};
       const node = box.current!;
       node.style.setProperty('--gutter', (node.offsetWidth - node.clientWidth) / 2 + 'px');

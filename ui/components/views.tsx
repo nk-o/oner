@@ -152,11 +152,11 @@ export function Sorter() {
       <div className="o-line-up"><Art item={item} size={72}/>{cards.slice(1, 6).map((i, n) => <span key={recordKey(i)} style={{opacity: .5 - n * .09}}><Kind kind={i.kind} size={30}/></span>)}<small>{cards.length} left</small></div>
       <h1>{item.title}</h1><p><Mark id={item.project}/>{project && projectLabel(project)}{item.createdAt && <span>Added {age(item.createdAt)} ago</span>}</p>
       {!!inside.length && <ul>{inside.slice(0, 3).map(i => <li key={recordKey(i)}>{i.title}</li>)}{inside.length > 3 && <li>and {inside.length - 3} more inside</li>}</ul>}
-      {/* A sheet stands on its lower edge: only what comes above the answers leaves them under the finger from task to task. */}
+      {/* In a sheet the answers stay at its foot, under the finger from task to task, so what only some tasks have comes above them. */}
       {phone && all && <div className="o-deal-more">{all}</div>}
-      <div className="o-deal-acts"><button type="button" onClick={drop}>Drop<kbd><ArrowLeft size={13}/></kbd></button><button type="button" onClick={keep}>Keep<kbd><ArrowDown size={13}/></kbd></button>
+      <div className="o-deal-foot"><div className="o-deal-acts"><button type="button" onClick={drop}>Drop<kbd><ArrowLeft size={13}/></kbd></button><button type="button" onClick={keep}>Keep<kbd><ArrowDown size={13}/></kbd></button>
         <button type="button" onClick={() => void toNext([item])}>Do next<kbd><ArrowRight size={13}/></kbd></button></div>
       <div className="o-deal-more"><button type="button" onClick={() => setSkipped([...skipped, recordKey(item)])}>Skip</button><a href={recordPath(item)} onClick={() => sort(false)}>Open</a>
-        {!phone && all}</div>
+        {!phone && all}</div></div>
     </div> : <div className="o-calm"><h1>Everything is sorted</h1><button type="button" className="o-chip" onClick={() => sort(false)}>Back to the backlog</button></div>}<Toast/></div>;
 }
