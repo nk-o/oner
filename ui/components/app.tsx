@@ -69,13 +69,13 @@ function Shell() {
   const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf();
   const {grouping} = useView(), wall = place.tab === 'backlog' && grouping === 'columns', size = useSideWidth();
   // `over`: their button brought the notes back over a page that had taken their place.
-  const [notes, keepNotes] = useState(() => kept('notes') === 'on'), [over, setOver] = useState(false);
+  // A phone shows them over the whole page, so there nobody meets them on coming back.
+  const phone = useContext(Phone), [notes, keepNotes] = useState(() => !phone && kept('notes') === 'on'), [over, setOver] = useState(false);
   const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)), shown = notes && (!covered || over);
   // Notes that are out of sight leave their room to the sidebar.
   const beside = useBesideState(shown && !wall);
   const [drawer, setDrawer] = useState(false);
   const opened = !!address, here = JSON.stringify([place, agents]);
-  const phone = useContext(Phone);
   const lost = place.project ? !project : !!place.group && !group;
   // About a page that is not there the sidebar has nothing to say.
   const nothing = !waiting && (opened ? !item : lost), docked = beside.docked && !nothing;
@@ -99,11 +99,11 @@ function Shell() {
   return <BesideContext.Provider value={beside}><div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark} notes={phone ? undefined : {shown, set: setNotes}}/>
     <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined} data-beside={docked || undefined}>
-      <div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => { if (!stays()) setDrawer(true); }}><PanelLeft size={18}/></button>
+      <div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={event => { if (!stays()) { single(event); setDrawer(true); } }}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
           {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => { if (phone) single(event); beside.turn(true, event.currentTarget); }}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
         <Tabs/><span className="o-to"><Unsaved/>{!docked && <People bar/>}
-          {phone && <Sheet label="Notes" headed open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
+          {phone && <Sheet label="Notes" open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
             <Notes close={() => setNotes(false)}/></Sheet>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
@@ -114,7 +114,7 @@ function Shell() {
       <Dock toast={!drawer && !carded}/></div>
     {!nothing && <Beside/>}{!opened && <BesideList/>}
     {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}
-    {phone ? <Sheet label="Sort new tasks" headed open={sorting} setOpen={sort}><Sorter/></Sheet> : sorting && <Sorter/>}
+    {phone ? <Sheet label="Sort new tasks" open={sorting} setOpen={sort}><Sorter/></Sheet> : sorting && <Sorter/>}
     <ContextMenu about={id => {
       if (id !== project?.id || opened) {
         if (stays()) return;

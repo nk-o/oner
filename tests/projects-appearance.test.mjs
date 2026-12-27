@@ -1463,8 +1463,8 @@ test('Settings on a phone stacks the sections and keeps the title clear of the c
   const { page } = await deskPage(t, { width: 390, height: 844 });
   await page.goto(origin + '?view=settings');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
-  const close = dialog.getByRole('button', { name: 'Close settings' });
-  const right = await dialog.getByRole('heading', { name: 'Settings', level: 1 }).evaluate(title => {
+  const close = dialog.getByRole('button', { name: 'Close', exact: true });
+  const right = await dialog.getByRole('heading', { name: 'Settings', exact: true }).evaluate(title => {
     const range = document.createRange();
     range.selectNodeContents(title);
     return range.getBoundingClientRect().right;
@@ -1476,8 +1476,10 @@ test('Settings on a phone stacks the sections and keeps the title clear of the c
   const cloud = await dialog.locator('[data-category=cloud]').boundingBox();
   assert.ok(general.x === cloud.x && general.y + general.height <= cloud.y);
   const name = dialog.getByLabel('Your name');
+  // A stray tap does not lose what is typed, and the sheet says why it stays. The cross leaves all the same.
   await name.fill('Unfinished');
   await page.mouse.click(20, 8);
+  await dialog.getByText('Unsaved changes here').waitFor();
   assert.equal(await name.inputValue(), 'Unfinished');
   await close.click();
   await dialog.waitFor({ state: 'detached' });

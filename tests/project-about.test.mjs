@@ -398,9 +398,28 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await project.tap();
   await until(async () => (await at(menu)).bottom === 844, 'the list settled over the sidebar');
   assert.ok((await at(menu.locator('.menu'))).bottom <= (await at(undo)).y, 'the list ends above Undo');
-  await open('/project/' + frames);
 
-  await page.getByRole('button', { name: 'Projects', exact: true }).tap();
+  // Notes keep half a note, so it holds nobody back, and they do not lie over the page on coming back to it.
+  await open('/project/' + frames);
+  const sticker = page.getByRole('button', { name: 'Notes', exact: true }), notes = page.getByRole('dialog', { name: 'Notes' }), fresh = notes.getByLabel('New note');
+  await sticker.tap();
+  await fresh.fill('Buy cork');
+  await until(async () => (await at(notes)).bottom === 844, 'the notes settled');
+  await swipe(notes);
+  await notes.waitFor({ state: 'hidden' });
+  await sticker.tap();
+  assert.equal(await fresh.inputValue(), 'Buy cork');
+  await page.reload();
+  await sticker.waitFor();
+  assert.equal(await notes.count(), 0);
+
+  // The list of projects opens under the finger, and the second tap of a double one follows no link in it.
+  const burger = page.getByRole('button', { name: 'Projects', exact: true }), place = await at(burger);
+  for (const pause of [80, 600]) {
+    await page.touchscreen.tap(place.x + 18, place.y + 18);
+    await page.waitForTimeout(pause);
+  }
+  assert.equal(page.url(), address);
   await nav.getByRole('button', { name: 'Unfold ' + name }).tap();
   await nav.getByRole('button', { name: 'Fold ' + name }).tap();
   await nav.getByRole('link', { name }).tap();

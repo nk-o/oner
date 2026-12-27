@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Code, Columns2, Heading1, Heading2, Heading3, Image, List, ListChecks, ListOrdered, Pilcrow, Plus, Quote, Redo2, Rows2, SquareCode, Table, Trash2, Undo2, type LucideIcon } from 'lucide-react';
 import { Act, Line, Options } from './choose';
@@ -6,6 +6,7 @@ import { Icon } from './icons';
 import { contentLink, sharedDestination } from '../project-model.mjs';
 import { loadMarkdown, markdownModule, renewToken } from './store';
 import { Modal, overlaid, Tip } from './controls';
+import { Phone } from './sheet';
 import { useProjects, type RecordItem } from './model';
 
 type Editor = ReturnType<typeof import('./markdown.js').markdown>;
@@ -170,7 +171,7 @@ function Tools({editor, pick, openLink}: {editor: Editor; pick: () => void; open
 
 function LinkDialog({editor,item,close}: {editor:Editor;item:RecordItem;close:()=>void}) {
   const media = 'node' in editor.state.selection && editor.isActive('media');
-  const type = media ? 'media' : 'link';
+  const type = media ? 'media' : 'link', phone = useContext(Phone);
   const initial = editor.getAttributes(type)[media ? 'alt' : 'href'] ?? '';
   const [text,setText] = useState<string>(initial);
   const href = text.trim();
@@ -186,8 +187,8 @@ function LinkDialog({editor,item,close}: {editor:Editor;item:RecordItem;close:()
   }
   const label = media ? 'Media description' : 'Link address';
   return <Modal title={label} open onClose={finish}>
-    <div className="add-file link-editor" data-unsaved={text !== initial || undefined}>
-      <label>{label}<input autoFocus value={text} onChange={event=>setText(event.target.value)} onKeyDown={event=>{
+    <div className="add-file link-editor" data-typed={text !== initial || undefined}>
+      <label>{!phone && label}<input autoFocus aria-label={label} value={text} onChange={event=>setText(event.target.value)} onKeyDown={event=>{
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); apply(); }
       }}/></label>
       {!valid && href && <p role="alert">Use an HTTP, HTTPS or Projects link.</p>}

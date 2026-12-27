@@ -90,8 +90,8 @@ function useDeskState() {
   useEffect(() => {
     const form = toast?.unsaved;
     if (!form) return;
-    const watch = new MutationObserver(() => { if (!form.matches('body [data-dirty]')) setToast(now => now === toast ? null : now); });
-    watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty']});
+    const watch = new MutationObserver(() => { if (!form.matches('body :is([data-dirty],[data-typed])')) setToast(now => now === toast ? null : now); });
+    watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty', 'data-typed']});
     return () => watch.disconnect();
   }, [toast]);
 

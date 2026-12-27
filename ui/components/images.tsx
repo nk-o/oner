@@ -105,7 +105,7 @@ function NameForm({label, initial, submit, clear = false, taken}: {label: string
   const {busy, error, send} = useSend();
   useEffect(() => setName(initial),[initial]);
   const joins = taken?.includes(name.trim());
-  return <form className="name-form" data-unsaved={name !== initial || undefined} onSubmit={event => {
+  return <form className="name-form" data-typed={name !== initial || undefined} onSubmit={event => {
     event.preventDefault();
     void send(async () => { await submit(name.trim()); if (clear) setName(''); });
   }}>

@@ -84,7 +84,7 @@ export function Tip({ label, children, disabled, side }: {label: string; childre
 export function Modal({ title, open, onClose, children }: {
   title: string; open: boolean; onClose: () => void; children: ReactNode;
 }) {
-  if (useSheet(open)) return <Sheet label={title} open={open} setOpen={onClose} headed={title === 'Settings' || title === 'Search projects'}
+  if (useSheet(open)) return <Sheet label={title} open={open} setOpen={onClose} headed={title === 'Search projects'}
     finalFocus={title === 'Settings' ? () => document.querySelector<HTMLElement>('.o-left[data-open] .o-me, .o-burger') : undefined}>
     <div className="dialog" data-slot="dialog-content">{children}</div></Sheet>;
   return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose(); }}>

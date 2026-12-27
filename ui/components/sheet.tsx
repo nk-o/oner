@@ -3,6 +3,7 @@ import { Drawer } from '@base-ui/react/drawer';
 import { X } from 'lucide-react';
 import { Toast } from './dock';
 import { single } from './controls';
+import { useDesk } from './desk';
 import { useShelf } from './shelf';
 
 export const Phone = createContext(false);
@@ -23,12 +24,12 @@ export function useSheet(open: boolean) {
   return frame.current;
 }
 
-/** The grip stays outside the scrollable part. Some cards already have a heading and a close button of their own. */
+/** The grip stays outside the scrollable part. One that is `headed` has a line of its own at the top, with its own way out. */
 export function Sheet({label, trigger, open, setOpen, children, headed, finalFocus}: {
   label: string; trigger?: ReactElement; open: boolean; setOpen: (on: boolean) => void; children: ReactNode;
   headed?: boolean; finalFocus?: Drawer.Popup.Props['finalFocus'];
 }) {
-  const popup = useRef<HTMLDivElement>(null), shelf = useShelf();
+  const popup = useRef<HTMLDivElement>(null), shelf = useShelf(), desk = useDesk();
   useEffect(() => {
     if (!open || !visualViewport) return;
     const viewport = visualViewport;
@@ -49,9 +50,11 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
     return () => viewport.removeEventListener('resize', resize);
   }, [open]);
   return <Drawer.Root open={open} onOpenChange={(on, change) => {
-    if (!on && popup.current?.querySelector('[data-dirty],[data-unsaved]')) {
+    // A short word is lost by accident only, not by the cross.
+    const unsaved = on ? null : popup.current?.querySelector(change.reason === 'close-press' ? '[data-dirty]' : '[data-dirty],[data-typed]');
+    if (unsaved) {
       change.cancel();
-      shelf?.stays();
+      if (!shelf?.stays()) desk?.show({text: 'Unsaved changes here', unsaved});
       return;
     }
     if (change.event instanceof MouseEvent) single(change.event);
@@ -61,7 +64,12 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
     <Drawer.Portal><Drawer.VirtualKeyboardProvider>
       <Drawer.Backdrop forceRender className="o-veil"/>
       <Drawer.Viewport className="o-tray">
-        <Drawer.Popup ref={popup} className="o-sheet" initialFocus={popup} finalFocus={finalFocus}>
+        <Drawer.Popup ref={popup} className="o-sheet" finalFocus={finalFocus} initialFocus={() => {
+          // `autoFocus` would come before the drawer remembers what to return to, and a focus put later does not bring up Safari's keyboard.
+          const field = headed ? popup.current?.querySelector('input') : undefined;
+          field?.focus();
+          return field ?? popup.current;
+        }}>
           <div className="o-handle"/>
           <div className={headed ? 'sr-only' : 'o-caption'}><Drawer.Title>{label}</Drawer.Title>
             {!headed && <Drawer.Close className="o-act" aria-label="Close"><X size={18}/></Drawer.Close>}</div>

@@ -165,20 +165,24 @@ the words and offers Try again and Add as is.
 
 At 760px and below, open menus, field choices, sidebar cards, notes, sorting and dialogs from the
 bottom. Keep the project list on the left for navigation. Use one description of each list in
-`choose.tsx`. A sheet (`sheet.tsx`) fills the width and takes only the height it needs. Name the
-record, field or project at the top. Leave a grip above the scrolling part and room at the bottom
-for the home indicator. A long list scrolls without moving the message or its Undo.
+`choose.tsx`. A sheet (`sheet.tsx`) fills the width and takes only the height it needs. One line at
+the top names the record, field or project and has the cross, so what the sheet holds repeats
+neither. Leave a grip above the scrolling part and room at the bottom for the home indicator. A long
+list scrolls without moving the message or its Undo. Buttons are at least 40px tall, and a small sign
+takes touches on 44px.
 
 Open another sheet over the first for a submenu. A choice finishes the menu. A swipe down, a tap
 outside or Escape closes one layer and returns focus to its opener. Ignore the second tap of a
-double tap. Never dismiss a form with unsaved words this way. Keep it mounted through rotation.
-Focus the sheet rather than its filter. While typing, keep the line above the keyboard whether the
-browser resizes the page or only the visible part of it.
+double tap. Never dismiss a form with unsaved words this way: it stays and says why. A name or an
+address of one line gives way to the cross, a longer text only to its own Cancel. Keep the form
+mounted through rotation. Focus the sheet rather than its filter; only search opens with the keyboard.
+While typing, keep the line above the keyboard whether the browser resizes the page or only the
+visible part of it.
 
 ## Notes
 
-Notes are private. On a phone the button in the top bar opens a sheet. Elsewhere notes sit on a
-small card at the lower left, beside the button above the person's face. The card opens and closes with its button or its cross, has no
+Notes are private. On a phone the button in the top bar opens a sheet, which closes with half a note
+kept in it and stays closed after a reload. Elsewhere notes sit on a small card at the lower left, beside the button above the person's face. The card opens and closes with its button or its cross, has no
 pin, and is still there after a reload. The page moves only by what the card would cover, so a wide
 page stays where it is. Notes and the sidebar stand together only where both have room, otherwise the
 sidebar gives way until the notes close. Under 1100px without a sidebar there is no room to give and
