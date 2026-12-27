@@ -886,18 +886,32 @@ test('the sidebar lists team and local projects, and a team project shows its ru
   await page.route('**/api/workspace?*', route => { reads.push(route); });
   await page.route('**/api/projects', route => route.request().method() === 'POST' ? route.fulfill({ json: {} }) : route.fallback());
   await list.getByRole('button', { name: '3 more' }).click();
-  await page.getByRole('link', { name: 'Library' }).first().click();
-  await side.getByRole('button', { name: 'Add a repository' }).click();
-  await page.getByRole('textbox', { name: 'Repository' }).fill('github.com/acme/library');
-  await page.keyboard.press('Enter');
-  for (let i = 0; i < 50 && reads.length < 2; i++) await page.waitForTimeout(20);
+  // One as the project opens, and one more after a save.
+  const two = async () => {
+    reads.length = 0;
+    await page.getByRole('link', { name: 'Library' }).first().click();
+    await side.getByRole('button', { name: 'Add a repository' }).click();
+    await page.getByRole('textbox', { name: 'Repository' }).fill('github.com/acme/library');
+    await page.keyboard.press('Enter');
+    for (let i = 0; i < 50 && reads.length < 2; i++) await page.waitForTimeout(20);
+    return reads;
+  };
   const unread = side.getByRole('alert').filter({ hasText: 'Could not read the rules for agents' });
-  for (const route of reads.reverse()) {
+  for (const route of (await two()).reverse()) {
     await route.abort();
     await unread.waitFor();
     await page.waitForTimeout(60);
   }
   assert.ok(await unread.isVisible());
+  // What an older question brings stands also when the newer one is still out, and when that one fails.
+  await list.getByRole('link', { name: 'Studio' }).click();
+  const [older, newer] = await two();
+  await older.fulfill({ json: { purpose: '', repos: [], tasks: [], rules: [{ key: 'ask', text: 'Ask first', mandatory: false }] } });
+  const read = side.getByRole('button', { name: 'Rules for agents 1' });
+  await read.waitFor();
+  await newer.abort();
+  await page.waitForTimeout(60);
+  assert.ok(await read.isVisible());
   await list.getByRole('link', { name: 'Studio' }).click();
   // A slow answer keeps the form from sending twice, and a refusal stands in it.
   let sent = 0, answer;
@@ -1517,6 +1531,16 @@ test('a refusal shows beside a question without covering its answers or the page
     const tabs = await page.locator('.o-tabs').boundingBox();
     assert.ok(tabs.x + tabs.width <= notice.x || notice.y + notice.height <= tabs.y, `the tabs cover the notice at ${size.width} px`);
   }
+  // Two requests that failed leave no room above the question in a low window. The message stays in reach there too.
+  const { page, items } = await deskPage(t, { width: 761, height: 440 });
+  await page.addInitScript(() => sessionStorage.setItem('oner:requests', JSON.stringify([1, 2].map(id => ({ job: { id, text: 'Move the picture', asks: [], done: [], failed: { text: 'Claude did not answer.' } }, accounts: [] })))));
+  await page.goto(origin + '?item=u-A-3');
+  await page.locator('.o-job').nth(1).waitFor();
+  await page.getByRole('button', { name: 'Status: To do' }).press('Enter');
+  await page.getByRole('menuitemradio', { name: 'In progress' }).click();
+  await page.locator('.o-toast').getByRole('button', { name: 'Undo' }).click();
+  for (let i = 0; i < 50 && items[1].status !== 'To do'; i++) await page.waitForTimeout(20);
+  assert.equal(items[1].status, 'To do');
 });
 
 test('Settings on a phone stacks the sections and keeps the title clear of the cross', chromiumTest, async t => {

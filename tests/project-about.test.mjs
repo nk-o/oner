@@ -72,12 +72,15 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await pick();
   await note.fill('Build and tests');
   await toast.getByText('Linked to Toolkit').waitFor();
-  // Undo of the link would take the note along, also while the note is on its way.
-  await slow(route => route.continue());
-  await page.keyboard.press('Enter');
-  await until(() => held.release, 'the note is on its way');
-  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
-  held.release();
+  // Undo of the link would take the note along, so it goes while the note is on its way, and comes back when that is refused.
+  for (const act of [route => route.abort(), route => route.continue()]) {
+    await toast.getByRole('button', { name: 'Undo' }).waitFor();
+    await slow(act);
+    await page.keyboard.press('Enter');
+    await until(() => held.release, 'the note is on its way');
+    assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+    held.release();
+  }
   await until(() => saved('Gallery').usesFor?.[ids.Toolkit] === 'Build and tests', 'the note is saved');
   assert.equal(await nav.getByRole('button', { name: 'Shared tools' }).count(), 0, 'one of two is not shared');
   await about.getByRole('link', { name: 'Toolkit' }).click();
@@ -188,13 +191,25 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
   assert.deepEqual([saved('Gallery').rules, saved('Gallery').links], [rules, links]);
   await page.keyboard.press('Escape');
-  // Added anew with other words, a repository keeps them.
+  // Added anew with other words, a repository keeps them. Until they are saved, and when another project gets it, Undo of the removal stays.
   await side.getByRole('button', { name: 'Edit github.com/acme/gallery' }).click();
   await about.getByRole('button', { name: 'Remove' }).click();
+  const again = async () => {
+    await side.getByRole('button', { name: 'Add a repository' }).click();
+    await repository.fill('github.com/acme/gallery');
+    await about.getByRole('textbox', { name: 'What it holds' }).fill('Paid plugin');
+    await page.keyboard.press('Enter');
+  };
   await toast.getByText('Repository removed').waitFor();
-  await side.getByRole('button', { name: 'Add a repository' }).click();
-  await repository.fill('github.com/acme/gallery');
-  await about.getByRole('textbox', { name: 'What it holds' }).fill('Paid plugin');
+  await details('Slider');
+  await again();
+  await until(() => saved('Slider').links?.length, 'the other project has it');
+  assert.equal(await toast.innerText(), 'Repository removed\nUndo');
+  await details('Gallery');
+  await lost();
+  await again();
+  await refused.waitFor();
+  await toast.getByText('Repository removed').waitFor();
   await page.keyboard.press('Enter');
   await until(() => saved('Gallery').links[0]?.role === 'Paid plugin', 'the repository is added anew');
   assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
