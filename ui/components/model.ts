@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import { closed, findProject, isDocument, placeAddress, readAddress, recordAddress, sharedDestination } from '../project-model.mjs';
 import { slug } from './slug.mjs';
+import { readMap, type Part } from './parts';
 import type { projectDrafts } from '../project-drafts.js';
 
 export type Drafts = Awaited<ReturnType<typeof projectDrafts>>;
@@ -22,6 +23,7 @@ export type Project = Target & {
   teamGroup?: string | null;
   /** The sections of its documents in order, also empty ones; an Oner Cloud from before them sends none. */
   sections?: string[];
+  mapped?: number; map?: Part[];
 };
 export type Rule = {text: string; when?: string; roles?: string[]; mandatory?: boolean};
 /** Projects kept together, and what holds for each of them. In a team, `mine` marks one this person may change, and `personal` one that only they see. */
@@ -36,6 +38,7 @@ export type Choice = {label: string; status?: string};
 export type Question = {id: string; text: string; choices: Choice[]; author: string; executor?: string | null; askedAt: string};
 export type Note = {id: string; text: string; done: boolean; createdAt: string; scope?: string};
 export type RecordItem = Target & {
+  parts?: string[];
   id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string;
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
   /** Linear's levels: 1 Urgent, 2 High, 3 Medium, 4 Low; 0 or null for none. */
@@ -73,21 +76,22 @@ export type Snapshot = {
   agents?: string[];
 };
 export type Change = {
+  parts?: string[];
   action: 'create' | 'comment' | 'edit' | 'logo'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
   kind?: string; project?: string; group?: string; title?: string; description?: string; parentId?: string;
   changes?: Values; before?: Values; answerTo?: string; choice?: string;
 };
-export type Values = Record<string, string | null>;
+export type Values = Record<string, string | string[] | null>;
 export type Destination = Project | Group | RecordItem;
 export type DraftTarget = Pick<Project, 'id'|'scope'> | Pick<RecordItem, 'uuid'|'scope'>;
 export type Save = (change: Change, target: Destination) => Promise<{state?: string}>;
 const agentsShown = () => new URLSearchParams(location.search).get('agents') === '1';
 export let agents = agentsShown();
-export const tabs = {today: 'Today', backlog: 'Backlog', documents: 'Documents', history: 'History'};
+export const tabs = {today: 'Today', backlog: 'Backlog', product: 'Product', documents: 'Documents', history: 'History'};
 export type Tab = keyof typeof tabs;
 /** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from.
  * `team` is the start of the scope a person was picked from, when others of that name are left out. */
-export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean};
+export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean; part?: string; view?: 'map' | 'features'};
 type Named = {ref: string; team: boolean; scope?: string};
 type Address = {record?: Named; settings?: string; place?: Place};
 export const addressOf = (url: URL): Address => readAddress(url);
@@ -115,6 +119,11 @@ export function readLocation() {
   const list = here.place ?? addressOf(new URL(behind ?? '/', location.origin)).place;
   place = {tab: 'today', ...list, ...(list?.project && {project: read?.records.resolveProject(list.project) ?? list.project}),
     ...(list?.group && {group: read?.records.resolveGroup(list.group) ?? list.group})};
+  if (place.tab === 'product' && read) {
+    const project = read.records.projectFor(place.project!);
+    if (project?.mapped === undefined) place = {project: place.project, tab: 'today'};
+    else place.view ??= kept('product') === 'features' ? 'features' : 'map';
+  }
 }
 const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;
 export const placePath = (place: Place) => withAgents(placeAddress(place, slug((place.project ? read?.records.projectFor(place.project) : read?.records.groupFor(place.group))?.name ?? '')));
@@ -166,7 +175,8 @@ export function projectData(data: Snapshot) {
     // false keeps the keys of drafts saved while a record could have a local copy.
     target && 'uuid' in target ? target.uuid : target?.id ?? (settings === undefined ? 'home' : 'settings'), false, surface,
   ];
-  return {...records, original: select(records.originals), item: select(records.items), project, group, address};
+  const product = project && records.maps.get(project.id), part = place.part ? product?.byId.get(place.part) : undefined;
+  return {...records, original: select(records.originals), item: select(records.items), project, group, product, part, address};
 }
 
 function readRecords(data: Snapshot) {
@@ -241,7 +251,8 @@ function readRecords(data: Snapshot) {
       return !main || !!i.question || i.status === 'Needs decision' || (!!i.assignee && i.assignee !== main.assignee);
     });
   };
-  return { ...data, items, originals, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
+  const maps = new Map(data.projects.filter(p => p.mapped && p.map).map(p => [p.id, readMap(p, items)]));
+  return { ...data, items, originals, maps, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 

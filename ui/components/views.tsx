@@ -3,7 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Dialog } from '@base-ui/react/dialog';
 import { ArrowDown, ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
-import { overlaid } from './controls';
+import { overlaid, Tip } from './controls';
+import { Sign } from './glyphs';
+import { ProductView } from './product';
 import { age, byPriority, day, idle, lastVisit, open, time, useDesk, waiting, working } from './desk';
 import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
@@ -51,40 +53,49 @@ function Today() {
 
 /** `aside`: the switches stand in the sidebar, so the list goes without its own. */
 export function Backlog({aside}: {aside: boolean}) {
-  const {project, projectFor, projectLabel} = useProjects();
+  const {project, projectFor, projectLabel, product, part} = useProjects();
   const {pile, backlog, unsorted, sort, chosen, choose} = useDesk();
   const {only: type, by, grouping, pick} = useView();
   const [limit, setLimit] = useState(60);
   const columns = grouping === 'columns', below = useBelow();
   const all = pile(backlog), fresh = pile(unsorted);
-  const items = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
+  const shown = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
+  const items = part ? shown.filter(i => part.own.includes(i)) : shown, touched = part && shown.filter(i => part.touched.includes(i));
   // The menu, the keyboard and the actions for picked rows must all leave out what the filter hides.
   useLayoutEffect(() => {
-    if (!type || !chosen.size) return;
-    const left = new Set(items.map(recordKey)), hidden = [...chosen].filter(id => !left.has(id));
+    if (!type && !place.part || !chosen.size) return;
+    const left = new Set(shown.map(recordKey)), hidden = [...chosen].filter(id => !left.has(id));
     if (hidden.length) choose(hidden, false);
   });
-  const key = (i: RecordItem) => grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' :
+  const parts = product?.parts, order = new Map(product?.all.map((p,n) => [p.id,n]));
+  const key = (i: RecordItem) => grouping === 'part' ? (part ?? parts?.(i)[0]?.path[0])?.id ?? '' : grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' :
     grouping === 'status' ? i.status : grouping === 'none' ? '' : typeOf(i);
   const groups = [...Map.groupBy(items, key)].sort(([a, first], [b, second]) => grouping === 'project' ? second.length - first.length :
+    grouping === 'part' ? (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) :
     grouping === 'type' || columns ? types.indexOf(a as Type) - types.indexOf(b as Type) : Number(!a) - Number(!b));
   // The end of a row says what the order rests on, and a status that is not simply waiting its turn; a column has room for one.
-  const end = (i: RecordItem) => <small>{[!idle(i) && grouping !== 'status' && i.status,
-    by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small>;
+  const end = (i: RecordItem) => {
+    const other = parts?.(i).slice(1);
+    return <>{!!other?.length && <span className="o-touches">{other.slice(0,4).map(p => <Tip key={p.id} label={p.name}><span role="img" aria-label={p.name}><Sign part={p} size={15}/></span></Tip>)}{other.length > 4 && '+' + (other.length - 4)}</span>}
+      <small>{[!idle(i) && grouping !== 'status' && i.status, by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small></>;
+  };
   const home = !project && grouping !== 'project';
   const title = (name: string) => grouping === 'project' ? <a href={placePath({...place, project: name})}><Mark id={name}/>{projectFor(name) ? projectLabel(projectFor(name)!) : 'Unavailable project'}</a> :
+    grouping === 'part' ? <a href={placePath({...place, part: name || 'none'})}><Sign part={product?.byId.get(name)}/>{product?.byId.get(name)?.name ?? 'No part'}</a> :
     grouping === 'type' || columns ? typeNames[name as Type] : name || {plan: 'No plan', assignee: 'Nobody', status: 'No status'}[grouping as string];
   const pileUp = !type && !!fresh.length && <button type="button" className="o-fresh" onClick={() => sort(true)}>
     <span className="o-pile">{fresh.slice(0, 4).map(i => <Kind key={recordKey(i)} kind={i.kind} size={22}/>)}</span>
     <span><b>{fresh.length} new to sort</b></span><ArrowRight size={17}/></button>;
   return <>
     <Aside on={aside}><Above start={columns ? pileUp || <span/> : undefined}/></Aside>
+    {product && place.part && !aside && <a className="o-chip o-unpart" href={placePath({...place, part: undefined})}><Sign part={part}/>{part?.name ?? 'No part'}<X size={14}/></a>}
     {(!columns || aside) && pileUp}
     {grouping === 'none' ? <section className="o-section">{items.slice(0, limit).map(i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>)}
       {items.length > limit && <button type="button" className="o-more" onClick={() => setLimit(limit + 100)}>{items.length - limit} more<ChevronDown size={14}/></button>}</section> :
       <div className="o-groups">{(columns || below ? groups : groups.slice(0, 8)).map(([name, list]) => <Section key={name} count={list.length} title={title(name)}>
         <Fold items={list} shown={grouping === 'project' ? 5 : columns ? 12 : 8}>{i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>}</Fold></Section>)}</div>}
-    {!!all.length && !items.length && <div className="o-calm"><h2>No {typeNames[type as Type].toLowerCase()} in the backlog{place.person && ' for ' + place.person}</h2>
+    {!!touched?.length && <Section title={<span>Also touches {part!.name}</span>} count={touched.length}><Fold items={touched} shown={8}>{i => <Row key={recordKey(i)} item={i} end={end(i)}/>}</Fold></Section>}
+    {!!all.length && !shown.length && <div className="o-calm"><h2>No {typeNames[type as Type].toLowerCase()} in the backlog{place.person && ' for ' + place.person}</h2>
       <button type="button" className="o-chip" onClick={() => pick(type)}>Show all types</button></div>}
     {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : 'The backlog is empty'} text={place.person ? undefined : 'Add a task below.'}/>}
   </>;
@@ -119,13 +130,15 @@ const Aside = ({on, children}: {on: boolean; children: ReactNode}) => <div class
 
 export function View({aside}: {aside: boolean}) {
   const {group, projects} = useProjects();
+  if (place.tab === 'product') return <ProductView/>;
   if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
   return place.tab === 'today' ? <Today/> : place.tab === 'backlog' ? <Backlog aside={aside}/> : place.tab === 'documents' ? <Documents/> : <History aside={aside}/>;
 }
 
 export function Tabs() {
-  return <nav className="o-tabs" aria-label="Views">{(Object.keys(tabs) as Tab[]).map(tab =>
-    <a key={tab} href={placePath({...place, tab, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tabs[tab]}</a>)}</nav>;
+  const {project} = useProjects();
+  return <nav className="o-tabs" aria-label="Views">{(Object.keys(tabs) as Tab[]).filter(tab => tab !== 'product' || project?.mapped !== undefined).map(tab =>
+    <a key={tab} href={placePath({...place, tab, part: tab === place.tab ? place.part : undefined, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tabs[tab]}</a>)}</nav>;
 }
 
 export function Sorter() {

@@ -7,6 +7,7 @@ import { useToastHeight } from './desk';
 import type { Field, Option } from './fields';
 import { InSidebar, useLeftOf } from './flyout';
 import { Glyph, type GlyphName } from './glyphs';
+import { useMedia } from './people';
 import { useShelf } from './shelf';
 
 export const Line = () => <Menu.Separator className="o-line"/>;
@@ -93,12 +94,14 @@ export function Chip({field, named, className = '', arrow, name, end}: {field: F
 }
 
 /** Where a new record goes. An agent can move work between the same two lists, but cannot write private notes. */
-export function Destination({value, onChange, creating}: {value: string; onChange: (next: string) => void; creating?: 'Documents' | 'Backlog'}) {
+export function Destination({value, onChange, creating, part}: {value: string; onChange: (next: string) => void; creating?: 'Documents' | 'Backlog'; part?: string}) {
   const label = creating ? 'Add to' : 'Place';
   const backlog = {value: 'backlog', label: creating ?? 'Backlog', icon: <Glyph name={creating === 'Documents' ? 'folder' : 'back'}/>};
   const next = {value: 'next', label: 'Next', icon: <Glyph name="up"/>};
   const options = creating ? [backlog, next, {value: 'note', label: 'My notes', icon: <Glyph name="rename"/>}] : [next, backlog];
-  return <Chip arrow name={label} field={{key: label.toLowerCase(), label, value, text: options.find(o => o.value === value)!.label, empty: label, icon: null, groups: [options], set: onChange}}/>;
+  const narrow = useMedia('(max-width: 500px)'), destination = options.find(o => o.value === value)!.label;
+  const text = part && value !== 'note' ? narrow ? part : destination + ' · ' + part : destination;
+  return <Chip arrow className={part && value !== 'note' ? 's-destination' : ''} name={label} field={{key: label.toLowerCase(), label, value, text, empty: label, icon: null, groups: [options], set: onChange}}/>;
 }
 
 /** The list opened by a key, beside the row it changes. */

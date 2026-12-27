@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { isDocument, kinds, priorities, priorityLevel } from '../project-model.mjs';
 import { useDesk } from './desk';
 import { useSections } from './documents';
-import { Glyph, Priority } from './glyphs';
+import { Glyph, Priority, Sign } from './glyphs';
+import { pathName, type Branch } from './parts';
 import { cap, current, useProjects, type RecordItem } from './model';
 import { Initial, Kind, Mark } from './rows';
 import { Status, statusGroups } from './status';
@@ -12,6 +13,7 @@ import { Status, statusGroups } from './status';
 export type Option = {value: string; label: string; icon?: ReactNode; words?: string; digit?: string};
 export type Field = {key: string; label: string; letter?: string; value: string; text: string; icon: ReactNode; empty: string; groups: Option[][]; set: (value: string) => void; find?: boolean; custom?: boolean};
 const mixed = '-';
+export const partOption = (part: Branch) => ({value: part.id, label: pathName(part), icon: <Sign part={part}/>});
 
 /** The people every one of these records can be given to: those who see it. */
 function useShared(list: RecordItem[]) {
@@ -20,8 +22,8 @@ function useShared(list: RecordItem[]) {
 }
 
 export function useFields(list: RecordItem[], done?: () => void) {
-  const {items, roster, projectLabel, projectFor, subtasks, parentOf} = useProjects();
-  const {set, isMe, writable} = useDesk();
+  const {items, roster, projectLabel, projectFor, subtasks, parentOf, maps} = useProjects();
+  const {set, patch, isMe, writable} = useDesk();
   const names = useShared(list).toSorted((a, b) => Number(isMe(b)) - Number(isMe(a)));
   const [item] = list, sections = useSections(item.project);
   const shared = (of: (i: RecordItem) => string) => list.every(i => of(i) === of(item)) ? of(item) : mixed;
@@ -67,6 +69,17 @@ export function useFields(list: RecordItem[], done?: () => void) {
   const kind = field('kind', 'Type', type, art, [options(kinds, art)]);
   // A plan and a main task belong to one project.
   const together = list.every(i => i.scope === item.scope && i.project === item.project);
-  return {status, priority, assignee, project, plan: together ? plan : undefined, parentId: together ? parentId : undefined, section: sections.editable ? section : undefined, kind};
+  const map = together ? maps.get(item.project) : undefined, parts = map ? map.parts(item) : [];
+  const first = map ? shared(i => map.parts(i)[0]?.id ?? '') : '', part = map?.byId.get(first);
+  const choices = map ? map.all.map(partOption) : [];
+  const about = map ? field('parts', 'Part', first, () => <Sign part={part || undefined}/>, [choices, ...clear(first, 'No part')], {
+    text: first === mixed ? 'Mixed' : part?.name ?? 'No part', find: choices.length > 8, set: id => {
+      void patch(list, i => ({parts: id ? [id, ...map.parts(i).slice(1).map(p => p.id).filter(other => other !== id)] : []}), id ? 'Part changed' : 'Part cleared');
+      done?.();
+    }}) : undefined;
+  const touches = parts.slice(1), free = choices.filter(o => !parts.some(p => p.id === o.value));
+  const add = parts.length && parts.length < 12 && free.length ? field('touch', 'Also touches', '', () => <Glyph name="add"/>, [free], {
+    find: choices.length > 8, empty: 'Add a part', set: id => void patch([item], {parts: [...parts.map(p => p.id), id]}, 'Part added')}) : undefined;
+  return {status, priority, assignee, project, about, touches, add, plan: together ? plan : undefined, parentId: together ? parentId : undefined, section: sections.editable ? section : undefined, kind};
 }
 export type Fields = ReturnType<typeof useFields>;

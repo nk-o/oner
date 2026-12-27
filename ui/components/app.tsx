@@ -15,6 +15,7 @@ import { Notes } from './notes';
 import { OnPage, RecordPage } from './page';
 import { People, useMedia } from './people';
 import { BesideList } from './place';
+import { ProductSwitch } from './product';
 import { Mark } from './rows';
 import { Settings } from './settings';
 import { ShelfProvider, useShelf } from './shelf';
@@ -66,8 +67,8 @@ function LostProject() {
 
 function Shell() {
   const page = usePanel(state => state.page), waiting = usePanel(state => state.waiting);
-  const {item, project, group} = useProjects();
-  const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf();
+  const {item, project, projectFor, group} = useProjects();
+  const {sorting, sort, clear, writable} = useDesk(), {settings: arranged, stays} = useShelf();
   const {grouping} = useView(), wall = place.tab === 'backlog' && grouping === 'columns', size = useSideWidth();
   const chatting = !!chatPage && !address, chats = useChatIndex(chatting);
   // `over`: their button brought the notes back over a page that had taken their place.
@@ -79,6 +80,8 @@ function Shell() {
   const opened = !!address, here = JSON.stringify([place, agents, !!chatPage]);
   const phone = useMedia('(max-width: 760px)');
   const lost = place.project ? !project : !!place.group && !group;
+  const mapping = place.tab === 'product' || place.tab === 'backlog', of = opened && item ? projectFor(item.project) : mapping ? project : undefined;
+  const loadingMap = !!of?.mapped && !of.map;
   // About a page that is not there the sidebar has nothing to say.
   const nothing = chatting || !waiting && (opened ? !item : lost), docked = beside.docked && !nothing;
   // The settings of a group, opened from the list of projects, lie over the page, and over them what a change made there says, with its Undo.
@@ -106,15 +109,15 @@ function Shell() {
       {chatPage ? <Chats key={chats?.version} url={chatPage} active={chatting && settings === undefined} projects={() => { if (!stays()) setDrawer(true); }}/> : <><div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => { if (!stays()) setDrawer(true); }}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
           {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={() => beside.turn(true)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
-        <Tabs/><span className="o-to"><Unsaved/>{!docked && <People bar/>}
+        <Tabs/><span className="o-to"><Unsaved/>{place.tab === 'product' && project?.mapped ? <ProductSwitch/> : !docked && <People bar/>}
           {phone && <button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
-        {lost ? <LostProject/> : <View aside={docked}/>}</div></div></>}
+        {lost ? <LostProject/> : !opened && loadingMap ? <Skeleton/> : <View aside={docked}/>}</div></div></>}
       {shown && <Notes close={() => setNotes(false)}/>}
-      <RecordPage page={page}>{address && (item ? <OnPage item={item}/> :
+      <RecordPage page={page}>{address && (loadingMap ? <Skeleton/> : item ? <OnPage item={item}/> :
         waiting ? <Skeleton/> : <MissingRecord at={address}/>)}</RecordPage>
-      <Dock toast={!drawer && !carded && !chatting}/></div>
+      {(opened || place.tab !== 'product' || project && writable.includes(project)) && <Dock toast={!drawer && !carded && !chatting}/>}</div>
     {!nothing && <Beside/>}{!opened && !chatting && <BesideList/>}
     {/* The open drawer covers the page, so the message lies over that. */}
     {(drawer || chatting && !carded) && <Toast/>}

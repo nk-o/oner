@@ -1,22 +1,27 @@
 // What stands beside a list: where the person is, whose and which work the list shows, and what there is to know about the project, the group or all of them.
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Layers, Pencil, Plus } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Compass, Ellipsis, Layers, Pencil, Plus } from 'lucide-react';
 import { closed, isDocument, ruling } from '../project-model.mjs';
 import { EditRepository, LinkedProject, Note, useGroupWritable, useGuidance, useWritable, type Repository, type SaveRepository } from './about';
 import { InBeside } from './beside';
-import { Tip, useOneForm } from './controls';
-import { age, isLive, paper, time, useDesk, waiting, working } from './desk';
+import { Chip } from './choose';
+import { Refused, Tip, useOneForm, useSend } from './controls';
+import { age, day, isLive, paper, time, useDesk, waiting, working } from './desk';
 import { useLinks } from './detail';
 import { Flyout } from './flyout';
-import { Glyph, Ring, type GlyphName } from './glyphs';
-import { Spin, typeOf } from './list';
+import { Glyph, Ring, Sign, type GlyphName } from './glyphs';
+import { Asked, Spin, typeOf } from './list';
 import { Manage } from './manage';
-import { archived, completed, others, place, placePath, recordKey, recordPath, useProjects, type Group, type Project, type RecordItem, type Rule } from './model';
+import { archived, completed, others, place, placePath, recordKey, recordPath, useProjects, type Group, type Project, type RecordItem, type Rule, type Snapshot } from './model';
 import { Tie } from './overview';
+import type { Branch, Product } from './parts';
 import { People } from './people';
+import { recentFeature } from './product';
 import { Rules } from './project';
 import { Mark, SubtaskList } from './rows';
 import { Cover, toolsOf, useShelf } from './shelf';
+import { Status } from './status';
+import { change, navigate, post } from './store';
 import { recent, Switches, useView } from './view';
 
 /** A titled card. What adds to it stands at the end of its title and shows under the pointer. */
@@ -51,10 +56,89 @@ function AtWork() {
 
 /** How far each plan is. A press shows its tasks, wherever they are: today, in the backlog or finished. */
 function Plans({project}: {project: Project}) {
-  const {items} = useProjects(), latest = (list: RecordItem[]) => Math.max(...list.map(i => time(i.updatedAt)));
-  const plans = [...Map.groupBy(items.filter(i => i.project === project.id && i.plan && !isDocument(i.kind)), i => i.plan!)].filter(([, list]) => !list.every(closed)).sort(([, a], [, b]) => latest(b) - latest(a));
+  const {items, part} = useProjects(), {lit, light} = useDesk(), latest = (list: RecordItem[]) => Math.max(...list.map(i => time(i.updatedAt)));
+  const on = place.tab === 'product' && part, map = place.view === 'map';
+  const plans = [...Map.groupBy(items.filter(i => i.project === project.id && i.plan && !isDocument(i.kind)), i => i.plan!)].filter(([, list]) => on ? list.some(i => on.own.includes(i) || on.touched.includes(i)) : !list.every(closed)).sort(([, a], [, b]) => latest(b) - latest(a));
   return plans.length ? <Part title="Plans"><Few list={plans} most={4}>{([name, list]) => { const done = list.filter(closed).length; return <Flyout key={name} className="subtasks" label={name} title={name} note={`${done} of ${list.length} done`}
-    trigger={<button type="button" className="o-line-fact" title={name}><Ring done={done / list.length}/><span>{name}</span><small>{done} of {list.length}</small></button>}><SubtaskList list={list}/></Flyout>; }}</Few></Part> : null;
+    trigger={<button type="button" className="o-line-fact" title={name} aria-pressed={map ? lit.plan === name : undefined} onClick={() => { if (map) light(lit.plan === name ? {} : {plan: name}); }}><Ring done={done / list.length}/><span>{name}</span><small>{done} of {list.length}</small></button>}><SubtaskList list={list}/></Flyout>; }}</Few></Part> : null;
+}
+
+function Parts({product}: {product: Product}) {
+  const {part} = useProjects(), {pile, backlog} = useDesk(), {only} = useView();
+  const list = new Set(pile(backlog,true).filter(i => !only || typeOf(i) === only));
+  function line(p?: Branch) {
+    const id = p?.id ?? 'none', selected = id === place.part, count = (p?.own ?? product.loose).filter(i => list.has(i)).length;
+    return <button key={id} className="o-line-fact" aria-pressed={selected} title={p?.name} style={{paddingLeft: 10 + ((p?.path.length ?? 1) - 1) * 14}}
+      onClick={() => navigate(placePath({...place, part: selected ? undefined : id}))}><Sign part={p}/><span>{p?.name ?? 'No part'}</span><small>{count}</small></button>;
+  }
+  return <Part title="Parts">{product.all.filter(p => !p.parent || part?.path.some(a => a.id === p.parent)).map(line)}{(product.loose.length > 0 || place.part === 'none') && line()}</Part>;
+}
+
+type Correction = Pick<Branch,'name'|'what'|'keep'|'course'>;
+function correct(part: Branch, project: Project, team: string, track: ReturnType<typeof useDesk>['track'], fields: Partial<Correction>) {
+  const before = Object.fromEntries(Object.keys(fields).map(key => [key, part[key as keyof Correction]]));
+  const replay = (patch: Partial<Correction>, was: Partial<Correction>) => ({
+    apply: (data: Snapshot) => ({...data, projects: data.projects.map(p => p.id !== project.id ? p : {...p, map: p.map?.map(a => a.id === part.id ? {...a,...patch} : a)})}),
+    send: () => post('/api/projects', {action: 'map', team, project: project.id, parts: {[part.id]: patch}, before: {[part.id]: was}}),
+  });
+  const redo = replay(fields,before), saving = change(redo.apply,redo.send,true);
+  track('Changed · ' + part.name, saving, replay(before,fields), redo);
+  return saving;
+}
+
+function Correct({part, index, close}: {part: Branch; index?: number; close: () => void}) {
+  const {project, workspace} = useProjects(), {track} = useDesk(), {send, busy, error} = useSend();
+  const [was] = useState(part), rule = index === undefined ? undefined : was.keep[index];
+  const [field, edit] = useState<'name'|'what'|'keep'|undefined>(index === undefined ? undefined : 'keep');
+  const [text, write] = useState(rule?.text ?? ''), [why, explain] = useState(rule?.why ?? '');
+  if (!field) return <>{(['name','what'] as const).map(key => <button key={key} className="o-line-fact" onClick={() => { edit(key); write(was[key]); }}>{key === 'name' ? 'Rename' : 'Edit description'}</button>)}</>;
+  const label = field === 'name' ? 'Name' : field === 'what' ? 'Description' : 'Must stay true';
+  const dirty = text !== (field === 'keep' ? rule?.text ?? '' : was[field]) || why !== (rule?.why ?? '');
+  function save(remove = false) {
+    const keep = [...was.keep];
+    if (index !== undefined) keep.splice(index,1,...(remove ? [] : [{text: text.trim(), ...(why.trim() && {why: why.trim()})}]));
+    void send(async () => {
+      await correct(was,project!,workspace(project!.scope)!.version,track,index === undefined ? {[field!]: text.trim()} : {keep});
+      close();
+    });
+  }
+  return <form className="edit-project" data-dirty={dirty || undefined} onSubmit={e => { e.preventDefault(); save(); }}>
+    {field === 'name' ? <input autoFocus aria-label={label} maxLength={80} value={text} readOnly={busy} onChange={e => write(e.target.value)}/> :
+      <textarea autoFocus aria-label={label} placeholder={label} maxLength={300} value={text} readOnly={busy} onChange={e => write(e.target.value)}/>}
+    {field === 'keep' && <input aria-label="Why" placeholder="Why, optional" maxLength={300} value={why} readOnly={busy} onChange={e => explain(e.target.value)}/>}
+    <div className="actions">{rule && <button type="button" className="remove-image" disabled={busy} onClick={() => save(true)}>Remove</button>}
+      <button type="button" disabled={busy} onClick={close}>Cancel</button><button className="primary" disabled={busy || !dirty || field !== 'what' && !text.trim()}>Save</button></div><Refused error={error}/>
+  </form>;
+}
+
+function AboutPart({part, project}: {part: Branch; project: Project}) {
+  const writable = useWritable(project), {track, failed} = useDesk(), {workspace} = useProjects();
+  const courses = {develop: 'Develop', keep: 'Keep as is', leave: 'Leave alone', '': 'None'}, value = part.course ?? '', text = courses[value as keyof typeof courses];
+  const icon = <Compass size={18}/>, days = Math.floor((Date.now() - time(part.checkedAt)) / day);
+  return <><header>{writable && <Flyout label="Edit part" title={part.name} trigger={<button className="o-round" aria-label="Edit part"><Ellipsis size={19}/></button>}>{close => <Correct part={part} close={close}/>}</Flyout>}</header>
+    <Named mark={<Sign part={part} size={32}/>} name={part.name}><small>{project.name}</small></Named>
+    <Part>{writable ? <Chip named field={{key:'course', label:'Course', icon, value, text, empty:'Course', groups:[Object.entries(courses).map(([value,label]) => ({value,label}))],
+      set: next => { if (next !== value) correct(part,project,workspace(project.scope)!.version,track,{course: next || null}).catch(failed); }}}/> :
+      <span className="o-line-fact">{icon}<span>Course</span><small>{text}</small></span>}</Part>
+    {(writable || !!part.keep.length) && <Part title="Must stay true">{part.keep.map(({text,why},index) => {
+      const rule = <><Check size={16}/><span>{text}{why && <small>{why}</small>}</span></>;
+      return writable ? <Flyout key={index} label="Edit rule" title="Must stay true" trigger={<button className="s-rule">{rule}</button>}>{close => <Correct part={part} index={index} close={close}/>}</Flyout> : <div key={index} className="s-rule">{rule}</div>;
+    })}{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Must stay true" trigger={<Missing label="Add a rule"/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
+    {!!(part.own.length || part.touched.length) && <Part title="Tasks"><Few list={[...part.own,...part.touched]} most={4}>{i => <Tie key={i.uuid} href={recordPath(i)} icon={<Status value={i.status} standalone/>}>{i.title}</Tie>}</Few></Part>}
+    {part.checkedAt && <p className="s-checked">Compared with the code {days < 1 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}</p>}</>;
+}
+
+function OfProduct({project}: {project: Project}) {
+  const {part, product} = useProjects(), {pickedTask, light} = useDesk(), [asked, ask] = useState('');
+  const questions = product?.tasks.filter(i => i.question) ?? [], latest = product?.all.filter(p => p.parent && !p.features && recentFeature(p,7)).sort((a,b) => time(b.since) - time(a.since)) ?? [];
+  if (pickedTask) return <><header/><button className="s-back" onClick={() => light({})}>Back to the map</button>
+    <Named mark={<Status value={pickedTask.status}/>} name={pickedTask.title}><small>{project.name}</small><a className="o-chip o-stand" href={recordPath(pickedTask)}>Open task</a></Named>
+    <Part title="Parts">{product!.parts(pickedTask).map((p,n) => <Tie key={p.id} icon={<Sign part={p}/>} href={placePath({...place,part:p.id})} end={n ? 'Touches' : 'About'}>{p.name}</Tie>)}</Part></>;
+  return <>{part ? <AboutPart key={part.id} part={part} project={project}/> : <><header/><Named mark={<Mark id={project.id}/>} name={project.name} link={location.href}>{project.readOnly && <small>Read only</small>}</Named></>}
+    {!!questions.length && <Part title="Waiting on you">{questions.map(i => <Asked key={i.uuid} item={i} shown={asked === i.uuid} show={on => ask(on ? i.uuid : '')}/>)}</Part>}
+    <AtWork/><Plans project={project}/>
+    {!!latest.length && <Part title="New this week"><Few list={latest} most={4}>{p => <Tie key={p.id} icon={<Sign part={p.path[0]}/>} href={placePath({...place,view:'features',part:p.id})} note={p.path[0].name}>{p.name}</Tie>}</Few></Part>}
+    {!!product?.loose.length && <Part><Tie icon="back" href={placePath({...place,tab:'backlog',part:'none'})} end={product.loose.length}>Not on the map</Tie></Part>}</>;
 }
 
 /** The form of one repository, or of one more. */
@@ -122,7 +206,7 @@ function useManaging() {
 }
 
 function OfProject({project: p}: {project: Project}) {
-  const {projects, groupFor, workspace, workspaceLabel} = useProjects(), {amend} = useShelf(), links = useLinks(), writable = useWritable(p), {guidance, load} = useGuidance(p);
+  const {projects, product, groupFor, workspace, workspaceLabel} = useProjects(), {amend} = useShelf(), links = useLinks(), writable = useWritable(p), {guidance, load} = useGuidance(p);
   const {managing, manage, back} = useManaging();
   const group = groupFor(p.group), ruled = groupFor(ruling(p) ?? undefined), shared = Object.keys(ruled?.rules ?? {}).length, usedBy = projects.filter(o => o.scope === p.scope && o.related?.includes(p.id));
   // Entries of a team project are read apart from the page's data, so they are read again once a change is saved.
@@ -146,7 +230,7 @@ function OfProject({project: p}: {project: Project}) {
       {group && <a className="o-up" href={placePath({...place, project: undefined, group: group.id})}>{group.name}<ChevronRight size={13}/></a>}
       {p.description && <p>{p.description}</p>}
       {seen && <span className="o-private"><Glyph name={seen.length ? 'team' : 'lock'} size={14}/>{seen.length ? 'Shared with ' + seen.map(m => m.name).join(', ') : 'Only you see it'}</span>}</Named>
-    <Switches/><AtWork/><Plans project={p}/>
+    <Switches/>{place.tab === 'backlog' && product && <Parts product={product}/>}<AtWork/><Plans project={p}/>
     <Repositories list={repos} adder={adder} save={writable && guidance !== null ? saveRepo : undefined}/>
     {(hasRules || !!tied || guidance === null || !!guidance?.tasks.length) && <Part>
       {writable && !p.description && <Missing label="Say what this project is for" aria-expanded={false} onClick={() => manage('purpose')}/>}
@@ -188,5 +272,5 @@ function OfAll() {
 
 export function BesideList() {
   const {project, group} = useProjects(), lost = !project && !group && (place.project || place.group);
-  return lost ? null : <InBeside>{project ? <OfProject key={project.id} project={project}/> : group ? <OfGroup key={group.id} group={group}/> : <OfAll/>}</InBeside>;
+  return lost ? null : <InBeside>{project ? place.tab === 'product' ? <OfProduct key={project.id} project={project}/> : <OfProject key={project.id} project={project}/> : group ? <OfGroup key={group.id} group={group}/> : <OfAll/>}</InBeside>;
 }

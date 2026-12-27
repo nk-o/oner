@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { after, before, describe, test } from 'node:test';
+import { isPage } from '../ui/project-model.mjs';
+
+const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, url = 'http://127.0.0.1/project/paperlane-000000000001';
+let browser;
+async function shop(t, path, {old, readOnly} = {}) {
+  const context = await browser.newContext({viewport: {width: 1280, height: 800}, reducedMotion: 'reduce'});
+  t.after(() => context.close());
+  context.setDefaultTimeout(4000);
+  const map = [
+    {id: 'pages', name: 'Pages', zone: 'Storefront', icon: 'layout', place: 1},
+    {id: 'gallery', name: 'Gallery', parent: 'pages', uses: {cart: 'Add to cart'}},
+    {id: 'carousel', name: 'Image carousel', what: 'Swipe between product photos.', parent: 'gallery'},
+    {id: 'video', name: 'Video slides', note: 'Pro', parent: 'gallery'},
+    {id: 'cart', name: 'Cart', zone: 'Selling', place: 2},
+    {id: 'checkout', name: 'Checkout', parent: 'cart'},
+    {id: 'stock', name: 'Stock', zone: 'Operations', place: 3},
+  ].map(p => ({parent: null, what: '', course: null, keep: [], ...p}));
+  const items = ['Save a basket', 'Preview a banner', 'Export inventory', 'Other work'].map((title,n) => ({title, uuid: `item-${n}`, id: `P-${n+1}`,
+    scope, project, shared: true, whole: true, description: '', status: 'To do', bucket: 'work', comments: [], kind: 'task', ...(n < 2 && {plan: 'Spring'}),
+    ...(!old && {parts: [['cart'],['gallery','cart'],['stock'],['missing']][n]})}));
+  const writes = [], reads = [];
+  await context.route('**/*', route => {
+    const req = route.request(), {pathname, searchParams} = new URL(req.url());
+    if (isPage(pathname)) return route.fulfill({path: 'ui/index.html', contentType: 'text/html'});
+    if (['/app.js','/app.css','/markdown.js','/geist.woff2'].includes(pathname)) return route.fulfill({path: 'ui' + pathname});
+    if (pathname !== '/api/projects') return route.abort();
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON();
+      writes.push(body);
+      if (body.changes?.parts?.[0] === 'checkout') return route.fulfill({status: 409, json: {error: 'Placement changed elsewhere.'}});
+      if (body.action === 'map') for (const [id,values] of Object.entries(body.parts)) Object.assign(map.find(p => p.id === id),values);
+      if (body.action === 'edit') Object.assign(items.find(i => i.uuid === body.uuid),body.changes);
+      return route.fulfill({json: {id: project, uuid: body.uuid}});
+    }
+    if (searchParams.has('record')) return route.fulfill({json: {item: items.find(i => [i.id,i.uuid].includes(searchParams.get('record')))}});
+    const requested = searchParams.get('map');
+    reads.push(requested);
+    const p = {id: project, name: 'Paperlane', scope, shared: true, readOnly, ...(!old && {mapped: map.length, map: requested === project ? map : undefined})};
+    return route.fulfill({json: {projects: [p], items, people: [], me: 'Rae', projectAliases: {}, cloud: 'signed_in',
+      workspaces: {[scope]: {version: 'demo', name: 'Shop', writer: 'Rae', people: ['Rae'], avatars: {}}}}});
+  });
+  const page = await context.newPage();
+  await page.goto(url + path);
+  await page.locator('.o-tabs').waitFor();
+  return {page, writes, reads, map};
+}
+
+describe('product', {concurrency: 4, skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium'}, () => {
+before(async () => { browser = await createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE).chromium.launch(); });
+after(() => browser.close());
+
+test('a level has its own address, also with the keyboard, Escape and browser Back', async t => {
+  const {page, reads} = await shop(t, '');
+  assert.deepEqual(reads, [null]);
+  await page.getByRole('link', {name: 'Product'}).click();
+  await page.locator('[data-node=pages] .m-name').click();
+  await page.locator('.l-frame h1').waitFor();
+  assert.match(page.url(), /part=pages/);
+  await page.locator('[data-node=gallery] .m-name').press('Enter');
+  await page.locator('.l-feat').first().waitFor();
+  assert.match(page.url(), /part=gallery/);
+  await page.reload();
+  assert.equal(await page.locator('.l-frame h1').innerText(), 'Gallery');
+  await page.keyboard.press('Escape');
+  await page.waitForURL(/part=pages/);
+  await page.goBack();
+  await page.waitForURL(/part=gallery/);
+  await page.getByRole('button', {name: 'Up a level'}).click();
+  await page.locator('.l-path').getByText('Paperlane').click();
+  await page.locator('.m-board').waitFor();
+  assert.equal(reads.at(-1), project);
+});
+
+test('a task shows what it touches; a plan shows only what its tasks are about', async t => {
+  const {page} = await shop(t, '/product');
+  const lit = () => page.locator('.m-part[data-on]').evaluateAll(list => list.map(e => e.dataset.node));
+  await page.locator('.m-task').filter({hasText: 'Preview'}).click();
+  assert.deepEqual(await lit(), ['pages','cart']);
+  await page.locator('path.new:not(.tip)').waitFor({state: 'attached'});
+  await page.getByRole('link', {name: 'Open task'}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await lit(), []);
+  await page.getByRole('button', {name: /Spring/}).click();
+  assert.deepEqual(await lit(), ['pages','cart']);
+});
+
+test('features answer five ways and take a reader straight to the explanation', async t => {
+  const {page} = await shop(t, '/product?view=features');
+  const field = page.getByRole('searchbox');
+  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can']]) {
+    await field.fill(query);
+    assert.equal(await page.locator('.c-found b').innerText(), answer);
+  }
+  await page.locator('.c-found button').first().click();
+  await page.getByText('Swipe between product photos.').waitFor();
+  assert.match(page.url(), /part=carousel/);
+  await page.reload();
+  await page.locator('.c-about').waitFor();
+});
+
+test('the backlog follows the map, separating secondary work and keeping the part for new tasks', async t => {
+  const {page} = await shop(t, '/backlog');
+  const headings = page.locator('.o-page .o-section h2 a');
+  await headings.first().waitFor();
+  assert.deepEqual(await headings.allTextContents(), ['Pages','Cart','Stock','No part']);
+  await page.locator('.o-beside [title=Cart]').click();
+  await page.getByText('Also touches Cart').waitFor();
+  assert.match(page.url(), /part=cart/);
+  assert.equal(await page.locator('.o-page .o-row').count(), 2);
+  await page.getByText('Backlog · Cart').waitFor();
+  await page.getByRole('button', {name: 'Group by: Part'}).click();
+  await page.getByRole('menuitemradio', {name: 'Status'}).click();
+  await page.reload();
+  await page.getByRole('button', {name: 'Group by: Status'}).waitFor();
+});
+
+test('a placement changes at once, Undo sends the old list and a refusal rolls back', async t => {
+  const {page, writes} = await shop(t, '/backlog');
+  await page.locator('.o-page .o-row a').filter({hasText: 'Preview a banner'}).first().click();
+  const field = page.locator('.o-beside [data-field=parts]');
+  await field.click();
+  await page.getByRole('menuitemradio', {name: 'Stock'}).click();
+  await page.locator('.o-toast').getByText('Undo', {exact:true}).click();
+  await page.waitForFunction(() => document.querySelector('[data-field=parts]')?.textContent.includes('Gallery'));
+  await page.locator('.o-toast').getByText('Redo', {exact:true}).waitFor();
+  assert.deepEqual(writes.map(w => [w.before.parts,w.changes.parts]), [[['gallery','cart'],['stock','cart']],[['stock','cart'],['gallery','cart']]]);
+  await field.click();
+  await page.getByRole('menuitemradio', {name: /Checkout/}).click();
+  await page.locator('.o-toast').getByText(/elsewhere/).waitFor();
+  assert.match(await field.innerText(), /Gallery/);
+});
+
+test('a course correction and its Undo guard the field that changed; a lost level goes up', async t => {
+  const {page, writes, map} = await shop(t, '/product?part=gallery');
+  await page.locator('[data-field=course]').click();
+  await page.getByRole('menuitemradio', {name: 'Develop'}).click();
+  await page.locator('.o-toast').getByText('Undo', {exact:true}).click();
+  await page.locator('.o-toast').getByText('Redo', {exact:true}).waitFor();
+  assert.deepEqual(writes.map(w => w.before), [{gallery:{course:null}},{gallery:{course:'develop'}}]);
+  map.splice(1,3);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForURL(/part=pages/);
+});
+
+test('read-only maps have no correction controls; an older snapshot falls back to Today', async t => {
+  const {page} = await shop(t, '/product?part=pages', {readOnly: true});
+  await page.locator('.l-frame').waitFor();
+  assert.equal(await page.locator('[data-field=course], [aria-label="Edit part"]').count(), 0);
+  const old = await shop(t, '/product', {old: true});
+  assert.equal(await old.page.locator('.o-tabs [aria-current]').innerText(), 'Today');
+  await old.page.getByRole('link', {name: 'Backlog'}).click();
+  await old.page.locator('.o-page .o-row').first().waitFor();
+  assert.equal(await old.page.getByText(/^(Product|Part|Parts)$/).count(), 0);
+  assert.ok(old.reads.every(id => !id));
+});
+});

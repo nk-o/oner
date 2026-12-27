@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { isPage, projectWrite } from '../project-model.mjs';
+import { findProject, isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
 import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
@@ -129,17 +129,31 @@ function foresee(event: Event) {
   }, event.type === 'pointerdown' ? 0 : 60);
 }
 
+function mapFor(data?: Snapshot) {
+  if (!data || settings !== undefined) return;
+  const id = opened ? data.items.find(isOpen)?.project : place.project && ['product', 'backlog'].includes(place.tab) && findProject(data.projects.map(p => p.id), place.project);
+  return data.projects.find(p => p.id === id && p.mapped)?.id;
+}
+
 async function update() {
   const id = ++request;
   // The page asks for its first snapshot while this script is on its way; the same address picks up that answer.
   const early = !saved && document.querySelector<HTMLLinkElement>('link[as=fetch]')?.href;
   const url = new URL(early || '/api/projects', location.origin);
+  const map = mapFor(saved);
+  if (map) url.searchParams.set('map', map);
   pending = true;
   void readText(id);
   try {
-    const response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
+    let response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
     if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
-    const result: Snapshot | undefined = response.status === 304 ? undefined : await response.json();
+    let result: Snapshot | undefined = response.status === 304 ? undefined : await response.json();
+    const need = mapFor(result);
+    if (request === id && need && need !== map && !result!.projects.find(p => p.id === need)?.map) {
+      response = await fetch('/api/projects?' + new URLSearchParams({map: need}), {headers});
+      if (!response.ok) throw new Error('Could not load the product map.');
+      result = await response.json();
+    }
     if (request !== id || pendingChanges.length) return;
     if (!result) return publish({lost: false, waiting: false, minute: Math.floor(Date.now() / 6e4)});
     if (result.cloud !== 'signed_in') team = undefined;
@@ -241,7 +255,11 @@ let shown = at();
 function readData() {
   projectData(latest!);
   readLocation();
-  const {item, project, group} = projectData(latest!);
+  const {item, project, group, product, part} = projectData(latest!);
+  if (!opened && place.part && !part && (!project?.mapped || product) && !(place.tab === 'backlog' && place.part === 'none' && project?.mapped)) {
+    const old = state.data?.maps.get(place.project!)?.byId.get(place.part);
+    place.part = old?.path.findLast(p => product?.byId.has(p.id))?.id;
+  }
   const now = item ? recordPath(item) : location.pathname === '/chats' || opened || place.project && !project || place.group && !group ? at() : settings === undefined ? placePath(place) : settingsPath(settings);
   if (now !== at() || item && !history.state?.record) {
     const entry = item && {behind: behind ?? placePath({project: item.project, tab: 'today'}), record: {uuid: item.uuid, scope: item.scope}};

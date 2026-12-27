@@ -41,7 +41,7 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
   const visibility = list.every(canHide) && <Act icon={hidden ? 'unlock' : 'lock'} label={hidden ? 'Show to everyone' : 'Show only to me'} run={act(() => void set(list, 'visibleTo', hidden ? '' : 'me'))}/>;
   const inSight = (f: Field) => beside && (f === fields.status ? !idle(item) : !!f.value);
   const rows = [...(papers ? [fields.status, fields.assignee, fields.priority] : []), fields.plan].flatMap(f => f && !inSight(f) ? f : []);
-  const rare = <>{rows.map(field => <Sub key={field.key} field={field}/>)}{!papers && fields.parentId && <Sub field={fields.parentId}/>}<Sub field={fields.kind}/>
+  const rare = <>{fields.about && <Sub field={fields.about}/>}{rows.map(field => <Sub key={field.key} field={field}/>)}{!papers && fields.parentId && <Sub field={fields.parentId}/>}<Sub field={fields.kind}/>
     {(visibility || !papers && !beside && archive) && <Line/>}{visibility}{!papers && !beside && archive}</>;
   if (beside) return <>
     {isNext(item) && <><Act icon="back" label="Move to the backlog" run={() => void fromNext(item)}/><Line/></>}

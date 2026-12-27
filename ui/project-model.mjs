@@ -18,7 +18,7 @@ export const isMedia = name => typeof name === 'string' && /^[a-f0-9]{64}\.(png|
 
 // The addresses of Oner's pages, listed in docs/api.md. Oner Cloud serves the same ones, so a copied link opens in both.
 const lists = ['backlog', 'documents', 'history', 'archive'];
-const pages = new RegExp(`^/(?:projects|chats|${lists.join('|')}|settings(?:/[a-z]+)?|(?:project|group)/[^/]+(?:/(?:${lists.join('|')}))?|(?:local/)?(?:task|doc)/[^/]+(?:/[^/]*)?)?$`);
+const pages = new RegExp(`^/(?:projects|chats|${lists.join('|')}|settings(?:/[a-z]+)?|project/[^/]+/product|(?:project|group)/[^/]+(?:/(?:${lists.join('|')}))?|(?:local/)?(?:task|doc)/[^/]+(?:/[^/]*)?)?$`);
 export const isPage = pathname => pages.test(pathname);
 
 /** A record's address by `ref`, its id or uuid, and the words of its title. Personal and team records can have the same id, so a personal one says it is local. */
@@ -32,11 +32,13 @@ export function findProject(ids, ref) {
   return ids.includes(ref) ? ref : end && ids.find(id => digits(id) === end);
 }
 
-/** @param {{ project?: string, group?: string, tab: string, archive?: boolean, person?: string, team?: string }} place */
-export function placeAddress({ project, group, tab, archive, person, team }, words) {
+/** @param {{ project?: string, group?: string, tab: string, archive?: boolean, person?: string, team?: string, part?: string, view?: string }} place */
+export function placeAddress({ project, group, tab, archive, person, team, part, view }, words) {
   const id = project ?? group, end = id && digits(id);
+  if (tab === 'product' && !project) tab = 'today';
   const at = [id && (project ? 'project/' : 'group/') + (end ? [words, end].filter(Boolean).join('-') : encodeURIComponent(id)), archive ? 'archive' : tab !== 'today' && tab];
-  const query = new URLSearchParams({ ...(person && { person, ...(team && { team: team.slice(0, 8) }) }) }).toString();
+  const query = new URLSearchParams({ ...(project && part && ['product', 'backlog'].includes(tab) && { part }), ...(tab === 'product' && view && { view }),
+    ...(person && { person, ...(team && { team: team.slice(0, 8) }) }) }).toString();
   return '/' + at.filter(Boolean).join('/') + (query && '?' + query);
 }
 
@@ -55,9 +57,11 @@ export function readAddress({ pathname, searchParams: query }) {
   if (query.has('item')) return { record: { ref: query.get('item'), team: !!scope, scope } };
   if (query.get('view') === 'settings') return { settings: query.get('section') ?? '' };
   const project = page === 'project' ? name : query.get('project'), bucket = query.get('bucket') ?? '';
-  const tab = [list, page, query.get('tab')].find(value => lists.includes(value)) ?? '';
+  const tab = page === 'project' && list === 'product' ? list : [list, page, query.get('tab')].find(value => lists.includes(value)) ?? '';
   const archive = tab === 'archive' || bucket === 'archive', person = query.get('person') || undefined;
+  const part = query.get('part'), view = query.get('view');
   return { place: { project: project || undefined, ...(page === 'group' && { group: name }), tab: archive ? 'history' : tab || (Object.hasOwn(formerTabs, bucket) ? formerTabs[bucket] : 'today'),
+    ...(project && part && ['product', 'backlog'].includes(tab) && { part }), ...(tab === 'product' && ['map', 'features'].includes(view) && { view }),
     archive, person, team: person && (scope ?? query.get('team') ?? undefined) } };
 }
 

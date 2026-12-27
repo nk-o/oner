@@ -11,7 +11,7 @@ import { idle, useDesk } from './desk';
 import { CopyPrompt, useLinks } from './detail';
 import { TaskTabs, useTaskTabs } from './discussion';
 import { useFields, type Field, type Fields } from './fields';
-import { Ring } from './glyphs';
+import { Glyph, Ring, Sign } from './glyphs';
 import { RowMenu } from './menu';
 import { chatPage, opened, place, tabs, useProjects, type RecordItem } from './model';
 import { Dates, Imported, Latest, Now, Outline, Private, reach, scroller, Ties, useHeadings, useOutOfSight } from './overview';
@@ -133,6 +133,7 @@ function Identity({item, fields, stand, editable}: {item: RecordItem; fields: Fi
 }
 
 function Facts({item, fields, editable, focus}: {item: RecordItem; fields: Fields; editable: boolean; focus: ReturnType<typeof useTaskTabs>}) {
+  const {patch} = useDesk(), {about, touches, add} = fields;
   const {subtasks, items} = useProjects(), headings = useHeadings(item), far = useOutOfSight(item), paper = isDocument(item.kind);
   const parts = subtasks(item), ready = parts.filter(closed).length;
   function showParts() {
@@ -151,7 +152,11 @@ function Facts({item, fields, editable, focus}: {item: RecordItem; fields: Field
     {item.working && <section><div className="o-box"><Now working={item.working}/></div></section>}
     {paper && headings.length > 1 && <section><h3>Contents</h3><div className="o-box"><Outline list={headings}/></div></section>}
     {!(late && paper) && <section><div className="o-box">{rows.map(field => editable ? <Chip key={field.key} field={field} end={field.key === 'plan' && planned.length > 1 && planned.filter(closed).length + ' of ' + planned.length}/> : <Fact key={field.key} field={field}/>)}
+      {about && (editable ? <Chip field={about} named/> : <span className="o-line-fact">{about.icon}<span>Part</span><small>{about.text}</small></span>)}
       {!!parts.length && <button type="button" className="o-line-fact" onClick={showParts}><Ring done={ready / parts.length}/><span>Subtasks</span><small>{ready} of {parts.length}</small></button>}</div></section>}
+    {about && (!!touches.length || editable && add) && <section><h3>Also touches</h3><div className="o-box">{touches.map(p => <div key={p.id} className="o-line-fact"><Sign part={p}/><span>{p.name}</span>
+      {editable && <button className="o-act" aria-label={'Remove ' + p.name} onClick={() => void patch([item], {parts: [about.value, ...touches.filter(other => other !== p).map(other => other.id)]}, 'Part removed')}><Glyph name="none"/></button>}</div>)}
+      {editable && add && <Chip field={add}/>}</div></section>}
     {!late && <>{!item.question && (paper ? far : !focus.discussing) && <Latest item={item} discuss={() => focus.select(true)}/>}
       <Ties item={item}/>
       <section className="o-last"><Dates item={item}/><Imported item={item}/></section></>}

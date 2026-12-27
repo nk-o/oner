@@ -2,10 +2,10 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowDownWideNarrow, SlidersHorizontal, X } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import { Chip, Choices, Line, press } from './choose';
+import { Chip, Choices, Line, press, Sub } from './choose';
 import { day, time, useDesk, byPriority } from './desk';
-import type { Field } from './fields';
-import { Glyph, Priority } from './glyphs';
+import { partOption, type Field } from './fields';
+import { Glyph, Priority, Sign } from './glyphs';
 import { typeNames, typeOf, type Type } from './list';
 import { archived, completed, kept, place, placePath, useProjects, type RecordItem, type Comment } from './model';
 import { Kind } from './rows';
@@ -14,7 +14,7 @@ import { navigate } from './store';
 
 export const types = Object.keys(typeNames) as Type[];
 export const groupings = ['project', 'type', 'plan', 'assignee', 'status', 'none', 'columns'] as const;
-export type Grouping = typeof groupings[number];
+export type Grouping = typeof groupings[number] | 'part';
 export const sorts: Record<string, (a: RecordItem, b: RecordItem) => number> = {priority: byPriority, newest: (a, b) => time(b.createdAt) - time(a.createdAt), oldest: (a, b) => time(a.createdAt) - time(b.createdAt)};
 
 // What is picked holds for the list it was picked on; the order and the groups stay between visits.
@@ -29,13 +29,14 @@ const where = (at = place) => JSON.stringify([at.project, at.group, at.tab, !!at
 
 export function useView() {
   const {project} = useProjects(), now = useSyncExternalStore(subscribe, () => look);
-  const grouping: Grouping = groupings.includes(now.group as Grouping) && !(project && now.group === 'project') ? now.group as Grouping : project ? 'type' : 'project';
+  const key = project?.mapped ? 'group:' + project.id : '', group = key ? kept(key) : now.group;
+  const grouping: Grouping = groupings.some(g => g === group) && !(project && group === 'project') ? group as Grouping : key ? 'part' : project ? 'type' : 'project';
   // Columns show every type, each in its own.
   const only = now.at === where() && !(place.tab === 'backlog' && grouping === 'columns') ? now.only : '';
   return {only, by: Object.hasOwn(sorts, now.by) ? now.by : 'priority', grouping,
     /** Shows one kind, or everything again. The archive is a page of its own, so a pick there leads back to the list. */
     pick(key: string) { const list = {...place, archive: false}; put({at: where(list), only: key === only ? '' : key}); if (place.archive) navigate(placePath(list)); },
-    setBy(by: string) { kept('sort', by); put({by}); }, setGrouping(group: string) { kept('group', group); put({group}); }};
+    setBy(by: string) { kept('sort', by); put({by}); }, setGrouping(group: string) { kept(key || 'group', group); put(key ? {} : {group}); }};
 }
 
 export const recent = (c: Comment) => Date.now() - time(c.createdAt) < 30 * day;
@@ -73,7 +74,7 @@ export function useOrder(): Field[] {
   const field = (key: string, label: string, value: string, icon: ReactNode, set: (value: string) => void, groups: [string, string, ReactNode][][]): Field =>
     ({key, label, value, icon, set, empty: label, text: groups.flat().find(([name]) => name === value)![1], groups: groups.map(options => options.map(([value, label, icon]) => ({value, label, icon})))});
   return [field('sort', 'Sort by', by, <ArrowDownWideNarrow size={17} strokeWidth={1.8}/>, setBy, [[['priority', 'Priority', <Priority value="High"/>], ['newest', 'Newest', <Glyph name="down"/>], ['oldest', 'Oldest', <Glyph name="up"/>]]]),
-    field('group', 'Group by', grouping, <Glyph name="groups"/>, setGrouping, [[...(project ? [] : [['project', 'Project', <Glyph name="folder"/>] as [string, string, ReactNode]]), ['type', 'Type', <Glyph name="kind"/>], ['plan', 'Plan', <Glyph name="plan"/>], ['assignee', 'Assignee', <Glyph name="person"/>], ['status', 'Status', <Status value="To do"/>]],
+    field('group', 'Group by', grouping, <Glyph name="groups"/>, setGrouping, [[...(project?.mapped ? [['part', 'Part', <Sign/>] as [string, string, ReactNode]] : project ? [] : [['project', 'Project', <Glyph name="folder"/>] as [string, string, ReactNode]]), ['type', 'Type', <Glyph name="kind"/>], ['plan', 'Plan', <Glyph name="plan"/>], ['assignee', 'Assignee', <Glyph name="person"/>], ['status', 'Status', <Status value="To do"/>]],
       [['none', 'One list', <Glyph name="group"/>], ['columns', 'Columns by type', <Glyph name="columns"/>]]])];
 }
 
@@ -94,12 +95,15 @@ export function Switches() {
 
 /** The same above the list, while there is no sidebar: the kinds as signs, the order behind one button. */
 export function Above({start}: {start?: ReactNode}) {
-  const {only, pick} = useView(), kinds = useKinds().filter(k => k.count || k.key === only), order = useOrder(), {pile, backlog} = useDesk(), sorted = place.tab === 'backlog' && !!pile(backlog).length;
+  const {product, part} = useProjects();
+  const {only, pick} = useView(), kinds = useKinds().filter(k => k.count || k.key === only), order = useOrder(), {pile, backlog} = useDesk(), sorted = place.tab === 'backlog' && (!!product || !!pile(backlog).length);
   if (kinds.length < 2 && !only && !sorted && !start) return null;
   return <div className="o-types">{start ?? <div role="group" aria-label="Show">{kinds.map(({key, label, icon, count}) => <button key={key} type="button" aria-pressed={only === key} aria-label={label + ', ' + count} onClick={() => pick(key)}>
       {icon(22)}{only === key && <span>{label}</span>}<small>{count}</small></button>)}</div>}
     {sorted && <Menu.Root modal={false}><Menu.Trigger className="o-view" aria-label={'Sort and group: ' + order[0].text}><SlidersHorizontal size={16}/>{order[0].text}</Menu.Trigger>
       <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu" onKeyDown={press}>
         {order.map((field, at) => <div key={field.key} role="presentation">{at > 0 && <Line/>}<p>{field.label}</p><Choices field={field} query=""/></div>)}
+        {product && <><Line/><Sub field={{key: 'filter', label: 'Part', value: place.part ?? '', text: part?.name ?? (place.part ? 'No part' : 'All'), empty: 'Part', icon: <Sign part={part}/>, find: product.all.length > 8,
+          groups: [[{value: '', label: 'All parts'}, ...(product.loose.length ? [{value: 'none', label: 'No part'}] : [])], product.all.map(partOption)], set: part => navigate(placePath({...place, part}))}}/></>}
       </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</div>;
 }
