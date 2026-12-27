@@ -48,6 +48,8 @@ export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - pr
 export type Naming = {from?: string; papers?: RecordItem[]; retry?: string};
 /** `about` names the projects and groups an Undo needs, or the link it takes back, `unsaved` the form whose words it says are not saved. */
 type Toast = {text: string; action?: string; undo?: () => void; redo?: () => void; href?: string; alert?: boolean; pending?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
+/** What a message lets the person take back or make again. A reminder does not take its place. */
+export const offers = (toast?: Toast) => toast?.undo ?? toast?.redo;
 type Move = Pick<Mine & {action: 'next'}, 'after' | 'remove'>;
 type Edit = {item: RecordItem; changes: Values; before: Values; next?: {from: Move; to: Move}};
 type Receipt = {done: Edit[]; problem?: string; retry?: boolean};

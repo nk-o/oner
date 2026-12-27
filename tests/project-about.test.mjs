@@ -398,6 +398,13 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await about.getByRole('button', { name: 'Remove' }).tap();
   await about.getByRole('button', { name: 'Undo' }).tap();
   await until(() => projects().projects.find(p => p.id === frames).usesFor?.[glue] === 'Holds the corners', 'the link is back');
+  // A card held for its words does not take the way to do it again away.
+  await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
+  await about.getByLabel('What Glue is for here').fill('Holds');
+  await page.touchscreen.tap(24, 10);
+  await page.waitForTimeout(100);
+  assert.ok(await about.getByRole('button', { name: 'Redo' }).isVisible());
+  await about.getByLabel('What Glue is for here').fill('Holds the corners');
   // What can be linked shows with the field that finds it, also at the end of a long card.
   await about.getByRole('button', { name: 'Add a project it uses' }).tap();
   const found = about.getByRole('button', { name: 'Personal' });
