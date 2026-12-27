@@ -138,6 +138,11 @@ test('logo preview stays private until saved and another tab cannot replace it f
   await b.locator('.image-editor').waitFor({ state:'hidden' });
   await b.getByRole('button', { name:'Change logo' }).tap();
   await b.getByRole('button', { name:'Remove logo' }).tap();
+  const previous = (await c.data()).projects[0].logo.src;
+  await b.route(new URL(previous, c.base).href, route => route.abort(), { times: 1 });
+  await b.getByRole('button', { name:'Confirm removal' }).tap();
+  await b.getByText('Could not read the logo. Try again.').waitFor();
+  assert.equal((await c.data()).projects[0].logo.src, previous);
   await b.getByRole('button', { name:'Confirm removal' }).tap();
   await a.locator('.o-pill .project-mark').waitFor();
   assert.equal(await a.locator('.o-pill .project-mark').innerText(), 'P');

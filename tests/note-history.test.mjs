@@ -75,6 +75,30 @@ test('notes share record history and redoing a conversion reopens the same task'
   assert.deepEqual(notes().map(n => n.text), ['Phone the shop', 'Order two rakes']);
 });
 
+test('Undo of a second note edit skips the first when it was refused', { skip: !chromium }, async t => {
+  const { page, open, write, projects, until, held, slow } = await openToday(t, chromium, 17149);
+  const id = crypto.randomUUID();
+  write({ action: 'note', add: true, id, text: 'Original' });
+  const read = () => projects().notes.find(n => n.id === id).text;
+  await open();
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'Note', exact: true }).first();
+  await slow(route => route.abort());
+  await field.fill('Refused');
+  await field.press('Enter');
+  await until(() => held.release);
+  try {
+    await field.fill('Saved');
+    await field.press('Enter');
+  } finally { held.release(); }
+  await until(() => read() === 'Saved');
+  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: 'Redo' }).waitFor();
+  assert.equal(read(), 'Original');
+  await page.keyboard.press('Control+Shift+z');
+  await until(() => read() === 'Saved');
+});
+
 test('only saved lines of a paste are undone and retried', { skip: !chromium }, async t => {
   const { page, open, projects, until, nextWrite, lost } = await openToday(t, chromium, 17148);
   const before = projects().notes;
@@ -101,4 +125,52 @@ test('only saved lines of a paste are undone and retried', { skip: !chromium }, 
   await page.keyboard.press('Control+z');
   await until(() => projects().notes.length === before.length);
   assert.deepEqual(projects().notes, before);
+});
+
+test('a lost response to conversion still restores the note; a competing edit blocks the next deletion', { skip: !chromium }, async t => {
+  const { page, open, write, projects, until, held, slow, nextWrite } = await openToday(t, chromium, 17150);
+  const id = crypto.randomUUID(), text = 'Garden: Gather seeds  \nSort by color';
+  write({ action: 'note', add: true, id, text });
+  const note = () => projects().notes.find(n => n.id === id);
+  const task = () => projects().items.find(i => i.uuid === id);
+  await open();
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await page.locator('.o-notes li').first().hover();
+  await nextWrite(async route => { assert.ok((await route.fetch()).ok()); await route.abort(); });
+  await nextWrite(route => route.continue());
+  await page.getByRole('button', { name: /^Make a task: Garden: Gather/ }).click();
+  await until(() => !note());
+  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: 'Redo' }).waitFor();
+  assert.equal(note()?.text, text);
+  assert.deepEqual([task().title, task().bucket], ['Gather seeds', 'archive']);
+  await slow(route => route.continue());
+  await page.keyboard.press('Control+Shift+z');
+  await until(() => held.release);
+  try { write({ action: 'note', id, text: 'A newer note' }); } finally { held.release(); }
+  await page.locator('.o-toast[role=alert]').waitFor();
+  assert.equal(note()?.text, 'A newer note');
+  assert.equal(task().bucket, 'archive');
+});
+
+test('a conflict during a partial Undo leaves Redo for just the notes it removed', { skip: !chromium }, async t => {
+  const { page, open, projects, write, nextWrite, lost, until } = await openToday(t, chromium, 17151);
+  await open();
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  const fresh = page.getByRole('textbox', { name: 'New note' });
+  await fresh.fill('Alpha\nBeta');
+  await fresh.press('Enter');
+  await until(() => projects().notes[0]?.text === 'Alpha');
+  const [a, b] = projects().notes;
+  await lost();
+  await nextWrite(route => route.continue());
+  await page.getByRole('button', { name: 'Undo' }).click();
+  const retry = page.locator('.o-toast[role=alert] button', { hasText: 'Undo' });
+  await retry.waitFor();
+  write({ action: 'note', id: a.id, text: 'Changed elsewhere' });
+  await retry.click();
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await until(() => projects().notes.some(n => n.id === b.id));
+  assert.deepEqual(projects().notes.find(n => n.id === b.id), b);
+  assert.equal(projects().notes.find(n => n.id === a.id).text, 'Changed elsewhere');
 });

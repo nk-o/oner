@@ -34,6 +34,7 @@ export const lastVisit = (() => {
 
 export const open = (i: RecordItem) => !closed(i) && !archived(i);
 export const paper = (i: RecordItem) => isDocument(i.kind);
+export const documentPositions = (items: RecordItem[]) => Object.fromEntries(items.map(i => [i.uuid, {groupTitle: i.groupTitle || null, place: i.place ?? null}]));
 /** Where the note being written is kept, the same on every page. */
 export const newNote = {id: 'notes'};
 const waits = (status: string) => status === 'Needs decision' || status === 'In review';
@@ -50,7 +51,7 @@ type Toast = {text: string; action?: string; undo?: () => void; redo?: () => voi
 type Move = Pick<Mine & {action: 'next'}, 'after' | 'remove'>;
 type Edit = {item: RecordItem; changes: Values; before: Values; next?: {from: Move; to: Move}};
 type Receipt = {done: Edit[]; problem?: string; retry?: boolean};
-export type Replay = {apply?: (data: Snapshot) => Snapshot; send: (data: Snapshot) => Promise<unknown>};
+export type Replay = {settings?: string; apply?: (data: Snapshot) => Snapshot; send: (data: Snapshot) => Promise<unknown>};
 type Action = Receipt & {page: string; record?: Ref; draft?: (undo: boolean) => void; replay?: Record<Direction, Replay>};
 const accountOf = (workspaces: Snapshot['workspaces']) => JSON.stringify(Object.entries(workspaces).map(([scope, w]) => [scope, w.version, w.memberId]).sort());
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
@@ -183,7 +184,7 @@ function useDeskState() {
         next.splice(at < 0 ? next.length : after ? at + 1 : at, 0, {uuid, scope});
       }
       return {...data, next};
-    }, async () => {
+    }, async data => {
       if (confirmed) {
         batch = (await confirmed)?.done ?? [];
         if (batch.some(e => e.next)) {
@@ -198,6 +199,15 @@ function useDeskState() {
             }
           }
         }
+      }
+      // A failed section creation must not be followed by an edit that silently recreates it.
+      for (const e of batch) if (paper(e.item) && ('groupTitle' in e.changes || 'project' in e.changes)) {
+        const sections = data.projects.find(p => p.id === e.item.project)?.sections;
+        if (e.changes.groupTitle && sections && !sections.includes(e.changes.groupTitle)) {
+          refused.add(e);
+          errors.push(new Error('The section was not saved. Try again.'));
+        }
+        e.item = data.items.find(i => recordKey(i) === recordKey(e.item)) ?? e.item;
       }
       const edits = batch.filter(e => fields(e) && !refused.has(e));
       for (let at = 0; at < edits.length; at += 6) await Promise.all(edits.slice(at, at + 6).map(e =>
@@ -220,22 +230,24 @@ function useDeskState() {
       (conflict ? 'This record changed elsewhere. The newer changes were kept.' : first.message);
     return {done, problem, retry: !!first && errors.every(e => !e.status || e.status >= 500)};
   }
-  function savePlaces(list: RecordItem[]) {
+  function savePlaces(list: RecordItem[], prior: RecordItem[]) {
     const {project, scope} = list[0];
-    return post('/api/projects', {action: 'documents', project, places: Object.fromEntries(list.map(i => [i.uuid, i.place ?? null])), ...(scope && {team: workspace(scope)!.version})});
+    return post('/api/projects', {action: 'documents', project, before: documentPositions(prior), places: Object.fromEntries(list.map(i => [i.uuid, i.place ?? null])), ...(scope && {team: workspace(scope)!.version})});
   }
   // Filing clears a document's place. Check all the positions before writing anything, then put
   // back the section, its documents, and finally their places. A retry resumes at the first refusal.
   function restore(from: RecordItem[], to: RecordItem[], section?: () => Promise<void>): Replay {
-    const saved = new Map<string, RecordItem>();
+    const saved = new Map<string, RecordItem>(), attempted = new Map<string, RecordItem>();
+    const matches = (a: RecordItem, b: RecordItem) => paper(a) === paper(b) && a.project === b.project && (a.place ?? null) === (b.place ?? null) && stored(a, 'groupTitle') === stored(b, 'groupTitle');
     const positions = new Map(to.map(i => [recordKey(i), (now: RecordItem) => ({...now, project: i.project, groupTitle: i.groupTitle, place: i.place})]));
     return {apply: data => withItems(data, positions), async send(data) {
       const live = new Map(data.items.map(i => [recordKey(i), i]));
       for (const [at, item] of from.entries()) {
-        const key = recordKey(item), expected = saved.get(key) ?? item, now = live.get(key), dest = to[at];
+        const key = recordKey(item), now = live.get(key), dest = to[at], sent = attempted.get(key);
+        if (now && sent && matches(now, sent)) saved.set(key, now);
         const project = data.projects.find(p => p.id === dest.project);
-        if (!now || !project || paper(now) !== paper(expected) || now.project !== expected.project || now.place !== expected.place ||
-            stored(now, 'groupTitle') !== stored(expected, 'groupTitle') || !section && dest.project === now.project && dest.groupTitle && !project.sections?.includes(dest.groupTitle)) {
+        if (!now || !project || !matches(now, saved.get(key) ?? item) ||
+            !section && dest.project === now.project && dest.groupTitle && now.visibleTo !== 'me' && project.sections && !project.sections.includes(dest.groupTitle)) {
           throw Object.assign(new Error('Documents changed elsewhere. The newer changes were kept.'), {status: 409});
         }
       }
@@ -246,16 +258,20 @@ function useDeskState() {
         const field = item.project !== dest.project ? 'project' : 'groupTitle';
         const [edit] = changesFor([item], {[field]: stored(dest, field)});
         if (edit) {
+          const filed = edited(item, edit.changes);
+          attempted.set(key, filed);
           await save({action: 'edit', uuid: item.uuid, changes: edit.changes, before: edit.before}, item);
-          saved.set(key, edited(item, edit.changes));
+          saved.set(key, filed);
         }
-        if (dest.place !== (saved.get(key) ?? item).place) places.push(dest);
+        if ((dest.place ?? null) !== ((saved.get(key) ?? item).place ?? null)) places.push(dest);
       }
       for (const list of Map.groupBy(places, i => i.project).values()) {
-        await savePlaces(list);
+        for (const item of list) attempted.set(recordKey(item), item);
+        await savePlaces(list, list.map(i => saved.get(recordKey(i)) ?? live.get(recordKey(i))!));
         for (const item of list) saved.set(recordKey(item), item);
       }
       saved.clear();
+      attempted.clear();
     }};
   }
   // A drop between two documents files and orders them as one step. If only the filing
@@ -273,21 +289,19 @@ function useDeskState() {
     }
     const filed = apply(batch);
     let prior = before;
-    const sent = order ? change(data => {
-      // A previous order may still have been on its way. Once it settles, change applies
-      // this order again over the places that actually saved, not the ones first shown.
-      const live = new Map(data.items.map(i => [recordKey(i), i]));
-      prior = order.map(i => moved.has(recordKey(i)) ? i : live.get(recordKey(i)) ?? i);
-      return redo.apply!(data);
-    }, async () => {
+    const sent = order ? change(redo.apply!, async data => {
       const receipt = await filed;
       if (receipt.problem) throw new Error(receipt.problem);
+      const live = new Map(data.items.map(i => [recordKey(i), i]));
+      const current = order.map(i => live.get(recordKey(i)) ?? i);
+      prior = current.map(i => receipt.done.find(e => recordKey(e.item) === recordKey(i))?.item ?? i);
       if (prior.some((i, at) => i.project !== before[at].project || stored(i, 'groupTitle') !== stored(before[at], 'groupTitle'))) throw new Error('The section changed. Try again.');
-      await savePlaces(after);
+      await savePlaces(after, current);
       return receipt;
     }).catch(async error => ({done: (await filed).done, problem: error.message})) : filed;
     const saving = sent.then(({done, problem}) => {
       if (!problem) {
+        if (!order) prior = done.map(e => e.item);
         if (prior.some((i, at) => i.place !== before[at].place)) confirmed(prior, after);
         if (mine === writes.current && said.current?.alert && !said.current.undo) show(null);
         return true;
@@ -346,6 +360,16 @@ function useDeskState() {
   }
 
   function travel(direction: Direction) {
+    const settings = actions.top(direction)?.value.replay?.[direction].settings;
+    const unsaved = settings && [...document.querySelectorAll(':is(.o-slip,.o-beside,.o-flyout) [data-dirty]')].find(form => {
+      // Undoing creation while giving a new group its first name cancels both together.
+      if (direction === 'undo' && form.matches('[data-creating]')) return false;
+      return settings === (form.closest<HTMLElement>('[data-editing]')?.dataset.editing ?? place.project ?? place.group);
+    });
+    if (unsaved) {
+      show({unsaved, text: 'Save or cancel your changes first.'});
+      return;
+    }
     const undo = direction === 'undo', at = location.href, when = interaction.current;
     const move = actions.move(direction, action => ({...action, done: action.done.map(reverse)}), async (action, confirmed) => {
       if (action.replay) {
@@ -357,8 +381,12 @@ function useDeskState() {
             if (!replay) return;
             const latest = await readSnapshot();
             if (accountOf(latest.workspaces) !== account) throw Object.assign(new Error('The workspace changed. Please reload.'), {status: 409});
-            await replay.send(latest);
-            return step;
+            try { await replay.send(latest); }
+            catch (error) {
+              if (!(error as {partial?: boolean}).partial) throw error;
+              return {...step!, problem: (error as Error).message};
+            }
+            return {...step!, problem: undefined};
           }, true);
         } catch (error) {
           const {status, recovered} = error as Refusal & {recovered?: boolean};
@@ -382,7 +410,7 @@ function useDeskState() {
     show(pending);
     const opposite = undo ? 'redo' : 'undo';
     ready.then(result => {
-      if (result?.problem) step.text = partial(result.done);
+      if (result?.problem && result.done.length) step.text = partial(result.done);
       if (said.current !== pending) return;
       if (!result || actions.top(opposite) !== step) return show(null);
       if (location.href === at && !result.draft && !result.replay) reveal(result, when);
@@ -626,9 +654,10 @@ function useDeskState() {
   }, [notes]);
   const sameNote = (a: Note, b: Note) => a.id === b.id && a.scope === b.scope;
   const noteConflict = () => Object.assign(new Error('This note changed elsewhere. The newer changes were kept.'), {status: 409});
+  const deleteNote = ({id, scope, text, done}: Note) => saveMine({action: 'note', id, remove: true, before: {text, done}}, scope);
   // Keep the server's timestamps: a pasted list can span several seconds, even though it appeared at once.
   function presence(batch: Note[], add: boolean) {
-    let retry = false;
+    const attempted = new Set<Note>();
     return {
       apply(data: Snapshot) {
         const list = (data.notes ?? []).filter(n => !batch.some(b => sameNote(n, b)));
@@ -639,20 +668,37 @@ function useDeskState() {
         return {...data, notes: list};
       },
       async send(data: Snapshot, before?: () => Promise<void>) {
-        const pending = batch.filter(note => {
+        const saved = new Set<Note>();
+        let conflict = false;
+        for (const note of batch) {
           const current = data.notes?.find(n => sameNote(n, note));
-          if (current && (current.text !== note.text || current.done !== note.done)) throw noteConflict();
-          if (add === !!current && !retry) throw noteConflict();
+          if (current && (current.text !== note.text || current.done !== note.done)) conflict = true;
+          else if (add === !!current) {
+            if (attempted.has(note)) saved.add(note);
+            else conflict = true;
+          }
           if (current) note.createdAt = current.createdAt;
-          return add !== !!current;
-        });
-        await before?.();
-        retry = true;
-        for (const {id, text, done, createdAt, scope} of pending.toReversed()) {
-          await saveMine(add ? {action: 'note', id, add, text, done, createdAt} : {action: 'note', id, remove: true}, scope);
-          if (add) dropped.current.delete(id);
         }
-        retry = false;
+        try {
+          if (conflict) throw noteConflict();
+          await before?.();
+          for (const note of batch.toReversed()) {
+            if (saved.has(note)) continue;
+            const {id, text, done, createdAt, scope} = note;
+            attempted.add(note);
+            await (add ? saveMine({action: 'note', id, add, text, done, createdAt}, scope) : deleteNote(note));
+            saved.add(note);
+            if (add) dropped.current.delete(id);
+          }
+        } catch (error) {
+          const {status} = error as Refusal;
+          if (!saved.size || !status || status >= 500 || status === 429) throw error;
+          // Keep an inverse for the part that did save, even if a later retry hit a conflict.
+          batch.splice(0, batch.length, ...batch.filter(n => saved.has(n)));
+          attempted.clear();
+          throw Object.assign(error as Error, {partial: true});
+        }
+        attempted.clear();
       },
     };
   }
@@ -683,20 +729,36 @@ function useDeskState() {
   async function editNote(note: Note, next: Partial<Pick<Note, 'text' | 'done'>>) {
     const before = {...(next.text !== undefined && {text: note.text}), ...(next.done !== undefined && {done: note.done})};
     const apply = (values: typeof next) => (data: Snapshot) => ({...data, notes: data.notes?.map(n => sameNote(n, note) ? {...n, ...values} : n)});
-    const write = (values: typeof next) => saveMine({action: 'note', id: note.id, ...values}, note.scope);
-    const replay = (from: typeof next, to: typeof next): Replay => ({apply: apply(to), send: async data => {
+    const write = (values: typeof next, before: typeof next) => saveMine({action: 'note', id: note.id, before, ...values}, note.scope);
+    const replay = (from: typeof next, to: typeof next): Replay => {
+      let attempted = false;
+      return {apply: apply(to), send: async data => {
+        const current = data.notes?.find(n => sameNote(n, note));
+        const matches = (v: typeof next) => current && (v.text === undefined || current.text === v.text) && (v.done === undefined || current.done === v.done);
+        if (!attempted || !matches(to)) {
+          if (!matches(from)) throw noteConflict();
+          attempted = true;
+          await write(to, from);
+        }
+        attempted = false;
+      }};
+    };
+    const saving = change(apply(next), async data => {
+      // An earlier edit may have been refused while the person typed the next one.
       const current = data.notes?.find(n => sameNote(n, note));
-      if (!current || from.text !== undefined && current.text !== from.text || from.done !== undefined && current.done !== from.done) throw noteConflict();
-      await write(to);
-    }});
-    const saving = change(apply(next), () => write(next), next.text !== undefined);
+      if (!current) throw noteConflict();
+      if (next.text !== undefined) before.text = current.text;
+      if (next.done !== undefined) before.done = current.done;
+      if (next.text === before.text && next.done === before.done) return false;
+      await write(next, before);
+    }, next.text !== undefined);
     track(next.done === undefined ? 'Note edited' : next.done ? 'Note completed' : 'Note reopened', saving, replay(next, before), replay(before, next));
     try { await saving; return 1; } catch (error) { failed(error); return 0; }
   }
   async function removeNote(note: Note) {
-    const {id, text, scope} = note, batch = [{...note}], back = presence(batch, true), drop = presence(batch, false);
+    const {id, text} = note, batch = [{...note}], back = presence(batch, true), drop = presence(batch, false);
     dropped.current.add(id);
-    const saving = change(drop.apply, () => saveMine({action: 'note', id, remove: true}, scope));
+    const saving = change(drop.apply, () => deleteNote(note));
     track('Note deleted', saving, {...back, async send(data) {
       try { await back.send(data); }
       catch (error) {
@@ -725,19 +787,19 @@ function useDeskState() {
   async function noteToTask(note: Note) {
     const project = noteProject(note);
     if (!project) { show({text: 'Open a project, or name it in the note', alert: true}); return 0; }
-    const [title, ...lines] = unprefixed(note.text).split('\n');
+    const [first, ...lines] = unprefixed(note.text).split('\n'), title = first.trim();
     // A new conversion after Undo must not reuse the archived record. Redo always reopens it.
     const uuid = items.some(i => i.uuid === note.id && archived(i)) ? crypto.randomUUID() : note.id;
     const ref = {uuid, scope: project.scope}, key = recordKey(ref);
     const saving = put({uuid, title, project: project.id, kind: 'task', description: lines.join('\n')});
     const drop = presence([note], false), back = presence([note], true);
-    let removed = true;
+    let removed = true, uncertain = false;
     dropped.current.add(note.id);
     // Reserve both writes before a shortcut can queue a third one.
     const gone = change(data => removed ? drop.apply(data) : data, async () => {
       await saving;
-      try { await saveMine({action: 'note', id: note.id, remove: true}, note.scope); }
-      catch (error) { removed = false; dropped.current.delete(note.id); failed(error); }
+      try { await deleteNote(note); }
+      catch (error) { removed = false; uncertain = true; dropped.current.delete(note.id); failed(error); }
     }, true);
     const active = {status: 'To do', bucket: 'work'}, hidden = {status: 'Canceled', bucket: 'archive'};
     const convert = (undo: boolean): Replay => {
@@ -748,14 +810,29 @@ function useDeskState() {
         async send(data) {
           const task = data.items.find(i => recordKey(i) === key);
           if (!task || task.project !== project.id || task.title !== title) throw Object.assign(new Error('This task changed elsewhere.'), {status: 409});
+          if (uncertain) {
+            removed = !data.notes?.some(n => sameNote(n, note));
+            uncertain = false;
+          }
+          let moved = started && task.status === changes.status && task.bucket === changes.bucket;
           const move = async () => {
-            if (started && task.status === changes.status && task.bucket === changes.bucket) return;
+            if (moved) return;
             started = true;
             await save({action: 'edit', uuid, changes, before}, project);
+            moved = true;
           };
           // Check both halves before reopening a task. A note edited since Undo must stay a note.
-          if (removed) await notes.send(data, move);
-          else await move();
+          try {
+            if (removed) await notes.send(data, move);
+            else await move();
+          } catch (error) {
+            const {status} = error as Refusal;
+            if (moved && status && status < 500 && status !== 429) {
+              try { await save({action: 'edit', uuid, changes: before, before: changes}, project); }
+              catch (failure) { if (undo) offer([note.text]); throw failure; }
+            }
+            throw error;
+          }
           started = false;
         },
       };

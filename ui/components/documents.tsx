@@ -4,7 +4,7 @@ import { Ellipsis, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { useAway } from './controls';
 import { Act } from './choose';
-import { age, paper, useDesk, type Naming, type Replay } from './desk';
+import { age, documentPositions, paper, useDesk, type Naming, type Replay } from './desk';
 import { Calm, carried, carry, Fold, Row, Section, useBelow } from './list';
 import { archived, place, placePath, recordKey, useProjects, type RecordItem, type Snapshot } from './model';
 import { Mark } from './rows';
@@ -27,15 +27,17 @@ export function useSections(id?: string) {
   const moved = (i: RecordItem, groupTitle?: string) => ({...i, groupTitle, ...(!groupTitle && i.place !== undefined && {place: null})});
   async function write(sections: string[], text: string, from?: string, to?: string, silent = false) {
     writes.current++;
-    const papers = from ? inside.filter(i => i.groupTitle === from) : [];
-    const places = new Map(papers.map(i => [recordKey(i), i.place]));
-    const save = (sections: string[], from?: string, to?: string) => post('/api/projects', {action: 'sections', project: id, sections,
+    const membersOf = (items: RecordItem[], name?: string) => name ? items.filter(i => i.project === id && paper(i) && i.groupTitle === name) : [];
+    let papers = membersOf(inside, from);
+    const save = (sections: string[], prior: string[], members: RecordItem[], from?: string, to?: string) => post('/api/projects', {
+      action: 'sections', project: id, sections, before: {sections: prior, documents: documentPositions(members)},
       renamed: from ? {[from]: to ?? null} : {}, ...(project!.scope && {team: workspace(project!.scope)!.version})});
     function replay(before: string[], after: string[], old?: string, name?: string): Replay {
+      const places = new Map(papers.map(i => [recordKey(i), i.place ?? null]));
       // Only the documents that lost their section belong in it again, not everything under No section.
-      let added = false;
+      let attempted = false, added = false;
       const back = !old && name && papers.length ? restore(papers.map(i => moved(i)), papers, async () => {
-        if (!added) await save(after);
+        if (!added) await save(after, before, []);
         added = true;
       }) : undefined;
       // A deleted section comes back in several writes. Don't show its contents until they are back.
@@ -46,18 +48,30 @@ export function useSections(id?: string) {
       }, async send(data) {
         // The server replaces the whole list and moves every document with the old name.
         const current = data.projects.find(p => p.id === id)?.sections;
-        const members = old ? data.items.filter(i => i.project === id && paper(i) && i.groupTitle === old) : [];
-        if (JSON.stringify(current) !== JSON.stringify(added ? after : before) || old && (members.length !== papers.length ||
-            members.some(i => !places.has(recordKey(i)) || !name && i.place !== places.get(recordKey(i))))) {
+        const members = membersOf(data.items, old);
+        if (attempted && JSON.stringify(current) === JSON.stringify(after)) {
+          if (!back) { attempted = false; return; }
+          added = true;
+        } else if (added || JSON.stringify(current) !== JSON.stringify(before) || old && (members.length !== papers.length ||
+            members.some(i => !places.has(recordKey(i)) || !name && (i.place ?? null) !== places.get(recordKey(i))))) {
           throw Object.assign(new Error('Sections changed elsewhere. The newer changes were kept.'), {status: 409});
         }
-        if (!back) return save(after, old, name);
-        await back.send(data);
-        added = false;
+        attempted = true;
+        if (back) await back.send(data);
+        else await save(after, before, members, old, name);
+        attempted = added = false;
       }};
     }
     const undo = replay(sections, list, to, from), redo = replay(list, sections, from, to);
-    const saving = change(redo.apply!, () => save(sections, from, to));
+    const saving = change(redo.apply!, async data => {
+      // A reorder shown just before the deletion may have failed in the meantime.
+      if (from) {
+        papers = membersOf(data.items, from);
+        Object.assign(undo, replay(sections, list, to, from));
+        Object.assign(redo, replay(list, sections, from, to));
+      }
+      await save(sections, list, papers, from, to);
+    });
     track(text, saving, undo, redo, {wait: true, silent});
     try { await saving; return true; }
     catch (error) { show({text: (error as Error).message, alert: true}); }

@@ -1,6 +1,7 @@
 // The project list as the person keeps it: the team's order and groups with their own changes, and what stays out of sight.
 import { createContext, useContext, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronRight, Ellipsis, Lock, Wrench } from 'lucide-react';
+import { repositoryName } from '../project-model.mjs';
 import type { Guidance } from './about';
 import { Pop, Tip } from './controls';
 import { day, isLive, open, time, useDesk, waiting, working, type Replay } from './desk';
@@ -89,10 +90,19 @@ const valueOf = (value: unknown) => JSON.stringify(value, (_, v) => {
   if (typeof v.text === 'string') v = {mandatory: false, roles: [], ...v};
   return Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]]));
 });
-type Details = {before?: {name: string; description: string}; guidance?: Guidance | null; load?: () => Promise<Guidance | null>};
+type Details = {before?: {name: string; description: string}; raw?: string; guidance?: Guidance | null; load?: (changed?: boolean) => Promise<Guidance | null>};
+
+// The server normalizes an address on addition or edit, but takes the stored name on removal.
+function transport(patch: Said, raw?: string): Said {
+  if (!patch.repos) return patch;
+  const [[key, value]] = Object.entries(patch.repos);
+  if (!value || !raw && repositoryName(key) === key) return patch;
+  const address = raw ?? (repositoryName(key + '.git') === key ? key + '.git' : 'git@' + key.replace('/', ':') + '.git');
+  return {repos: {[address]: value}};
+}
 
 // Each part says what changed if the next one is refused. A retry can then resume at the first unsaved part.
-function parts(data: Snapshot, {make, drop, into = [], order = {}, still = {}}: Move) {
+function parts(data: Snapshot, {make, drop, into = [], order = {}, still = {}}: Move, replay = false) {
   const homes = new Map(into), bodies: [object, string, Move][] = [];
   if (make) {
     const {id, name, description, rules} = make;
@@ -100,7 +110,12 @@ function parts(data: Snapshot, {make, drop, into = [], order = {}, still = {}}: 
     // Local creation starts with no rules, even when bringing a group back.
     if (Object.keys(rules).length) bodies.push([{action: 'group', id, rules}, id, {make}]);
   }
-  if (drop) bodies.push([{action: 'group', id: drop, remove: true}, drop, {drop}]);
+  if (drop) {
+    const group = replay && data.groups?.find(g => g.id === drop);
+    const before = group && !group.scope ? {name: group.name, description: group.description, rules: group.rules,
+      projects: data.projects.filter(p => p.group === drop).map(p => p.id).sort()} : undefined;
+    bodies.push([{action: 'group', id: drop, remove: true, before}, drop, {drop}]);
+  }
   if (!make) for (const [project, group] of into) bodies.push([{action: 'regroup', project, group}, project, {into: [[project, group]]}]);
   // Each place is kept where its project is. They go last: when the rest is refused, the list stays as it was.
   for (const [scope, ids] of Map.groupBy(Object.keys({...order, ...still}), scopeOf)) {
@@ -137,14 +152,22 @@ function moveReplay(start: Snapshot, next: Move, reverse: Move): Replay {
     const p = data.projects.find(p => p.id === id);
     return p || data.groups?.some(g => g.id === id) ? [p?.group, follows(data, id) ? null : data.order?.[id]] : null;
   }));
-  const details = (g: Group) => valueOf([g.name, g.description, g.rules, g.logo?.src, !!g.personal]);
+  const details = (g: Group) => valueOf([g.name, g.description, g.rules, g.scope && g.logo?.src, !!g.personal]);
   const initial = positions(start);
-  let done = 0, expected = initial, made: Group | undefined;
-  return {apply: data => moved(data, next), send: async data => {
+  let done = 0, expected = initial, made: Group | undefined, creating: string | undefined;
+  return {settings: next.drop, apply: data => moved(data, next), send: async data => {
+    // The creation may have committed before its answer was lost. Resume only from precisely that intermediate state.
+    if (!done && next.make && creating === positions(data)) {
+      made = {...next.make, rules: {}};
+      expected = creating;
+      done = 1;
+    }
     if (positions(data) !== expected || next.into?.some(([, id]) => id && id !== group && !data.groups?.some(g => g.id === id))) conflict();
     const current = group && data.groups?.find(g => g.id === group), wanted = done ? made : reverse.make;
     if (current && (!wanted || details(current) !== details(wanted) || data.projects.filter(p => p.group === group).length !== (next.make ? next : reverse).into?.length)) conflict();
-    await sendParts(data, parts(data, next).slice(done), part => {
+    const bodies = parts(data, next, true);
+    if (!done && next.make) creating = positions(moved(data, bodies[0][2]));
+    await sendParts(data, bodies.slice(done), part => {
       done++;
       made = part.make ?? made;
       data = moved(data, part);
@@ -153,18 +176,20 @@ function moveReplay(start: Snapshot, next: Move, reverse: Move): Replay {
     if (next.drop && place.group === next.drop) navigate('/');
     done = 0;
     made = undefined;
+    creating = undefined;
     expected = initial;
   }};
 }
 
 // Only the changed fields, or one entry by its key. An empty note is a link; null means no link.
-function fields(p: Project, patch: Said, guidance?: Guidance | null): Said {
+function fields(p: Project, patch: Said, guidance?: Guidance | null, fresh = false): Said {
   if (patch.uses) {
     const [id] = Object.keys(patch.uses);
     return {uses: {[id]: p.related?.includes(id) ? p.usesFor?.[id] ?? '' : null}};
   }
   if (patch.repos) {
-    const [key] = Object.keys(patch.repos), repo = guidance?.repos.find(r => r.repo === key) ?? p.links?.find(link => link.title === key);
+    const [key] = Object.keys(patch.repos), entry = guidance?.repos.find(r => r.repo === key);
+    const repo = fresh && guidance ? entry : p.links?.find(link => link.title === key) ?? entry;
     return {repos: {[key]: repo ? {role: repo.role ?? ''} : null}};
   }
   if (patch.rules) {
@@ -177,16 +202,16 @@ function fields(p: Project, patch: Said, guidance?: Guidance | null): Said {
 }
 
 function fieldReplay(action: 'project' | 'group', id: string, expected: Said, next: Said, load?: Details['load']): Replay {
-  return {send: async data => {
+  return {settings: id, send: async data => {
     const current = (action === 'project' ? data.projects : data.groups)?.find(p => p.id === id);
     if (!current || current.readOnly || Object.keys(next.uses ?? {}).some(to => !data.projects.some(p => p.id === to))) conflict();
     // The snapshot omits team rules and can omit a repository that is not a web link. Never fall back to the sidebar cache here.
     const guidance = await load?.();
     if (guidance === null) throw new Error('Could not check the latest changes. Try again.');
-    if (valueOf(fields(current, expected, guidance)) !== valueOf(expected)) conflict();
+    if (valueOf(fields(current, expected, guidance, true)) !== valueOf(expected)) conflict();
     const before = !current.scope && action === 'project' && ('name' in next || 'description' in next) ? {name: current.name, description: current.description} : undefined;
-    await write(data, {action, id, ...next, before}, id);
-    await load?.();
+    await write(data, {action, id, ...transport(next), before}, id);
+    await load?.(true);
   }};
 }
 
@@ -245,15 +270,21 @@ function useShelfState() {
   }
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;
   const send = (next: Move, run: typeof change = change) => {
-    const bodies = parts(data, next);
-    return run(data => moved(data, next), () => sendParts(data, bodies), bodies.length > 1);
+    let start: Snapshot = data;
+    const saving = run(data => moved(data, next), before => {
+      start = before;
+      return sendParts(before, parts(before, next));
+    }, parts(data, next).length > 1);
+    return {saving, get start() { return start; }};
   };
-  function trackMove(text: string, saving: Promise<unknown>, next: Move, back: Move, about: (string | null | undefined)[], silent = false) {
-    const undo = moveReplay(moved(data, next), back, next), redo = moveReplay(data, next, back);
+  function trackMove(text: string, request: ReturnType<typeof send>, next: Move, reverse: (before: Snapshot) => Move, about: (string | null | undefined)[], silent = false) {
+    const preview = reverse(data), undo = moveReplay(moved(data, next), preview, next), redo = moveReplay(data, next, preview);
+    // Earlier moves may have been refused. The screen is only a preview; go back to the positions actually saved.
     // In the initial move, membership goes first, then ranks by workspace. A refused rank is not part of the step.
-    const saved = saving.catch(error => {
-      if (!error.partly) return false;
-      for (const id of error.unsaved) {
+    const saved = request.saving.then(() => [], error => error.partly ? error.unsaved : undefined).then(unsaved => {
+      if (!unsaved) return false;
+      const before = request.start, back = reverse(before);
+      for (const id of unsaved) {
         delete next.order?.[id];
         delete next.still?.[id];
         if (!scopeOf(id) || !next.into?.some(([project]) => project === id) && !back.into?.some(([project]) => project === id)) {
@@ -261,8 +292,8 @@ function useShelfState() {
           delete back.still?.[id];
         }
       }
-      Object.assign(undo, moveReplay(moved(data, next), back, next));
-      Object.assign(redo, moveReplay(data, next, back));
+      Object.assign(undo, moveReplay(moved(before, next), back, next));
+      Object.assign(redo, moveReplay(before, next, back));
     });
     return track(text, saved, undo, redo, {wait: true, silent, about});
   }
@@ -281,16 +312,22 @@ function useShelfState() {
     const fitting = Object.fromEntries((rest.into ?? []).filter(([id]) => ranks[id] !== undefined).map(([id]) => [id, ranks[id]]));
     const next = {...rest, ...placing({...standing, ...fitting, ...places}, chosen)};
     // What followed the team's order goes back to following it, wherever its owner has put it meanwhile.
-    const was = Object.fromEntries(Object.keys({...next.still, ...next.order}).filter(id => id !== next.make?.id).map(id => [id, order[id] === undefined || follows(data, id) ? null : order[id]]));
-    const back: Move = {...placing(was, [...chosen, ...Object.keys(was).filter(id => was[id] === null)]), drop: next.make?.id,
-      into: (next.into ?? []).filter(([id]) => !next.make || projectFor(id)?.group || projectFor(id)?.teamGroup).map(([id]) => [id, projectFor(id)?.group ?? null])};
+    const affected = Object.keys({...next.still, ...next.order}).filter(id => id !== next.make?.id);
+    const back = (before: Snapshot): Move => {
+      const was = Object.fromEntries(affected.map(id => [id, follows(before, id) ? null : before.order?.[id] ?? null]));
+      const prior = (id: string) => before.projects.find(p => p.id === id);
+      return {...placing(was, [...chosen, ...affected.filter(id => was[id] === null)]), drop: next.make?.id,
+        into: (next.into ?? []).filter(([id]) => !next.make || prior(id)?.group || prior(id)?.teamGroup).map(([id]) => [id, prior(id)?.group ?? null])};
+    };
     const about = [...chosen, ...(next.into ?? []).flatMap(([id, group]) => [group, projectFor(id)?.group])];
-    if (!next.make && !next.into?.length && !Object.keys(was).length) return;
-    const saving = send(next);
-    const notice = trackMove(text ?? (projectFor(chosen[0]) ? 'Project moved' : 'Group moved'), saving, next, back, about);
+    if (!next.make && !next.into?.length && !affected.length) return;
+    const request = send(next);
+    const notice = trackMove(text ?? (projectFor(chosen[0]) ? 'Project moved' : 'Group moved'), request, next, back, about);
     naming.current = next.make ? next : undefined;
     moving.current = notice;
-    saving.catch(error => error.partly ? show({...notice, text: error.message, alert: true}) : failed(error))
+    request.saving.catch(error => {
+      if (moving.current === notice) error.partly ? show({...notice, text: error.message, alert: true}) : failed(error);
+    })
       .finally(() => { if (moving.current === notice) moving.current = undefined; });
   }
   // The ranks in a group start from its own, so projects that leave it when its owner deletes it stay near its place.
@@ -376,15 +413,15 @@ function useShelfState() {
     // Refused, it comes back with its settings, but not over what the person went on to meanwhile.
     if (!onPage) addEventListener('focusin', ({target}) => { if (!(target as Element).closest('.o-setup')) set(undefined); }, {signal: answered.signal});
     const next = {drop: id, team, still: {...still, ...room.still}, order: {...own, ...back, ...(same && all(out, null)), ...room.order}};
-    const saving = send(next, onPage ? settled : change), group = nodeOf(id)!.group!;
+    const request = send(next, onPage ? settled : change), group = nodeOf(id)!.group!;
     let notice: ReturnType<typeof track> | undefined;
     // Reusing the operation recovers the id, and on this computer the logo stored under it. Cloud can only create a personal group without a logo.
     if (/(?:^|:)g-[a-f0-9]{32}$/.test(id) && (!group.scope || group.personal && !group.logo?.src && list.length <= 500)) {
-      const was = Object.fromEntries([id, ...Object.keys({...next.still, ...next.order})].map(one => [one, follows(data, one) ? null : order[one] ?? null]));
-      const restore: Move = {make: group, into: list.map(p => [p.id, id]), order: was};
-      notice = trackMove('Group deleted', saving, next, restore, [id], !!pending);
+      const restore = (before: Snapshot): Move => ({make: before.groups?.find(g => g.id === id), into: before.projects.filter(p => p.group === id).map(p => [p.id, id]),
+        order: Object.fromEntries([id, ...Object.keys({...next.still, ...next.order})].map(one => [one, follows(before, one) ? null : before.order?.[one] ?? null]))});
+      notice = trackMove('Group deleted', request, next, restore, [id], !!pending);
     }
-    return saving.catch(error => {
+    return request.saving.catch(error => {
       // Refused, the group stays, so a move of it, into it or out of it can be undone after all.
       const move = error.partly ? notice : previous;
       if (move || error.partly || !form.current?.closest('[data-open]')) show({...move, text: !error.partly && move ? error.message.replace(/\.?$/, '. ') + (move.action ?? move.text) : error.message, alert: true});
@@ -392,20 +429,21 @@ function useShelfState() {
     }).finally(() => { answered.abort(); leaving.current.delete(id); });
   }
   /** Shows a change once it is saved. The form of a rule or a repository moves in the page with what it adds, so shown at once it would lose its words to a refusal. */
-  function settled<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>, asks?: boolean) {
+  function settled<T>(apply: (data: Snapshot) => Snapshot, send: (before: Snapshot) => Promise<T>, asks?: boolean) {
     let done = false;
-    return change(data => done ? apply(data) : data, async () => { const result = await send(); done = true; return result; }, asks);
+    return change(data => done ? apply(data) : data, async before => { const result = await send(before); done = true; return result; }, asks);
   }
 
-  function remember(action: 'project' | 'group', p: Project, said: Said, saving: Promise<unknown>, {guidance, load}: Details = {}) {
-    const was = fields(p, said, guidance), {id} = p, [key] = Object.keys(said.uses ?? said.repos ?? said.rules ?? {});
+  function remember(action: 'project' | 'group', p: Project, said: Said, was: Said, saving: Promise<unknown>, load?: Details['load']) {
+    const {id} = p, [key] = Object.keys(said.uses ?? said.repos ?? said.rules ?? {});
     const after = said.repos?.[key] ? {repos: {[key]: {role: said.repos[key].role ?? ''}}} :
       action === 'project' && p.scope && said.description !== undefined && !said.description.trim() ? {...said, description: ''} : said;
     if (valueOf(was) === valueOf(after)) return;
     const note = !!said.uses && said.uses[key] !== null && was.uses![key] !== null;
     const text = said.uses ? (note ? 'Link updated' : (said.uses[key] === null ? 'No longer linked to ' : 'Linked to ') + projectFor(key)!.name) :
       said.rules ? 'Rule ' + (!said.rules[key] ? 'removed' : was.rules![key] ? 'updated' : 'added') :
-      said.repos ? 'Repository ' + (!said.repos[key] ? 'removed' : was.repos![key] ? 'updated' : 'added') : 'Saved';
+      said.repos ? 'Repository ' + (!said.repos[key] ? 'removed' : was.repos![key] ? 'updated' : 'added') :
+      (action === 'group' ? 'Group ' : 'Project ') + Object.keys(said).join(' and ') + ' changed';
     const about = key ? [id, id + ' ' + key] : [id];
     // A link's first explanation supersedes the corresponding Undo, without another message.
     const silent = note && !was.uses![key];
@@ -414,22 +452,29 @@ function useShelfState() {
   }
 
   function edit(id: string, patch: Pick<Said, 'rules' | 'name' | 'description'>, rail?: boolean) {
-    const {rules, ...said} = patch, group = data.groupFor(id)!;
+    const {rules, ...said} = patch, group = data.groupFor(id)!, was = fields(group, patch);
     const saving = (rules ? settled : change)(data => ({...data, groups: data.groups?.map(g => g.id !== id ? g : {...g, ...said, rules: merged(g.rules, rules)})}),
-      () => write(data, {action: 'group', id, ...patch}, id));
+      before => {
+        Object.assign(was, fields(before.groups?.find(g => g.id === id) ?? group, patch));
+        return write(before, {action: 'group', id, ...patch}, id);
+      });
     // Naming the new group in the form that opened with it is part of making it. Redo brings it back by that name.
     const creating = naming.current;
     naming.current = undefined;
     if (rail && said.name && creating?.make?.id === id) return saving.then(() => { creating.make = {...creating.make!, ...said}; });
-    remember('group', group, patch, saving);
+    remember('group', group, patch, was, saving);
     return saving;
   }
 
   function amend(p: Project, said: Said, details: Details = {}) {
+    const was = fields(p, said, details.guidance);
     const saving = (said.rules || said.repos ? settled : change)(data => ({...data, projects: data.projects.map(one => one.id === p.id ? amended(one, said) : one)}),
-      () => write(data, {action: 'project', id: p.id, ...said, before: details.before}, p.id));
-    remember('project', p, said, saving, details);
-    return saving.then(() => details.load?.());
+      before => {
+        Object.assign(was, fields(before.projects.find(one => one.id === p.id) ?? p, said, details.guidance));
+        return write(before, {action: 'project', id: p.id, ...transport(said, details.raw), before: details.before}, p.id);
+      });
+    remember('project', p, said, was, saving, details.load);
+    return saving.then(() => details.load?.(true));
   }
 
   /** The teams whose order this person's list differs from. The owner sets it for everyone, and whoever there is one for can go back to it. */
@@ -452,7 +497,7 @@ function useShelfState() {
     projects: data.projects.map(p => p.scope === scope ? {...p, group: p.teamGroup ?? undefined} : p)}), () => write(data, {action: 'order', reset: true}, 'team:' + scope + ':'));
   // A project outside any group would read as part of the group above it, so those stand first.
   const lines = [...shown.filter(n => !n.group), ...shown.filter(n => n.group)];
-  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, isLeaving: (id: string) => leaving.current.has(id), settings, setSettings, stays};
+  return {main: lines, rest, all: entries as Entry[], own, share, reset, nodeOf, siblings, isPlaced: (id: string) => ids.includes(id), canMove, fits, put, enter, group, leave, keep, hide, step, edit, amend, remove, isLeaving: (id: string) => leaving.current.has(id), creating: naming.current?.make?.id, settings, setSettings, stays};
 }
 
 const ShelfContext = createContext<ReturnType<typeof useShelfState>>(null!);

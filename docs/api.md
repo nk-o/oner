@@ -218,7 +218,7 @@ Changes to `POST /api/projects`:
 | `group` | `operation`, `name`, `description?`, `projects?` makes a group and answers its `id`, which ends in `g-` and the digits of `operation`. With `id` it changes `name`, `description` or `rules`, where a rule given by its name is added or replaced and `null` removes it. `remove: true` deletes the group and leaves its projects; those of the team's group take its place in `teamOrder`. A new team group is personal; one of the workspace answers 403 to anyone but the owner | both |
 | `regroup` | `project`, and `group`: the group to put it in, or `null` to take it out; in a team, in the member's own list | both |
 | `sections` | `project`, `sections`: every section in its new order, and `renamed`: by the name of each one left out, the section its documents go to or `null` for none. One left out without that, such as a section someone added meanwhile, answers 409 | both |
-| `documents` | `project`, and `places`: a number or `null` by the uuid of a document; the others keep theirs. A document that is not in the project answers 400 and nothing changes | both |
+| `documents` | `project`, and `places`: a number or `null` by the uuid of a document; the others keep theirs. Without `before`, a document that is not in the project answers 400 and nothing changes | both |
 | `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; an `avatar` in a team is the member's own and takes only `image` |
 | `project` | `operation`, `name`, `description?` creates one, and with `id` it changes either; `before` guards a local one. With `id` it also takes `uses` (a note, which may be empty, by the id of a project it uses), `rules` and `repos` (`{ role? }` by repository, such as `github.com/owner/name`), in a team apart from `name` and `description`: an entry given is added or replaced, `null` removes it and the others stay. A repository given without a `role` keeps the one it has. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
@@ -228,6 +228,19 @@ Changes to `POST /api/projects`:
 
 A team change also carries `team`, the workspace `version` from the snapshot, so a page loaded
 for one account never writes as another. Oner Cloud answers only team changes.
+
+The following changes also accept an optional `before`. The server compares it when saving.
+A mismatch answers 409 and saves none of the change.
+
+- `note` edit or deletion: `{ text?: string, done?: boolean }`. Only the fields given must match.
+- `documents`: `{ groupTitle: string | null, place: number | null }` by uuid for exactly the documents
+  named in `places`. Use `null` for no section or no place.
+- `sections`: `{ sections: string[], documents }`. The previous `sections` must match in order.
+  `documents` gives the same pair by uuid for every visible document and reference in the sections
+  named by the keys of `renamed`, including archived ones, and no others. Use `{}` for an addition or
+  reorder. Other members' private documents follow renames but keep a section the writer deletes.
+- `group` deletion on this computer only: `{ name, description, rules, projects: string[] }`. The
+  details and all rules must match, and `projects` must contain the same project ids in any order.
 
 ### Team chats
 
@@ -298,8 +311,8 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `PATCH /api/projects/{id}/entries` | `{ uses?, rules?, repos? }`, each an object by project id, rule name or repository, adds, changes or, with `null`, removes single entries. A repository without a `role` keeps the one it has. Two people changing different ones both keep theirs. A repository another project has answers 409. |
-| `PATCH /api/projects/{id}/sections` | `{ sections, renamed? }`, as the `sections` change above, answers the project with its `sections`. |
-| `PATCH /api/projects/{id}/documents` | `{ places }`, as the `documents` change above, also by a document's id. |
+| `PATCH /api/projects/{id}/sections` | `{ sections, renamed?, before? }`, as the `sections` change above, answers the project with its `sections`. |
+| `PATCH /api/projects/{id}/documents` | `{ places, before? }`, as the `documents` change above. `places` also accepts a document's id; `before` always uses uuids. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
 | `GET /api/groups`, `POST /api/groups` | The groups the member sees; `{ operation, name, purpose?, projects? }` makes a personal one. |
 | `PATCH /api/groups/{id}`, `DELETE /api/groups/{id}`, `POST /api/groups/{id}/logo?name=logo.png` | `{ name?, purpose?, rules? }` changes a group, `rules` by name with `null` for one to remove; a PNG body replaces its logo. A personal group is its member's to change and takes no `rules`; the workspace's is its owner's. Deleting the workspace's gives its projects its place in the workspace's order, and forgets the ranks members gave inside it. |
@@ -312,7 +325,7 @@ loopback redirect; the authorization server describes itself at
 | `POST /api/records/{uuid}/comments` | `{ operation, text, agentActivity?, executor?, question?, answerTo?, choice? }`. An agent must give `executor`; from a person it is ignored. |
 | `POST /api/records/{uuid}/comments/import` | `{ operation, text, client, executor?, agentActivity?, question?, answerTo? }` brings over a comment an agent wrote on this computer, as `move` copies its project. Only the app may send it, not an agent or a page in a browser, and only into a project the member made and alone can see; anything else answers 403. |
 | `GET /api/next`, `POST /api/next`, `DELETE /api/next/{uuid}` | The member's Next as `{ next: [uuid] }`; `{ record, after? }` puts a record there or moves it. |
-| `GET /api/notes`, `POST /api/notes`, `PATCH /api/notes/{id}`, `DELETE /api/notes/{id}` | The member's notes; `{ operation, text, done?, createdAt? }` adds one, with the last two to bring back a deleted note, `{ text?, done? }` changes it. |
+| `GET /api/notes`, `POST /api/notes`, `PATCH /api/notes/{id}`, `DELETE /api/notes/{id}` | The member's notes; `{ operation, text, done?, createdAt? }` adds one, with the last two to bring back a deleted note. `PATCH` takes `{ text?, done?, before? }` and `DELETE` takes no body or the JSON body `{ before }`, as for `note` above. |
 | `POST /api/records/{uuid}/attachments` | `{ operation, name, key }` for an uploaded file or `{ operation, name, url }` for a link. |
 | `GET /api/tasks?project=` | Technical tasks of a project and their attempts. |
 | `POST /api/files?name=`, `GET /files/{key}` | Upload and read files by their SHA-256 key. Without a `Content-Type` the name's extension gives it. |

@@ -126,13 +126,13 @@ function OfProject({project: p}: {project: Project}) {
   const {managing, manage, back} = useManaging();
   const group = groupFor(p.group), ruled = groupFor(ruling(p) ?? undefined), shared = Object.keys(ruled?.rules ?? {}).length, usedBy = projects.filter(o => o.scope === p.scope && o.related?.includes(p.id));
   // Entries of a team project are read apart from the page's data, so they are read again once a change is saved.
-  const save = (said: Parameters<typeof amend>[1]) => amend(p, said, p.scope ? {guidance, load} : undefined);
+  const save = (said: Parameters<typeof amend>[1], raw?: string) => amend(p, said, {raw, ...(p.scope && {guidance, load})});
   const rules: Record<string, Rule> = p.scope ? Object.fromEntries(guidance?.rules.map(({key, ...rule}) => [key, rule]) ?? []) : p.rules ?? {}, own = Object.keys(rules).length;
   const repos: Repository[] = [...(p.links ?? []).map(link => ({name: link.title, ...link})), ...(guidance?.repos ?? []).filter(r => !p.links?.some(link => link.title === r.repo)).map(r => ({name: r.repo, role: r.role}))];
   // When the trigger disappears the popover returns focus to an unrelated button. Go on from the plus instead.
   const adder = useRef<HTMLButtonElement>(null);
-  const saveRepo: SaveRepository = async change => {
-    await save({repos: change});
+  const saveRepo: SaveRepository = async (change, raw) => {
+    await save({repos: change}, raw);
     if (!repos.length || Object.values(change).includes(null)) requestAnimationFrame(() => adder.current?.focus({preventScroll: true}));
   };
   if (managing) return <Manage project={p} writable={writable} telling={managing === 'purpose'} done={() => manage(undefined)}/>;
@@ -147,10 +147,10 @@ function OfProject({project: p}: {project: Project}) {
       {p.description && <p>{p.description}</p>}
       {seen && <span className="o-private"><Glyph name={seen.length ? 'team' : 'lock'} size={14}/>{seen.length ? 'Shared with ' + seen.map(m => m.name).join(', ') : 'Only you see it'}</span>}</Named>
     <Switches/><AtWork/><Plans project={p}/>
-    <Repositories list={repos} adder={adder} save={writable ? saveRepo : undefined}/>
+    <Repositories list={repos} adder={adder} save={writable && guidance !== null ? saveRepo : undefined}/>
     {(hasRules || !!tied || guidance === null || !!guidance?.tasks.length) && <Part>
       {writable && !p.description && <Missing label="Say what this project is for" aria-expanded={false} onClick={() => manage('purpose')}/>}
-      {writable && !repos.length && <RepositoryCard list={repos} save={saveRepo} trigger={<Missing ref={adder} label="Add a repository"/>}/>}
+      {writable && guidance !== null && !repos.length && <RepositoryCard list={repos} save={saveRepo} trigger={<Missing ref={adder} label="Add a repository"/>}/>}
       {(writable || !!tied) && <More icon="linked" title="Linked projects" count={tied}><Linked project={p} usedBy={usedBy} writable={writable}/></More>}
       {guidance === null && <p role="alert">Could not read the rules for agents. Reload the page to try again.</p>}
       {hasRules && (guidance !== null || inherited) && <More icon="rules" title="Rules for agents" count={own + shared}>

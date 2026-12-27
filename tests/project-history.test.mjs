@@ -124,19 +124,39 @@ test('Redo restores More, the order and the same named group; a partial restorat
   await button('Delete group').click();
   await button('Delete').click();
   await page.getByText('Group deleted', { exact: true }).waitFor();
-  let refuse = true;
+  let refuse = true, lost = true, guard;
   await page.route('**/api/projects', route => {
-    if (!refuse || !route.request().postDataJSON()?.rules) return route.fallback();
+    const body = route.request().postDataJSON();
+    if (body?.remove) guard = body.before;
+    if (lost && body?.action === 'group' && !body.id) {
+      lost = false;
+      write(body);
+      return route.abort();
+    }
+    if (!refuse || !body?.rules) return route.fallback();
     refuse = false;
     return route.abort();
   });
   await button('Undo').click();
-  await page.locator('.o-toast[role=alert]', { hasText: 'Only a part' }).waitFor();
+  const retry = page.locator('.o-toast[role=alert] button', { hasText: 'Undo' });
+  await retry.click();
+  await retry.waitFor();
   assert.deepEqual(group().rules, {});
   await travel();
   assert.deepEqual([group(), saved().group, projects().order], [{ ...original, rules }, original.id, ranks]);
-  await travel('Redo');
+  await menu(original.id, 'Group settings');
+  const purpose = settings.getByLabel('What these projects are for');
+  await purpose.fill('Not saved yet');
+  await button('Redo').click();
+  await page.getByText('Save or cancel your changes first.').waitFor();
+  assert.equal(await purpose.inputValue(), 'Not saved yet');
+  assert.equal(group().description, 'Grow flowers');
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+Shift+z');
+  await button('Undo').waitFor();
   assert.equal(group(), undefined);
+  assert.deepEqual(guard, { name: original.name, description: original.description, rules, projects: [garden] });
   await travel();
   write({ action: 'regroup', operation: crypto.randomUUID(), project: 'personal', group: original.id });
   await button('Redo').click();
@@ -187,4 +207,103 @@ test('a Cloud rule keeps its roles; a change to those roles in the workspace blo
   await button('Undo').click();
   await page.locator('.o-toast[role=alert]').waitFor();
   assert.deepEqual(rule.roles, ['owner']);
+});
+
+test('Undo of More returns to the saved rank, not the rejected move that was on screen', { skip: !chromium }, async t => {
+  const { page, garden, open, menu, slow, held, until, travel, projects, write } = await desk(t, 17836);
+  const { id } = write({ action: 'project', operation: crypto.randomUUID(), name: 'Beds' });
+  write({ action: 'order', order: { [garden]: 1, [id]: 2 } });
+  await open();
+  await slow(route => route.abort());
+  await menu(garden, 'Move down');
+  await until(() => held.release);
+  await menu(garden, 'Keep under More');
+  held.release();
+  await until(() => projects().order[garden] === 'more');
+  await page.getByText('Kept under More', { exact: true }).waitFor();
+  await travel();
+  assert.equal(projects().order[garden], 1);
+});
+
+test('an explanation sent during a failed link creates the whole link and Undo removes it', { skip: !chromium }, async t => {
+  const { page, garden, open, slow, held, until, saved, button, write } = await desk(t, 17837);
+  const { id } = write({ action: 'project', operation: crypto.randomUUID(), name: 'Tools' });
+  await open('/project/' + garden);
+  await button('Linked projects').click();
+  await button('Add a project it uses').click();
+  await page.locator('.o-find input').fill('Tools');
+  await slow(route => route.abort());
+  await page.keyboard.press('Enter');
+  await until(() => held.release);
+  const note = page.locator('.o-write-link input');
+  await note.fill('Check tools');
+  await note.press('Enter');
+  held.release();
+  await until(() => saved().usesFor?.[id] === 'Check tools');
+  await note.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await button('Redo').waitFor();
+  assert.equal(saved().related, undefined);
+});
+
+test('an SSH host and a repository name ending in .git survive adding, editing, removal and replay', { skip: !chromium }, async t => {
+  const { page, garden, open, saved, travel, button } = await desk(t, 17838);
+  await open('/project/' + garden);
+  for (const [raw, key] of [['git@intranet:acme/widget.git', 'intranet/acme/widget'], ['github.com/Acme/Widget.git.git', 'github.com/acme/widget.git']]) {
+    await button('Add a repository').click();
+    await page.getByLabel('Repository', { exact: true }).fill(raw);
+    await button('Save').click();
+    await travel();
+    assert.deepEqual(saved().links, []);
+    await travel('Redo');
+    await button('Edit ' + key).click();
+    await page.getByLabel('What it holds').fill('Tools');
+    await button('Save').click();
+    await button('Edit ' + key).click();
+    await button('Remove').click();
+    await travel();
+    assert.deepEqual(saved().links.map(r => [r.title, r.role]), [[key, 'Tools']]);
+    await travel('Redo');
+  }
+});
+
+test('a combined save separates access from Undo, and a failed Cloud refresh cannot leave editable stale guidance', { skip: !chromium }, async t => {
+  const { page, open, button, travel } = await desk(t, 17839);
+  const scope = 'a'.repeat(64), id = `team:${scope}:p-1234567890`, repo = 'github.com/acme/tools';
+  const link = { title: repo, url: 'https://' + repo, role: 'Current role' };
+  const project = { id, name: 'Orchard', scope, shared: true, members: null, links: [link] };
+  const team = { name: 'Farm', version: 'test', writer: 'Alex', people: ['Alex'], avatars: {}, memberId: 'alex', members: [{ id: 'alex', name: 'Alex' }] };
+  const data = { cloud: 'signed_in', me: 'Alex', projects: [project], items: [], people: [], projectAliases: {}, workspaces: { [scope]: team } };
+  let access = 0, changed = false, fail = true;
+  await page.route(url => url.pathname === '/api/projects', route => {
+    const body = route.request().postDataJSON();
+    if (!body) return route.fulfill({ json: data });
+    if (body.action === 'access') { access++; project.members = ['alex']; }
+    if (body.name) project.name = body.name;
+    if (body.repos) { changed = true; link.role = body.repos[repo].role; }
+    return route.fulfill({ json: { id } });
+  });
+  await page.route('**/api/workspace?*', route => {
+    if (changed && fail) { fail = false; return route.abort(); }
+    return route.fulfill({ json: { repos: [{ repo, role: changed ? link.role : 'Stale role' }], tasks: [], rules: [{ key: 'check', text: 'Check tools' }] } });
+  });
+  await open('/?project=' + id);
+  await page.getByRole('button', { name: /^Rules for agents ?1$/ }).waitFor();
+  await button('Project settings').click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Forest');
+  await page.getByText('Only me', { exact: true }).click();
+  await button('Save changes').click();
+  await page.locator('.o-toast', { hasText: /Project name changed.*Access changed/ }).waitFor();
+  await travel();
+  assert.deepEqual([project.name, project.members, access], ['Orchard', ['alex'], 1]);
+  await page.getByText('Undone: Project name changed', { exact: true }).waitFor();
+  await button('Edit ' + repo).click();
+  await page.getByLabel('What it holds').fill('New role');
+  await button('Save').click();
+  await page.getByText('Could not read the rules for agents.', { exact: false }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /Rules for agents|Edit github.com/ }).count(), 0);
+  await travel();
+  assert.equal(link.role, 'Current role');
+  await button('Edit ' + repo).waitFor();
 });

@@ -26,8 +26,8 @@ type Target = { project?: Project; group?: Group; name: string; current?: ImageR
 // without resizing it or re-encoding it through the preview canvas.
 async function logoBytes(logo?: ImageRef) {
   if (!logo?.src) return null;
-  const response = await fetch(logo.src);
-  if (!response.ok) throw new Error('Could not read the logo. Try again.');
+  const response = await fetch(logo.src).catch(() => null);
+  if (!response?.ok) throw new Error('Could not read the logo. Try again.');
   const blob = await response.blob();
   if (blob.type !== 'image/png' || blob.size > 1024 * 1024) return;
   return new Promise<string>((resolve, reject) => {
@@ -41,7 +41,7 @@ async function logoBytes(logo?: ImageRef) {
 export function LogoButton({project, group, name, current}: Target) {
   const target = (project ?? group)!;
   const {workspace, workspaceLabel, save} = useProjects();
-  const {track} = useDesk();
+  const {track, show} = useDesk();
   const team = workspace(target.scope);
   const [dialog, setDialog] = useState<{previous:string|null; version?:string; writer?:string}>();
   const [image, setImage] = useState<string|null>();
@@ -81,10 +81,11 @@ export function LogoButton({project, group, name, current}: Target) {
         if (!found || await logoBytes(found.logo) !== from) throw Object.assign(new Error('The logo changed elsewhere. The newer logo was kept.'), {status: 409});
         await write(to, found.logo?.revision ?? null);
       }});
-      const old = await logoBytes(current).catch(() => undefined);
+      const old = await logoBytes(current);
       const saving = write(image, dialog.previous);
       // Cloud can replace a logo but cannot remove the first one.
       if (old !== undefined && old !== image && (!team || old)) track('Logo changed · ' + name, saving, replay(image, old), replay(old, image), {wait: true});
+      else show(null);
       await saving;
       close();
     } catch (e) { setError((e as Error).message); }

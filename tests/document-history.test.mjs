@@ -171,3 +171,34 @@ test('a section replay keeps a newer section order and never takes another docum
   assert.equal(item(later).groupTitle, 'Ideas');
   assert.deepEqual(state()[0], ['Plans', 'Guides', 'Ideas']);
 });
+
+test('section deletion remembers confirmed places and a retry recognizes lost restore responses', { skip: !chromium }, async t => {
+  const { page, menu, state, button, slow, until, held, nextWrite } = await documents(t, 17961);
+  const original = state();
+  await slow(route => route.abort());
+  await menu('Spring', 'Move down');
+  await until(() => held.release);
+  try { await menu('Plans', 'Delete section'); } finally { held.release(); }
+  await until(() => state()[0].length === 1);
+  for (let i = 0; i < 2; i++) {
+    await nextWrite(async route => { assert.ok((await route.fetch()).ok()); await route.abort(); });
+    await page.keyboard.press('Control+z');
+    await page.locator('.o-toast[role=alert] button', { hasText: 'Undo' }).waitFor();
+  }
+  await page.keyboard.press('Control+z');
+  await button('Redo').waitFor();
+  assert.deepEqual(state(), original);
+});
+
+test('a refused new section cannot file a document or leave a phantom section', { skip: !chromium }, async t => {
+  const { page, menu, state, lost, alert } = await documents(t, 17962);
+  const start = state();
+  await lost();
+  await menu('Summer', 'New section');
+  await page.locator('.menu').first().waitFor({ state: 'detached' });
+  await page.keyboard.type('Ideas');
+  await page.keyboard.press('Enter');
+  await alert.waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(state(), start);
+});

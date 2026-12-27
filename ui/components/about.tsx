@@ -46,7 +46,7 @@ export function Note({to, was, drop, save, close}: {to: Project; was: string; dr
 }
 
 export type Repository = {name: string; role?: string; url?: string};
-export type SaveRepository = (repos: Record<string, {role?: string} | null>) => Promise<unknown>;
+export type SaveRepository = (repos: Record<string, {role?: string} | null>, raw?: string) => Promise<unknown>;
 export function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: SaveRepository; close: () => void}) {
   const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), {outdate} = useDesk(), {project} = useProjects(), dirty = !!name || role !== (repo?.role ?? '');
   // Added once more, a repository would lose what is said about it.
@@ -54,7 +54,7 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
     const typed = repo?.name ?? repositoryName(name) ?? name.trim();
     if (!repo && others.includes(typed)) throw new Error('This project already has this repository.');
     // Undo of its removal would put back what was said about it before.
-    await outdate(project!.id + ' ' + typed, () => save({[typed]: value}));
+    await outdate(project!.id + ' ' + typed, () => save({[typed]: value}, repo ? undefined : name.trim()));
     close();
   });
   const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
@@ -70,18 +70,21 @@ export type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; r
 // What was read stays for this visit, so the sidebar stands at once when a person comes back to the project. It is kept apart from the sidebar, because an Undo may be pressed once that has gone or stands anew.
 const known = new Map<string, Guidance & {turn: number} | null | undefined>(), turns = new Map<string, number>(), watchers = new Set<() => void>();
 const watch = (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; };
-/** Reads what a project says. What was read gives way only to a later read, and that it could not be read shows only while nothing was and no read is out. */
-async function read(id: string) {
+// After a write the old values cannot be edited again, even if a delayed read brings them back.
+const invalidated = new Map<string, number>();
+async function read(id: string, changed = false) {
   const turn = (turns.get(id) ?? 0) + 1, keep = (data?: Guidance & {turn: number} | null) => { known.set(id, data); for (const tell of watchers) tell(); };
   turns.set(id, turn);
-  if (known.get(id) === null) keep();
+  if (changed && known.get(id)) invalidated.set(id, turn);
+  if (known.get(id) === null && !invalidated.has(id)) keep();
   const data = await request<Guidance>('workspace?' + new URLSearchParams({project: id.split(':').at(-1)!})).catch(() => null), was = known.get(id);
-  if (data ? turn > (was?.turn ?? 0) : !was && turn === turns.get(id)) keep(data && {...data, turn});
+  const floor = invalidated.get(id) ?? 0;
+  if (data ? turn >= floor && turn > (was?.turn ?? 0) : (!was || was.turn < floor) && turn === turns.get(id)) keep(data && {...data, turn});
   return data;
 }
 /** What a team project says to agents, read anew each time its details open; null when it could not be read. */
 export function useGuidance(project: Project) {
-  const guidance = useSyncExternalStore(watch, () => known.get(project.id)), load = () => read(project.id);
+  const guidance = useSyncExternalStore(watch, () => known.get(project.id)), load = (changed?: boolean) => read(project.id, changed);
   useEffect(() => { if (project.scope) void load(); }, [project.id]);
   return {guidance, load};
 }

@@ -185,11 +185,11 @@ let turn: Promise<unknown> = Promise.resolve();
 // `asks` closing the page would lose something, text its form has already let go or requests still to be
 // sent, so the page asks first.
 let asking = 0;
-export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>, asks = false) {
+export async function change<T>(apply: (data: Snapshot) => Snapshot, send: (before: Snapshot) => Promise<T>, asks = false) {
   if (asks) asking++;
   pendingChanges.push(apply);
   showChanges();
-  const sent = turn.then(send);
+  const sent = turn.then(() => send(saved!));
   turn = sent.catch(() => {});
   try {
     const result = await sent;
@@ -215,7 +215,7 @@ export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () =>
 
 // This person's Next and notes: kept beside the local records, or in Oner Cloud for a team's.
 export type Mine = {action: 'next'; uuid: string; after?: string | null; remove?: boolean} |
-  {action: 'note'; id: string; text?: string; done?: boolean; createdAt?: string; add?: boolean; remove?: boolean};
+  {action: 'note'; id: string; text?: string; done?: boolean; createdAt?: string; add?: boolean; remove?: boolean; before?: {text?: string; done?: boolean}};
 export const saveMine = (body: Mine, scope?: string) =>
   post('/api/projects', {...body, ...(scope && {team: state.data!.workspace(scope)?.version})});
 
