@@ -17,7 +17,8 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   const key = draftKey(version, room.id, thread);
   const [draft, edit] = useState(() => readDraft(key)), {busy, error, send} = useSend();
   const [create, open] = useState<Message>(), unread = useRef(thread ? undefined : room.firstUnread);
-  const [page, set] = useState<History>(), [loading, wait] = useState(false), [failure, fail] = useState('');
+  const [page, set] = useState<History>(), [loading, wait] = useState(false);
+  const [failure, fail] = useState<{message: string; cursor: Cursor; updating: boolean}>();
   const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true);
   const parked = useRef<{page?: History; top: number; revision: number} | null>(null);
   const previousRoot = useRef(beside);
@@ -32,7 +33,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   async function load(cursor: Cursor = {}, updating = false) {
     request.current?.abort();
     const controller = request.current = new AbortController();
-    fail(''); wait(true);
+    fail(undefined); wait(true);
     try {
       const result: History = await call({action: 'history', room: room.id, thread, ...cursor}, controller.signal);
       if (controller.signal.aborted) return;
@@ -73,7 +74,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         return {...result, older: previous.older, messages: [...previous.messages.slice(0, cut), ...result.messages]};
       });
     } catch (error) {
-      if (!controller.signal.aborted) fail((error as Error).message);
+      if (!controller.signal.aborted) fail({message: (error as Error).message, cursor, updating});
     } finally {
       if (request.current === controller) { request.current = null; wait(false); }
     }
@@ -94,7 +95,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         // A direct thread link had no room view to restore.
         if (!saved.page) return void load({around: room.firstUnread ?? (room.latest || undefined)});
         request.current?.abort();
-        fail('');
+        fail(undefined);
         revision.current = saved.revision;
         position.current = {top: saved.top};
         set(saved.page);
@@ -264,7 +265,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     </div>
     <div className="o-chat-write">
       {(away || page?.newer || page && newer) && <button type="button" className="o-chip o-chat-latest" onClick={latest}><ArrowDown size={15}/>{newer && stream?.unread ? 'New messages' : 'Jump to latest'}</button>}
-      {failure && <div role="alert">{failure}<button onClick={() => void load({around: target})}>Retry</button>{target && <button onClick={latest}>Latest messages</button>}</div>}
+      {failure && <div role="alert">{failure.message}<button onClick={() => void load(failure.cursor, failure.updating)}>Retry</button>{target && <button onClick={latest}>Latest messages</button>}</div>}
       <Refused error={error}/>
       <ChatComposer room={room} thread={thread} scope={scope} draft={draft} change={change} busy={busy || !!thread && !page} submit={submit}/>
     </div>

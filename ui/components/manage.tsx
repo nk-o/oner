@@ -74,26 +74,31 @@ function useField<T>(current: T, same: (a: T, b: T) => boolean = Object.is) {
 }
 
 export function Manage({project, node, writable, rail, telling, done}: {project?: Project; node?: Node; writable: boolean; rail?: boolean; telling?: boolean; done: () => void}) {
-  const {workspace, workspaceLabel} = useProjects(), {amend, edit, stays} = useShelf(), {show, toast} = useDesk(), {busy, error, send} = useSend();
+  const {workspace, workspaceLabel} = useProjects(), {amend, edit, stays, creating} = useShelf(), {show, toast} = useDesk(), {busy, error, send} = useSend();
   // Read once the save is over: an Undo that came meanwhile stays.
   const latest = useRef(toast);
   latest.current = toast;
   const teams = useTeams(), id = rail ? 'o-group-' : 'o-its-', group = node?.group, target = project ?? group!, team = workspace(target.scope);
   const shared = !!project && project.members !== undefined && !!team?.members && !team.readOnly;
-  const name = useField(target.name), description = useField(target.description ?? ''), naming = rail && name.was === 'New group';
+  const name = useField(target.name), description = useField(target.description ?? ''), naming = rail && name.was === 'New group' && name.value === name.was;
   const members = useField(project?.members?.filter(id => id !== team?.memberId) ?? null, (a, b) => String(a && a.toSorted()) === String(b && b.toSorted()));
   const said = {...(name.value.trim() !== name.was && {name: name.value.trim()}), ...(description.value !== description.was && {description: description.value})};
   const told = Object.keys(said).length > 0, opened = shared && members.value !== members.was;
   const save = (event: FormEvent) => { event.preventDefault(); void send(async () => {
     if (told) {
-      await (project ? amend(project, said, {name: name.was, description: description.was}) : edit(node!.id, said));
+      await (project ? amend(project, said, {before: {name: name.was, description: description.was}}) : edit(node!.id, said, rail));
       // If access is refused, retry only that change.
       name.reset();
       description.reset();
     }
-    if (opened) await organize({action: 'access', project: project.id, team: team.version, members: members.value});
+    if (opened) {
+      await organize({action: 'access', project: project.id, team: team.version, members: members.value});
+      const notice = latest.current;
+      if (told && notice?.undo && notice.about?.includes(project.id)) {
+        show({...notice, text: `${notice.action}. Access changed separately and won’t be undone.`});
+      } else if (!notice?.pending) show({text: 'Project access changed'});
+    }
     if (!rail) done();
-    if (!latest.current?.undo) show({text: 'Saved'});
   }); };
   return <>{!rail && <header><Tip label="Back"><button type="button" className="o-round" autoFocus={!telling} aria-label="Back" onClick={() => { if (!stays()) done(); }}><ArrowLeft size={18}/></button></Tip></header>}
     <div className="o-ident"><span className="o-big">{project ? <Mark id={project.id}/> : <Cover node={node!}/>}</span>
@@ -102,7 +107,8 @@ export function Manage({project, node, writable, rail, telling, done}: {project?
       {!writable && target.description && <p>{target.description}</p>}
       {project && !shared && <small className="o-location">{!project.scope ? 'Edits and new records stay on this device.' : 'Shared with ' + (workspaceLabel(project.scope) ?? 'your team')}</small>}
     </div>
-    {writable && <form className="o-managing" data-dirty={told || opened ? '' : undefined} onSubmit={save}>
+    {writable && <form className="o-managing" data-dirty={told || opened ? '' : undefined} data-editing={target.id}
+      data-creating={rail && creating === target.id && said.description === undefined ? '' : undefined} onSubmit={save}>
       <section><h3><label htmlFor={id + 'name'}>{rail ? 'Group name' : 'Name'}</label></h3><input id={id + 'name'} className="o-box" value={name.value} maxLength={200} required readOnly={busy} autoComplete="off" autoFocus={naming} onFocus={event => { if (naming) event.target.select(); }} onChange={event => name.change(event.target.value)}/></section>
       <section><h3><label htmlFor={id + 'purpose'}>{project ? 'What it is for' : 'What these projects are for'}</label></h3><textarea id={id + 'purpose'} className="o-box" rows={3} value={description.value} maxLength={5000} readOnly={busy} autoFocus={telling} onChange={event => description.change(event.target.value)}/></section>
       {shared && <Access team={team} scope={target.scope} value={members.value} set={members.change} busy={busy}/>}
@@ -110,7 +116,7 @@ export function Manage({project, node, writable, rail, telling, done}: {project?
       {(told || opened) && <button type="button" className="o-cancel" disabled={busy} onClick={() => { if (!rail) done(); else { name.reset(); description.reset(); } }}>Cancel</button>}
       <Refused error={error}/></form>}
     {node && <GroupAccess node={node} team={team} writable={writable}/>}
-    {rail && group && !group.personal && (writable || !!Object.keys(group.rules).length) && <section className="o-group-rules"><h3>Rules for agents</h3>
+    {rail && group && !group.personal && (writable || !!Object.keys(group.rules).length) && <section className="o-group-rules" data-editing={group.id}><h3>Rules for agents</h3>
       <Rules rules={group.rules} hint="What agents do in every project here" save={writable ? rules => edit(group.id, {rules}) : undefined}/></section>}
     {node && writable && <div className="o-ends"><DeleteGroup node={node} team={team?.name} close={done}/></div>}
     {project && !project.scope && (writable || project.id === 'personal') && !!teams.length && <div className="o-ends"><MoveProject project={project} teams={teams}/></div>}

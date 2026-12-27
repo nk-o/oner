@@ -21,6 +21,9 @@ export async function openToday(t, chromium, at, screen = { viewport: { width: 1
   page.setDefaultTimeout(5000);
   const open = (path = '/') => page.goto(`http://127.0.0.1:${port}${path}`);
 
+  // Enable interception before navigation. Otherwise a fast keypress can reach the server
+  // while Chromium is still enabling the first route registered by nextWrite.
+  await page.route('**/api/projects', route => route.fallback());
   // The next write goes to `act` instead of the server.
   const nextWrite = act => page.route('**/api/projects', route => {
     if (!act || route.request().method() !== 'POST') return route.fallback();

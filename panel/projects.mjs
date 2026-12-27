@@ -3,6 +3,7 @@ import { constants, lstatSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { buckets, closed, homeBucket, isDocument, isMedia, kinds, priorities, priorityLevel, priorityOf, repositoryName, statuses } from '../ui/project-model.mjs';
 import { changeDesk, readDesk } from './desk.mjs';
 import { archiveMark, archiveState, fileRecords, storedBucket } from './project-archive.mjs';
@@ -216,7 +217,7 @@ const isRule = rule => rule && present(rule.text) && rule.text.length <= 10_000;
 
 // A group keeps projects of this computer together: `local.groups`, each naming its projects. Its
 // description and rules hold for every one of them.
-function organizeGroup({ id, operation, name, description, rules, projects = [], remove }, local, available) {
+function organizeGroup({ id, operation, name, description, rules, projects = [], remove, before }, local, available) {
   const groups = local.groups ??= [];
   if (name !== undefined && !named(name) || description !== undefined && !described(description) ||
       rules !== undefined && !Object.values(rules ?? [null]).every(rule => rule === null || isRule(rule))) {
@@ -232,6 +233,9 @@ function organizeGroup({ id, operation, name, description, rules, projects = [],
     return { id: created };
   }
   const group = groups.find(g => g.id === id);
+  if (remove && before !== undefined && (!group || !Array.isArray(before?.projects) || before.name !== group.name ||
+      before.description !== group.description || !isDeepStrictEqual(before.rules, group.rules) ||
+      !isDeepStrictEqual(new Set(before.projects), new Set(group.projects)))) return changed;
   if (!group) return missing;
   if (remove) local.groups = groups.filter(g => g !== group);
   else Object.assign(group, name !== undefined && { name: name.trim() }, description !== undefined && { description },
@@ -278,9 +282,15 @@ function keepSections(project, name, items, local) {
   (local.sections ??= {})[project] = [...new Set([...sectionsOf(project, items, local), ...(name ? [name] : [])])];
 }
 
+function positionsOf(items) {
+  return Object.fromEntries(items.map(({ uuid, groupTitle, place }) => [uuid, { groupTitle: groupTitle ?? null, place: place ?? null }]));
+}
+
 // `sections` is the whole list anew, and `renamed` says where the documents of each one left out go, null for none.
-function organizeSections({ project: id, sections, renamed }, items, local, importedItems) {
+function organizeSections({ project: id, sections, renamed, before }, items, local, importedItems) {
   const moves = new Map(Object.entries(renamed ?? {})), current = sectionsOf(id, items, local);
+  const affected = items.filter(item => item.project === id && isDocument(item.kind) && moves.has(item.groupTitle));
+  if (before !== undefined && !isDeepStrictEqual(before, { sections: current, documents: positionsOf(affected) })) return changed;
   // A name an import brought is taken as it is.
   if (!Array.isArray(sections) || sections.length > 100 || !sections.every(name => current.includes(name) || named(name) && name === name.trim()) || new Set(sections).size < sections.length ||
       [...moves].some(([from, to]) => sections.includes(from) || to !== null && !sections.includes(to))) {
@@ -290,8 +300,7 @@ function organizeSections({ project: id, sections, renamed }, items, local, impo
   const left = current.filter(name => !sections.includes(name) && !moves.has(name));
   if (left.length) return { status: 409, error: `The sections changed meanwhile. Include ${left.join(', ')} and try again` };
   (local.sections ??= {})[id] = sections;
-  for (const item of items) {
-    if (item.project !== id || !isDocument(item.kind) || !moves.has(item.groupTitle)) continue;
+  for (const item of affected) {
     const edit = arranged(item, local, importedItems), to = moves.get(item.groupTitle);
     edit.groupTitle = to;
     // Under a new name they stay as they stand; among those of another section their places say nothing.
@@ -311,11 +320,13 @@ function arranged(item, local, importedItems) {
 }
 
 // `places` says by a document's id or uuid where it stands in its section, the lowest first; null stands before them all.
-function organizeDocuments({ project: id, places }, items, local, importedItems) {
+function organizeDocuments({ project: id, places, before }, items, local, importedItems) {
   const papers = items.filter(item => item.project === id && isDocument(item.kind));
   const wanted = Object.entries(places ?? {}).map(([key, place]) => ({ key, place, item: papers.find(i => i.uuid === key) ?? papers.find(i => i.id === key) }));
   const wrong = wanted.find(({ item, place }) => !item || place !== null && !Number.isFinite(place));
+  if (wrong && !wrong.item && before !== undefined) return changed;
   if (wrong || !wanted.length) return { status: 400, reason: 'invalid', error: wrong && !wrong.item ? `No document ${wrong.key} in this project.` : 'Give documents their places as numbers.' };
+  if (before !== undefined && !isDeepStrictEqual(before, positionsOf(wanted.map(({ item }) => item)))) return changed;
   for (const { item, place } of wanted) arranged(item, local, importedItems).place = place;
   return { id, places };
 }

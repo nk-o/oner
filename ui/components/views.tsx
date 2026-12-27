@@ -1,5 +1,6 @@
 // The four lists of one project or of all of them, and the unsorted pile dealt one card at a time.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Dialog } from '@base-ui/react/dialog';
 import { ArrowDown, ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid } from './controls';
@@ -51,12 +52,18 @@ function Today() {
 /** `aside`: the switches stand in the sidebar, so the list goes without its own. */
 export function Backlog({aside}: {aside: boolean}) {
   const {project, projectFor, projectLabel} = useProjects();
-  const {pile, backlog, unsorted, sort} = useDesk();
-  const {only: type, by, grouping} = useView();
+  const {pile, backlog, unsorted, sort, chosen, choose} = useDesk();
+  const {only: type, by, grouping, pick} = useView();
   const [limit, setLimit] = useState(60);
   const columns = grouping === 'columns', below = useBelow();
   const all = pile(backlog), fresh = pile(unsorted);
   const items = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
+  // The menu, the keyboard and the actions for picked rows must all leave out what the filter hides.
+  useLayoutEffect(() => {
+    if (!type || !chosen.size) return;
+    const left = new Set(items.map(recordKey)), hidden = [...chosen].filter(id => !left.has(id));
+    if (hidden.length) choose(hidden, false);
+  });
   const key = (i: RecordItem) => grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' :
     grouping === 'status' ? i.status : grouping === 'none' ? '' : typeOf(i);
   const groups = [...Map.groupBy(items, key)].sort(([a, first], [b, second]) => grouping === 'project' ? second.length - first.length :
@@ -77,6 +84,8 @@ export function Backlog({aside}: {aside: boolean}) {
       {items.length > limit && <button type="button" className="o-more" onClick={() => setLimit(limit + 100)}>{items.length - limit} more<ChevronDown size={14}/></button>}</section> :
       <div className="o-groups">{(columns || below ? groups : groups.slice(0, 8)).map(([name, list]) => <Section key={name} count={list.length} title={title(name)}>
         <Fold items={list} shown={grouping === 'project' ? 5 : columns ? 12 : 8}>{i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>}</Fold></Section>)}</div>}
+    {!!all.length && !items.length && <div className="o-calm"><h2>No {typeNames[type as Type].toLowerCase()} in the backlog{place.person && ' for ' + place.person}</h2>
+      <button type="button" className="o-chip" onClick={() => pick(type)}>Show all types</button></div>}
     {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : 'The backlog is empty'} text={place.person ? undefined : 'Add a task below.'}/>}
   </>;
 }
@@ -143,15 +152,20 @@ export function Sorter() {
   }, []);
   const old = item ? cards.filter(i => i.project === item.project && i.createdAt && Date.now() - time(i.createdAt) > 2 * 365 * day) : [];
   const inside = item ? subtasks(item).filter(open) : [];
-  return <div className="o-sorter" role="region" aria-label="Sort new tasks">
-    <button type="button" className="o-round" autoFocus aria-label="Stop sorting" onClick={() => sort(false)}><X size={18}/></button>
-    {item ? <div className="o-deal" key={recordKey(item)}>
-      <div className="o-line-up"><Art item={item} size={72}/>{cards.slice(1, 6).map((i, n) => <span key={recordKey(i)} style={{opacity: .5 - n * .09}}><Kind kind={i.kind} size={30}/></span>)}<small>{cards.length} left</small></div>
-      <h1>{item.title}</h1><p><Mark id={item.project}/>{project && projectLabel(project)}{item.createdAt && <span>Added {age(item.createdAt)} ago</span>}</p>
-      {!!inside.length && <ul>{inside.slice(0, 3).map(i => <li key={recordKey(i)}>{i.title}</li>)}{inside.length > 3 && <li>and {inside.length - 3} more inside</li>}</ul>}
-      <div className="o-deal-acts"><button type="button" onClick={drop}>Drop<kbd><ArrowLeft size={13}/></kbd></button><button type="button" onClick={keep}>Keep<kbd><ArrowDown size={13}/></kbd></button>
-        <button type="button" onClick={() => void toNext([item])}>Do next<kbd><ArrowRight size={13}/></kbd></button></div>
-      <div className="o-deal-more"><button type="button" onClick={() => setSkipped([...skipped, recordKey(item)])}>Skip</button><a href={recordPath(item)} onClick={() => sort(false)}>Open</a>
-        {old.length > 1 && <button type="button" onClick={() => void patch(family(old), {status: 'Canceled'}, old.length + ' dropped')}>Drop all {old.length} older than two years in {project?.name}</button>}</div>
-    </div> : <div className="o-calm"><h1>Everything is sorted</h1><button type="button" className="o-chip" onClick={() => sort(false)}>Back to the backlog</button></div>}<Toast/></div>;
+  // Once the last task is sorted, the button that opened the sorter is gone.
+  const back = () => document.querySelector('.o-fresh') ? true : document.querySelector<HTMLElement>('.o-tabs [aria-current]');
+  return <Dialog.Root open><Dialog.Portal container={document.querySelector<HTMLElement>('.o-app')} className="absolute inset-0 z-10">
+    <Dialog.Popup className="o-sorter" aria-label="Sort new tasks" finalFocus={back}>
+      <button type="button" className="o-round" aria-label="Stop sorting" onClick={() => sort(false)}><X size={18}/></button>
+      {item ? <div className="o-deal" key={recordKey(item)}>
+        <div className="o-line-up"><Art item={item} size={72}/>{cards.slice(1, 6).map((i, n) => <span key={recordKey(i)} style={{opacity: .5 - n * .09}}><Kind kind={i.kind} size={30}/></span>)}<small>{cards.length} left</small></div>
+        <h1>{item.title}</h1><p><Mark id={item.project}/>{project && projectLabel(project)}{item.createdAt && <span>Added {age(item.createdAt)} ago</span>}</p>
+        {!!inside.length && <ul>{inside.slice(0, 3).map(i => <li key={recordKey(i)}>{i.title}</li>)}{inside.length > 3 && <li>and {inside.length - 3} more inside</li>}</ul>}
+        <div className="o-deal-acts"><button type="button" onClick={drop}>Drop<kbd><ArrowLeft size={13}/></kbd></button><button type="button" onClick={keep}>Keep<kbd><ArrowDown size={13}/></kbd></button>
+          <button type="button" onClick={() => void toNext([item])}>Do next<kbd><ArrowRight size={13}/></kbd></button></div>
+        <div className="o-deal-more"><button type="button" onClick={() => setSkipped([...skipped, recordKey(item)])}>Skip</button><a href={recordPath(item)} onClick={() => sort(false)}>Open</a>
+          {old.length > 1 && <button type="button" onClick={() => void patch(family(old), {status: 'Canceled'}, old.length + ' dropped')}>Drop all {old.length} older than two years in {project?.name}</button>}</div>
+      </div> : <div className="o-calm"><h1>Everything is sorted</h1><button type="button" className="o-chip" onClick={() => sort(false)}>Back to the backlog</button></div>}<Toast/>
+    </Dialog.Popup>
+  </Dialog.Portal></Dialog.Root>;
 }

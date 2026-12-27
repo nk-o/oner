@@ -185,11 +185,11 @@ let turn: Promise<unknown> = Promise.resolve();
 // `asks` closing the page would lose something, text its form has already let go or requests still to be
 // sent, so the page asks first.
 let asking = 0;
-export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () => Promise<T>, asks = false) {
+export async function change<T>(apply: (data: Snapshot) => Snapshot, send: (before: Snapshot) => Promise<T>, asks = false) {
   if (asks) asking++;
   pendingChanges.push(apply);
   showChanges();
-  const sent = turn.then(send);
+  const sent = turn.then(() => send(saved!));
   turn = sent.catch(() => {});
   try {
     const result = await sent;
@@ -215,9 +215,19 @@ export async function change<T>(apply: (data: Snapshot) => Snapshot, send: () =>
 
 // This person's Next and notes: kept beside the local records, or in Oner Cloud for a team's.
 export type Mine = {action: 'next'; uuid: string; after?: string | null; remove?: boolean} |
-  {action: 'note'; id: string; text?: string; done?: boolean; createdAt?: string; add?: boolean; remove?: boolean};
+  {action: 'note'; id: string; text?: string; done?: boolean; createdAt?: string; add?: boolean; remove?: boolean; before?: {text?: string; done?: boolean}};
 export const saveMine = (body: Mine, scope?: string) =>
   post('/api/projects', {...body, ...(scope && {team: state.data!.workspace(scope)?.version})});
+
+// Check a replay against the saved values, not the optimistic screen, which may already
+// contain several later moves. A partial snapshot cannot tell a removal from an outage.
+export async function readSnapshot() {
+  const known = answered;
+  const response = await fetch('/api/projects', {headers: {...headers, ...(known && {'If-None-Match': known.tag})}});
+  const data: Snapshot | undefined = response.status === 304 ? known?.data : response.ok ? await response.json() : undefined;
+  if (!data || data.cloudUnavailable) throw new Error('Could not check the latest changes. Try again.');
+  return data;
+}
 
 // The person's own agent reads one request and answers where it belongs; nothing is saved by it.
 export const askAgent = (body: {agent: string; text: string; project?: string; asked?: string; answer?: string}, signal: AbortSignal): Promise<{plans: Omit<Plan, 'id'>[]}> =>
@@ -263,25 +273,32 @@ function show() {
   });
 }
 
-// Each entry's place in history, so Back over unsaved work can return to the page on screen.
-let index = history.state?.index ?? 0;
-history.replaceState({...history.state, index}, '');
+// The entry on screen, and the list entry a record or Settings can go back to. A direct link has no such entry.
+let entry: {index: number; listIndex?: number} = {...history.state, index: history.state?.index ?? 0};
+history.replaceState(entry, '');
 let leaving: string | undefined;
-// A link to a place on the same page adds an entry without state; it belongs to that page.
-addEventListener('hashchange', () => { if (history.state?.index === undefined) history.replaceState({index, behind, record: found}, ''); });
 
 export function navigate(href: string) {
   const url = new URL(href, location.href);
   if (!routable(url)) return location.assign(url);
   // A record or Settings opens over the list it was opened from, and one after another keeps that list.
-  const list = !isOver(addressOf(url)) ? undefined : isOver(addressOf(new URL(location.href))) ? behind : at();
-  if (url.href === location.href) history.replaceState({index, behind: list}, '', url);
-  else history.pushState({index: ++index, behind: list}, '', url);
+  const list = !isOver(addressOf(url)) ? {} : isOver(addressOf(new URL(location.href))) ?
+    {behind, listIndex: entry.listIndex} : {behind: at(), listIndex: entry.index};
+  const same = url.href === location.href;
+  entry = {index: same ? entry.index : entry.index + 1, ...list};
+  if (same) history.replaceState(entry, '', url);
+  else history.pushState(entry, '', url);
   show();
 }
 
 /** Back to the list a record or Settings was opened over. */
-export const leave = (item?: RecordItem) => navigate(behind ?? (item ? placePath({project: item.project, tab: 'today'}) : '/'));
+export function leave(item?: RecordItem) {
+  // A long trail of links can push the list out of the browser's history.
+  const steps = entry.listIndex === undefined ? 0 : entry.index - entry.listIndex;
+  const available = window.navigation?.currentEntry?.index ?? history.length - 1;
+  if (steps > 0 && steps <= available && behind && routable(new URL(behind, location.origin))) return history.go(-steps);
+  navigate(behind ?? (item ? placePath({project: item.project, tab: 'today'}) : '/'));
+}
 
 addEventListener('click', event => {
   if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -298,17 +315,27 @@ addEventListener('popstate', () => {
     leaving = undefined;
     return location.assign(target);
   }
-  const next = history.state?.index ?? 0;
-  if (!latest) return;
-  if (shown === at()) {
-    index = next;
+  // A link to a place on the same page adds an entry without state. Count it, keeping the page and its way back.
+  if (history.state?.index === undefined) history.replaceState({index: entry.index + 1, listIndex: entry.listIndex, behind, record: found}, '');
+  const next = history.state;
+  if (!latest || shown === at() && next.behind === behind) {
+    entry = next;
     return;
   }
   if (document.querySelector('[data-dirty]')) {
+    const restore = entry.index - next.index, target = window.navigation?.currentEntry;
+    // Reload the destination in place so beforeunload asks without adding a history entry.
+    // Stay cancels the reload. Return to the form's address unless another navigation took over.
+    if (target) {
+      return navigation.reload().committed?.catch(() => {
+        if (navigation.currentEntry === target) history.go(restore);
+      });
+    }
+    // Older browsers cannot report a canceled reload, so restore the address before asking.
     leaving = location.href;
-    return history.go(index - next);
+    return history.go(restore);
   }
-  index = next;
+  entry = next;
   show();
 });
 

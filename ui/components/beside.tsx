@@ -67,7 +67,7 @@ export function Beside() {
     behind.forEach(node => node.inert = true);
     if (!aside.current!.contains(document.activeElement) && !overlaid()) aside.current!.focus({preventScroll: true});
     const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || overlaid()) return;
+      if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented || overlaid()) return;
       event.preventDefault();
       if (!aside.current?.querySelector('[data-dirty]')) lower();
     };
