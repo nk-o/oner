@@ -378,7 +378,7 @@ such a field is `null`. A repository without a role has the role `""`.
 | `read_project`, and `brief.project` of `start_work` | The project with `uses`, the ids of projects it uses, and `usesFor`, what for by those ids. `edit_project` replaces `uses` and changes the notes `usesFor` names, an empty one removing its note. In Oner Cloud links to projects the member cannot see are left out and stay. |
 | `list_groups`, `create_group`, `edit_group`, `arrange_projects`, only in Oner Cloud | The groups, and changes to them and to the order of the list. |
 | `read_map`, only in Oner Cloud | `{ project, part?, guide? }` answers `{ commits, parts }` with the top parts and `inside` names by id, or the named part with its `path`, everything below it, `usedBy` and open `tasks` (`id`, `title`, `status`). An empty map or `guide: "true"` adds the guide. |
-| `edit_map`, only in Oner Cloud | `project` and the fields of `PATCH /api/projects/{id}/map`; answers `{ parts: count, loose? }`, with open tasks left without a part. |
+| `edit_map`, only in Oner Cloud | `project`, and `parts`, `checked` and `commits` of `PATCH /api/projects/{id}/map`; answers `{ parts: count, loose? }`, with open tasks left without a part. |
 | `edit_sections` | `{ id, sections }`. |
 | `order_documents` | `{ id, places }`. |
 | `list_tasks`, only in Oner Cloud | Lines of `{ id, project, repo, outcome?, goal, next?, disposition, attempt?, closed?, updatedAt }`: `attempt` is the state of the latest one, `closed` the day. |

@@ -56,11 +56,12 @@ function AtWork() {
 
 /** How far each plan is. A press shows its tasks, wherever they are: today, in the backlog or finished. */
 function Plans({project}: {project: Project}) {
-  const {items, part} = useProjects(), {lit, light} = useDesk(), latest = (list: RecordItem[]) => Math.max(...list.map(i => time(i.updatedAt)));
+  const {items, part} = useProjects(), {light} = useDesk(), latest = (list: RecordItem[]) => Math.max(...list.map(i => time(i.updatedAt)));
   const on = place.tab === 'product' && part, map = place.view === 'map';
   const plans = [...Map.groupBy(items.filter(i => i.project === project.id && i.plan && !isDocument(i.kind)), i => i.plan!)].filter(([, list]) => on ? list.some(i => on.own.includes(i) || on.touched.includes(i)) : !list.every(closed)).sort(([, a], [, b]) => latest(b) - latest(a));
-  return plans.length ? <Part title="Plans"><Few list={plans} most={4}>{([name, list]) => { const done = list.filter(closed).length; return <Flyout key={name} className="subtasks" label={name} title={name} note={`${done} of ${list.length} done`}
-    trigger={<button type="button" className="o-line-fact" title={name} aria-pressed={map ? lit.plan === name : undefined} onClick={() => { if (map) light(lit.plan === name ? {} : {plan: name}); }}><Ring done={done / list.length}/><span>{name}</span><small>{done} of {list.length}</small></button>}><SubtaskList list={list}/></Flyout>; }}</Few></Part> : null;
+  return plans.length ? <Part title="Plans"><Few list={plans} most={4}>{([name, list]) => { const done = list.filter(closed).length, line = <button key={name} type="button" className="o-line-fact" title={name} onClick={map ? () => light({plan: name}) : undefined}><Ring done={done / list.length}/><span>{name}</span><small>{done} of {list.length}</small></button>;
+    return map ? line : <Flyout key={name} className="subtasks" label={name} title={name} note={`${done} of ${list.length} done`}
+    trigger={line}><SubtaskList list={list}/></Flyout>; }}</Few></Part> : null;
 }
 
 function Parts({product}: {product: Product}) {
@@ -112,7 +113,7 @@ function Correct({part, index, close}: {part: Branch; index?: number; close: () 
 }
 
 function AboutPart({part, project}: {part: Branch; project: Project}) {
-  const writable = useWritable(project), {track, failed} = useDesk(), {workspace} = useProjects();
+  const writable = useWritable(project), {track, failed} = useDesk(), {workspace, fold} = useProjects();
   const courses = {develop: 'Develop', keep: 'Keep as is', leave: 'Leave alone', '': 'None'}, value = part.course ?? '', text = courses[value as keyof typeof courses];
   const icon = <Compass size={18}/>, days = Math.floor((Date.now() - time(part.checkedAt)) / day);
   return <><header>{writable && <Flyout label="Edit part" title={part.name} trigger={<button className="o-round" aria-label="Edit part"><Ellipsis size={19}/></button>}>{close => <Correct part={part} close={close}/>}</Flyout>}</header>
@@ -124,21 +125,28 @@ function AboutPart({part, project}: {part: Branch; project: Project}) {
       const rule = <><Check size={16}/><span>{text}{why && <small>{why}</small>}</span></>;
       return writable ? <Flyout key={index} label="Edit rule" title="Must stay true" trigger={<button className="s-rule">{rule}</button>}>{close => <Correct part={part} index={index} close={close}/>}</Flyout> : <div key={index} className="s-rule">{rule}</div>;
     })}{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Must stay true" trigger={<Missing label="Add a rule"/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
-    {!!(part.own.length || part.touched.length) && <Part title="Tasks"><Few list={[...part.own,...part.touched]} most={4}>{i => <Tie key={i.uuid} href={recordPath(i)} icon={<Status value={i.status} standalone/>}>{i.title}</Tie>}</Few></Part>}
+    {!!(part.own.length || part.touched.length) && <Part title="Tasks"><Few list={[...fold(part.own),...fold(part.touched)]} most={4}>{i => <Tie key={i.uuid} href={recordPath(i)} icon={<Status value={i.status} standalone/>}>{i.title}</Tie>}</Few></Part>}
     {part.checkedAt && <p className="s-checked">Compared with the code {days < 1 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}</p>}</>;
 }
 
 function OfProduct({project}: {project: Project}) {
-  const {part, product} = useProjects(), {pickedTask, light} = useDesk(), [asked, ask] = useState('');
-  const questions = product?.tasks.filter(i => i.question) ?? [], latest = product?.all.filter(p => p.parent && !p.features && recentFeature(p,7)).sort((a,b) => time(b.since) - time(a.since)) ?? [];
-  if (pickedTask) return <><header/><button className="s-back" onClick={() => light({})}>Back to the map</button>
+  const {part, product, items} = useProjects(), {pickedTask, lit, light} = useDesk(), [asked, ask] = useState('');
+  const questions = (part ? [...part.own,...part.touched] : product?.tasks ?? []).filter(i => i.question);
+  const latest = product?.all.filter(p => p.parent && !p.features && recentFeature(p,7) && (!part || p.path.includes(part))).sort((a,b) => time(b.since) - time(a.since)) ?? [];
+  const back = <><header/><button className="s-back" onClick={() => light({})}>Back to the map</button></>;
+  if (lit.plan) {
+    const list = items.filter(i => i.project === project.id && i.plan === lit.plan && !isDocument(i.kind)).sort((a,b) => Number(closed(a)) - Number(closed(b))), done = list.filter(closed).length;
+    return <>{back}<Named mark={<Ring done={done / list.length}/>} name={lit.plan}><small>{done} of {list.length} done</small></Named>
+      <Part title="Tasks"><Few list={list} most={8}>{i => <Tie key={i.uuid} href={recordPath(i)} icon={<Status value={i.status} standalone/>}>{i.title}</Tie>}</Few></Part></>;
+  }
+  if (pickedTask) return <>{back}
     <Named mark={<Status value={pickedTask.status}/>} name={pickedTask.title}><small>{project.name}</small><a className="o-chip o-stand" href={recordPath(pickedTask)}>Open task</a></Named>
     <Part title="Parts">{product!.parts(pickedTask).map((p,n) => <Tie key={p.id} icon={<Sign part={p}/>} href={placePath({...place,part:p.id})} end={n ? 'Touches' : 'About'}>{p.name}</Tie>)}</Part></>;
   return <>{part ? <AboutPart key={part.id} part={part} project={project}/> : <><header/><Named mark={<Mark id={project.id}/>} name={project.name} link={location.href}>{project.readOnly && <small>Read only</small>}</Named></>}
     {!!questions.length && <Part title="Waiting on you">{questions.map(i => <Asked key={i.uuid} item={i} shown={asked === i.uuid} show={on => ask(on ? i.uuid : '')}/>)}</Part>}
-    <AtWork/><Plans project={project}/>
-    {!!latest.length && <Part title="New this week"><Few list={latest} most={4}>{p => <Tie key={p.id} icon={<Sign part={p.path[0]}/>} href={placePath({...place,view:'features',part:p.id})} note={p.path[0].name}>{p.name}</Tie>}</Few></Part>}
-    {!!product?.loose.length && <Part><Tie icon="back" href={placePath({...place,tab:'backlog',part:'none'})} end={product.loose.length}>Not on the map</Tie></Part>}</>;
+    {!part && <AtWork/>}<Plans project={project}/>
+    {!!latest.length && <Part title="New this week"><Few list={latest} most={4}>{p => <Tie key={p.id} icon={<Sign part={p.path[0]}/>} href={placePath({...place,view:'features',part:p.id})}>{p.name}</Tie>}</Few></Part>}
+    {!part && !!product?.loose.length && <Part><Tie icon="back" href={placePath({...place,tab:'backlog',part:'none'})} end={product.loose.length}>Not on the map</Tie></Part>}</>;
 }
 
 /** The form of one repository, or of one more. */

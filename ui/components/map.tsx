@@ -1,6 +1,6 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react';
-import { useDesk } from './desk';
+import { useDesk, working } from './desk';
 import { Sign } from './glyphs';
 import { useProjects, type RecordItem } from './model';
 import { outside, type Branch, type Product } from './parts';
@@ -90,7 +90,7 @@ function Tasks({list, limit = 3, own}: {list: RecordItem[]; limit?: number; own?
 }
 
 export function ProductMap({product}: {product: Product}) {
-  const {part} = useProjects(), {pickedTask, lit, light} = useDesk();
+  const {part, fold} = useProjects(), {pickedTask, lit, light} = useDesk();
   const [over, point] = useState(''), timer = useRef(0), [more, expand] = useState<string[]>([]);
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
   const links = connections(product, part), picked = pickedTask ? product.parts(pickedTask) : [], main = picked[0];
@@ -108,14 +108,15 @@ export function ProductMap({product}: {product: Product}) {
   const board = {'data-hot': hot || undefined, 'data-lit': active || undefined,
     onPointerOver: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') aim(e.target, true); }, onPointerLeave: () => aim(null),
     onFocus: (e: React.FocusEvent) => { if (e.target.matches(':focus-visible')) aim(e.target); }, onBlur: () => aim(null)};
-  const base = main ? 'new' : hot ? 'old' : 'calm';
+  const base = main ? 'new' : hot ? 'old' : 'calm', many = !part && fold(product.tasks).length > 24;
+  const now = (list: RecordItem[]) => fold(list).sort((a,b) => Number(working(b)) - Number(working(a)));
   function card(p: Branch, col?: number) {
-    const group = !!part, tasks = p.own, sum = !group && product.tasks.length > 24;
+    const group = !!part, tasks = now(p.own);
     return <div key={p.id} className={group ? 'l-group' : 'm-part'} {...node(p.id,p)} data-col={col} data-self={main?.path.includes(p) || undefined}>
       <button className="m-name" onClick={e => enter(p, e.currentTarget.parentElement!)}><Sign part={p}/>{group ? <span><b>{p.name}</b><small>{p.what}</small></span> : <b>{p.name}</b>}<ArrowRight className="m-in"/></button>
-      <div className="m-body">{!group && (sum || !tasks.length) && p.what && <p className="m-what">{p.what}</p>}
-        {sum ? !!tasks.length && <p className="m-sum">{[...Map.groupBy(tasks, t => t.status)].map(([status, list]) => <span key={status}><Status value={status} standalone/>{list.length}</span>)}</p> :
-          <Tasks list={group ? [...tasks, ...p.touched] : tasks} own={tasks}/>}</div></div>;
+      <div className="m-body">{!group && (many || !tasks.length) && p.what && <p className="m-what">{p.what}</p>}
+        {many ? !!tasks.length && <p className="m-sum">{[...Map.groupBy(tasks, t => t.status)].map(([status, list]) => <span key={status}><Status value={status} standalone/>{list.length}</span>)}</p> :
+          <Tasks list={group ? [...tasks, ...now(p.touched)] : tasks} own={tasks}/>}</div></div>;
   }
   const clear = (e: React.MouseEvent) => { if (active && !(e.target as Element).closest('button,a')) light({}); };
   if (!part) {
@@ -133,7 +134,8 @@ export function ProductMap({product}: {product: Product}) {
     </div></div>;
   }
   const groups = part.inside.filter(p => p.features), features = part.inside.filter(p => !p.features);
-  const tasks = [...part.own,...part.touched].filter(i => !groups.some(g => g.own.includes(i) || g.touched.includes(i)));
+  const direct = (i: RecordItem) => !groups.some(g => g.own.includes(i) || g.touched.includes(i));
+  const tasks = [...now(part.own.filter(direct)), ...now(part.touched.filter(direct))];
   const endpoint = (p: Branch, prefix: string) => p.path.includes(part) ? groups.find(g => p.path.includes(g))?.id ?? part.id : prefix + outside(part,p)?.id;
   const from = main && endpoint(main,'<');
   const chosen = from ? [...new Set(picked.slice(1).map(p => endpoint(p,'>')))].filter(to => to !== from && !(from.startsWith('<') && to.startsWith('>'))).map(to => ({from,to,n:1})) : [];

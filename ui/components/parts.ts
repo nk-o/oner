@@ -27,6 +27,7 @@ export function readMap(project: Project, items: RecordItem[]) {
     list.sort((a,b) => (a.place ?? Infinity) - (b.place ?? Infinity) || a.name.localeCompare(b.name));
     for (const p of list) {
       p.path = [...path, p];
+      p.icon ??= path.at(-1)?.icon ?? null;
       all.push(p);
       if (p.inside.length) visit(p.inside, p.path);
       else for (const a of path) a.features++;

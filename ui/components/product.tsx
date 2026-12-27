@@ -51,16 +51,22 @@ export function Feature({part: p, map, lit}: {part: Branch; map?: boolean; lit?:
     {open && p.what && (map ? <p className="l-about">{p.what} <span>{since}</span></p> : <div className="c-about"><p>{p.what}</p><small>{since}</small></div>)}</>;
 }
 
+// A word in another form is still the same word: "exports" finds "export", "загрузка" finds "загрузить".
+function matches(word: string, asked: string) {
+  const cut = asked.length < 5 ? 0 : asked.length < 6 ? 1 : 2;
+  return word.startsWith(asked) || !!cut && word.length < asked.length + cut && word.startsWith(asked.slice(0,-cut));
+}
+
 function Find({product}: {product: Product}) {
   const [query, find] = useState('');
   const words = (text: string) => text.normalize().toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [], wanted = words(query);
   const results: {p: Branch; i?: RecordItem; score: number; exact: boolean}[] = [];
   function check(p: Branch, i?: RecordItem) {
-    const text = words(i ? i.title : [p.name, p.what, p.note].join(' '));
-    const n = wanted.filter(word => text.some(w => w.startsWith(word))).length;
+    const found = (text: string) => { const list = words(text); return wanted.filter(word => list.some(w => matches(w,word))).length; };
+    const n = found(i ? i.title : [p.name, p.what, p.note].join(' '));
     if (!n) return;
     const exact = n === wanted.length;
-    const score = n * 10 + (i ? 2 : p.features || !p.parent ? 1 : p.note ? 3 : 4);
+    const score = n * 10 + found(i?.title ?? p.name) * 4 + (i ? 2 : p.features || !p.parent ? 1 : p.note ? 3 : 4);
     results.push({p,i,score,exact});
   }
   if (wanted.length) {

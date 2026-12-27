@@ -18,9 +18,9 @@ async function shop(t, path, {old, readOnly} = {}) {
     {id: 'checkout', name: 'Checkout', parent: 'cart'},
     {id: 'stock', name: 'Stock', zone: 'Operations', place: 3},
   ].map(p => ({parent: null, what: '', course: null, keep: [], ...p}));
-  const items = ['Save a basket', 'Preview a banner', 'Export inventory', 'Other work'].map((title,n) => ({title, uuid: `item-${n}`, id: `P-${n+1}`,
-    scope, project, shared: true, whole: true, description: '', status: 'To do', bucket: 'work', comments: [], kind: 'task', ...(n < 2 && {plan: 'Spring'}),
-    ...(!old && {parts: [['cart'],['gallery','cart'],['stock'],['missing']][n]})}));
+  const items = ['Save a basket', 'Preview a banner', 'Export inventory', 'Other work', 'Name a basket'].map((title,n) => ({title, uuid: `item-${n}`, id: `P-${n+1}`,
+    scope, project, shared: true, whole: true, description: '', status: 'To do', bucket: 'work', comments: [], kind: 'task', ...(n < 2 && {plan: 'Spring'}), ...(n === 4 && {parentId: 'P-1'}),
+    ...(!old && {parts: [['cart'],['gallery','cart'],['stock'],['missing'],['cart']][n]})}));
   const writes = [], reads = [];
   await context.route('**/*', route => {
     const req = route.request(), {pathname, searchParams} = new URL(req.url());
@@ -74,9 +74,10 @@ test('a level has its own address, also with the keyboard, Escape and browser Ba
   assert.equal(reads.at(-1), project);
 });
 
-test('a task shows what it touches; a plan shows only what its tasks are about', async t => {
+test('a task shows what it touches; a plan shows its tasks and only what they are about', async t => {
   const {page} = await shop(t, '/product');
   const lit = () => page.locator('.m-part[data-on]').evaluateAll(list => list.map(e => e.dataset.node));
+  assert.deepEqual(await page.locator('[data-node=cart] .m-task').allInnerTexts(), ['Save a basket']);
   await page.locator('.m-task').filter({hasText: 'Preview'}).click();
   assert.deepEqual(await lit(), ['pages','cart']);
   await page.locator('path.new:not(.tip)').waitFor({state: 'attached'});
@@ -85,12 +86,13 @@ test('a task shows what it touches; a plan shows only what its tasks are about',
   assert.deepEqual(await lit(), []);
   await page.getByRole('button', {name: /Spring/}).click();
   assert.deepEqual(await lit(), ['pages','cart']);
+  assert.deepEqual((await page.locator('.o-beside .o-tie').allInnerTexts()).sort(), ['Preview a banner','Save a basket']);
 });
 
 test('features answer five ways and take a reader straight to the explanation', async t => {
   const {page} = await shop(t, '/product?view=features');
   const field = page.getByRole('searchbox');
-  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can']]) {
+  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can']]) {
     await field.fill(query);
     assert.equal(await page.locator('.c-found b').innerText(), answer);
   }
