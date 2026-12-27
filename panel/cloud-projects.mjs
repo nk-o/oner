@@ -64,6 +64,17 @@ export const refusal = error => {
   return { status: error.status ?? 400, reason: error.status === 400 ? 'invalid' : 'workspace', error: error.message };
 };
 
+// Chats never enter the projects snapshot or its cache. Cloud checks the account again against the token it actually receives.
+export async function cloudChat(body) {
+  if (sessionStatus() !== 'signed_in') return signIn;
+  if (body.team !== accountVersion(signedInMember()?.id)) return otherAccount;
+  try {
+    return await api('POST', '/api/chats', { body, headers: { origin: cloudUrl() } });
+  } catch (error) {
+    return refusal(error);
+  }
+}
+
 // Sends a logo or an avatar; answers only a refusal.
 async function sendImage(path, image) {
   const bytes = decodeImage(image);

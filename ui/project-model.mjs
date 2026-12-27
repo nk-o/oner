@@ -18,7 +18,7 @@ export const isMedia = name => typeof name === 'string' && /^[a-f0-9]{64}\.(png|
 
 // The addresses of Oner's pages, listed in docs/api.md. Oner Cloud serves the same ones, so a copied link opens in both.
 const lists = ['backlog', 'documents', 'history', 'archive'];
-const pages = new RegExp(`^/(?:projects|${lists.join('|')}|settings(?:/[a-z]+)?|(?:project|group)/[^/]+(?:/(?:${lists.join('|')}))?|(?:local/)?(?:task|doc)/[^/]+(?:/[^/]*)?)?$`);
+const pages = new RegExp(`^/(?:projects|chats|${lists.join('|')}|settings(?:/[a-z]+)?|(?:project|group)/[^/]+(?:/(?:${lists.join('|')}))?|(?:local/)?(?:task|doc)/[^/]+(?:/[^/]*)?)?$`);
 export const isPage = pathname => pages.test(pathname);
 
 /** A record's address by `ref`, its id or uuid, and the words of its title. Personal and team records can have the same id, so a personal one says it is local. */

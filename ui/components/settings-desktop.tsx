@@ -3,10 +3,15 @@ import { Switch } from '@base-ui/react/switch';
 import { useSend } from './controls';
 
 type Update = { state: 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error'; version?: string; progress?: number; error?: string };
-type Preferences = { version: string; checkForUpdates: boolean; restoreSession: boolean; openAtLogin?: boolean; update: Update };
+type Preferences = { version: string; checkForUpdates: boolean; restoreSession: boolean; openAtLogin?: boolean; messageSound: boolean; update: Update };
 type Desktop = {
   settings(): Promise<Preferences>;
   setSetting(key: string, value: boolean): Promise<Preferences>;
+  readingChat(team: string, room: string, thread: number | undefined, visible: boolean): void;
+  refreshChats(): void;
+  notificationSettings(): Promise<void>;
+  onOpenChat(callback: (path: string) => void): () => void;
+  onChatsChanged(callback: () => void): () => void;
   checkForUpdates(): Promise<void>;
   installUpdate(): Promise<void>;
   onUpdate(callback: (update: Update) => void): () => void;
@@ -57,6 +62,12 @@ export function DesktopSettings() {
     </div>
     <Toggle id="check-updates" label="Check for updates automatically" note="Oner checks GitHub every six hours and downloads new versions in the background."
       checked={prefs.checkForUpdates} onChange={set('checkForUpdates')}/>
+    <h2>Chat notifications</h2>
+    <Toggle id="message-sound" label="Play a sound for new messages" checked={prefs.messageSound} onChange={set('messageSound')}/>
+    {prefs.openAtLogin !== undefined && <div className="setting-row">
+      <p>Manage banners and the Dock badge in macOS.</p>
+      <button type="button" onClick={() => void send(() => desktop!.notificationSettings())}>System Settings</button>
+    </div>}
     <h2>Windows</h2>
     <Toggle id="restore-session" label="Reopen windows and tabs from last time" checked={prefs.restoreSession} onChange={set('restoreSession')}/>
     {prefs.openAtLogin !== undefined &&

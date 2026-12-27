@@ -8,8 +8,8 @@ const chromiumTest = {
 };
 
 let browser;
-async function projectsPage(t, data, reducedMotion = 'reduce') {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 870 }, reducedMotion });
+async function projectsPage(t, data, reducedMotion = 'reduce', screen = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 870 }, reducedMotion, ...screen });
   t.after(() => context.close());
   context.setDefaultTimeout(5000);
   await context.route('**/*', route => {
@@ -125,18 +125,386 @@ test('a comment shows lists, tables and code to read, and keeps the keys of the 
   const page = await projectsPage(t, { items: [{ id: 'Q-1', uuid: 'sample-1', project: 'personal', status: 'To do', kind: 'task', bucket: 'work', title: 'Check the pages', description: '# Plan', comments }],
     projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {} });
   await page.goto(origin + '?item=sample-1');
+  await page.getByRole('textbox', { name: 'Description' }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Description' }).count(), 1);
+  const [title, written] = await page.locator('.o-task h1').evaluateAll(headings => headings.map(h => parseFloat(getComputedStyle(h).fontSize)));
+  await page.getByRole('tab', { name: /Discussion/ }).click();
   const [comment, broken] = [0, 1].map(i => page.locator('.comment').nth(i).locator('.prose'));
   await comment.locator('td', { hasText: '300 ms' }).waitFor();
   assert.deepEqual(await Promise.all(['h1', 'li', 'td', 'pre', 'img[src=x]', '[contenteditable=true]', 'input:enabled'].map(tag => comment.locator(tag).count())), [1, 3, 2, 1, 0, 0, 0]);
   assert.deepEqual(await comment.locator('a').evaluateAll(links => links.map(a => a.href)), ['https://example.test/guide', 'https://example.test/results?q=_draft_&page=2']);
-  assert.equal(await page.getByRole('textbox', { name: 'Description' }).count(), 1);
   // A heading written in a text or a comment does not pass for the title of the record.
-  const [title, written, said] = await page.locator('.o-task h1').evaluateAll(headings => headings.map(h => parseFloat(getComputedStyle(h).fontSize)));
+  const said = await comment.locator('h1').evaluate(h => parseFloat(getComputedStyle(h).fontSize));
   assert.ok(title > written && written > said, [title, written, said].join(', '));
   assert.equal(await broken.locator('p').evaluate(p => getComputedStyle(p, '::before').content), 'none');
   await comment.getByRole('link', { name: 'guide' }).focus();
   await page.keyboard.press('Escape');
-  await page.locator('article').waitFor({ state: 'detached' });
+  await page.locator('.o-task').waitFor({ state: 'detached' });
+});
+
+test('task tabs preserve edits, group adjacent notes and search their full text on a phone', chromiumTest, async t => {
+  const author = 'Rae', client = 'Amp', executor = 'Amp · GPT-6.3 Astra';
+  const note = { author, client, executor, agentActivity: true, body: 'Verified duplicates' };
+  const comments = [{ author, body: 'What if it retries?' }, note, { ...note, author: 'Sam', executor: 'Amp · Claude Opus', body: 'Checked **receipts**' },
+    { author, client, executor, body: 'It sends one.' }, { ...note, body: 'Updated tests' }];
+  const item = { id: 'Q-1', uuid: 'sample-1', project: 'personal', status: 'To do', kind: 'task', bucket: 'work', title: 'Send one receipt per payment', description: 'First draft', comments };
+  const page = await projectsPage(t, { items: [item], projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {} });
+  await page.goto(origin + '?item=sample-1');
+  const task = page.getByRole('tab', { name: 'Task', exact: true }), discussion = page.getByRole('tab', { name: 'Discussion 2' });
+  const description = page.getByRole('textbox', { name: 'Description' }), comment = page.getByRole('textbox', { name: 'Comment' });
+  await description.fill('My changes');
+  await page.getByRole('button', { name: 'Add a subtask' }).click();
+  const subtask = page.getByRole('textbox', { name: 'New subtask' });
+  await subtask.fill('Check retries');
+  await comment.fill('Unsent reply');
+  await description.evaluate(node => { window.editor = node; });
+  assert.equal(await page.locator('.comment').count(), 0);
+  await page.locator('.o-latest', { hasText: 'It sends one.' }).click();
+  assert.equal(await discussion.getAttribute('aria-selected'), 'true');
+  assert.equal(new URL(page.url()).hash, '#discussion');
+  assert.equal(await description.isVisible(), false);
+  assert.equal(await comment.inputValue(), 'Unsent reply');
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await page.getByRole('button', { name: '1 agent note', exact: true }).count(), 1);
+  const stack = page.getByRole('button', { name: '2 agent notes' });
+  assert.deepEqual(await stack.locator('.initial').allTextContents(), ['R', 'S']);
+  assert.equal(await stack.locator('.agent-logo').count(), 2);
+  await stack.press('Enter');
+  const popup = page.getByRole('dialog', { name: 'Agent notes' }), search = popup.getByRole('searchbox');
+  await popup.locator('strong', { hasText: 'receipts' }).waitFor();
+  assert.equal(await popup.locator('.comment').count(), 2);
+  // The notes have the focus and not the search, so no keyboard comes over them.
+  assert.equal(await search.evaluate(node => node === document.activeElement), false);
+  assert.equal(await popup.getByRole('button', { name: /Close/ }).count(), 1);
+  await search.fill('RECEIPTS');
+  assert.equal(await popup.locator('.comment').count(), 1);
+  await search.fill('Not discussed');
+  await popup.getByText('No matching notes').waitFor();
+  await search.press('Escape');
+  await popup.waitFor({ state: 'detached' });
+  assert.ok(await stack.evaluate(node => node === document.activeElement));
+  await page.getByRole('button', { name: 'Search discussion' }).click();
+  const find = page.getByRole('searchbox', { name: 'Search discussion' });
+  await find.fill('Sam');
+  await page.locator('.comment strong', { hasText: 'receipts' }).waitFor();
+  await find.press('Escape');
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Search discussion');
+  await discussion.press('ArrowLeft');
+  assert.equal(await task.getAttribute('aria-selected'), 'true');
+  assert.equal(new URL(page.url()).hash, '');
+  assert.ok(await description.evaluate(node => node === window.editor));
+  assert.equal(await description.innerText(), 'My changes');
+  assert.equal(await subtask.inputValue(), 'Check retries');
+  await page.getByRole('button', { name: 'Save changes' }).waitFor();
+});
+
+test('a long discussion follows new comments only while reading the end', chromiumTest, async t => {
+  const comments = Array.from({ length: 60 }, (_, i) => ({ author: 'Rae', body: `Review ${i}` }));
+  const item = { id: 'Q-1', uuid: 'sample-1', project: 'personal', status: 'To do', kind: 'task', bucket: 'work', title: 'Review receipts', description: '', comments };
+  const page = await projectsPage(t, { items: [item], projects: [{ id: 'personal', name: 'Studio' }], people: [], workspaces: {}, projectAliases: {} });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(origin + '?item=sample-1#discussion');
+  const record = page.locator('.o-record');
+  const bottom = () => page.waitForFunction(() => {
+    const page = document.querySelector('.o-record');
+    return page?.scrollTop > 0 && page.scrollHeight - page.clientHeight - page.scrollTop < 2;
+  });
+  await bottom();
+  assert.equal(await record.evaluate(node => node.scrollWidth), await record.evaluate(node => node.clientWidth));
+  const append = async body => {
+    comments.push({ author: 'Sam', body });
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await record.locator('.comment').last().getByText(body).waitFor();
+  };
+  await append('First addition');
+  await bottom();
+  await record.evaluate(node => { node.scrollTop = 230; });
+  await append('Another addition');
+  assert.equal(await record.evaluate(node => node.scrollTop), 230);
+});
+
+async function chatsPage(t, handle, screen) {
+  const scope = 'a'.repeat(64), people = ['Rae', 'Ben'], project = 'team:' + scope + ':p-' + 'a'.repeat(10);
+  const team = { name: 'Team', version: 'v1', chats: true, people, members: people.map(name => ({ id: name.toLowerCase(), name })), memberId: 'rae', writer: 'Rae', avatars: {} };
+  const task = { id: 'T-1', uuid: 'u-1', project, scope, shared: true, kind: 'task', bucket: 'work', status: 'To do', title: 'One header', description: '', comments: [], visibleTo: null };
+  const page = await projectsPage(t, { cloud: 'signed_in', people: [], projectAliases: {}, items: [task], projects: [{ id: project, name: 'Themes', scope, shared: true, members: null }], workspaces: { [scope]: team } }, 'reduce', screen);
+  await page.route('**/api/chats', async route => {
+    const json = await handle(route.request().postDataJSON());
+    if (json) await route.fulfill({ json });
+    else await route.abort();
+  });
+  return { page, team };
+}
+
+test('a burst groups through two minutes, stopping at midnight, unread and author changes', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 2, firstUnread: 6, latest: 7, revision: 1 };
+  const times = ['01T23:59:00', '02T00:00:00', '03T10:00:00', '03T10:02:00', '03T10:04:01', '03T10:04:02', '03T10:04:03'];
+  const messages = times.map((time, i) => ({ id: i + 1, author: i === 6 ? 'rae' : 'ben', room: room.id,
+    text: `Message ${i}`, mentions: [], reactions: {}, createdAt: `2026-09-${time}` }));
+  const { page } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'history') return { messages, older: false, newer: false };
+    if (body.action === 'read') { room.unread = 0; return { ok: true }; }
+  });
+  await page.clock.setFixedTime('2026-09-03T11:00:00');
+  await page.goto(new URL('/chats', origin).href);
+  await page.getByText('Message 6').waitFor();
+  assert.deepEqual(await page.locator('[data-message][data-joined]').evaluateAll(rows => rows.map(r => r.dataset.message)), ['4']);
+  const timesShown = await page.locator('[data-message] time').allTextContents();
+  assert.match(timesShown[0], /Sep.*1.*23:59/);
+  assert.match(timesShown[1], /Yesterday.*00:00/);
+  assert.equal(timesShown[2], '10:00');
+});
+
+test('a thread reads and posts apart from the room and keeps both drafts', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 2, threadUnread: 1 };
+  const base = { author: 'ben', room: room.id, mentions: [], reactions: {}, createdAt: new Date().toISOString() };
+  const root = { ...base, id: 1, text: 'Ship today?', threadInfo: { count: 1, latest: 2, authors: ['ben'], lastAt: base.createdAt, firstUnread: 2, unread: 1 } };
+  const replies = [{ ...base, id: 2, text: 'After review', thread: 1 }], reads = [], posts = [];
+  const { page } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'history') return { older: false, newer: false, ...(body.thread === 1 ? { root, messages: replies } : { messages: [root] }) };
+    if (body.action === 'read') {
+      reads.push([body.thread, body.through]);
+      root.threadInfo.unread = room.threadUnread = 0;
+      room.revision++;
+      return { ok: true };
+    }
+    if (body.action === 'send') {
+      posts.push([body.thread, body.text]);
+      const message = { ...base, id: 3, text: body.text, author: 'rae', thread: body.thread };
+      replies.push(message);
+      Object.assign(root.threadInfo, { latest: 3, count: 2 });
+      room.revision++;
+      return { message };
+    }
+  });
+  await page.goto(new URL('/chats?room=general', origin).href);
+  const channel = page.getByRole('textbox', { name: 'Message #General' });
+  await channel.fill('For everyone');
+  const link = page.getByRole('link', { name: /1 reply/ });
+  await link.click();
+  await page.getByText('After review').waitFor();
+  const reply = page.getByRole('textbox', { name: 'Reply in thread' });
+  await reply.fill('Just for this thread');
+  await page.getByLabel('Close thread', { exact: true }).click();
+  assert.equal(await channel.inputValue(), 'For everyone');
+  await link.click();
+  assert.equal(await reply.inputValue(), 'Just for this thread');
+  await reply.press('Enter');
+  await page.getByText('Just for this thread', { exact: true }).waitFor();
+  await page.getByRole('link', { name: /2 replies/ }).waitFor();
+  assert.deepEqual(reads, [[1, 2]]);
+  assert.deepEqual(posts, [[1, 'Just for this thread']]);
+  assert.equal(await channel.inputValue(), 'For everyone');
+});
+
+test('closing an old thread resumes the room unless the reader has jumped to the latest', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 0, latest: 110, revision: 1 };
+  const messages = Array.from({ length: 110 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
+  const root = { ...messages[0], threadInfo: { count: 1, latest: 111, authors: ['ben'], lastAt: messages[0].createdAt, unread: 0 } };
+  const { page } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'search') return { messages: [root], older: false, newer: false };
+    if (body.thread) return { root, messages: [{ ...messages[0], id: 111, thread: 1, text: 'Old reply' }], older: false, newer: false };
+    if (body.around === 1) return { messages: [root, ...messages.slice(1, 50)], older: false, newer: true };
+    return { messages: messages.slice(-50), older: true, newer: false };
+  });
+  const close = page.getByLabel('Close thread', { exact: true }), latest = page.getByText('Line 110', { exact: true });
+  await page.goto(new URL('/chats?room=general&thread=1', origin).href);
+  await page.getByText('Old reply').waitFor();
+  await page.getByText('Later messages').waitFor();
+  await close.click();
+  await latest.waitFor();
+  await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = 120; });
+  await page.getByRole('button', { name: 'Threads' }).click();
+  await page.getByRole('link', { name: /Line 1 .*1 reply/ }).click();
+  await page.getByText('Later messages').waitFor();
+  await page.getByRole('button', { name: 'Jump to latest' }).click();
+  await latest.waitFor();
+  await close.click();
+  await page.getByText('Jump to latest').waitFor({ state: 'hidden' });
+  assert.ok(await latest.evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.o-chat-scroll').getBoundingClientRect().bottom + 1));
+});
+
+test('a burst longer than a page resumes at the first unread message and retries a dropped read', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 };
+  const messages = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
+  const reads = [];
+  const { page } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'history') {
+      const start = body.after ?? (body.around ? 0 : Math.max(room.latest - 50, 0));
+      return { messages: messages.slice(start, Math.min(room.latest, start + 50)), older: start > 0, newer: start + 50 < room.latest };
+    }
+    if (body.action === 'read') {
+      reads.push(body.through);
+      if (reads.length === 1) return;
+      Object.assign(room, { unread: 62 - body.through, firstUnread: body.through + 1 });
+      return { ok: true };
+    }
+  });
+  await page.goto(new URL('/chats?room=general', origin).href);
+  await page.getByText('Line 1', { exact: true }).waitFor();
+  Object.assign(room, { firstUnread: 2, unread: 61, latest: 62, revision: 62 });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.getByText('Later messages').waitFor();
+  await page.getByText('Line 2', { exact: true }).waitFor();
+  assert.deepEqual(reads, []);
+  const boundary = Number(await page.locator('[data-message]').last().getAttribute('data-message'));
+  const failure = page.waitForEvent('requestfailed', r => r.url().endsWith('/api/chats') && r.postDataJSON().action === 'read');
+  await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await failure;
+  await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = 0; });
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await page.getByRole('link', { name: /General.*1[12] unread/ }).waitFor();
+  assert.deepEqual(reads, [boundary, boundary]);
+  await page.getByText('Line 62', { exact: true }).waitFor();
+});
+
+test('a jump to latest cannot clear the next burst when its acknowledgement was lost', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 80, firstUnread: 1, latest: 80, revision: 80 };
+  const messages = Array.from({ length: 140 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
+  const reads = [];
+  const { page } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'history') {
+      const start = body.after ?? (body.around ? body.around - 1 : room.latest - 50);
+      return { messages: messages.slice(start, Math.min(room.latest, start + 50)), older: start > 0, newer: start + 50 < room.latest };
+    }
+    if (body.action === 'read') {
+      reads.push(body.through);
+      if (reads.length === 1) return;
+      Object.assign(room, { unread: room.latest - body.through, firstUnread: body.through + 1 });
+      return { ok: true };
+    }
+  });
+  await page.goto(new URL('/chats?room=general', origin).href);
+  const failure = page.waitForEvent('requestfailed', r => r.url().endsWith('/api/chats') && r.postDataJSON().action === 'read');
+  await page.getByRole('button', { name: 'New messages' }).click();
+  await failure;
+  Object.assign(room, { unread: 140, latest: 140, revision: 140 });
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await page.getByText('Line 81', { exact: true }).waitFor();
+  await page.getByRole('link', { name: /General.*60 unread/ }).waitFor();
+  assert.deepEqual(reads, [80, 80]);
+});
+
+test('a chat reads the intervening reply only after showing it, even on retry', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 0, latest: 0, revision: 0 };
+  const history = { messages: [], older: false, newer: false };
+  const operations = [], reads = [], delivery = Promise.withResolvers();
+  const { page } = await chatsPage(t, async body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'history') {
+      if (room.latest) await delivery.promise;
+      return history;
+    }
+    if (body.action === 'send') {
+      operations.push(body.operation);
+      if (operations.length === 1) return;
+      const message = { id: 3, author: 'rae', room: 'general', text: body.text, operation: body.operation, mentions: [], reactions: {}, createdAt: new Date().toISOString() };
+      history.messages = [{ ...message, id: 2, author: 'ben', text: 'In between', operation: 'other' }, message];
+      Object.assign(room, { latest: 3, firstUnread: 2, unread: 1, revision: 2 });
+      return { message };
+    }
+    if (body.action === 'read') {
+      reads.push(await page.locator('.o-chat-text').allTextContents());
+      room.unread = 0;
+      return { ok: true };
+    }
+  });
+  await page.goto(new URL('/chats', origin).href);
+  await page.getByText('No messages yet').waitFor();
+  const field = page.getByRole('textbox', { name: 'Message #General' });
+  await field.fill('On my way');
+  await field.press('Enter');
+  await page.locator('.o-chat-write [role=alert]').waitFor();
+  assert.equal(await field.inputValue(), 'On my way');
+  const read = page.waitForResponse(r => r.url().endsWith('/api/chats') && r.request().postDataJSON().action === 'read');
+  await field.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.o-chat-input').value);
+  assert.ok(operations[0]);
+  assert.deepEqual(operations, [operations[0], operations[0]]);
+  await page.getByRole('link', { name: /General.*1 unread/ }).waitFor();
+  delivery.resolve();
+  await read;
+  assert.deepEqual(reads, [['In between', 'On my way']]);
+});
+
+test('the narrow chat list leaves messages unread and a jump leaves the search result for the latest page', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 80, firstUnread: 1, latest: 80, revision: 80 };
+  const messages = Array.from({ length: 80 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
+  const { page, team } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'history') return { messages: body.around ? messages.slice(0, 50) : messages.slice(-50), older: !body.around, newer: !!body.around };
+    if (body.action === 'read') { room.unread = 0; return { ok: true }; }
+  });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(new URL('/chats', origin).href);
+  await page.getByRole('link', { name: /General.*80 unread/ }).waitFor();
+  await page.goto(new URL('/chats?room=general&message=5', origin).href);
+  await page.getByText('Line 5', { exact: true }).waitFor();
+  assert.equal(room.unread, 80);
+  await page.getByRole('button', { name: 'New messages' }).click();
+  await page.getByText('Line 80', { exact: true }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('.o-chat-link small'));
+  assert.equal(room.unread, 0);
+  const field = page.getByRole('textbox', { name: 'Message #General' });
+  await field.fill('Not for the next account');
+  await page.reload();
+  assert.equal(await field.inputValue(), 'Not for the next account');
+  Object.assign(team, { version: 'v2', writer: 'Ben', memberId: 'ben' });
+  await page.reload();
+  assert.equal(await field.inputValue(), '');
+});
+
+test('on a phone what Chats opens rises from the bottom, says what it is about and holds the words typed in it', chromiumTest, async t => {
+  const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 }, reactions = [];
+  const message = { id: 1, author: 'ben', room: room.id, text: 'The cross is small', mentions: [], reactions: {}, createdAt: new Date().toISOString() };
+  const { page } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'history') return { messages: [message], older: false, newer: false };
+    if (body.action === 'react') { reactions.push([body.message, body.emoji, body.on]); return { ok: true }; }
+  }, { viewport: { width: 390, height: 844 }, hasTouch: true });
+  await page.goto(new URL('/chats?room=general', origin).href);
+  const sheets = page.getByRole('dialog'), more = page.getByRole('button', { name: 'Message actions' }), about = page.getByRole('dialog', { name: 'Ben: The cross is small' });
+  const focused = () => page.evaluate(() => document.activeElement.ariaLabel ?? document.activeElement.textContent);
+  await more.tap();
+  const box = await about.boundingBox();
+  assert.deepEqual([box.x, box.width, box.y + box.height], [0, 390, 844]);
+  await about.getByRole('button', { name: 'Love' }).tap();
+  await about.waitFor({ state: 'detached' });
+  assert.deepEqual(reactions, [[1, '❤️', true]]);
+  // Its lines close it before what they open comes. A title typed there outlives a stray tap and goes with the cross.
+  await more.press('Enter');
+  await page.waitForFunction(() => document.activeElement.textContent === 'Reply');
+  await about.getByRole('button', { name: 'Create task' }).tap();
+  await about.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Task title');
+  await page.keyboard.type('Bigger cross');
+  await page.touchscreen.tap(195, 20);
+  await sheets.getByText('Unsaved changes here').waitFor();
+  assert.equal(await sheets.getByRole('textbox', { name: 'Task title' }).inputValue(), 'Bigger cross');
+  await sheets.getByRole('button', { name: 'Close', exact: true }).tap();
+  await sheets.waitFor({ state: 'detached' });
+  // A list to pick from does not bring the keyboard. What is picked waits in the input, which has it.
+  await page.getByRole('button', { name: 'Share a task' }).tap();
+  await page.getByRole('dialog', { name: 'Share a task' }).waitFor();
+  assert.notEqual(await focused(), 'Find: Task');
+  await sheets.getByRole('button', { name: 'T-1 · One header' }).tap();
+  await sheets.waitFor({ state: 'detached' });
+  assert.equal(await focused(), 'Message #General');
+  await page.locator('.o-chat-preview', { hasText: 'T-1 · One header' }).waitFor();
+  // A refusal stands over the input and covers neither it nor what waits there.
+  await more.tap();
+  await about.getByRole('button', { name: 'Save message' }).tap();
+  const refusal = page.locator('.o-toast[role=alert]:visible');
+  await refusal.waitFor();
+  await sheets.waitFor({ state: 'detached' });
+  const [said, input] = [await refusal.boundingBox(), await page.locator('.o-chat-compose').boundingBox()];
+  assert.ok(said.y > 0 && said.y + said.height <= input.y, JSON.stringify([said, input]));
 });
 
 test('work that waits on a person leads its project and keeps its own icon', chromiumTest, async t => {
@@ -1515,7 +1883,8 @@ test('an address names the record, opens the one it was made for and follows a n
   const heading = page.locator('.o-task h1 textarea'), at = path => page.waitForURL('http://127.0.0.1' + path);
   const opens = async (address, title, path) => {
     await page.goto('http://127.0.0.1' + address);
-    await page.locator('.o-task h1').waitFor();
+    await page.locator('.o-task h1:visible').waitFor();
+    if (address.endsWith('#discussion')) await page.getByRole('tabpanel', { name: /Discussion/ }).getByText('No comments yet').waitFor();
     assert.equal(await heading.inputValue(), title, address);
     await at(path);
   };
@@ -1852,6 +2221,7 @@ test('words on their way or refused outlive the card and the page', chromiumTest
   assert.equal(await box.inputValue(), 'It rounds down');
   await box.fill('');
 
+  await page.getByRole('tab', { name: 'Task', exact: true }).click();
   await page.getByRole('button', { name: 'Add a subtask' }).click();
   const title = page.getByRole('textbox', { name: 'New subtask' });
   await title.fill('Sand');
@@ -1875,6 +2245,8 @@ test('an image an agent put in a description or a comment shows as an image', ch
   await page.route('**/api/projects?*record=*', route => route.fulfill({ json: { item: data.items[0] } }));
   await page.goto(origin + '?item=sample&scope=' + scope);
   const shown = page.locator('article img[alt="Preview"]');
+  await shown.first().waitFor({ state: 'attached' });
+  await page.getByRole('tab', { name: /Discussion/ }).click();
   await shown.nth(1).waitFor({ state: 'attached' });
   assert.deepEqual(await shown.evaluateAll(all => all.map(img => new URL(img.src).pathname)),
     Array(2).fill('/project-media/team/' + scope + '/' + 'c'.repeat(64) + '.png'));

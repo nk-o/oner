@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { admitted, cookieHeader, proof, useLink } from './access.mjs';
 import { askAgent, installedAgents } from './agent.mjs';
 import { cloudUrl, signedInMember } from './cloud.mjs';
-import { cloudAction, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
+import { cloudAction, cloudChat, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
 import { imageAction, keepAvatar, privateImageRevision, projectImage, unsentAvatar } from './project-images.mjs';
 import { maxUpload } from './project-media.mjs';
@@ -157,8 +157,7 @@ function handler(port) {
         res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
         return send(res, 401, locked, 'text/html; charset=utf-8');
       }
-      if (path === '/api/projects' &&
-          req.headers['x-profile'] !== undefined && req.headers['x-profile'] !== panelId) {
+      if ((path === '/api/chats' || path === '/api/projects' && req.headers['x-profile'] !== undefined) && req.headers['x-profile'] !== panelId) {
         return send(res, 409, { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' });
       }
       if (req.method !== 'GET') {
@@ -201,6 +200,12 @@ function handler(port) {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
         }
         if (!body && !url.searchParams.has('images')) return sendTagged(req, res, JSON.stringify(result), 'application/json');
+        return send(res, result.status ?? 200, result);
+      }
+      if (path === '/api/chats' && req.method === 'POST') {
+        const body = await readBody(req, 1_000_000);
+        if (body === null) return send(res, 413, { error: 'Message exceeds 1 MB.' });
+        const result = await cloudChat(body);
         return send(res, result.status ?? 200, result);
       }
       if (path === '/api/agent' && req.method === 'POST') {

@@ -941,6 +941,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet .settings-scroll { padding: 0 20px 28px; }
 .o-sheet #panel-update { padding: 16px 20px 0; }
 .o-sheet .add-file { padding: 10px 0 0; }
+.o-sheet .add-file textarea { display: block; width: 100%; margin-top: 6px; }
 .o-sheet .image-editor { padding-top: 10px; }
 /* The task scrolls behind its answers. */
 .o-sheet .o-sorter { display: flex; flex-direction: column; padding: 0; }

@@ -199,9 +199,11 @@ test('project pages link to search results, protect drafts and copy a stable pro
   const comment = page.getByRole('textbox', { name: 'Comment' });
   await comment.fill('Keep this draft');
   assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
+  await page.getByRole('tab', { name: /Discussion/ }).click();
   assert.equal(await page.getByText('Agent checklist').count(), 0);
-  // An agent comment from before models were stored names the agent alone.
-  assert.equal(await page.locator('.comment:has-text("Watered the beds") .line').innerText(), 'Amp\nfor Sam');
+  // An agent comment from before models were stored still names its owner and client.
+  assert.equal(await page.locator('.comment:has-text("Watered the beds") .who').innerText(), 'Sam\nAmp');
+  await page.getByRole('tab', { name: 'Task', exact: true }).click();
   await details.locator('a[href="https://github.com/example/app/pull/7"]').waitFor();
   const body = page.getByRole('textbox', { name: 'Description' });
   await body.focus();
@@ -262,13 +264,16 @@ test('project pages link to search results, protect drafts and copy a stable pro
   }
   const today = new Date(createdAt).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
   await other.evaluate(() => { window.article = document.querySelector('article'); });
-  await other.getByRole('button', { name: 'Show agent notes' }).click();
+  await other.getByRole('tab', { name: /Discussion/ }).click();
+  await other.getByRole('button', { name: '1 agent note' }).click();
   await other.getByText('Agent checklist').waitFor();
   const byline = other.locator('.comment:has-text("Agent checklist") .line');
-  assert.equal(await byline.innerText(), 'Amp · Claude Opus 5.5\nfor Sam\n1 min ago\nNote');
-  assert.equal(await byline.locator('small[title]').getAttribute('title'), today);
+  const time = new Date(createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  assert.equal(await byline.locator('.who').innerText(), `Sam\nAmp · Claude Opus 5.5\n${time}\nNote`);
+  await byline.locator('.o-comment-face [data-maker=claude]').waitFor();
+  assert.equal(await byline.locator('time').getAttribute('title'), today);
   assert.ok(await other.evaluate(() => window.article.isConnected), 'agent comments open without rebuilding the page');
-  await other.getByRole('button', { name: 'Hide agent notes' }).click();
+  await other.keyboard.press('Escape');
   await other.getByText('Agent checklist').waitFor({ state: 'detached' });
   await other.getByRole('button', { name: 'Settings and tools' }).click();
   await other.getByRole('menuitem', { name: 'Show agent activity' }).click();

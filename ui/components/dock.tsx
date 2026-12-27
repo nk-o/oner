@@ -146,7 +146,7 @@ export function Dock({toast}: {toast: boolean}) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const act = keys.current[letterOf(event)];
-      if (!act || event.metaKey || event.ctrlKey || event.altKey || sending() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+      if (!act || event.metaKey || event.ctrlKey || event.altKey || sending() || document.querySelector('.o-dim,[data-chatting]') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
       event.preventDefault();
       act();
     };

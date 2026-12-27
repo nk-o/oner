@@ -102,7 +102,7 @@ export function Search() {
     <button id="search" aria-label="Search" {...useSheetButton()} onClick={show}>
       <Icon name="search" size={20}/><kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
     </button>
-    <Modal title="Search projects" open={open} onClose={() => setOpen(false)}>
+    <Modal title="Search projects" headed open={open} onClose={() => setOpen(false)}>
       <div className="flex items-center">
         <input type="search" placeholder="Search all projects…" aria-label="Search projects" autoComplete="off"
           value={query} onChange={event => {

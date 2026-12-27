@@ -4,7 +4,7 @@ import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { Dialog } from '@base-ui/react/dialog';
 import { Chip } from './choose';
-import { Sheet, useSheet } from './sheet';
+import { Sheet, useHeld, useSheet } from './sheet';
 import type { Option } from './fields';
 
 // How many forms wait for the server.
@@ -91,18 +91,20 @@ export function Tip({ label, children, disabled, side }: {label: string; childre
   </Tooltip.Root>;
 }
 
-export function Modal({ title, open, onClose, children }: {
-  title: string; open: boolean; onClose: () => void; children: ReactNode;
+/** `headed`: a search with its own cross at the top, which is what a sheet of it opens with. */
+export function Modal({ title, open, onClose, headed, children }: {
+  title: string; open: boolean; onClose: () => void; headed?: boolean; children: ReactNode;
 }) {
-  if (useSheet(open)) return <Sheet label={title} open={open} setOpen={onClose} headed={title === 'Search projects'}
+  const held = useHeld(open, {title, children});
+  if (useSheet(open)) return <Sheet label={title} open={open} setOpen={onClose} headed={headed}
     finalFocus={title === 'Settings' ? () => document.querySelector<HTMLElement>('.o-burger') : undefined}>
     <div className="dialog" data-slot="dialog-content" tabIndex={-1}>{children}</div></Sheet>;
   return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Backdrop className="backdrop"/>
       <Dialog.Popup data-slot="dialog-content" className="dialog">
-        <Dialog.Title className="sr-only">{title}</Dialog.Title>
-        {children}
+        <Dialog.Title className="sr-only">{held.title}</Dialog.Title>
+        {held.children}
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>;
@@ -131,6 +133,8 @@ export function useAway() {
 // The press being handled, for what comes or goes by one without being told which.
 let pressed: MouseEvent | undefined;
 addEventListener('click', event => { pressed = event; setTimeout(() => { pressed = undefined; }); }, true);
+/** Whether what comes now comes by a key: a press by the keyboard has no count. */
+export const byKey = () => !pressed?.detail;
 
 /** What a press at `at` works, by the name a person knows it by. */
 export const worked = (at: EventTarget | null) => {

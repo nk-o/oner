@@ -1,0 +1,85 @@
+/* Center the switch on the page, independently of the width of the actions. When
+   the actions need the whole line, the switch keeps its place on a line below. */
+.o-record:has(.o-task-tabs) { --lead: 72px; --second: 0px; scroll-padding-top: calc(var(--lead) + var(--second) + 20px); }
+.o-record .o-task > .o-lead:has(.o-task-tabs) { height: calc(var(--lead) + var(--second)); padding-bottom: var(--second); background: var(--page); }
+.o-task-tabs { position: absolute; left: 50%; transform: translateX(-50%); top: calc((var(--lead) - 38px) / 2 + var(--second) * .95); display: flex; gap: 2px; padding: 3px; border-radius: 19px; background: white; box-shadow: var(--lift); }
+.o-task-tabs button { min-height: 32px; padding: 0 14px; gap: 6px; border-radius: 16px; color: var(--quiet); }
+.o-task-tabs button:hover { color: var(--ink); }
+.o-task-tabs button[aria-selected=true] { background: var(--fill2); color: var(--ink); font-weight: 540; }
+.o-task-tabs button span { font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 440; }
+.o-lead:has(.o-task-tabs) .o-again { max-width: calc(50% - 250px); }
+.o-lead:has(.o-task-tabs) .o-id { max-width: calc(50% - 210px); flex-shrink: 1; }
+.o-lead[data-alone]:has(.o-task-tabs) .o-again { display: none; }
+.o-lead:has(.o-task-tabs) .o-stand { max-width: 200px; }
+@container main (max-width: 850px) { .o-record:has(.o-task-tabs) { --second: 48px; } }
+@container main (max-width: 1400px) { .o-record:has(.o-lead[data-alone] .o-task-tabs, .o-task-tabs + .o-does .unsaved) { --second: 48px; } }
+@container main (max-width: 680px) { .o-lead:has(.o-task-tabs) .o-id { max-width: none; } }
+@media (max-width: 760px) { .o-record:has(.o-task-tabs) { --lead: 60px; } }
+
+/* The editor stays mounted while reading replies. Its hidden Save button no longer
+   competes with the question or a message over the composer. */
+.o-main:has(.o-record .o-task .o-thread) { --save: 0px; --level: 0px; }
+@media (max-height: 640px) {
+  .o-record:has(.o-task .o-thread) .o-under { position: sticky; margin-bottom: 0; }
+}
+
+.o-record:has(.o-thread) { scroll-padding-top: calc(var(--lead) + var(--second) + 70px); }
+.o-record .o-task article.o-thread { display: flex; flex-direction: column; padding-bottom: 22px; }
+.o-thread > header { position: sticky; top: calc(var(--lead) + var(--second)); z-index: 1; display: flex; align-items: center; gap: 12px; flex: none; padding: 0 0 18px; margin: 0 0 8px; background: linear-gradient(var(--page) 82%, transparent); }
+.o-thread > header h1 { flex: 1; min-width: 0; margin: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 30px; line-height: 1.2; font-weight: 600; letter-spacing: -.038em; }
+.o-thread > header > button, .o-thread-find button { padding: 0; justify-content: center; width: 36px; min-height: 36px; flex: none; border-radius: 18px; color: var(--quiet); }
+.o-thread > header > button:hover, .o-thread-find button:hover { color: var(--ink); }
+.o-thread > header:has(input) h1 { display: none; }
+.o-thread-find { display: flex; align-items: center; width: 100%; gap: 6px; padding-left: 12px; border-radius: 12px; color: var(--quiet); background: var(--fill1); }
+.o-thread-find input { flex: 1; color: var(--ink); outline: none; }
+.o-thread-find:focus-within { box-shadow: 0 0 0 1.5px #8b79cf; background: #fff; }
+.o-thread-empty { display: grid; justify-items: center; gap: 8px; margin: auto; padding-bottom: 60px; color: var(--quiet); font-size: 14px; }
+.o-thread .discussion { display: flex; flex-direction: column; gap: 20px; flex: none; }
+.o-thread-day { display: flex; align-items: center; gap: 12px; color: var(--quiet); font-size: 13px; }
+.o-thread-day::before, .o-thread-day::after { content: ''; height: 1px; background: var(--line); flex: 1; }
+@container main (max-width: 760px) {
+  .o-thread > header h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; font-size: 20px; }
+}
+
+:is(.o-thread,.o-thread-pop,.o-chats,.o-chat-find,.o-chat-people,.o-chat-share,.o-chat-mentions) span.initial {
+  background: oklch(93% .035 var(--face)); color: oklch(40% .075 var(--face));
+}
+.o-comment-face { display: inline-flex; position: relative; flex: none; }
+.o-comment-face .agent-logo { position: absolute; bottom: -2px; right: -4px; padding: 2px; background: #fff; border-radius: 50%; }
+.comment .line { align-items: flex-start; gap: 11px; }
+.comment .who { padding-top: 1px; overflow-wrap: anywhere; }
+.comment .who small { font-size: 13px; }
+.comment .who time { white-space: nowrap; }
+.comment .prose { margin: 0 0 0 36px; line-height: 1.52; }
+:is(.o-thread,.o-thread-pop) .comment { margin: 0; }
+.o-thread .comment[data-joined] { position: relative; display: flex; align-items: flex-start; gap: 8px; margin-top: -16px; }
+.comment[data-joined] .line { display: contents; }
+.comment[data-joined] .who { position: absolute; right: calc(100% - 30px); top: 1px; }
+.comment[data-joined] time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.comment[data-joined] .prose { flex: 1; min-width: 0; }
+.comment[data-joined] .o-comment-actions { order: 1; margin-block: -2px; }
+.o-comment-actions { margin: -5px 0 -5px auto; flex: none; }
+.o-comment-actions:empty { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .comment[data-joined]:not(:hover,:focus-within,:has([data-popup-open])) .who,
+  .comment:not(:hover,:focus-within) .o-comment-actions:not(:has([data-popup-open])) { opacity: 0; pointer-events: none; }
+}
+.o-latest > span { flex-wrap: wrap; row-gap: 0; }
+.o-latest .o-comment-face { align-self: flex-start; }
+.o-latest b { max-width: calc(100% - 27px); white-space: normal; overflow-wrap: anywhere; }
+
+/* Owners, then models. The complete bylines and text are in the popover. */
+.o-thread .o-note-group { align-self: center; gap: 5px; margin-block: -8px; min-height: 36px; padding: 6px 10px; color: var(--quiet); font-size: 13px; font-weight: 440; border-radius: 18px; }
+.o-note-group:is(:hover,[data-popup-open]) { background: var(--fill1); color: var(--ink); }
+.o-note-group > span { display: flex; margin-right: 3px; }
+.o-note-group :is(.initial,.agent-logo) { width: 20px; height: 20px; box-shadow: 0 0 0 2px var(--page); border-radius: 50%; font-size: 10px; }
+.o-note-group .agent-logo { align-items: center; justify-content: center; background: white; }
+.o-note-group > span > * + * { margin-left: -5px; }
+.o-note-group[data-popup-open] .lucide { rotate: 180deg; }
+.o-thread-pop.o-pop { display: flex; flex-direction: column; gap: 12px; width: min(520px, 100vw - 24px); max-height: min(580px, var(--available-height)); padding: 12px; overflow: hidden; }
+.o-thread-notes { display: flex; flex-direction: column; gap: 18px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border-radius: 8px; }
+.o-thread-notes:hover { scrollbar-color: #0003 transparent; }
+.o-thread-notes > p { color: var(--quiet); font-size: 14px; }
+.o-thread-notes .comment { overflow-wrap: anywhere; }
+.o-sheet .o-thread-find { flex: none; min-height: 42px; }
+.o-sheet .o-thread-find button { display: none; }

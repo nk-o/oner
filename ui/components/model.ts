@@ -54,7 +54,7 @@ export type RecordItem = Target & {
   attachments?: {localFile?: string; title: string; url?: string; mediaScope?: string}[];
 };
 export type Workspace = { avatars: Record<string,ImageRef>; name: string; version: string; people: string[]; readOnly?: boolean; writer?: string;
-  members?: {id: string; name: string}[]; memberId?: string;
+  members?: {id: string; name: string}[]; memberId?: string; chats?: boolean;
   /** The id of the member who sets the order and the groups everyone starts from. */
   owner?: string};
 export type Snapshot = {
@@ -97,6 +97,8 @@ export let opened: Named | undefined;
 /** The section of Settings on screen, or nothing while they are closed. */
 export let settings: string | undefined;
 export let behind: string | undefined;
+/** The conversation on screen or underneath the record opened from it. */
+export let chatPage: URL | undefined;
 /** The uuid and scope this history entry keeps for the record it opened. */
 export let found: {uuid: string; scope?: string} | undefined;
 export let place: Place;
@@ -108,6 +110,8 @@ export function readLocation() {
   opened = here.record && found ? {ref: found.uuid, team: !!found.scope, scope: found.scope} : here.record;
   settings = here.settings;
   behind = isOver(here) ? history.state?.behind : undefined;
+  const base = new URL(behind ?? location.href, location.origin);
+  chatPage = base.pathname === '/chats' ? base : undefined;
   const list = here.place ?? addressOf(new URL(behind ?? '/', location.origin)).place;
   place = {tab: 'today', ...list, ...(list?.project && {project: read?.records.resolveProject(list.project) ?? list.project}),
     ...(list?.group && {group: read?.records.resolveGroup(list.group) ?? list.group})};

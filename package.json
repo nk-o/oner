@@ -1,7 +1,8 @@
 {
   "name": "oner",
   "productName": "Oner",
-  "version": "0.29.0",
+  "desktopName": "oner.desktop",
+  "version": "0.31.0",
   "description": "Projects and tasks for people and their agents, on your computer or shared through Oner Cloud.",
   "license": "MIT",
   "packageManager": "pnpm@12.30.1",
@@ -41,10 +42,12 @@
     "files": [
       "package.json",
       "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
       "bin/oner.mjs",
       "bin/ui.mjs",
       "bin/projects.mjs",
       "desktop/main.mjs",
+      "desktop/notifications.mjs",
       "desktop/window.mjs",
       "desktop/updates.mjs",
       "desktop/preload.cjs",
@@ -61,6 +64,9 @@
       "ui/Geist-OFL.txt",
       "ui/project-model.mjs",
       "ui/components/NOTICES.txt"
+    ],
+    "extraResources": [
+      { "from": "desktop/Message.wav", "to": "Message.wav" }
     ],
     "asar": false,
     "toolsets": {
@@ -91,6 +97,7 @@
       "writeUpdateInfo": false
     },
     "linux": {
+      "syncDesktopName": true,
       "target": [
         "AppImage",
         "tar.gz"

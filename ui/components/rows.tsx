@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown, Lock } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { Status } from './status';
@@ -38,10 +38,11 @@ const seen = new Set<string>();
 export function Portrait({name, logo, src}: {name:string; logo?:boolean; src?:string}) {
   const [, load] = useState(''), loaded = src && seen.has(src) ? src : '';
   const setLoaded = (now: string) => { if (now) seen.add(now); else if (src) seen.delete(src); load(now); };
+  const hue = !logo && !loaded ? Array.from(name).reduce((n, c) => (n * 31 + c.codePointAt(0)!) >>> 0, 0) % 360 : undefined;
   return <>
     {src && <img key={src} className={logo ? 'logo' : 'initial'} src={src} alt="" decoding="sync" hidden={loaded !== src}
       onLoad={() => setLoaded(src)} onError={() => setLoaded('')}/>}
-    {(!src || loaded !== src) && <span className={logo ? 'project-mark' : 'initial'} aria-hidden="true">
+    {(!src || loaded !== src) && <span className={logo ? 'project-mark' : 'initial'} aria-hidden="true" style={{'--face': hue} as CSSProperties}>
       {Array.from(name)[0]?.toUpperCase() ?? '?'}
     </span>}
   </>;

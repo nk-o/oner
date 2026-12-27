@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Mou
 import { Drawer } from '@base-ui/react/drawer';
 import { X } from 'lucide-react';
 import { Toast } from './dock';
-import { sending, single, worked } from './controls';
+import { byKey, sending, single, worked } from './controls';
 import { useDesk } from './desk';
 import { settings } from './model';
 import { useShelf } from './shelf';
@@ -23,20 +23,29 @@ export function useSheet(open: boolean) {
   return frame.current;
 }
 
+/** What a popup says and holds until it has gone: what opened it may know nothing of that any more. */
+export function useHeld<T>(open: boolean, now: T) {
+  const held = useRef(now);
+  if (open) held.current = now;
+  return held.current;
+}
+
 /** The grip stays outside the scrollable part. One that is `headed` has a line of its own at the top, with its own way out. */
-export function Sheet({label, trigger, open, setOpen, children, headed, finalFocus, keys}: {
+export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
   label: string; trigger?: ReactElement; open: boolean; setOpen: (on: boolean) => void; children: ReactNode;
   headed?: boolean; finalFocus?: Drawer.Popup.Props['finalFocus']; keys?: Drawer.Popup.Props['onKeyDown'];
 }) {
   // Settings are one page, whichever part of them the address names.
   const page = usePanel(state => settings === undefined ? state.page : 'settings'), on = useRef(page);
+  const {label, children, headed} = useHeld(open, shown);
   const popup = useRef<HTMLDivElement>(null), shelf = useShelf(), desk = useDesk(), latest = useRef(desk);
   latest.current = desk;
-  const typing = () => popup.current?.querySelector<HTMLElement>(':is(input,textarea):focus');
+  const keyed = useRef(false), typing = () => popup.current?.querySelector<HTMLElement>(':is(input,textarea):focus');
   // Whatever stood or stands under the finger, the second tap of a double one is not for it.
   useLayoutEffect(() => {
     if (!open) return;
     on.current = page;
+    keyed.current = byKey();
     single();
     return () => single();
   }, [open]);
@@ -93,13 +102,13 @@ export function Sheet({label, trigger, open, setOpen, children, headed, finalFoc
           // The drawer follows no finger while words are selected, as a new name and a text to copy are from the start. By its upper edge it does.
           const field = document.activeElement;
           if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionStart !== field.selectionEnd && (target as Element).closest('.o-handle,.o-caption,.o-brim')) field.selectionStart = field.selectionEnd;
-        }} finalFocus={finalFocus} initialFocus={by => {
+        }} finalFocus={finalFocus} initialFocus={() => {
           // Search gets the keyboard here: `autoFocus` would come before the drawer remembers what to return to, and Safari shows no keyboard for a focus that comes later.
           // The sheet is still below the window. Told not to, Safari does not move the page to the field, which would end above the window once the sheet has risen.
           // `data-first` is for text to copy by hand, which is selected by the focus. It is read only and brings no keyboard.
           // A menu opened by a key starts on its first line, as one that is no sheet does. Without any of these the part that scrolls has the focus, so the keys of a computer scroll it.
           const [, , body] = popup.current!.children as HTMLCollectionOf<HTMLElement>;
-          const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ?? (keys && by === 'keyboard' && body.querySelector<HTMLElement>('.option:not(:disabled)'));
+          const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ?? (keys && keyed.current && body.querySelector<HTMLElement>('.option:not(:disabled)'));
           if (!first) body.tabIndex = -1;
           (first || body).focus({preventScroll: true});
           return false;
