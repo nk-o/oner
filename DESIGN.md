@@ -70,8 +70,8 @@ words not saved yet. A message never covers its answers.
 
 One Details button controls one right sidebar (`beside.tsx`) across lists, archives and records.
 Remember that choice on this device. The sidebar takes 312px when the middle can keep at least
-700px, or 900px while notes are open. Otherwise it opens over the page for this visit. Leave 44px
-beside it on small phones.
+700px, or 900px while notes are open. Otherwise it opens over the page for this visit. On a phone
+the same contents fill a bottom sheet, with each card or field list in its own sheet above it.
 Use a sticky 72px header, 16px side padding, 20px between sections and 13px quiet headings. Lines
 are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned to the right.
 

@@ -72,7 +72,7 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     // A folded question changes its link back to a button; a row may also have moved to another section.
     if (back) {
       // A sidebar that lay over the list has gone, and its button brings it back.
-      const line = back.line && again(back.line), beside = line?.closest('[inert]') ? document.querySelector<HTMLElement>('.o-toggle') : line;
+      const line = back.line && again(back.line), beside = back.line && (!line || line.closest('[inert]')) ? document.querySelector<HTMLElement>('.o-toggle') : line;
       const link = beside ?? (back.link?.isConnected || !back.record ? back.link : document.querySelector<HTMLElement>(`.o-page [data-record="${CSS.escape(back.record)}"] :is(a,.o-name)`));
       const row = link?.closest<HTMLElement>('.o-row');
       if (row) {

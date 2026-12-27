@@ -1039,7 +1039,11 @@ test('what to do with a record and its Undo stay in reach on its page', chromium
   for (const [width, list, id] of [[1180, 64], [900, 300], [360, 64, 'WORKSHOP24-12345']]) {
     const { page, writes, items } = await deskPage(t, { width, height: 800 });
     // An agent names itself as its work begins, long before the work is done.
-    const by = said => page.getByText(said + ' by Amp · Claude Opus 5.5', { exact: true }).waitFor({ state: 'attached' });
+    const by = async said => {
+      if (width <= 760) await page.getByRole('button', { name: 'Show details' }).click();
+      await page.getByText(said + ' by Amp · Claude Opus 5.5', { exact: true }).waitFor({ state: 'attached' });
+      if (width <= 760) await page.keyboard.press('Escape');
+    };
     Object.assign(items.find(i => i.uuid === 'u-B-1'), { executor: 'Amp · Claude Opus 5.5', ...(id && { id }) });
     await page.addInitScript(list => localStorage.setItem('oner:side', list), String(list));
     await page.goto(origin + '?item=u-B-1');
@@ -1124,7 +1128,7 @@ test('a record on a phone keeps the keyboard, and going back returns it to the s
   assert.equal(await page.locator('h1').count(), 1);
   // Two quick presses beside the details put them away and do not go back as well.
   await page.getByRole('button', { name: 'Show details' }).click();
-  await page.locator('.o-dim').dblclick({ position: { x: 25, y: 30 } });
+  await page.locator('.o-tray').dblclick({ position: { x: 25, y: 30 } });
   await page.getByRole('button', { name: 'Show details' }).waitFor();
   assert.equal(await page.locator('.o-task').count(), 1);
   // A second press must not pick the value now over the trigger.

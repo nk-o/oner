@@ -6,9 +6,9 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
   --lift: 0 0 0 1px #0000000d, 0 1px 2px #0000000d; --float: 0 0 0 1px #0000000d, 0 2px 6px #0000000a, 0 10px 30px #0000000f; }
 .o-app ::selection, .o-pop ::selection { background: #d9d3f1; }
 .o-app { --read: 800px; font-size: 15px; position: relative; height: 100%; display: grid; background: var(--page); overflow: clip; isolation: isolate; }
-.o-app :where(h1,h2,h3,h4,p,ul):where(:not(article *)) { margin: 0; padding: 0; }
-.o-app :where(ul):where(:not(article *)) { list-style: none; }
-.o-app .initial { font-size: 11px; }
+:is(.o-app,.o-beside) :where(h1,h2,h3,h4,p,ul):where(:not(article *)) { margin: 0; padding: 0; }
+:is(.o-app,.o-beside) :where(ul):where(:not(article *)) { list-style: none; }
+:is(.o-app,.o-beside) .initial { font-size: 11px; }
 
 /* Frame: the project list and the page */
 .o-side { grid-template-columns: var(--side) minmax(0,1fr); transition: grid-template-columns .2s cubic-bezier(.2,.8,.2,1); }
@@ -914,3 +914,5 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet .o-sorter > .o-toast, .o-sheet[data-closed] > .o-toast, body:has(.o-sheet[data-open]) :is(#app,.o-heard,.o-sheet[data-nested-drawer-open]) .o-toast { display: none; }
 .o-sheet > .o-toast { flex: none; margin: 6px auto; max-width: calc(100% - 24px); }
 .o-sheet > .o-toast button { min-height: 38px; }
+.o-sheet > .o-beside[data-open] { position: static; width: 100%; box-shadow: none; transition: none; padding-bottom: 12px; }
+.o-sheet > .o-toggle { top: 33px; right: 16px; }

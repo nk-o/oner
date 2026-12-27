@@ -393,7 +393,7 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await until(() => project.evaluate(e => document.activeElement === e), 'the list returned focus');
   await page.setViewportSize({ width: 390, height: 844 });
   await side.locator('[data-field=priority]').tap();
-  await page.getByRole('button', { name: 'High', pressed: false }).tap();
+  await page.getByRole('button', { name: 'High', pressed: false }).tap({ position: { x: 48, y: 20 } });
   await undo.waitFor();
   await project.tap();
   await until(async () => (await at(menu)).bottom === 844, 'the list settled over the sidebar');

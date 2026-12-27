@@ -3,7 +3,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { PanelLeft, StickyNote, X } from 'lucide-react';
 import { Beside, BesideContext, fitsAtFirst, useBesideState, wantedAtFirst } from './beside';
-import { Modal } from './controls';
+import { Modal, single } from './controls';
 import { DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
@@ -101,7 +101,7 @@ function Shell() {
     <div className="o-main" role="main" data-opened={opened || undefined} data-notes={shown && !covered || undefined} data-beside={docked || undefined}>
       <div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => { if (!stays()) setDrawer(true); }}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
-          {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={() => beside.turn(true)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
+          {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => { if (phone) single(event); beside.turn(true, event.currentTarget); }}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
         <Tabs/><span className="o-to"><Unsaved/>{!docked && <People bar/>}
           {phone && <Sheet label="Notes" headed open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
             <Notes close={() => setNotes(false)}/></Sheet>}</span></div>
