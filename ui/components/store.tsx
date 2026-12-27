@@ -75,7 +75,7 @@ images.onmessage = () => void wake();
 let request = 0;
 let pending = false;
 // What the page last read from Oner Cloud: an outage under the same account keeps it on screen.
-let team: Pick<Snapshot, 'projects'|'items'|'workspaces'|'groups'|'order'|'teamOrder'> | undefined;
+let team: Pick<Snapshot, 'projects'|'items'|'workspaces'|'groups'|'order'|'teamOrder'|'proposals'> | undefined;
 // The last answer, while the page still holds it as it came: the panel then only says that nothing changed.
 let answered: {tag: string; data: Snapshot} | undefined;
 
@@ -154,10 +154,10 @@ async function update() {
     if (!result) return publish({lost: false, waiting: false, minute: Math.floor(Date.now() / 6e4)});
     if (result.cloud !== 'signed_in') team = undefined;
     else if (!result.cloudUnavailable) {
-      team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces,
+      team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces, proposals: result.proposals,
         groups: result.groups?.filter(g => g.shared), teamOrder: result.teamOrder, order: Object.fromEntries(Object.entries(result.order ?? {}).filter(([id]) => id.startsWith('team:')))};
     } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
-      Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces,
+      Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces, proposals: team.proposals,
         groups: [...result.groups ?? [], ...team.groups ?? []], teamOrder: team.teamOrder, order: {...team.order, ...result.order}});
     }
     const tag = response.headers.get('ETag');
