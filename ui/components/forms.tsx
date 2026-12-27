@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Modal, Summary } from './controls';
+import { Modal, Summary, useHold } from './controls';
 import { useDesk } from './desk';
 import type { Refusal } from './store';
 import { useProjects, type DraftTarget, type RecordItem, type Values } from './model';
@@ -91,7 +91,7 @@ export function Edit({item, fields, label, children}: {
   const [focused,setFocused] = useState<Fields>();
   const initial = submitted?.item === item ? {...fields,...submitted.fields} : fields;
   const values = {...(focused ?? initial), ...draft?.values};
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLFormElement>(null), hold = useHold(busy);
   function edit(key:string,value:string) {
     const next = {...draft?.values,[key]:value};
     const before = {...draft?.before,[key]:draft?.before?.[key] ?? (focused ?? initial)[key]};
@@ -103,6 +103,7 @@ export function Edit({item, fields, label, children}: {
   async function send(patch: Draft) {
     if (busy) return;
     if (form.current?.querySelector('.upload')) { setError('Finish or cancel uploads before saving.'); return; }
+    hold();
     setBusy(true);
     setError('');
     try {

@@ -18,26 +18,29 @@ import { Art, Kind } from './rows';
 import { leave, usePanel } from './store';
 import { Unsaved } from './unsaved';
 
-// The lines of the sidebar by their place: an open record takes them away, and on the way back they are there anew. What is pressed in a card counts for the line it hangs on.
-const lines = () => [...document.querySelectorAll<HTMLElement>('.o-beside :is(a,button)')];
-const lineOf = (pressed: Element) => lines().findIndex(line => pressed.closest('.o-flyout') ? line.matches('[data-popup-open]') : line.contains(pressed));
+// The lines of the sidebar by name and place: an open record takes them away, and on the way back they are there anew, perhaps in another order.
+type Line = {node: HTMLElement; at: number; name?: string | null};
+const lines = () => [...document.querySelectorAll<HTMLElement>('.o-beside :is(a,button)')].map((node, at): Line => ({node, at, name: node.getAttribute('aria-label') ?? node.querySelector(':scope > span')?.textContent}));
+// What is pressed in a card counts for the line it hangs on.
+const lineOf = (pressed: Element) => lines().find(({node}) => pressed.closest('.o-flyout') ? node.matches('[data-popup-open]') : node.contains(pressed));
+const again = ({at, name}: Line, all = lines()) => (all.find(line => line.at === at && line.name === name) ?? all.find(line => line.name === name) ?? all[at])?.node;
 
 /** The list stays mounted and inert while the record has the page. Only the record starts afresh at each address. */
 export function RecordPage({page, children}: {page: string; children: ReactNode}) {
   const {item} = useProjects(), open = !!opened;
   const box = useRef<HTMLElement>(null), text = useRef<HTMLElement>(null), was = useRef(open);
-  const from = useRef<{link?: HTMLElement | null; line: number; record?: string; keyboard: boolean}>(undefined);
-  const press = useRef({pointer: true, moved: false, line: -1});
+  const from = useRef<{link?: HTMLElement | null; line?: Line; record?: string; keyboard: boolean}>(undefined);
+  const press = useRef<{pointer: boolean; moved: boolean; line?: Line}>({pointer: true, moved: false});
   // Only a press that changed the page swallows its second click. Quick taps on neighbouring controls still work.
   useEffect(() => {
     const kinds = ['mousedown', 'click', 'dblclick', 'keydown'] as const;
     const note = (event: UIEvent) => {
       if (event.type === 'keydown') {
-        press.current = {pointer: false, moved: false, line: -1};
+        press.current = {pointer: false, moved: false};
         if ((event as KeyboardEvent).key === 'Tab') box.current?.setAttribute('data-keys', '');
       }
       else if (event.detail > 1 && press.current.moved) { event.preventDefault(); event.stopPropagation(); }
-      else if (event.type === 'mousedown' && event.detail < 2) press.current = {pointer: true, moved: false, line: -1};
+      else if (event.type === 'mousedown' && event.detail < 2) press.current = {pointer: true, moved: false};
       else if (event.type === 'click') press.current.line = lineOf(event.target as Element);
     };
     for (const kind of kinds) addEventListener(kind, note, true);
@@ -49,8 +52,8 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     if (!open && !previous) return;
     press.current.moved = press.current.pointer;
     if (open) {
-      const {pointer, line} = press.current, link = line < 0 ? document.activeElement?.closest<HTMLElement>('.o-page a') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a') : null;
-      if (!previous && (link || line >= 0)) from.current = {link, line, record: link?.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !pointer};
+      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
+      if (!previous && (link || line)) from.current = {link, line, record: link?.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !pointer};
       const node = box.current!;
       node.style.setProperty('--gutter', (node.offsetWidth - node.clientWidth) / 2 + 'px');
       node.toggleAttribute('data-keys', !press.current.pointer);
@@ -67,7 +70,7 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     // A folded question changes its link back to a button; a row may also have moved to another section.
     if (back) {
       // A sidebar that lay over the list has gone, and its button brings it back.
-      const line = lines()[back.line], beside = line?.closest('[inert]') ? document.querySelector<HTMLElement>('.o-toggle') : line;
+      const line = back.line && again(back.line), beside = line?.closest('[inert]') ? document.querySelector<HTMLElement>('.o-toggle') : line;
       const link = beside ?? (back.link?.isConnected || !back.record ? back.link : document.querySelector<HTMLElement>(`.o-page [data-record="${CSS.escape(back.record)}"] :is(a,.o-name)`));
       const row = link?.closest<HTMLElement>('.o-row');
       if (row) {

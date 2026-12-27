@@ -241,6 +241,9 @@ test('Personal moves only to a writable team and a new project starts private in
   await side.getByRole('alert').getByText('Try again later').waitFor();
   assert.deepEqual(writes.map(w => [w.action, w.team, w.project]), [['move', 'Field-version', 'personal']]);
 
+  const edge = page.getByRole('separator', { name: 'Sidebar width' });
+  await edge.press('Home');
+  await page.getByRole('button', { name: /\d more project/ }).click();
   await page.getByRole('button', { name: 'New project' }).click();
   const form = page.getByRole('dialog', { name: 'New project' });
   await form.getByLabel('New project name').fill('Photos');
@@ -255,9 +258,10 @@ test('Personal moves only to a writable team and a new project starts private in
   await form.getByRole('button', { name: 'Create' }).click();
   await form.getByRole('alert').getByText('Try again later').waitFor();
   assert.deepEqual(writes.slice(1).map(w => [w.action, w.team, w.members, w.name]), [['project', 'Field-version', ['Kim'], 'Photos']]);
-  // The name stays through a refusal and a press beside, until the person cancels or makes a group instead.
+  // The name stays through a refusal, a press beside and a change of the list, until the person cancels or makes a group instead.
   await page.mouse.click(700, 300);
   await page.locator('.o-toast').getByText('Unsaved changes in the new project').waitFor();
+  await edge.press('End');
   assert.equal(await form.getByLabel('New project name').inputValue(), 'Photos');
   const request = page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().action === 'group');
   await form.getByRole('button', { name: 'New group of projects' }).click();
@@ -270,12 +274,14 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   const { page, open, until, write, projects } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // Its details fill the screen, so what they say has to lie over them.
   const make = name => write({ action: 'project', operation: crypto.randomUUID(), name, description: 'Wooden frames for photos. '.repeat(40) }).id;
-  const [frames, glue] = ['Frames', 'Glue'].map(make), name = 'Open source packages our plugins and themes are built on';
-  write({ action: 'project', operation: crypto.randomUUID(), id: frames, uses: { [glue]: 'Holds the corners' } });
+  const [frames, glue, ...clamps] = ['Frames', 'Glue', ...Array.from({ length: 9 }, (_, n) => 'Clamp ' + n)].map(make), name = 'Open source packages our plugins and themes are built on';
+  write({ action: 'project', operation: crypto.randomUUID(), id: frames, uses: Object.fromEntries([glue, ...clamps].map(id => [id, 'Holds the corners'])) });
   write({ action: 'group', operation: crypto.randomUUID(), name, projects: [frames] });
   await open('/project/' + frames);
   const nav = page.getByRole('navigation', { name: 'Projects' }), about = page.getByRole('dialog', { name: 'Linked projects' });
   const side = page.getByRole('complementary', { name: 'Details' });
+  // A list as long as the window ends above the message.
+  await page.setViewportSize({ width: 390, height: 560 });
   await page.locator('.o-pill').tap();
   await side.getByRole('button', { name: 'Linked projects' }).tap();
   await about.getByRole('button', { name: 'Edit the link to Glue' }).tap();
@@ -285,6 +291,7 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await page.keyboard.press('Escape');
   await about.waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
 
   await page.getByRole('button', { name: 'Projects', exact: true }).tap();
   await nav.getByRole('button', { name: 'Unfold ' + name }).tap();

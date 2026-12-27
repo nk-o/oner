@@ -190,16 +190,22 @@ test('a record takes the page and returns to the same place in the list', browse
   await page.mouse.up();
   assert.equal(await page.evaluate(() => struck), 1);
 
-  // A record opened from a plan in the sidebar gives the keyboard back to that plan.
-  write({ action: 'edit', uuid: task(two).uuid, before: { plan: null }, changes: { plan: 'Spring' } });
+  // A record opened from a plan in the sidebar gives the keyboard back to that plan, also when a change there moved it up.
+  for (const [name, plan] of [[two, 'Spring'], [one, 'Summer']]) write({ action: 'edit', uuid: task(name).uuid, before: { plan: null }, changes: { plan } });
   await open('/project/' + garden + '/backlog');
-  const plan = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: /^Spring/ });
-  await plan.press('Enter');
+  const plans = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: /^(Spring|Summer)/ }), order = async () => (await plans.allTextContents()).map(text => text.slice(0, 6));
+  await plans.first().waitFor();
+  assert.deepEqual(await order(), ['Summer', 'Spring']);
+  await plans.last().press('Enter');
   await page.locator('.o-flyout').getByRole('link', { name: two }).press('Enter');
   await title.waitFor();
+  await page.keyboard.press('p');
+  await page.getByRole('menuitemradio', { name: 'High' }).press('Enter');
+  await until(() => task(two).priority?.name === 'High', 'the priority is saved');
   await page.keyboard.press('Escape');
   await title.waitFor({ state: 'detached' });
-  assert.equal(await focused(plan), true);
+  assert.deepEqual(await order(), ['Spring', 'Summer']);
+  assert.equal(await focused(plans.first()), true);
 });
 
 test('a team record keeps keyboard focus through loading and hides the names of agent records', browser, async t => {

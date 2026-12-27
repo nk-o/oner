@@ -60,7 +60,7 @@ Today, Backlog, Documents and History show one project, a group or all projects.
 replaces the list with a page. The list, the record and the input share an 800px reading width.
 Align the titles of projects, records and the unsorted pile. Keep a record's actions on one line:
 as its page narrows, in a wide window too, the line leaves to its menu what that also holds, then
-shows signs without words.
+shows signs without words, and a long ID is cut before a button leaves the page.
 Return to the same list, scroll position and selection on close. The keyboard goes to the text,
 even when it loads later or when a dialog over it closes, then back to the row. Show the focus ring
 only for keyboard navigation.
@@ -96,8 +96,9 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
   Shift up only to fit, and stay in the window with Save in sight when the window gets low. On a
   phone open below or above. Only status and rows that unfold in place need a down arrow. Dismiss
   one layer per outside press or Escape. A card or a form with unsaved words stays in sight and
-  blocks other cards and the search, even when the window changes size. An open list keeps its line
-  in sight the same way.
+  blocks other cards and the search, even when the window changes size. The text of a record and a
+  new subtask hold nothing back, because they wait on their record until the person returns. An open
+  list keeps its line in sight the same way as a card.
 - A record opened from the sidebar gives the keyboard back to the line that led to it.
 
 Settings opens in a single column up to 560px wide. Fit the content, scroll after 84% of the
@@ -171,7 +172,8 @@ an ended session, and opens a list over the page. Never put a notice above the c
 that did not save goes back and says why in the toast, and text that did not save stays in its form.
 On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
 group, which stay open with a word about it while they hold text that is not saved. Beside a card of
-the sidebar it moves to the left, so its text and Undo are never covered.
+the sidebar it moves to the left, and on a phone the card ends above it, so its text and Undo are never
+covered.
 
 ## Controls
 
@@ -180,13 +182,14 @@ avatar picks another picture, which shows and saves at once, without a dialog.
 
 Use one menu list with signs before actions, separators between meanings and a check on the selected
 value. Search projects and long lists of people. The same field supplies the chip, submenu, selection
-bar and keyboard action. Keep shortcuts active without printing them in menus or tooltips. They go
-by the place of the key, whatever the layout, and act on the row under the pointer or the keyboard,
-whichever moved last, a subtask too, before the record that is open. Use Base
-UI portals for floating controls, short delayed tooltips and named actions. Keep a visible keyboard
-focus, a touch path for each action and Escape scoped to the innermost open control. Long menus
-scroll within the viewport and long names wrap. Keep the submit action visible above the software
-keyboard. The second press of a double click never lands on what the first one put under it.
+bar and keyboard action. Keep shortcuts active without printing them in menus or tooltips. They follow
+the Latin letter that is typed, and the place of the key where the layout types another alphabet. They
+act on the row that is lit, under the pointer or the keyboard, whichever moved last, a subtask too,
+before the record that is open. When a finished row leaves, the next one under the pointer is lit and
+takes the next key. Use Base UI portals for floating controls, short delayed tooltips and named actions.
+Keep a visible keyboard focus, a touch path for each action and Escape scoped to the innermost open
+control. Long menus scroll within the viewport and long names wrap. Keep the submit action visible above
+the software keyboard. The second press of a double click never lands on what the first one put under it.
 
 Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Group
 To do, In progress, In review and Done first, then Needs decision, Paused and Backlog, then Canceled

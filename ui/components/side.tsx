@@ -1,10 +1,10 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { useGroupWritable } from './about';
-import { Modal, overlaid, Pop, Tip, useSend } from './controls';
-import { useDesk } from './desk';
+import { Modal, overlaid, Pop, single, Tip, useSend } from './controls';
+import { useDesk, useToastHeight } from './desk';
 import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
 import { Initial } from './rows';
 import { Glyph } from './glyphs';
@@ -121,21 +121,15 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, [drawer]);
-  // In the drawer the message lies under the group's settings, which end above the whole of it, with its Undo.
-  const {toast} = useDesk(), [tall, setTall] = useState(0);
-  useLayoutEffect(() => {
-    const box = document.querySelector<HTMLElement>('.o-side > .o-toast');
-    if (!box) return;
-    const measure = () => setTall(box.offsetHeight), size = new ResizeObserver(measure);
-    measure();
-    size.observe(box);
-    return () => size.disconnect();
-  }, [toast, drawer]);
+  // In the drawer the message lies under the group's settings.
+  const tall = useToastHeight('.o-side', drawer);
   // The group whose settings open is in sight, also a new one at the end of a long list.
   useEffect(() => { if (settings) seat(settings)?.scrollIntoView({block: 'nearest'}); }, [settings]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
   const rail = width === railWidth && !drawer;
   const start = useRef<{x: number; width: number} | null>(null);
+  // The card of a new project hangs on a button that only the rail or only the list has, so while a name is written there the edge stays where it is.
+  const holds = () => !!document.querySelector('.o-setup:not(.o-slip) [data-dirty]') && stays();
   // Between the rail and the smallest width the edge holds, so the snap is felt rather than guessed.
   function drag(x: number) {
     if (!start.current) return;
@@ -144,7 +138,7 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
   }
   function key(event: KeyboardEvent) {
     const to = {ArrowLeft: width <= least ? railWidth : Math.max(least, width - 24), ArrowRight: width === railWidth ? least : Math.min(most, width + 24), Home: railWidth, End: most}[event.key];
-    if (to) { event.preventDefault(); setWidth(to); }
+    if (to) { event.preventDefault(); if (!holds()) setWidth(to); }
   }
   return <><aside className="o-left" data-open={drawer || undefined} data-rail={rail || undefined} aria-label="Projects"
     onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}>
@@ -162,10 +156,10 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     <footer><SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
       <i className="o-all"><StickyNote size={17}/></i><span>Notes</span></button></Tip>}<Me/></footer>
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
-      onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
+      onPointerDown={event => { event.preventDefault(); if (holds()) return; event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
     {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip o-setup" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><Manage key={about.id} node={about} rail writable={writable} done={() => setSettings(undefined)}/></Pop>}
   </aside>
-  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={() => { if (!stays()) close(); }}/>}</>;
+  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={event => { if (stays()) return; single(event); close(); }}/>}</>;
 }

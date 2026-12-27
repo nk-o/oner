@@ -6,21 +6,26 @@ import { Dialog } from '@base-ui/react/dialog';
 import { Chip } from './choose';
 import type { Option } from './fields';
 
+/** What waits for the server is disabled and lets go of the keyboard. Held before that, it comes back once the wait is over, or goes to what holds the form when its button is gone or has nothing more to save. */
+export function useHold(busy: boolean) {
+  const held = useRef<(HTMLElement | null)[]>(null);
+  useEffect(() => {
+    if (busy || !held.current) return;
+    const at = held.current.find(node => node?.isConnected && !node.matches(':disabled'));
+    held.current = null;
+    if (document.activeElement === document.body) at?.focus({preventScroll: true});
+  }, [busy]);
+  return () => { const at = document.activeElement as HTMLElement; held.current = [at, at.closest<HTMLElement>('.o-pop,.o-beside,.dialog,article')]; };
+}
+
 /** A form's way to the server: what it sends cannot be sent twice, and a refusal stands in the form. */
 export function useSend() {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
-  const pressed = useRef<Element>(null);
-  // A button that waits is disabled and lets go of the keyboard. It comes back to it, or to what holds the form when there is nothing more to save.
-  useEffect(() => {
-    const at = pressed.current;
-    if (busy || !at) return;
-    pressed.current = null;
-    if (document.activeElement === document.body) (at.matches(':disabled') ? at.closest<HTMLElement>('.o-pop,.o-beside,.dialog') : at as HTMLElement)?.focus({preventScroll: true});
-  }, [busy]);
+  const hold = useHold(busy);
   async function send(run: () => Promise<unknown>) {
     if (busy) return;
-    pressed.current = document.activeElement;
+    hold();
     setBusy(true);
     setError('');
     try { await run(); } catch (problem) { setError((problem as Error).message); } finally { setBusy(false); }

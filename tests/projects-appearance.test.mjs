@@ -266,6 +266,9 @@ test('documents stand in sections a person adds, renames, orders and fills, and 
   await status.click();
   await page.getByRole('menuitemradio', { name: 'To do' }).click();
   await page.getByRole('button', { name: 'Back to Documents' }).click();
+  await page.getByRole('link', { name: 'Loose sheet' }).press('s');
+  await page.getByRole('menuitemradio', { name: 'To do', checked: true }).waitFor();
+  await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'New section' }).click();
   // Until it has a name of its own nothing is made, and a name that is taken stays in the field.
@@ -966,7 +969,7 @@ async function deskPage(t, size, cloudUrl = 'https://app.oner.so', reducedMotion
     if (change.action === 'edit') Object.assign(found, change.changes);
     return route.fulfill({ json: { uuid: change.uuid } });
   });
-  return { page, writes };
+  return { page, writes, items };
 }
 
 test('opening a record keeps the list’s text and input in place, and hiding details applies to both pages', chromiumTest, async t => {
@@ -1007,9 +1010,10 @@ test('opening a record keeps the list’s text and input in place, and hiding de
 });
 
 test('what to do with a record and its Undo stay in reach on its page', chromiumTest, async t => {
-  // Beside a wide list of projects a record has a narrow page in a window that is not narrow.
-  for (const [width, list] of [[1180, 64], [900, 300], [390, 64]]) {
-    const { page, writes } = await deskPage(t, { width, height: 800 });
+  // Beside a wide list of projects a record has a narrow page in a window that is not narrow. On a phone a long id gives way to the buttons.
+  for (const [width, list, id] of [[1180, 64], [900, 300], [360, 64, 'WORKSHOP24-12345']]) {
+    const { page, writes, items } = await deskPage(t, { width, height: 800 });
+    if (id) items.find(i => i.uuid === 'u-B-1').id = id;
     await page.addInitScript(list => localStorage.setItem('oner:side', list), String(list));
     await page.goto(origin + '?item=u-B-1');
     // Reopen comes where Mark done was, and the second click of a double one is not for it.
@@ -1017,6 +1021,8 @@ test('what to do with a record and its Undo stay in reach on its page', chromium
     await page.getByRole('button', { name: 'Undo' }).click();
     await page.getByRole('button', { name: 'Mark done' }).waitFor();
     assert.deepEqual(writes.map(w => w.changes.status), ['Done', 'To do'], width + ' px');
+    await page.getByRole('button', { name: 'Status: To do' }).click();
+    await page.getByRole('menuitemradio', { name: 'To do' }).click();
     await page.getByRole('button', { name: 'More actions' }).click();
     await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
   }
@@ -1031,6 +1037,19 @@ test('open notes leave the titles beside them free, with the sidebar and without
     await page.setViewportSize({ width, height: 900 });
     await page.waitForFunction(() => document.querySelector('.o-notes').getBoundingClientRect().right <= document.querySelector('.o-page .o-col').getBoundingClientRect().left);
   }
+
+  // On a record with room for one of the two, one press swaps them.
+  const button = page.getByRole('button', { name: 'Notes', exact: true }), notes = page.getByRole('complementary', { name: 'Notes' }), details = page.getByRole('complementary', { name: 'Details' });
+  await button.click();
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await page.getByRole('link', { name: 'Plain task' }).click();
+  await details.waitFor();
+  await button.click();
+  await notes.waitFor();
+  await details.waitFor({ state: 'hidden' });
+  await button.click();
+  await details.waitFor();
+  await notes.waitFor({ state: 'hidden' });
 });
 
 test('a record on a phone keeps the keyboard, and going back returns it to the same row', chromiumTest, async t => {
@@ -1053,6 +1072,11 @@ test('a record on a phone keeps the keyboard, and going back returns it to the s
     assert.equal(await place(), false, 'Tab ' + (i + 1));
   }
   assert.equal(await page.locator('h1').count(), 1);
+  // Two quick presses beside the details put them away and do not go back as well.
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await page.locator('.o-dim').dblclick({ position: { x: 25, y: 30 } });
+  await page.getByRole('button', { name: 'Show details' }).waitFor();
+  assert.equal(await page.locator('.o-task').count(), 1);
   await page.getByRole('button', { name: 'Edit description' }).click();
   await page.getByRole('menuitem', { name: 'Paragraph' }).waitFor();
   await page.getByRole('button', { name: 'Back to Backlog' }).click();
@@ -1369,7 +1393,8 @@ async function heldPage(t) {
       const at = waiting.findIndex(done => !write || done.write);
       if (at >= 0) return waiting.splice(at, 1)[0](ok);
       assert.ok(i < 100, 'a request came');
-      await page.waitForTimeout(20);
+      // One test closes this page and goes on in the next, so the wait is not the page's.
+      await new Promise(done => setTimeout(done, 20));
     }
   };
   await page.goto(origin + '?tab=backlog');
@@ -1453,6 +1478,14 @@ test('refused and overtaken words stay with the person', chromiumTest, async t =
   await answer(true);
   await page.getByText('Saved on this device').waitFor();
   assert.equal(await text.innerText(), 'Text of 1 and more');
+  // Refused, the text keeps its words and the keyboard its button.
+  await add('!');
+  await answer(false, true);
+  await page.getByRole('button', { name: 'Retry' }).waitFor();
+  await page.keyboard.press('Enter');
+  await answer(true, true);
+  await page.getByText('Saved on this device').waitFor();
+  assert.equal(await text.innerText(), 'Text of 1 and more!');
 
   // Three titles sent in a row and refused are all still there, and the field offers them one by one.
   await page.getByRole('button', { name: 'Add a subtask' }).click();

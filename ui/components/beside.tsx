@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { PanelRight } from 'lucide-react';
-import { overlaid, Tip } from './controls';
+import { overlaid, single, Tip } from './controls';
 import { Toast } from './dock';
 import { InSidebar } from './flyout';
 import { kept, opened, place, placePath } from './model';
@@ -85,7 +85,7 @@ export function Beside() {
   const label = shown ? 'Hide details' : 'Show details';
   return <>
     {/* A press beside puts away one thing at a time: first what opened from the sidebar, then the sidebar. */}
-    {lifted && <button type="button" className="o-dim" tabIndex={-1} aria-label="Hide details" onPointerDownCapture={() => { held.current = overlaid(); }} onClick={() => { if (!held.current && !stays()) lower(); held.current = false; }}/>}
+    {lifted && <button type="button" className="o-dim" tabIndex={-1} aria-label="Hide details" onPointerDownCapture={() => { held.current = overlaid(); }} onClick={event => { if (!held.current && !stays()) { single(event); lower(); } held.current = false; }}/>}
     <aside ref={aside} id="beside" className="o-beside" aria-label="Details" tabIndex={-1} data-docked={fits || undefined} data-open={shown || undefined} inert={!shown}>
       <div className="o-beside-in" ref={setBox}/>{lifted && <Toast/>}</aside>
     <Tip label={label}><button ref={toggle} type="button" className="o-round o-toggle" aria-label={label} aria-expanded={shown} aria-controls="beside" onClick={() => { if (!shown || !stays()) turn(); }}><PanelRight size={18}/></button></Tip></>;

@@ -91,7 +91,7 @@ function Shell() {
   const [over, setOver] = useState(false);
   const covered = wall || opened && !docked && !wide, shown = notes && (!covered || over);
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
-  useEffect(() => setOver(false), [covered, page]);
+  useEffect(() => setOver(false), [wall, page]);
   useEffect(() => { clear(); sort(false); }, [here]);
   const title = settings !== undefined ? 'Settings' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);

@@ -440,7 +440,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-return { flex: none; padding: 0 14px 0 10px; gap: 7px; font-weight: 540; }
 .o-return .lucide { color: #45454b; }
 .o-id { display: flex; align-items: center; min-width: 0; font-variant-numeric: tabular-nums; flex: none; gap: 5px; margin-left: 2px; }
-.o-id small { white-space: nowrap; }
+.o-id small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-type-chip.trigger { width: auto; min-height: 32px; padding: 3px 4px; margin-left: -4px; border-radius: 10px; flex: none; }
 .o-type-chip > span { display: none; }
 .o-again { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 560; letter-spacing: -.015em; opacity: 0; transform: translateY(5px); transition: opacity .14s, transform .14s ease-out; }
@@ -768,6 +768,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 @container main (max-width: 680px) {
   .o-lead .o-again, .o-lead :is(.o-return,.o-stand,.o-does > .o-chip) > span, .o-lead .o-stand > .lucide { display: none; }
   .o-lead :is(.o-return,.o-does > .o-chip,.o-stand.trigger,.o-does > .o-act) { width: var(--key,36px); height: var(--key,36px); min-height: 0; padding: 0; justify-content: center; }
+  .o-lead > .o-id { flex: 0 1 auto; }
+  .o-lead > .o-does { flex: none; }
 }
 @container main (max-width: 440px) { .o-lead:has(.unsaved) .o-id > small { display: none; } }
 /* What is being written stays above the notes, and their list ends where it begins. */

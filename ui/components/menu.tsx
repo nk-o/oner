@@ -130,8 +130,8 @@ function Keys() {
       if (list.length && !list.some(paper)) { event.preventDefault(); void set(list, 'status', 'Done'); if (picked) clear(); } else if (!list.length) press('.o-task [data-do=done]');
     } else if (picked) press(`.o-bulk [data-field=${field}]`);
     // A page with its sidebar closed shows the status alone, so the other lists open by the actions.
-    else if (!list.length) { if (!press(`:is(.o-task,.o-beside) [data-field=${field}]`) && shown && canEdit(shown) && (!paper(shown) || field === 'project')) { event.preventDefault(); ask({key: field, list: [shown]}); } }
-    else if (!paper(list[0]) || field === 'project') { event.preventDefault(); ask({key: field, list, row: row!.dataset.record!}); }
+    else if (!list.length) { if (!press(`:is(.o-task,.o-beside) [data-field=${field}]`) && shown && canEdit(shown)) { event.preventDefault(); ask({key: field, list: [shown]}); } }
+    else { event.preventDefault(); ask({key: field, list, row: row!.dataset.record!}); }
   };
   useEffect(() => {
     const key = (event: KeyboardEvent) => run.current(event);
