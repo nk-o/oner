@@ -351,11 +351,13 @@ test('a burst longer than a page resumes at the first unread message and retries
   const failure = page.waitForEvent('requestfailed', r => r.url().endsWith('/api/chats') && r.postDataJSON().action === 'read');
   await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
   await failure;
+  const latest = page.getByText('Line 62', { exact: true });
+  await latest.waitFor();
+  assert.ok(await latest.evaluate(el => el.getBoundingClientRect().top >= el.closest('.o-chat-scroll').getBoundingClientRect().bottom), 'loading the next page must not jump to its end');
   await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = 0; });
   await page.evaluate(() => dispatchEvent(new Event('online')));
   await page.getByRole('link', { name: /General.*1[12] unread/ }).waitFor();
   assert.deepEqual(reads, [boundary, boundary]);
-  await page.getByText('Line 62', { exact: true }).waitFor();
 });
 
 test('a jump to latest cannot clear the next burst when its acknowledgement was lost', chromiumTest, async t => {
