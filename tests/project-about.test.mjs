@@ -191,7 +191,7 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await about.getByRole('button', { name: 'Check on a phone' }).waitFor();
   assert.deepEqual([saved('Gallery').rules, saved('Gallery').links], [rules, links]);
   await page.keyboard.press('Escape');
-  // Added anew with other words, a repository keeps them. Until they are saved, and when another project gets it, Undo of the removal stays.
+  // The same repository in another project is a separate step. Each project keeps its own words.
   await side.getByRole('button', { name: 'Edit github.com/acme/gallery' }).click();
   await about.getByRole('button', { name: 'Remove' }).click();
   const again = async () => {
@@ -204,15 +204,31 @@ test('a person arranges projects by hand: a group with a page of its own, what t
   await details('Slider');
   await again();
   await until(() => saved('Slider').links?.length, 'the other project has it');
-  assert.equal(await toast.innerText(), 'Repository removed\nUndo');
+  const paid = [{ ...links[0], role: 'Paid plugin' }];
+  const both = () => [saved('Gallery').links, saved('Slider').links];
+  await toast.getByText('Repository added', { exact: true }).waitFor();
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await toast.getByRole('button', { name: 'Redo' }).waitFor();
+  assert.deepEqual(both(), [[], []]);
+  await page.keyboard.press('Control+z');
+  await toast.getByText('Undone: Repository removed', { exact: true }).waitFor();
+  assert.deepEqual(both(), [links, []]);
+  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.press('Control+Shift+z');
+  await toast.getByText('Redone: Repository added', { exact: true }).waitFor();
+  assert.deepEqual(both(), [[], paid]);
   await details('Gallery');
   await lost();
   await again();
   await refused.waitFor();
-  await toast.getByText('Repository removed').waitFor();
+  assert.deepEqual(both(), [[], paid]);
   await page.keyboard.press('Enter');
-  await until(() => saved('Gallery').links[0]?.role === 'Paid plugin', 'the repository is added anew');
-  assert.equal(await toast.getByRole('button', { name: 'Undo' }).count(), 0);
+  await toast.getByText('Repository added', { exact: true }).waitFor();
+  assert.deepEqual(both(), [paid, paid]);
+  write({ action: 'project', operation: crypto.randomUUID(), id: ids.Gallery, repos: { [links[0].title]: { role: 'Edited elsewhere' } } });
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await toast.getByText('The projects changed meanwhile.').waitFor();
+  assert.deepEqual(both(), [[{ ...links[0], role: 'Edited elsewhere' }], paid]);
 
   await side.getByRole('button', { name: 'Project settings' }).click();
   await side.getByRole('textbox', { name: 'What it is for' }).fill('Photo layouts');

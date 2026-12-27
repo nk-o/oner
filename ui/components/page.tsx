@@ -97,7 +97,8 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
   useEffect(() => {
     if (!open) return;
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !overlaid() && !(event.target as Element).closest?.('input,textarea,[contenteditable],.toolbar')) leave(item);
+      if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented || overlaid()) return;
+      if (!(event.target as Element).closest?.('input,textarea,[contenteditable],.toolbar')) leave(item);
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);

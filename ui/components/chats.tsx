@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState, type MouseEventHandler } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowLeft, AtSign, Bookmark, Hash, ListChecks, MessagesSquare, PanelLeft, Plus, Search, X } from 'lucide-react';
 import { ChatContext, chatPath, replyCount, roomLabel, useChat, type History, type Room } from './chat-data';
 import { Conversation } from './conversation';
@@ -20,16 +21,18 @@ function StartChat({direct, close}: {direct: boolean; close: () => void}) {
   const {scope, member, call, refresh} = useChat(), {workspace} = useProjects();
   const [name, edit] = useState(''), [operation] = useState(() => crypto.randomUUID()), {busy, error, send} = useSend();
   const people = workspace(scope)?.members?.filter(p => p.id !== member && p.name.toLowerCase().includes(name.trim().toLowerCase()));
+  const dirty = !direct && name.trim() ? '' : undefined;
   const form = useRef<HTMLFormElement>(null);
   const start = (peer?: string) => send(async () => {
     const address = location.href;
     const {room} = await call(peer ? {action: 'direct', peer} : {action: 'channel', name: name.trim(), operation});
     await refresh();
     if (!form.current || location.href !== address) return;
-    close();
+    // The form stays while it goes away, and with a name in it the page would load anew.
+    flushSync(() => { edit(''); close(); });
     navigate(chatPath(room.id));
   });
-  return <form ref={form} className="o-chat-form" data-typed={!direct && name ? '' : undefined} onSubmit={e => { e.preventDefault(); if (!direct || people?.length === 1) void start(direct ? people![0].id : undefined); }}>
+  return <form ref={form} className="o-chat-form" data-dirty={dirty} data-typed={dirty} onSubmit={e => { e.preventDefault(); if (!direct || people?.length === 1) void start(direct ? people![0].id : undefined); }}>
     <h2>{starts[direct ? 'direct' : 'channel']}</h2>
     <input data-first={direct ? undefined : ''} aria-label={direct ? 'Find a teammate' : 'Channel name'} placeholder={direct ? 'Find a teammate…' : 'Channel name'} disabled={busy}
       value={name} maxLength={direct ? undefined : 60} onChange={e => edit(e.target.value)}/>
@@ -148,7 +151,7 @@ export function Chats({url, active, projects}: {url: URL; active: boolean; proje
       <Conversation key={thread} room={room} thread={thread} target={target} active={active}/>
     </section>}
     {chat.error && <div className="o-chat-warning" role="alert">{chat.error}<button type="button" onClick={() => void chat.refresh()}>Retry</button></div>}
-    <Modal title={start ? starts[start] : ''} open={active && !!start} onClose={() => { if (!sending()) add(undefined); }}>{start && <StartChat direct={start === 'direct'} close={() => add(undefined)}/>}</Modal>
+    <Modal title={start ? starts[start] : ''} open={active && !!start} onClose={() => { if (!sending() && !document.querySelector('.o-chat-form[data-dirty]')) add(undefined); }}>{start && <StartChat direct={start === 'direct'} close={() => add(undefined)}/>}</Modal>
     <Modal title={find ? nameOf(find) : ''} headed={!find?.filter} open={active && !!find} onClose={() => search(undefined)}>{find && <FindMessages find={find} close={() => search(undefined)}/>}</Modal>
   </div>;
 }

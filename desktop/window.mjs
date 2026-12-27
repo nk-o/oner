@@ -140,8 +140,9 @@ export class TabWindow {
     contents.on('destroyed', () => this.remove(tab));
     contents.on('will-prevent-unload', event => {
       const choice = dialog.showMessageBoxSync(this.base, { type: 'warning', message: 'Leave this page?',
-        detail: 'An upload or an image edit on this page has not finished.', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1 });
+        detail: 'You may lose unsaved changes or interrupt an upload.', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1 });
       if (choice === 0) return event.preventDefault();
+      tab.moved = false;
       this.closing = null;
       hooks.stayed();
     });
@@ -158,12 +159,12 @@ export class TabWindow {
 
   find(id) { return this.tabs.find(tab => tab.id === id); }
 
-  select(tab) {
+  select(tab, { focusPage = true } = {}) {
     if (!tab) return;
     this.active = tab;
     for (const other of this.tabs) other.view.setVisible(other === tab);
     this.base.setTitle(tab.view.webContents.getTitle() || 'Oner');
-    tab.view.webContents.focus();
+    if (focusPage) tab.view.webContents.focus();
     this.send();
     this.hooks.changed();
   }
@@ -174,10 +175,9 @@ export class TabWindow {
     this.select(this.tabs[(index + step + this.tabs.length) % this.tabs.length]);
   }
 
-  close(tab = this.active, { remember = true } = {}) {
+  close(tab = this.active) {
     if (!tab) return;
     if (this.tabs.length === 1) return this.base.close();
-    tab.remember = remember;
     tab.view.webContents.close({ waitForBeforeUnload: true });
   }
 
@@ -185,14 +185,17 @@ export class TabWindow {
   remove(tab) {
     const index = this.tabs.indexOf(tab);
     if (index < 0) return;
-    if (tab.remember !== false) this.closed.push(tab.path);
     if (tab.moved) this.hooks.openWindow({ paths: [tab.path] });
+    else this.closed.push(tab.path);
     this.tabs.splice(index, 1);
     if (this.base.isDestroyed()) return;
     this.base.contentView.removeChildView(tab.view);
     if (!this.tabs.length) return this.base.close();
     if (this.active === tab) this.select(this.tabs[Math.min(index, this.tabs.length - 1)]);
-    else this.send();
+    else {
+      if (this.strip.webContents.isFocused()) this.contents.focus();
+      this.send();
+    }
     this.hooks.changed();
   }
 
@@ -217,7 +220,7 @@ export class TabWindow {
       { label: 'Copy Link', click: () => clipboard.writeText(this.hooks.link(tab.path)) },
       { label: 'Move to New Window', enabled: others.length > 0, click: () => {
         tab.moved = true;
-        this.close(tab, { remember: false });
+        this.close(tab);
       } },
       { type: 'separator' },
       { label: 'Close Tab', click: () => this.close(tab) },
@@ -235,6 +238,13 @@ export class TabWindow {
     if (command && !input.alt && !input.shift && /^Digit[1-9]$/.test(input.code)) {
       const n = Number(input.code.at(-1));
       this.select(n === 9 ? this.tabs.at(-1) : this.tabs[n - 1]);
+    } else if (input.code === 'F6' && !input.control && !input.meta && !input.alt) {
+      if (input.isAutoRepeat) return event.preventDefault();
+      if (this.strip.webContents.isFocused()) this.contents.focus();
+      else {
+        this.strip.webContents.focus();
+        this.send({ focusTab: true });
+      }
     } else if (input.control && !input.meta && !input.alt && input.code === 'Tab') {
       this.cycle(input.shift ? -1 : 1);
     } else if (mac && input.meta && input.shift && !input.alt && ['BracketLeft', 'BracketRight'].includes(input.code)) {
@@ -251,11 +261,11 @@ export class TabWindow {
     for (const tab of this.tabs) tab.view.setBounds({ x: 0, y: bar, width, height: Math.max(0, height - bar) });
   }
 
-  send() {
+  send({ focusTab = false } = {}) {
     if (!this.ready) return;
     this.strip.webContents.send('tabs', {
       tabs: this.tabs.map(({ id, title, loading }) => ({ id, title, loading })),
-      active: this.active?.id, fullscreen: this.base.isFullScreen(),
+      active: this.active?.id, fullscreen: this.base.isFullScreen(), focusTab,
     });
   }
 

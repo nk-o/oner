@@ -17,13 +17,16 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   const key = draftKey(version, room.id, thread);
   const [draft, edit] = useState(() => readDraft(key)), {busy, error, send} = useSend({aside: true});
   const [create, open] = useState<Message>(), unread = useRef(thread ? undefined : room.firstUnread);
-  const [page, set] = useState<History>(), [loading, wait] = useState(false), [failure, fail] = useState('');
+  const [page, set] = useState<History>(), [loading, wait] = useState(false);
+  const [failure, fail] = useState<{message: string; cursor: Cursor; updating: boolean}>();
   const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true), write = useRef<HTMLDivElement>(null);
   const parked = useRef<{page?: History; top: number; revision: number} | null>(null);
   const previousRoot = useRef(beside);
   const jump = useRef(false), reached = useRef(0);
   const request = useRef<AbortController | null>(null), revision = useRef(-1), read = useRef(0);
-  const position = useRef<number | 'end' | {top: number; height?: number} | null>(null);
+  // Commit the position with the page. The previous page's resize observer may still run until then.
+  const [position, moveTo] = useState<{target: number | 'end'} | {top: number; height?: number}>();
+  const placed = useRef<typeof position>(undefined);
   const pending = useRef(new Set<string>());
   const last = page?.messages.at(-1)?.id ?? 0;
   const info = page?.root?.threadInfo, stream = thread ? info : room;
@@ -33,7 +36,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   async function load(cursor: Cursor = {}, updating = false) {
     request.current?.abort();
     const controller = request.current = new AbortController();
-    fail(''); wait(true);
+    fail(undefined); wait(true);
     try {
       const result: History = await call({action: 'history', room: room.id, thread, ...cursor}, controller.signal);
       if (controller.signal.aborted) return;
@@ -53,10 +56,10 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         } else if (thread && !page && firstUnread) cursor = {around: firstUnread};
       }
       const el = feed.current!;
-      if (cursor.before) position.current = {top: el.scrollTop, height: el.scrollHeight};
-      else if (cursor.after) position.current = {top: el.scrollTop};
-      else if (!updating) position.current = cursor.around ?? 'end';
-      else if (updating && end.current && !page?.newer) position.current = 'end';
+      if (cursor.before) moveTo({top: el.scrollTop, height: el.scrollHeight});
+      else if (cursor.after) moveTo({top: el.scrollTop});
+      else if (!updating) moveTo({target: cursor.around ?? 'end'});
+      else if (end.current && !page?.newer) moveTo({target: 'end'});
       if (!cursor.before && !cursor.after) revision.current = room.revision;
       set(previous => {
         if (!previous) return result;
@@ -74,12 +77,14 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         return {...result, older: previous.older, messages: [...previous.messages.slice(0, cut), ...result.messages]};
       });
     } catch (error) {
-      if (!controller.signal.aborted) fail((error as Error).message);
+      if (!controller.signal.aborted) fail({message: (error as Error).message, cursor, updating});
     } finally {
       if (request.current === controller) { request.current = null; wait(false); }
     }
   }
 
+  // Going back past a thread can also uncover the room. Only report reads from the restored render.
+  let restoring = false;
   useLayoutEffect(() => {
     const closing = previousRoot.current && !beside;
     previousRoot.current = beside;
@@ -95,9 +100,10 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         // A direct thread link had no room view to restore.
         if (!saved.page) return void load({around: room.firstUnread ?? (room.latest || undefined)});
         request.current?.abort();
-        fail('');
+        fail(undefined);
         revision.current = saved.revision;
-        position.current = {top: saved.top};
+        restoring = true;
+        moveTo({top: saved.top});
         set(saved.page);
         return;
       }
@@ -109,7 +115,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     return () => { request.current?.abort(); request.current = null; };
   }, []);
   useEffect(() => {
-    if (!active || !page || loading || failure || pending.current.size) return;
+    if (restoring || !active || !page || loading || failure || pending.current.size) return;
     if (revision.current === room.revision && !(newer && end.current && !page.newer)) return;
     if (page.newer || !end.current) {
       if (beside || thread && last) void load({around: beside ?? last}, true);
@@ -145,7 +151,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   // A successful directory poll also retries an acknowledgement lost while offline.
   useEffect(() => { acknowledge(); }, [room]);
   useLayoutEffect(() => {
-    if (!active || !page) return;
+    if (restoring || !active || !page) return;
     const el = feed.current!;
     const report = () => {
       const visible = scroll();
@@ -153,14 +159,14 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     };
     const place = () => {
       if (!el.clientHeight) return report();
-      const p = position.current;
-      if (typeof p === 'number') {
-        const row = el.querySelector<HTMLElement>(`[data-message="${p}"]`);
+      const p = placed.current !== position ? position : undefined;
+      placed.current = position;
+      if (p && 'top' in p) el.scrollTop = p.top + (p.height ? el.scrollHeight - p.height : 0);
+      else if (p && p.target !== 'end') {
+        const row = el.querySelector<HTMLElement>(`[data-message="${p.target}"]`);
         row?.scrollIntoView({block: 'center'});
-        if (row && p === target) row.animate({backgroundColor: ['#ece7fc', 'transparent']}, 1800);
-      } else if (p && p !== 'end') el.scrollTop = p.top + (p.height ? el.scrollHeight - p.height : 0);
-      else if (p === 'end' || end.current && !page.newer) el.scrollTop = el.scrollHeight;
-      position.current = null;
+        if (row && p.target === target) row.animate({backgroundColor: ['#ece7fc', 'transparent']}, 1800);
+      } else if (p || end.current && !page.newer) el.scrollTop = el.scrollHeight;
       report();
     };
     place();
@@ -176,7 +182,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       removeEventListener('blur', report);
       desktop?.readingChat(version, room.id, thread, false);
     };
-  }, [page, active, stream?.unread, away, failure, version]);
+  }, [page, position, active, stream?.unread, away, failure, version]);
 
   function change(next: ChatDraft) {
     const value = {...next, operation: crypto.randomUUID()};
@@ -267,10 +273,10 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     </div>
     <div className="o-chat-write" ref={write}>
       {(away || page?.newer || page && newer) && <button type="button" className="o-chip o-chat-latest" onClick={latest}><ArrowDown size={15}/>{newer && stream?.unread ? 'New messages' : 'Jump to latest'}</button>}
-      {failure && <div role="alert">{failure}<button onClick={() => void load({around: target})}>Retry</button>{target && <button onClick={latest}>Latest messages</button>}</div>}
+      {failure && <div role="alert">{failure.message}<button onClick={() => void load(failure.cursor, failure.updating)}>Retry</button>{target && <button onClick={latest}>Latest messages</button>}</div>}
       <Refused error={error}/>
       <ChatComposer room={room} thread={thread} scope={scope} draft={draft} change={change} busy={busy || !!thread && !page} submit={submit}/>
     </div>
-    <Modal title="Create task" open={active && !!create} onClose={() => { if (!sending()) open(undefined); }}>{create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}</Modal>
+    <Modal title="Create task" open={active && !!create} onClose={() => { if (!sending() && !document.querySelector('.o-chat-form[data-dirty]')) open(undefined); }}>{create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}</Modal>
   </>;
 }

@@ -122,13 +122,13 @@ export async function cloudWrite(body) {
     // The sections of a project's documents in order, and where the documents of each one left out go.
     if (body.action === 'sections') {
       if (!project) return invalid;
-      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/sections`, { body: { sections: body.sections, renamed: body.renamed } });
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/sections`, { body: { sections: body.sections, renamed: body.renamed, before: body.before } });
       return { id: body.project };
     }
     // Where documents stand in their section, by uuid.
     if (body.action === 'documents') {
       if (!project) return invalid;
-      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/documents`, { body: { places: body.places } });
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/documents`, { body: { places: body.places, before: body.before } });
       return { id: body.project };
     }
     // The person's own order of team projects and groups. The owner makes it everyone's with `share`, and
@@ -177,9 +177,9 @@ export async function cloudWrite(body) {
     if (body.action === 'note') {
       if (!present(body.id)) return invalid;
       const note = `/api/notes/${encodeURIComponent(body.id)}`;
-      if (body.remove) await api('DELETE', note);
+      if (body.remove) await api('DELETE', note, body.before === undefined ? undefined : { body: { before: body.before } });
       else if (body.add) await api('POST', '/api/notes', { body: { operation: body.id, text: body.text, done: body.done, createdAt: body.createdAt } });
-      else await api('PATCH', note, { body: { text: body.text, done: body.done } });
+      else await api('PATCH', note, { body: { text: body.text, done: body.done, before: body.before } });
       return { id: body.id };
     }
   } catch (error) {

@@ -224,11 +224,10 @@ test('a long discussion follows new comments only while reading the end', chromi
   assert.equal(await record.evaluate(node => node.scrollTop), 230);
 });
 
-async function chatsPage(t, handle, screen) {
-  const scope = 'a'.repeat(64), people = ['Rae', 'Ben'], project = 'team:' + scope + ':p-' + 'a'.repeat(10);
+async function chatsPage(t, handle, data = {}, screen) {
+  const scope = 'a'.repeat(64), people = ['Rae', 'Ben'];
   const team = { name: 'Team', version: 'v1', chats: true, people, members: people.map(name => ({ id: name.toLowerCase(), name })), memberId: 'rae', writer: 'Rae', avatars: {} };
-  const task = { id: 'T-1', uuid: 'u-1', project, scope, shared: true, kind: 'task', bucket: 'work', status: 'To do', title: 'One header', description: '', comments: [], visibleTo: null };
-  const page = await projectsPage(t, { cloud: 'signed_in', people: [], projectAliases: {}, items: [task], projects: [{ id: project, name: 'Themes', scope, shared: true, members: null }], workspaces: { [scope]: team } }, 'reduce', screen);
+  const page = await projectsPage(t, { cloud: 'signed_in', people: [], projectAliases: {}, items: [], projects: [], workspaces: { [scope]: team }, ...data }, 'reduce', screen);
   await page.route('**/api/chats', async route => {
     const json = await handle(route.request().postDataJSON());
     if (json) await route.fulfill({ json });
@@ -236,6 +235,9 @@ async function chatsPage(t, handle, screen) {
   });
   return { page, team };
 }
+const themes = 'team:' + 'a'.repeat(64) + ':p-1';
+const chatTasks = { projects: [{ id: themes, name: 'Themes', scope: 'a'.repeat(64), shared: true, members: null }],
+  items: [{ id: 'T-1', uuid: 'u-1', title: 'One header', project: themes, scope: 'a'.repeat(64), shared: true, visibleTo: null, whole: true, kind: 'task', bucket: 'work', status: 'To do', description: '', comments: [] }] };
 
 test('a burst groups through two minutes, stopping at midnight, unread and author changes', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 2, firstUnread: 6, latest: 7, revision: 1 };
@@ -328,6 +330,34 @@ test('closing an old thread resumes the room unless the reader has jumped to the
   assert.ok(await latest.evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.o-chat-scroll').getBoundingClientRect().bottom + 1));
 });
 
+test('returning from a task past a thread leaves its hidden room messages unread', chromiumTest, async t => {
+  const scope = 'a'.repeat(64), project = 'team:' + scope + ':p-1';
+  const task = { id: 'T-1', uuid: 'u-T-1', title: 'Update the guide', project, scope, shared: true, visibleTo: null, whole: true, kind: 'task', bucket: 'work', status: 'To do', description: '', comments: [] };
+  const room = { id: 'general', name: 'General', unread: 26, firstUnread: 45, latest: 70, revision: 71 };
+  const messages = Array.from({ length: 70 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
+  const root = { ...messages.at(-1), threadInfo: { count: 1, latest: 71, authors: ['ben'], lastAt: messages.at(-1).createdAt, unread: 0 } };
+  const reads = [];
+  const { page } = await chatsPage(t, body => {
+    if (body.action === 'list') return { rooms: [room] };
+    if (body.action === 'read') { reads.push(body.through); return { ok: true }; }
+    if (body.action === 'search') return { messages: [root], older: false, newer: false };
+    if (body.thread) return { root, messages: [{ ...messages[0], id: 71, thread: 70, task: task.uuid }], older: false, newer: false };
+    const start = body.around === 45 ? 19 : 20;
+    return { messages: messages.slice(start, start + 50), older: true, newer: start === 19 };
+  }, { items: [task], projects: [{ id: project, name: 'Guides', scope, shared: true, members: null }] });
+  await page.setViewportSize({ width: 764, height: 700 });
+  await page.goto(new URL('/chats?room=general', origin).href);
+  await page.getByText('Line 45', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Threads' }).click();
+  await page.getByRole('link', { name: /Line 70 .*1 reply/ }).click();
+  await page.locator('.o-chat-room:not(.o-chat-thread) [data-message="70"]').waitFor({ state: 'attached' });
+  await page.locator('.o-chat-thread .o-chat-card').click();
+  await page.locator('.o-chats[inert]').waitFor({ state: 'attached' });
+  await page.evaluate(() => history.go(-2));
+  await page.getByText('Line 20', { exact: true }).waitFor();
+  assert.deepEqual(reads, []);
+});
+
 test('a burst longer than a page resumes at the first unread message and retries a dropped read', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 };
   const messages = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
@@ -356,11 +386,13 @@ test('a burst longer than a page resumes at the first unread message and retries
   const failure = page.waitForEvent('requestfailed', r => r.url().endsWith('/api/chats') && r.postDataJSON().action === 'read');
   await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
   await failure;
+  const latest = page.getByText('Line 62', { exact: true });
+  await latest.waitFor();
+  assert.ok(await latest.evaluate(el => el.getBoundingClientRect().top >= el.closest('.o-chat-scroll').getBoundingClientRect().bottom), 'loading the next page must not jump to its end');
   await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = 0; });
   await page.evaluate(() => dispatchEvent(new Event('online')));
   await page.getByRole('link', { name: /General.*1[12] unread/ }).waitFor();
   assert.deepEqual(reads, [boundary, boundary]);
-  await page.getByText('Line 62', { exact: true }).waitFor();
 });
 
 test('a jump to latest cannot clear the next burst when its acknowledgement was lost', chromiumTest, async t => {
@@ -467,7 +499,7 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
     if (body.action === 'list') return { rooms: [room] };
     if (body.action === 'history') return { messages: [message], older: false, newer: false };
     if (body.action === 'react') { reactions.push([body.message, body.emoji, body.on]); return { ok: true }; }
-  }, { viewport: { width: 390, height: 844 }, hasTouch: true });
+  }, chatTasks, { viewport: { width: 390, height: 844 }, hasTouch: true });
   await page.goto(new URL('/chats?room=general', origin).href);
   const sheets = page.getByRole('dialog'), more = page.getByRole('button', { name: 'Message actions' }), about = page.getByRole('dialog', { name: 'Ben: The cross is small' });
   const focused = () => page.evaluate(() => document.activeElement.ariaLabel ?? document.activeElement.textContent);
@@ -517,7 +549,7 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
     if (body.action === 'history') return { messages, older: false, newer: false };
     if (body.action === 'search') return { messages: [], older: false, newer: false };
     if (body.action === 'send') { await new Promise(done => { answer = done; }); return { message: { ...base, id: 3, text: body.text } }; }
-  });
+  }, chatTasks);
   await page.goto(new URL('/chats?room=general', origin).href);
   const opened = page.getByRole('dialog'), input = page.getByRole('textbox', { name: 'Message #General' }), said = page.locator('[data-message="1"]');
   const focused = () => page.evaluate(() => document.activeElement.ariaLabel);
@@ -531,9 +563,12 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
     await page.waitForFunction(() => document.querySelector('.o-chat-compose').ariaBusy === 'true');
     await page.getByRole('button', { name: 'New channel' }).click();
     await page.waitForFunction(() => document.activeElement.ariaLabel === 'Channel name');
-    await page.keyboard.type('design');
+    // A typed name gives way to the cross of a sheet. Elsewhere it stays until Cancel.
     if (width > 760) await page.keyboard.press('Escape');
-    else await opened.getByRole('button', { name: 'Close', exact: true }).click();
+    else {
+      await page.keyboard.type('design');
+      await opened.getByRole('button', { name: 'Close', exact: true }).click();
+    }
     await opened.waitFor({ state: 'detached' });
     assert.equal(await focused(), 'New channel', `at ${width}px`);
     answer();
@@ -551,7 +586,7 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
   await page.goBack();
   await said.hover();
   await said.getByRole('button', { name: 'Create task' }).click();
-  await opened.getByRole('textbox', { name: 'Task title' }).fill('Bigger cross');
+  await opened.getByRole('textbox', { name: 'Task title' }).waitFor();
   await page.goForward();
   await opened.waitFor({ state: 'detached' });
   await page.goBack();
@@ -1668,11 +1703,13 @@ for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) 
     const { page, writes } = await deskPage(t, size);
     await page.goto(origin + '?item=u-A-1');
     const answers = page.locator('.o-task .o-replies .o-chip');
+    const description = page.getByRole('textbox', { name: 'Description' });
     await answers.first().waitFor();
+    await description.waitFor();
     assert.ok(await page.locator('.o-task article').evaluate(e => e.clientHeight) >= 180, 'the record keeps room to be read');
     const seen = await answers.first().evaluate(e => { const a = e.getBoundingClientRect(), box = e.closest('.o-foot').getBoundingClientRect(); return a.top >= box.top && a.bottom <= box.bottom; });
     assert.ok(seen, 'the first answer shows without scrolling at ' + size.width + ' px');
-    await page.getByRole('textbox', { name: 'Description' }).fill('A long description. '.repeat(300));
+    await description.fill('A long description. '.repeat(300));
     await page.locator('.o-record').evaluate(node => node.scrollTop = 0);
     const save = page.getByRole('button', { name: 'Save changes' });
     await save.waitFor();
@@ -1816,7 +1853,7 @@ test('sorting on a phone leaves its answers under the finger, and a turn keeps t
   for (const n of [4, 5, 6]) items.push({ ...items[4], id: 'B-' + n, uuid: 'u-B-' + n, title: n === 5 ? 'Show again what was typed '.repeat(6) : 'New task ' + n, bucket: 'review', ...(n > 4 && { createdAt: '2020-01-01T00:00:00.000Z' }) });
   await page.goto(origin + '?tab=backlog');
   await page.getByRole('button', { name: /new to sort/ }).click();
-  const sorter = page.getByRole('region', { name: 'Sort new tasks' }), title = sorter.getByRole('heading', { level: 1 }), skip = sorter.getByRole('button', { name: 'Skip' });
+  const sorter = page.getByRole('dialog', { name: 'Sort new tasks' }), title = sorter.getByRole('heading', { level: 1 }), skip = sorter.getByRole('button', { name: 'Skip' });
   // The keys scroll a card taller than the window, and nothing they come to stays behind the answers.
   await page.keyboard.press('End');
   await page.waitForFunction(() => document.querySelector('.o-deal').scrollTop > 0);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Tip, useSend } from './controls';
+import { useDesk, type Replay } from './desk';
 import { Icon } from './icons';
 import { useProjects, type Group, type ImageRef, type Project } from './model';
 import { Portrait } from './rows';
@@ -22,9 +23,26 @@ async function preview(file: Blob, canvas: HTMLCanvasElement) {
 
 type Target = { project?: Project; group?: Group; name: string; current?: ImageRef };
 
+// A revision URL stops serving the previous file when the logo changes. Keep the original PNG,
+// without resizing it or re-encoding it through the preview canvas.
+async function logoBytes(logo?: ImageRef) {
+  if (!logo?.src) return null;
+  const response = await fetch(logo.src).catch(() => null);
+  if (!response?.ok) throw new Error('Could not read the logo. Try again.');
+  const blob = await response.blob();
+  if (blob.type !== 'image/png' || blob.size > 1024 * 1024) return;
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function LogoButton({project, group, name, current}: Target) {
   const target = (project ?? group)!;
   const {workspace, workspaceLabel, save} = useProjects();
+  const {track, show} = useDesk();
   const team = workspace(target.scope);
   const [dialog, setDialog] = useState<{previous:string|null; version?:string; writer?:string}>();
   const [image, setImage] = useState<string|null>();
@@ -59,7 +77,18 @@ export function LogoButton({project, group, name, current}: Target) {
     setBusy('Saving…');
     setError('');
     try {
-      await save({ action:'logo', project:project?.id, group:group?.id, uuid:crypto.randomUUID(), image, previous:dialog.previous }, target);
+      const write = (image: string | null, previous: string | null) => save({action: 'logo', project: project?.id, group: group?.id, uuid: crypto.randomUUID(), image, previous}, target);
+      const replay = (from: string | null, to: string | null): Replay => ({send: async data => {
+        const found = (group ? data.groups : data.projects)?.find(p => p.id === target.id);
+        if (!found || await logoBytes(found.logo) !== from) throw Object.assign(new Error('The logo changed elsewhere. The newer logo was kept.'), {status: 409});
+        await write(to, found.logo?.revision ?? null);
+      }});
+      const old = await logoBytes(current);
+      const saving = write(image, dialog.previous);
+      // Cloud can replace a logo but cannot remove the first one.
+      if (old !== undefined && old !== image && (!team || old)) track('Logo changed · ' + name, saving, replay(image, old), replay(old, image), {wait: true});
+      else show(null);
+      await saving;
       close();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(''); }
@@ -105,11 +134,12 @@ function NameForm({label, initial, submit, clear = false, taken}: {label: string
   const {busy, error, send} = useSend();
   useEffect(() => setName(initial),[initial]);
   const joins = taken?.includes(name.trim());
-  return <form className="name-form" data-typed={name !== initial || undefined} onSubmit={event => {
+  const dirty = name.trim() !== initial || undefined;
+  return <form className="name-form" data-dirty={dirty} data-typed={dirty} onReset={() => setName(initial)} onSubmit={event => {
     event.preventDefault();
     void send(async () => { await submit(name.trim()); if (clear) setName(''); });
   }}>
-    <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" onChange={event => setName(event.target.value)}/>
+    <input aria-label={label} placeholder={label} value={name} maxLength={200} autoComplete="off" readOnly={busy} onChange={event => setName(event.target.value)}/>
     <button type="submit" disabled={busy || !name.trim() || name.trim() === initial && !joins}>{clear ? busy ? 'Adding…' : 'Add' : busy ? 'Saving…' : 'Save'}</button>
     {joins && <p>{name.trim()} is already in People. Saving makes their tasks and comments yours.</p>}
     {error && <p role="alert">{error}</p>}

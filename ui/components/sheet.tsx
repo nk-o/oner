@@ -81,6 +81,8 @@ export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
     };
   }, [open]);
   return <Drawer.Root open={open} onOpenChange={(on, change) => {
+    // An Escape held down puts away one thing.
+    if (change.reason === 'escape-key' && change.event.repeat) return change.cancel();
     const words = on ? [] : [...popup.current?.querySelectorAll('[data-dirty],[data-typed]') ?? []];
     // While they are being saved, the answer is still to come here.
     const unsaved = words.find(form => change.reason !== 'close-press' || sending() || !form.hasAttribute('data-typed'));

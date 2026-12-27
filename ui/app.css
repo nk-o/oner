@@ -10,6 +10,15 @@
   white-space: nowrap;
   border-width: 0;
 }
+.absolute {
+  position: absolute;
+}
+.inset-0 {
+  inset: 0px;
+}
+.z-10 {
+  z-index: 10;
+}
 .flex {
   display: flex;
 }
@@ -247,8 +256,8 @@ body:has(.toolbar[data-dock]:not([hidden])) article { margin-bottom: 66px; }
 .toolbar button:is([aria-pressed=true],[data-popup-open]) { background: #e8e8ec; }
 .toolbar button:first-child { margin-right: 2px; }
 .link-editor input { display: block; width: 100%; margin-top: 6px; padding: 10px; border-radius: 9px; background: var(--soft); }
-.uploads { position: sticky; bottom: 8px; max-height: 32dvh; overflow: auto; padding: 0 12px; background: white; border-radius: 14px; border: 1px solid #0001; box-shadow: var(--shadow-md); }
-.upload { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; margin-block: 8px; }
+.uploads { position: sticky; bottom: calc(var(--over) + var(--saving, 0px) + 12px); max-height: 32dvh; overflow: auto; padding: 0 12px; background: white; border-radius: 14px; border: 1px solid #0001; box-shadow: var(--shadow-md); }
+.upload { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; font-size: 14px; margin-block: 8px; }
 .upload progress { max-width: 100%; accent-color: #27272b; }
 @media (max-width: 640px), (pointer: coarse) {
   .toolbar button { min-height: 42px; min-width: min(42px,10.5vw); padding-inline: 5px; }
@@ -373,12 +382,11 @@ form.edit-project input[type=checkbox] { accent-color: #27272b; }
   overscroll-behavior: contain;
   scrollbar-gutter: stable both-edges;
   scroll-padding: 20px;
-  padding: 26px 24px 28px;
+  padding: 16px 24px 28px;
 }
 .settings-scroll:hover { scrollbar-color: #0003 transparent; }
-.o-settings h1 { margin: 0; font-size: 22px; font-weight: 620; letter-spacing: -.035em; }
-.o-settings section { margin-top: 26px; }
-.o-settings section + section { padding-top: 24px; border-top: 1px solid var(--line); }
+.o-settings h1 { flex: none; overflow: hidden; scrollbar-gutter: stable both-edges; margin: 0; padding: 26px 24px 10px; font-size: 22px; font-weight: 620; letter-spacing: -.035em; }
+.o-settings section + section { margin-top: 26px; padding-top: 24px; border-top: 1px solid var(--line); }
 .o-settings h2 { margin: 0 0 6px; color: inherit; font-size: 16px; font-weight: 590; line-height: 1.5; letter-spacing: -.03em; }
 .o-settings * + h2 { margin-top: 20px; }
 .o-settings p { margin: 0; }
@@ -426,6 +434,7 @@ form.edit-project input[type=checkbox] { accent-color: #27272b; }
 #panel-update { align-self: center; padding: 16px 60px 0; }
 @media (max-width: 600px) {
   :is(.o-settings, .add-file) input:not([type="checkbox"]) { font-size: 16px; }
+  .o-settings [data-category=cloud] .actions:has(a) { grid-column: 1 / -1; }
   .setting-row { flex-wrap: wrap; gap: 10px; }
   #update-status { flex-basis: 100%; }
 }
@@ -448,7 +457,8 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
 .o-side[data-moving]:has([data-rail]) { transition: grid-template-columns .16s ease-out; }
 .o-main { container: main / inline-size; position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr); --room: 0px; --low: 20px; }
 .o-main::after { content: ''; position: absolute; z-index: 1; inset: auto 0 0; height: 108px; background: linear-gradient(#fdfdfd00, var(--page) 58%); pointer-events: none; }
-.o-page { grid-area: 1/1; overflow: auto; overscroll-behavior: contain; padding: 92px 32px 132px calc(32px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 84px 0 110px; transition: padding-left .22s cubic-bezier(.2,.8,.2,1), padding-bottom .15s cubic-bezier(.3,.2,.6,1); }
+/* Both the last row and one reached with Tab clear a growing draft or a second line of actions. */
+.o-page { --clear: calc(var(--low) + var(--dock, 54px) + 24px); grid-area: 1/1; overflow: auto; overscroll-behavior: contain; padding: 92px 32px max(132px, var(--clear)) calc(32px + var(--room)); scrollbar-gutter: stable both-edges; scroll-padding: 84px 0 max(110px, var(--clear)); transition: padding-left .22s cubic-bezier(.2,.8,.2,1); }
 :is(.o-page,.o-record,.o-left nav,.o-switch .o-list,.o-notes-list):hover { scrollbar-color: #0003 transparent; }
 .o-col { width: min(100%, var(--read)); margin: 0 auto; }
 
@@ -755,7 +765,7 @@ body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(-
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-.o-main:has(.o-job) > .o-page { padding-bottom: 330px; }
+.o-main:has(.o-job) > .o-page { padding-bottom: max(330px, var(--clear)); }
 .o-jobs { max-height: min(56vh, 460px); overflow-y: auto; margin-inline: -14px; padding: 4px 14px 14px; display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-bottom: 8px; }
 .o-job { outline: none; border-radius: 22px; padding: 7px; background: #fff; box-shadow: var(--float); font-size: 15px; animation: rise .2s ease-out; }
 .o-job-line { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 2px 3px 2px 12px; }
@@ -835,15 +845,16 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-face { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: #efeff1; }
 
 /* Notes: a light card that stays until its cross is pressed. It stands beside its button, above the input where the two would meet. */
-.o-notes { position: absolute; z-index: 6; left: 8px; bottom: 86px; width: 264px; max-width: calc(100% - 24px); padding-bottom: 7px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px #0000000f, 0 8px 28px #0000000f; animation: appear .16s ease-out; transform-origin: 0 100%; }
+.o-notes { --stand: 86px; --space: calc(100dvh - var(--stand) - 12px); position: absolute; z-index: 6; left: 8px; bottom: var(--stand); display: flex; flex-direction: column; max-height: var(--space); width: 264px; max-width: calc(100% - 24px); padding-bottom: 7px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px #0000000f, 0 8px 28px #0000000f; animation: appear .16s ease-out; transform-origin: 0 100%; }
 @keyframes appear { from { opacity: 0; transform: scale(.97); } }
-.o-notes header { display: flex; align-items: center; justify-content: space-between; height: 46px; padding: 0 7px 0 16px; }
+.o-notes header { display: flex; flex: none; align-items: center; justify-content: space-between; height: 46px; padding: 0 7px 0 16px; }
 .o-notes h2 { font-size: 15px; font-weight: 590; letter-spacing: -.02em; color: var(--ink); }
 .o-notes form { margin: 0 8px 5px; padding: 3px 11px; border-radius: 12px; background: var(--fill1); }
 .o-notes form:focus-within { background: #fff; box-shadow: 0 0 0 1.5px #8b79cf; }
 .o-notes textarea { display: block; flex: 1; width: 100%; min-width: 0; resize: none; outline: none; padding: 6px 0; line-height: 20px; font-size: 14px; overflow: hidden; color: var(--ink); }
 .o-notes textarea { field-sizing: content; }
-.o-notes form textarea { max-height: 120px; }
+/* Even a long draft leaves the heading and two lines of the list in reach. */
+.o-notes form textarea { max-height: clamp(40px, var(--space) - 128px, 120px); overflow-y: auto; }
 .o-notes-list { max-height: min(420px, 50vh); overflow: auto; overscroll-behavior: contain; padding: 0 8px; }
 .o-notes-list:not(:has(li,button)) { display: none; }
 .o-notes li { position: relative; display: flex; align-items: flex-start; gap: 9px; min-height: 32px; padding: 0 8px; border-radius: 10px; transition: background-color .1s; }
@@ -866,11 +877,11 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-notes .o-more { min-height: 30px; margin: 2px 0 0; padding: 0 8px; font-size: 13.5px; }
 /* Notes take only the room their card needs beside the page. A sidebar on the other side stands only where that room is left, so there they always have it. */
 @container main (min-width: 1100px) {
-  .o-notes { bottom: 12px; }
+  .o-notes { --stand: 12px; }
   .o-main[data-notes] > * { --room: clamp(0px, 1456px - 100cqi, 276px); }
 }
 @container main (width < 1100px) {
-  .o-main[data-beside] > .o-notes { bottom: 12px; }
+  .o-main[data-beside] > .o-notes { --stand: 12px; }
   .o-main[data-notes][data-beside] > * { --room: 276px; }
 }
 /* Without one they lie over the page. There a message keeps to the right of them, and they stand on a question with its answers and on the agent's cards, which reach under them. Where the page is too narrow or too low for both, all these lie over the notes. */
@@ -878,7 +889,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-notes { z-index: 4; }
   .o-main:has(> .o-notes) .o-under { z-index: 5; }
   .o-main:not([data-beside]):has(> .o-notes) > .o-dock { --under-notes: clamp(0px, 280px - max(22px, (100cqi - var(--read) - 20px) / 2), 100cqi - 484px); }
-  .o-main:not([data-beside]):has(.o-under .o-talk, .o-jobs) > .o-notes { --stand: min(var(--dock, 54px) + var(--answers, 0px) + 40px, 100dvh - 242px); bottom: var(--stand); }
+  .o-main:not([data-beside]):has(.o-under .o-talk, .o-jobs, .o-composer:is([data-active],.o-bulk)) > .o-notes { --stand: min(var(--dock, 54px) + var(--answers, 0px) + 40px, 100dvh - 242px); }
   .o-main:not([data-beside]):has(.o-under .o-talk, .o-jobs) .o-notes-list { max-height: clamp(64px, 100dvh - 190px - var(--stand), 420px); }
 } }
 @container main (max-width: 1240px) { [data-notes]:not([data-beside]) > .o-bar:has(.unsaved) { --room: 0px; } }
@@ -992,6 +1003,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 #results section + section { margin-top: 8px; }
 #results h2 { margin: 8px 10px 3px; font-size: 14px; font-weight: 590; letter-spacing: -.015em; color: var(--ink); }
 #results .row { gap: 12px; min-height: 42px; padding: 0 10px 0 9px; }
+#results button.row { width: 100%; text-align: left; }
+#results button.row svg { width: 25px; flex: none; align-self: flex-start; margin-top: 11px; }
+#results button.row .name > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #results .row.current { background: var(--fill1); }
 #results .row :is(.o-art,.badge) { width: 25px !important; height: 25px !important; }
 #results .row > :is(.logo,.initial,.project-mark) { width: 25px; height: 25px; }
@@ -1251,7 +1265,6 @@ a.o-chip { display: inline-flex; align-items: center; }
 @container main (max-width: 440px) { .o-lead:has(.unsaved) .o-id > small { display: none; } }
 /* What is being written, the actions for picked rows and why a text was not saved stay above the notes, and their list ends where the words begin. */
 .o-main:has(.o-composer:is([data-active],.o-bulk), .o-record article > form > .actions > [role=alert]) > .o-notes { z-index: 2; }
-@container main (max-width: 745px) { .o-main:has(.o-composer[data-active]) .o-notes-list { max-height: max(96px, min(420px, 100dvh - 440px)); } }
 /* Beside notes and on a phone the actions for picked rows take a second line rather than lose their names. */
 @container dock (max-width: 752px) {
   .o-bulk { gap: 2px; border-radius: 22px; padding: 10px 12px 10px 18px; justify-content: flex-start; flex-wrap: wrap; }
@@ -1279,7 +1292,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-shade { display: block; position: absolute; inset: 0; z-index: 6; min-height: 0; border-radius: 0; background: #15151b33 !important; animation: fade .2s; }
   .o-app:has(> .o-shade) > .o-toggle { z-index: 5; }
   .o-burger { display: inline-flex; }
-  .o-page.o-page { padding: 92px 18px 116px; scrollbar-gutter: auto; }
+  .o-page.o-page { padding: 92px 18px max(116px, var(--clear)); scrollbar-gutter: auto; }
   .o-types > div { gap: 0; }
   .o-types button { padding: 0 8px 0 5px; }
   .o-types .o-view { font-size: 0; gap: 0; }

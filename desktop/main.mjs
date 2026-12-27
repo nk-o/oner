@@ -318,6 +318,7 @@ ipcMain.on('tab', (event, action, id, index) => {
     event.sender.send('update', update);
   } else if (action === 'new') window.add('/');
   else if (tab && action === 'select') window.select(tab);
+  else if (tab && action === 'selectInStrip') window.select(tab, { focusPage: false });
   else if (tab && action === 'close') window.close(tab);
   else if (tab && action === 'menu') window.menu(tab);
   else if (tab && action === 'move' && Number.isInteger(index)) window.move(tab, index);

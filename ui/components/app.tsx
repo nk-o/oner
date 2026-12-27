@@ -68,7 +68,7 @@ function LostProject() {
 function Shell() {
   const page = usePanel(state => state.page), waiting = usePanel(state => state.waiting);
   const {item, project, group} = useProjects();
-  const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf(), sorted = useSheet(sorting);
+  const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf();
   const {grouping} = useView(), wall = place.tab === 'backlog' && grouping === 'columns', size = useSideWidth();
   const chatting = !!chatPage && !address, chats = useChatIndex(chatting);
   // `over`: their button brought the notes back over a page that had taken their place.
@@ -98,8 +98,9 @@ function Shell() {
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
   // On a phone they go with the page they lay over, also when their button goes with it, as it does for Chats.
   useEffect(() => { if (phone && notes) setNotes(false); else setOver(false); }, [wall, page]);
-  useEffect(() => setDrawer(false), [page]);
-  useEffect(() => { clear(); sort(false); }, [here]);
+  // Picks wait behind a record or Settings; sorting ends as soon as another page opens.
+  useEffect(() => clear(), [here]);
+  useEffect(() => sort(false), [here, page]);
   const title = settings !== undefined ? 'Settings' : chatting ? 'Chats' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <ChatContext.Provider value={chats}><BesideContext.Provider value={beside}><div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
@@ -121,7 +122,7 @@ function Shell() {
       {chatting && !drawer && !carded && <Toast/>}</div>
     {!nothing && <Beside/>}{!opened && !chatting && <BesideList/>}
     {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}
-    {sorted ? <Sheet label="Sort new tasks" open={sorting} setOpen={sort}><Sorter/></Sheet> : sorting && <Sorter/>}
+    <Sorter/>
     <ContextMenu about={id => {
       if (id !== project?.id || opened) {
         if (stays()) return;
@@ -151,10 +152,20 @@ function Heard() {
   return <p aria-live="polite" className="sr-only">{heard}</p>;
 }
 
+function closeSettings(discard = false) {
+  const drafts = document.querySelectorAll<HTMLFormElement>('.o-settings form[data-dirty]');
+  if (drafts.length) {
+    if (!discard) return;
+    // Only the cross discards names. Clear those drafts before leave checks the page for unsaved work.
+    flushSync(() => drafts.forEach(form => form.reset()));
+  }
+  leave();
+}
+
 /** Settings open before the projects are there and stay as those come. A sheet of theirs shows the messages of the desk. */
 function Preferences() {
-  return <DeskContext.Provider value={usePanel(state => state.desk)!}><Modal title="Settings" open={settings !== undefined} onClose={() => leave()}>
-    <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => leave()}><X size={18}/></button><Settings/></Modal></DeskContext.Provider>;
+  return <DeskContext.Provider value={usePanel(state => state.desk)!}><Modal title="Settings" open={settings !== undefined} onClose={closeSettings}>
+    <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => closeSettings(true)}><X size={18}/></button><Settings/></Modal></DeskContext.Provider>;
 }
 
 function App() {

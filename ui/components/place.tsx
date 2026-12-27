@@ -76,21 +76,23 @@ let linking: Promise<void> | undefined;
 /** The projects it uses and those that use it, each with a few words on what for. A link is kept once, by the project that uses the other. */
 function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[]; writable: boolean}) {
   const phone = useContext(Phone);
-  const {projects} = useProjects(), {failed, undoable, outdate} = useDesk(), {amend, stays} = useShelf();
+  const {projects} = useProjects(), {failed, outdate} = useDesk(), {amend, stays} = useShelf();
   const [query, find] = useState<string>(), {editing, edit, adder} = useOneForm();
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
+  const missing = editing && !project.related?.includes(editing) ? projects.find(p => p.id === editing) : undefined;
+  if (missing) uses.push(missing);
   const words = query?.trim().toLowerCase() ?? '', free = projects.filter(p => p.scope === project.scope && p.id !== project.id && !project.related?.includes(p.id) && p.name.toLowerCase().includes(words)).slice(0, 6);
   const save = (to: Project, note: string | null) => amend(project, {uses: {[to.id]: note}}), link = (to: Project) => project.id + ' ' + to.id;
   const stop = () => find(undefined), found = useRef<HTMLDivElement>(null);
   // What is found stands under the field, which may be at the very end of the card.
   useLayoutEffect(() => { found.current?.scrollIntoView({block: 'nearest'}); }, [query]);
-  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); linking = save(to, '').then(() => undoable('Linked to ' + to.name, () => save(to, null), [link(to)]), failed); }
-  function drop(to: Project) { const note = said(to); edit(undefined); save(to, null).then(() => undoable('No longer linked to ' + to.name, () => save(to, note)), failed); }
+  function add(to: Project) { if (editing && stays()) return; stop(); edit(to.id); linking = save(to, '').then(() => {}, failed); }
+  function drop(to: Project) { edit(undefined); save(to, null).catch(failed); }
   // Undo of the link would take these words along, so it goes before they are sent, also where the link itself is still on its way.
   async function write(to: Project, note: string) { await linking; return outdate(link(to), () => save(to, note)); }
   return <>
     {!uses.length && !usedBy.length && <p>A library, a service or a site this project relies on.</p>}
-    {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={() => drop(p)} save={note => write(p, note)} close={() => edit(undefined)}/> :
+    {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={p === missing ? undefined : () => drop(p)} save={note => write(p, note)} close={() => edit(undefined)}/> :
       <LinkedProject key={p.id} to={p} note={said(p)} edit={writable && <Edit aria-label={'Edit the link to ' + p.name} onClick={() => { if (!editing || !stays()) edit(p.id); }}/>}/>)}
     {writable && (query === undefined ? <Missing ref={adder} label="Add a project it uses" onClick={() => { if (!stays()) find(''); }}/> :
       <div ref={found} className="o-find"><input type="search" autoFocus={!phone} aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}
@@ -126,13 +128,13 @@ function OfProject({project: p}: {project: Project}) {
   const {managing, manage, back} = useManaging();
   const group = groupFor(p.group), ruled = groupFor(ruling(p) ?? undefined), shared = Object.keys(ruled?.rules ?? {}).length, usedBy = projects.filter(o => o.scope === p.scope && o.related?.includes(p.id));
   // Entries of a team project are read apart from the page's data, so they are read again once a change is saved.
-  const save = async (said: Parameters<typeof amend>[1]) => { await amend(p, said); if (p.scope) await load(); };
+  const save = (said: Parameters<typeof amend>[1], raw?: string) => amend(p, said, {raw, ...(p.scope && {guidance, load})});
   const rules: Record<string, Rule> = p.scope ? Object.fromEntries(guidance?.rules.map(({key, ...rule}) => [key, rule]) ?? []) : p.rules ?? {}, own = Object.keys(rules).length;
   const repos: Repository[] = [...(p.links ?? []).map(link => ({name: link.title, ...link})), ...(guidance?.repos ?? []).filter(r => !p.links?.some(link => link.title === r.repo)).map(r => ({name: r.repo, role: r.role}))];
   // When the trigger disappears the popover returns focus to an unrelated button. Go on from the plus instead.
   const adder = useRef<HTMLButtonElement>(null);
-  const saveRepo: SaveRepository = async change => {
-    await save({repos: change});
+  const saveRepo: SaveRepository = async (change, raw) => {
+    await save({repos: change}, raw);
     if (!repos.length || Object.values(change).includes(null)) requestAnimationFrame(() => adder.current?.focus({preventScroll: true}));
   };
   if (managing) return <Manage project={p} writable={writable} telling={managing === 'purpose'} done={() => manage(undefined)}/>;
@@ -147,10 +149,10 @@ function OfProject({project: p}: {project: Project}) {
       {p.description && <p>{p.description}</p>}
       {seen && <span className="o-private"><Glyph name={seen.length ? 'team' : 'lock'} size={14}/>{seen.length ? 'Shared with ' + seen.map(m => m.name).join(', ') : 'Only you see it'}</span>}</Named>
     <Switches/><AtWork/><Plans project={p}/>
-    <Repositories list={repos} adder={adder} save={writable ? saveRepo : undefined}/>
+    <Repositories list={repos} adder={adder} save={writable && guidance !== null ? saveRepo : undefined}/>
     {(hasRules || !!tied || guidance === null || !!guidance?.tasks.length) && <Part>
       {writable && !p.description && <Missing label="Say what this project is for" aria-expanded={false} onClick={() => manage('purpose')}/>}
-      {writable && !repos.length && <RepositoryCard list={repos} save={saveRepo} trigger={<Missing ref={adder} label="Add a repository"/>}/>}
+      {writable && guidance !== null && !repos.length && <RepositoryCard list={repos} save={saveRepo} trigger={<Missing ref={adder} label="Add a repository"/>}/>}
       {(writable || !!tied) && <More icon="linked" title="Linked projects" count={tied}><Linked project={p} usedBy={usedBy} writable={writable}/></More>}
       {guidance === null && <p role="alert">Could not read the rules for agents. Reload the page to try again.</p>}
       {hasRules && (guidance !== null || inherited) && <More icon="rules" title="Rules for agents" count={own + shared}>
