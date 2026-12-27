@@ -173,8 +173,8 @@ test('desktop tab strip: keyboard navigation, close and canceled moves', {
   const tabs = strip.locator('.tab');
   await strip.locator('.tab:not(.loading)').nth(2).waitFor();
   const bar = await app.evaluateHandle(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/tabs.html')));
-  const mouse = (type, { x, y, width, height }, button = 'left') => bar.evaluate((w, event) => w.sendInputEvent(event),
-    { type, button, x: Math.round(x + width / 2), y: Math.round(y + height / 2), clickCount: 1 });
+  const mouse = (type, { x, y, width, height }) => bar.evaluate((w, event) => w.sendInputEvent(event),
+    { type, button: 'left', x: Math.round(x + width / 2), y: Math.round(y + height / 2), clickCount: 1 });
   const key = keyCode => app.evaluate(({ webContents }, keyCode) => {
     const w = webContents.getFocusedWebContents();
     for (const type of ['keyDown', 'keyUp']) w.sendInputEvent({ type, keyCode });
@@ -216,9 +216,7 @@ test('desktop tab strip: keyboard navigation, close and canceled moves', {
       Menu.prototype.popup = function () { this.items.find(item => item.label === 'Move to New Window').click(); };
       dialog.showMessageBoxSync = () => { globalThis.stayed = true; return 1; };
     });
-    const box = await tabs.nth(1).boundingBox();
-    await mouse('mouseDown', box, 'right');
-    await mouse('mouseUp', box, 'right');
+    await tabs.nth(1).click({ button: 'right' });
     await until(() => app.evaluate(() => globalThis.stayed), 'The move asks before leaving the page');
     await tabs.nth(1).click();
     await strip.locator('.tab:nth-child(2)[aria-selected=true]').waitFor();
