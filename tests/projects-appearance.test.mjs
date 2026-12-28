@@ -652,9 +652,11 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
   await said.hover();
   await said.getByRole('button', { name: 'Add reaction' }).click();
   await page.getByRole('dialog', { name: 'Ben: The cross is small' }).getByRole('button', { name: 'Create task' }).waitFor();
+  // Closed in a wide one, it leaves the focus at its message.
+  await page.setViewportSize({ width: 1280, height: 844 });
   await page.keyboard.press('Escape');
   await opened.waitFor({ state: 'detached' });
-  await page.setViewportSize({ width: 1280, height: 844 });
+  assert.ok(await said.evaluate(e => e.contains(document.activeElement)));
   // The button that saves a message changes its name and keeps the focus.
   await said.hover();
   await said.getByRole('button', { name: 'Save message' }).click();

@@ -223,14 +223,15 @@ what is left.
 
 Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A swipe
 down, a tap outside or Escape closes one layer, also when Escape is held, and returns focus to its opener;
-when the page changes, what lay over it goes. The second tap of a double tap presses nothing that the
-first one opened, uncovered or put in its place, on the next page either. Two quick taps on the same
-answer in sorting do count as two, for two tasks. Never dismiss a form with unsaved words this way: it
-stays and says why, unless that would take an Undo or a Redo away. A name or an address of one line gives
-way to the cross, though not while anything is being saved, and a longer text only to its own Cancel. Keep
-the form mounted, and the keyboard in it, as a window becomes a phone's or grows out of it. Whatever is
-closed after that gives the focus to the button that stands there now. Details without a form stand beside
-the page again as soon as the window has room for them.
+when the page changes, what lay over it goes. Changes to confirm are there again on Back from one of their
+tasks. The second tap of a double tap presses nothing that the first one opened, uncovered or put in its
+place, on the next page either; what stood beside it and has not changed takes a quick press as its own.
+Two quick taps on the same answer in sorting do count as two, for two tasks. Never dismiss a form with
+unsaved words this way: it stays and says why, unless that would take an Undo or a Redo away. A name or an
+address of one line gives way to the cross, though not while anything is being saved, and a longer text
+only to its own Cancel. Keep the form mounted, and the keyboard in it, as a window becomes a phone's or
+grows out of it. Whatever is closed after that gives the focus to the button that stands there now.
+Details without a form stand beside the page again as soon as the window has room for them.
 
 Focus the part that scrolls, so keys scroll it, rather than a filter; only search opens with the keyboard.
 Once a search or a filter has it, the sheet is as tall as the window, so the field keeps its place

@@ -22,8 +22,8 @@ export function useSheet(open: boolean, button?: () => HTMLElement | null | unde
   if (!open) frame.current = phone;
   useLayoutEffect(() => {
     was.current = open;
-    const to = other && document.activeElement === document.body && button?.();
-    if (to) queueMicrotask(() => to.focus({preventScroll: true}));
+    // The sidebar gets what it holds a step later.
+    if (other && document.activeElement === document.body) queueMicrotask(() => button?.()?.focus({preventScroll: true}));
   });
   return frame.current;
 }

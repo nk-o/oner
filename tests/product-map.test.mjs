@@ -6,7 +6,7 @@ import { isPage } from '../ui/project-model.mjs';
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, url = 'http://127.0.0.1/project/paperlane-000000000001';
 let browser;
 async function shop(t, path, {old, readOnly, broken, width = 1280} = {}) {
-  const context = await browser.newContext({viewport: {width, height: 800}, reducedMotion: 'reduce'});
+  const context = await browser.newContext({viewport: {width, height: 800}, hasTouch: width < 760, reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(4000);
   const map = [
@@ -149,6 +149,18 @@ test('on a phone a part is corrected over its details, and a new name is not los
   await page.getByRole('dialog', {name: 'Course'}).getByRole('button', {name: 'Develop'}).click();
   await page.locator('.o-beside [data-field=course]').getByText('Develop').waitFor();
   assert.equal(await page.locator('.o-sheet[data-open]').count(), 1);
+  // Two quick taps on fields that stand close together are two taps.
+  await page.getByRole('button', {name: 'Add a rule'}).click();
+  const rule = page.getByRole('dialog', {name: 'Must stay true'}), at = name => rule.getByRole('textbox', {name}).boundingBox(), text = await at('Must stay true'), why = await at('Why');
+  await page.touchscreen.tap(text.x + 60, text.y + text.height - 4);
+  await page.touchscreen.tap(why.x + 60, why.y + 4);
+  await page.keyboard.type('Readers expect it.');
+  assert.equal(await rule.getByRole('textbox', {name: 'Why'}).inputValue(), 'Readers expect it.');
+  // Where the window has room for them, details stay in the sheet only as long as words hold them there.
+  await page.setViewportSize({width: 1440, height: 800});
+  await rule.getByRole('button', {name: 'Cancel'}).click();
+  await page.locator('.o-beside[data-docked] :focus').getByText('Add a rule').waitFor();
+  assert.equal(await page.locator('.o-sheet').count(), 0);
 });
 
 test('features answer five ways and take a reader straight to the explanation', async t => {

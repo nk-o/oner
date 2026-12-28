@@ -75,7 +75,7 @@ function Shell() {
   // `over`: their button brought the notes back over a page that had taken their place.
   // A phone shows them over the whole page, so there nobody meets them on coming back.
   const phone = useContext(Phone), [notes, keepNotes] = useState(() => !phone && kept('notes') === 'on'), [over, setOver] = useState(false);
-  const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)) || chatting, shown = notes && (!covered || over), noted = useSheet(shown);
+  const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)) || chatting, shown = notes && (!covered || over), noted = useSheet(shown, () => document.querySelector<HTMLElement>('.o-notes-btn'));
   // Notes that are out of sight leave their room to the sidebar.
   const beside = useBesideState(shown && !wall);
   const [drawer, setDrawer] = useState(false);

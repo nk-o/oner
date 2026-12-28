@@ -117,10 +117,10 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
   const name = (id: string) => names.get(id) ?? 'Former member';
   const today = new Date(), yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  const touch = useMedia('(hover: none)'), opener = useSheetButton(), [asked, ask] = useState<Message>(), [card, lay] = useState<number>(), from = useRef<Element>(null);
+  const touch = useMedia('(hover: none)'), opener = useSheetButton(), [asked, ask] = useState<Message>(), [card, lay] = useState<number>(), from = useRef<HTMLElement>(null);
   const about = messages.find(m => m.id === asked?.id);
   // What is open on a message stays through a turn of the phone, in the frame it was opened in.
-  const phone = useSheet(!!about || messages.some(m => m.id === card), () => from.current?.querySelector<HTMLElement>('[aria-label="Message actions"]'));
+  const phone = useSheet(!!about || messages.some(m => m.id === card), () => from.current?.querySelector<HTMLElement>('button:is([aria-label="Message actions"],[aria-label="Add reaction"])') ?? from.current);
   const branch = (m: Message) => !root && !m.thread ? chatPath(m.room, undefined, m.id) : undefined;
   const mine = (m: Message, sign: string) => !!team?.memberId && !!m.reactions[sign]?.includes(team.memberId);
   const who = (m: Message, sign: string) => m.reactions[sign]?.map(name).join(', ');

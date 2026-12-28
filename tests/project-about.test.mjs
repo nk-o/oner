@@ -477,6 +477,7 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   assert.equal(await words.inputValue(), 'Holds the frame');
   // A refusal of several lines leaves the cross free.
   await about.getByRole('button', { name: 'Remove' }).tap();
+  await until(() => !projects().projects.find(p => p.id === frames).related.includes(glue), 'the link is gone');
   await nextWrite(route => route.fulfill({ status: 409, json: { error: 'The projects changed meanwhile. '.repeat(6) } }));
   await about.getByRole('button', { name: 'Undo' }).tap();
   const refusal = about.getByRole('alert');
@@ -650,9 +651,10 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
   await until(async () => await note.count() && await note.inputValue() === 'Buy cork', 'the note is whole');
   await note.tap();
   assert.equal(await note.evaluate(e => e.selectionStart), 8);
-  await page.setViewportSize({ width: 390, height: 844 });
+  // Notes and a menu closed on its side give the focus to the button that stands there now.
   await button('Close').tap();
-  // A menu closed on its side gives the focus to the button that stands there now.
+  await focused(button('Notes'));
+  await page.setViewportSize({ width: 390, height: 844 });
   const sort = page.getByRole('button', { name: /^Sort and group/ });
   await sort.tap();
   await page.setViewportSize({ width: 844, height: 390 });

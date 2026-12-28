@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { PanelRight } from 'lucide-react';
-import { overlaid, single, Tip } from './controls';
+import { overlaid, single, Tip, worked } from './controls';
 import { Toast } from './dock';
 import { InSidebar } from './flyout';
 import { kept, opened, place, placePath } from './model';
@@ -39,7 +39,16 @@ export function useBesideState(notes: boolean) {
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => setOver(holds()), [fits]);
   // Once the window is wide enough it stands beside the page again and is a sheet no more. The other way what holds it is still in the page here, and a sheet would take its place.
-  const shown = fits && wanted || over, sheet = useSheet(over || phone && holds());
+  const shown = fits && wanted || over, held = useRef<ReturnType<typeof worked>>(null);
+  const sheet = useSheet(over || phone && holds(), () => [...document.querySelectorAll<HTMLElement>('.o-beside button')].find(button => worked(button) === held.current) ?? document.querySelector<HTMLElement>('.o-toggle'));
+  // With room beside the page they stay in the sheet only for what holds them there, and that goes without the window changing.
+  useEffect(() => {
+    if (!fits || !sheet) return;
+    const look = () => { const line = document.querySelector('.o-beside [data-popup-open]'); if (line) held.current = worked(line); setOver(holds()); }, watch = new MutationObserver(look);
+    look();
+    watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty', 'data-popup-open']});
+    return () => watch.disconnect();
+  }, [fits, sheet]);
   function turn(on = !shown, from?: HTMLElement) {
     if (on) opener.current = from ?? null;
     if (!fits) return setOver(on);
