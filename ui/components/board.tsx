@@ -130,7 +130,7 @@ export function Board({zones, links, most, marked, main, plain, about}: {zones: 
   const cardOf = (key: string) => ref.current!.querySelector<HTMLElement>(`[data-node="${CSS.escape(key)}"]`)!;
   // A pressed card stays under the finger, also when the words in the one held before fold up above it. One held from words may stand out of sight.
   useLayoutEffect(() => {
-    if (!pinned) return;
+    if (!pinned) { ref.current!.parentElement!.style.minHeight = ''; return; }
     const card = cardOf(pinned), page = card.closest('.o-page')!, was = pressed.current;
     pressed.current = undefined;
     if (was !== undefined) page.scrollTop += card.getBoundingClientRect().top - was;
@@ -147,6 +147,9 @@ export function Board({zones, links, most, marked, main, plain, about}: {zones: 
     return () => { removeEventListener('keydown', key); page.removeEventListener('click', press); };
   }, [lit]);
   function hold(key: string) {
+    // The words of the card held before leave their room to the page, or at its end there would be nothing to scroll by.
+    const room = ref.current!.parentElement!;
+    room.style.minHeight = room.getBoundingClientRect().height + 'px';
     pressed.current = cardOf(key).getBoundingClientRect().top;
     light({node: key});
   }
@@ -158,7 +161,7 @@ export function Board({zones, links, most, marked, main, plain, about}: {zones: 
   return <div ref={ref} className="b-board" style={{'--cols': cols.length} as CSSProperties} data-plain={plain || undefined} data-tight={width / cols.length < 200 || undefined} data-lined={lined || undefined} data-tall={cols.some(list => list.reduce((sum, z) => sum + z.spots.length, 0) > 5) || undefined}
     data-held={held && (pinned ? 'pin' : 'peek')} data-lent={!!marked || undefined}
     onPointerOver={e => { if (e.pointerType !== 'touch') aim(e.target, 90); }} onPointerLeave={() => aim(null)} onFocus={e => { if (e.relatedTarget && e.target.matches(':focus-visible')) aim(e.target); }} onBlur={() => aim(null)}>
-    {lined && <Lines links={shown} order={cols.map(list => list.map(z => z.spots.map(s => s.key))).join(' ')} held={held ?? main} lent={!!marked}/>}
+    {lined && <Lines links={shown} order={JSON.stringify(cols.map(list => list.map(z => [z.name, ...z.spots.map(s => s.key)])))} held={held ?? main} lent={!!marked}/>}
     {cols.map((list, n) => <div key={n} className="b-col"><h2>{list[0].name}</h2><div>{list.map((z, i) => <section key={i} aria-label={z.name || undefined}>{!!i && <h2>{z.name}</h2>}{z.spots.map(s => {
       const ties = near.get(s.key), notes = ties?.flatMap(l => l.notes.slice(0, 1)) ?? [], me = s.key === held || s.key === main;
       return <div key={s.key} className="b-card" data-node={s.key} data-col={n} data-me={me || undefined} data-near={ties && !me ? ties[0].to === held ? 'used' : 'uses' : undefined} data-on={marked?.has(s.key) || undefined}>

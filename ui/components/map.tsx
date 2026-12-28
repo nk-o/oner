@@ -99,7 +99,7 @@ function Path({product, part}: {product: Product; part?: Branch}) {
   if (all) steps.unshift(['All products', all]);
   for (const p of part?.path ?? []) steps.push([p.name, e => enter(p, e)]);
   const up = steps.at(-2);
-  return up ? <nav className="l-path" aria-label="Path"><button className="l-back" aria-label="Up a level" onClick={up[1]}><ArrowLeft size={17}/></button>
+  return up ? <nav className="l-path" aria-label="Path" data-all={!!all || undefined}><button className="l-back" aria-label="Up a level" onClick={up[1]}><ArrowLeft size={17}/></button>
     {steps.map(([name, go], n) => <Fragment key={n}>{!!n && <ChevronRight className="i"/>}{n === steps.length - 1 ? <span>{name}</span> : <button onClick={go}>{name}</button>}</Fragment>)}</nav> : null;
 }
 

@@ -59,9 +59,9 @@ button.s-rule:hover { background: var(--fill1); }
 .b-sum { position: absolute; top: 11px; left: 44px; right: 13px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; height: 19px; overflow: hidden; line-height: 19px; font-size: 13px; font-weight: 430; color: var(--quiet2); font-variant-numeric: tabular-nums; } .b-sum span { display: flex; align-items: center; gap: 4px; } .b-sum .status-icon { width: 13px; height: 13px; } .b-sum small { font-size: 13px; }
 .b-board[data-tight] .b-sum { gap: 7px; }
 .x-map .b-open { position: absolute; top: 5px; right: 6px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 10px; color: #77777d; opacity: 0; pointer-events: none; } .b-open:hover { background: #0000000f; color: var(--ink); }
-.b-card:is([data-me],:has(:focus-visible)) .b-open { opacity: 1; pointer-events: auto; } .b-card:is([data-me],:has(:focus-visible)) .b-sum { opacity: 0; }
-/* A tap counts as hover too, and would press the arrow before it is seen. */
-@media (hover: hover) { .b-card:hover .b-open { opacity: 1; pointer-events: auto; } .b-card:hover .b-sum { opacity: 0; } }
+.b-card:is([data-me],:has(:focus-visible)) .b-open { opacity: 1; } .b-card:is([data-me],:has(:focus-visible)) .b-sum { opacity: 0; }
+/* A finger always presses the card: a tap counts as hover too, and would press the arrow before it is seen. */
+@media (hover: hover) { .b-card:is(:hover,[data-me],:has(:focus-visible)) .b-open { opacity: 1; pointer-events: auto; } .b-card:hover .b-sum { opacity: 0; } }
 .b-card[data-near=used], .b-card[data-on] { box-shadow: 0 0 0 1.5px #b3a5de, 0 2px 10px #6b54b512; } .b-card[data-near=uses] { box-shadow: 0 0 0 1.5px #a6a6ae, 0 2px 10px #0000000a; } .b-card[data-me] { box-shadow: 0 0 0 2px #2a2a2e, 0 4px 16px #00000014; } .b-board[data-lent] .b-card[data-me] { box-shadow: 0 0 0 2px #6b54b5, 0 4px 16px #6b54b520; }
 .b-board:is([data-held],[data-lent]) .b-card:not([data-me],[data-near],[data-on]) { box-shadow: 0 0 0 1px #0000000a; } .b-board:is([data-held],[data-lent]) .b-card:not([data-me],[data-near],[data-on]) .b-press > * { opacity: .5; }
 .b-board[data-plain] section { gap: 8px; } .b-board[data-plain] .b-press { grid-template-columns: 20px minmax(0,1fr) auto; gap: 10px; padding: 9px 11px; } .b-board[data-plain] .b-sign { margin: 0; } .b-board[data-plain] .b-sum { position: static; flex-wrap: nowrap; } .b-board[data-plain] .b-open { top: 4px; }
@@ -95,8 +95,7 @@ button.s-rule:hover { background: var(--fill1); }
 
 @container map (max-width: 960px) { .x-map .l-board { column-gap: 30px; grid-template-columns: minmax(0, 190px) minmax(0, 400px) minmax(0, 190px); } }
 @container map (max-width: 780px) { .x-map .l-board > svg { display: none; } .x-map .l-board { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; } .x-map .l-frame { grid-column: 1 / -1; order: -1; } }
-/* The way back takes one line: the level above and this one. */
-@container map (max-width: 520px) { .x-map .l-path > :not(.l-back,:nth-last-child(-n+3)) { display: none; } .x-map .l-board { grid-template-columns: minmax(0, 1fr); max-width: 100%; } }
+@container map (max-width: 520px) { .x-map:has(.l-board) .l-path[data-all] > :is(:nth-child(2),:nth-child(3)) { display: none; } .x-map .l-board { grid-template-columns: minmax(0, 1fr); max-width: 100%; } }
 @media (max-width: 760px) { .x-map :is(.m-task,.m-more,.l-path button) { min-height: 38px; } .x-map .m-task { padding-block: 9px; } .x-map .m-line[data-alone] { padding-right: 40px; } .x-map .m-line > .o-act { width: 38px; height: 38px; } }
 @media (prefers-reduced-motion: reduce) { .x-map * { transition: none !important; } }
 
