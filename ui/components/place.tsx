@@ -1,11 +1,11 @@
 // What stands beside a list: where the person is, whose and which work the list shows, and what there is to know about the project, the group or all of them.
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, Compass, Ellipsis, Layers, Pencil, Plus } from 'lucide-react';
 import { closed, isDocument, ruling } from '../project-model.mjs';
 import { EditRepository, LinkedProject, Note, useGroupWritable, useGuidance, useWritable, type Repository, type SaveRepository } from './about';
 import { InBeside, useBeside } from './beside';
 import { Chip } from './choose';
-import { Refused, Tip, useOneForm, useSend } from './controls';
+import { atEnd, Refused, Tip, useOneForm, useSend } from './controls';
 import { age, day, isLive, paper, time, useDesk, waiting, working } from './desk';
 import { useLinks } from './detail';
 import { Flyout } from './flyout';
@@ -19,6 +19,7 @@ import { People } from './people';
 import { recentFeature } from './product';
 import { Rules } from './project';
 import { Mark, SubtaskList } from './rows';
+import { Phone } from './sheet';
 import { Cover, toolsOf, useShelf } from './shelf';
 import { Status } from './status';
 import { change, navigate, post } from './store';
@@ -103,9 +104,9 @@ function Correct({part, index, close}: {part: Branch; index?: number; close: () 
       close();
     });
   }
-  return <form className="edit-project" data-dirty={dirty || undefined} onSubmit={e => { e.preventDefault(); save(); }}>
+  return <form className="edit-project" data-dirty={dirty || undefined} data-typed={dirty && field === 'name' || undefined} onSubmit={e => { e.preventDefault(); save(); }}>
     {field === 'name' ? <input autoFocus aria-label={label} maxLength={80} value={text} readOnly={busy} onChange={e => write(e.target.value)}/> :
-      <textarea autoFocus aria-label={label} placeholder={label} maxLength={300} value={text} readOnly={busy} onChange={e => write(e.target.value)}/>}
+      <textarea autoFocus onFocus={atEnd} aria-label={label} placeholder={label} maxLength={300} value={text} readOnly={busy} onChange={e => write(e.target.value)}/>}
     {field === 'keep' && <input aria-label="Why" placeholder="Why, optional" maxLength={300} value={why} readOnly={busy} onChange={e => explain(e.target.value)}/>}
     <div className="actions">{rule && <button type="button" className="remove-image" disabled={busy} onClick={() => save(true)}>Remove</button>}
       <button type="button" disabled={busy} onClick={close}>Cancel</button><button className="primary" disabled={busy || !dirty || field !== 'what' && !text.trim()}>Save</button></div><Refused error={error}/>
@@ -124,7 +125,7 @@ function AboutPart({part, project}: {part: Branch; project: Project}) {
     {(writable || !!part.keep.length) && <Part title="Must stay true"><Few list={part.keep.map((rule,index) => ({...rule,index}))} most={more ? 20 : 6}>{({text,why,index}) => {
       const rule = <><Check size={16}/><span>{text}{why && <small>{why}</small>}</span></>;
       return writable ? <Flyout key={index} label="Edit rule" title="Must stay true" trigger={<button className="s-rule">{rule}</button>}>{close => <Correct part={part} index={index} close={close}/>}</Flyout> : <div key={index} className="s-rule">{rule}</div>;
-    }}</Few>{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Must stay true" trigger={<Missing label="Add a rule" onClick={() => expand(true)}/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
+    }}</Few>{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Add a rule" trigger={<Missing label="Add a rule" onClick={() => expand(true)}/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
     {!!(part.own.length || part.touched.length) && <Part title="Tasks"><Few list={[...fold(part.own),...fold(part.touched)]} most={4}>{i => <Tie key={i.uuid} href={recordPath(i)} icon={<Status value={i.status} standalone/>}>{i.title}</Tie>}</Few></Part>}
     {part.checkedAt && <p className="s-checked">Compared with the code {days < 1 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}</p>}</>;
 }
@@ -173,6 +174,7 @@ function Repositories({list, save, adder}: {list: Repository[]; save?: SaveRepos
 let linking: Promise<void> | undefined;
 /** The projects it uses and those that use it, each with a few words on what for. A link is kept once, by the project that uses the other. */
 function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[]; writable: boolean}) {
+  const phone = useContext(Phone);
   const {projects} = useProjects(), {failed, outdate} = useDesk(), {amend, stays} = useShelf();
   const [query, find] = useState<string>(), {editing, edit, adder} = useOneForm();
   const uses = (project.related ?? []).flatMap(id => projects.find(p => p.id === id) ?? []), said = (to: Project) => project.usesFor?.[to.id] ?? '';
@@ -192,7 +194,7 @@ function Linked({project, usedBy, writable}: {project: Project; usedBy: Project[
     {!!uses.length && <h4>Uses</h4>}{uses.map(p => writable && editing === p.id ? <Note key={p.id} to={p} was={said(p)} drop={p === missing ? undefined : () => drop(p)} save={note => write(p, note)} close={() => edit(undefined)}/> :
       <LinkedProject key={p.id} to={p} note={said(p)} edit={writable && <Edit aria-label={'Edit the link to ' + p.name} onClick={() => { if (!editing || !stays()) edit(p.id); }}/>}/>)}
     {writable && (query === undefined ? <Missing ref={adder} label="Add a project it uses" onClick={() => { if (!stays()) find(''); }}/> :
-      <div ref={found} className="o-find"><input type="search" autoFocus aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}
+      <div ref={found} className="o-find"><input type="search" autoFocus={!phone} aria-label="Find a project" placeholder="Which project does it use?" value={query} onChange={event => find(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && free[0]) { event.preventDefault(); add(free[0]); } if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); stop(); } }}/>
         {free.map(p => <button key={p.id} type="button" onClick={() => add(p)}><Mark id={p.id}/><span>{p.name}</span></button>)}{!free.length && <small>{words ? 'No other project with this name' : 'No other project to link'}</small>}</div>)}
     {!!usedBy.length && <h4>Used by</h4>}{usedBy.map(o => <LinkedProject key={o.id} to={o} note={o.usesFor?.[project.id]}/>)}</>;

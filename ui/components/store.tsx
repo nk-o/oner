@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { findProject, isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
+import type { Desk } from './desk';
 import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
@@ -43,7 +44,8 @@ export async function post(path: string, body: object, signal?: AbortSignal) {
 // `page` keys what is on screen, so each address starts with fresh components as a page load did;
 // `waiting` marks a page shown from the last snapshot before the panel answered for its address,
 // `unread` a team record whose text was asked for and did not come. `minute` redraws ages while nothing else changes.
-type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; unread?: boolean; minute?: number; page: string};
+// `desk` is for what stands outside it.
+type State = {data?: Data; lost?: boolean; error?: boolean; waiting?: boolean; unread?: boolean; minute?: number; desk?: Desk; page: string};
 let state: State = {page: location.pathname + location.search + location.hash};
 let drafts: Drafts;
 const listeners = new Set<() => void>();
@@ -56,6 +58,7 @@ const subscribe = (listener: () => void) => {
   return () => { listeners.delete(listener); };
 };
 export const usePanel = <T,>(pick: (state: State) => T) => useSyncExternalStore(subscribe, () => pick(state));
+export const lend = (desk: Desk) => publish({desk});
 
 // A team change goes to Oner Cloud through the panel and is confirmed or refused there.
 const save: Save = async (change, target) => {

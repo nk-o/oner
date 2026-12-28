@@ -1,9 +1,8 @@
 // What a person can do to a record from its row, its page or the keyboard, and to a project in the list. Every property comes from fields.tsx.
 import { useEffect, useRef, useState } from 'react';
 import { Ellipsis } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket } from '../project-model.mjs';
-import { Act, Asked, letterOf, Line, More, press, Sub } from './choose';
+import { Act, Asked, letterOf, Line, LinkItem, More, Options, Sub } from './choose';
 import { overlaid, sending, useAway } from './controls';
 import { idle, paper, useDesk } from './desk';
 import { useLinks } from './detail';
@@ -18,7 +17,7 @@ function Links({item}: {item: RecordItem}) {
   const {copy} = useDesk(), links = useLinks();
   return <><Act icon="prompt" label="Copy prompt for an agent" run={() => copy(links.prompt(item), 'Prompt copied')}/>
     <Act icon="link" label="Copy link" run={() => copy(links.record(item), 'Link copied')}/>
-    <Menu.LinkItem closeOnClick className="option" href={recordPath(item)} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></Menu.LinkItem></>;
+    <LinkItem href={recordPath(item)} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></LinkItem></>;
 }
 
 /** `beside` is for an open record that shows its properties and next steps itself: its menu holds only what is not in sight. */
@@ -81,8 +80,9 @@ export function RowMenu({item, label, beside}: {item: RecordItem; label?: string
     });
     return true;
   };
-  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" ref={trigger} className="o-act" aria-label={label ?? 'More for ' + item.title}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup ref={popup} className="menu o-menu o-about-it" finalFocus={back} onKeyDown={press}><Actions list={[item]} beside={beside}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+  return <Options label={item.title} className="o-about-it" position={{align: 'end'}} popup={popup} finalFocus={back} keys
+    trigger={<button type="button" ref={trigger} className="o-act" aria-label={label ?? 'More for ' + item.title}><Ellipsis size={18}/></button>}>
+    <Actions list={[item]} beside={beside}/></Options>;
 }
 
 // Where a project or a group stands in the person's list. What dragging does, for touch and the keyboard too.
@@ -203,16 +203,16 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   const project = spot?.project ? projectFor(spot.project) : undefined, node = nodeOf(project?.id ?? spot?.group);
   const picks = items.filter(i => chosen.has(recordKey(i)) && canEdit(i));
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
-  return <><Keys/><Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
-    <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
-      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup ref={popup} className={'menu o-menu' + (item ? ' o-about-it' : '')} aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name} onKeyDown={press}
+  return <><Keys/><Options state={[open && !!(item || node), setOpen]} popup={popup} className={item ? 'o-about-it' : ''} keys
+        label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name ?? ''}
+        position={{side: 'bottom', align: 'start', sideOffset: 2, alignOffset: 2, collisionAvoidance: {side: 'shift'}, anchor: spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}}
         finalFocus={node ? () => away() ? false : spot!.row.isConnected || settings !== node.id && seat(project?.id ?? node.id, project?.group) : () => !away()}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
           <Act icon="settings" label="Group settings" run={() => setSettings(node.id)}/><Line/><Places id={node.id} node={node}/></> : node && project && <>
           <Act icon="info" label="Project details" run={() => about(project.id)}/>
           {/* The rail shows an open group as its logos alone, so this is the way from there to its page. */}
-          {node.group && spot!.row.closest('.o-left[data-rail]') && <Menu.LinkItem closeOnClick className="option" href={placePath({group: node.id, tab: 'today'})}><i className="o-ic"><Cover node={node}/></i><span>Open {node.name}</span></Menu.LinkItem>}<Line/><Places id={project.id} node={node}/><Line/>
+          {node.group && spot!.row.closest('.o-left[data-rail]') && <LinkItem href={placePath({group: node.id, tab: 'today'})}><i className="o-ic"><Cover node={node}/></i><span>Open {node.name}</span></LinkItem>}<Line/><Places id={project.id} node={node}/><Line/>
           <Act icon="link" label="Copy link" run={() => copy(links.project(project), 'Link copied')}/>
-          <Menu.LinkItem closeOnClick className="option" href={placePath({project: project.id, tab: 'today'})} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></Menu.LinkItem></>}
-      </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></>;
+          <LinkItem href={placePath({project: project.id, tab: 'today'})} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></LinkItem></>}
+      </Options></>;
 }

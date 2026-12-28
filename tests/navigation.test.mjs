@@ -130,7 +130,7 @@ test('the Projects drawer holds focus, dismisses one layer per tap and yields to
   await drawer.waitFor({ state: 'detached' });
   await projects.press('Enter');
   await drawer.locator('.o-me').press('Enter');
-  await page.getByRole('menuitem', { name: 'Settings' }).press('Enter');
+  await page.getByRole('link', { name: 'Settings', exact: true }).press('Enter');
   await page.locator('#settings-location').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('.o-burger:focus').waitFor();
@@ -150,7 +150,7 @@ test('holding Escape after closing a menu leaves Details and the record open', b
   await page.keyboard.down('Escape');
   await page.keyboard.down('Escape');
   await page.keyboard.up('Escape');
-  assert.ok(await page.locator('.o-dim').isVisible());
+  assert.ok(await page.locator('.o-beside').isVisible());
   await page.keyboard.press('Escape');
   await page.locator('.o-toggle:focus').waitFor();
   assert.ok(await page.locator('.o-record').isVisible());

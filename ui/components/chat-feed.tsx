@@ -1,20 +1,20 @@
 import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { AtSignIcon, Bookmark01Icon, ReplyIcon, SmilePlusIcon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowUp, MessagesSquare, X } from 'lucide-react';
 import { isDocument } from '../project-model.mjs';
 import { chatPath, replyCount, roomLabel, type ChatDraft, type Message, type Room } from './chat-data';
-import { Act, Choices } from './choose';
-import { atEnd, Pop, Tip } from './controls';
+import { Act, Options } from './choose';
+import { atEnd, Pop, single, Tip } from './controls';
 import { Glyph } from './glyphs';
 import { bareLink } from './link.js';
 import { closeInTime, messageTime } from './message-time.mjs';
 import { recordPath, useProjects, type RecordItem } from './model';
 import { useMedia } from './people';
 import { Art, Initial } from './rows';
+import { useSheet, useSheetButton } from './sheet';
 import { navigate } from './store';
 
 type Member = {id: string; name: string};
@@ -80,7 +80,7 @@ type FeedProps = {
 // A long history needs only the menu and tooltips of the message in use. Keep them mounted
 // while the keyboard moves between buttons, including into the reaction menu's portal.
 function MessageRow({id, joined, touch, actions, children}: {
-  id: number; joined: boolean; touch: boolean; actions: (close?: () => void) => ReactNode; children: ReactNode;
+  id: number; joined: boolean; touch: boolean; actions: (folded: boolean) => ReactNode; children: ReactNode;
 }) {
   const [active, set] = useState(false), [compact, fold] = useState(false);
   const article = useRef<HTMLElement>(null);
@@ -107,9 +107,7 @@ function MessageRow({id, joined, touch, actions, children}: {
       if (relatedTarget && row.contains(target) && !row.contains(relatedTarget) && !row.matches(':hover,:has([data-popup-open])')) set(false);
     }}>
     {children}
-    {(touch || active) && (touch || joined || compact
-      ? <Pop label="Message actions" className="o-chat-touch" trigger={<button type="button" className="o-act" aria-label="Message actions"><Glyph name="more"/></button>}>{actions}</Pop>
-      : actions())}
+    {(touch || active) && actions(touch || joined || compact)}
   </article>;
 }
 
@@ -119,37 +117,39 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
   const name = (id: string) => names.get(id) ?? 'Former member';
   const today = new Date(), yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  const touch = useMedia('(hover: none)');
-  return messages.map((m, index) => {
+  const touch = useMedia('(hover: none)'), opener = useSheetButton(), [asked, ask] = useState<Message>(), [card, lay] = useState<number>(), from = useRef<HTMLElement>(null);
+  const about = messages.find(m => m.id === asked?.id);
+  // What is open on a message stays through a turn of the phone, in the frame it was opened in.
+  const phone = useSheet(!!about || messages.some(m => m.id === card), () => from.current?.querySelector<HTMLElement>('button:is([aria-label="Message actions"],[aria-label="Add reaction"])') ?? from.current);
+  const branch = (m: Message) => !root && !m.thread ? chatPath(m.room, undefined, m.id) : undefined;
+  const mine = (m: Message, sign: string) => !!team?.memberId && !!m.reactions[sign]?.includes(team.memberId);
+  const who = (m: Message, sign: string) => m.reactions[sign]?.map(name).join(', ');
+  // What can be done with a message: signs beside it, and named lines in the one sheet a phone has for them all.
+  const does = (m: Message) => { const path = branch(m); return [
+    !root && {label: 'Reply', icon: <HugeiconsIcon icon={ReplyIcon} size={18}/>, run: () => reply(m)},
+    path && {label: 'Reply in thread', icon: <MessagesSquare size={17}/>, run: () => navigate(path)},
+    {label: m.saved ? 'Remove from saved' : 'Save message', icon: <HugeiconsIcon icon={Bookmark01Icon} size={18} fill={m.saved ? 'currentColor' : 'none'}/>, run: () => save(m), pressed: m.saved},
+    {label: 'Copy link', icon: <Glyph name="link"/>, run: () => copy(m)},
+    m.text && {label: 'Create task', icon: <Glyph name="add" size={19}/>, run: () => create(m)},
+  ].filter(one => !!one); };
+  // The two buttons that open more. On a phone each of them opens that one sheet.
+  const opens = (m: Message, label: string, icon: ReactNode) => <button type="button" className="o-act" aria-label={label} {...phone && {...opener, 'data-popup-open': asked?.id === m.id || undefined}} onClick={event => { from.current = event.currentTarget.closest('article') ?? from.current; if (phone) ask(m); }}>{icon}</button>;
+  const signs = (m: Message, close?: () => void) => { const smile = opens(m, 'Add reaction', <HugeiconsIcon icon={SmilePlusIcon} size={18}/>); return <div role="group" aria-label="Message actions" className="o-chat-tools">
+    {phone ? <Tip label="Add reaction">{smile}</Tip> : <Options label="Reactions" tip="Add reaction" className="o-chat-emoji" position={{align: 'end'}} trigger={smile}>
+      {Object.entries(emoji).map(([sign, label]) => <Act key={sign} icon={<span>{sign}</span>} label={who(m, sign) || label} active={mine(m, sign)} run={() => { close?.(); react(m, sign); }}/>)}</Options>}
+    {/* The name of a button changes with what it did, and the button stays the one that has the focus. */}
+    {does(m).map(({label, icon, run, pressed}, at) => <Tip key={at} label={label}><button type="button" className="o-act" aria-label={label} aria-pressed={pressed} onClick={() => { close?.(); run(); }}>{icon}</button></Tip>)}
+  </div>; };
+  const more = (m: Message) => opens(m, 'Message actions', <Glyph name="more"/>);
+  return <>{messages.map((m, index) => {
     const previous = messages[index - 1], date = new Date(m.createdAt), day = date.toDateString();
     const first = !previous || day !== new Date(previous.createdAt).toDateString(), unread = m.id === firstUnread;
     const joined = !first && !unread && previous.author === m.author && closeInTime(previous.createdAt, m.createdAt);
-    const author = name(m.author), task = m.task && tasks.get(m.task), info = m.threadInfo;
-    const threadPath = !root && !m.thread ? chatPath(m.room, undefined, m.id) : undefined;
-    const mine = (sign: string) => !!team?.memberId && !!m.reactions[sign]?.includes(team.memberId);
-    const who = (sign: string) => m.reactions[sign]?.map(name).join(', ');
-    const actions = (close?: () => void) => {
-      const button = (label: string, icon: ReactNode, run: (message: Message) => void, pressed?: boolean) =>
-        <Tip label={label}><button type="button" className="o-act" aria-label={label} aria-pressed={pressed} onClick={() => { close?.(); run(m); }}>{icon}</button></Tip>;
-      return <div role="group" aria-label="Message actions" className="o-chat-tools">
-        <Menu.Root modal={false}><Tip label="Add reaction"><Menu.Trigger className="o-act" aria-label="Add reaction"><HugeiconsIcon icon={SmilePlusIcon} size={18}/></Menu.Trigger></Tip>
-          <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}>
-            <Menu.Popup className="menu o-menu o-chat-emoji" aria-label="Reactions">
-              {Object.entries(emoji).map(([sign, label]) => <Act key={sign} icon={<span>{sign}</span>} label={who(sign) || label} active={mine(sign)} run={() => { close?.(); react(m, sign); }}/>)}
-            </Menu.Popup>
-          </Menu.Positioner></Menu.Portal>
-        </Menu.Root>
-        {!root && button('Reply', <HugeiconsIcon icon={ReplyIcon} size={18}/>, reply)}
-        {threadPath && button('Reply in thread', <MessagesSquare size={17}/>, () => navigate(threadPath))}
-        {button(m.saved ? 'Remove from saved' : 'Save message', <HugeiconsIcon icon={Bookmark01Icon} size={18} fill={m.saved ? 'currentColor' : 'none'}/>, save, m.saved)}
-        {button('Copy link', <Glyph name="link"/>, copy)}
-        {m.text && button('Create task', <Glyph name="add" size={19}/>, create)}
-      </div>;
-    };
+    const author = name(m.author), task = m.task && tasks.get(m.task), info = m.threadInfo, threadPath = branch(m);
     return <Fragment key={m.id}>
       {first && !root && (!m.thread || previous) && <div className="o-chat-date">{day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday' : calendar.format(date)}</div>}
       {unread && <div className="o-chat-date" data-unread>New</div>}
-      <MessageRow id={m.id} joined={joined} touch={touch} actions={actions}>
+      <MessageRow id={m.id} joined={joined} touch={touch} actions={folded => !folded ? signs(m) : phone ? more(m) : <Pop label="Message actions" className="o-chat-touch" state={[card === m.id, on => lay(on ? m.id : undefined)]} trigger={more(m)}>{close => signs(m, close)}</Pop>}>
         {!joined && <Initial name={author} scope={scope}/>}
         <div className="o-chat-words">
           <div className="o-chat-by"><b>{author}</b><time dateTime={m.createdAt} title={date.toLocaleString()}>{joined ? clock.format(date) : messageTime(m.createdAt, today)}</time></div>
@@ -159,7 +159,7 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
           {m.text && <div className="o-chat-text" dir="auto">{words(m, members)}</div>}
           {task ? <TaskCard item={task}/> : !m.text && <small>Task unavailable</small>}
           <div className="o-chat-reactions">{Object.entries(m.reactions).map(([sign, ids]) => ids.length > 0 &&
-            <Tip key={sign} label={who(sign)}><button type="button" aria-label={`${sign}: ${who(sign)}`} aria-pressed={mine(sign)} onClick={() => react(m, sign)}>{sign} <span>{ids.length}</span></button></Tip>)}</div>
+            <Tip key={sign} label={who(m, sign)}><button type="button" aria-label={`${sign}: ${who(m, sign)}`} aria-pressed={mine(m, sign)} onClick={event => { single(event); react(m, sign); }}>{sign} <span>{ids.length}</span></button></Tip>)}</div>
           {threadPath && (info || task) && <a className="o-chat-branch" href={threadPath} aria-current={beside === m.id || undefined}>
             {info ? <><span>{info.authors.map(id => <Initial key={id} name={name(id)} scope={scope}/>)}</span>
               <b>{replyCount(info.count)}</b>{!!info.unread && <b>{info.unread} new</b>}<time dateTime={info.lastAt}>{messageTime(info.lastAt, today)}</time></>
@@ -167,7 +167,13 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
         </div>
       </MessageRow>
     </Fragment>;
-  });
+  })}
+    {phone && <Options label={about ? `${name(about.author)}: ${about.text.slice(0, 200) || 'Shared a task'}` : ''} className="o-chat-do" state={[!!about, () => ask(undefined)]}>{about && <>
+      <div role="group" aria-label="Reactions" className="o-chat-signs">{Object.entries(emoji).map(([sign, label]) =>
+        <button key={sign} type="button" aria-label={label} aria-pressed={mine(about, sign)} onClick={() => { ask(undefined); react(about, sign); }}>{sign}</button>)}
+        <div>{Object.keys(about.reactions).map(sign => who(about, sign) && <p key={sign}><span>{sign}</span>{who(about, sign)}</p>)}</div></div>
+      {does(about).map(({label, icon, run}) => <Act key={label} icon={icon} label={label} run={run}/>)}</>}</Options>}
+  </>;
 }
 
 type ComposerProps = {
@@ -178,9 +184,9 @@ type ComposerProps = {
 export function ChatComposer({room, thread, scope, draft, change, submit, busy}: ComposerProps) {
   const {text, reply, task} = draft, input = useRef<HTMLTextAreaElement>(null);
   const tasks = useTasks(scope), attached = task && tasks.get(task);
+  const choices = useMemo(() => [...tasks.values()].map(item => ({value: item.uuid, label: `${item.id} · ${item.title}`, icon: <Art item={item} size={20}/>})), [tasks]);
   const team = useProjects().workspace(scope), members = team?.members ?? [];
   const audience = members.filter(m => m.id !== team?.memberId && (!room.peer || m.id === room.peer));
-  const [picking, pick] = useState(false), [query, search] = useState('');
   const [hint, suggest] = useState<{start: number; end: number; index: number}>(), list = useId();
   const term = hint ? text.slice(hint.start + 1, hint.end).toLowerCase() : '';
   const matches = hint && !busy ? audience.filter(m => m.name.toLowerCase().includes(term)) : [];
@@ -216,7 +222,7 @@ export function ChatComposer({room, thread, scope, draft, change, submit, busy}:
   }
   const clear = (key: 'task' | 'reply') => { change({...draft, [key]: undefined}); input.current?.focus({preventScroll: true}); };
   const preview = (key: 'task' | 'reply', icon: ReactNode, body: ReactNode) => <div className="o-chat-preview">{icon}<span>{body}</span>
-    <button type="button" disabled={busy} aria-label={key === 'task' ? 'Remove task' : 'Cancel reply'} className="o-act" onClick={() => clear(key)}><X size={15}/></button>
+    <button type="button" disabled={busy} aria-label={key === 'task' ? 'Remove task' : 'Cancel reply'} className="o-act" onClick={event => { single(event); clear(key); }}><X size={15}/></button>
   </div>;
   return <form className="o-composer o-chat-compose" aria-busy={busy} onSubmit={event => {
     event.preventDefault();
@@ -225,17 +231,9 @@ export function ChatComposer({room, thread, scope, draft, change, submit, busy}:
     {reply && preview('reply', <HugeiconsIcon icon={ReplyIcon} size={18}/>, <>{members.find(m => m.id === reply.author)?.name ?? 'Former member'}: {reply.text || 'Shared a task'}</>)}
     {task && preview('task', attached ? <Art item={attached} size={19}/> : <Glyph name="plan"/>, attached ? `${attached.id} · ${attached.title}` : 'Task unavailable')}
     {tooLong && <div role="alert">Messages can have up to 10,000 characters.</div>}
-    <Menu.FilterProvider filter={null} value={query} onValueChange={search} autoHighlight>
-      <Menu.Root modal={false} open={picking} onOpenChange={open => { pick(open); if (!open) search(''); }}>
-        <Tip label="Share a task" disabled={picking}><Menu.Trigger className="o-act" aria-label="Share a task" disabled={busy || !tasks.size}><Glyph name="plan" size={20}/></Menu.Trigger></Tip>
-        <Menu.Portal><Menu.Positioner className="overlay" side="top" align="start" sideOffset={12} collisionPadding={12}>
-          <Menu.Popup className="menu o-menu o-choose o-chat-tasks" data-find finalFocus={input}>
-            {picking && <Choices query={query} field={{key: 'task', label: 'Task', text: '', empty: '', icon: null, find: true, value: task ?? '',
-              set: value => change({...draft, task: value}), groups: [[...tasks.values()].map(item => ({value: item.uuid, label: `${item.id} · ${item.title}`, icon: <Art item={item} size={20}/>}))]}}/>}
-          </Menu.Popup>
-        </Menu.Positioner></Menu.Portal>
-      </Menu.Root>
-    </Menu.FilterProvider>
+    <Options label="Share a task" tip="Share a task" className="o-choose o-chat-tasks" position={{side: 'top', align: 'start', sideOffset: 12}} finalFocus={input}
+      field={{key: 'task', label: 'Task', text: '', empty: '', icon: null, find: true, value: task ?? '', set: value => change({...draft, task: value}), groups: [choices]}}
+      trigger={<button type="button" className="o-act" aria-label="Share a task" disabled={busy || !tasks.size}><Glyph name="plan" size={20}/></button>}/>
     <textarea className="o-chat-input" ref={input} rows={1} aria-label={label} placeholder={label + '…'} value={text} readOnly={busy} onFocus={atEnd}
       aria-autocomplete="list" aria-controls={selected ? list : undefined} aria-activedescendant={selected ? list + hint.index : undefined}
       onChange={event => {
@@ -267,11 +265,11 @@ export function ChatComposer({room, thread, scope, draft, change, submit, busy}:
       <Popover.Portal><Popover.Positioner className="overlay" anchor={input} side="top" align="start" sideOffset={12} collisionPadding={12}>
         <Popover.Popup className="menu o-menu o-chat-mentions" role="listbox" id={list} aria-label="Mention someone" initialFocus={false} finalFocus={false} onMouseDown={event => event.preventDefault()}>
           {matches.map((member, i) => <div className="option" role="option" id={list + i} key={member.id} aria-selected={selected === member} data-highlighted={selected === member || undefined}
-            onClick={() => insert(member)}><i className="o-ic"><Initial name={member.name} scope={scope}/></i><span>{member.name}</span></div>)}
+            onClick={event => { single(event); insert(member); }}><i className="o-ic"><Initial name={member.name} scope={scope}/></i><span>{member.name}</span></div>)}
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
-    <Tip label="Mention someone"><button type="button" className="o-act" aria-label="Mention someone" disabled={busy || !audience.length} onClick={() => insert()}><HugeiconsIcon icon={AtSignIcon} size={19}/></button></Tip>
+    <Tip label="Mention someone"><button type="button" className="o-act" aria-label="Mention someone" disabled={busy || !audience.length} onClick={event => { single(event); insert(); }}><HugeiconsIcon icon={AtSignIcon} size={19}/></button></Tip>
     <button type="submit" className="o-send" aria-label="Send message" disabled={!canSend}><ArrowUp size={19}/></button>
   </form>;
 }

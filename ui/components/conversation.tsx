@@ -3,10 +3,11 @@ import { ArrowDown, MessagesSquare } from 'lucide-react';
 import { chatPath, draftKey, readDraft, replyCount, useChat, writeDraft, type ChatDraft, type History, type Message, type Room } from './chat-data';
 import { ChatComposer, ChatFeed } from './chat-feed';
 import { CreateFromMessage } from './chat-task';
-import { Refused, useSend } from './controls';
+import { Modal, Refused, sending, useHeight, useSend } from './controls';
 import { useDesk } from './desk';
 import { useProjects } from './model';
 import { desktop } from './settings-desktop';
+import { useHeld } from './sheet';
 import { navigate } from './store';
 
 type Cursor = {before?: number; after?: number; around?: number};
@@ -15,11 +16,11 @@ const bottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHe
 export function Conversation({room, target, thread, beside, active}: {room: Room; target?: number; thread?: number; beside?: number; active: boolean}) {
   const {call, member, refresh, scope, version} = useChat(), {copy, show} = useDesk(), {cloudUrl} = useProjects();
   const key = draftKey(version, room.id, thread);
-  const [draft, edit] = useState(() => readDraft(key)), {busy, error, send} = useSend();
-  const [create, open] = useState<Message>(), unread = useRef(thread ? undefined : room.firstUnread);
+  const [draft, edit] = useState(() => readDraft(key)), {busy, error, send} = useSend({aside: true});
+  const [create, open] = useState<Message>(), asked = useHeld(!!create, create), unread = useRef(thread ? undefined : room.firstUnread);
   const [page, set] = useState<History>(), [loading, wait] = useState(false);
   const [failure, fail] = useState<{message: string; cursor: Cursor; updating: boolean}>();
-  const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true);
+  const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true), write = useRef<HTMLDivElement>(null);
   const parked = useRef<{page?: History; top: number; revision: number} | null>(null);
   const previousRoot = useRef(beside);
   const jump = useRef(false), reached = useRef(0);
@@ -31,6 +32,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   const last = page?.messages.at(-1)?.id ?? 0;
   const info = page?.root?.threadInfo, stream = thread ? info : room;
   const newer = last < (stream?.latest ?? 0);
+  useHeight(thread ? '--write-thread' : '--write', write);
 
   async function load(cursor: Cursor = {}, updating = false) {
     request.current?.abort();
@@ -190,7 +192,9 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     catch { show({text: 'This browser could not keep the draft.', alert: true}); }
   }
   useEffect(() => {
-    if (active && !draft.text && !draft.task && !draft.reply) edit(readDraft(key));
+    // What was opened here does not come back, without its words, when the person does.
+    if (!active) open(undefined);
+    else if (!draft.text && !draft.task && !draft.reply) edit(readDraft(key));
     const sent = (event: Event) => {
       const operation = (event as CustomEvent<string>).detail;
       edit(current => current.operation === operation ? readDraft(key) : current);
@@ -268,12 +272,13 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         {page?.newer && <button className="o-chip" disabled={loading} onClick={() => void load({after: last})}>Later messages</button>}
       </div>
     </div>
-    <div className="o-chat-write">
+    <div className="o-chat-write" ref={write}>
       {(away || page?.newer || page && newer) && <button type="button" className="o-chip o-chat-latest" onClick={latest}><ArrowDown size={15}/>{newer && stream?.unread ? 'New messages' : 'Jump to latest'}</button>}
       {failure && <div role="alert">{failure.message}<button onClick={() => void load(failure.cursor, failure.updating)}>Retry</button>{target && <button onClick={latest}>Latest messages</button>}</div>}
       <Refused error={error}/>
       <ChatComposer room={room} thread={thread} scope={scope} draft={draft} change={change} busy={busy || !!thread && !page} submit={submit}/>
     </div>
-    {active && create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}
+    <Modal title="Create task" open={active && !!create} onClose={() => { if (!sending()) open(undefined); }}
+      finalFocus={() => { const row = feed.current?.querySelector<HTMLElement>(`[data-message="${asked?.id}"]`); return row?.querySelector<HTMLElement>('button[aria-label="Message actions"]') ?? row; }}>{create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}</Modal>
   </>;
 }

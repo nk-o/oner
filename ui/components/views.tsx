@@ -1,5 +1,5 @@
 // The four lists of one project or of all of them, and the unsorted pile dealt one card at a time.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { ArrowDown, ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
@@ -14,6 +14,7 @@ import { pathName } from './parts';
 import { confirmText, Review } from './review';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
+import { Phone, Sheet, useSheet, useSheetButton } from './sheet';
 import { Toast } from './dock';
 import { Above, sorts, types, useApart, useEvents, useView } from './view';
 
@@ -26,11 +27,11 @@ function Waiting({list, home, changes, review}: {list: RecordItem[]; home: boole
   const [chosen, choose] = useState<string | null>();
   const asked = list.filter(i => i.question), id = (i?: RecordItem) => i && recordKey(i);
   const at = chosen === null || asked.some(i => id(i) === chosen) ? chosen : id(asked[0]);
-  const {projectFor, projectLabel} = useProjects(), groups = Map.groupBy(changes, p => p.project);
+  const {projectFor, projectLabel} = useProjects(), groups = Map.groupBy(changes, p => p.project), button = useSheetButton();
   return <Section title="Waiting on you" count={list.length + groups.size}><Fold items={list} shown={5}>{i => i.question ?
     <Asked key={id(i)} item={i} home={home} shown={id(i) === at} show={on => choose(on ? id(i)! : null)}/> :
     <Row key={id(i)} item={i} home={home} end={<small>{i.status}</small>}/>}</Fold>
-    {[...groups].map(([id,group]) => <button key={id} type="button" className="o-row o-confirm" onClick={() => review(id)}>
+    {[...groups].map(([id,group]) => <button key={id} type="button" className="o-row o-confirm" {...button} onClick={() => review(id)}>
       <Agent name={group[0].executor} size={20}/><span>{confirmText(group.length)} in {projectLabel(projectFor(id)!)}</span><ArrowRight size={16}/></button>)}</Section>;
 }
 
@@ -58,6 +59,9 @@ function Today({changes, review}: Proposals) {
   </>;
 }
 
+// The part the backlog showed last. For another one the page comes anew, without what was pressed there, and the keyboard goes on from the chip that names the part, or from where a part is picked.
+let narrowed: string | undefined;
+
 /** `aside`: the switches stand in the sidebar, so the list goes without its own. */
 function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
   const {project, projectFor, projectLabel, product, part} = useProjects(), apart = useApart();
@@ -68,6 +72,11 @@ function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
   const parts = product?.parts, all = apart(matching(backlog)), fresh = pile(unsorted);
   const shown = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
   const items = part ? shown.filter(i => part.own.includes(i)) : shown, touched = part && shown.filter(i => part.touched.includes(i));
+  useLayoutEffect(() => {
+    const was = narrowed;
+    narrowed = place.part ?? '';
+    if (was !== undefined && was !== narrowed && document.activeElement === document.body) (document.querySelector<HTMLElement>('.o-unpart') ?? document.querySelector<HTMLElement>('.o-view'))?.focus({preventScroll: true});
+  }, []);
   // The menu, the keyboard and the actions for picked rows must all leave out what the filter hides.
   useLayoutEffect(() => {
     if (!type && !place.part || !chosen.size) return;
@@ -90,10 +99,11 @@ function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
   const title = (name: string) => grouping === 'project' ? <a href={placePath({...place, project: name})}><Mark id={name}/>{projectFor(name) ? projectLabel(projectFor(name)!) : 'Unavailable project'}</a> :
     grouping === 'part' ? <a href={placePath({...place, part: name || 'none'})}><Sign part={product?.byId.get(name)}/>{product?.byId.get(name)?.name ?? 'No part'}</a> :
     grouping === 'type' || columns ? typeNames[name as Type] : name || {plan: 'No plan', assignee: 'Nobody', status: 'No status'}[grouping as string];
-  const toSort = !type && !!fresh.length && <button type="button" className="o-fresh" onClick={() => sort(true)}>
+  const button = useSheetButton();
+  const toSort = !type && !!fresh.length && <button type="button" className="o-fresh" {...button} onClick={() => sort(true)}>
     <span className="o-pile">{fresh.slice(0, 4).map(i => <Kind key={recordKey(i)} kind={i.kind} size={22}/>)}</span>
     <span><b>{fresh.length} new to sort</b></span><ArrowRight size={17}/></button>;
-  const pileUp = changes.length ? <div className="o-piles">{toSort}<button type="button" className="o-fresh o-confirm" onClick={() => review('*')}>
+  const pileUp = changes.length ? <div className="o-piles">{toSort}<button type="button" className="o-fresh o-confirm" {...button} onClick={() => review('*')}>
     <Agent name={changes[0].executor} size={20}/><span><b>{confirmText(changes.length)}</b></span><ArrowRight size={17}/></button></div> : toSort;
   return <>
     <Aside on={aside}><Above start={columns ? pileUp || <span/> : undefined}/></Aside>
@@ -147,7 +157,7 @@ export function View({aside}: {aside: boolean}) {
   const today = place.tab === 'today';
   const changes = pending.filter(p => here(p.item) && (today ? decides(p) && (!place.person || isMe(place.person)) : canEdit(p.item) && writable.some(project => project.id === p.project)));
   return <>{today ? <Today changes={changes} review={setReview}/> : <Backlog aside={aside} changes={changes} review={setReview}/>}
-    {review && !opened && <Review changes={review === '*' ? changes : changes.filter(p => p.project === review)} close={() => setReview(undefined)}/>}</>;
+    <Review open={!!review && !opened} changes={review === '*' ? changes : changes.filter(p => p.project === review)} close={() => setReview(undefined)}/></>;
 }
 
 export function Tabs() {
@@ -156,10 +166,10 @@ export function Tabs() {
     <a key={tab} href={placePath({...place, tab, part: tab === place.tab ? place.part : undefined, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tabs[tab]}</a>)}</nav>;
 }
 
-export function Sorter() {
+function Deal() {
   const {projectFor, projectLabel, subtasks} = useProjects();
   const {pile, unsorted, sort, patch, family, toNext, canEdit} = useDesk();
-  const [skipped, setSkipped] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<string[]>([]), phone = useContext(Phone);
   const name = (i: RecordItem) => projectFor(i.project)?.name ?? '';
   const cards = pile(unsorted).filter(i => canEdit(i) && !skipped.includes(recordKey(i))).sort((a, b) => name(a).localeCompare(name(b)) || time(b.createdAt) - time(a.createdAt));
   const item = cards[0], project = item && projectFor(item.project);
@@ -180,20 +190,27 @@ export function Sorter() {
   }, []);
   const old = item ? cards.filter(i => i.project === item.project && i.createdAt && Date.now() - time(i.createdAt) > 2 * 365 * day) : [];
   const inside = item ? subtasks(item).filter(open) : [];
-  // Once the last task is sorted, the button that opened the sorter is gone.
-  const back = () => document.querySelector('.o-fresh') ? true : document.querySelector<HTMLElement>('.o-tabs [aria-current]');
-  return <Dialog.Root open><Dialog.Portal container={document.querySelector<HTMLElement>('.o-app')} className="absolute inset-0 z-10">
-    <Dialog.Popup className="o-sorter" aria-label="Sort new tasks" finalFocus={back}>
-      <button type="button" className="o-round" aria-label="Stop sorting" onClick={() => sort(false)}><X size={18}/></button>
-      {item ? <div className="o-deal" key={recordKey(item)}>
-        <div className="o-line-up"><Art item={item} size={72}/>{cards.slice(1, 6).map((i, n) => <span key={recordKey(i)} style={{opacity: .5 - n * .09}}><Kind kind={i.kind} size={30}/></span>)}<small>{cards.length} left</small></div>
-        <h1>{item.title}</h1><p><Mark id={item.project}/>{project && projectLabel(project)}{item.createdAt && <span>Added {age(item.createdAt)} ago</span>}</p>
-        {!!inside.length && <ul>{inside.slice(0, 3).map(i => <li key={recordKey(i)}>{i.title}</li>)}{inside.length > 3 && <li>and {inside.length - 3} more inside</li>}</ul>}
-        <div className="o-deal-acts"><button type="button" onClick={drop}>Drop<kbd><ArrowLeft size={13}/></kbd></button><button type="button" onClick={keep}>Keep<kbd><ArrowDown size={13}/></kbd></button>
-          <button type="button" onClick={() => void toNext([item])}>Do next<kbd><ArrowRight size={13}/></kbd></button></div>
-        <div className="o-deal-more"><button type="button" onClick={() => setSkipped([...skipped, recordKey(item)])}>Skip</button><a href={recordPath(item)} onClick={() => sort(false)}>Open</a>
-          {old.length > 1 && <button type="button" onClick={() => void patch(family(old), {status: 'Canceled'}, old.length + ' dropped')}>Drop all {old.length} older than two years in {project?.name}</button>}</div>
-      </div> : <div className="o-calm"><h1>Everything is sorted</h1><button type="button" className="o-chip" onClick={() => sort(false)}>Back to the backlog</button></div>}<Toast/>
-    </Dialog.Popup>
-  </Dialog.Portal></Dialog.Root>;
+  const all = old.length > 1 && <button type="button" onClick={() => void patch(family(old), {status: 'Canceled'}, old.length + ' dropped')}>Drop all {old.length} older than two years in {project?.name}</button>;
+  return <>
+    <button type="button" className="o-round" aria-label="Stop sorting" onClick={() => sort(false)}><X size={18}/></button>
+    {item ? <div className="o-deal" key={recordKey(item)}>
+      <div className="o-line-up"><Art item={item} size={72}/>{cards.slice(1, 6).map((i, n) => <span key={recordKey(i)} style={{opacity: .5 - n * .09}}><Kind kind={i.kind} size={30}/></span>)}<small>{cards.length} left</small></div>
+      <h1>{item.title}</h1><p><Mark id={item.project}/>{project && projectLabel(project)}{item.createdAt && <span>Added {age(item.createdAt)} ago</span>}</p>
+      {!!inside.length && <ul>{inside.slice(0, 3).map(i => <li key={recordKey(i)}>{i.title}</li>)}{inside.length > 3 && <li>and {inside.length - 3} more inside</li>}</ul>}
+      {/* In a sheet the answers stay at its foot, under the finger from task to task, so what only some tasks have comes above them. */}
+      {phone && all && <div className="o-deal-more">{all}</div>}
+      <div className="o-deal-foot"><div className="o-deal-acts"><button type="button" onClick={drop}>Drop<kbd><ArrowLeft size={13}/></kbd></button><button type="button" onClick={keep}>Keep<kbd><ArrowDown size={13}/></kbd></button>
+        <button type="button" onClick={() => void toNext([item])}>Do next<kbd><ArrowRight size={13}/></kbd></button></div>
+      <div className="o-deal-more"><button type="button" onClick={() => setSkipped([...skipped, recordKey(item)])}>Skip</button><a href={recordPath(item)} onClick={() => sort(false)}>Open</a>
+        {!phone && all}</div></div>
+    </div> : <div className="o-calm"><h1>Everything is sorted</h1><button type="button" className="o-chip" onClick={() => sort(false)}>Back to the backlog</button></div>}<Toast/></>;
+}
+
+export function Sorter() {
+  const {sorting, sort} = useDesk(), label = 'Sort new tasks';
+  // Once the last task is sorted, the button that opened the sorter is gone. Changes to confirm may stand there alone then.
+  const back = () => document.querySelector<HTMLElement>('.o-fresh:not(.o-confirm)') ?? document.querySelector<HTMLElement>('.o-confirm') ?? document.querySelector<HTMLElement>('.o-tabs [aria-current]');
+  if (useSheet(sorting)) return <Sheet label={label} open={sorting} setOpen={sort} finalFocus={back}><div className="o-sorter"><Deal/></div></Sheet>;
+  return sorting && <Dialog.Root open><Dialog.Portal container={document.querySelector<HTMLElement>('.o-app')} className="absolute inset-0 z-10">
+    <Dialog.Popup className="o-sorter" aria-label={label} finalFocus={back}><Deal/></Dialog.Popup></Dialog.Portal></Dialog.Root>;
 }

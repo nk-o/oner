@@ -1,8 +1,7 @@
 // How the list on screen is narrowed, sorted and grouped, and the switches for it. The list and the sidebar read the same, so a switch works wherever it stands.
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowDownWideNarrow, SlidersHorizontal, X } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
-import { Chip, Choices, Line, press, Sub } from './choose';
+import { Chip, Choices, Line, Options, Sub } from './choose';
 import { day, time, useDesk, byPriority } from './desk';
 import { partOption, type Field } from './fields';
 import { Glyph, Priority, Sign } from './glyphs';
@@ -106,10 +105,9 @@ export function Above({start}: {start?: ReactNode}) {
   if (kinds.length < 2 && !only && !sorted && !start) return null;
   return <div className="o-types">{start ?? <div role="group" aria-label="Show">{kinds.map(({key, label, icon, count}) => <button key={key} type="button" aria-pressed={only === key} aria-label={label + ', ' + count} onClick={() => pick(key)}>
       {icon(22)}{only === key && <span>{label}</span>}<small>{count}</small></button>)}</div>}
-    {sorted && <Menu.Root modal={false}><Menu.Trigger className="o-view" aria-label={'Sort and group: ' + order[0].text}><SlidersHorizontal size={16}/>{order[0].text}</Menu.Trigger>
-      <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu" onKeyDown={press}>
+    {sorted && <Options label="Sort and group" position={{align: 'end'}} keys trigger={<button type="button" className="o-view" aria-label={'Sort and group: ' + order[0].text}><SlidersHorizontal size={16}/>{order[0].text}</button>}>
         {order.map((field, at) => <div key={field.key} role="presentation">{at > 0 && <Line/>}<p>{field.label}</p><Choices field={field} query=""/></div>)}
         {product && <><Line/><Sub field={{key: 'filter', label: 'Part', value: place.part ?? '', text: part?.name ?? (place.part ? 'No part' : 'All'), empty: 'Part', icon: <Sign part={part}/>, find: product.all.length > 8,
           groups: [[{value: '', label: 'All parts'}, ...(product.loose.length ? [{value: 'none', label: 'No part'}] : [])], product.all.map(partOption)], set: part => navigate(placePath({...place, part}))}}/></>}
-      </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}</div>;
+      </Options>}</div>;
 }

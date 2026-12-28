@@ -2,12 +2,11 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp, MessageCircle, Plus, X } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
 import { isDocument, kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
-import { Act, Chip, Destination, letterOf } from './choose';
-import { atEnd, sending, Tip, useHeight } from './controls';
+import { Act, Chip, Destination, letterOf, Options } from './choose';
+import { atEnd, overlaid, sending, single, Tip, useHeight } from './controls';
 import { paper, useDesk } from './desk';
 import { useDraft } from './forms';
 import { useFields } from './fields';
@@ -18,9 +17,11 @@ import { usePanel } from './store';
 import { useView } from './view';
 
 export function Toast() {
-  const {toast, show, pause, resume} = useDesk();
+  const desk = useDesk();
+  if (!desk) return null;
+  const {toast, show, pause, resume} = desk;
   return <div className="o-toast" role={toast?.alert ? 'alert' : 'status'} data-alert={toast?.alert || undefined} hidden={!toast}
-    onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume}>{toast && <><span>{toast.text}</span>
+    onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume} onClickCapture={event => single(event)}>{toast && <><span>{toast.text}</span>
     {toast.href && <a href={toast.href} onClick={() => show(null)}>Open</a>}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}
     {toast.redo && <button type="button" onClick={toast.redo}>Redo</button>}
     {toast.alert && <button type="button" onClick={() => show(null)}>Close</button>}</>}</div>;
@@ -110,11 +111,10 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
     {text && stale && !agent && !note && <small className="o-ask" role="alert">The account changed. Copy your text and reload the page.</small>}
     <form className="o-composer" data-active={text ? '' : undefined} onSubmit={event => { event.preventDefault(); void submit(); }}>
       {start}
-      {agent ? null : note ? <span className="o-type"><i className="o-dot"/></span> : <Menu.Root modal={false}><Menu.Trigger className="o-type" aria-label={'Kind: ' + cap(kind)}>
-        {text || picked ? <Kind key={kind} kind={kind} size={27}/> : <Plus size={19}/>}</Menu.Trigger>
-        <Menu.Portal><Menu.Positioner className="overlay" align="start" side="top" sideOffset={12} collisionPadding={12}><Menu.Popup className="menu o-menu" finalFocus={input}>
+      {agent ? null : note ? <span className="o-type"><i className="o-dot"/></span> : <Options label="Type" position={{align: 'start', side: 'top', sideOffset: 12}} finalFocus={input}
+        trigger={<button type="button" className="o-type" aria-label={'Kind: ' + cap(kind)}>{text || picked ? <Kind key={kind} kind={kind} size={27}/> : <Plus size={19}/>}</button>}>
           {kinds.map(name => <Act key={name} icon={<Kind kind={name} size={22}/>} label={cap(name)} run={() => { setMode(name); edit({mode: name}); }}/>)}
-        </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>}
+        </Options>}
       <textarea ref={input} name="text" rows={1} aria-label={agent ? 'Tell ' + agent + ' what needs doing' : 'New record'}
         placeholder={agent ? 'Tell ' + agent + ' what needs doing…' : note ? 'Write yourself a note…' : 'Add ' + (kind === 'idea' ? 'an ' : 'a ') + kind + '…'} value={text}
         aria-describedby={text && unplaced ? 'choose-project' : undefined} onFocus={atEnd} onChange={event => edit({...(shown && {mode: shown}), text: event.target.value})}
@@ -156,7 +156,7 @@ export function Dock({toast}: {toast: boolean}) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const act = keys.current[letterOf(event)];
-      if (!act || event.metaKey || event.ctrlKey || event.altKey || sending() || document.querySelector('.o-dim,[data-chatting]') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+      if (!act || event.metaKey || event.ctrlKey || event.altKey || sending() || overlaid() || document.querySelector('.o-dim,[data-chatting]') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
       event.preventDefault();
       act();
     };

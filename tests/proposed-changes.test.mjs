@@ -5,15 +5,15 @@ import { isPage } from '../ui/project-model.mjs';
 
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, shop = '/project/paperlane-000000000001';
 let browser;
-async function review(t, path = shop + '/backlog', count = 2, mixed = false) {
-  const context = await browser.newContext({reducedMotion: 'reduce'});
+async function review(t, path = shop + '/backlog', count = 2, mixed = false, width = 1280) {
+  const context = await browser.newContext({viewport: {width, height: 720}, reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(5000);
   const writes = [], closed = new Set(), items = [], proposals = [];
   for (let n = 0; n < count + 1; n++) {
     const uuid = 'item-' + n, title = ['Add a basket', 'Offer free shipping'][n] ?? 'Add a page ' + n;
     items.push({uuid, title, id: `P-${n+1}`, project, scope, shared: true, whole: true, description: '', kind: 'task', status: 'To do', bucket: 'work', comments: []});
-    proposals.push({id: `check:${n}`, uuid, project, scope, reason: 'See the [notes](https://example.org/notes).', news: n === 1 ? 'Tested with a second shop.' : undefined,
+    proposals.push({id: `check:${n}`, uuid, project, scope, reason: 'See the [notes](https://example.org/notes).' + (n === 2 && count > 2 ? ' The page is there.'.repeat(90) : ''), news: n === 1 ? 'Tested with a second shop.' : undefined,
       executor: 'Agent · GPT', author: 'Rae', createdAt: new Date().toISOString(), decider: n < count ? 'Rae' : 'Ari',
       ...(n < count ? {changes: {status: 'Done'}, before: {status: 'To do'}} : {changes: {parentId: 'P-1'}, before: {parentId: null}})});
   }
@@ -50,9 +50,9 @@ async function review(t, path = shop + '/backlog', count = 2, mixed = false) {
   const link = page.getByRole('button', {name: /changes to confirm/});
   if (path === shop) assert.equal(await link.innerText(), '2 changes to confirm in Paperlane');
   await link.click();
-  const dialog = page.getByRole('dialog', {name: 'Review changes'});
+  const dialog = page.getByRole('dialog', {name: width > 760 ? 'Review changes' : 'to confirm'});
   await dialog.waitFor();
-  return {page, dialog, writes, items, closed};
+  return {page, dialog, writes, items, closed, proposals, refresh: () => page.evaluate(() => dispatchEvent(new Event('focus')))};
 }
 
 describe('changes to confirm', {concurrency: 3, skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium'}, () => {
@@ -136,6 +136,146 @@ test('groups keep their places and a double press decides once', async t => {
   assert.deepEqual(await heads(), ['Close as done','Put under Add a basket']);
 });
 
+test('on a phone the changes are a sheet that keeps its place as they are decided and as the phone turns', async t => {
+  const {page, dialog, writes, items} = await review(t, undefined, 9, false, 390);
+  const edges = async () => { const {y, height} = await dialog.boundingBox(); return [Math.round(y),Math.round(y + height)]; }, high = await edges();
+  assert.ok(high[0] < 45 && high[1] === 720, String(high));
+  const box = await dialog.getByRole('article', {name: 'Add a basket'}).getByText('Accept', {exact: true}).boundingBox();
+  await page.mouse.dblclick(box.x + 20, box.y + 12);
+  await dialog.getByRole('heading', {name: '9 changes to confirm'}).waitFor();
+  await page.waitForTimeout(600);
+  assert.deepEqual(writes.map(w => w.accept), [['check:0']]);
+  assert.deepEqual(await edges(), high);
+  // A change passed by stays where it is as the one below it is decided, at the end of the list too, so another press does not decide it.
+  for (const [title, above] of [['Add a page 5', 'Add a page 4'], ['Add a page 9', 'Add a page 8']]) {
+    const row = dialog.getByRole('article', {name: title}), accept = row.getByText('Accept', {exact: true});
+    await row.evaluate(e => e.scrollIntoView());
+    const {x, y} = await accept.boundingBox();
+    await accept.click();
+    await row.waitFor({state: 'detached'});
+    const under = await page.evaluate(([x, y]) => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.elementFromPoint(x, y).closest('article')?.ariaLabel)))), [x + 20, y + 12]);
+    assert.notEqual(under, above);
+  }
+  // So do those above it where a group has only one left, and nothing to accept together any more.
+  const few = await review(t, undefined, 2, false, 390), one = few.dialog.getByRole('article', {name: 'Add a basket'}), {y: before} = await one.boundingBox();
+  await few.dialog.getByRole('article', {name: 'Offer free shipping'}).getByText('Reject', {exact: true}).click();
+  await few.dialog.getByRole('heading', {name: '2 changes to confirm'}).waitFor();
+  assert.deepEqual([(await one.boundingBox()).y, await few.dialog.getByRole('button', {name: 'all'}).count()], [before, 0]);
+  // Nor does anything scroll for the next one, which may not fit.
+  await page.setViewportSize({width: 844, height: 390});
+  const list = page.locator('.o-decisions'), reject = dialog.getByRole('article', {name: 'Offer free shipping'}).getByText('Reject', {exact: true});
+  await reject.evaluate(e => e.scrollIntoView({block: 'end'}));
+  const top = await list.evaluate(e => e.scrollTop);
+  await reject.click();
+  await dialog.getByRole('heading', {name: '6 changes to confirm'}).waitFor();
+  assert.deepEqual([await list.evaluate(e => e.scrollTop), (await edges())[1]], [top, 390]);
+  await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+  await page.locator('.o-confirm:focus').getByText('6 changes to confirm').waitFor();
+  // Nothing is left to confirm among those that someone else has changed meanwhile.
+  await page.setViewportSize({width: 390, height: 720});
+  await page.locator('.o-confirm').click();
+  for (const item of items) item.status = 'In progress';
+  await dialog.getByText('Accept all 6').click();
+  const lost = page.getByRole('dialog', {name: 'Changed meanwhile'});
+  await lost.waitFor();
+  assert.equal(await lost.getByRole('button', {name: 'Dismiss'}).count(), 6);
+});
+
+test('on a phone a change being read stays in place while others come and go, and the list is never empty', async t => {
+  const {page, dialog, items, closed, proposals, refresh} = await review(t, undefined, 9, false, 390);
+  const list = page.locator('.o-decisions'), read = dialog.getByRole('article', {name: 'Add a page 5'});
+  let place;
+  const at = async (row = read) => (await row.boundingBox()).y, stays = async row => assert.ok(Math.abs(await at(row) - place) < 2);
+  const left = n => dialog.getByRole('heading', {name: n + ' changes to confirm'}).waitFor();
+  const inSight = () => list.evaluate(list => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const box = list.getBoundingClientRect();
+    done([...list.querySelectorAll('article')].some(row => { const {top, bottom} = row.getBoundingClientRect(); return Math.min(bottom,box.bottom) - Math.max(top,box.top) > 40; }));
+  }))));
+  // A whole group that Undo brings back is where it was.
+  const first = dialog.getByRole('article', {name: 'Add a basket'});
+  place = await at(first);
+  await dialog.getByText('Reject all').click();
+  await dialog.getByRole('heading', {name: '1 change to confirm'}).waitFor();
+  await dialog.getByRole('button', {name: 'Undo'}).click();
+  await left(10);
+  await stays(first);
+  // Someone else decides one above the change being read. No finger lies on another here.
+  await page.mouse.move(8, 8);
+  await read.evaluate(e => e.scrollIntoView({block: 'center'}));
+  place = await at();
+  closed.add('check:0');
+  await refresh();
+  await left(9);
+  await stays();
+  // Another agent proposes one, so each change says who asks, and the line above them goes.
+  await read.evaluate(e => e.scrollIntoView());
+  assert.ok(await inSight());
+  place = await at();
+  proposals.push({...proposals[3], id: 'check:new', executor: 'Agent · Claude'});
+  await refresh();
+  await left(10);
+  await stays();
+  closed.add('check:new');
+  await refresh();
+  await left(9);
+  // Another comes back, refused late.
+  let answer;
+  await page.route('**/api/projects', async route => {
+    if (route.request().method() === 'POST') await new Promise(done => { answer = done; });
+    return route.fallback();
+  });
+  items[1].refuse = true;
+  await dialog.getByRole('article', {name: 'Offer free shipping'}).getByText('Accept', {exact: true}).click();
+  await left(8);
+  await read.evaluate(e => e.scrollIntoView({block: 'center'}));
+  place = await at();
+  answer();
+  await left(9);
+  await stays();
+  await page.unroute('**/api/projects');
+  // The one under the keyboard comes along as the phone turns.
+  await read.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.setViewportSize({width: 844, height: 390});
+  assert.ok(await inSight());
+  assert.ok(await list.evaluate(list => list.querySelector(':focus').getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom));
+  // The last ones are decided, all from the same place, and then the phone turns.
+  await page.setViewportSize({width: 390, height: 500});
+  await dialog.getByRole('article', {name: 'Add a page 6'}).evaluate(e => e.scrollIntoView());
+  for (const n of [6,7,8,9]) {
+    await dialog.getByRole('article', {name: 'Add a page ' + n}).getByText('Accept', {exact: true}).click();
+    await left(14 - n);
+    assert.ok(await inSight(), `after page ${n}`);
+  }
+  await page.setViewportSize({width: 500, height: 390});
+  assert.ok(await inSight());
+});
+
+test('closed after the last change or task is back, a review gives the focus to the button that came back', async t => {
+  const {page, dialog, items} = await review(t, undefined, 2, false, 390);
+  await dialog.getByText('Accept all 2').press('Enter');
+  await dialog.getByText('Reject', {exact: true}).press('Enter');
+  await page.getByRole('button', {name: 'Undo'}).press('Enter');
+  await dialog.getByRole('article', {name: 'Add a page 2'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.o-confirm:focus').waitFor();
+  await page.getByText('Undone: ').waitFor();
+  // Once the new tasks are sorted, the keyboard goes on to the changes that still wait.
+  items.push({...items[0], uuid: 'item-new', id: 'P-9', title: 'Show the total', status: 'To do', bucket: 'review'});
+  await page.reload();
+  const press = name => page.getByRole('button', {name}).press('Enter');
+  for (const name of ['1 new to sort', 'Keep', 'Undo']) await press(name);
+  await page.getByRole('button', {name: 'Keep'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.o-fresh:not(.o-confirm):focus').waitFor();
+  for (const name of ['1 new to sort', 'Keep', 'Back to the backlog']) await press(name);
+  await page.locator('.o-confirm:focus').waitFor();
+  // As the window gets wide, the button of a list keeps the keyboard, also where what is picked leads on to a text.
+  await page.locator('.o-type').focus();
+  await page.setViewportSize({width: 900, height: 720});
+  await page.locator('.o-type[aria-haspopup=menu]:focus').waitFor();
+});
+
 test('rejecting what someone else decided first says so and offers no Undo', async t => {
   const {page, dialog, closed} = await review(t, shop);
   closed.add('check:0');
@@ -145,6 +285,23 @@ test('rejecting what someone else decided first says so and offers no Undo', asy
   assert.equal(await dialog.getByText('Undo', {exact: true}).count(), 0);
   await page.keyboard.press('Escape');
   await page.locator('.o-left').getByRole('img', {name: '1 waiting on you'}).waitFor();
+  // One that is known only after the review was closed is left to the message: the next review may be of another project.
+  await page.goto('http://127.0.0.1' + shop + '/backlog');
+  closed.add('check:1');
+  let answer;
+  await page.route('**/api/projects', async route => {
+    if (route.request().method() === 'POST') await new Promise(done => { answer = done; });
+    return route.fallback();
+  });
+  await page.locator('.o-confirm').click();
+  await dialog.getByRole('article', {name: 'Offer free shipping'}).getByText('Reject', {exact: true}).click();
+  await dialog.getByText('1 change to confirm').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.o-confirm').click();
+  await dialog.waitFor();
+  answer();
+  await dialog.getByText('1 change skipped.').waitFor();
+  assert.deepEqual(await dialog.getByRole('article').evaluateAll(rows => rows.map(row => row.ariaLabel)), ['Add a page 2']);
 });
 
 test('a large group splits at 25; a refused batch comes back and is not undone', async t => {

@@ -1,10 +1,11 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown, Lock } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { Status } from './status';
 import { closed, contentLink, isDocument } from '../project-model.mjs';
 import { cap, placePath, projectSearchText, recordKey, recordPath, useProjects, type Project, type RecordItem } from './model';
 import { Picker, Tip } from './controls';
+import { Sheet, useSheet } from './sheet';
 import { useDesk } from './desk';
 import { Ring } from './glyphs';
 import { Icon, type IconName } from './icons';
@@ -122,14 +123,17 @@ export function SubtaskCount({item}: {item: RecordItem}) {
 function Subtasks({item, list}: {item: RecordItem; list: RecordItem[]}) {
   const done = list.filter(closed).length;
   const label = done + ' of ' + list.length + ' subtasks done';
-  return <Popover.Root>
-    <Popover.Trigger className="progress" aria-label={label} openOnHover delay={300} closeDelay={150}>
-      <Ring done={done / list.length}/>{done}/{list.length}
-    </Popover.Trigger>
+  const [open, set] = useState(false), opener = useRef<HTMLButtonElement>(null);
+  const trigger = <button type="button" className="progress" aria-label={label}><Ring done={done / list.length}/>{done}/{list.length}</button>;
+  const rows = <SubtaskList list={list} owner={item.assignee}/>;
+  if (useSheet(open, () => opener.current)) return <Sheet label={item.title} open={open} setOpen={set} trigger={trigger} button={opener}>
+    <div className="menu subtasks"><small>{label}</small>{rows}</div></Sheet>;
+  return <Popover.Root open={open} onOpenChange={set}>
+    <Popover.Trigger ref={opener} render={trigger} openOnHover delay={300} closeDelay={150}/>
     <Popover.Portal><Popover.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}>
       <Popover.Popup className="menu subtasks">
         <p><strong>{item.title}</strong><small>{label}</small></p>
-        <SubtaskList list={list} owner={item.assignee}/>
+        {rows}
       </Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;

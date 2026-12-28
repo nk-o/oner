@@ -54,7 +54,7 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     if (!open && !previous) return;
     press.current.moved = press.current.pointer;
     if (open) {
-      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a,.o-chat-card') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
+      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a,.o-chat-card') ?? document.querySelector<HTMLElement>('body:has(.o-sheet[data-open]) .o-page [data-popup-open]') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
       if (!previous && (link || line)) from.current = {link, line, record: link?.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !pointer};
       const node = box.current!;
       node.style.setProperty('--gutter', (node.offsetWidth - node.clientWidth) / 2 + 'px');
@@ -74,7 +74,7 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     // A folded question changes its link back to a button; a row may also have moved to another section.
     if (back) {
       // A sidebar that lay over the list has gone, and its button brings it back.
-      const line = back.line && again(back.line), beside = line?.closest('[inert]') ? document.querySelector<HTMLElement>('.o-toggle') : line;
+      const line = back.line && again(back.line), beside = back.line && (!line || line.closest('[inert]')) ? document.querySelector<HTMLElement>('.o-toggle') : line;
       const link = beside ?? (back.link?.isConnected || !back.record ? back.link : document.querySelector<HTMLElement>(`.o-page [data-record="${CSS.escape(back.record)}"] :is(a,.o-name)`));
       const row = link?.closest<HTMLElement>('.o-row');
       if (row) {

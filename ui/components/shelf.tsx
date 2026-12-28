@@ -4,9 +4,10 @@ import { ChevronRight, Ellipsis, Lock, Wrench } from 'lucide-react';
 import { repositoryName } from '../project-model.mjs';
 import type { Guidance } from './about';
 import { Pop, Tip } from './controls';
-import { day, isLive, open, time, useDesk, waiting, working, type Replay } from './desk';
+import { day, isLive, offers, open, time, useDesk, waiting, working, type Replay } from './desk';
 import { kept, others, place, placePath, useProjects, type Group, type Project, type Rank, type Rule, type Snapshot } from './model';
 import { Mark, Portrait } from './rows';
+import { useSheetButton } from './sheet';
 import { change, navigate, post } from './store';
 
 export type Entry = Project & {asks: number; live: boolean};
@@ -258,14 +259,14 @@ function useShelfState() {
   function setSettings(id?: string) {
     const form = id === settings ? undefined : unsaved();
     if (!form) { if (id !== settings) naming.current = undefined; set(id); }
-    else if (id || !toast?.undo) warn(form);
+    else if (id || !offers(toast)) warn(form);
   }
   const warn = (form: Element) => show({unsaved: form, text: 'Unsaved changes in ' + (form.closest('.o-setup:not(.o-slip)') ? 'the new project' : (nodeOf(settings) ?? project ?? page)?.name)});
-  /** Whether what is open stays open for the words in it that are not saved. It says so, unless that would take an Undo away. */
+  /** Whether what is open stays open for the words in it that are not saved. It says so, unless that would take an Undo or a Redo away. */
   function stays(but?: Element) {
     const form = unsaved(but);
     if (!form) return false;
-    if (!toast?.undo) warn(form);
+    if (!offers(toast)) warn(form);
     return true;
   }
   const canMove = (scope?: string) => !scope || !!workspace(scope)?.version && !workspace(scope)!.readOnly;
@@ -573,7 +574,7 @@ export const useOutDrop = () => { const {nodeOf, leave} = useShelf(); return lan
 export const useMoreDrop = () => { const {fits, hide} = useShelf(); return landing(() => fits(dragged, 'more', 'into') ? 'into' : undefined, () => hide(dragged)); };
 
 // Opens a row's menu where names show: a right click has no touch and no keyboard on every system.
-const Dots = ({name}: {name: string}) => <button type="button" className="o-act" aria-label={'More for ' + name} aria-haspopup="menu" onClick={event => {
+const Dots = ({name}: {name: string}) => <button type="button" className="o-act" aria-label={'More for ' + name} aria-haspopup="menu" {...useSheetButton()} onClick={event => {
   const {right: clientX, bottom: clientY} = event.currentTarget.getBoundingClientRect();
   event.currentTarget.parentElement!.querySelector('.o-proj')!.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX, clientY}));
 }}><Ellipsis size={18}/></button>;

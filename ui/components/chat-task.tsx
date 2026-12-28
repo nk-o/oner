@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react';
 import { Forward, Hash } from 'lucide-react';
 import { ChatContext, chatPath, draftKey, readDraft, roomLabel, useChat, writeDraft, type Message, type Room } from './chat-data';
-import { Modal, Picker, Pop, Refused, useSend } from './controls';
+import { Picker, Pop, Refused, useSend } from './controls';
 import { useDesk } from './desk';
 import { useProjects, type Comment, type RecordItem } from './model';
 import { Initial, Mark } from './rows';
@@ -40,7 +40,7 @@ export function CreateFromMessage({message, room, thread, close}: {message: Mess
   // Projects are also visible to connected agents. Never copy a message into the title.
   const [title, edit] = useState(saved?.title ?? '');
   const [ids] = useState(() => saved ?? {uuid: crypto.randomUUID(), operation: crypto.randomUUID(), thread});
-  const [created, setCreated] = useState(saved?.created ?? false), {send, error, busy} = useSend();
+  const [created, setCreated] = useState(saved?.created ?? false), [sent, finish] = useState(false), {send, error, busy} = useSend();
   const target = available.find(p => p.id === project);
   async function create() {
     if (!created) {
@@ -54,23 +54,22 @@ export function CreateFromMessage({message, room, thread, close}: {message: Mess
     await call({action: 'send', room: room.id, thread: ids.thread, operation: ids.operation, text: '', task: ids.uuid, replyTo: message.id === ids.thread ? undefined : message.id});
     sessionStorage.removeItem(key);
     void refresh();
+    finish(true);
     close();
     show({text: 'Task created', href: '/task/' + ids.uuid});
   }
-  const dirty = !created && !!title.trim();
-  return <Modal title="Create task" open onClose={() => { if (!busy && !dirty) close(); }}>
-    <form className="o-chat-form" data-dirty={dirty || undefined} data-busy={busy || undefined} onSubmit={event => { event.preventDefault(); void send(create); }}>
-      <h2>Create task</h2>
-      {!available.length ? <p>No projects shared with the whole team.</p> : <>
-        <input aria-label="Task title" placeholder="Task title" autoFocus value={title} required maxLength={500} disabled={busy || created} onChange={e => edit(e.target.value)}/>
-        <div inert={busy || created}><Picker label="Project" value={project} options={Object.fromEntries(available.map(p => [p.id,p.name]))} onChange={pick} searchable icon={id => <Mark id={id}/>}/></div>
-        <p>{created ? `Task created. Retry sending the link to ${ids.thread ? 'the thread' : roomLabel(room)}.` : room.peer ? 'Everyone on the team can see the task. Your private message stays here.' : `The team will see the task and its link to ${roomLabel(room)}.`}</p>
-      </>}
-      <Refused error={error}/>
-      <div className="actions">
-        {created && <button type="button" disabled={busy} onClick={() => { sessionStorage.removeItem(key); close(); }}>Discard link</button>}
-        <button type="button" onClick={() => { if (!created) sessionStorage.removeItem(key); close(); }} disabled={busy}>{created ? 'Close' : 'Cancel'}</button>
-        {!!available.length && <button type="submit" className="primary" disabled={busy || !title.trim() || !target}>{created ? 'Retry sharing' : 'Create and share'}</button>}</div>
-    </form>
-  </Modal>;
+  const dirty = !created && title.trim() ? '' : undefined;
+  return <form className="o-chat-form" data-busy={busy || undefined} data-dirty={dirty} data-typed={dirty} onSubmit={event => { event.preventDefault(); void send(create); }}>
+    <h2>Create task</h2>
+    {!available.length ? <p>No projects shared with the whole team.</p> : <>
+      <input aria-label="Task title" placeholder="Task title" data-first={created ? undefined : ''} value={title} required maxLength={500} disabled={busy || created} onChange={e => edit(e.target.value)}/>
+      <div inert={busy || created}><Picker label="Project" value={project} options={Object.fromEntries(available.map(p => [p.id,p.name]))} onChange={pick} searchable icon={id => <Mark id={id}/>}/></div>
+      <p>{created ? `Task created. ${busy || sent ? 'Sending' : 'Retry sending'} the link to ${ids.thread ? 'the thread' : roomLabel(room)}.` : room.peer ? 'Everyone on the team can see the task. Your private message stays here.' : `The team will see the task and its link to ${roomLabel(room)}.`}</p>
+    </>}
+    <Refused error={error}/>
+    <div className="actions">
+      {created && <button type="button" disabled={busy} onClick={() => { sessionStorage.removeItem(key); close(); }}>Discard link</button>}
+      <button type="button" onClick={() => { if (!created) sessionStorage.removeItem(key); close(); }} disabled={busy}>{created ? 'Close' : 'Cancel'}</button>
+      {!!available.length && <button type="submit" className="primary" disabled={busy || !title.trim() || !target}>{created ? 'Retry sharing' : 'Create and share'}</button>}</div>
+  </form>;
 }

@@ -69,3 +69,12 @@
   .o-chat-branch { min-height: 38px; }
   .o-chat-reactions button { height: 32px; }
 }
+
+/* What can be done with a message, and the tasks to share, in the sheet of a phone. */
+.o-tray .o-sheet:not([data-low]) > .o-chat-tasks[data-find] { width: 100%; }
+.o-chat-signs { display: grid; grid-template-columns: repeat(8,1fr); padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.o-chat-signs button { justify-content: center; height: 44px; padding: 0; border-radius: 12px; font-size: 22px; }
+.o-chat-signs button[aria-pressed=true] { background: #eeeafc; box-shadow: inset 0 0 0 1px #6b54b536; }
+/* However many people reacted, the lines under their names stay in sight. */
+.o-chat-signs > div { grid-column: 1 / -1; max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
+.o-chat-signs p { display: flex; gap: 10px; margin: 0; padding: 4px 12px 0; font-size: 14px; line-height: 20px; color: var(--quiet); overflow-wrap: anywhere; }

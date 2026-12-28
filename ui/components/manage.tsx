@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, Check, Plus } from 'lucide-react';
 import { ruling } from '../project-model.mjs';
-import { Picker, Refused, single, Tip, useSend } from './controls';
+import { atEnd, Picker, Refused, single, Tip, useSend } from './controls';
 import { useDesk } from './desk';
 import { Glyph, type GlyphName } from './glyphs';
 import { LogoButton } from './images';
@@ -35,7 +35,7 @@ export function NewProject({done}: {done: () => void}) {
   const [name, setName] = useState(''), [members, setMembers] = useState<string[] | null>([]);
   // The form closes and the page may change only once it holds no words.
   const close = () => { flushSync(() => setName('')); done(); };
-  return <form className="o-managing" data-dirty={name ? '' : undefined} onSubmit={event => {
+  return <form className="o-managing" data-dirty={name ? '' : undefined} data-typed={name ? '' : undefined} onSubmit={event => {
     event.preventDefault();
     if (name.trim() && !stays(event.currentTarget)) void send(async () => {
       if (scope && !team) throw new Error('This workspace changed. Reopen to try again.');
@@ -110,7 +110,7 @@ export function Manage({project, node, writable, rail, telling, done}: {project?
     {writable && <form className="o-managing" data-dirty={told || opened ? '' : undefined} data-editing={target.id}
       data-creating={rail && creating === target.id && said.description === undefined ? '' : undefined} onSubmit={save}>
       <section><h3><label htmlFor={id + 'name'}>{rail ? 'Group name' : 'Name'}</label></h3><input id={id + 'name'} className="o-box" value={name.value} maxLength={200} required readOnly={busy} autoComplete="off" autoFocus={naming} onFocus={event => { if (naming) event.target.select(); }} onChange={event => name.change(event.target.value)}/></section>
-      <section><h3><label htmlFor={id + 'purpose'}>{project ? 'What it is for' : 'What these projects are for'}</label></h3><textarea id={id + 'purpose'} className="o-box" rows={3} value={description.value} maxLength={5000} readOnly={busy} autoFocus={telling} onChange={event => description.change(event.target.value)}/></section>
+      <section><h3><label htmlFor={id + 'purpose'}>{project ? 'What it is for' : 'What these projects are for'}</label></h3><textarea id={id + 'purpose'} className="o-box" rows={3} value={description.value} maxLength={5000} readOnly={busy} autoFocus={telling} onFocus={atEnd} onChange={event => description.change(event.target.value)}/></section>
       {shared && <Access team={team} scope={target.scope} value={members.value} set={members.change} busy={busy}/>}
       <button type="submit" className="primary" disabled={busy || !name.value.trim() || !told && !opened}>{busy ? 'Saving…' : 'Save changes'}</button>
       {(told || opened) && <button type="button" className="o-cancel" disabled={busy} onClick={() => { if (!rail) done(); else { name.reset(); description.reset(); } }}>Cancel</button>}

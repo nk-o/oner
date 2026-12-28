@@ -1,7 +1,7 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { ShareToChat } from './chat-task';
-import { Pop, Tip } from './controls';
+import { Pop, single, Tip } from './controls';
 import { Comment } from './detail';
 import { Glyph } from './glyphs';
 import { Icon } from './icons';
@@ -9,6 +9,7 @@ import { closeInTime } from './message-time.mjs';
 import { clean, useProjects, when, type Comment as Entry, type RecordItem } from './model';
 import { scroller } from './overview';
 import { Agent, Initial } from './rows';
+import { Phone } from './sheet';
 
 // The tab belongs to this visit, not to another page. In particular, leave the history
 // entry's record, the list behind it and the editor (including its undo stack) alone.
@@ -61,17 +62,17 @@ function matches(comment: Entry, query: string) {
   return !query || [comment.author, comment.executor, comment.client, clean(comment.body)].join(' ').toLowerCase().includes(query);
 }
 
-function Find({label, value, change, close}: {label: string; value: string; change: (value: string) => void; close: () => void}) {
+function Find({label, value, change, close, quiet}: {label: string; value: string; change: (value: string) => void; close: () => void; quiet?: boolean}) {
   return <div className="o-thread-find"><Icon name="search" size={17}/>
-    <input type="search" autoFocus aria-label={label} placeholder={label} value={value} onChange={event => change(event.target.value)}
+    <input type="search" autoFocus={!quiet} aria-label={label} placeholder={label} value={value} onChange={event => change(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); } }}/>
-    <button type="button" aria-label="Close search" onClick={close}><X size={16}/></button></div>;
+    <button type="button" aria-label="Close search" onClick={event => { single(event); close(); }}><X size={16}/></button></div>;
 }
 
 function Notes({notes, item, close}: {notes: Entry[]; item: RecordItem; close: () => void}) {
   const [query, set] = useState('');
   const found = notes.filter(note => matches(note, query.trim().toLowerCase()));
-  return <><Find label="Search agent notes" value={query} change={set} close={close}/>
+  return <><Find label="Search agent notes" value={query} change={set} close={close} quiet={useContext(Phone)}/>
     <div className="o-thread-notes" tabIndex={0}>
       {found.length ? found.map((note, i) => <Comment key={note.id ?? i} comment={note} item={item}/>) : <p role="status">No matching notes</p>}
     </div></>;
@@ -141,7 +142,7 @@ export function Discussion({item, children}: {item: RecordItem; children: ReactN
   return <article id="task-discussion" role="tabpanel" aria-labelledby="discussion-tab" tabIndex={0} className="o-thread">
     <header><h1 title={item.title}>{item.title}</h1>
       {search === undefined && <ShareToChat item={item}/>}
-      <Tip label="Search discussion"><button type="button" aria-label="Search discussion" ref={find} hidden={search !== undefined} onClick={() => set('')}><Icon name="search"/></button></Tip>
+      <Tip label="Search discussion"><button type="button" aria-label="Search discussion" ref={find} hidden={search !== undefined} onClick={event => { single(event); set(''); }}><Icon name="search"/></button></Tip>
       {search !== undefined && <Find label="Search discussion" value={search} change={set} close={() => { set(undefined); requestAnimationFrame(() => find.current?.focus({preventScroll: true})); }}/>}
     </header>
     {children}

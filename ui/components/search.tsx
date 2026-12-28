@@ -4,9 +4,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { archived, clean, completed, current, participants, placePath, projectSearchText, recordKey, resource, useProjects, type RecordItem } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { searchWords, titleFirst } from '../project-model.mjs';
+import { useBeside } from './beside';
 import { letterOf } from './choose';
 import { Modal, overlaid } from './controls';
 import { useDesk } from './desk';
+import { useSheetButton } from './sheet';
 import { useShelf } from './shelf';
 
 // Everything a record is found by, joined once and kept as long as the record.
@@ -19,7 +21,7 @@ function textOf(i: RecordItem, people: (scope?: string) => string[]) {
 }
 
 export function Search() {
-  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects(), {stays} = useShelf();
+  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects(), {stays} = useShelf(), {sheet, lower} = useBeside();
   const {commands} = useDesk();
   const [open,setOpen] = useState(false);
   const [query,setQuery] = useState('');
@@ -29,6 +31,8 @@ export function Search() {
   const [list, setList] = useState<HTMLDivElement | null>(null);
   function show() {
     if (stays()) return;
+    // Details in a sheet give way to it.
+    if (sheet) lower();
     setQuery('');
     setSelected('');
     setDrawn(30);
@@ -39,7 +43,7 @@ export function Search() {
       if (event.isComposing || !(event.ctrlKey || event.metaKey) || letterOf(event) !== 'k') return;
       event.preventDefault();
       if (open) document.querySelector<HTMLInputElement>('.dialog input')?.select();
-      else if (!overlaid()) show();
+      else if (!overlaid('[role=dialog]:not(:has(> :is(.o-beside,.o-notes,.o-sorter))),.menu')) show();
     };
     document.addEventListener('keydown',shortcut);
     return () => document.removeEventListener('keydown',shortcut);
@@ -117,10 +121,10 @@ export function Search() {
     if (selected) active?.scrollIntoView({block:'nearest'});
   },[list,selected,query,open,items,drawn,commands.undo?.text,commands.redo?.text]);
   return <>
-    <button id="search" aria-label="Search" onClick={show}>
+    <button id="search" aria-label="Search" {...useSheetButton()} onClick={show}>
       <Icon name="search" size={20}/><kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
     </button>
-    <Modal title="Search projects" open={open} onClose={() => setOpen(false)}>
+    <Modal title="Search projects" headed open={open} onClose={() => setOpen(false)}>
       <div className="flex items-center">
         <input type="search" placeholder="Search all projects…" aria-label="Search projects" autoComplete="off"
           value={query} onChange={event => {

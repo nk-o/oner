@@ -6,9 +6,9 @@ body { --ink: #19191b; --quiet: #6c6c72; --quiet2: #6c6c72; --page: #fdfdfd; --f
   --lift: 0 0 0 1px #0000000d, 0 1px 2px #0000000d; --float: 0 0 0 1px #0000000d, 0 2px 6px #0000000a, 0 10px 30px #0000000f; }
 .o-app ::selection, .o-pop ::selection { background: #d9d3f1; }
 .o-app { --read: 800px; font-size: 15px; position: relative; height: 100%; display: grid; background: var(--page); overflow: clip; isolation: isolate; }
-.o-app :where(h1,h2,h3,h4,p,ul):where(:not(article *)) { margin: 0; padding: 0; }
-.o-app :where(ul):where(:not(article *)) { list-style: none; }
-.o-app .initial { font-size: 11px; }
+:is(.o-app,.o-beside) :where(h1,h2,h3,h4,p,ul):where(:not(article *)) { margin: 0; padding: 0; }
+:is(.o-app,.o-beside) :where(ul):where(:not(article *)) { list-style: none; }
+:is(.o-app,.o-beside) .initial { font-size: 11px; }
 
 /* Frame: the project list and the page */
 .o-side { grid-template-columns: var(--side) minmax(0,1fr); transition: grid-template-columns .2s cubic-bezier(.2,.8,.2,1); }
@@ -305,9 +305,12 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-toast button:is(:hover,:active) { background: #ffffff24; }
 .o-toast a { display: inline-flex; align-items: center; min-height: 30px; border-radius: 15px; padding: 0 11px; font-weight: 560; }
 .o-toast a:hover { background: #ffffff24; }
-.o-toast[data-alert] span { white-space: normal; padding-block: 6px; }
+/* A reason longer than its place fades where it goes on, by no more than there is to come. */
+.o-toast[data-alert] span { white-space: normal; padding-block: 6px; mask: linear-gradient(#000 calc(100% - 26px), #0000) top / 100% calc(100% + 26px) no-repeat; animation: goes-on linear backwards; animation-timeline: scroll(self); animation-range: calc(100% - 26px) 100%; }
+@keyframes goes-on { from { mask-size: 100% 100%; } }
 .o-sorter > .o-toast { position: absolute; bottom: 14px; left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 28px); }
-.o-side > .o-toast { position: absolute; z-index: 8; inset: auto 10px 12px; max-width: calc(100% - 20px); margin: 0; }
+.o-left > .o-toast { flex: none; max-width: calc(100% - 20px); margin: 0 auto; }
+.o-left > .o-toast[data-alert] span { max-height: calc(100dvh - 320px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 /* What stands over the end of the line the message is on: a card beside the sidebar, which lies over the last 330px of the page, or Save. The message keeps to the left of it. */
 @property --under-card { syntax: '<length>'; inherits: true; initial-value: 0px; }
 body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(--read) + 20px) / 2 - (100cqi - var(--room)) / 2, 320px); }
@@ -320,6 +323,9 @@ body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(-
 .o-dock > .o-toast[data-alert] span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 24px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
+/* Why a dialog stays rides on its upper edge, as on that of a sheet. */
+.dialog ~ .o-toast { position: fixed; z-index: 12; top: calc(min(12dvh,100px) - 26px); inset-inline: 0; margin: 0 auto; }
+body:has(.dialog ~ .o-toast) #app .o-toast { display: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .o-main:has(.o-job) > .o-page { padding-bottom: max(330px, var(--clear)); }
 .o-jobs { max-height: min(56vh, 460px); overflow-y: auto; margin-inline: -14px; padding: 4px 14px 14px; display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-bottom: 8px; }
@@ -605,7 +611,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-big > :is(.logo,.project-mark,.o-tile) { width: 56px; height: 56px; margin: 2px; border-radius: 28%; font-size: 25px; line-height: 1; }
 .o-tile { display: grid; place-items: center; background: #ededf0; color: #45454b; }
 .o-ref { justify-content: center; min-height: 28px; max-width: 100%; margin-top: 4px; padding: 0 7px; border-radius: 9px; font-size: 17px; line-height: 24px; font-weight: 590; letter-spacing: -.02em; color: var(--ink); text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.o-ident > small { margin-top: 1px; font-size: 13px; }
+.o-ident > small { margin-top: 1px; font-size: 13px; text-align: center; }
 .o-ident > .o-stand { margin-top: 12px; }
 .o-up { display: flex; align-items: center; gap: 2px; padding: 0 5px 0 7px; border-radius: 7px; font-size: 13.5px; line-height: 20px; font-weight: 450; color: var(--quiet); }
 .o-up:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #0004; }
@@ -761,7 +767,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sorter.o-review { padding: 0; place-items: stretch; grid-template-rows: minmax(0,1fr); }
 .o-review > .o-round { z-index: 2; }
 .o-sorter.o-review > .o-toast { position: static; translate: none; margin: 10px auto 18px; }
-.o-decisions { padding: 0 30px 40px; overflow: auto; scrollbar-gutter: stable both-edges; overflow-wrap: anywhere; scroll-padding: 144px 0 24px; }
+.o-decisions { padding: 0 30px 40px; overflow: auto; overflow-anchor: none; scrollbar-gutter: stable both-edges; overflow-wrap: anywhere; scroll-padding: 144px 0 24px; }
 .o-decisions:hover { scrollbar-color: #0003 transparent; }
 .o-decisions:not([data-empty]) header { position: sticky; top: 0; z-index: 1; margin: 0 -14px 8px; padding: 48px 58px 24px 14px; background: linear-gradient(var(--page) calc(100% - 16px), #fdfdfd00); }
 .o-decisions[data-empty] { display: grid; align-items: center; }
@@ -781,6 +787,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-decisions strong { display: block; font-weight: 540; margin-top: 9px; font-size: 14px; }
 .o-decisions strong + .prose { margin-top: 1px; }
 .o-decide { display: flex; align-items: center; gap: 4px; }
+.o-decide[inert] { visibility: hidden; }
 .o-decide button:not(.o-chip) { min-height: 34px; border-radius: 17px; color: var(--quiet2); }
 .o-decide button:not(.o-chip):hover { background: var(--fill2); color: var(--ink); }
 @media (max-width: 620px) {
@@ -889,9 +896,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-shade { display: block; position: absolute; inset: 0; z-index: 6; min-height: 0; border-radius: 0; background: #15151b33 !important; animation: fade .2s; }
   .o-app:has(> .o-shade) > .o-toggle { z-index: 5; }
   .o-burger { display: inline-flex; }
-  .o-page.o-page { padding: 122px 18px max(116px, var(--clear)); scrollbar-gutter: auto; }
-  .o-notes { --stand: 112px; inset: var(--stand) 12px auto; width: auto; transform-origin: calc(100% - 18px) 0; }
-  .o-main:has(.o-composer:is([data-active],.o-bulk)) > .o-notes { --space: max(144px, 100dvh - var(--stand) - var(--low) - var(--dock, 54px) - 12px); }
+  .o-page.o-page { padding: 92px 18px max(116px, var(--clear)); scrollbar-gutter: auto; }
   .o-types > div { gap: 0; }
   .o-types button { padding: 0 8px 0 5px; }
   .o-types .o-view { font-size: 0; gap: 0; }
@@ -910,8 +915,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-record .o-task :is(article,form) > h1 { font-size: 24px; }
   .o-toggle { top: 11px; right: 10px; width: 38px; height: 38px; border-radius: 19px; }
   /* Over a list it is one of the buttons of the bar: their size, their line, and the edge of the tabs under it. */
-  .o-app:not(:has(.o-record)) > .o-toggle { top: 12px; right: 14px; width: 36px; height: 36px; border-radius: 18px; }
-  .o-main:not([data-beside]) > .o-bar { height: 108px; padding-top: 7px; }
+  .o-app:not(:has(.o-record)) > .o-toggle { top: 18px; right: 18px; width: 36px; height: 36px; border-radius: 18px; }
   .o-beside-in > header { height: 60px; }
   .o-up { position: relative; }
   .o-up::after { content: ''; position: absolute; inset: -8px -4px; }
@@ -921,11 +925,19 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-flyout .o-tie { padding-block: 11px; }
   .o-flyout :is(.edit-project,.o-find,.o-write-link) :is(input:not([type=checkbox]),textarea), .o-managing > section > .o-box:is(input,textarea) { font-size: 16px; }
   .o-heard > .o-toast { inset: auto 10px 12px; max-width: calc(100% - 20px); }
-  body:has(> .o-heard > .o-toast:not([hidden])) .o-slip { max-height: min(var(--available-height), 100dvh - 140px); }
-  body:has(> .o-heard > .o-toast[data-alert]) .o-slip { max-height: min(var(--available-height), 100dvh - 190px); }
+  /* On its side the list has no height to spare for a message, which goes across the window over its end instead. */
+  @media (max-height: 480px) {
+    .o-left > .o-toast { position: absolute; z-index: 1; left: 10px; bottom: 12px; width: max-content; max-width: calc(100vw - 20px); }
+    .o-left > .o-toast[data-alert] span { max-height: calc(100dvh - 40px); }
+  }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
   .o-composer textarea, .o-write input, .o-notes textarea, form.edit-project :is(input,textarea) { font-size: 16px; }
+}
+/* A phone on its side may have the tabs on the line of the buttons, as in the container rule for them above. */
+@media (max-width: 745px) {
+  .o-app:not(:has(.o-record)) > .o-toggle { top: 12px; right: 14px; }
+  .o-main:not([data-beside]) > .o-bar { height: 108px; padding-top: 7px; }
 }
 /* Touch has no hover: the menu is always there and the shortcuts beside it live inside it. */
 @media (hover: none) {
@@ -948,3 +960,116 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-slip .o-none, .o-find button, .o-new-group { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .o-row[data-back] { animation: none; background: var(--fill2); } }
+
+/* One layer per sheet, including its message. Only the body scrolls, so the grip and Undo stay in reach. */
+.o-veil, .o-tray { position: fixed; inset: 0; z-index: 22; }
+.o-veil { background: #15151b38; opacity: calc(1 - var(--drawer-swipe-progress, 0)); transition: opacity .2s; }
+.o-veil:is([data-starting-style],[data-ending-style]) { opacity: 0; }
+.o-tray { display: flex; align-items: end; overflow: clip; padding-top: min(6dvh, 44px); -webkit-text-size-adjust: 100%; }
+/* The sheet reaches down behind the keyboard, which lets the page through at its corners and between it and what the browser shows above it. */
+.o-sheet { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 0; max-height: 100%; outline: none; background: white; box-shadow: var(--shadow-lg); border-radius: 22px 22px 0 0; padding-bottom: max(10px, env(safe-area-inset-bottom), var(--drawer-keyboard-inset, 0px));
+  transform: translateY(var(--drawer-swipe-movement-y, 0px)); transition: transform calc(.24s * var(--drawer-swipe-strength, 1)) cubic-bezier(.2,.8,.2,1), min-height .24s cubic-bezier(.2,.8,.2,1); }
+.o-sheet[data-tall]:has([type=search],[role=searchbox]) { min-height: 100%; }
+.o-sheet:is([data-starting-style],[data-ending-style]) { transform: translateY(100%); }
+:is(.o-veil,.o-sheet)[data-swiping] { transition: none; }
+@media (prefers-reduced-motion: reduce) { .o-sheet, .o-veil { transition: none; } }
+.o-handle { flex: none; display: grid; place-items: center; height: 22px; touch-action: none; }
+.o-handle::before { content: ''; width: 36px; height: 4px; border-radius: 2px; background: #d0d0d4; }
+.o-caption { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 6px 20px; border-bottom: 1px solid var(--line); }
+.o-caption h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 16px; line-height: 1.3; font-weight: 580; letter-spacing: -.02em; color: var(--ink); margin: 0; }
+.o-caption .o-act, .o-sheet button[aria-label="Close search"] { flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--fill1); }
+/* A plan is named whole nowhere else in Features. Its tasks need room under the longest name, too. */
+.o-sheet:has(> .subtasks) h2 { -webkit-line-clamp: 5; }
+.o-tray .o-sheet > :is(.menu,.o-pop,.dialog,.unsaved-list,.o-notes,.o-sorter) { position: relative; inset: auto; width: 100%; max-width: none; max-height: none; min-height: 0; transform: none; box-shadow: none; border: none; border-radius: 0; outline: none; overflow: auto; overscroll-behavior: contain; animation: none; }
+.o-sheet > :is(.menu,.o-flyout,.o-agents) { padding: 8px 12px; }
+.o-tray .o-sheet > :is(.o-choose[data-find], .dialog:has(.o-settings), .o-notes, .o-sorter) { overflow: hidden; }
+/* The sheet names what it holds and has the cross, so what has both of its own elsewhere leaves them to it. */
+.o-sheet :is(.image-editor h2, .o-fly header, .o-notes > header, .o-settings h1, .o-leave, .o-sorter > .o-round) { display: none; }
+.o-sheet > .dialog { padding: 0 20px 8px; }
+.o-tray .o-sheet > .dialog:has(#results) { display: flex; flex-direction: column; overflow: hidden; padding: 0 8px; }
+.o-sheet #results { max-height: none; }
+.o-sheet > .dialog:has(.o-settings) { padding: 0; }
+/* The sheet ends above the keyboard, so what scrolls in it needs no room of its own there. The drawer adds that by where it finds a sheet that still rises, and it would lift the buttons over the field. */
+.o-tray .o-sheet > :is(.o-pop,.dialog:not(:has(.o-settings))) { padding-bottom: 10px !important; }
+.o-sheet .settings-scroll { padding: 0 20px 28px; outline: none; }
+.o-sheet #panel-update { padding: 16px 20px 0; }
+.o-sheet .add-file { padding: 10px 0 0; }
+.o-sheet .add-file textarea { display: block; width: 100%; margin-top: 6px; }
+.o-sheet .image-editor { padding-top: 10px; }
+/* The task scrolls behind its answers. */
+.o-sheet .o-sorter { display: flex; flex-direction: column; padding: 0; }
+.o-sheet .o-deal { width: min(100%, 600px); padding: 24px 20px 0; overflow: auto; overscroll-behavior: contain; outline: none; }
+.o-sheet .o-deal > .o-deal-more button { scroll-margin-bottom: 130px; }
+.o-sheet .o-deal-foot { position: sticky; bottom: 0; margin: 20px -20px 0; padding: 12px 20px 14px; background: var(--page); }
+.o-sheet .o-deal-acts { margin-top: 0; }
+.o-sheet .o-deal-more > * { text-align: left; }
+@media (max-height: 480px) {
+  .o-sheet .o-deal { padding-top: 12px; }
+  .o-sheet .o-line-up { margin-bottom: 10px; }
+  .o-sheet .o-line-up > .o-art, .o-sheet .o-line-up > .o-art > svg { width: 44px !important; height: 44px !important; }
+  .o-sheet .o-deal-foot { display: flex; align-items: center; gap: 14px; margin-top: 8px; padding-bottom: 6px; }
+  .o-sheet .o-deal-foot > .o-deal-acts { flex: 1; }
+  .o-sheet .o-deal-foot > .o-deal-more { flex: none; margin: 0; }
+}
+/* The sheet names the changes to confirm, so they start with who asks. It stays as tall as the window: once one is answered, the next takes its place there. */
+.o-sheet:has(> .o-review) { min-height: 100%; }
+.o-sheet > .o-review, .o-sheet .o-decisions { flex: 1; }
+.o-sheet .o-decisions { padding: 14px 20px 24px; scrollbar-gutter: auto; scroll-padding: 12px 0; overscroll-behavior: contain; }
+.o-sheet .o-decisions:not([data-empty]) h1 { display: none; }
+.o-sheet .o-decisions:not([data-empty]) header { position: static; margin: 0 0 8px; padding: 0; }
+.o-sheet header .o-proposer { margin: 0; }
+.o-sheet .o-notes form { margin: 10px 12px 5px; }
+.o-sheet .o-notes-list { max-height: none; padding: 0 12px; }
+.o-sheet .option { flex: none; min-height: 44px; font-size: 15px; }
+.o-sheet .o-seek { min-height: 42px; }
+.o-sheet > .o-flyout > .o-line-fact:not([data-quiet]) { min-height: 44px; font-size: 15px; color: var(--ink); }
+.o-sheet > .subtasks > small { padding-inline: 8px; }
+.o-sheet .s-rule { padding-block: 12px; }
+.o-sheet .tips { display: none; }
+/* A finger needs more room than a sign or a short word takes. */
+.o-tray .o-sheet :is(.actions button, .o-drop, .o-decide button, .o-replies button) { min-height: 40px; }
+.o-sheet :is(h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, .o-ref, .o-stand, .o-question .o-act, button[aria-label="Close search"]) { position: relative; }
+.o-sheet :is(.o-can > .o-act, h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, .o-ref, :is(a,button).o-stand, .o-question :is(.o-act,.o-pick), .s-back, button[aria-label="Close search"], .o-round)::after { content: ''; position: absolute; inset: min(0px, (100% - 44px) / 2); }
+.o-sheet :is(input:not([type=checkbox],[type=radio]),textarea) { font-size: 16px; }
+/* On its side, over a keyboard, the heading gives its line to what is typed and found, and the cross stands beside that. */
+.o-sheet[data-low] > .o-handle { height: 16px; }
+.o-sheet[data-low] > .o-caption { position: absolute; top: 18px; right: 0; padding: 0 12px; border: none; }
+.o-sheet[data-low] > .o-caption h2 { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.o-tray > .o-sheet[data-low] > .o-caption + * { width: auto; margin-right: 50px; padding-block: 2px 0; }
+.o-sheet[data-low] .o-seek { margin-bottom: 0; }
+/* A text takes only the lines it has, up to the room there is, and scrolls in itself. */
+.o-tray .o-sheet[data-low] textarea { min-height: 0; max-height: var(--room); field-sizing: content; }
+/* Save stands over the end of a long form, and the line being typed keeps clear of it. Without room for both Save waits at the end. */
+.o-sheet > :has(.edit-project) { scroll-padding-bottom: 52px; }
+.o-sheet .o-group-rules .edit-project .actions { position: sticky; bottom: -2px; margin: 0; background: var(--page); box-shadow: 0 3px 0 3px var(--page); }
+.o-sheet[data-low] .edit-project .actions { position: static; }
+.o-sheet[data-low] > :has(.edit-project) { scroll-padding-bottom: 0; }
+/* So does the line with Back over the settings in Details, and the button beside it. */
+.o-sheet > .o-beside { scroll-padding-top: 60px; }
+.o-sheet[data-low] > .o-beside { scroll-padding-top: 0; }
+.o-sheet[data-low] .o-beside-in > header { position: static; }
+.o-sheet[data-low] > .o-toggle { display: none; }
+.o-sheet .o-question .o-acts { gap: 12px; }
+.o-sheet .o-notes ul { margin: 0; padding: 0; list-style: none; }
+.o-sheet .o-notes { display: flex; flex-direction: column; }
+.o-sheet .o-notes form { flex: none; }
+/* The field for a new note leaves no room above the keyboard for the one being changed, so it scrolls away with the list. */
+.o-tray .o-sheet[data-low] > .o-notes { overflow: auto; }
+.o-sheet[data-low] .o-notes-list { flex: none; overflow: visible; }
+.o-sheet .o-sorter > .o-toast, .o-sheet[data-closed] .o-toast, body:has(.o-sheet[data-open]) :is(#app,.o-heard,.o-sheet[data-nested-drawer-open]) .o-toast { display: none; }
+/* It rides on the upper edge, over the grip, so what the sheet holds stays under the finger as a message comes and goes. It grows up to the edge of the window, and only then down over the heading, where a long reason leaves the cross free. What does not fit there scrolls, so the field being typed in stays in sight. */
+.o-brim { position: absolute; z-index: 12; top: calc(100% - 100dvh + 4px); bottom: calc(100% - 14px); inset-inline: 12px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.o-brim:has([data-alert]) { right: 62px; }
+.o-brim .o-toast { flex: none; max-height: calc(100% + 49px); margin: auto 0 0; pointer-events: auto; }
+.o-sheet > .sr-only ~ .o-brim .o-toast { max-height: calc(100% + 18px); }
+.o-brim .o-toast[data-alert] { align-items: stretch; }
+.o-brim .o-toast[data-alert] span { overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
+.o-brim .o-toast[data-alert] > :is(a,button) { align-self: center; }
+/* In a low window it is one line at the upper edge, clear of the words being typed. A longer one scrolls, and the top of its next line says so. */
+.o-sheet[data-low] .o-brim { top: calc(100% - 100dvh + 2px); }
+.o-sheet[data-low] .o-brim .o-toast { height: 32px; min-height: 0; padding-block: 0; }
+.o-sheet[data-low] .o-brim .o-toast span { mask: none; }
+.o-brim :is(a,button) { position: relative; }
+.o-brim :is(a,button)::after { content: ''; position: absolute; inset: -7px 0; }
+.o-sheet > .o-beside[data-open] { position: static; width: 100%; box-shadow: none; transition: none; padding-bottom: 12px; }
+.o-sheet > .o-toggle { top: 33px; right: 16px; }

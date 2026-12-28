@@ -70,8 +70,8 @@ words not saved yet. A message never covers its answers.
 
 One Details button controls one right sidebar (`beside.tsx`) across lists, archives and records.
 Remember that choice on this device. The sidebar takes 312px when the middle can keep at least
-700px, or 900px while notes are open. Otherwise it opens over the page for this visit. Leave 44px
-beside it on small phones.
+700px, or 900px while notes are open. Otherwise it opens over the page for this visit. On a phone
+the same contents fill a bottom sheet, with each card or field list in its own sheet above it.
 Use a sticky 72px header, 16px side padding, 20px between sections and 13px quiet headings. Lines
 are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned to the right.
 
@@ -95,10 +95,8 @@ are at least 36px tall with a 20px sign, a 14px name and a quiet value aligned t
 - When the sidebar has no column of its own, return the name and filters to the list and the
   record controls to its page, where a document's status replaces its section once it says
   something. Never show a second copy beside an open column.
-- Open menus and cards to the left of the sidebar at one common edge, level with their trigger.
-  Shift up only to fit, and stay in the window with Save in sight when the window gets low. Under
-  682px there is no room at the left, so open below or above the line and a second tap closes it;
-  only what has a field to type in may cover it while the keyboard leaves no other room. Why a form
+- Above 760px open menus and cards to the left of the sidebar at one common edge, level with their trigger.
+  Shift up only to fit, and stay in the window with Save in sight when the window gets low. Why a form
   was refused, and what a search found, come in sight by themselves. Only status and rows that
   unfold in place need a down arrow. Dismiss
   one layer per outside press or Escape. A card or a form with unsaved words stays in sight and
@@ -168,7 +166,8 @@ only planned. The sidebar keeps the course and what must stay true, not instruct
 
 Where there is a map, the backlog starts grouped by part. A task stands once, under what it is
 about, and so does a subtask about something else than its main task. Its other parts show as small signs, the first thing to go when room runs out. Narrowing
-to one part brings the tasks that only touch it back under a heading of their own.
+to one part brings the tasks that only touch it back under a heading of their own. Picked on the page, a
+part leaves the keyboard on the chip that names it; picked in Details, on the button that opens them.
 
 ## Task discussion and chats
 
@@ -179,11 +178,16 @@ scrolls up. Count replies separately from notes. Mark the writer's avatar with t
 an agent wrote for them. Group consecutive notes for the day on a quiet centered line, with stacked
 faces and logos. Open the notes together in a searchable popover. Documents keep their discussion inline.
 
-Chats opens from the project rail. Show team channels and direct conversations, never an automatic
-room per task. On a phone, show the conversation or the list, one at a time. Keep the feed chronological,
-with 34px avatars and 42px navigation rows. Group successive messages from the same person and agent
-up to two minutes apart, stopping at a new day or the unread line. Use local time, preceded by Yesterday
-or the date for older messages. Hover, keyboard focus or a touch menu reveals each message's actions.
+Chats opens from the project rail. Show team channels and direct conversations, never an automatic room
+per task. On a phone, show the conversation or the list, one at a time. Keep the feed chronological, with
+34px avatars and 42px navigation rows. Group successive messages from the same person and agent up to two
+minutes apart, stopping at a new day or the unread line. Use local time, preceded by Yesterday or the date
+for older messages. Hover, keyboard focus or a touch menu reveals each message's actions. On a phone they
+are one sheet named by the message, with the reactions in a row, who gave them and named lines under it.
+However many people reacted, their names scroll in a place of their own and the lines stay in sight. With
+a mouse in a narrow window the signs stay beside the message, and Add reaction opens that sheet. The
+people offered after an @ stay a small list over the input, because the person is typing. A toast stands
+over the input of the conversation, and over the way to its latest message.
 
 Reply quotes a message in the same feed. Reply in thread opens the original and its replies beside
 the feed, or in its place on small screens. Show recent faces, reply count and unread replies below
@@ -202,31 +206,82 @@ to correct and Undo. Before the page saves words others should not read, the car
 and asks. A finished card leaves by itself after 20 seconds unless it is in use. A failed one keeps
 the words and offers Try again and Add as is.
 
+## Phone sheets
+
+At 760px and below, open menus, field choices, sidebar cards, notes, sorting, changes to confirm and
+dialogs from the bottom. Keep the project list on the left for navigation. Use one description of each
+list in `choose.tsx`. A sheet (`sheet.tsx`) fills the width and takes only the height it needs. One line
+at the top names the record, field or project and has the cross, so what the sheet holds repeats
+neither. Leave a grip above the scrolling part and room at the bottom for the home indicator. Buttons
+are at least 40px tall, and a small sign takes touches on 44px.
+
+A sheet stands on its lower edge, and what it holds stays under the finger. A message rides on the upper
+edge, over the grip, and moves nothing as it comes and goes. It grows up to the edge of the window and
+only then down over the heading, where it leaves the cross free. A longer reason scrolls and fades where
+it goes on, so what is being typed stays in sight. In a low window it is a single line above that. In
+sorting the answers stay at the foot, and the task scrolls behind them. Changes to confirm take the whole
+height from the start, and their heading counts what is left. As one is decided, those above it stay where
+they are, at the end of the list too: only the next one may come under the finger. A line over them that is
+no longer needed, such as Accept all, leaves its room. When the list changes by itself, because somebody
+else decided or a refusal brings one back, the change being read stays in place: the one under the
+keyboard, the pointer or the last press, or else the first in sight. The one under the keyboard stays in
+sight as the window turns or shrinks. The list never stands empty while changes are left: once less than
+half of the last one would stay in sight, it fills the window again.
+
+Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A swipe
+down, a tap outside or Escape closes one layer, also when Escape is held, and returns focus to its opener;
+when the page changes, what lay over it goes. Changes to confirm are there again on Back from one of their
+tasks. The second tap of a double tap presses nothing that the first one opened, uncovered or put in its
+place, on the next page either; what stood beside it and has not changed takes a quick press as its own.
+Two quick taps on the same answer in sorting do count as two, for two tasks. Never dismiss a form with
+unsaved words this way: it stays and says why, unless that would take an Undo or a Redo away. After a
+press beside it with a mouse the keyboard is still in its words, and letters typed over anything open never
+reach the input of the page. A name or an address of one line gives way to the cross, though not while
+anything is being saved, and a longer text only to its own Cancel. Keep the form mounted, and the keyboard
+in it, as a window becomes a phone's or grows out of it. Whatever is closed after that gives the focus to
+the button that stands there now. Details without a form stand beside the page again as soon as the window
+has room for them, with the focus on the same line.
+
+Focus the part that scrolls, so keys scroll it, rather than a filter; only search opens with the
+keyboard. Once a search or a filter has it, the sheet is as tall as the window, so the field keeps its
+place whatever it finds. In a narrow window on a computer a sheet answers the keys a menu does: one
+opened by Enter, Space or an arrow starts on its first line, the arrows, Home, End, letters and digits
+move in it, and what is typed, with its spaces, goes to its filter or finds a name. Left and Right go
+along the reactions to a message, Down and Up past them. A card starts on its first line too, and Tab
+goes through it. Any other list with a filter starts in it there. Search opens over details, notes and
+sorting too. While typing, keep the line above the keyboard whether the browser resizes the page or only
+the visible part of it. The sheet itself reaches down behind the keyboard. In a low window that line, or
+the first name a filter finds, comes before the heading, Save, the line with Back and the field for a new
+note. The cross stays, beside what is typed. Where a phone on its side has no room even for the line, the
+field lets go and a message asks to turn the phone.
+
 ## Notes
 
-Notes are private, on a small card at the lower left, beside its button above the person's face; on a
-phone the button is in the top bar. The card opens and closes with its button or its cross, has no pin,
-and is still there after a reload. The page moves only by what the card would cover, so a wide page stays
-where it is. Notes and the sidebar stand together only where both have room, otherwise the sidebar gives
-way until the notes close. Under 1100px without a sidebar there is no room to give and the card lies over
-the page: beside a message, above a question and the agent's cards, and under what is being written, the
-actions for picked rows and the reason of a refusal. Where the page is too narrow or too low for both,
-it goes under the message, the question and the cards too. The columns, or a record on a narrow page,
-take its place for a while and leave its room to the sidebar.
+Notes are private. On a phone the button in the top bar opens a sheet, which closes with half a note
+kept in it and stays closed after a reload. Elsewhere they are a small card at the lower left, beside its
+button above the person's face. The card opens and closes with its button or its cross, has no pin, and is
+still there after a reload. The page moves only by what the card would cover, so a wide page stays where it
+is. Notes and the sidebar stand together only where both have room, otherwise the sidebar gives way until
+the notes close. Under 1100px without a sidebar there is no room to give and the card lies over the page:
+beside a message, above a question and the agent's cards, and under what is being written, the actions for
+picked rows and the reason of a refusal. Where the page is too narrow or too low for both, it goes under
+the message, the question and the cards too. The columns, or a record on a narrow page, take its place for
+a while and leave its room to the sidebar.
 
 ## Unsaved edits
 
-A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or
-an ended session, and opens a list over the page. Never put a notice above the content. A change
-that did not save goes back and says why in the toast, and text that did not save stays in its form.
+A quiet pill in the top bar names what stops edits from saving at all, such as a stopped server or an
+ended session, and opens a list over the page when pressed, never by itself. Never put a notice above
+the content. A change that did not save goes back and says why in the toast, and text that did not save
+stays in its form.
 On a record Save stands above the input from any place of a long text, and a toast on one line with it.
 After a refusal the reason, Copy draft and Retry share a card there, which stands over a toast and quotes
 only the start of long words that someone else saved meanwhile. The line being written keeps clear of all
 that stands above the input, and the page does not move as the keyboard goes there.
-On a phone the toast lies over the open sidebar, and everywhere over the open details of a project or a
-group, which stay open with a word about it while they hold text that is not saved, and no longer.
-Beside a card of the sidebar it moves to the left, and in a narrow window cards and lists end above it, so
-its text and Undo are never covered.
+On a phone the toast rides on the top sheet or sits above the profile in the project list. On a
+computer it moves to the left of an open sidebar card. Never cover its text or Undo. If the person
+tries to dismiss a form or a dialog with unsaved words, keep it open and say why. On a computer that
+stands on the upper edge of the dialog, as on a sheet.
 
 ## Controls
 
@@ -248,7 +303,7 @@ A field that opens with words in it has the caret after them, in sight; later th
 person left it. Keep a visible keyboard focus, a touch path for each action and Escape scoped to the
 innermost open control. Long menus and long messages scroll within the window and long names wrap. Keep
 the submit action visible above the software keyboard. Neither the second press of a double click nor a
-key held down acts on what the first press put there.
+key held down acts on what the first press put there, and Enter held on presses a button once.
 
 Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Group
 To do, In progress, In review and Done first, then Needs decision, Paused and Backlog, then Canceled

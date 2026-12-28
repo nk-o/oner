@@ -31,7 +31,8 @@
 .o-thread > header > button:hover, .o-thread-find button:hover { color: var(--ink); }
 .o-thread > header:has(input) h1 { display: none; }
 .o-thread-find { display: flex; align-items: center; width: 100%; gap: 6px; padding-left: 12px; border-radius: 12px; color: var(--quiet); background: var(--fill1); }
-.o-thread-find input { flex: 1; color: var(--ink); outline: none; }
+.o-thread-find input { flex: 1; align-self: stretch; color: var(--ink); outline: none; }
+.o-sheet .o-thread-find input::-webkit-search-cancel-button { display: none; }
 .o-thread-find:focus-within { box-shadow: 0 0 0 1.5px #8b79cf; background: #fff; }
 .o-thread-empty { display: grid; justify-items: center; gap: 8px; margin: auto; padding-bottom: 60px; color: var(--quiet); font-size: 14px; }
 .o-thread .discussion { display: flex; flex-direction: column; gap: 20px; flex: none; }
@@ -81,3 +82,5 @@
 .o-thread-notes:hover { scrollbar-color: #0003 transparent; }
 .o-thread-notes > p { color: var(--quiet); font-size: 14px; }
 .o-thread-notes .comment { overflow-wrap: anywhere; }
+.o-sheet .o-thread-find { flex: none; min-height: 42px; }
+.o-sheet .o-thread-find button { display: none; }

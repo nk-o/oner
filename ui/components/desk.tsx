@@ -6,7 +6,7 @@ import { letterOf } from './choose';
 import { Modal, overlaid, sending } from './controls';
 import { ActionHistory, type Direction } from './history.mjs';
 import { archived, cap, kept, place, proposalKey, recordKey, recordPath, useProjects, type Choice, type Note, type Pending, type Project, type RecordItem, type Snapshot, type Values } from './model';
-import { change, navigate, post, readSnapshot, saveMine, usePanel, type Mine, type Refusal } from './store';
+import { change, lend, navigate, post, readSnapshot, saveMine, usePanel, type Mine, type Refusal } from './store';
 
 export const day = 864e5;
 export const time = (date?: string | null) => Date.parse(date ?? '') || 0;
@@ -48,6 +48,10 @@ export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - pr
 export type Naming = {from?: string; papers?: RecordItem[]; retry?: string};
 /** `about` names the projects and groups an Undo needs, or the link it takes back, `unsaved` the form whose words it says are not saved. */
 type Toast = {text: string; action?: string; undo?: () => void; redo?: () => void; href?: string; alert?: boolean; pending?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
+/** What a message lets the person take back or make again. A reminder does not take its place. */
+export const offers = (toast?: Toast) => toast?.undo ?? toast?.redo;
+/** Says why a sheet or a dialog stays: words in this form are not saved. */
+export const keep = (desk: Desk | null, unsaved: Element) => { if (!offers(desk?.toast)) desk?.show({text: 'Unsaved changes here', unsaved}); };
 type Move = Pick<Mine & {action: 'next'}, 'after' | 'remove'>;
 type Edit = {item: RecordItem; changes: Values; before: Values; next?: {from: Move; to: Move}};
 type Receipt = {done: Edit[]; problem?: string; retry?: boolean};
@@ -55,22 +59,9 @@ export type Replay = {settings?: string; apply?: (data: Snapshot) => Snapshot; s
 type Action = Receipt & {page: string; record?: Ref; draft?: (undo: boolean) => void; replay?: Record<Direction, Replay>};
 const accountOf = (workspaces: Snapshot['workspaces']) => JSON.stringify(Object.entries(workspaces).map(([scope, w]) => [scope, w.version, w.memberId]).sort());
 type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string; parts?: string[]};
-const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
+export type Desk = ReturnType<typeof useDeskState>;
+export const DeskContext = createContext<Desk>(null!);
 export const useDesk = () => useContext(DeskContext);
-
-/** How tall the message in `place` is while a card lies over it, so that the card ends above the whole of it, with its Undo. */
-export function useToastHeight(place: string, on: boolean) {
-  const {toast} = useDesk(), [tall, set] = useState(0);
-  useLayoutEffect(() => {
-    const box = on && document.querySelector<HTMLElement>(place + ' > .o-toast');
-    if (!box) return set(0);
-    const measure = () => set(box.offsetHeight), size = new ResizeObserver(measure);
-    measure();
-    size.observe(box);
-    return () => size.disconnect();
-  }, [toast, on]);
-  return tall;
-}
 
 const stored = (item: RecordItem, key: string) =>
   key === 'parts' ? item.parts ?? [] : key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;
@@ -148,8 +139,8 @@ function useDeskState() {
   useEffect(() => {
     const form = toast?.unsaved;
     if (!form) return;
-    const watch = new MutationObserver(() => { if (!form.matches('body [data-dirty]') && said.current === toast) show(null); });
-    watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty']});
+    const watch = new MutationObserver(() => { if (!form.matches('body :is([data-dirty],[data-typed])') && said.current === toast) show(null); });
+    watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty', 'data-typed']});
     return () => watch.disconnect();
   }, [toast]);
 
@@ -932,9 +923,10 @@ function useDeskState() {
 
 export function DeskProvider({children}: {children: ReactNode}) {
   const desk = useDeskState(), close = () => desk.setManual('');
+  useLayoutEffect(() => lend(desk));
   return <DeskContext.Provider value={desk}>{children}
     <Modal title="Copy manually" open={!!desk.manual} onClose={close}>
-      <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" readOnly value={desk.manual}
+      <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" data-first="" readOnly value={desk.manual}
         onFocus={event => event.currentTarget.select()}/></label>
         <div className="actions"><button type="button" onClick={close}>Close</button></div></div>
     </Modal>

@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { PanelLeft, StickyNote, X } from 'lucide-react';
 import { Beside, BesideContext, fitsAtFirst, useBesideState, wantedAtFirst } from './beside';
 import { ChatContext, useChatIndex } from './chat-data';
 import { Chats } from './chats';
-import { Modal } from './controls';
-import { DeskProvider, useDesk } from './desk';
+import { Modal, single, turned } from './controls';
+import { DeskContext, DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
 import { ContextMenu } from './menu';
@@ -18,6 +18,7 @@ import { BesideList } from './place';
 import { ProductSwitch } from './product';
 import { Mark } from './rows';
 import { Settings } from './settings';
+import { Phone, Sheet, useSheet } from './sheet';
 import { ShelfProvider, useShelf } from './shelf';
 import { Side, useSideWidth } from './side';
 import { context, leave, load, navigate, usePanel, wake } from './store';
@@ -72,13 +73,13 @@ function Shell() {
   const {grouping} = useView(), wall = place.tab === 'backlog' && grouping === 'columns', size = useSideWidth();
   const chatting = !!chatPage && !address, chats = useChatIndex(chatting);
   // `over`: their button brought the notes back over a page that had taken their place.
-  const [notes, keepNotes] = useState(() => kept('notes') === 'on'), [over, setOver] = useState(false);
-  const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)) || chatting, shown = notes && (!covered || over);
+  // A phone shows them over the whole page, so there nobody meets them on coming back.
+  const phone = useContext(Phone), [notes, keepNotes] = useState(() => !phone && kept('notes') === 'on'), [over, setOver] = useState(false);
+  const covered = covers(wall, useMedia(`(min-width: ${beyond(size.width)}px)`)) || chatting, shown = notes && (!covered || over), noted = useSheet(shown, () => document.querySelector<HTMLElement>('.o-notes-btn'));
   // Notes that are out of sight leave their room to the sidebar.
   const beside = useBesideState(shown && !wall);
   const [drawer, setDrawer] = useState(false);
   const opened = !!address, here = JSON.stringify([place, agents, !!chatPage]);
-  const phone = useMedia('(max-width: 760px)');
   const lost = place.project ? !project : !!place.group && !group;
   const unreachable = usePanel(state => state.lost);
   const loadingMap = !!project?.mapped && !project.map && (place.tab === 'product' || place.tab === 'backlog' && !unreachable);
@@ -96,33 +97,36 @@ function Shell() {
     document.addEventListener('click', hold, true);
     return () => document.removeEventListener('click', hold, true);
   });
+  const showProjects: MouseEventHandler = event => { if (!stays()) { single(event); setDrawer(true); } };
   function setNotes(on: boolean) { kept('notes', on ? 'on' : 'off'); keepNotes(on); setOver(on); }
-  useEffect(() => setOver(false), [wall, page]);
+  // On a phone they go with the page they lay over, also when their button goes with it, as it does for Chats.
+  useEffect(() => { if (phone && notes) setNotes(false); else setOver(false); }, [wall, page]);
   // Picks wait behind a record or Settings; sorting ends as soon as another page opens.
   useEffect(() => clear(), [here]);
   useEffect(() => sort(false), [here, page]);
+  useLayoutEffect(turned, [page]);
   const title = settings !== undefined ? 'Settings' : chatting ? 'Chats' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <ChatContext.Provider value={chats}><BesideContext.Provider value={beside}><div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark} notes={phone ? undefined : {shown, set: setNotes}}/>
     <div className="o-main" role="main" data-chatting={chatting || undefined} data-opened={opened || undefined} data-notes={shown && !covered || undefined} data-beside={docked || undefined}>
-      {chatPage ? <Chats key={chats?.version} url={chatPage} active={chatting && settings === undefined} projects={() => { if (!stays()) setDrawer(true); }}/> : <><div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={() => { if (!stays()) setDrawer(true); }}><PanelLeft size={18}/></button>
+      {chatPage ? <Chats key={chats?.version} url={chatPage} active={chatting && settings === undefined} projects={showProjects}/> : <><div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={showProjects}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
-          {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={() => beside.turn(true)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
+          {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => beside.turn(true, event.currentTarget)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
         <Tabs/><span className="o-to"><Unsaved/>{place.tab === 'product' && project?.mapped ? <ProductSwitch/> : !docked && <People bar/>}
-          {phone && <button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button>}</span></div>
+          {noted && <Sheet label="Notes" open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
+            <Notes close={() => setNotes(false)}/></Sheet>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : !opened && loadingMap ? unreachable ? <div className="o-calm"><h2>Could not load the map</h2><button type="button" className="o-chip" onClick={() => void wake()}>Retry</button></div> : <Skeleton/> : <View aside={docked}/>}</div></div></>}
-      {shown && <Notes close={() => setNotes(false)}/>}
+      {!noted && shown && <Notes close={() => setNotes(false)}/>}
       <RecordPage page={page}>{address && (item ? <OnPage item={item}/> :
         waiting ? <Skeleton/> : <MissingRecord at={address}/>)}</RecordPage>
-      {(opened || place.tab !== 'product' || project && writable.includes(project)) && <Dock toast={!drawer && !carded && !chatting}/>}</div>
+      {(opened || place.tab !== 'product' || project && writable.includes(project)) && <Dock toast={!drawer && !carded && !chatting}/>}
+      {chatting && !drawer && !carded && <Toast/>}</div>
     {!nothing && <Beside/>}{!opened && !chatting && <BesideList/>}
-    {/* The open drawer covers the page, so the message lies over that. */}
-    {(drawer || chatting && !carded) && <Toast/>}
     {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}
-    {sorting && <Sorter/>}
+    <Sorter/>
     <ContextMenu about={id => {
       if (id !== project?.id || opened) {
         if (stays()) return;
@@ -162,15 +166,20 @@ function closeSettings(discard = false) {
   leave();
 }
 
+/** Settings open before the projects are there and stay as those come. A sheet of theirs shows the messages of the desk. */
+function Preferences() {
+  return <DeskContext.Provider value={usePanel(state => state.desk)!}><Modal title="Settings" open={settings !== undefined} onClose={closeSettings}>
+    <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => closeSettings(true)}><X size={18}/></button><Settings/></Modal></DeskContext.Provider>;
+}
+
 function App() {
   const data = usePanel(state => state.data), error = usePanel(state => state.error);
   const value = useMemo(() => data ? context(data) : null, [data]);
-  return <Context.Provider value={value}><Heard/>
+  return <Phone.Provider value={useMedia('(max-width: 760px)')}><Context.Provider value={value}><Heard/>
     {data ? <DeskProvider><ShelfProvider><EventsProvider><Shell/></EventsProvider></ShelfProvider></DeskProvider> :
       error ? <div className="o-calm" role="main"><h1>Could not load projects</h1><a className="o-chip" href={location.href}>Retry</a></div> : <Loading/>}
-    <Modal title="Settings" open={settings !== undefined} onClose={closeSettings}>
-      <button type="button" className="o-act o-leave" aria-label="Close settings" onClick={() => closeSettings(true)}><X size={18}/></button><Settings/></Modal>
-  </Context.Provider>;
+    <Preferences/>
+  </Context.Provider></Phone.Provider>;
 }
 
 createRoot(document.getElementById('app')!).render(<App/>);
