@@ -55,11 +55,11 @@ export const recentFeature = (p: Branch, days: number) => {
 };
 
 export function Feature({part: p, map, lit}: {part: Branch; map?: boolean; lit?: boolean}) {
-  const [open, show] = useState(place.part === p.id), line = useRef<HTMLButtonElement>(null);
+  const [open, show] = useState(place.part === p.id), line = useRef<HTMLButtonElement & HTMLDivElement>(null);
   useLayoutEffect(() => { if (place.part === p.id) line.current?.scrollIntoView({block: 'center'}); }, [p.id]);
   const day = new Date(p.since + 'T00:00'), since = p.since && 'Since ' + day.toLocaleDateString('en', {month: 'long', day: 'numeric', ...(day.getFullYear() !== new Date().getFullYear() && {year: 'numeric'})});
   const said = <>{map ? <b>{p.name}</b> : <span>{p.name}</span>}{recentFeature(p,8) && <small>New</small>}{p.note && <small>{p.note}</small>}</>;
-  if (!map && !p.what) return <div>{said}</div>;
+  if (!map && !p.what) return <div ref={line} data-on={place.part === p.id || undefined}>{said}</div>;
   return <><button ref={line} className={map ? 'l-feat' : undefined} data-on={lit || undefined} aria-expanded={!!p.what && open} onClick={e => p.what ? show(!open) : enter(p, e)}>{said}</button>
     {open && p.what && (map ? <p className="l-about">{p.what} <span>{since}</span></p> : <div className="c-about"><p>{p.what}</p><small>{since}</small></div>)}</>;
 }
@@ -69,7 +69,7 @@ const small = new Set(('a an the and or of to in on at by for with from as is ar
   'и или в во на с со к по из за от до для о об у не ни же ли а но это как что он она они его их ты твой мой мы я можно нельзя может').split(' '));
 const latin = /(?<=..)(?:ies|ied|es|s|(?<!e)e|y|ion|ment)$|(?<=[aeiouy].*)(?:ing|(?<!e)ed)$/;
 const russian = 'ями|ами|ыми|ими|ого|его|ому|ему|ться|ить|ать|ять|еть|ешь|ишь|ает|яет|ует|ют|ут|ат|ят|ит|ет|ил|ал|ов|ев|ей|ой|ий|ый|ая|яя|ое|ее|ые|ие|ых|их|ую|юю|ам|ям|ах|ях|ом|ем|ок|ек|ен|й|ы|и|а|я|о|е|у|ю|ь';
-const ending = new RegExp(`(?<=[а-яё]{3})(?:${russian})$`), further = new RegExp(`(?<=[а-яё]{4})(?:${russian}|л)$|(?<=[а-яё]{2}[бвгджзклмнпрстфхцчшщй])к$`);
+const ending = new RegExp(`(?<=[а-яё]{3})(?:${russian})$`), further = new RegExp(`(?<=[а-яё]{4})(?:${russian}|л|иров|ор)$|(?<=[а-яё]{2}[бвгджзклмнпрстфхцчшщй])к$`);
 function stem(word: string) {
   let was;
   word = word.replace(ending, '');
@@ -80,17 +80,17 @@ const words = (text: string) => (text.normalize().toLowerCase().replaceAll('ё',
 
 function Find({product}: {product: Product}) {
   const [query, find] = useState<string>(history.state?.asked ?? ''), wanted = words(query).filter(word => word.length > 1);
-  const results: {p?: Branch; i?: RecordItem; found: number; named: number; rank: number}[] = [];
+  const results: {p?: Branch; i?: RecordItem; found: number; named: number; exact: number; rank: number}[] = [];
   function check(p?: Branch, i?: RecordItem) {
-    const among = (text: string) => { const list = words(text), stems = new Set(list.map(stem)); return wanted.filter(word => list.some(w => w.startsWith(word)) || stems.has(stem(word))).length; };
-    const found = among(i ? i.title : [p!.name, p!.what, p!.note].join(' '));
-    if (found) results.push({p, i, found, named: among(i?.title ?? p!.name), rank: i ? 0 : p!.features || !p!.parent ? 1 : p!.note ? 2 : 3});
+    const among = (text: string) => { const list = words(text), stems = new Set(list.map(stem)), exact = wanted.filter(word => list.some(w => w.startsWith(word))); return {exact: exact.length, found: wanted.filter(word => exact.includes(word) || stems.has(stem(word))).length}; };
+    const {found, exact} = among(i ? i.title : [p!.name, p!.what, p!.note].join(' '));
+    if (found) results.push({p, i, found, exact, named: among(i?.title ?? p!.name).found, rank: i ? 0 : p!.features || !p!.parent ? 1 : p!.note ? 2 : 3});
   }
   if (wanted.length) {
     for (const p of product.all) check(p);
     for (const i of product.tasks) check(product.parts(i)[0],i);
     // What the product does already answers before what is planned, however well a task is named.
-    results.sort((a,b) => b.found - a.found || Number(!!a.i) - Number(!!b.i) || b.named - a.named || b.rank - a.rank);
+    results.sort((a,b) => b.found - a.found || Number(!!a.i) - Number(!!b.i) || b.named - a.named || b.exact - a.exact || b.rank - a.rank);
   }
   const first = results[0], answer = !first ? 'No, nothing like this' : first.found < wanted.length ? 'Nothing exactly like this, but close' : first.i ? 'Not yet, but it is planned' : first.p!.note ? 'Yes, with a limit' : 'Yes, it can';
   function ask(text: string) { find(text); history.replaceState({...history.state, asked: text}, ''); }

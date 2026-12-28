@@ -115,16 +115,16 @@ function Correct({part, index, close}: {part: Branch; index?: number; close: () 
 function AboutPart({part, project}: {part: Branch; project: Project}) {
   const writable = useWritable(project), {track, failed} = useDesk(), {workspace, fold} = useProjects();
   const courses = {develop: 'Develop', keep: 'Keep as is', leave: 'Leave alone', '': 'None'}, value = part.course ?? '', text = courses[value as keyof typeof courses];
-  const icon = <Compass size={18}/>, days = Math.floor((Date.now() - time(part.checkedAt)) / day);
+  const [more, expand] = useState(false), icon = <Compass size={18}/>, days = Math.floor((Date.now() - time(part.checkedAt)) / day);
   return <><header>{writable && <Flyout label="Edit part" title={part.name} trigger={<button className="o-round" aria-label="Edit part"><Ellipsis size={19}/></button>}>{close => <Correct part={part} close={close}/>}</Flyout>}</header>
     <Named mark={<Sign part={part} size={32}/>} name={part.name}><small>{project.name}</small></Named>
     <Part>{writable ? <Chip named field={{key:'course', label:'Course', icon, value, text, empty:'Course', groups:[Object.entries(courses).map(([value,label]) => ({value,label}))],
       set: next => { if (next !== value) correct(part,project,workspace(project.scope)!.version,track,{course: next || null}).catch(failed); }}}/> :
       <span className="o-line-fact">{icon}<span>Course</span><small>{text}</small></span>}</Part>
-    {(writable || !!part.keep.length) && <Part title="Must stay true"><Few list={part.keep.map((rule,index) => ({...rule,index}))} most={6}>{({text,why,index}) => {
+    {(writable || !!part.keep.length) && <Part title="Must stay true"><Few list={part.keep.map((rule,index) => ({...rule,index}))} most={more ? 20 : 6}>{({text,why,index}) => {
       const rule = <><Check size={16}/><span>{text}{why && <small>{why}</small>}</span></>;
       return writable ? <Flyout key={index} label="Edit rule" title="Must stay true" trigger={<button className="s-rule">{rule}</button>}>{close => <Correct part={part} index={index} close={close}/>}</Flyout> : <div key={index} className="s-rule">{rule}</div>;
-    }}</Few>{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Must stay true" trigger={<Missing label="Add a rule"/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
+    }}</Few>{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Must stay true" trigger={<Missing label="Add a rule" onClick={() => expand(true)}/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
     {!!(part.own.length || part.touched.length) && <Part title="Tasks"><Few list={[...fold(part.own),...fold(part.touched)]} most={4}>{i => <Tie key={i.uuid} href={recordPath(i)} icon={<Status value={i.status} standalone/>}>{i.title}</Tie>}</Few></Part>}
     {part.checkedAt && <p className="s-checked">Compared with the code {days < 1 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}</p>}</>;
 }

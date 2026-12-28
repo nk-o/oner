@@ -144,6 +144,10 @@ test('features answer five ways and take a reader straight to the explanation', 
   await page.goBack();
   assert.equal(await field.inputValue(), 'swiped photo');
   await page.locator('.c-found button:focus').getByText('Image carousel').waitFor();
+  await field.fill('video');
+  await page.locator('.c-found button').first().click();
+  await page.locator('li > [data-on]').getByText('Video slides').waitFor();
+  await page.goBack();
   await field.fill('the');
   await page.locator('.c-tiles').waitFor();
 });
@@ -155,6 +159,9 @@ test('the backlog follows the map, separating secondary work and keeping the par
   assert.deepEqual(await headings.allTextContents(), ['Pages','Cart','Stock','No part']);
   const count = async name => [await page.locator('.o-page .o-section', {has: page.locator('h2 a', {hasText: name})}).locator('.o-row').count(), Number(await page.locator(`.o-beside [title=${name}] small`).innerText())];
   assert.deepEqual([await count('Cart'), await count('Stock')], [[1,1],[2,2]]);
+  const phone = await shop(t, '/backlog', {width: 390});
+  await phone.page.getByRole('button', {name: 'Tasks, 5'}).waitFor();
+  assert.equal(await phone.page.locator('.o-page .o-row').count(), 5);
   await page.locator('.o-beside [title=Cart]').click();
   await page.getByText('Also touches Cart').waitFor();
   assert.match(page.url(), /part=cart/);
