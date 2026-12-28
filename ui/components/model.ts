@@ -125,9 +125,9 @@ export function readLocation() {
   place = {tab: 'today', ...list, ...(list?.project && {project: read?.records.resolveProject(list.project) ?? list.project}),
     ...(list?.group && {group: read?.records.resolveGroup(list.group) ?? list.group})};
   if (place.tab === 'product' && read) {
-    const project = read.records.projectFor(place.project!);
-    if (project?.mapped === undefined) place = {project: place.project, tab: 'today'};
-    else place.view ??= kept('product') === 'features' ? 'features' : 'map';
+    const project = read.records.projectFor(place.project ?? '');
+    if (place.project ? project?.mapped === undefined : !read.records.products.length) place = {project: place.project, tab: 'today'};
+    else if (project) place.view ??= kept('product') === 'features' ? 'features' : 'map';
   }
 }
 const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;
@@ -260,12 +260,15 @@ function readRecords(data: Snapshot) {
     });
   };
   const maps = new Map(data.projects.filter(p => p.mapped && p.map).map(p => [p.id, readMap(p, items)]));
+  // The map of all products holds those with a map of their own, and what is linked with another project.
+  const linked = new Set(data.projects.flatMap(p => (p.related ?? []).filter(projectFor).flatMap(id => [p.id, id])));
+  const products = data.projects.some(p => p.mapped) ? data.projects.filter(p => p.mapped || linked.has(p.id)) : [];
   const byRecord = data.proposals?.length && new Map(items.map(i => [recordKey(i), i]));
   const pending = (data.proposals ?? []).flatMap(p => {
     const item = byRecord && byRecord.get(recordKey(p));
     return item && item.project === p.project ? [{...p,item}] : [];
   });
-  return { ...data, items, originals, maps, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
+  return { ...data, items, originals, maps, products, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 

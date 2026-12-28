@@ -6,6 +6,7 @@ import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid, Tip } from './controls';
 import { Sign } from './glyphs';
 import { ProductView } from './product';
+import { Products } from './products';
 import { age, byPriority, day, idle, lastVisit, open, time, useDesk, waiting, working } from './desk';
 import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
@@ -148,9 +149,9 @@ function History({aside}: {aside: boolean}) {
 const Aside = ({on, children}: {on: boolean; children: ReactNode}) => <div className="o-aside" data-away={on || undefined} inert={on}><div>{children}</div></div>;
 
 export function View({aside}: {aside: boolean}) {
-  const {group, projects, pending} = useProjects();
+  const {project, group, projects, pending} = useProjects();
   const {here, decides, isMe, canEdit, writable} = useDesk(), [review, setReview] = useState<string>();
-  if (place.tab === 'product') return <ProductView/>;
+  if (place.tab === 'product') return project ? <ProductView/> : <Products/>;
   if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
   if (place.tab === 'documents') return <Documents/>;
   if (place.tab === 'history') return <History aside={aside}/>;
@@ -161,9 +162,9 @@ export function View({aside}: {aside: boolean}) {
 }
 
 export function Tabs() {
-  const {project} = useProjects();
-  return <nav className="o-tabs" aria-label="Views">{(Object.keys(tabs) as Tab[]).filter(tab => tab !== 'product' || project?.mapped !== undefined).map(tab =>
-    <a key={tab} href={placePath({...place, tab, part: tab === place.tab ? place.part : undefined, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tabs[tab]}</a>)}</nav>;
+  const {project, group, products} = useProjects(), mapped = project ? project.mapped !== undefined : !group && !!products.length;
+  return <nav className="o-tabs" aria-label="Views">{(Object.keys(tabs) as Tab[]).filter(tab => tab !== 'product' || mapped).map(tab =>
+    <a key={tab} href={placePath({...place, tab, part: tab === place.tab ? place.part : undefined, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tab === 'product' && !project ? 'Products' : tabs[tab]}</a>)}</nav>;
 }
 
 function Deal() {

@@ -52,7 +52,7 @@ but the owner. A group never changes who sees a project.
 A project says which others it uses, each with a few words on what for. The link is kept once, by the one
 that uses the other, which shows it back under Used by. A project never stands in the list twice: what more
 than half of a group's projects use, and at least two, is behind Shared tools at the group's end. Oner works
-that out from the links, so nobody keeps a second list. There is no graph and no kinds of links.
+that out from the links, so nobody keeps a second list. The links have no kinds; Products draws them on one map.
 
 ## The page and its right sidebar
 
@@ -158,10 +158,18 @@ done/total that opens its subtasks, and stays in reach while the row's actions s
 
 ## Product
 
-Product belongs to one team project. Map answers what a task touches. Enter one part at a time,
-with what uses it on the left and what it uses on the right. A few lines show at rest, more on
-pointing or focus. Picking a task leaves only its own in purple. On a phone the neighbours follow
-the part, without lines. Features answers what people can do now, with what limits, and what is
+Products, over all projects, is a map of the products, and Product the map of one. Both are the same
+board (`board.tsx`): cards in columns that fit the window, each with its counts, never a list of
+titles, so that the links stay the thing to see. At rest only the strongest links between neighbours
+are drawn, and the board says so. Pointing at a card previews its links and a press holds them, because
+what it is linked with may stand further down the page. The held card leaves the rest faint: purple
+is what uses it, dark grey what it uses, and each neighbour says in a few words what for. The same
+words stand in the sidebar, where a line goes on to that neighbour; without a sidebar they stand
+under the board, and on a phone, where no lines are drawn, in the card. A second press or the arrow
+opens it, Escape or a press beside lets go. A line never runs behind a card: it takes the gaps between them.
+
+Inside a part, what uses it stands on the left and what it uses on the right. Picking a task leaves
+only what it touches, in purple. Features answers what people can do now, with what limits, and what is
 only planned. The sidebar keeps the course and what must stay true, not instructions for agents.
 
 Where there is a map, the backlog starts grouped by part. A task stands once, under what it is

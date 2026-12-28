@@ -5,7 +5,7 @@ import { isPage } from '../ui/project-model.mjs';
 
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, url = 'http://127.0.0.1/project/paperlane-000000000001';
 let browser;
-async function shop(t, path, {old, readOnly, broken, width = 1280} = {}) {
+async function shop(t, path, {old, readOnly, broken, others = [], width = 1280} = {}) {
   const context = await browser.newContext({viewport: {width, height: 800}, hasTouch: width < 760, reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(4000);
@@ -46,7 +46,7 @@ async function shop(t, path, {old, readOnly, broken, width = 1280} = {}) {
     reads.push(requested);
     if (requested && broken) return route.fulfill({status: 503, json: {error: 'Busy'}});
     const p = {id: project, name: 'Paperlane', scope, shared: true, readOnly, ...(!old && {mapped: map.length, map: requested === project ? map : undefined})};
-    return route.fulfill({json: {projects: [p], items, people: [], me: 'Rae', projectAliases: {}, cloud: 'signed_in',
+    return route.fulfill({json: {projects: [p, ...others], items, people: [], me: 'Rae', projectAliases: {}, cloud: 'signed_in',
       workspaces: {[scope]: {version: 'demo', name: 'Shop', writer: 'Rae', people: ['Rae'], avatars: {}}}}});
   });
   const page = await context.newPage();
@@ -62,7 +62,7 @@ after(() => browser.close());
 test('a level has its own address, also with the keyboard, Escape and browser Back', async t => {
   const {page, reads} = await shop(t, '');
   await page.getByRole('link', {name: 'Product'}).click();
-  await page.locator('[data-node=pages] .m-name').click();
+  await page.locator('[data-node=pages] .b-press').dblclick();
   await page.locator('.l-frame h1').waitFor();
   assert.match(page.url(), /part=pages/);
   await page.locator('[data-node=gallery] .m-name').press('Enter');
@@ -83,7 +83,7 @@ test('a level has its own address, also with the keyboard, Escape and browser Ba
   await page.waitForURL(/part=pages/);
   await page.waitForTimeout(600);
   await page.locator('.l-path').getByText('Paperlane').click();
-  await page.locator('.m-board').waitFor();
+  await page.locator('.b-board').waitFor();
   assert.deepEqual(reads.slice(0,2), [null,project]);
   await page.getByRole('link', {name: 'Today'}).click();
   await page.goto(new URL('/', url).href);
@@ -107,14 +107,17 @@ test('a map that does not come leaves tasks and the backlog in reach', async t =
 
 test('a task shows what it touches; a plan shows its tasks and only what they are about', async t => {
   const {page} = await shop(t, '/product');
-  const lit = () => page.locator('.m-part[data-on]').evaluateAll(list => list.map(e => e.dataset.node));
-  assert.deepEqual(await page.locator('[data-node=cart] .m-task').allInnerTexts(), ['Save a basket']);
-  await page.locator('.m-task').filter({hasText: 'Preview'}).click();
+  const lit = () => page.locator('.b-card[data-on]').evaluateAll(list => list.map(e => e.dataset.node));
+  assert.equal(await page.locator('[data-node=cart] .b-sum').innerText(), '1');
+  await page.locator('[data-node=pages] .b-press').click();
+  await page.locator('.o-beside').getByRole('button', {name: 'Preview a banner'}).click();
   assert.deepEqual(await lit(), ['pages','cart']);
-  await page.locator('path.new:not(.tip)').waitFor({state: 'attached'});
+  await page.locator('.b-board > svg > path.used').waitFor({state: 'attached'});
   await page.getByRole('link', {name: 'Open task'}).waitFor();
   await page.keyboard.press('Escape');
   assert.deepEqual(await lit(), []);
+  await page.getByRole('button', {name: 'Open Pages'}).first().waitFor();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', {name: /Spring/}).click();
   assert.deepEqual(await lit(), ['pages','cart']);
   assert.deepEqual((await page.locator('.o-beside .o-tie').allInnerTexts()).sort(), ['Preview a banner','Save a basket']);
@@ -122,8 +125,69 @@ test('a task shows what it touches; a plan shows its tasks and only what they ar
   await page.locator('.o-beside [title=Spring]:focus').waitFor();
 });
 
+test('a held card keeps its links in words through scrolling, and a line in them goes on to the next card', async t => {
+  const {page, map} = await shop(t, '/product');
+  map.push(...['Mail', 'Search', 'Themes'].map(name => ({id: name.toLowerCase(), name, parent: null, what: '', zone: 'Operations', keep: [], uses: {cart: name + ' reads orders'}})));
+  map.find(p => p.id === 'cart').uses = {stock: 'What is left'};
+  await page.reload();
+  const press = id => page.locator(`[data-node=${id}] .b-press`), near = kind => page.locator(`.b-card[data-near=${kind}]`).evaluateAll(list => list.map(e => e.dataset.node).sort()), lines = () => page.locator('.b-board > svg > path').count();
+  await press('cart').hover();
+  await page.locator('[data-held=peek]').waitFor();
+  await page.mouse.move(2, 400);
+  await page.locator('.b-board:not([data-held])').waitFor();
+  await press('cart').click();
+  await page.setViewportSize({width: 1280, height: 420});
+  await page.locator('.o-page').evaluate(e => e.scrollTo(0, e.scrollHeight));
+  await page.mouse.move(2, 400);
+  await page.waitForTimeout(150);
+  assert.deepEqual([await near('used'), await near('uses'), await lines()], [['mail','pages','search','themes'], ['stock'], 5]);
+  const side = page.locator('.o-beside .b-ends');
+  assert.deepEqual(await side.allInnerTexts().then(list => list.map(text => text.split('\n').map(line => line.trim()).filter(Boolean))), [['Used by','4','Pages','Add to cart','Mail','Mail reads orders','Search','Search reads orders','Themes','Themes reads orders'], ['Uses','1','Stock','What is left']]);
+  await side.getByRole('button', {name: 'Stock'}).click();
+  await page.locator('[data-node=stock][data-me]').waitFor();
+  assert.deepEqual(await near('used'), ['cart']);
+  await page.keyboard.press('Escape');
+  await page.locator('.b-board:not([data-held])').waitFor();
+  // Where nothing stands beside the map, the words go under it, and on a phone into the card.
+  await press('cart').press('Enter');
+  await page.getByRole('button', {name: 'Hide details'}).click();
+  await page.locator('.b-below').getByText('What is left').waitFor();
+  await page.setViewportSize({width: 390, height: 800});
+  await page.locator('[data-node=cart] .b-inside').getByText('What is left').waitFor();
+  await page.setViewportSize({width: 1280, height: 800});
+  await press('cart').press('Enter');
+  await page.waitForURL(/part=cart/);
+});
+
+test('all products stand on one map with what each uses; one without a map stands there only for its links', async t => {
+  const other = (n, name, more) => ({id: `team:${scope}:p-00000000000${n}`, name, scope, shared: true, mapped: 0, ...more});
+  const {page, reads} = await shop(t, '', {others: [other(2, 'Skylark', {mapped: 4, related: [project], usesFor: {[project]: 'Its order page'}}), other(3, 'Icons', {related: []}), other(4, 'Diary', {}), other(5, 'Lantern', {mapped: 2, related: [`team:${scope}:p-000000000003`]})]});
+  await page.goto('http://127.0.0.1/');
+  await page.getByRole('link', {name: 'Products'}).waitFor();
+  const asked = reads.length;
+  await page.getByRole('link', {name: 'Products'}).click();
+  await page.waitForURL(/\/product$/);
+  assert.deepEqual((await page.locator('.b-card b').allInnerTexts()).sort(), ['Icons','Lantern','Paperlane','Skylark']);
+  await page.locator('.b-card', {hasText: 'Paperlane'}).locator('.b-press').click();
+  await page.locator('.o-beside').getByText('Its order page').waitFor();
+  assert.equal(await page.locator('.b-card[data-near=used] b').innerText(), 'Skylark');
+  assert.ok(reads.slice(asked).every(id => !id));
+  await page.locator('.o-beside').getByRole('link', {name: 'Open Paperlane'}).click();
+  await page.waitForURL(/paperlane.*\/product/);
+  await page.locator('[data-node=cart]').waitFor();
+  await page.getByRole('button', {name: 'Up a level'}).click();
+  await page.waitForURL(/\/product$/);
+  await page.reload();
+  await page.locator('.b-card', {hasText: 'Lantern'}).waitFor();
+  const old = await shop(t, '', {old: true});
+  await old.page.goto('http://127.0.0.1/product');
+  await old.page.locator('.o-tabs [aria-current]', {hasText: 'Today'}).waitFor();
+  assert.equal(await old.page.getByRole('link', {name: 'Products'}).count(), 0);
+});
+
 test('on a phone a task picked on the map opens from its own line', async t => {
   const {page} = await shop(t, '/product', {width: 390});
+  await page.locator('[data-node=pages] .b-press').click();
   await page.locator('.m-task').filter({hasText: 'Preview'}).click();
   await page.getByRole('link', {name: 'Open Preview a banner'}).click();
   await page.locator('.o-record :is(h1,[aria-label=Title])').filter({hasText: 'Preview a banner'}).first().waitFor();

@@ -1,18 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, ListChecks, Map as MapIcon, Search } from 'lucide-react';
-import { overlaid, single, Tip } from './controls';
+import { freeEscape } from './board';
+import { single, Tip } from './controls';
 import { day, time, useDesk } from './desk';
 import { Sign } from './glyphs';
 import { ProductMap } from './map';
-import { kept, opened, place, placePath, recordPath, useProjects, type RecordItem } from './model';
+import { kept, place, placePath, recordPath, useProjects, type RecordItem } from './model';
 import { pathName, type Branch, type Product } from './parts';
 import { Status } from './status';
 import { navigate } from './store';
 
 /** Every level is a page of its own. The entry left behind keeps its scroll for the way back. */
 export function enter(p?: Branch, press?: MouseEvent<HTMLElement>, view = place.view) {
-  const href = placePath({...place, view, part: p?.id}), card = press?.currentTarget.closest<HTMLElement>('.m-part,.l-group,.l-feat');
+  const href = placePath({...place, view, part: p?.id}), card = press?.currentTarget.closest<HTMLElement>('.b-card,.l-group,.l-feat');
   if (press) single(press);
   history.replaceState({...history.state, top: document.querySelector('.o-page')?.scrollTop}, '');
   if (!card || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return navigate(href);
@@ -134,8 +135,8 @@ export function ProductView() {
   useEffect(() => {
     if (place.view) kept('product',place.view);
     function key(e: KeyboardEvent) {
-      if (opened || e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing || overlaid() || document.querySelector('.o-dim,[data-dirty]') || (e.target as Element).closest?.('input,textarea,[contenteditable]')) return;
-      if (lit.task || lit.plan) light({});
+      if (!freeEscape(e)) return;
+      if (lit.task || lit.plan) light({node: lit.node});
       else if (part) enter(part.path.at(-2));
     }
     addEventListener('keydown',key);
