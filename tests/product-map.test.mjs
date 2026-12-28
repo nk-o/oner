@@ -14,11 +14,11 @@ async function shop(t, path, {old, readOnly, broken, width = 1280} = {}) {
     {id: 'gallery', name: 'Gallery', parent: 'pages', uses: {cart: 'Add to cart'}},
     {id: 'carousel', name: 'Image carousel', what: 'Swipe between product photos.', parent: 'gallery'},
     {id: 'video', name: 'Video slides', note: 'Pro', parent: 'gallery'},
-    {id: 'cart', name: 'Cart', zone: 'Selling', place: 2},
+    {id: 'cart', name: 'Cart', what: 'Filling in and paying for an order.', zone: 'Selling', place: 2},
     {id: 'checkout', name: 'Checkout', parent: 'cart'},
     {id: 'stock', name: 'Stock', what: 'Keeps the inventory.', zone: 'Operations', place: 3},
     {id: 'reports', name: 'Reports', what: 'Отчеты.', zone: 'Operations', place: 4},
-    {id: 'returns', name: 'Returns', parent: 'cart'},
+    {id: 'returns', name: 'Returns', note: 'Pay in the shop only', parent: 'cart'},
   ].map(p => ({parent: null, what: '', course: null, keep: [], ...p}));
   const items = ['Save a basket', 'Preview a banner', 'Export inventory', 'Other work', 'Name a basket', 'Count a basket'].map((title,n) => ({title, uuid: `item-${n}`, id: `P-${n+1}`,
     scope, project, shared: true, whole: true, description: '', status: 'To do', bucket: 'work', comments: [], kind: 'task', ...(n < 2 && {plan: 'Spring'}), ...(n > 3 && {parentId: 'P-1'}),
@@ -132,7 +132,7 @@ test('on a phone a task picked on the map opens from its own line', async t => {
 test('features answer five ways and take a reader straight to the explanation', async t => {
   const {page} = await shop(t, '/product?view=features');
   const field = page.getByRole('searchbox');
-  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['other work','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can'],['galleries','Yes, it can'],['reporting','Yes, it can'],['can it do reports','Yes, it can'],['inventory','Yes, it can'],['banned','No, nothing like this'],['отчёты','Yes, it can'],['is there a way to export the inventory','Not yet, but it is planned'],['is it possible to have reports','Yes, it can'],['cards','No, nothing like this'],['отчётность','No, nothing like this'],['swiped photo','Yes, it can']]) {
+  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['other work','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['paying','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can'],['galleries','Yes, it can'],['reporting','Yes, it can'],['can it do reports','Yes, it can'],['inventory','Yes, it can'],['banned','No, nothing like this'],['отчёты','Yes, it can'],['is there a way to export the inventory','Not yet, but it is planned'],['is it possible to have reports','Yes, it can'],['cards','No, nothing like this'],['files','No, nothing like this'],['отчётность','No, nothing like this'],['swiped photo','Yes, it can']]) {
     await field.fill(query);
     assert.equal(await page.locator('.c-found b').innerText(), answer);
   }

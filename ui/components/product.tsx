@@ -75,7 +75,7 @@ function stem(word: string) {
   if (/^(?:settings?|news|меню)$/.test(word)) return word.slice(0, 7);
   let was;
   word = word.replace(ending, '');
-  do { was = word; word = word.replace(latin, '').replace(further, '').replace(/(?<=..)([^aeiou])\1$/, '$1').replace(/(?<=[^aeiou])y$/, 'i'); } while (word !== was);
+  do { was = word; word = word.replace(latin, '').replace(further, '').replace(/(?<=..)([^aeioul])\1$|(?<=.{4})l(l)$/, '$1$2').replace(/(?<=[^aeiou])y$/, 'i'); } while (word !== was);
   return word;
 }
 const words = (text: string) => (text.normalize().toLowerCase().replaceAll('ё','е').match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter(word => !small.has(word));
@@ -84,15 +84,16 @@ function Find({product}: {product: Product}) {
   const [query, find] = useState<string>(history.state?.asked ?? ''), wanted = words(query).filter(word => word.length > 1);
   const results: {p?: Branch; i?: RecordItem; found: number; named: number; exact: number; rank: number}[] = [];
   function check(p?: Branch, i?: RecordItem) {
-    const among = (text: string) => { const list = words(text), stems = new Set(list.map(stem)), exact = wanted.filter(word => list.some(w => w.startsWith(word))); return {exact: exact.length, found: wanted.filter(word => exact.includes(word) || stems.has(stem(word))).length}; };
+    const among = (text: string) => { const list = words(text), stems = new Set(list.map(stem)), form = (word: string) => stems.has(stem(word)); return {exact: wanted.filter(word => list.includes(word)).length + wanted.filter(form).length, found: wanted.filter(word => form(word) || list.some(w => w.startsWith(word))).length}; };
     const {found, exact} = among(i ? i.title : [p!.name, p!.what, p!.note].join(' '));
     if (found) results.push({p, i, found, exact, named: among(i?.title ?? p!.name).found, rank: i ? 0 : p!.features || !p!.parent ? 1 : p!.note ? 2 : 3});
   }
   if (wanted.length) {
     for (const p of product.all) check(p);
     for (const i of product.tasks) check(product.parts(i)[0],i);
-    // What the product does already answers before what is planned, however well a task is named.
-    results.sort((a,b) => b.found - a.found || Number(!!a.i) - Number(!!b.i) || b.named - a.named || b.exact - a.exact || b.rank - a.rank);
+    // What the product does already answers before what is planned, however well a task is named. The kind of part goes
+    // before the exact word, so that a group cannot answer for its feature and hide the limit.
+    results.sort((a,b) => b.found - a.found || Number(!!a.i) - Number(!!b.i) || b.named - a.named || b.rank - a.rank || b.exact - a.exact);
   }
   const first = results[0], answer = !first ? 'No, nothing like this' : first.found < wanted.length ? 'Nothing exactly like this, but close' : first.i ? 'Not yet, but it is planned' : first.p!.note ? 'Yes, with a limit' : 'Yes, it can';
   function ask(text: string) { find(text); history.replaceState({...history.state, asked: text}, ''); }
