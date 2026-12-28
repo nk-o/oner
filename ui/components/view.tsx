@@ -57,14 +57,20 @@ export function EventsProvider({children}: {children: ReactNode}) {
   return <Events.Provider value={value}>{children}</Events.Provider>;
 }
 
+/** A subtask stands under what it is about, not inside a main task about something else. */
+export function useApart() {
+  const {product, part, fold} = useProjects(), {grouping} = useView();
+  return (list: RecordItem[]) => [...Map.groupBy(list, i => part ? part.own.includes(i) : grouping === 'part' && product?.parts(i)[0]?.path[0]).values()].flatMap(fold);
+}
+
 type Kindred = {key: string; label: string; icon: (size: number) => ReactNode; count: number};
 /** What the list can be narrowed to. The same kinds stand there for everyone and for one person, who may have none of some. */
 export function useKinds(): Kindred[] {
-  const {items, fold} = useProjects(), {pile, backlog, here} = useDesk(), {grouping, only} = useView(), {done, talk, any} = useEvents();
+  const {items} = useProjects(), {matching, backlog, here} = useDesk(), {grouping, only} = useView(), {done, talk, any} = useEvents(), apart = useApart();
   // Keep the selected switch available to clear even after the last matching record leaves.
   if (place.tab === 'history') return [...(any.done || only === 'done' ? [{key: 'done', label: 'Finished', icon: () => <Status value="Done"/>, count: done.length}] : []), ...(any.talk || only === 'talk' ? [{key: 'talk', label: 'Comments', icon: (size: number) => <Glyph name="comment" size={size}/>, count: talk.length}] : [])];
   if (place.tab !== 'backlog' || grouping === 'columns') return [];
-  const there = new Set(fold(items.filter(i => backlog(i) && here(i))).map(typeOf)), counts = Map.groupBy(pile(backlog), typeOf);
+  const there = new Set(apart(items.filter(i => backlog(i) && here(i))).map(typeOf)), counts = Map.groupBy(apart(matching(backlog)), typeOf);
   return types.filter(t => there.has(t) || t === only).map(t => ({key: t, label: typeNames[t], icon: size => <Kind kind={t} size={size}/>, count: counts.get(t)?.length ?? 0}));
 }
 

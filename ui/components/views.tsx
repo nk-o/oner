@@ -14,7 +14,7 @@ import { pathName } from './parts';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
 import { Toast } from './dock';
-import { Above, sorts, types, useEvents, useView } from './view';
+import { Above, sorts, types, useApart, useEvents, useView } from './view';
 
 const since = Date.now() - lastVisit < 7 * day ? new Date(lastVisit).toLocaleDateString('en', {weekday: 'long'}) : new Date(lastVisit).toLocaleDateString('en', {month: 'long', day: 'numeric'});
 
@@ -54,14 +54,12 @@ function Today() {
 
 /** `aside`: the switches stand in the sidebar, so the list goes without its own. */
 export function Backlog({aside}: {aside: boolean}) {
-  const {project, projectFor, projectLabel, product, part, fold} = useProjects();
+  const {project, projectFor, projectLabel, product, part} = useProjects(), apart = useApart();
   const {matching, pile, backlog, unsorted, sort, chosen, choose} = useDesk();
   const {only: type, by, grouping, pick} = useView();
   const [limit, setLimit] = useState(60);
   const columns = grouping === 'columns', below = useBelow();
-  // A subtask stands under what it is about, not inside a main task about something else.
-  const parts = product?.parts, about = (i: RecordItem) => part ? part.own.includes(i) : grouping === 'part' && parts?.(i)[0]?.path[0];
-  const all = [...Map.groupBy(matching(backlog), about).values()].flatMap(fold), fresh = pile(unsorted);
+  const parts = product?.parts, all = apart(matching(backlog)), fresh = pile(unsorted);
   const shown = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
   const items = part ? shown.filter(i => part.own.includes(i)) : shown, touched = part && shown.filter(i => part.touched.includes(i));
   // The menu, the keyboard and the actions for picked rows must all leave out what the filter hides.
