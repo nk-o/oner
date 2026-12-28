@@ -231,6 +231,15 @@ test('growth counts a change once for each top part and says what stands out; wi
   await page.waitForURL(/part=stock/);
   await page.goBack();
   await page.locator('a.g-row[data-node=stock]:focus').waitFor();
+  const news = page.locator('.o-beside a', {hasText: 'Image carousel'});
+  await news.press('Enter');
+  await page.waitForURL(/part=carousel/);
+  await page.goBack();
+  await page.locator('.o-beside a:focus', {hasText: 'Image carousel'}).waitFor();
+  // An address that names a part opens the part, whichever view was left last.
+  await page.goto(url + '/product?part=cart');
+  await page.locator('.l-frame h1', {hasText: 'Cart'}).waitFor();
+  await page.goto(url + '/product?view=growth');
   await page.getByRole('button', {name: 'Up a level'}).click();
   await page.waitForURL(/\/product\?view=growth$/);
   assert.deepEqual(await rows(), [['Paperlane', '13 changes in 12 weeks, 7 this week', '12 changes in 4 weeks', '2 new', '4 planned']]);
@@ -299,6 +308,17 @@ test('on a phone a pressed card stays under the finger, and a task picked in it 
   await page.goBack();
   await page.locator('.b-board').waitFor();
   assert.equal(await scroll(), left);
+  // The words of a held card are folded on the way back, and the card itself is in sight.
+  await page.locator('[data-node=cart] .b-press').tap();
+  await page.locator('[data-node=cart] .b-inside').waitFor();
+  await page.locator('.b-inside').evaluate(e => { e.closest('.o-page').scrollTop += e.getBoundingClientRect().bottom - 130; });
+  await page.getByRole('button', {name: 'Show details'}).click();
+  await page.getByRole('button', {name: 'Open Cart'}).last().click();
+  await page.locator('.l-frame h1', {hasText: 'Cart'}).waitFor();
+  await page.goBack();
+  await page.locator('.b-board').waitFor();
+  const {y: top, height} = await page.locator('[data-node=cart]').boundingBox();
+  assert.ok(top + height > 100 && top < 420, `${top}`);
 });
 
 test('on a phone a part is corrected over its details, and a new name is not lost by accident', async t => {

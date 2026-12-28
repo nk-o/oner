@@ -46,12 +46,15 @@ export function useArrival(path: string[]) {
     if (path.length || place.view === 'growth' || kept('product') === 'growth') kept('product', place.view);
     const {top, wide, pressed} = history.state ?? {}, free = known && document.activeElement === document.body;
     const find = (at: string) => page.querySelector<HTMLElement>(at);
-    const back = free && up && from && (pressed && find(`a[data-node="${CSS.escape(pressed)}"]`) || find(`button[data-node="${CSS.escape(deepest!)}"],a[data-node="${CSS.escape(from)}"],[data-node="${CSS.escape(from)}"] button`));
+    const same = pressed && document.querySelector<HTMLElement>(`a[data-node="${CSS.escape(pressed)}"]`);
+    const back = free && up && from && (same || find(`button[data-node="${CSS.escape(deepest!)}"],a[data-node="${CSS.escape(from)}"],[data-node="${CSS.escape(from)}"] button`));
     // After this the board measures itself and may stand in other columns, and only then the page has its height.
     queueMicrotask(() => {
       if (top) page.scrollTop = top;
-      // In another width the place kept shows something else.
-      if (back && wide !== page.clientWidth) back.closest('[data-node]')!.scrollIntoView({block: 'nearest'});
+      if (!back) return;
+      // In another window, or once unfolded words are folded again, the place kept shows something else. Where what was pressed is not there any more, the page stays.
+      const card = back.closest('[data-node]')!, box = card.getBoundingClientRect(), view = page.getBoundingClientRect(), lost = box.bottom < view.top || box.top > view.bottom;
+      if (wide !== page.clientWidth || lost && (same || !pressed)) card.scrollIntoView({block: 'nearest'});
     });
     if (free) (back || find('.l-frame h1,.x-center h1') || find(':is(.x-map,.x-growth) :is(button,a)'))?.focus({preventScroll: true});
   }, []);

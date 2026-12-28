@@ -157,7 +157,7 @@ function OfProduct({project}: {project: Project}) {
   return <>{part ? <AboutPart key={part.id} part={part} project={project}/> : <><header/><Named mark={<Mark id={project.id}/>} name={project.name} link={location.href}>{project.readOnly && <small>Read only</small>}</Named></>}
     {!!questions.length && <Part title="Waiting on you">{questions.map(i => <Asked key={i.uuid} item={i} shown={asked === i.uuid} show={on => ask(on ? i.uuid : '')}/>)}</Part>}
     {!part && <AtWork/>}{ends && place.view === 'map' && <Base {...ends} of="parts"/>}<Plans project={project}/>
-    {!!latest.length && <Part title="New this week"><Few list={latest} most={4}>{p => <Tie key={p.id} icon={<Sign part={p.path[0]}/>} onClick={leave} href={placePath({...place,view:'features',part:p.id})}>{p.name}</Tie>}</Few></Part>}
+    {!!latest.length && <Part title="New this week"><Few list={latest} most={4}>{p => <Tie key={p.id} icon={<Sign part={p.path[0]}/>} node={'new ' + p.id} onClick={leave} href={placePath({...place,view:'features',part:p.id})}>{p.name}</Tie>}</Few></Part>}
     {!part && !!product?.loose.length && <Part><Tie icon="back" href={placePath({...place,tab:'backlog',part:'none'})} end={product.loose.length}>Not on the map</Tie></Part>}</>;
 }
 

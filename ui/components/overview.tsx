@@ -116,8 +116,8 @@ export function useOutOfSight(item: RecordItem) {
 }
 
 /** A line that leads somewhere: its sign and its name, under it what is said about it, and at the end how much there is. */
-export const Tie = ({icon, href, children, out, note, end, title, onClick}: {icon: GlyphName | ReactNode; href: string; children: ReactNode; out?: boolean; note?: ReactNode; end?: ReactNode; title?: string; onClick?: MouseEventHandler<HTMLElement>}) =>
-  <a className="o-tie" href={href} title={title} onClick={onClick} {...out && {target: '_blank', rel: 'noreferrer'}}><i className="o-ic">{typeof icon === 'string' ? <Glyph name={icon as GlyphName} size={17}/> : icon}</i><span>{children}{note && <small>{note}</small>}</span>{end !== undefined && <small>{end}</small>}</a>;
+export const Tie = ({icon, href, children, out, note, end, title, node, onClick}: {icon: GlyphName | ReactNode; href: string; children: ReactNode; out?: boolean; note?: ReactNode; end?: ReactNode; title?: string; node?: string; onClick?: MouseEventHandler<HTMLElement>}) =>
+  <a className="o-tie" data-node={node} href={href} title={title} onClick={onClick} {...out && {target: '_blank', rel: 'noreferrer'}}><i className="o-ic">{typeof icon === 'string' ? <Glyph name={icon as GlyphName} size={17}/> : icon}</i><span>{children}{note && <small>{note}</small>}</span>{end !== undefined && <small>{end}</small>}</a>;
 
 export function Ties({item}: {item: RecordItem}) {
   const {original, originals, projects} = useProjects(), {pulls, sessions} = results(original ?? item);

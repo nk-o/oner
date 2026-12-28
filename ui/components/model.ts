@@ -131,7 +131,8 @@ export function readLocation() {
   if (place.tab === 'product' && read) {
     const project = read.records.projectFor(place.project ?? '');
     if (place.project ? project?.mapped === undefined : !read.records.products.length) place = {project: place.project, tab: 'today'};
-    else place.view ??= (project ? ['growth', 'features'] as const : ['growth'] as const).find(view => view === kept('product')) ?? 'map';
+    // Growth has no level inside a part, and all products have no Features.
+    else place.view ??= (!project ? ['growth'] as const : place.part ? ['features'] as const : ['growth', 'features'] as const).find(view => view === kept('product')) ?? 'map';
     if (place.view === 'growth' && !read.records.growing(project)) place.view = 'map';
   }
 }
