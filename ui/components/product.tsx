@@ -65,15 +65,17 @@ export function Feature({part: p, map, lit}: {part: Branch; map?: boolean; lit?:
 }
 
 // The search answers yes or no, so a word counts in any of its forms: "deliveries" finds "delivery", "загрузить" finds "загрузка".
-const small = new Set(('a an the and or of to in on at by for with from as is are be it its this that them they can could do does no not my your you we i how what ' +
-  'и или в во на с со к по из за от до для о об у не ни же ли а но это как что он она они его их ты твой мой мы я можно нельзя может').split(' '));
-const latin = /(?<=..)(?:ies|ied|es|s|(?<!e)e|y|ion|ment)$|(?<=[aeiouy].*)(?:ing|(?<!e)ed)$/;
-const russian = 'ями|ами|ыми|ими|ого|его|ому|ему|ться|ить|ать|ять|еть|ешь|ишь|ает|яет|ует|ют|ут|ат|ят|ит|ет|ил|ал|ов|ев|ей|ой|ий|ый|ая|яя|ое|ее|ые|ие|ых|их|ую|юю|ам|ям|ах|ях|ом|ем|ок|ек|ен|й|ы|и|а|я|о|е|у|ю|ь';
-const ending = new RegExp(`(?<=[а-яё]{3})(?:${russian})$`), further = new RegExp(`(?<=[а-яё]{4})(?:${russian}|л|иров|ор)$|(?<=[а-яё]{2}[бвгджзклмнпрстфхцчшщй])к$`);
+const small = new Set(('a an the and or of to in on at by for with from as is are be it its this that them they can could do does no not my your you we i how what where when which who there have has any way ' +
+  'и или в во на с со к по из за от до для о об у не ни же ли а но это как что он она они его их ты твой мой мы я можно нельзя может есть где когда какой какая какие умеет при').split(' '));
+const russian = 'ями|ами|ыми|ими|ого|его|ому|ему|ться|ить|ать|ять|еть|ешь|ишь|ает|яет|ует|ют|ут|ят|ит|ет|ил|ал|ов|ев|ей|ой|ий|ый|ая|яя|ое|ее|ые|ие|ых|их|ую|юю|ам|ям|ах|ях|ом|ем|ок|ек|ен|й|ы|и|а|я|о|е|у|ю|ь';
+const latin = /(?<=..[^su])s$|(?<=pay|.{4})ment$|(?<=[aeiouy].*)(?:ing|(?<!e)ed)$|(?<=.{4}[st])ion$|(?<=.{3}[vw])al$|(?<=...if)(?:y|i|icat)$|(?<=.{4})at$|(?<=.{5}[^aeiou])(?:y|ie)$|(?<=..)(?<!e)e$/;
+const ending = new RegExp(`(?<=[а-я]{3})(?:${russian})$`), further = new RegExp(`(?<=[а-я]{4})(?:${russian}|л|ан|ац|ир|иров|ор)$|(?<=[а-я]{2}[бвгджзклмнпрстфхцчшщй])к$`);
 function stem(word: string) {
+  // These would end as "set", "new" and the stem of "менять".
+  if (/^(?:settings?|news|меню)$/.test(word)) return word.slice(0, 7);
   let was;
   word = word.replace(ending, '');
-  do { was = word; word = word.replace(latin, '').replace(further, '').replace(/(?<=..)([^aeiou])\1$/, '$1'); } while (word !== was);
+  do { was = word; word = word.replace(latin, '').replace(further, '').replace(/(?<=..)([^aeiou])\1$/, '$1').replace(/(?<=[^aeiou])y$/, 'i'); } while (word !== was);
   return word;
 }
 const words = (text: string) => (text.normalize().toLowerCase().replaceAll('ё','е').match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter(word => !small.has(word));
