@@ -65,10 +65,10 @@ export function Feature({part: p, map, lit}: {part: Branch; map?: boolean; lit?:
 }
 
 // The search answers yes or no, so a word counts in any of its forms: "deliveries" finds "delivery", "загрузить" finds "загрузка".
-const small = new Set(('a an the and or of to in on at by for with from as is are be it its this that them they can could do does no not my your you we i how what where when which who there have has any way ' +
-  'и или в во на с со к по из за от до для о об у не ни же ли а но это как что он она они его их ты твой мой мы я можно нельзя может есть где когда какой какая какие умеет при').split(' '));
+const small = new Set(('a an the and or of to in on at by for with from as is are be it its this that them they can could do does no not my your you we i how what where when which who there have has any way possible ' +
+  'и или в во на с со к по из за от до для о об у не ни же ли а но это как что он она они его их ты твой мой мы я можно нельзя может есть где когда какой какая какие умеет при возможно возможность').split(' '));
 const russian = 'ями|ами|ыми|ими|ого|его|ому|ему|ться|ить|ать|ять|еть|ешь|ишь|ает|яет|ует|ют|ут|ят|ит|ет|ил|ал|ов|ев|ей|ой|ий|ый|ая|яя|ое|ее|ые|ие|ых|их|ую|юю|ам|ям|ах|ях|ом|ем|ок|ек|ен|й|ы|и|а|я|о|е|у|ю|ь';
-const latin = /(?<=..[^su])s$|(?<=pay|.{4})ment$|(?<=[aeiouy].*)(?:ing|(?<!e)ed)$|(?<=.{4}[st])ion$|(?<=.{3}[vw])al$|(?<=...if)(?:y|i|icat)$|(?<=.{4})at$|(?<=.{5}[^aeiou])(?:y|ie)$|(?<=..)(?<!e)e$/;
+const latin = /(?<=..[^su])s$|(?<=pay|.{4})ment$|(?<=[aeiouy].*)(?:ing|(?<!e)ed)$|(?<=.{4}[st])ion$|(?<=.{3}[vw])al$|(?<=...if)(?:y|i|icat)$|(?<=.{5})at$|(?<=.{5}[^aeiou])(?:y|ie)$|(?<=..)(?<!e)e$/;
 const ending = new RegExp(`(?<=[а-я]{3})(?:${russian})$`), further = new RegExp(`(?<=[а-я]{4})(?:${russian}|л|ан|ац|ир|иров|ор)$|(?<=[а-я]{2}[бвгджзклмнпрстфхцчшщй])к$`);
 function stem(word: string) {
   // These would end as "set", "new" and the stem of "менять".
@@ -97,7 +97,7 @@ function Find({product}: {product: Product}) {
   const first = results[0], answer = !first ? 'No, nothing like this' : first.found < wanted.length ? 'Nothing exactly like this, but close' : first.i ? 'Not yet, but it is planned' : first.p!.note ? 'Yes, with a limit' : 'Yes, it can';
   function ask(text: string) { find(text); history.replaceState({...history.state, asked: text}, ''); }
   return <><div className="c-hero"><h1 tabIndex={-1}>What can {product.project.name} do?</h1><label className="c-find"><Search className="i"/>
-    <input type="search" aria-label="Search features" placeholder="Search features and planned work…" value={query} onChange={e => ask(e.target.value)}/></label></div>
+    <input type="search" maxLength={100} aria-label="Search features" placeholder="Search features and planned work…" value={query} onChange={e => ask(e.target.value)}/></label></div>
     {wanted.length ? <div className="c-found"><p role="status"><b>{answer}</b></p>{results.slice(0,6).map(({p,i}) =>
       <button key={i ? 'task:' + i.uuid : p!.id} data-node={i ? undefined : p!.id} onClick={e => i ? navigate(recordPath(i)) : enter(p, e)}>{i ? <Status value={i.status} standalone/> : <Sign part={p}/>}
         <span>{i?.title ?? p!.name}<small>{i ? pathName(p) ?? 'Not on the map' : pathName(p!.path.at(-2)) || product.project.name}</small></span><small>{i ? 'Planned' : p!.note}</small></button>)}</div> :
