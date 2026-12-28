@@ -12,8 +12,11 @@ import { pathName, type Branch, type Product } from './parts';
 import { Status } from './status';
 import { navigate } from './store';
 
-/** The entry left behind keeps its scroll for the way back. */
-export const leave = () => history.replaceState({...history.state, top: document.querySelector('.o-page')?.scrollTop}, '');
+/** The entry left behind keeps its scroll, the width it was seen in and what was pressed for the way back. */
+export const leave = (press?: MouseEvent<HTMLElement>) => {
+  const page = document.querySelector('.o-page');
+  history.replaceState({...history.state, top: page?.scrollTop, wide: page?.clientWidth, pressed: press?.currentTarget.dataset.node}, '');
+};
 
 /** Every level is a page of its own. */
 export function enter(p?: Branch, press?: MouseEvent<HTMLElement>, view = place.view) {
@@ -39,18 +42,18 @@ export function useArrival(path: string[]) {
     const from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
     const page = document.querySelector<HTMLElement>('.o-page')!, known = !!left;
     left = path;
-    const {top} = history.state ?? {};
+    // What was on screen last opens next time. Over all products there are no Features, so the map there does not put them out of mind.
+    if (path.length || place.view === 'growth' || kept('product') === 'growth') kept('product', place.view);
+    const {top, wide, pressed} = history.state ?? {}, free = known && document.activeElement === document.body;
+    const find = (at: string) => page.querySelector<HTMLElement>(at);
+    const back = free && up && from && (pressed && find(`a[data-node="${CSS.escape(pressed)}"]`) || find(`button[data-node="${CSS.escape(deepest!)}"],a[data-node="${CSS.escape(from)}"],[data-node="${CSS.escape(from)}"] button`));
     // After this the board measures itself and may stand in other columns, and only then the page has its height.
     queueMicrotask(() => {
       if (top) page.scrollTop = top;
-      if (!known || document.activeElement !== document.body) return;
-      const back = up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],a[data-node="${CSS.escape(from)}"],[data-node="${CSS.escape(from)}"] button`);
-      if (back) {
-        const card = back.closest('[data-node]')!, box = card.getBoundingClientRect(), view = page.getBoundingClientRect();
-        if (top === undefined || box.bottom < view.top || box.top > view.bottom) card.scrollIntoView({block: 'nearest'});
-      }
-      (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>(':is(.x-map,.x-growth) :is(button,a)'))?.focus({preventScroll: true});
+      // In another width the place kept shows something else.
+      if (back && wide !== page.clientWidth) back.closest('[data-node]')!.scrollIntoView({block: 'nearest'});
     });
+    if (free) (back || find('.l-frame h1,.x-center h1') || find(':is(.x-map,.x-growth) :is(button,a)'))?.focus({preventScroll: true});
   }, []);
 }
 
@@ -59,7 +62,7 @@ export function ProductSwitch() {
   const views = (['map','growth','features'] as const).filter(view => view === 'map' || (view === 'growth' ? growing(project) : project)), on = views.find(view => view === place.view) ?? 'map';
   return views.length > 1 && <div className="f-two" role="group" aria-label="Product view">{views.map(view => {
     const label = {map: 'Map', growth: 'Growth', features: 'Features'}[view];
-    return <Tip key={view} label={label}><button aria-label={label} aria-pressed={view === on} onClick={() => { kept('product', view); enter(view === 'growth' ? undefined : part, undefined, view); }}>
+    return <Tip key={view} label={label}><button aria-label={label} aria-pressed={view === on} onClick={() => enter(view === 'growth' ? undefined : part, undefined, view)}>
       {view === 'map' ? <MapIcon size={18}/> : view === 'growth' ? <ChartNoAxesColumn size={18}/> : <ListChecks size={19}/>}</button></Tip>;
   })}</div>;
 }
@@ -147,7 +150,6 @@ export function ProductView() {
   const {project, product, part} = useProjects(), {lit, light, writable, copy} = useDesk();
   useArrival([project!.id, ...part?.path.map(p => p.id) ?? []]);
   useEffect(() => {
-    if (place.view) kept('product',place.view);
     function key(e: KeyboardEvent) {
       if (!freeEscape(e)) return;
       if (lit.task || lit.plan) light({node: lit.node});

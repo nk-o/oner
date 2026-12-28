@@ -131,8 +131,8 @@ export function readLocation() {
   if (place.tab === 'product' && read) {
     const project = read.records.projectFor(place.project ?? '');
     if (place.project ? project?.mapped === undefined : !read.records.products.length) place = {project: place.project, tab: 'today'};
-    else place.view ??= (project ? ['growth', 'features'] as const : ['growth'] as const).find(view => view === kept('product')) ?? (project && 'map');
-    if (place.view === 'growth' && !read.records.growing(project)) place.view = project && 'map';
+    else place.view ??= (project ? ['growth', 'features'] as const : ['growth'] as const).find(view => view === kept('product')) ?? 'map';
+    if (place.view === 'growth' && !read.records.growing(project)) place.view = 'map';
   }
 }
 const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;

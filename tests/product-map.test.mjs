@@ -160,6 +160,12 @@ test('a held card keeps its links in words through scrolling, and a line in them
   const board = await page.locator('.b-board').boundingBox();
   await page.mouse.click(board.x - 10, board.y + 200);
   await page.locator('.b-board:not([data-held=pin])').waitFor();
+  // Opened from a held card, a part has the keyboard on its title.
+  await press('cart').click();
+  await press('cart').press('Enter');
+  await page.locator('.l-frame h1:focus').waitFor();
+  await page.goBack();
+  await page.locator('.b-board').waitFor();
   // Where nothing stands beside the map, the words go under it, and on a phone into the card.
   await press('cart').press('Enter');
   await page.getByRole('button', {name: 'Hide details'}).click();
@@ -180,7 +186,7 @@ test('all products stand on one map with what each uses; one without a map stand
   await page.getByRole('link', {name: 'Products'}).waitFor();
   const asked = reads.length;
   await page.getByRole('link', {name: 'Products'}).click();
-  await page.waitForURL(/\/product$/);
+  await page.waitForURL(/\/product\?view=map$/);
   assert.deepEqual((await page.locator('.b-card b').allInnerTexts()).sort(), ['Icons','Lantern','Paperlane','Skylark']);
   await page.locator('.b-card', {hasText: 'Paperlane'}).locator('.b-press').click();
   await page.locator('.o-beside').getByText('Its order page').waitFor();
@@ -190,7 +196,7 @@ test('all products stand on one map with what each uses; one without a map stand
   await page.waitForURL(/paperlane.*\/product/);
   await page.locator('[data-node=cart]').waitFor();
   await page.getByRole('button', {name: 'Up a level'}).press('Enter');
-  await page.waitForURL(/\/product$/);
+  await page.waitForURL(/\/product\?view=map$/);
   await page.locator('.b-card', {hasText: 'Paperlane'}).locator('button:focus').waitFor();
   await page.reload();
   await page.locator('.b-card', {hasText: 'Lantern'}).waitFor();
@@ -218,7 +224,11 @@ test('growth counts a change once for each top part and says what stands out; wi
   assert.match(await page.locator('.g-notes > *').first().innerText(), /11 of the 12 changes in the last 4 weeks/);
   await page.locator('.g-notes a', {hasText: 'change together'}).click();
   await page.waitForURL(/part=stock/);
-  // Back, the keyboard goes on from the row of the part.
+  // Back, the keyboard goes on from what was pressed: the sentence or the row, though both lead to one part.
+  await page.goBack();
+  await page.locator('.g-notes a:focus', {hasText: 'change together'}).waitFor();
+  await page.locator('a.g-row[data-node=stock]').press('Enter');
+  await page.waitForURL(/part=stock/);
   await page.goBack();
   await page.locator('a.g-row[data-node=stock]:focus').waitFor();
   await page.getByRole('button', {name: 'Up a level'}).click();
@@ -230,6 +240,15 @@ test('growth counts a change once for each top part and says what stands out; wi
   await page.getByRole('link', {name: 'Products'}).click();
   await page.locator('a.g-row', {hasText: 'Paperlane'}).click();
   await page.waitForURL(/\/product\?view=growth$/);
+  // Back leaves Growth for the map it was opened from.
+  await page.goto(url.replace(/project.*/, 'product?view=map'));
+  await page.locator('.b-board').waitFor();
+  await page.goto(url.replace(/project.*/, 'product'));
+  await page.locator('.b-board').waitFor();
+  await page.getByRole('button', {name: 'Growth'}).click();
+  await page.locator('a.g-row').first().waitFor();
+  await page.goBack();
+  await page.locator('.b-board').waitFor();
   // A held part may go inside another while it is looked at.
   await page.goto(url + '/product?view=map');
   await page.locator('[data-node=stock] .b-press').click();

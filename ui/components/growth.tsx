@@ -28,7 +28,7 @@ export function activity({project, top, byId, links}: Product) {
     });
   }
   const linked = new Set(links.flatMap(({from, to}) => [from.path[0].id + ' ' + to.path[0].id, to.path[0].id + ' ' + from.path[0].id]));
-  const together = [...pairs].filter(([key, {a, b, close}]) => close > 4 && close >= .4 * Math.min(alone.get(a)!, alone.get(b)!) && !linked.has(key)).map(([, pair]) => pair).sort((x, y) => y.times - x.times);
+  const together = [...pairs].filter(([key, {a, b, close}]) => close > 4 && close >= .4 * Math.min(alone.get(a)!, alone.get(b)!) && !linked.has(key)).map(([, pair]) => pair).sort((x, y) => y.close - x.close).slice(0, 2).sort((x, y) => y.times - x.times);
   return {weeks, together, all, lost};
 }
 
@@ -64,7 +64,7 @@ function notes({top}: Product, {weeks, together, all, lost}: ReturnType<typeof a
     const quiet = count - 1 - Math.max(weeks.get(p)!.findLastIndex(Boolean), from);
     if (from >= 0 && quiet > 3 && list.length < 3) list.push({icon: <Hourglass/>, text: <>{open(p)} tasks wait in <b>{p.name}</b></>, detail: `Nothing changed there for ${quiet} weeks`, to: p});
   }
-  for (const {a, b, times} of together.slice(0, 2)) list.push({icon: <CircleDashed/>, text: <><b>{a.name}</b> and <b>{b.name}</b> change together</>, detail: `${times} times in ${count} weeks, and the map has no link between them`, to: sum(weeks.get(a)!) < sum(weeks.get(b)!) ? a : b});
+  for (const {a, b, times} of together) list.push({icon: <CircleDashed/>, text: <><b>{a.name}</b> and <b>{b.name}</b> change together</>, detail: `${times} times in ${count} weeks, and the map has no link between them`, to: sum(weeks.get(a)!) < sum(weeks.get(b)!) ? a : b});
   if (sum(all) > 7 && share(lost, sum(all)) > .3) list.push({icon: <MapIcon/>, text: 'Much of the work is outside the map', detail: `${lost} of the ${sum(all)} changes in ${count} weeks belong to no part`});
   return list;
 }
@@ -76,6 +76,6 @@ export function ProductGrowth({product}: {product: Product}) {
   return <Growth rows={product.top.map(p => ({key: p.id, sign: <Sign part={p}/>, name: p.name, weeks: life.weeks.get(p)!, fresh: fresh.get(p)?.length ?? 0, planned: planned.get(p)!, href: to(p)}))}>
     <Path product={product}/>{!!out.length && <><h2>What stands out</h2><div className="g-notes">{out.map(({icon, text, detail, to: p}, n) => {
       const said = <>{icon}<span>{text}<small>{detail}</small></span></>;
-      return p ? <a key={n} href={to(p)} onClick={leave}>{said}<ArrowRight/></a> : <div key={n}>{said}</div>;
+      return p ? <a key={n} data-node={'note ' + n} href={to(p)} onClick={leave}>{said}<ArrowRight/></a> : <div key={n}>{said}</div>;
     })}</div></>}</Growth>;
 }
