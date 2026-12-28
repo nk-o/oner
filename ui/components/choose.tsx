@@ -3,7 +3,7 @@ import { createContext, Fragment, useContext, useRef, useState, type KeyboardEve
 import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
 import { Tip } from './controls';
-import { Sheet, useSheet } from './sheet';
+import { lines, Sheet, useSheet } from './sheet';
 import type { Field, Option } from './fields';
 import { InSidebar, leftOf } from './flyout';
 import { Glyph, type GlyphName } from './glyphs';
@@ -16,12 +16,13 @@ export function Options({label, trigger, children, position, state, popup, final
   label: string; trigger?: ReactElement; children?: ReactNode; position?: Menu.Positioner.Props; state?: [boolean, (open: boolean) => void];
   popup?: Ref<HTMLDivElement>; finalFocus?: Menu.Popup.Props['finalFocus']; className?: string; field?: Field; keys?: boolean; tip?: string;
 }) {
-  const own = useState(false), [open, set] = state ?? own, pick = useContext(Pick);
+  const own = useState(false), [open, set] = state ?? own, pick = useContext(Pick), opener = useRef<HTMLButtonElement>(null);
   const name = 'menu o-menu ' + className, list = (query: string) => <>{children}{field && <Choices field={field} query={query}/>}</>;
-  if (useSheet(open)) return <Sheet label={label} trigger={trigger} open={open} setOpen={set} finalFocus={finalFocus} keys={event => steer(event, pick ? () => set(false) : undefined)}>
+  const back = () => (typeof finalFocus === 'function' ? finalFocus('') : finalFocus ?? true) === true ? opener.current : null;
+  if (useSheet(open, back)) return <Sheet label={label} trigger={trigger} button={opener} open={open} setOpen={set} finalFocus={finalFocus} keys={event => steer(event, pick ? () => set(false) : undefined)}>
     <Pick.Provider value={() => { set(false); pick?.(); }}><div className={name} ref={popup} data-inner={pick ? '' : undefined} data-find={field?.find || undefined}>{list('')}</div></Pick.Provider>
   </Sheet>;
-  const button = trigger && <Menu.Trigger render={trigger}/>;
+  const button = trigger && <Menu.Trigger ref={opener} render={trigger}/>;
   const menu = (query: string) => <Menu.Root modal={false} open={open} onOpenChange={set}>
     {button && tip ? <Tip label={tip} disabled={open}>{button}</Tip> : button}
     <Menu.Portal><Menu.Positioner className="overlay" sideOffset={6} collisionPadding={12} {...position}>
@@ -72,8 +73,10 @@ let typed = '', last = 0, list: Element;
 function steer(event: Pressed, leave?: () => void) {
   const sheet = event.currentTarget, from = event.target as HTMLElement, writes = from instanceof HTMLInputElement;
   if (from.closest('.o-sheet') !== sheet) return;
-  const rows = [...sheet.querySelectorAll<HTMLElement>('.option:not(:disabled)')], at = rows.indexOf(from), goes = list === sheet && event.timeStamp - last < 750;
-  const to = {ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, ...(!writes && {Home: 0, End: -1})}[event.key];
+  const rows = [...sheet.querySelectorAll<HTMLElement>(lines)], at = rows.indexOf(from), goes = list === sheet && event.timeStamp - last < 750;
+  // Left and Right go along the signs, which come first, Down and Up past them.
+  const signs = from.closest('.o-chat-signs')?.querySelectorAll('button').length ?? 0;
+  const to = {ArrowDown: Math.max(at + 1, signs), ArrowUp: signs ? -1 : Math.max(at, 0) - 1, ...(!!signs && {ArrowRight: (at + 1) % signs, ArrowLeft: (at || signs) - 1}), ...(!writes && {Home: 0, End: -1})}[event.key];
   if (to !== undefined) {
     event.preventDefault();
     rows.at(to % rows.length)?.focus();
@@ -88,7 +91,7 @@ function steer(event: Pressed, leave?: () => void) {
     const letter = event.key.toLowerCase(), more = goes && typed !== letter, start = Math.max(0, more ? at : at + 1);
     if (letter === ' ') event.preventDefault();
     [typed, last, list] = [more ? typed + letter : letter, event.timeStamp, sheet];
-    [...rows.slice(start), ...rows.slice(0, start)].find(row => row.querySelector(':scope > span')?.textContent.toLowerCase().startsWith(typed))?.focus();
+    [...rows.slice(start), ...rows.slice(0, start)].find(row => (row.ariaLabel ?? row.querySelector(':scope > span')?.textContent)?.toLowerCase().startsWith(typed))?.focus();
   }
 }
 

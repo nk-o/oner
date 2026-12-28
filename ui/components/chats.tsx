@@ -1,5 +1,4 @@
 import { useContext, useEffect, useRef, useState, type MouseEventHandler } from 'react';
-import { flushSync } from 'react-dom';
 import { ArrowLeft, AtSign, Bookmark, Hash, ListChecks, MessagesSquare, PanelLeft, Plus, Search, X } from 'lucide-react';
 import { ChatContext, chatPath, replyCount, roomLabel, useChat, type History, type Room } from './chat-data';
 import { Conversation } from './conversation';
@@ -28,8 +27,9 @@ function StartChat({direct, close}: {direct: boolean; close: () => void}) {
     const {room} = await call(peer ? {action: 'direct', peer} : {action: 'channel', name: name.trim(), operation});
     await refresh();
     if (!form.current || location.href !== address) return;
-    // The form stays while it goes away, and with a name in it the page would load anew.
-    flushSync(() => { edit(''); close(); });
+    // The form stays with its name while it goes away, and what counts as not saved would load the page anew.
+    form.current.removeAttribute('data-dirty');
+    close();
     navigate(chatPath(room.id));
   });
   return <form ref={form} className="o-chat-form" data-dirty={dirty} data-typed={dirty} onSubmit={e => { e.preventDefault(); if (!direct || people?.length === 1) void start(direct ? people![0].id : undefined); }}>

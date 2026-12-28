@@ -117,10 +117,10 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
   const name = (id: string) => names.get(id) ?? 'Former member';
   const today = new Date(), yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  const touch = useMedia('(hover: none)'), opener = useSheetButton(), [asked, ask] = useState<Message>(), [card, lay] = useState<number>();
+  const touch = useMedia('(hover: none)'), opener = useSheetButton(), [asked, ask] = useState<Message>(), [card, lay] = useState<number>(), from = useRef<Element>(null);
   const about = messages.find(m => m.id === asked?.id);
   // What is open on a message stays through a turn of the phone, in the frame it was opened in.
-  const phone = useSheet(!!about || messages.some(m => m.id === card));
+  const phone = useSheet(!!about || messages.some(m => m.id === card), () => from.current?.querySelector<HTMLElement>('[aria-label="Message actions"]'));
   const branch = (m: Message) => !root && !m.thread ? chatPath(m.room, undefined, m.id) : undefined;
   const mine = (m: Message, sign: string) => !!team?.memberId && !!m.reactions[sign]?.includes(team.memberId);
   const who = (m: Message, sign: string) => m.reactions[sign]?.map(name).join(', ');
@@ -133,7 +133,7 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
     m.text && {label: 'Create task', icon: <Glyph name="add" size={19}/>, run: () => create(m)},
   ].filter(one => !!one); };
   // The two buttons that open more. On a phone each of them opens that one sheet.
-  const opens = (m: Message, label: string, icon: ReactNode) => <button type="button" className="o-act" aria-label={label} {...phone && {...opener, onClick: () => ask(m), 'data-popup-open': asked?.id === m.id || undefined}}>{icon}</button>;
+  const opens = (m: Message, label: string, icon: ReactNode) => <button type="button" className="o-act" aria-label={label} {...phone && {...opener, 'data-popup-open': asked?.id === m.id || undefined}} onClick={event => { from.current = event.currentTarget.closest('article') ?? from.current; if (phone) ask(m); }}>{icon}</button>;
   const signs = (m: Message, close?: () => void) => { const smile = opens(m, 'Add reaction', <HugeiconsIcon icon={SmilePlusIcon} size={18}/>); return <div role="group" aria-label="Message actions" className="o-chat-tools">
     {phone ? <Tip label="Add reaction">{smile}</Tip> : <Options label="Reactions" tip="Add reaction" className="o-chat-emoji" position={{align: 'end'}} trigger={smile}>
       {Object.entries(emoji).map(([sign, label]) => <Act key={sign} icon={<span>{sign}</span>} label={who(m, sign) || label} active={mine(m, sign)} run={() => { close?.(); react(m, sign); }}/>)}</Options>}
@@ -171,7 +171,7 @@ export function ChatFeed({messages, scope, firstUnread, root, beside, reply, rea
     {phone && <Options label={about ? `${name(about.author)}: ${about.text.slice(0, 200) || 'Shared a task'}` : ''} className="o-chat-do" state={[!!about, () => ask(undefined)]}>{about && <>
       <div role="group" aria-label="Reactions" className="o-chat-signs">{Object.entries(emoji).map(([sign, label]) =>
         <button key={sign} type="button" aria-label={label} aria-pressed={mine(about, sign)} onClick={() => { ask(undefined); react(about, sign); }}>{sign}</button>)}
-        {Object.keys(about.reactions).map(sign => who(about, sign) && <p key={sign}><span>{sign}</span>{who(about, sign)}</p>)}</div>
+        <div>{Object.keys(about.reactions).map(sign => who(about, sign) && <p key={sign}><span>{sign}</span>{who(about, sign)}</p>)}</div></div>
       {does(about).map(({label, icon, run}) => <Act key={label} icon={icon} label={label} run={run}/>)}</>}</Options>}
   </>;
 }
@@ -222,7 +222,7 @@ export function ChatComposer({room, thread, scope, draft, change, submit, busy}:
   }
   const clear = (key: 'task' | 'reply') => { change({...draft, [key]: undefined}); input.current?.focus({preventScroll: true}); };
   const preview = (key: 'task' | 'reply', icon: ReactNode, body: ReactNode) => <div className="o-chat-preview">{icon}<span>{body}</span>
-    <button type="button" disabled={busy} aria-label={key === 'task' ? 'Remove task' : 'Cancel reply'} className="o-act" onClick={() => clear(key)}><X size={15}/></button>
+    <button type="button" disabled={busy} aria-label={key === 'task' ? 'Remove task' : 'Cancel reply'} className="o-act" onClick={event => { single(event); clear(key); }}><X size={15}/></button>
   </div>;
   return <form className="o-composer o-chat-compose" aria-busy={busy} onSubmit={event => {
     event.preventDefault();
@@ -265,7 +265,7 @@ export function ChatComposer({room, thread, scope, draft, change, submit, busy}:
       <Popover.Portal><Popover.Positioner className="overlay" anchor={input} side="top" align="start" sideOffset={12} collisionPadding={12}>
         <Popover.Popup className="menu o-menu o-chat-mentions" role="listbox" id={list} aria-label="Mention someone" initialFocus={false} finalFocus={false} onMouseDown={event => event.preventDefault()}>
           {matches.map((member, i) => <div className="option" role="option" id={list + i} key={member.id} aria-selected={selected === member} data-highlighted={selected === member || undefined}
-            onClick={() => insert(member)}><i className="o-ic"><Initial name={member.name} scope={scope}/></i><span>{member.name}</span></div>)}
+            onClick={event => { single(event); insert(member); }}><i className="o-ic"><Initial name={member.name} scope={scope}/></i><span>{member.name}</span></div>)}
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>

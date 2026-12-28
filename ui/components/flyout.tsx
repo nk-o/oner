@@ -24,7 +24,7 @@ export function Flyout({label, trigger, title, note, className = '', children}: 
   const [open, set] = useState(false), {stays} = useShelf(), line = useRef<HTMLButtonElement>(null), popup = useRef<HTMLDivElement>(null);
   const name = 'o-pop o-flyout ' + className;
   const content = typeof children === 'function' ? children(() => set(false)) : children;
-  if (useSheet(open)) return <Sheet label={title ?? label} trigger={trigger} open={open} setOpen={on => { if (!on || !stays()) set(on); }}>
+  if (useSheet(open, () => line.current)) return <Sheet label={title ?? label} trigger={trigger} button={line} open={open} setOpen={on => { if (!on || !stays()) set(on); }}>
     <div className={name} tabIndex={-1}>{note && <small>{note}</small>}{content}</div></Sheet>;
   // The message with the Undo of what was changed there lies outside, and a press on it must not close the card.
   const said = (event: Event) => [event.target, (event as FocusEvent).relatedTarget].some(at => at instanceof Element && at.closest('.o-toast'));

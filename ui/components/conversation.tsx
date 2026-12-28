@@ -7,6 +7,7 @@ import { Modal, Refused, sending, useHeight, useSend } from './controls';
 import { useDesk } from './desk';
 import { useProjects } from './model';
 import { desktop } from './settings-desktop';
+import { useHeld } from './sheet';
 import { navigate } from './store';
 
 type Cursor = {before?: number; after?: number; around?: number};
@@ -16,7 +17,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   const {call, member, refresh, scope, version} = useChat(), {copy, show} = useDesk(), {cloudUrl} = useProjects();
   const key = draftKey(version, room.id, thread);
   const [draft, edit] = useState(() => readDraft(key)), {busy, error, send} = useSend({aside: true});
-  const [create, open] = useState<Message>(), unread = useRef(thread ? undefined : room.firstUnread);
+  const [create, open] = useState<Message>(), asked = useHeld(!!create, create), unread = useRef(thread ? undefined : room.firstUnread);
   const [page, set] = useState<History>(), [loading, wait] = useState(false);
   const [failure, fail] = useState<{message: string; cursor: Cursor; updating: boolean}>();
   const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true), write = useRef<HTMLDivElement>(null);
@@ -277,6 +278,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       <Refused error={error}/>
       <ChatComposer room={room} thread={thread} scope={scope} draft={draft} change={change} busy={busy || !!thread && !page} submit={submit}/>
     </div>
-    <Modal title="Create task" open={active && !!create} onClose={() => { if (!sending() && !document.querySelector('.o-chat-form[data-dirty]')) open(undefined); }}>{create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}</Modal>
+    <Modal title="Create task" open={active && !!create} onClose={() => { if (!sending() && !document.querySelector('.o-chat-form[data-dirty]')) open(undefined); }}
+      finalFocus={() => feed.current?.querySelector<HTMLElement>(`[data-message="${asked?.id}"] [aria-label="Message actions"]`)}>{create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}</Modal>
   </>;
 }

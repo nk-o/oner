@@ -1,5 +1,5 @@
 import { Popover } from '@base-ui/react/popover';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sheet, useSheet } from './sheet';
 import { ChevronDown } from 'lucide-react';
 import { Icon, type IconName } from './icons';
@@ -29,7 +29,7 @@ function useIssues(): Issue[] {
 export function Unsaved() {
   const issues = useIssues();
   const label = issues.length === 1 ? issues[0].label : issues.length ? issues.length + ' problems' : '';
-  const [open, set] = useState(false), sheet = useSheet(open);
+  const [open, set] = useState(false), opener = useRef<HTMLButtonElement>(null), sheet = useSheet(open, () => opener.current);
   // The next problem does not open the list by itself.
   useEffect(() => { if (!label) set(false); }, [label]);
   const trigger = label ? <button type="button" className="unsaved" data-danger="" aria-label={label}>
@@ -48,8 +48,8 @@ export function Unsaved() {
           </li>)}</ul>
   return <>
     <span className="sr-only" role="status">{label}</span>
-    {trigger && (sheet ? <Sheet label={label} trigger={trigger} open={open} setOpen={set}><div className="unsaved-list">{list}</div></Sheet> : <Popover.Root>
-      <Popover.Trigger render={trigger}/>
+    {trigger && (sheet ? <Sheet label={label} trigger={trigger} button={opener} open={open} setOpen={set}><div className="unsaved-list">{list}</div></Sheet> : <Popover.Root>
+      <Popover.Trigger ref={opener} render={trigger}/>
       <Popover.Portal><Popover.Positioner className="overlay" sideOffset={8} collisionPadding={12}>
         <Popover.Popup className="unsaved-list" aria-label={label}>{list}</Popover.Popup>
       </Popover.Positioner></Popover.Portal>

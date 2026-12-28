@@ -1742,4 +1742,6 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-chat-signs { display: grid; grid-template-columns: repeat(8,1fr); padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .o-chat-signs button { justify-content: center; height: 44px; padding: 0; border-radius: 12px; font-size: 22px; }
 .o-chat-signs button[aria-pressed=true] { background: #eeeafc; box-shadow: inset 0 0 0 1px #6b54b536; }
-.o-chat-signs p { grid-column: 1 / -1; display: flex; gap: 10px; margin: 0; padding: 4px 12px 0; font-size: 14px; line-height: 20px; color: var(--quiet); overflow-wrap: anywhere; }
+/* However many people reacted, the lines under their names stay in sight. */
+.o-chat-signs > div { grid-column: 1 / -1; max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
+.o-chat-signs p { display: flex; gap: 10px; margin: 0; padding: 4px 12px 0; font-size: 14px; line-height: 20px; color: var(--quiet); overflow-wrap: anywhere; }

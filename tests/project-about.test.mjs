@@ -652,6 +652,13 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
   assert.equal(await note.evaluate(e => e.selectionStart), 8);
   await page.setViewportSize({ width: 390, height: 844 });
   await button('Close').tap();
+  // A menu closed on its side gives the focus to the button that stands there now.
+  const sort = page.getByRole('button', { name: /^Sort and group/ });
+  await sort.tap();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.keyboard.press('Escape');
+  await focused(sort);
 
   // As a tablet is turned upright, the picture chosen for a logo stays, and words begun in the sidebar. With none there the keyboard stays on the page.
   await page.setViewportSize({ width: 1133, height: 744 });

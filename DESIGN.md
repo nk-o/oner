@@ -166,7 +166,8 @@ per task. On a phone, show the conversation or the list, one at a time. Keep the
 minutes apart, stopping at a new day or the unread line. Use local time, preceded by Yesterday or the date
 for older messages. Hover, keyboard focus or a touch menu reveals each message's actions. On a phone they
 are one sheet named by the message, with the reactions in a row, who gave them and named lines under it.
-With a mouse in a narrow window the signs stay beside the message, and Add reaction opens that sheet. The
+However many people reacted, their names scroll in a place of their own and the lines stay in sight. With
+a mouse in a narrow window the signs stay beside the message, and Add reaction opens that sheet. The
 people offered after an @ stay a small list over the input, because the person is typing. A toast stands
 over the input of the conversation, and over the way to its latest message.
 
@@ -209,19 +210,21 @@ first one opened, uncovered or put in its place, on the next page either. Two qu
 answer in sorting do count as two, for two tasks. Never dismiss a form with unsaved words this way: it
 stays and says why, unless that would take an Undo or a Redo away. A name or an address of one line gives
 way to the cross, though not while anything is being saved, and a longer text only to its own Cancel. Keep
-the form mounted, and the keyboard in it, as a window becomes a phone's or grows out of it. Details
-without a form stand beside the page again as soon as the window has room for them.
+the form mounted, and the keyboard in it, as a window becomes a phone's or grows out of it. Whatever is
+closed after that gives the focus to the button that stands there now. Details without a form stand beside
+the page again as soon as the window has room for them.
 
 Focus the part that scrolls, so keys scroll it, rather than a filter; only search opens with the keyboard.
 Once a search or a filter has it, the sheet is as tall as the window, so the field keeps its place
 whatever it finds. In a narrow window on a computer a sheet answers the keys a menu does: one opened by
 Enter, Space or an arrow starts on its first line, the arrows, Home, End, letters and digits move in it,
-and what is typed, with its spaces, goes to its filter or finds a name. Any other list with a filter
-starts in it there. Search opens over details, notes and sorting too. While typing, keep the line above
-the keyboard whether the browser resizes the page or only the visible part of it. The sheet itself reaches
-down behind the keyboard. In a low window that line comes before Save, the line with Back and the field
-for a new note, and where a phone on its side has no room even for it, the field lets go and a message
-asks to turn the phone.
+and what is typed, with its spaces, goes to its filter or finds a name. Left and Right go along the
+reactions to a message, Down and Up past them. Any other list with a filter starts in it there. Search
+opens over details, notes and sorting too. While typing, keep the line above the keyboard whether the
+browser resizes the page or only the visible part of it. The sheet itself reaches down behind the
+keyboard. In a low window that line comes before Save, the line with Back and the field for a new note,
+and where a phone on its side has no room even for it, the field lets go and a message asks to turn the
+phone.
 
 ## Notes
 
@@ -270,7 +273,7 @@ A field that opens with words in it has the caret after them, in sight; later th
 person left it. Keep a visible keyboard focus, a touch path for each action and Escape scoped to the
 innermost open control. Long menus and long messages scroll within the window and long names wrap. Keep
 the submit action visible above the software keyboard. Neither the second press of a double click nor a
-key held down acts on what the first press put there.
+key held down acts on what the first press put there, and Enter held on presses a button once.
 
 Keep a status's name beside its icon in pickers and details, and to screen readers elsewhere. Group
 To do, In progress, In review and Done first, then Needs decision, Paused and Backlog, then Canceled

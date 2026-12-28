@@ -189,6 +189,11 @@ test('task tabs preserve edits, group adjacent notes and search their full text 
   await page.locator('.comment strong', { hasText: 'receipts' }).waitFor();
   await find.press('Escape');
   await page.waitForFunction(() => document.activeElement.ariaLabel === 'Search discussion');
+  // The second click on its cross does not open it anew.
+  await page.getByRole('button', { name: 'Search discussion' }).click();
+  await page.getByRole('button', { name: 'Close search' }).dblclick();
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Search discussion');
+  assert.equal(await find.count(), 0);
   await discussion.press('ArrowLeft');
   assert.equal(await task.getAttribute('aria-selected'), 'true');
   assert.equal(new URL(page.url()).hash, '');
@@ -508,17 +513,35 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   assert.deepEqual([box.x, box.width, box.y + box.height], [0, 390, 844]);
   // It says who reacted, and stays as the phone turns.
   await about.getByText('Ben, Rae').waitFor();
-  for (const [width, height] of [[844, 390], [390, 844]]) {
+  const turn = async (width, height) => {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  for (const [width, height] of [[844, 390], [390, 844]]) {
+    await turn(width, height);
     assert.ok(await about.isVisible(), `at ${width}px`);
   }
   await about.getByRole('button', { name: 'Love' }).tap();
   await about.waitFor({ state: 'detached' });
   assert.deepEqual(reactions, [[1, '❤️', true]]);
-  // Its lines close it before what they open comes. A title typed there outlives a stray tap and goes with the cross.
+  // Closed on its side, what was opened upright gives the focus to the button that stands there now.
+  for (const opened of [page.getByRole('dialog', { name: 'Create task' }), about]) {
+    await more.tap();
+    if (opened !== about) await about.getByRole('button', { name: 'Create task' }).tap();
+    await opened.waitFor();
+    await turn(844, 390);
+    await page.keyboard.press('Escape');
+    await sheets.waitFor({ state: 'detached' });
+    assert.equal(await focused(), 'Message actions', String(opened));
+    await turn(390, 844);
+  }
+  // The keys go along the reactions and past them. Its lines close it before what they open comes. A title typed there outlives a stray tap and goes with the cross.
   await more.press('Enter');
-  await page.waitForFunction(() => document.activeElement.textContent === 'Reply');
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Like');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await focused(), 'Love');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await focused(), 'Reply');
   await about.getByRole('button', { name: 'Create task' }).tap();
   await about.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement.ariaLabel === 'Task title');
@@ -536,6 +559,18 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   await sheets.waitFor({ state: 'detached' });
   assert.equal(await focused(), 'Message #General');
   await page.locator('.o-chat-preview', { hasText: 'T-1 · One header' }).waitFor();
+  // The second tap on what goes away over the input leaves the keyboard in it.
+  const input = page.getByRole('textbox', { name: 'Message #General' });
+  await input.press('@');
+  for (const gone of [page.getByRole('option', { name: 'Ben' }), page.getByRole('button', { name: 'Remove task' })]) {
+    const box = await gone.boundingBox(), at = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.touchscreen.tap(...at);
+    await gone.waitFor({ state: 'detached' });
+    await page.touchscreen.tap(...at);
+    assert.equal(await focused(), 'Message #General');
+  }
+  assert.equal(await input.inputValue(), '@Ben ');
+  await input.fill('');
   // The field of a search stays where it is, whatever it finds.
   await page.getByRole('button', { name: 'Search this chat' }).tap();
   const search = sheets.getByRole('searchbox');
@@ -552,8 +587,8 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   const refusal = page.locator('.o-toast[role=alert]:visible');
   await refusal.waitFor();
   await sheets.waitFor({ state: 'detached' });
-  const [said, input] = [await refusal.boundingBox(), await page.locator('.o-chat-compose').boundingBox()];
-  assert.ok(said.y > 0 && said.y + said.height <= input.y, JSON.stringify([said, input]));
+  const [said, composer] = [await refusal.boundingBox(), await page.locator('.o-chat-compose').boundingBox()];
+  assert.ok(said.y > 0 && said.y + said.height <= composer.y, JSON.stringify([said, composer]));
   // Nor does a list with a filter bring the keyboard.
   await page.goto(new URL('/chats', origin).href);
   await page.getByRole('button', { name: 'New direct message' }).tap();
@@ -724,9 +759,16 @@ test('subtasks fold into their main task, which counts every level and lists the
   assert.equal(await page.locator('.o-part').innerText(), 'Part of Main task');
   await page.locator('.o-part').click();
   await page.waitForURL('**/local/task/S-1/main-task');
-  // On a phone the list lies over the page, so it gives way to the subtask picked from it. The way back ends on what opened the list.
-  await page.setViewportSize({ width: 390, height: 844 });
+  // As the window narrows the list stays, and then gives the focus to the button that stands there now.
   await page.goto(origin + '?project=personal&tab=backlog');
+  await progress.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.ok(await lines.first().isVisible());
+  await page.keyboard.press('Escape');
+  await lines.first().waitFor({ state: 'detached' });
+  assert.ok(await progress.evaluate(e => e === document.activeElement));
+  // On a phone the list lies over the page, so it gives way to the subtask picked from it. The way back ends on what opened the list.
   await progress.press('Enter');
   await lines.first().press('Enter');
   await page.waitForURL('**/local/task/S-2/open-part');
@@ -1786,8 +1828,8 @@ for (const size of [{ width: 1440, height: 800 }, { width: 390, height: 667 }]) 
   });
 }
 
-test('a double click answers one question, not the next one that takes its place', chromiumTest, async t => {
-  const { page, writes } = await deskPage(t, { width: 1280, height: 870 });
+test('a double click presses only what stood there at first, not what takes its place', chromiumTest, async t => {
+  const { page, writes, items } = await deskPage(t, { width: 1280, height: 870 });
   await page.goto(origin);
   const answer = page.locator('.o-page .o-replies .o-chip').first();
   await answer.waitFor();
@@ -1799,6 +1841,12 @@ test('a double click answers one question, not the next one that takes its place
   await answer.click();
   await page.waitForTimeout(200);
   assert.deepEqual(writes.map(w => w.uuid), ['u-A-2', 'u-A-3']);
+  // Nor does it open the task that comes under the pointer as a folded list opens.
+  for (let n = 0; n < 40; n++) items.push({ ...items[3], id: 'C-' + n, uuid: 'u-C-' + n, title: 'Later task ' + n });
+  await page.goto(origin + '?tab=backlog');
+  await page.locator('.o-page').getByRole('button', { name: / more$/ }).dblclick();
+  await page.locator('.o-page').getByRole('button', { name: 'Show fewer' }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/backlog');
 });
 
 for (const [where, cloudUrl, words] of [['on this computer', undefined, 'Oner isn’t answering'], ['on Oner Cloud', '', 'No connection to Oner']]) test('a change the server never took goes back and says why ' + where, chromiumTest, async t => {
@@ -1858,10 +1906,11 @@ test('in a narrow window a keyboard goes through a sheet as through a menu', chr
     lines.push(await line());
   }
   assert.deepEqual(lines, ['Do next', 'Drop', 'Do next', 'Mark done', 'Status', 'To do', 'Status']);
-  // What is typed goes to the field that finds, and without a word there Enter picks nothing.
+  // Held on, Enter presses nothing in what it opened. What is typed goes to the field that finds, and without a word there Enter picks nothing.
   for (const name of ['More', 'Plan']) {
-    await page.getByRole('button', { name, exact: name === 'More' }).last().press('Enter');
-    await risen(name);
+    await page.getByRole('button', { name, exact: name === 'More' }).last().focus();
+    for (let i = 0; i < 2; i++) { await page.keyboard.down('Enter'); await risen(name); }
+    await page.keyboard.up('Enter');
   }
   const find = page.getByRole('searchbox', { name: 'Find: Plan' });
   await find.press('Enter');

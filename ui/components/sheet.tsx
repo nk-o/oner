@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type MouseEventHandler, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type MouseEventHandler, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { X } from 'lucide-react';
 import { Toast } from './dock';
-import { byKey, sending, single, worked } from './controls';
+import { byKey, sending, single } from './controls';
 import { offers, useDesk } from './desk';
 import { settings } from './model';
 import { useShelf } from './shelf';
@@ -16,10 +16,15 @@ export function useSheetButton() {
   return useContext(Phone) ? {'aria-haspopup': 'dialog' as const, onClickCapture: remember} : undefined;
 }
 
-/** Changing the frame around an open form would unmount its fields halfway through a turn of the phone. */
-export function useSheet(open: boolean) {
-  const phone = useContext(Phone), frame = useRef(phone);
+/** Changing the frame around an open form would unmount its fields halfway through a turn of the phone. Closed after one, it has another `button`, and Base UI gives the focus back to the one that is gone. */
+export function useSheet(open: boolean, button?: () => HTMLElement | null | undefined) {
+  const phone = useContext(Phone), frame = useRef(phone), was = useRef(open), other = was.current && !open && frame.current !== phone;
   if (!open) frame.current = phone;
+  useLayoutEffect(() => {
+    was.current = open;
+    const to = other && document.activeElement === document.body && button?.();
+    if (to) queueMicrotask(() => to.focus({preventScroll: true}));
+  });
   return frame.current;
 }
 
@@ -30,12 +35,15 @@ export function useHeld<T>(open: boolean, now: T) {
   return held.current;
 }
 
+/** What the keys of a menu go through in a sheet: its lines, and the signs in a row above them. */
+export const lines = ':is(.option,.o-chat-signs button):not(:disabled)';
+
 // A field whose list comes and goes under it with every letter.
 const seeks = '[type=search],[role=searchbox]';
 
 /** The grip stays outside the scrollable part. One that is `headed` has a line of its own at the top, with its own way out. */
-export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
-  label: string; trigger?: ReactElement; open: boolean; setOpen: (on: boolean) => void; children: ReactNode;
+export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...shown}: {
+  label: string; trigger?: ReactElement; button?: RefObject<HTMLButtonElement | null>; open: boolean; setOpen: (on: boolean) => void; children: ReactNode;
   headed?: boolean; finalFocus?: Drawer.Popup.Props['finalFocus']; keys?: Drawer.Popup.Props['onKeyDown'];
 }) {
   // Settings are one page, whichever part of them the address names.
@@ -98,7 +106,7 @@ export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
     for (const form of words) form.removeAttribute('data-dirty');
     setOpen(on);
   }}>
-    {trigger && <Drawer.Trigger render={trigger} onKeyDown={keys && (event => {
+    {trigger && <Drawer.Trigger ref={button} render={trigger} onKeyDown={keys && (event => {
       // As the button of a menu does. In a menu the arrows go on to the next line.
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' || event.currentTarget.matches('.option')) return;
       event.preventDefault();
@@ -107,8 +115,7 @@ export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
     <Drawer.Portal><Drawer.VirtualKeyboardProvider>
       <Drawer.Backdrop forceRender className="o-veil"/>
       <Drawer.Viewport className="o-tray">
-        {/* What changes in the sheet under the finger is not for the second tap either. */}
-        <Drawer.Popup ref={popup} className="o-sheet" onKeyDown={keys} onClickCapture={event => single(event, worked(event.target))} onFocus={({target, currentTarget}) => {
+        <Drawer.Popup ref={popup} className="o-sheet" onKeyDown={keys} onFocus={({target, currentTarget}) => {
           // It stays in its place from then on: the sheet is as tall as the window, whatever it finds.
           if (currentTarget.contains(target) && target.matches(seeks)) currentTarget.toggleAttribute('data-tall', true);
         }} onTouchStart={({target}) => {
@@ -123,7 +130,7 @@ export function Sheet({trigger, open, setOpen, finalFocus, keys, ...shown}: {
           // Without any of these the part that scrolls has the focus, so the keys of a computer scroll it.
           const body = popup.current!.querySelector<HTMLElement>('.settings-scroll,.o-deal,.o-thread-notes') ?? popup.current!.children[2] as HTMLElement;
           const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ??
-            (keys ? keyed.current && body.querySelector<HTMLElement>('.option:not(:disabled)') : matchMedia('(hover: hover)').matches && popup.current!.querySelector<HTMLElement>(seeks));
+            (keys ? keyed.current && body.querySelector<HTMLElement>(lines) : matchMedia('(hover: hover)').matches && popup.current!.querySelector<HTMLElement>(seeks));
           if (!first && !body.hasAttribute('tabindex')) body.tabIndex = -1;
           (first || body).focus({preventScroll: true});
           return false;

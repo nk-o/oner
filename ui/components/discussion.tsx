@@ -66,7 +66,7 @@ function Find({label, value, change, close, quiet}: {label: string; value: strin
   return <div className="o-thread-find"><Icon name="search" size={17}/>
     <input type="search" autoFocus={!quiet} aria-label={label} placeholder={label} value={value} onChange={event => change(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); } }}/>
-    <button type="button" aria-label="Close search" onClick={close}><X size={16}/></button></div>;
+    <button type="button" aria-label="Close search" onClick={event => { single(event); close(); }}><X size={16}/></button></div>;
 }
 
 function Notes({notes, item, close}: {notes: Entry[]; item: RecordItem; close: () => void}) {

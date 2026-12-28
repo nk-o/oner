@@ -92,17 +92,17 @@ export function Tip({ label, children, disabled, side }: {label: string; childre
 }
 
 /** `headed`: a search with its own cross at the top, which is what a sheet of it opens with. */
-export function Modal({ title, open, onClose, headed, children }: {
-  title: string; open: boolean; onClose: () => void; headed?: boolean; children: ReactNode;
+export function Modal({ title, open, onClose, headed, finalFocus, children }: {
+  title: string; open: boolean; onClose: () => void; headed?: boolean; finalFocus?: () => HTMLElement | null | undefined; children: ReactNode;
 }) {
   const held = useHeld(open, {title, children});
   if (useSheet(open)) return <Sheet label={title} open={open} setOpen={onClose} headed={headed}
-    finalFocus={title === 'Settings' ? () => document.querySelector<HTMLElement>('.o-burger') : undefined}>
+    finalFocus={title === 'Settings' ? () => document.querySelector<HTMLElement>('.o-burger') : finalFocus}>
     <div className="dialog" data-slot="dialog-content" tabIndex={-1}>{children}</div></Sheet>;
   return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Backdrop className="backdrop"/>
-      <Dialog.Popup data-slot="dialog-content" className="dialog">
+      <Dialog.Popup data-slot="dialog-content" className="dialog" finalFocus={finalFocus}>
         <Dialog.Title className="sr-only">{held.title}</Dialog.Title>
         {held.children}
       </Dialog.Popup>
@@ -132,9 +132,24 @@ export function useAway() {
 
 // The press being handled, for what comes or goes by one without being told which, and the latest one.
 let pressed: MouseEvent | undefined, last: MouseEvent | undefined;
-addEventListener('click', event => { pressed = last = event; setTimeout(() => { pressed = undefined; }); }, true);
+addEventListener('click', event => {
+  pressed = last = event;
+  // The second of a double press goes only where a control of the same name still is, so Skip in sorting keeps its pace.
+  single(event, worked(event.target));
+  setTimeout(() => { pressed = undefined; });
+}, true);
 /** Whether what comes now comes by a key: a press by the keyboard has no count. */
 export const byKey = () => !pressed?.detail;
+
+// Where a key went down. Held on, Enter writes more lines in a text it began in, and has pressed everything else already.
+let held: EventTarget | null;
+addEventListener('keydown', event => {
+  if (!event.repeat) held = event.target;
+  else if (event.key === 'Enter' && (event.target !== held || !(held as Element).matches?.('textarea,[contenteditable]'))) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
 
 /** What a press at `at` works, by the name a person knows it by. */
 export const worked = (at: EventTarget | null) => {
@@ -171,14 +186,14 @@ export function Pop({trigger, tip, anchor, label, children, side, align = 'end',
   state?: [boolean, (open: boolean) => void]; trigger?: ReactElement; tip?: string; anchor?: () => Element | null; label: string; children: ReactNode | ((close: () => void) => ReactNode);
   side?: 'right'; align?: 'start' | 'end'; className?: string;
 }) {
-  const own = useState(false), [open,setOpen] = state ?? own;
+  const own = useState(false), [open,setOpen] = state ?? own, opener = useRef<HTMLButtonElement>(null);
   const content = typeof children === 'function' ? children(() => setOpen(false)) : children;
-  if (useSheet(open)) return <Sheet label={label} trigger={trigger} open={open} setOpen={setOpen} finalFocus={anchor && (() => {
+  if (useSheet(open, () => opener.current)) return <Sheet label={label} trigger={trigger} button={opener} open={open} setOpen={setOpen} finalFocus={anchor && (() => {
     const row = anchor() as HTMLElement | null;
     return row?.closest('.o-item')?.querySelector<HTMLElement>('.o-act') ?? row;
   })}>
     <div className={'o-pop ' + className} tabIndex={-1}>{content}</div></Sheet>;
-  const button = trigger && <Popover.Trigger render={trigger}/>;
+  const button = trigger && <Popover.Trigger ref={opener} render={trigger}/>;
   // A dialog or a row's menu opened from here, such as the logo editor, lies outside the popover and must not close it.
   // Nor does the message with the Undo of what was changed there: over the page it would move away under the press.
   const said = (event: Event) => [event.target, (event as FocusEvent).relatedTarget].some(at => at instanceof Element && at.closest(anchor ? '.o-heard' : '.o-toast'));

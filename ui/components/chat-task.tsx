@@ -40,7 +40,7 @@ export function CreateFromMessage({message, room, thread, close}: {message: Mess
   // Projects are also visible to connected agents. Never copy a message into the title.
   const [title, edit] = useState(saved?.title ?? '');
   const [ids] = useState(() => saved ?? {uuid: crypto.randomUUID(), operation: crypto.randomUUID(), thread});
-  const [created, setCreated] = useState(saved?.created ?? false), {send, error, busy} = useSend();
+  const [created, setCreated] = useState(saved?.created ?? false), [sent, finish] = useState(false), {send, error, busy} = useSend();
   const target = available.find(p => p.id === project);
   async function create() {
     if (!created) {
@@ -54,6 +54,7 @@ export function CreateFromMessage({message, room, thread, close}: {message: Mess
     await call({action: 'send', room: room.id, thread: ids.thread, operation: ids.operation, text: '', task: ids.uuid, replyTo: message.id === ids.thread ? undefined : message.id});
     sessionStorage.removeItem(key);
     void refresh();
+    finish(true);
     close();
     show({text: 'Task created', href: '/task/' + ids.uuid});
   }
@@ -63,7 +64,7 @@ export function CreateFromMessage({message, room, thread, close}: {message: Mess
     {!available.length ? <p>No projects shared with the whole team.</p> : <>
       <input aria-label="Task title" placeholder="Task title" data-first={created ? undefined : ''} value={title} required maxLength={500} disabled={busy || created} onChange={e => edit(e.target.value)}/>
       <div inert={busy || created}><Picker label="Project" value={project} options={Object.fromEntries(available.map(p => [p.id,p.name]))} onChange={pick} searchable icon={id => <Mark id={id}/>}/></div>
-      <p>{created ? `Task created. ${busy ? 'Sending' : 'Retry sending'} the link to ${ids.thread ? 'the thread' : roomLabel(room)}.` : room.peer ? 'Everyone on the team can see the task. Your private message stays here.' : `The team will see the task and its link to ${roomLabel(room)}.`}</p>
+      <p>{created ? `Task created. ${busy || sent ? 'Sending' : 'Retry sending'} the link to ${ids.thread ? 'the thread' : roomLabel(room)}.` : room.peer ? 'Everyone on the team can see the task. Your private message stays here.' : `The team will see the task and its link to ${roomLabel(room)}.`}</p>
     </>}
     <Refused error={error}/>
     <div className="actions">
