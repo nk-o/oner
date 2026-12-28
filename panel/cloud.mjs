@@ -162,22 +162,24 @@ async function refreshed(stale) {
   }
 }
 
-async function usable() {
+async function usable(member) {
   let session = readSession();
   if (!session) throw new CloudRefusal('Sign in to Oner Cloud with `oner login` to use team data.', { code: 'signed_out' });
   if (session.expired || !session.accessToken) throw signInAgain();
+  if (member && session.member?.id !== member) throw new CloudRefusal('Another Oner Cloud account signed in meanwhile. Reload the page.', { status: 403 });
   if (session.baseUrl !== cloudUrl()) throw new CloudRefusal(`This session belongs to ${session.baseUrl}. Run \`oner login\` for ${cloudUrl()}.`, { code: 'session_expired' });
   if (Date.parse(session.expiresAt) - Date.now() < 60_000) session = await refreshed(session);
   return session;
 }
 
 // One API call as the signed-in member. `body` is JSON; a GET carries `query`. `held` keeps the last
-// answer with its tag, so one that has not changed is not sent again.
-export async function api(method, path, { query, body, headers, timeoutMs, held } = {}) {
+// answer with its tag, so one that has not changed is not sent again. With `member`, an id, nothing
+// is sent once another account signed in.
+export async function api(method, path, { query, body, headers, timeoutMs, held, member } = {}) {
   const url = new URL(cloudUrl() + path);
   for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(key, value);
   for (let retry = 0; ; retry += 1) {
-    const session = await usable();
+    const session = await usable(member);
     const of = `${session.member?.id} ${url}`, last = held?.of === of ? { ...held } : undefined;
     const { response, body: data } = await send(url, {
       method,
@@ -203,9 +205,9 @@ export async function api(method, path, { query, body, headers, timeoutMs, held 
 // A file request as the signed-in member, such as an upload or a download under /files. The
 // response comes back unread. With `stream`, the timeout ends once the headers arrive, so a
 // download runs as long as it takes; otherwise it also covers reading the body.
-export async function fileRequest(method, path, { headers = {}, body, timeoutMs = REQUEST_MS, stream = false } = {}) {
+export async function fileRequest(method, path, { headers = {}, body, timeoutMs = REQUEST_MS, stream = false, member } = {}) {
   for (let retry = 0; ; retry += 1) {
-    const session = await usable();
+    const session = await usable(member);
     const abort = new AbortController();
     const timer = stream && setTimeout(() => abort.abort(new Error('timed out')), timeoutMs);
     let response;

@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
-const state = { projects: {}, records: {}, tasks: {}, comments: [], groups: {}, order: {}, standing: {}, teamOrder: {}, places: {}, owner: 'm-1', next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
+const state = { projects: {}, records: {}, tasks: {}, comments: [], groups: {}, order: {}, standing: {}, teamOrder: {}, places: {}, edited: new Set(), owner: 'm-1', next: [], notes: [], files: {}, operations: new Set(), calls: [], tokens: new Map(), codes: new Map(), refreshes: new Map(), seq: 0 };
 const me = { id: 'm-1', name: 'Alex Member', email: 'alex@example.test' };
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const refuse = (status, code, message, details) => ({ status, body: { error: { code, message, ...(details ? { details } : {}) } } });
@@ -73,12 +73,19 @@ function api(method, url, body, bytes, type, headers, origin) {
   const path = url.pathname;
   const q = Object.fromEntries(url.searchParams);
   let m;
+  // Asked for the member's own projects, one that others see too is missing, and so are its records.
+  if (headers['x-visible-to'] === 'me') {
+    const [, kind, id] = /^\/api\/(projects|records)\/([^/]+)/.exec(path) ?? [];
+    const project = state.projects[kind === 'projects' ? id : kind ? state.records[lower(id)]?.project : body?.project];
+    if (project && project.members?.length !== 1) return refuse(404, 'not_found', 'No such project');
+  }
   if (path === '/api/projects' && method === 'GET' && headers['x-profile'] !== undefined) return snapshot(origin, q);
   if (path === '/api/chats' && method === 'POST' && headers.origin === origin && body.action === 'list') return { body: { rooms: [{ id: 'general', name: 'General' }] } };
   if (path === '/api/me' && method === 'PATCH') {
     if (body.name === 'Robin Member') return refuse(409, 'name_taken', 'Someone else here is already called Robin Member');
     for (const rec of Object.values(state.records)) {
       if (rec.assignee === me.name) rec.assignee = body.name;
+      if (rec.createdBy === me.name) rec.createdBy = body.name;
       for (const comment of rec.comments) if (comment.author === me.name) comment.author = body.name;
     }
     me.name = body.name;
@@ -192,7 +199,9 @@ function api(method, url, body, bytes, type, headers, origin) {
   if (path === '/api/projects' && method === 'GET') return { body: { projects: Object.values(state.projects).map(({ id, name, purpose, logoUrl = null, members = null }) => ({ id, name, purpose, logoUrl, members })) } };
   if (path === '/api/projects' && method === 'POST') {
     const id = `p-${body.operation.replaceAll('-', '')}`;
-    state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: body.rules ?? {}, members: access(body.members) };
+    const kept = state.projects[id], asked = access(body.members);
+    if (kept && asked && !kept.members?.every((one) => asked.includes(one))) return refuse(409, 'conflict', `${kept.name} is already in Oner Cloud and more people see it now`);
+    state.projects[id] ??= { id, name: body.name, purpose: body.purpose ?? null, repos: body.repos ?? {}, uses: [], rules: body.rules ?? {}, members: asked };
     return { body: detail(state.projects[id]) };
   }
   if ((m = /^\/api\/projects\/([^/]+)\/entries$/.exec(path))) {
@@ -230,7 +239,17 @@ function api(method, url, body, bytes, type, headers, origin) {
     return { body: { records: rows } };
   }
   if (path === '/api/records' && method === 'POST') {
-    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, groupTitle: body.groupTitle ?? null, place: null, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
+    const kept = state.records[body.operation];
+    if (body.title === state.at?.title) {
+      if (state.at.act === 'stop') return refuse(500, 'stopped', 'Stopped here');
+      if (state.at.act === 'share') state.projects[body.project].members = null;
+      state.at = undefined;
+      if (state.projects[body.project].members === null && headers['x-visible-to'] === 'me') return refuse(404, 'not_found', 'No such project');
+    }
+    if (kept && kept.createdBy !== me.name) return refuse(409, 'conflict', 'This operation id belongs to another change');
+    if (kept && kept.project !== body.project) return refuse(404, 'not_found', 'This record is in another project now');
+    if (kept && !state.edited.has(kept.uuid) && ['project', 'title', 'kind'].some((k) => kept[k] !== body[k])) return refuse(409, 'conflict', 'This operation id belongs to another record');
+    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, createdBy: me.name, groupTitle: body.groupTitle ?? null, place: null, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
     return { body: state.records[body.operation] };
   }
   if ((m = /^\/api\/records\/([^/]+)\/attachments$/.exec(path))) {
@@ -253,6 +272,7 @@ function api(method, url, body, bytes, type, headers, origin) {
       const stale = Object.keys(body.changes).filter((k) => now(k) !== (body.before[k] ?? null));
       if (stale.length) return refuse(409, 'conflict', 'Someone changed this record.', { current: Object.fromEntries(stale.map((k) => [k, now(k)])) });
       state.operations.add(body.operation);
+      state.edited.add(rec.uuid);
       const levels = ['Urgent', 'High', 'Medium', 'Low'];
       Object.assign(rec, 'groupTitle' in body.changes || 'project' in body.changes ? { place: null } : {}, body.changes, 'priority' in body.changes ? { priority: body.changes.priority && { value: levels.indexOf(body.changes.priority) + 1, name: body.changes.priority } } : {});
     }
@@ -306,6 +326,9 @@ const server = createServer(async (req, res) => {
   const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
   if (url.pathname === '/__state') return send(200, { ...state, operations: [...state.operations], tokens: undefined, codes: undefined, refreshes: undefined });
   if (url.pathname === '/__old') { state.old = Boolean(url.searchParams.get('on')); return send(200, {}); }
+  // The next creation of a record with this title shares its project first, fails or waits until told otherwise.
+  if (url.pathname === '/__at') { state.at = Object.fromEntries(url.searchParams); state.held = false; return send(200, {}); }
+  if (url.pathname === '/__record') { const { uuid, ...changes } = JSON.parse(raw); state.records[uuid] = { uuid, ...state.records[uuid], ...changes }; return send(200, {}); }
   if (url.pathname === '/__owner') { state.owner = url.searchParams.get('id'); return send(200, {}); }
   if (url.pathname === '/__revoke') { state.tokens.clear(); state.refreshes.clear(); return send(200, {}); }
   if (url.pathname === '/__resume') { resumeRefresh(); return send(200, {}); }
@@ -366,6 +389,10 @@ const server = createServer(async (req, res) => {
       return res.end(Buffer.from(file.data, 'base64'));
     }
     const json = req.headers['content-type'] === 'application/json';
+    while (state.at?.act === 'hold' && url.pathname === '/api/records' && JSON.parse(raw || '{}').title === state.at.title) {
+      state.held = true;
+      await new Promise(done => setTimeout(done, 5));
+    }
     const result = api(req.method, url, json && raw ? JSON.parse(raw) : undefined, bytes, req.headers['content-type'], req.headers, origin);
     if (url.pathname === '/api/projects' && req.headers['x-profile'] !== undefined && !state.old) {
       const tag = `"${sha(JSON.stringify(result.body))}"`;
