@@ -1,12 +1,12 @@
 // A record on a page of its own: one line of actions, its text in the middle, and at the edge of the window a sidebar that says
 // what it is, where it stands and what it led to. Where the window has no room for both, the sidebar comes over the text.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { closed, isDocument } from '../project-model.mjs';
 import { InBeside, useBeside } from './beside';
 import { Does, oddities, PartOf, Text, Waiting } from './card';
 import { Chip } from './choose';
-import { overlaid, Tip } from './controls';
+import { overlaid, single, Tip } from './controls';
 import { idle, useDesk } from './desk';
 import { CopyPrompt, useLinks } from './detail';
 import { TaskTabs, useTaskTabs } from './discussion';
@@ -15,6 +15,7 @@ import { Glyph, Ring, Sign } from './glyphs';
 import { RowMenu } from './menu';
 import { chatPage, opened, place, tabs, useProjects, type RecordItem } from './model';
 import { Dates, Imported, Latest, Now, Outline, Private, reach, scroller, Ties, useHeadings, useOutOfSight } from './overview';
+import { pathName, type Branch } from './parts';
 import { Art, Kind } from './rows';
 import { leave, usePanel } from './store';
 import { Unsaved } from './unsaved';
@@ -140,6 +141,12 @@ function Facts({item, fields, editable, focus}: {item: RecordItem; fields: Field
     focus.select(false);
     requestAnimationFrame(() => reach(document.querySelector('.o-task .subtask-list')));
   }
+  function drop(event: MouseEvent<HTMLElement>, part: Branch) {
+    const box = event.currentTarget.closest('.o-box')!, at = touches.indexOf(part);
+    single(event);
+    void patch([item], {parts: [about!.value, ...touches.filter(other => other !== part).map(other => other.id)]}, 'Part removed');
+    requestAnimationFrame(() => box.querySelectorAll<HTMLElement>('button')[at]?.focus({preventScroll: true}));
+  }
   const planned = item.plan ? items.filter(i => i.plan === item.plan && i.project === item.project && !isDocument(i.kind)) : [];
   // On a document a status, a priority and an assignee are rare, so they show once they say something. The plan does everywhere.
   const says = (f: Field) => f === fields.status ? paper && !idle(item) : !!f.value || !paper && f !== fields.plan;
@@ -155,8 +162,8 @@ function Facts({item, fields, editable, focus}: {item: RecordItem; fields: Field
       {about && (editable ? <Chip field={about} named/> : <span className="o-line-fact">{about.icon}<span>Part</span><small>{about.text}</small></span>)}
       {!about && !!projectFor(item.project)?.mapped && !unreachable && <span className="o-line-fact"><Sign/><span>Part</span></span>}
       {!!parts.length && <button type="button" className="o-line-fact" onClick={showParts}><Ring done={ready / parts.length}/><span>Subtasks</span><small>{ready} of {parts.length}</small></button>}</div></section>}
-    {about && (!!touches.length || editable && add) && <section><h3>Also touches</h3><div className="o-box">{touches.map(p => <div key={p.id} className="o-line-fact"><Sign part={p}/><span>{p.name}</span>
-      {editable && <button className="o-act" aria-label={'Remove ' + p.name} onClick={() => void patch([item], {parts: [about.value, ...touches.filter(other => other !== p).map(other => other.id)]}, 'Part removed')}><Glyph name="none"/></button>}</div>)}
+    {about && (!!touches.length || editable && add) && <section><h3>Also touches</h3><div className="o-box">{touches.map(p => <div key={p.id} className="o-line-fact" title={pathName(p)}><Sign part={p}/><span>{p.name}{p.parent && <small>{p.path.at(-2)!.name}</small>}</span>
+      {editable && <button className="o-act" aria-label={'Remove ' + p.name} onClick={event => drop(event, p)}><Glyph name="none"/></button>}</div>)}
       {editable && add && <Chip field={add}/>}</div></section>}
     {!late && <>{!item.question && (paper ? far : !focus.discussing) && <Latest item={item} discuss={() => focus.select(true)}/>}
       <Ties item={item}/>

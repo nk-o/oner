@@ -163,7 +163,8 @@ function useDeskState() {
   const here = (i: RecordItem) => place.project ? i.project === ctx.project?.id : !place.group || projectFor(i.project)?.group === place.group;
   const theirs = (i: RecordItem, name: string | undefined = i.assignee) => !place.person || name === place.person && (!place.team || (i.scope ?? 'local').startsWith(place.team));
   const on = place.tab === 'backlog' && place.part && ctx.product ? new Set(ctx.part ? [...ctx.part.own, ...ctx.part.touched] : ctx.product.loose) : undefined;
-  const pile = (test: (i: RecordItem) => boolean, anyPart = false) => fold(items.filter(i => test(i) && here(i) && theirs(i) && (anyPart || !on || on.has(i))));
+  const matching = (test: (i: RecordItem) => boolean, anyPart = false) => items.filter(i => test(i) && here(i) && theirs(i) && (anyPart || !on || on.has(i)));
+  const pile = (test: (i: RecordItem) => boolean) => fold(matching(test));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
   const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
   // Oner Cloud says who may: who added the record, and the workspace's owner.
@@ -487,24 +488,30 @@ function useDeskState() {
     await saving;
   }
 
+  const decides = (p: Pending) => writer(p.scope) === p.decider && canEdit(p.item) && writable.some(project => project.id === p.project);
   // Rejecting changes only the proposal. Accepting changes the task, so its Undo is an ordinary guarded edit.
+  // What comes back was decided by someone else first, or changed meanwhile: nothing was saved for it.
   async function decide(list: Pending[], accept: boolean) {
-    const ids = new Set(list.map(proposalKey));
+    const ids = new Set(list.map(proposalKey)), stale: Pending[] = [];
     const remove = (data: Snapshot) => ({...data, proposals: data.proposals?.filter(p => !ids.has(proposalKey(p)))});
+    const decided = () => list.filter(p => ids.has(proposalKey(p)) && !stale.includes(p));
+    const skipped = (done: string) => (decided().length ? decided().length + ' ' + done + ', ' : '') + stale.length + (stale.length === 1 ? ' change skipped.' : ' changes skipped.');
     if (!accept) {
       const send = (action: 'reject'|'reopen') => async () => {
-        for (const [scope, group] of Map.groupBy(list, p => p.scope)) for (let at = 0; at < group.length; at += 25)
-          await post('/api/projects', {action: 'decide', team: workspace(scope)!.version, [action]: group.slice(at, at + 25).map(p => p.id)});
+        for (const [scope, group] of Map.groupBy(decided(), p => p.scope)) for (let at = 0; at < group.length; at += 25) {
+          const batch = group.slice(at, at + 25), answer = await post('/api/projects', {action: 'decide', team: workspace(scope)!.version, [action]: batch.map(p => p.id)});
+          stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+        }
+        return !!decided().length;
       };
-      const back = list.map(({item, ...p}) => p), text = list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected';
       const reject = {apply: remove, send: send('reject')}, saving = change(remove, reject.send, true);
-      track(text, saving, {apply: data => ({...data, proposals: [...back, ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
+      const notice = track(list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected', saving,
+        {apply: data => ({...data, proposals: [...decided().map(({item, ...p}) => p), ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
       await saving.catch(failed);
-      return [];
+      if (stale.length) show({text: skipped('rejected'), alert: true, undo: decided().length ? notice.undo : undefined});
+      return stale;
     }
-    const stale: Pending[] = [];
-    const accepted = () => list.filter(p => ids.has(proposalKey(p)) && !stale.includes(p));
-    const saving = change(data => withItems(remove(data), new Map(accepted().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {
+    const saving = change(data => withItems(remove(data), new Map(decided().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {
       let problem: string | undefined;
       for (const [scope, group] of Map.groupBy(list, p => p.scope)) {
         for (let at = 0; at < group.length; at += 25) {
@@ -519,9 +526,8 @@ function useDeskState() {
           }
         }
       }
-      const done = accepted();
-      if (!problem && stale.length) problem = (done.length ? done.length + ' accepted, ' : '') + stale.length + (stale.length === 1 ? ' change skipped.' : ' changes skipped.');
-      return {done, problem};
+      if (!problem && stale.length) problem = skipped('accepted');
+      return {done: decided(), problem};
     }, true);
     remember(list.length === 1 ? 'Accepted · ' + list[0].item.title : list.length + ' changes accepted', list, saving);
     await saving;
@@ -899,8 +905,8 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, pause, resume, commands, failed, track, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, canQueue, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
-    lit, light, pickedTask, decide, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+    next, isNext, canQueue, backlog, unsorted, here, theirs, matching, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
+    lit, light, pickedTask, decide, decides, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {

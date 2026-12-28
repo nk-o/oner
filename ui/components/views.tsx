@@ -10,6 +10,7 @@ import { age, byPriority, day, idle, lastVisit, open, time, useDesk, waiting, wo
 import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
 import { clean, opened, place, placePath, recordKey, recordPath, tabs, useProjects, type Pending, type RecordItem, type Tab } from './model';
+import { pathName } from './parts';
 import { confirmText, Review } from './review';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
@@ -59,12 +60,14 @@ function Today({changes, review}: Proposals) {
 
 /** `aside`: the switches stand in the sidebar, so the list goes without its own. */
 function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
-  const {project, projectFor, projectLabel, product, part} = useProjects();
-  const {pile, backlog, unsorted, sort, chosen, choose} = useDesk();
+  const {project, projectFor, projectLabel, product, part, fold} = useProjects();
+  const {matching, pile, backlog, unsorted, sort, chosen, choose} = useDesk();
   const {only: type, by, grouping, pick} = useView();
   const [limit, setLimit] = useState(60);
   const columns = grouping === 'columns', below = useBelow();
-  const all = pile(backlog), fresh = pile(unsorted);
+  // A subtask stands under what it is about, not inside a main task about something else.
+  const parts = product?.parts, about = (i: RecordItem) => part ? part.own.includes(i) : grouping === 'part' && parts?.(i)[0]?.path[0];
+  const all = [...Map.groupBy(matching(backlog), about).values()].flatMap(fold), fresh = pile(unsorted);
   const shown = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
   const items = part ? shown.filter(i => part.own.includes(i)) : shown, touched = part && shown.filter(i => part.touched.includes(i));
   // The menu, the keyboard and the actions for picked rows must all leave out what the filter hides.
@@ -73,7 +76,7 @@ function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
     const left = new Set(shown.map(recordKey)), hidden = [...chosen].filter(id => !left.has(id));
     if (hidden.length) choose(hidden, false);
   });
-  const parts = product?.parts, order = new Map(product?.all.map((p,n) => [p.id,n]));
+  const order = new Map(product?.all.map((p,n) => [p.id,n]));
   const key = (i: RecordItem) => grouping === 'part' ? (part ?? parts?.(i)[0]?.path[0])?.id ?? '' : grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' :
     grouping === 'status' ? i.status : grouping === 'none' ? '' : typeOf(i);
   const groups = [...Map.groupBy(items, key)].sort(([a, first], [b, second]) => grouping === 'project' ? second.length - first.length :
@@ -82,7 +85,7 @@ function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
   // The end of a row says what the order rests on, and a status that is not simply waiting its turn; a column has room for one.
   const end = (i: RecordItem) => {
     const other = parts?.(i).slice(1);
-    return <>{!!other?.length && <span className="o-touches">{other.slice(0,4).map(p => <Tip key={p.id} label={p.name}><span role="img" aria-label={p.name}><Sign part={p} size={15}/></span></Tip>)}{other.length > 4 && '+' + (other.length - 4)}</span>}
+    return <>{!!other?.length && <span className="o-touches">{other.slice(0,4).map(p => <Tip key={p.id} label={pathName(p)!}><span role="img" aria-label={p.name}><Sign part={p} size={15}/></span></Tip>)}{other.length > 4 && '+' + (other.length - 4)}</span>}
       <small>{[!idle(i) && grouping !== 'status' && i.status, by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small></>;
   };
   const home = !project && grouping !== 'project';
@@ -105,7 +108,7 @@ function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
     {!!touched?.length && <Section title={<span>Also touches {part!.name}</span>} count={touched.length}><Fold items={touched} shown={8}>{i => <Row key={recordKey(i)} item={i} end={end(i)}/>}</Fold></Section>}
     {!!all.length && !shown.length && <div className="o-calm"><h2>No {typeNames[type as Type].toLowerCase()} in the backlog{place.person && ' for ' + place.person}</h2>
       <button type="button" className="o-chip" onClick={() => pick(type)}>Show all types</button></div>}
-    {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : 'The backlog is empty'} text={place.person ? undefined : 'Add a task below.'}/>}
+    {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : part ? 'No tasks in ' + part.name : place.part ? 'Every task is on the map' : 'The backlog is empty'} text={place.person || place.part && !part ? undefined : 'Add a task below.'}/>}
   </>;
 }
 
@@ -138,14 +141,13 @@ const Aside = ({on, children}: {on: boolean; children: ReactNode}) => <div class
 
 export function View({aside}: {aside: boolean}) {
   const {group, projects, pending} = useProjects();
-  const {here, writer, isMe, canEdit, writable} = useDesk(), [review, setReview] = useState<string>();
+  const {here, decides, isMe, canEdit, writable} = useDesk(), [review, setReview] = useState<string>();
   if (place.tab === 'product') return <ProductView/>;
   if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
   if (place.tab === 'documents') return <Documents/>;
   if (place.tab === 'history') return <History aside={aside}/>;
   const today = place.tab === 'today';
-  const changes = pending.filter(p => here(p.item) && canEdit(p.item) && writable.some(project => project.id === p.project) &&
-    (!today || writer(p.scope) === p.decider && (!place.person || isMe(place.person))));
+  const changes = pending.filter(p => here(p.item) && (today ? decides(p) && (!place.person || isMe(place.person)) : canEdit(p.item) && writable.some(project => project.id === p.project)));
   return <>{today ? <Today changes={changes} review={setReview}/> : <Backlog aside={aside} changes={changes} review={setReview}/>}
     {review && !opened && <Review changes={review === '*' ? changes : changes.filter(p => p.project === review)} close={() => setReview(undefined)}/>}</>;
 }

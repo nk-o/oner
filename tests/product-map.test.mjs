@@ -5,8 +5,8 @@ import { isPage } from '../ui/project-model.mjs';
 
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, url = 'http://127.0.0.1/project/paperlane-000000000001';
 let browser;
-async function shop(t, path, {old, readOnly, broken} = {}) {
-  const context = await browser.newContext({viewport: {width: 1280, height: 800}, reducedMotion: 'reduce'});
+async function shop(t, path, {old, readOnly, broken, width = 1280} = {}) {
+  const context = await browser.newContext({viewport: {width, height: 800}, reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(4000);
   const map = [
@@ -16,13 +16,13 @@ async function shop(t, path, {old, readOnly, broken} = {}) {
     {id: 'video', name: 'Video slides', note: 'Pro', parent: 'gallery'},
     {id: 'cart', name: 'Cart', zone: 'Selling', place: 2},
     {id: 'checkout', name: 'Checkout', parent: 'cart'},
-    {id: 'stock', name: 'Stock', zone: 'Operations', place: 3},
+    {id: 'stock', name: 'Stock', what: 'Keeps the inventory.', zone: 'Operations', place: 3},
     {id: 'reports', name: 'Reports', zone: 'Operations', place: 4},
     {id: 'returns', name: 'Returns', parent: 'cart'},
   ].map(p => ({parent: null, what: '', course: null, keep: [], ...p}));
-  const items = ['Save a basket', 'Preview a banner', 'Export inventory', 'Other work', 'Name a basket'].map((title,n) => ({title, uuid: `item-${n}`, id: `P-${n+1}`,
-    scope, project, shared: true, whole: true, description: '', status: 'To do', bucket: 'work', comments: [], kind: 'task', ...(n < 2 && {plan: 'Spring'}), ...(n === 4 && {parentId: 'P-1'}),
-    ...(!old && {parts: [['cart'],['gallery','cart'],['stock'],['missing'],['cart']][n]})}));
+  const items = ['Save a basket', 'Preview a banner', 'Export inventory', 'Other work', 'Name a basket', 'Count a basket'].map((title,n) => ({title, uuid: `item-${n}`, id: `P-${n+1}`,
+    scope, project, shared: true, whole: true, description: '', status: 'To do', bucket: 'work', comments: [], kind: 'task', ...(n < 2 && {plan: 'Spring'}), ...(n > 3 && {parentId: 'P-1'}),
+    ...(!old && {parts: [['cart'],['gallery','cart'],['stock'],['missing'],['cart'],['stock']][n]})}));
   const writes = [], reads = [];
   await context.route('**/*', route => {
     const req = route.request(), {pathname, searchParams} = new URL(req.url());
@@ -72,9 +72,16 @@ test('a level has its own address, also with the keyboard, Escape and browser Ba
   assert.equal(await page.locator('.l-frame h1').innerText(), 'Gallery');
   await page.keyboard.press('Escape');
   await page.waitForURL(/part=pages/);
+  await page.locator('[data-node=gallery] .m-name:focus').press('Enter');
+  await page.waitForURL(/part=gallery/);
+  await page.locator('.l-frame h1:focus').waitFor();
+  await page.goBack();
+  await page.waitForURL(/part=pages/);
   await page.goBack();
   await page.waitForURL(/part=gallery/);
-  await page.getByRole('button', {name: 'Up a level'}).click();
+  await page.getByRole('button', {name: 'Up a level'}).dblclick();
+  await page.waitForURL(/part=pages/);
+  await page.waitForTimeout(600);
   await page.locator('.l-path').getByText('Paperlane').click();
   await page.locator('.m-board').waitFor();
   assert.deepEqual(reads.slice(0,2), [null,project]);
@@ -108,12 +115,21 @@ test('a task shows what it touches; a plan shows its tasks and only what they ar
   await page.getByRole('button', {name: /Spring/}).click();
   assert.deepEqual(await lit(), ['pages','cart']);
   assert.deepEqual((await page.locator('.o-beside .o-tie').allInnerTexts()).sort(), ['Preview a banner','Save a basket']);
+  await page.locator('.s-back:focus').press('Enter');
+  await page.locator('.o-beside [title=Spring]:focus').waitFor();
+});
+
+test('on a phone a task picked on the map opens from its own line', async t => {
+  const {page} = await shop(t, '/product', {width: 390});
+  await page.locator('.m-task').filter({hasText: 'Preview'}).click();
+  await page.getByRole('link', {name: 'Open Preview a banner'}).click();
+  await page.locator('.o-record :is(h1,[aria-label=Title])').filter({hasText: 'Preview a banner'}).first().waitFor();
 });
 
 test('features answer five ways and take a reader straight to the explanation', async t => {
   const {page} = await shop(t, '/product?view=features');
   const field = page.getByRole('searchbox');
-  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['other work','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can']]) {
+  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['other work','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can'],['galleries','Yes, it can'],['reporting','Yes, it can'],['can it do reports','Yes, it can'],['inventory','Yes, it can'],['banned','No, nothing like this'],['swiped photo','Yes, it can']]) {
     await field.fill(query);
     assert.equal(await page.locator('.c-found b').innerText(), answer);
   }
@@ -122,6 +138,10 @@ test('features answer five ways and take a reader straight to the explanation', 
   assert.match(page.url(), /part=carousel/);
   await page.reload();
   await page.locator('.c-about').waitFor();
+  await page.goBack();
+  assert.equal(await field.inputValue(), 'swiped photo');
+  await field.fill('the');
+  await page.locator('.c-tiles').waitFor();
 });
 
 test('the backlog follows the map, separating secondary work and keeping the part for new tasks', async t => {
@@ -129,11 +149,15 @@ test('the backlog follows the map, separating secondary work and keeping the par
   const headings = page.locator('.o-page .o-section h2 a');
   await headings.first().waitFor();
   assert.deepEqual(await headings.allTextContents(), ['Pages','Cart','Stock','No part']);
+  const count = async name => [await page.locator('.o-page .o-section', {has: page.locator('h2 a', {hasText: name})}).locator('.o-row').count(), Number(await page.locator(`.o-beside [title=${name}] small`).innerText())];
+  assert.deepEqual([await count('Cart'), await count('Stock')], [[1,1],[2,2]]);
   await page.locator('.o-beside [title=Cart]').click();
   await page.getByText('Also touches Cart').waitFor();
   assert.match(page.url(), /part=cart/);
   assert.equal(await page.locator('.o-page .o-row').count(), 2);
   await page.getByText('Backlog · Cart').waitFor();
+  await page.locator('.o-beside [title=Reports]').click();
+  await page.getByText('No tasks in Reports').waitFor();
   await page.getByRole('button', {name: 'Group by: Part'}).click();
   await page.getByRole('menuitemradio', {name: 'Status'}).click();
   await page.reload();

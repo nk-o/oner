@@ -167,7 +167,7 @@ the part, without lines. Features answers what people can do now, with what limi
 only planned. The sidebar keeps the course and what must stay true, not instructions for agents.
 
 Where there is a map, the backlog starts grouped by part. A task stands once, under what it is
-about. Its other parts show as small signs, the first thing to go when room runs out. Narrowing
+about, and so does a subtask about something else than its main task. Its other parts show as small signs, the first thing to go when room runs out. Narrowing
 to one part brings the tasks that only touch it back under a heading of their own.
 
 ## Task discussion and chats

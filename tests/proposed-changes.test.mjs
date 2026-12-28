@@ -5,7 +5,7 @@ import { isPage } from '../ui/project-model.mjs';
 
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, shop = '/project/paperlane-000000000001';
 let browser;
-async function review(t, path = shop + '/backlog', count = 2) {
+async function review(t, path = shop + '/backlog', count = 2, mixed = false) {
   const context = await browser.newContext({reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(5000);
@@ -17,6 +17,7 @@ async function review(t, path = shop + '/backlog', count = 2) {
       executor: 'Agent · GPT', author: 'Rae', createdAt: new Date().toISOString(), decider: n < count ? 'Rae' : 'Ari',
       ...(n < count ? {changes: {status: 'Done'}, before: {status: 'To do'}} : {changes: {parentId: 'P-1'}, before: {parentId: null}})});
   }
+  if (mixed) proposals.splice(1, 0, proposals.pop());
   await context.route('**/*', route => {
     const req = route.request(), {pathname} = new URL(req.url());
     if (isPage(pathname)) return route.fulfill({path: 'ui/index.html', contentType: 'text/html'});
@@ -26,7 +27,10 @@ async function review(t, path = shop + '/backlog', count = 2) {
       const body = req.postDataJSON(), stale = [];
       writes.push(body);
       if (body.action === 'edit') Object.assign(items.find(i => i.uuid === body.uuid),body.changes);
-      for (const id of body.reject ?? []) closed.add(id);
+      for (const id of body.reject ?? []) {
+        if (closed.has(id)) stale.push(id);
+        closed.add(id);
+      }
       for (const id of body.reopen ?? []) closed.delete(id);
       for (const id of body.accept ?? []) {
         const p = proposals.find(p => p.id === id), item = items.find(i => i.uuid === p.uuid);
@@ -47,7 +51,7 @@ async function review(t, path = shop + '/backlog', count = 2) {
   await link.click();
   const dialog = page.getByRole('dialog', {name: 'Review changes'});
   await dialog.waitFor();
-  return {page, dialog, writes, items};
+  return {page, dialog, writes, items, closed};
 }
 
 describe('changes to confirm', {concurrency: 3, skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium'}, () => {
@@ -107,7 +111,7 @@ test('a stale change stays to dismiss and is not part of Undo', async t => {
   const {dialog, writes, items} = await review(t, '/backlog');
   items[1].status = 'In progress';
   await dialog.getByText('Accept all 2').click();
-  await dialog.getByText('This task changed meanwhile').waitFor();
+  await dialog.getByText('Changed meanwhile, so nothing was saved').waitFor();
   await dialog.getByText('Undo', {exact: true}).click();
   await dialog.getByText('Redo', {exact: true}).waitFor();
   assert.deepEqual(writes.slice(1).map(w => w.uuid), ['item-0']);
@@ -116,6 +120,30 @@ test('a stale change stays to dismiss and is not part of Undo', async t => {
   await dialog.getByText('Accept', {exact: true}).click();
   await dialog.getByText('All decided').waitFor();
   await dialog.waitFor({state: 'hidden'});
+});
+
+test('groups keep their places and a double press decides once', async t => {
+  const {page, dialog, writes} = await review(t, undefined, 2, true);
+  const heads = () => dialog.locator('h2 > span:first-child').allInnerTexts();
+  assert.deepEqual(await heads(), ['Close as done','Put under Add a basket']);
+  const box = await dialog.getByRole('article', {name: 'Add a basket'}).getByText('Accept', {exact: true}).boundingBox();
+  await page.mouse.dblclick(box.x + 20, box.y + 12);
+  await dialog.getByText('2 changes to confirm').waitFor();
+  await page.waitForTimeout(600);
+  assert.deepEqual(writes.map(w => w.accept), [['check:0']]);
+  assert.equal(await page.locator('article:focus').getAttribute('aria-label'), 'Offer free shipping');
+  assert.deepEqual(await heads(), ['Close as done','Put under Add a basket']);
+});
+
+test('rejecting what someone else decided first says so and offers no Undo', async t => {
+  const {page, dialog, closed} = await review(t, shop);
+  closed.add('check:0');
+  await dialog.getByRole('article', {name: 'Add a basket'}).getByText('Reject', {exact: true}).click();
+  await dialog.getByText('1 change skipped.').waitFor();
+  await dialog.getByText('Changed meanwhile, so nothing was saved').waitFor();
+  assert.equal(await dialog.getByText('Undo', {exact: true}).count(), 0);
+  await page.keyboard.press('Escape');
+  await page.locator('.o-left').getByRole('img', {name: '1 waiting on you'}).waitFor();
 });
 
 test('a large group splits at 25; a refused batch comes back and is not undone', async t => {

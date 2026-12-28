@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { ArrowRight, X } from 'lucide-react';
 import { buckets } from '../project-model.mjs';
+import { single } from './controls';
 import { age, useDesk } from './desk';
 import { CommentText } from './detail';
 import { Toast } from './dock';
@@ -15,17 +16,20 @@ export const confirmText = (n: number) => n + (n === 1 ? ' change' : ' changes')
 export function Review({changes, close}: {changes: Pending[]; close: () => void}) {
   const {named, projectFor, projectLabel, items} = useProjects(), {decide} = useDesk();
   const [stale, setStale] = useState<Pending[]>([]), [saving, setSaving] = useState(0);
-  const [order] = useState(() => new Map(changes.map((p,n) => [proposalKey(p), n])));
-  const list = [...changes, ...stale.filter(p => items.some(i => i.uuid === p.uuid && i.scope === p.scope && i.project === p.project))];
-  list.sort((a,b) => (order.get(proposalKey(a)) ?? Infinity) - (order.get(proposalKey(b)) ?? Infinity));
-  const first = list[0], mixed = list.some(p => p.executor !== first.executor || p.author !== first.author || age(p.createdAt) !== age(first.createdAt));
-  const several = list.some(p => p.project !== first.project);
-  const parent = (p: Pending, id: string) => named(id, true).find(i => i.project === p.project)?.title ?? id;
-  const groups = Map.groupBy(list, p => {
+  const kind = (p: Pending) => {
     const {status, plan, parentId} = p.changes;
     return status === 'Done' ? 'Close as done' : status === 'Duplicate' ? 'Close as duplicate' : status === 'Canceled' ? 'Cancel' :
       parentId ? 'parent:' + p.project + ':' + parentId : plan ? 'plan:' + p.project + ':' + plan : 'priority' in p.changes ? 'Set priority' : 'title' in p.changes ? 'Rename' : 'plan' in p.changes ? 'Take out of its plan' : 'Other';
-  });
+  };
+  const list = [...changes, ...stale.filter(p => items.some(i => i.uuid === p.uuid && i.scope === p.scope && i.project === p.project))];
+  // Rows and groups keep the places they had when they came, so a decision moves nothing but what it takes away.
+  const [places] = useState(() => new Map<string, number>()), at = (key: string) => places.get(key)!;
+  for (const key of list.flatMap(p => [kind(p), proposalKey(p)])) if (!places.has(key)) places.set(key, places.size);
+  list.sort((a,b) => at(kind(a)) - at(kind(b)) || at(proposalKey(a)) - at(proposalKey(b)));
+  const first = list[0], mixed = list.some(p => p.executor !== first.executor || p.author !== first.author || age(p.createdAt) !== age(first.createdAt));
+  const several = list.some(p => p.project !== first.project);
+  const parent = (p: Pending, id: string) => named(id, true).find(i => i.project === p.project)?.title ?? id;
+  const groups = Map.groupBy(list, kind);
   const value = (p: Pending, field: string, v: string | null) => {
     if (field === 'priority') return <><Priority value={v ?? ''}/>{v || 'No priority'}</>;
     if (field === 'parentId') return v ? parent(p,v) : 'No main task';
@@ -38,7 +42,8 @@ export function Review({changes, close}: {changes: Pending[]; close: () => void}
   const by = (p: Pending) => <div className="o-proposer"><Agent name={p.executor}/>{p.executor} · {p.author} · {age(p.createdAt)} ago</div>;
   const panel = useRef<HTMLDivElement>(null), next = useRef<number | undefined>(undefined);
   const rows = () => [...panel.current!.querySelectorAll('article')];
-  const answer = async (batch: Pending[], accept: boolean) => {
+  const answer = async (press: MouseEvent, batch: Pending[], accept: boolean) => {
+    single(press);
     next.current = rows().findIndex(row => row.dataset.proposal === proposalKey(batch[0]));
     setSaving(n => n + 1);
     const lost = await decide(batch, accept);
@@ -78,20 +83,21 @@ export function Review({changes, close}: {changes: Pending[]; close: () => void}
           const open = group.filter(p => !stale.includes(p)), {parentId, plan} = group[0].changes;
           const name = key.startsWith('parent:') ? 'Put under ' + parent(group[0],parentId!) : key.startsWith('plan:') ? 'Move to plan ' + plan : key;
           return <section className="o-section" key={key}><h2><span>{name}</span><small>{group.length}</small>
-            {open.length > 1 && <span className="o-decide"><button type="button" className="o-chip" onClick={() => void answer(open,true)}>Accept all {open.length}</button>
-              <button type="button" onClick={() => void answer(open,false)}>Reject all</button></span>}</h2>
+            {open.length > 1 && <span className="o-decide"><button type="button" className="o-chip" onClick={e => void answer(e,open,true)}>Accept all {open.length}</button>
+              <button type="button" onClick={e => void answer(e,open,false)}>Reject all</button></span>}</h2>
             {group.map(p => <article className="o-row" key={proposalKey(p)} data-proposal={proposalKey(p)} tabIndex={-1} aria-label={p.item.title}>
               <Art item={p.item} size={23}/><div>
                 <a href={recordPath(p.item)}>{p.item.title}</a>{several && <small> · {projectLabel(projectFor(p.project)!)}</small>}
                 {Object.entries(p.changes).map(([field,to]) => <div key={field} className="o-difference"><span>{value(p,field,p.before[field])}</span><ArrowRight size={14}/><span>{value(p,field,to)}</span></div>)}
                 {mixed && by(p)}<CommentText text={p.reason} item={p.item}/>
                 {p.news && <><strong>New since you said no</strong><CommentText text={p.news} item={p.item}/></>}
-                {stale.includes(p) && <strong>This task changed meanwhile</strong>}</div>
+                {stale.includes(p) && <strong>Changed meanwhile, so nothing was saved</strong>}</div>
               <div className="o-decide">{stale.includes(p) ? <button type="button" className="o-chip" onClick={e => {
+                single(e);
                 next.current = rows().indexOf(e.currentTarget.closest('article')!);
                 setStale(stale.filter(s => s !== p));
               }}>Dismiss</button> :
-                <><button type="button" className="o-chip" onClick={() => void answer([p],true)}>Accept</button><button type="button" onClick={() => void answer([p],false)}>Reject</button></>}</div>
+                <><button type="button" className="o-chip" onClick={e => void answer(e,[p],true)}>Accept</button><button type="button" onClick={e => void answer(e,[p],false)}>Reject</button></>}</div>
             </article>)}
           </section>;
         })}

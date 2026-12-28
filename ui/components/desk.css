@@ -774,7 +774,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-decisions article > div > a { font-size: 16px; font-weight: 540; letter-spacing: -.02em; }
 .o-decisions article > div > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .o-difference, .o-difference > span { display: flex; align-items: center; gap: 6px; }
-.o-difference { margin-top: 4px; color: var(--quiet2); font-size: 14px; }
+.o-difference { flex-wrap: wrap; margin-top: 4px; color: var(--quiet2); font-size: 14px; }
 .o-difference > span { min-width: 0; }
 .o-difference > span:last-child { color: var(--ink); }
 .o-decisions .prose { font-size: 14px; line-height: 1.46; margin-top: 5px; color: var(--quiet2); }
@@ -789,7 +789,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-decisions h1 { font-size: 23px; }
   .o-decisions article { grid-template-columns: auto minmax(0,1fr); gap: 9px 11px; }
   .o-decide { grid-column: 2; }
-  .o-decide button { min-height: 38px; }
+  .o-decide button.o-chip, .o-decide button:not(.o-chip) { min-height: 38px; border-radius: 19px; }
 }
 
 /* One card at a time */

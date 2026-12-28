@@ -1,13 +1,15 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronRight } from 'lucide-react';
+import { Tip } from './controls';
 import { useDesk, working } from './desk';
 import { Sign } from './glyphs';
-import { useProjects, type RecordItem } from './model';
+import { recordPath, useProjects, type RecordItem } from './model';
 import { outside, type Branch, type Product } from './parts';
 import { Feature, enter } from './product';
-import { Status } from './status';
+import { Status, statusGroups } from './status';
 
 type Link = {from: string; to: string; n: number; note?: string};
+const order = statusGroups('').flat();
 const strongest = (a: Link, b: Link) => b.n - a.n;
 
 /** On the way in, only the first step beyond the open branch stands for the other end of a link. */
@@ -84,8 +86,9 @@ function Lines({links, base, inner}: {links: Link[]; base: string; inner?: strin
 
 function Tasks({list, limit = 3, own}: {list: RecordItem[]; limit?: number; own?: RecordItem[]}) {
   const {light, pickedTask} = useDesk(), [more, expand] = useState(false);
-  return <>{list.slice(0, more ? undefined : limit).map(i => <button key={i.uuid} className="m-task" data-far={own && !own.includes(i) || undefined}
-    aria-pressed={pickedTask === i} onClick={() => light(pickedTask === i ? {} : {task: i.uuid})}><Status value={i.status} standalone/><span>{i.title}</span></button>)}
+  return <>{list.slice(0, more ? undefined : limit).map(i => <div key={i.uuid} className="m-line"><button className="m-task" data-task={i.uuid} data-far={own && !own.includes(i) || undefined}
+    aria-pressed={pickedTask === i} onClick={() => light(pickedTask === i ? {} : {task: i.uuid})}><Status value={i.status} standalone/><span>{i.title}</span></button>
+    {pickedTask === i && <Tip label="Open task"><a className="o-act" href={recordPath(i)} aria-label={'Open ' + i.title}><ArrowUpRight size={16}/></a></Tip>}</div>)}
     {!more && list.length > limit && <button className="m-more" onClick={() => expand(true)}>{list.length - limit} more</button>}</>;
 }
 
@@ -113,9 +116,9 @@ export function ProductMap({product}: {product: Product}) {
   function card(p: Branch, col?: number) {
     const group = !!part, tasks = now(p.own);
     return <div key={p.id} className={group ? 'l-group' : 'm-part'} {...node(p.id,p)} data-col={col} data-self={main?.path.includes(p) || undefined}>
-      <button className="m-name" onClick={e => enter(p, e.currentTarget.parentElement!)}><Sign part={p}/>{group ? <span><b>{p.name}</b><small>{p.what}</small></span> : <b>{p.name}</b>}<ArrowRight className="m-in"/></button>
+      <button className="m-name" onClick={e => enter(p, e)}><Sign part={p}/>{group ? <span><b>{p.name}</b><small>{p.what}</small></span> : <b>{p.name}</b>}<ArrowRight className="m-in"/></button>
       <div className="m-body">{!group && (many || !tasks.length) && p.what && <p className="m-what">{p.what}</p>}
-        {many ? !!tasks.length && <p className="m-sum">{[...Map.groupBy(tasks, t => t.status)].map(([status, list]) => <span key={status}><Status value={status} standalone/>{list.length}</span>)}</p> :
+        {many ? !!tasks.length && <p className="m-sum">{[...Map.groupBy(tasks, t => t.status)].sort(([a],[b]) => order.indexOf(a) - order.indexOf(b)).map(([status, list]) => <span key={status}><Status value={status} standalone/>{list.length}</span>)}</p> :
           <Tasks list={group ? [...tasks, ...now(p.touched)] : tasks} own={tasks}/>}</div></div>;
   }
   const clear = (e: React.MouseEvent) => { if (active && !(e.target as Element).closest('button,a')) light({}); };
@@ -150,12 +153,12 @@ export function ProductMap({product}: {product: Product}) {
       if (!p) return null;
       if (list.length) seen.push(list[0]);
       const text = list.find(l => l.note)?.note || list.slice(0,2).map(l => product.byId.get(left ? l.to : l.from)?.name).filter(n => n !== part!.name).join(', ');
-      return <button key={key} className="l-near" {...node(key,p)} data-new={!list.length || undefined} onClick={() => enter(p)}><Sign part={p}/><span><b>{p.name}</b>{text && <small>{text}</small>}</span></button>;
+      return <button key={key} className="l-near" {...node(key,p)} data-new={!list.length || undefined} onClick={e => enter(p, e)}><Sign part={p}/><span><b>{p.name}</b>{text && <small>{text}</small>}</span></button>;
     })}{!sorted.length && <p className="l-none">None</p>}{sorted.length > limit && <button className="m-more" onClick={() => expand([...more,prefix])}>{sorted.length-limit} more</button>}</div>;
   }
   const left = side('<','Used by'), right = side('>','Uses');
-  return <div className="x-map" onClick={clear}><nav className="l-path" aria-label="Path"><button className="l-back" aria-label="Up a level" onClick={() => enter(part.path.at(-2))}><ArrowLeft size={17}/></button>
-    <button onClick={() => enter()}>{product.project.name}</button>{part.path.map(p => <Fragment key={p.id}><ChevronRight className="i"/>{p === part ? <span>{p.name}</span> : <button onClick={() => enter(p)}>{p.name}</button>}</Fragment>)}</nav>
+  return <div className="x-map" onClick={clear}><nav className="l-path" aria-label="Path"><button className="l-back" aria-label="Up a level" onClick={e => enter(part.path.at(-2), e)}><ArrowLeft size={17}/></button>
+    <button onClick={e => enter(undefined, e)}>{product.project.name}</button>{part.path.map(p => <Fragment key={p.id}><ChevronRight className="i"/>{p === part ? <span>{p.name}</span> : <button onClick={e => enter(p, e)}>{p.name}</button>}</Fragment>)}</nav>
     <div className="l-board" {...board}><Lines links={main ? chosen : hot ? related : seen} base={base} inner={part.id}/>{left}
       <section className="l-frame" data-node={part.id}><header><Sign part={part}/><div><h1 tabIndex={-1}>{part.name}</h1>{part.what && <p>{part.what}</p>}</div></header>
         {!!tasks.length && <div className="l-own"><Tasks list={tasks} limit={6} own={part.own}/></div>}
