@@ -410,6 +410,60 @@ test('a task starts in the agent and repository the person picked, and says whos
   await page.getByRole('button', { name: 'Copy link' }).waitFor();
 });
 
+test('anyone answers an agent on the card of its task, and its owner alone continues it', chromiumTest, async t => {
+  const [task] = chatTasks.items, since = new Date(Date.now() - 9e5).toISOString(), link = 'https://ampcode.com/threads/T-1', executor = 'Amp · Claude Opus 5.6';
+  const question = { id: 'q', text: 'Ship it today?', choices: [{ label: 'Ship it' }, { label: 'Wait', status: 'Paused' }], author: 'Rae', executor, askedAt: since };
+  const answer = { question: question.text, text: 'Ship it', author: 'Ben', at: since }, left = { executor, holder: 'Rae', link, answer, result: null };
+  const items = [{ title: 'Asks', status: 'Needs decision', question, lastWork: null }, { title: 'Mine', lastWork: left }, { title: 'Terminal', lastWork: { ...left, executor: 'Claude Code · Claude Fable 5.2', link: null } },
+    { title: 'Odd', lastWork: { ...left, link: 'javascript:alert(1)' } }, { title: 'Theirs', lastWork: { ...left, holder: 'Ben', link: null } }, { title: 'Taken', status: 'In progress', working: { holder: 'Ben', executor, since, seenAt: since }, lastWork: null },
+    { title: 'Merged', status: 'Done', lastWork: { ...left, answer: null, result: 'Merged **[the header](https://example.test/1)**.\n\nMore' } }, { title: 'Undone', lastWork: { ...left, answer: null, result: 'Old news' } }].map((item, i) => ({ ...task, id: 'T-' + (i + 1), uuid: 'u-' + (i + 1), ...item }));
+  const messages = items.map((item, i) => ({ id: i + 1, author: 'ben', room: 'general', text: '', task: item.uuid, mentions: [], reactions: {}, createdAt: since }));
+  const { page } = await chatsPage(t, body => body.action === 'list' ? { rooms: [{ id: 'general', name: 'General', unread: 0, latest: 8, revision: 1 }] } : { messages, older: false, newer: false }, { ...chatTasks, items });
+  const sent = [];
+  await page.route('**/api/projects', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent.push(route.request().postDataJSON());
+    Object.assign(items[0], { question: null, status: 'To do', lastWork: left });
+    await route.fulfill({ json: { uuid: 'u-1' } });
+  });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(new URL('/chats?room=general', origin).href);
+  const card = title => page.locator('.o-chat-card').filter({ has: page.getByRole('link', { name: title }) }), copied = () => page.evaluate(() => navigator.clipboard.readText());
+  const [asks, mine, terminal] = ['Asks', 'Mine', 'Terminal'].map(card), goes = { name: 'Continue in Amp' };
+  await asks.getByText('Your Amp asks').waitFor();
+  assert.equal(await asks.getByText(/Start in/).count(), 0);
+  await asks.getByRole('button', { name: 'Ship it' }).click();
+  await asks.getByText('Rae: Ship it').waitFor();
+  await asks.getByText(/^(Continue in Amp)$/).waitFor();
+  assert.deepEqual([sent[0].answerTo, sent[0].choice], ['q', 'Ship it']);
+
+  await mine.getByText('Ben: Ship it').waitFor();
+  assert.equal(await mine.getByRole('link', goes).getAttribute('href'), link);
+  const opened = page.context().waitForEvent('page');
+  await page.context().route('https://ampcode.com/**', route => route.fulfill({ body: 'Thread' }));
+  await mine.getByRole('link', goes).click();
+  await (await opened).close();
+  await page.getByText('Copied what to tell Amp. Paste it there.').waitFor();
+  assert.equal(await copied(), 'The question in T-2 is answered. Read it in Oner and go on.');
+  // Another agent may take it too. A session without an address, or with one that is no web page, only gets the words.
+  await mine.getByRole('button', { name: 'Choose an agent' }).click();
+  await page.getByRole('menuitem', { name: 'Codex' }).waitFor();
+  await page.keyboard.press('Escape');
+  await terminal.getByRole('button', { name: 'Continue in Claude Code' }).click();
+  await page.getByText('Copied. Paste it in your Claude Code session.').waitFor();
+  assert.equal(await copied(), 'The question in T-3 is answered. Read it in Oner and go on.');
+  await card('Odd').getByRole('button', goes).waitFor();
+
+  await card('Theirs').getByText('Ben continues in Amp').waitFor();
+  await card('Merged').getByText('Merged the header. More', { exact: true }).waitFor();
+  for (const title of ['Theirs', 'Taken', 'Merged', 'Undone']) assert.equal(await card(title).getByText(/^Continue in/).count(), 0, title);
+  assert.equal(await card('Theirs').getByText(/^Start in/).count(), 0);
+  assert.equal(await card('Undone').getByText('Old news').count(), 0);
+  // The page of the task leaves Start to the others.
+  await card('Theirs').getByRole('link', { name: 'Theirs' }).click();
+  await page.locator('.o-task').getByRole('link', { name: 'Start in Amp' }).or(page.getByRole('link', { name: 'Start in Amp' })).first().waitFor();
+});
+
 test('a burst longer than a page resumes at the first unread message and retries a dropped read', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 };
   const messages = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));

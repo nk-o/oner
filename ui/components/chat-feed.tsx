@@ -4,19 +4,22 @@ import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { AtSignIcon, Bookmark01Icon, ReplyIcon, SmilePlusIcon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { ArrowUp, MessagesSquare, X } from 'lucide-react';
+import { ArrowUp, Check, MessagesSquare, X } from 'lucide-react';
 import { isDocument } from '../project-model.mjs';
 import { chatPath, replyCount, roomLabel, type ChatDraft, type Message, type Room } from './chat-data';
 import { Act, Line, Options, stop, type Pressed } from './choose';
 import { atEnd, single, Tip, useAway } from './controls';
+import { useDesk } from './desk';
 import { Glyph } from './glyphs';
 import { bareLink } from './link.js';
+import { Replies } from './list';
 import { closeInTime, messageTime } from './message-time.mjs';
 import { recordPath, useProjects, type RecordItem } from './model';
+import { plain } from './overview';
 import { useMedia } from './people';
 import { Art, Initial } from './rows';
 import { useSheet, useSheetButton } from './sheet';
-import { AtWork, Start } from './start';
+import { agentOf, answered, AtWork, Start, useWhose } from './start';
 import { navigate } from './store';
 
 type Member = {id: string; name: string};
@@ -65,12 +68,21 @@ function words(message: Message, members: Member[]) {
   return [...parts, text.slice(at)];
 }
 
+/** What the agent on a task asked, was told or did. Anyone answers, and only its owner goes on with it. */
+function Said({item}: {item: RecordItem}) {
+  const whose = useWhose(), {isMe} = useDesk(), {question, lastWork} = item, left = answered(item);
+  if (question) return <div className="o-chat-said"><small>{question.executor ? whose({executor: question.executor, holder: question.author}) : question.author} asks</small><p>{question.text}</p><Replies item={item}/></div>;
+  if (left) return <div className="o-chat-said"><small>{left.answer.question}</small><p><b>{left.answer.author}</b>: {left.answer.text}</p>{!isMe(left.holder) && <small>{left.holder} continues in {agentOf(left.executor)}</small>}</div>;
+  return lastWork?.result && ['Done', 'In review'].includes(item.status) ? <div className="o-chat-said" data-done><Check size={16}/><p>{plain(lastWork.result)}</p></div> : null;
+}
+
 function TaskCard({item}: {item: RecordItem}) {
+  const {isMe} = useDesk(), left = answered(item);
   const count = item.comments.filter(c => !c.agentActivity).length;
   return <div className="o-chat-card"><a href={recordPath(item) + '#discussion'}>
     <Art item={item} size={24}/><span><small>{[item.id, item.status].filter(Boolean).join(' · ')}</small>{item.title}</span>
     {(!item.shared || item.whole) && <small><Glyph name="comment" size={15}/>{count}<span className="sr-only"> comments</span></small>}
-  </a><AtWork item={item}/><Start item={item}/></div>;
+  </a><Said item={item}/><AtWork item={item}/>{(!left || isMe(left.holder)) && <Start item={item}/>}</div>;
 }
 
 export type Actions = Record<'reply' | 'save' | 'create' | 'jump' | 'copy' | 'link' | 'retry' | 'drop', (m: Message) => void> & {react: (m: Message, emoji: string) => void};

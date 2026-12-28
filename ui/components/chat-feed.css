@@ -27,11 +27,18 @@
 
 .o-chat-card { position: relative; display: flow-root; width: min(430px,100%); margin-block: 6px 4px; border-radius: 15px; background: #fff; box-shadow: var(--lift); font-size: 14px; line-height: 20px; }
 .o-chat-card > a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 15px; font-weight: 560; }
-.o-chat-card > :is(.o-start,.o-at-work) { margin: 0 14px 12px 50px; }
+.o-chat-card > :is(.o-start,.o-at-work,.o-chat-said) { margin: 0 14px 12px 50px; }
 .o-chat-card > .o-at-work { display: flex; }
-/* The whole card opens the task, except where Start lies over it. */
+.o-chat-said p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.o-chat-said > small { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.o-chat-said > small:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-chat-said b { font-weight: 550; }
+.o-chat-said[data-done] { display: flex; align-items: center; gap: 7px; }
+.o-chat-said[data-done] > svg { flex: none; }
+.o-chat-said[data-done] > p { display: block; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
+/* The whole card opens the task, except where its buttons lie over it. */
 .o-chat-card > a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
-.o-chat-card > .o-start { position: relative; }
+.o-chat-card :is(.o-start,.o-replies) { position: relative; }
 .o-chat-card:hover { box-shadow: 0 0 0 1px #0003, var(--shadow-sm); }
 .o-chat-card > a small { display: block; font-size: 13px; font-weight: 410; }
 .o-chat-card > a > small { display: flex; align-items: center; flex: none; gap: 4px; margin-left: auto; }

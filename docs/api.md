@@ -185,6 +185,14 @@ of its own on the record, and closes it with `end_work`. After 60 minutes of sil
 another agent may take the record; until one does, `report_work` brings the session back. Only the
 member who opened a session can renew or end it, and only on a record they can see.
 
+A team record's `lastWork` is `{ executor, holder, link, answer, result }`, what its newest session of the last 30
+days left for people once it stopped. `answer` is `{ question, text, author, at }` when a person answered the
+session's question after it had ended or gone silent, so the agent has not read it, else null. `result` is what
+the session ended with as done, else null. Both hold at most the first 400 characters of a text. `link` is the
+`link` given to `start_work`, or null, and only the member who opened the session gets it. `lastWork` is null while a
+session is live and when there is neither an answer nor a result. An Oner Cloud from before it, and this
+computer's own records, leave it out.
+
 `start_work` also sets the record's `executor` and, except on a document, its status to `In progress`,
 and takes an archived task out of the archive. While another session on the record is live it is refused:
 Oner Cloud answers the code `held` with `details` `{ executor, holder, expiresAt }`. A retry with the same `operation`

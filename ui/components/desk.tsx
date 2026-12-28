@@ -617,10 +617,13 @@ function useDeskState() {
     // The next question opens under the pointer, so the second half of a double click is not its answer.
     if (Date.now() - answered.current < 500) return false;
     answered.current = Date.now();
+    // The card says at once who goes on. Where the session is comes with the saved answer. An Oner Cloud from before `lastWork` sends none.
+    const {executor, author: holder, text: question} = item.question!, left = executor && item.lastWork !== undefined &&
+      {lastWork: {executor, holder, link: null, answer: {question, text, author: writer(item.scope) ?? 'Me', at: new Date().toISOString()}, result: null}};
     const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status);
     try {
       // Own words stay in their field until they are saved, so a refusal does not lose them.
-      await change(data => choice ? withItems(data, new Map([[recordKey(item), i => ({...edited(i, {status}), question: null})]])) : data, async () => {
+      await change(data => choice ? withItems(data, new Map([[recordKey(item), i => ({...edited(i, {status}), question: null, ...left})]])) : data, async () => {
         await save({action: 'comment', uuid: item.uuid, id: crypto.randomUUID(), text, answerTo: item.question!.id, ...(choice && {choice: choice.label})}, item);
         if (!choice?.status && status !== item.status) await save({action: 'edit', uuid: item.uuid, changes: {status}, before: {status: item.status}}, item);
       });
