@@ -196,8 +196,9 @@ Nothing in a chat waits for the server. A message stands in the feed from the pr
 free for the next one; only one that takes longer than a second fades. A refused one stays at the end with the
 reason, Send again and Delete, also after a reload, because by then the person may be writing something else. A
 conversation seen before shows at once while it is read anew, and a thread shows the message it starts with.
-Send always goes to the end; what it passes over on the way stays unread. A jump to a message that is not loaded
-yet fades the feed until it comes. An open menu keeps its place and its lines, whatever arrives under it.
+Send always goes to the end; what it passes over on the way stays unread until the person has looked. A jump
+to a message that is not loaded yet fades the feed until it comes. An open menu keeps its place and its lines,
+whatever arrives under it.
 Earlier messages come as the reader nears the top. The message being read, or the one pressed, stays where it
 is when others change or the column gets narrower. Letters typed over the page go to the input.
 

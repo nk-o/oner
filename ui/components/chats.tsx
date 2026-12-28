@@ -90,9 +90,9 @@ function FindMessages({find, close}: {find: Find; close: () => void}) {
 }
 
 function RoomLink({room, current}: {room: Room; current?: boolean}) {
-  const {scope, version, call} = useChat(), resting = useRef(0);
+  const chat = useChat(), {scope, version} = chat, resting = useRef(0);
   // A pointer resting on a conversation is about to open it, so its messages are on the way before the click.
-  return <a className="o-chat-link" onPointerEnter={() => { if (!current) resting.current = window.setTimeout(foresee, 60, draftKey(version, room.id), room, call); }} onPointerLeave={() => clearTimeout(resting.current)} href={chatPath(room.id)} title={roomLabel(room)} aria-current={current ? 'page' : undefined}>
+  return <a className="o-chat-link" onPointerEnter={() => { if (!current) resting.current = window.setTimeout(foresee, 60, draftKey(version, room.id), room, chat); }} onPointerLeave={() => clearTimeout(resting.current)} href={chatPath(room.id)} title={roomLabel(room)} aria-current={current ? 'page' : undefined}>
     {room.peer ? <Initial scope={scope} name={room.name}/> : <Hash size={17}/>}<span>{room.name}</span>
     {!!room.unread && <small aria-label={`${room.unread} unread`}>{room.unread > 99 ? '99+' : room.unread}</small>}</a>;
 }

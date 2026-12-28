@@ -476,7 +476,7 @@ test('a message shows at once, survives a refusal and is read past only after th
 
 test('every message has the same signs over it, the same fill and one menu', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 0, latest: 4, revision: 1 };
-  const messages = ['ben', 'ben', 'ben', 'rae'].map((author, i) => ({ id: i + 1, author, room: room.id, text: 'Message ' + (i + 1), operation: 'o-' + i, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
+  const messages = ['ben', 'ben', 'ben', 'rae'].map((author, i) => ({ id: i + 1, author, room: room.id, text: 'Message ' + (i + 1) + (i === 2 ? '\nof two lines' : ''), operation: 'o-' + i, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));
   const { page } = await chatsPage(t, body => body.action === 'list' ? { rooms: [room] } : { messages, older: false, newer: false });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(origin).origin });
   await page.goto(new URL('/chats?room=general', origin).href);
@@ -512,6 +512,15 @@ test('every message has the same signs over it, the same fill and one menu', chr
   await row.locator('.o-chat-text').dblclick({ position: { x: 10, y: 10 } });
   await row.locator('.o-chat-text').click({ button: 'right', position: { x: 10, y: 10 } });
   assert.equal(await page.getByRole('menu').count(), 0);
+  const between = await page.locator('[data-message="3"] .o-chat-text').evaluate(text => {
+    getSelection().selectAllChildren(text);
+    const lines = [...getSelection().getRangeAt(0).getClientRects()], first = lines[0], next = lines.find(l => l.top > first.bottom);
+    return [first.left + 9, (first.bottom + next.top) / 2];
+  });
+  await page.mouse.click(...between, { button: 'right' });
+  assert.equal(await page.getByRole('menu').count(), 0);
+  assert.match(await page.evaluate(() => String(getSelection())), /3\s+of two/);
+  await row.locator('.o-chat-text').dblclick({ position: { x: 10, y: 10 } });
   // The rest of the same message still answers with its menu.
   await row.locator('.o-chat-text').click({ button: 'right', position: { x: 300, y: 10 } });
   await page.getByRole('menuitem', { name: 'Copy link' }).waitFor();
@@ -532,9 +541,10 @@ test('a chat answers before the server: a room seen before, the start of a threa
   const at = { mentions: [], createdAt: new Date().toISOString() }, stored = new Set();
   const rooms = ['general', 'design'].map((id, i) => ({ id, name: id, unread: 0, latest: i + 1, revision: 1 }));
   const message = i => ({ ...at, id: i + 1, operation: 'o-' + i, author: 'ben', room: rooms[i].id, text: 'In ' + rooms[i].id, reactions: stored.has(i + 1) ? { '👍': ['rae'] } : {} });
-  let held;
+  let held; const pressed = [];
   const { page } = await chatsPage(t, async body => {
     if (body.action === 'list') return { rooms };
+    if (body.action === 'react') pressed.push(body.on);
     await held?.promise;
     if (body.action === 'history') return body.thread ? { root: message(0), messages: [], older: false, newer: false } : { messages: [message(body.room === 'general' ? 0 : 1)], older: false, newer: false };
     if (body.action === 'react') { stored[body.on ? 'add' : 'delete'](body.message); rooms[0].revision++; return { ok: true }; }
@@ -560,22 +570,41 @@ test('a chat answers before the server: a room seen before, the start of a threa
   await page.locator('.o-chat-thread').getByText('No replies yet').waitFor();
   await page.waitForFunction(() => !document.querySelector('.o-chat-reactions'));
   assert.deepEqual([...stored], []);
+  // The person leaves, comes back and thinks better of it before the first answer.
+  await page.getByLabel('Close thread', { exact: true }).click();
+  held = Promise.withResolvers();
+  pressed.length = 0;
+  await row.hover();
+  await row.getByRole('button', { name: 'Add reaction' }).click();
+  await page.getByRole('menuitem', { name: 'Like' }).click();
+  await page.getByRole('link', { name: 'design' }).click();
+  await page.getByText('In design').waitFor();
+  await page.getByRole('link', { name: 'general' }).click();
+  await like.press('Enter');
+  await like.waitFor({ state: 'detached' });
+  assert.deepEqual(pressed, [true]);
+  held.resolve();
+  for (let i = 0; i < 50 && pressed.length < 2; i++) await page.waitForTimeout(20);
+  await page.waitForTimeout(100);
+  assert.deepEqual([pressed, [...stored], await like.count()], [[true, false], [], 0]);
 });
 
 test('a message sent from the middle of a burst shows at the end, and what it passed over stays unread', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 120, firstUnread: 1, latest: 120, revision: 120 };
   const line = (id, more) => ({ id, author: 'ben', room: room.id, text: `Line ${id}`, operation: 'o-' + id, mentions: [], reactions: {}, createdAt: new Date().toISOString(), ...more });
   const messages = Array.from({ length: 120 }, (_, i) => line(i + 1)), reads = [];
-  const { page } = await chatsPage(t, body => {
+  let held;
+  const { page } = await chatsPage(t, async body => {
     if (body.action === 'list') return { rooms: [room] };
     if (body.action === 'history') {
+      await held?.promise;
       const start = body.after ?? (body.around ? Math.max(body.around - 26, 0) : room.latest - 50);
       return { messages: messages.slice(start, start + 50), older: start > 0, newer: start + 50 < room.latest };
     }
     if (body.action === 'send') {
-      const message = line(121, { author: 'rae', text: body.text, operation: body.operation });
+      const message = line(messages.length + 1, { author: 'rae', text: body.text, operation: body.operation });
       messages.push(message);
-      Object.assign(room, { latest: 121, revision: 121 });
+      Object.assign(room, { latest: message.id, revision: message.id });
       return { message };
     }
     if (body.action === 'read') { reads.push(body.through); Object.assign(room, { unread: 0, firstUnread: undefined }); return { ok: true }; }
@@ -584,6 +613,10 @@ test('a message sent from the middle of a burst shows at the end, and what it pa
     const row = document.querySelector(`[data-message="${id}"]`)?.getBoundingClientRect(), feed = document.querySelector('.o-chat-scroll')?.getBoundingClientRect();
     return row && row.top >= feed.top && row.bottom <= feed.bottom;
   }, id);
+  const acknowledged = async id => {
+    for (let i = 0; i < 100 && !(reads.at(-1) >= id); i++) await page.waitForTimeout(20);
+    await page.waitForFunction(() => !document.querySelector('.o-chat-link small'));
+  };
   await page.goto(new URL('/chats?room=general', origin).href);
   await inSight(1);
   const field = page.getByRole('textbox', { name: 'Message #General' });
@@ -598,8 +631,60 @@ test('a message sent from the middle of a burst shows at the end, and what it pa
   assert.deepEqual(reads, []);
   await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop -= 300; });
   await page.getByRole('button', { name: 'Jump to latest' }).click();
-  await page.waitForFunction(() => !document.querySelector('.o-chat-link small'));
+  await acknowledged(122);
   assert.deepEqual(reads, [122]);
+  // The same before the room has loaded, though its last page holds the start of what is unread.
+  Object.assign(room, { unread: 40, firstUnread: 83 });
+  held = Promise.withResolvers();
+  await page.reload();
+  await field.fill('And this');
+  await field.press('Enter');
+  await page.getByText('And this').waitFor();
+  held.resolve();
+  await inSight(123);
+  await page.waitForTimeout(100);
+  assert.deepEqual(reads, [122]);
+  // Read once the person has looked.
+  const scroll = by => page.locator('.o-chat-scroll').evaluate((el, by) => { el.scrollTop += by; }, by);
+  await scroll(-300);
+  await page.getByRole('button', { name: 'Jump to latest' }).waitFor();
+  await scroll(9999);
+  await acknowledged(123);
+  assert.deepEqual(reads, [122, 123]);
+  // With nothing unread there was nothing to pass over: what comes next is read as it comes.
+  await page.evaluate(() => { history.pushState({}, '', '/chats?room=general&message=5'); dispatchEvent(new PopStateEvent('popstate')); });
+  await inSight(5);
+  await field.fill('Back again');
+  await field.press('Enter');
+  await inSight(124);
+  messages.push(line(125));
+  Object.assign(room, { unread: 1, firstUnread: 125, latest: 125, revision: 125 });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await inSight(125);
+  await acknowledged(125);
+  assert.deepEqual(reads, [122, 123, 125]);
+  // A burst that fits a page is passed over too, unless it is in sight from its start.
+  Object.assign(room, { unread: 25, firstUnread: 101 });
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.reload();
+  await inSight(101);
+  await field.fill('In the middle');
+  await field.press('Enter');
+  await inSight(126);
+  await page.waitForTimeout(100);
+  assert.deepEqual(reads, [122, 123, 125]);
+  await scroll(-300);
+  await page.getByRole('button', { name: 'Jump to latest' }).waitFor();
+  messages.push(line(127));
+  Object.assign(room, { unread: 1, firstUnread: 127, latest: 127, revision: 127 });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.getByRole('button', { name: 'New messages' }).waitFor();
+  await field.fill('To the end');
+  await field.press('Enter');
+  await inSight(128);
+  // The last one is the reader's own, so the one before it is enough.
+  await acknowledged(127);
+  assert.ok(reads.at(-1) >= 127);
 });
 
 test('a sent message stays in its place through a stale page, a refusal before it and a room that is still loading', chromiumTest, async t => {
@@ -635,13 +720,12 @@ test('a sent message stays in its place through a stale page, a refusal before i
   await say('Long\n'.repeat(60));
   await say('Below a long one');
   await page.waitForFunction(() => { const e = [...document.querySelectorAll('.o-chat-text')].at(-1); return e?.getBoundingClientRect().bottom <= e?.closest('.o-chat-scroll').getBoundingClientRect().bottom; });
-  first.resolve();
-  history = undefined;
-  await page.waitForFunction(() => document.querySelectorAll('.o-chat-text').length === 2);
   while (sends.length < 1) await page.waitForTimeout(10);
   sends[0].resolve('refuse');
   await page.getByRole('alert').filter({ hasText: 'Not sent.' }).waitFor();
   const order = await texts();
+  first.resolve();
+  history = undefined;
   while (sends.length < 2) await page.waitForTimeout(10);
   // The pointer asks for the page before the message is stored, and the answer comes after it.
   await page.getByRole('link', { name: 'design' }).click();
@@ -682,8 +766,8 @@ test('a thread opened from what is on screen starts with its message and gives t
     await held?.promise;
     if (body.room === 'design') return { messages: [{ ...messages[0], room: 'design', text: 'In design', operation: 'd' }], older: false, newer: false };
     if (body.thread) return { root: messages[body.thread - 1], messages: [], older: false, newer: false };
-    const start = body.around ? Math.min(Math.max(body.around - 26, 0), 60) : body.before ? Math.max(body.before - 51, 0) : 60, end = body.before ? body.before - 1 : start + 50;
-    return { messages: messages.slice(start, end), older: start > 0, newer: end < 110 };
+    const start = body.around ? Math.min(Math.max(body.around - 26, 0), messages.length - 50) : body.before ? Math.max(body.before - 51, 0) : messages.length - 50, end = body.before ? body.before - 1 : start + 50;
+    return { messages: messages.slice(start, end), older: start > 0, newer: end < messages.length };
   });
   const row = id => page.locator(`.o-chat-room:not(.o-chat-thread) [data-message="${id}"]`), top = id => row(id).evaluate(e => e.getBoundingClientRect().top);
   const branch = async id => { await row(id).hover(); await row(id).getByRole('button', { name: 'Reply in thread' }).click(); };
@@ -729,15 +813,38 @@ test('a thread opened from what is on screen starts with its message and gives t
   for (let i = 0; i < 50 && saves.length < 2; i++) await page.waitForTimeout(20);
   assert.deepEqual(saves, [true, true]);
   await row(20).getByRole('button', { name: 'Remove from saved' }).waitFor();
+  // The end shows from what was seen, though another page was the last one on screen.
+  await page.getByRole('link', { name: 'design' }).click();
+  await page.getByText('In design').waitFor();
+  await page.evaluate(() => { history.pushState({}, '', '/chats?room=general&message=5'); dispatchEvent(new PopStateEvent('popstate')); });
+  await page.getByText('Later messages').waitFor();
+  await page.getByRole('link', { name: 'design' }).click();
+  await page.getByText('In design').waitFor();
+  held = Promise.withResolvers();
+  await page.getByRole('link', { name: 'general' }).click();
+  await branch(105);
+  await page.locator('.o-chat-thread').getByText('Line 105', { exact: true }).waitFor();
+  held.resolve();
+  await page.locator('.o-chat-thread').getByText('No replies yet').waitFor();
+  await close();
   // A room with something new shows the end it was left at until the new has come.
   await page.getByRole('link', { name: 'design' }).click();
   await page.getByText('In design').waitFor();
+  messages.push({ ...messages[109], id: 111, text: 'Line 111', operation: 'o-new' });
   Object.assign(rooms[0], { unread: 1, firstUnread: 111, latest: 111, revision: 2 });
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   held = Promise.withResolvers();
   await page.getByRole('link', { name: /general.*1 unread/ }).click();
   await row(110).waitFor();
   assert.equal(await row(110).evaluate(e => { const feed = e.closest('.o-chat-scroll'); return Math.round(feed.scrollHeight - feed.scrollTop - feed.clientHeight); }), 0);
+  // The reader who goes up meanwhile is not pulled back by it.
+  await row(100).evaluate(e => { e.closest('.o-chat-scroll').scrollTop -= 400; });
+  await page.getByRole('button', { name: 'New messages' }).waitFor();
+  const kept = await top(90);
+  held.resolve();
+  await row(111).waitFor({ state: 'attached' });
+  await page.waitForTimeout(100);
+  assert.equal(await top(90), kept);
 });
 
 test('the narrow chat list leaves messages unread and a jump leaves the search result for the latest page', chromiumTest, async t => {

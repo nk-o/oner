@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, MessagesSquare } from 'lucide-react';
-import { chatPath, draftKey, foreseen, readDraft, recall, recallMessage, remember, replyCount, useChat, writeDraft, type ChatDraft, type History, type Message, type Room } from './chat-data';
+import { chatPath, draftKey, foreseen, marked, readDraft, recall, recallRoot, remember, replyCount, useChat, writeDraft, type ChatDraft, type History, type Message, type Page, type Room } from './chat-data';
 import { ChatComposer, ChatFeed, type Actions } from './chat-feed';
 import { CreateFromMessage } from './chat-task';
 import { Modal, sending, useHeight } from './controls';
@@ -12,46 +12,33 @@ import { navigate, type Refusal } from './store';
 
 type Cursor = {before?: number; after?: number; around?: number};
 const bottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-type Mark = {message: number; emoji?: string; on: boolean};
-const noted = (page: History, mark: Mark, member: string): History => ({...page, root: page.root && marked(page.root, mark, member), messages: page.messages.map(m => marked(m, mark, member))});
-function marked(item: Message, {message, emoji, on}: Mark, member: string): Message {
-  if (item.id !== message) return item;
-  if (!emoji) return {...item, saved: on};
-  const others = (item.reactions[emoji] ?? []).filter(p => p !== member);
-  return {...item, reactions: {...item.reactions, [emoji]: on ? [...others, member] : others}};
-}
 
 export function Conversation({room, target, thread, beside, active}: {room: Room; target?: number; thread?: number; beside?: number; active: boolean}) {
-  const {call, member, refresh, scope, version, outgoing, box} = useChat(), {copy, show} = useDesk(), {cloudUrl} = useProjects();
+  const {call, member, refresh, scope, version, outgoing, marks, mail} = useChat(), {box} = mail, {copy, show} = useDesk(), {cloudUrl} = useProjects();
   const key = draftKey(version, room.id, thread);
   const [draft, edit] = useState(() => readDraft(key));
   const [create, open] = useState<Message>(), asked = useHeld(!!create, create), unread = useRef(thread ? undefined : room.firstUnread);
-  const [page, set] = useState<History>(), [loading, wait] = useState(false);
+  const [page, set] = useState<Page>(), [loading, wait] = useState(false);
   // What was seen here before, or the message a thread starts with, stands until the page has come.
-  const [early] = useState((): History | undefined => {
-    const known = target ? undefined : recall(key), root = thread && !known && recallMessage(draftKey(version, room.id), thread);
-    return known ?? (root ? {root, messages: [], older: false, newer: false} : undefined);
-  });
+  const [early] = useState(() => (target ? undefined : recall(key)) ?? (thread ? recallRoot(draftKey(version, room.id), thread) : undefined));
   const [failure, fail] = useState<{message: string; cursor: Cursor; updating: boolean; lost: boolean}>();
   const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true), write = useRef<HTMLDivElement>(null);
-  const parked = useRef<{page?: History; top: number; revision: number} | null>(null);
+  const parked = useRef<{page?: Page; top: number; revision: number} | null>(null);
   const previousRoot = useRef(beside);
-  // Send goes to the end as well, past messages that stay unread. `reached` is what counts as read, `passed` what not to go back to.
-  const jump = useRef<'read' | 'sent'>(undefined), reached = useRef(0), passed = useRef(0);
+  // Send goes to the end as well, past messages that stay unread. `reached` is what counts as read, `passed` what not to go back to, and `skipped` that the person has not looked yet.
+  const jump = useRef<'read' | 'sent'>(undefined), reached = useRef(0), passed = useRef(0), skipped = useRef(false);
   const request = useRef<AbortController | null>(null), revision = useRef(-1), read = useRef(0);
   // Commit the position with the page. The previous page's resize observer may still run until then.
   const [position, moveTo] = useState<{target: number | 'end'} | {top: number; height?: number} | undefined>(() => early?.messages.some(m => m.id === unread.current) ? {target: unread.current!} : undefined);
   const placed = useRef<typeof position>(undefined);
   // The row being read and where it stands, so that nothing above it moves it.
-  const anchor = useRef<{row: Element; top: number}>(undefined);
-  // Reactions and saves shown before the server has them, and how many it has taken: a page asked for before that is out of date.
-  const marks = useRef(new Map<string, Mark>()), taken = useRef(0), [marking, redraw] = useReducer((n: number) => n + 1, 0);
+  const anchor = useRef<{row: HTMLElement; top: number}>(undefined);
   const settled = useRef<string[]>([]);
   const last = page?.messages.at(-1)?.id ?? 0;
   const info = page?.root?.threadInfo, stream = thread ? info : room;
   const newer = last < (stream?.latest ?? 0);
   useHeight(thread ? '--write-thread' : '--write', write);
-  const view = page ?? early, going = !view?.newer || loading && !!jump.current;
+  const view = page ?? early, going = !view?.newer || loading && !!jump.current, unknown = !view && loading;
   // What waits is drawn after the page and never becomes part of it: a teammate may have written in between, which must not pass for read.
   const {root, messages, waiting} = useMemo(() => {
     const held = new Set(view?.messages.map(m => m.operation));
@@ -59,31 +46,36 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     const waiting = going ? outgoing.filter(m => m.room === room.id && m.thread === thread && !held.has(m.operation)).toSorted((a, b) => +!!a.failed - +!!b.failed) : [];
     // The clock of the server may be ahead of this one. Time that goes backwards would break a burst apart.
     let latest = view?.messages.at(-1)?.createdAt ?? '';
-    // After a reload only the history knows which of them did arrive.
-    const timed = waiting.map(m => ({...m, failed: view || !loading ? m.failed : undefined, createdAt: latest = m.createdAt > latest ? m.createdAt : latest}));
-    const show = (item: Message) => [...marks.current.values()].reduce((m, mark) => marked(m, mark, member), item);
+    const timed = waiting.map(m => ({...m, failed: unknown && mail.left.includes(m) ? undefined : m.failed, createdAt: latest = m.createdAt > latest ? m.createdAt : latest}));
+    const over = [...mail.taken.slice(view?.since), ...marks.values()], show = (item: Message) => over.reduce(marked, item);
     return {root: view?.root && show(view.root), messages: [...view?.messages ?? [], ...timed].map(show), waiting};
-  }, [view, !view && loading, going, outgoing, marking, room.id, thread, member]);
+  }, [view, unknown, going, outgoing, marks, mail, room.id, thread]);
   const arrived = waiting.some(m => m.id), known = root?.threadInfo;
   // Where the reader has asked to go is not on this page.
-  const seeking = loading && !!page && (target ? !page.messages.some(m => m.id === target) : jump.current === 'read' && page.newer);
+  const seeking = loading && !!view && (target ? !view.messages.some(m => m.id === target) : jump.current === 'read' && view.newer);
 
+  /** The page with every mark taken since, so that it can be joined with another. */
+  const current = (page: Page): Page => {
+    const late = mail.taken.slice(page.since), show = (item: Message) => late.reduce(marked, item);
+    return {...page, root: page.root && show(page.root), messages: page.messages.map(show), since: mail.taken.length};
+  };
   async function load(cursor: Cursor = {}, updating = false) {
     request.current?.abort();
     const controller = request.current = new AbortController();
-    const sent = box.list.filter(m => m.id && m.room === room.id && m.thread === thread).map(m => m.operation), before = taken.current;
+    const sent = box.list.filter(m => m.id && m.room === room.id && m.thread === thread).map(m => m.operation), since = mail.taken.length;
     wait(true);
     try {
       const ready = foreseen(key, cursor);
-      const result: History = await (ready?.page ?? call({action: 'history', room: room.id, thread, ...cursor}, controller.signal));
+      const answer: Page = await (ready?.page ?? call({action: 'history', room: room.id, thread, ...cursor}, controller.signal).then((page: History) => ({...page, since})));
       if (controller.signal.aborted) return;
-      if (before !== taken.current) return void load(cursor, updating);
+      const result = current(answer);
       fail(undefined);
       const firstUnread = thread ? result.root?.threadInfo?.firstUnread : room.firstUnread;
       if (thread && !page) unread.current = firstUnread;
       if (!cursor.around && !cursor.before && !cursor.after) {
         if (jump.current) {
           passed.current = result.messages.at(-1)?.id ?? 0;
+          skipped.current = jump.current === 'sent' && !!firstUnread;
           if (jump.current === 'read') reached.current = Math.max(reached.current, passed.current);
           jump.current = undefined;
         } else if (firstUnread && firstUnread > Math.max(reached.current, passed.current) && result.messages[0]?.id > firstUnread) {
@@ -98,13 +90,15 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       const el = feed.current!;
       if (cursor.before) moveTo({top: el.scrollTop, height: el.scrollHeight});
       else if (cursor.after) moveTo({top: el.scrollTop});
-      else if (!updating) moveTo(!page && early && !cursor.around && !end.current ? {top: el.scrollTop} : {target: cursor.around ?? 'end'});
+      // Whoever has gone up in what was seen before goes on reading there.
+      else if (!updating && !(!page && early && !end.current && result.messages.some(m => String(m.id) === anchor.current?.row.dataset.message))) moveTo({target: cursor.around ?? 'end'});
       else if (end.current && !page?.newer) moveTo({target: 'end'});
       if (!cursor.before && !cursor.after) revision.current = ready?.revision ?? room.revision;
       // This page reaches the end, so a message sent before it was asked for is in it, or gone.
       if (!ready && !result.newer && !cursor.before && !(updating && cursor.around)) settled.current = sent;
-      set(previous => {
-        if (!previous) return result;
+      set(old => {
+        if (!old) return result;
+        const previous = current(old);
         if (cursor.before) return {...previous, root: result.root, messages: [...result.messages, ...previous.messages], older: result.older};
         if (cursor.after) return {...previous, root: result.root, messages: [...previous.messages, ...result.messages], newer: result.newer};
         if (!updating) return result;
@@ -193,8 +187,8 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   }
   const standing = (row: Element) => row.getBoundingClientRect().top - feed.current!.getBoundingClientRect().top;
   /** The row that was pressed, or whose thread is open, and otherwise the first one in sight. */
-  function hold(row?: Element | null) {
-    const el = feed.current!, rows = el.querySelectorAll('[data-message]'), branched = beside && el.querySelector(`[data-message="${beside}"]`);
+  function hold(row?: HTMLElement | null) {
+    const el = feed.current!, rows = el.querySelectorAll<HTMLElement>('[data-message]'), branched = beside && el.querySelector<HTMLElement>(`[data-message="${beside}"]`);
     if (!row && branched && standing(branched) >= 0 && standing(branched) < el.clientHeight) row = branched;
     let from = 0, to = rows.length - 1;
     while (!row && from < to) {
@@ -210,10 +204,11 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     if (!active || !el?.clientHeight || document.hidden) return false;
     end.current = bottom(el);
     stay(!end.current);
+    const first = stream?.firstUnread, start = skipped.current && el.querySelector(`[data-message="${first}"]`);
+    // What Send went past is not read until the person has looked.
+    if (!end.current || start && standing(start) >= 0) skipped.current = false;
     if (desktop && !document.hasFocus()) return false;
-    const first = stream?.firstUnread;
-    // Send went past what is on this page, which does not make it read.
-    if (end.current && jump.current !== 'sent' && first && stream.unread && last >= first && page && page.messages[0].id <= Math.max(first, reached.current)) {
+    if (end.current && jump.current !== 'sent' && !skipped.current && first && stream.unread && last >= first && page && page.messages[0].id <= Math.max(first, reached.current)) {
       reached.current = Math.max(reached.current, last);
       acknowledge();
     }
@@ -255,7 +250,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       removeEventListener('blur', report);
       desktop?.readingChat(version, room.id, thread, false);
     };
-  }, [view, position, active, stream?.unread, away, failure, version, waiting, marking]);
+  }, [view, position, active, stream?.unread, away, failure, version, waiting, marks]);
 
   function change(next: ChatDraft) {
     const value = {...next, operation: crypto.randomUUID()};
@@ -273,31 +268,16 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     box.send({id: 0, room: room.id, thread, operation, author: member, text: text.trim(), task, mentions, reactions: {}, saved: false,
       createdAt: new Date().toISOString(), ...(reply && {replyTo: reply.id, quote: {author: reply.author, text: reply.text}})});
     change({text: '', operation: ''});
+    if (!end.current && stream?.firstUnread) skipped.current = true;
     if (target || (page ? page.newer : unread.current)) latest('sent');
     parked.current = null;
     moveTo({target: 'end'});
   }
 
-  async function toggle(m: Message, emoji?: string) {
-    const id = m.id + ':' + (emoji ?? ''), running = marks.current.has(id);
-    const pressed = {message: m.id, emoji, on: emoji ? !m.reactions[emoji]?.includes(member) : !m.saved};
-    marks.current.set(id, pressed);
-    // The person may leave and be back before the answer.
-    if (page) remember(key, noted(page, pressed, member));
-    redraw();
-    // The one on its way sends the last choice after its own.
-    if (running) return;
-    for (let sent: Mark | undefined; sent !== marks.current.get(id);) {
-      const mark = sent = marks.current.get(id)!;
-      try {
-        await call({action: emoji ? 'react' : 'save', room: room.id, message: m.id, emoji, on: mark.on});
-        taken.current++;
-        set(old => old && noted(old, mark, member));
-      } catch (error) { if (mark === marks.current.get(id)) show({text: (error as Error).message, alert: true}); }
-    }
-    void refresh();
-    marks.current.delete(id);
-    redraw();
+  function toggle(m: Message, emoji?: string) {
+    const on = emoji ? !m.reactions[emoji]?.includes(member) : !m.saved;
+    void mail.press({member, room: room.id, message: m.id, emoji, on})
+      .catch(error => show({text: (error as Error).message, alert: true})).finally(refresh);
   }
   function latest(why: 'read' | 'sent') {
     parked.current = null;
@@ -310,7 +290,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   // The feed is drawn only when its messages change, not with every letter typed under it.
   const actions = useRef<Actions>(null!);
   actions.current = {
-    create: open, react: toggle, save: m => void toggle(m), retry: m => box.send({...m, createdAt: new Date().toISOString()}), drop: m => box.drop([m.operation]),
+    create: open, react: toggle, save: toggle, retry: m => box.send({...m, createdAt: new Date().toISOString()}), drop: m => box.drop([m.operation]),
     copy: m => void copy(m.text, 'Text copied'),
     link: m => void copy((cloudUrl || location.origin) + chatPath(room.id, m.id, m.thread), 'Message link copied'),
     reply: m => { change({...draft, reply: m}); feed.current?.parentElement?.querySelector('textarea')?.focus(); },
@@ -318,7 +298,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     jump: ({replyTo: id, thread: feed}) => feed !== thread || id !== target ? navigate(chatPath(room.id, id, feed)) : messages.some(m => m.id === id) ? moveTo({target: id!}) : void load({around: id}),
   };
   return <>
-    <div className="o-chat-scroll" ref={feed} onPointerDownCapture={({target}) => hold((target as Element).closest('[data-message]'))} onScroll={() => {
+    <div className="o-chat-scroll" ref={feed} onPointerDownCapture={({target}) => hold((target as Element).closest<HTMLElement>('[data-message]'))} onScroll={() => {
       const wasAway = !end.current;
       hold();
       scroll();
