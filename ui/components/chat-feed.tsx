@@ -74,8 +74,13 @@ function TaskCard({item}: {item: RecordItem}) {
 
 export type Actions = Record<'reply' | 'save' | 'create' | 'jump' | 'copy' | 'link' | 'retry' | 'drop', (m: Message) => void> & {react: (m: Message, emoji: string) => void};
 
+// A message that arrives moves the row, and not the menu under the pointer.
+const still = {align: 'end', disableAnchorTracking: true} as const;
 const nameOf = (m: Message) => m.operation ?? m.id;
-const picked = (row: Element) => { const selection = getSelection(); return !!selection && !selection.isCollapsed && selection.containsNode(row, true); };
+const picked = ({clientX: x, clientY: y}: MouseEvent) => {
+  const selection = getSelection();
+  return !!selection?.rangeCount && [...selection.getRangeAt(0).getClientRects()].some(r => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
+};
 
 // A long history needs only the menu and tooltips of the message in use. Keep them mounted
 // while the keyboard moves between buttons, including into the reaction menu's portal.
@@ -92,9 +97,9 @@ function MessageRow({message: {id, failed}, joined, touch, lit, ask, tools, chil
       if (relatedTarget && row.contains(target) && !row.contains(relatedTarget) && !row.matches(':hover,:has([data-popup-open])')) set(false);
     }}
     // A Mac selects the word under a right click before it says so. Only what the person had selected keeps the system's menu.
-    onPointerDownCapture={({button, ctrlKey, currentTarget}) => { chosen.current = button === 2 || ctrlKey ? picked(currentTarget) : undefined; }}
+    onPointerDownCapture={event => { chosen.current = event.button === 2 || event.ctrlKey ? picked(event) : undefined; }}
     onContextMenu={event => {
-      const pressed = chosen.current, had = pressed ?? picked(event.currentTarget);
+      const pressed = chosen.current, had = pressed ?? picked(event);
       chosen.current = undefined;
       if (had || (event.target as Element).closest('a[href]')) return;
       if (pressed === false) getSelection()?.removeAllRanges();
@@ -113,18 +118,19 @@ export const ChatFeed = memo(function ChatFeed({messages, scope, actions, firstU
   const name = (id: string) => names.get(id) ?? 'Former member';
   const today = new Date(), yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  const touch = useMedia('(hover: none)'), opener = useSheetButton(), from = useRef<HTMLElement>(null), {popup, away} = useAway();
+  const touch = useMedia('(hover: none)'), opener = useSheetButton(), from = useRef<{row: HTMLElement; button: string}>(undefined), {popup, away} = useAway();
   // The message whose menu was asked for by a right click, or on a phone by its button, and where the click was.
-  const [asked, ask] = useState<{name: string | number; x: number; y: number}>();
-  const about = asked && messages.find(m => nameOf(m) === asked.name);
+  const [asked, ask] = useState<{message: Message; x: number; y: number}>();
+  // The menu keeps the lines it opened with, also when the message has arrived meanwhile.
+  const isAsked = (m: Message) => !!asked && nameOf(m) === nameOf(asked.message), about = messages.some(isAsked) ? asked?.message : undefined;
   // What is open on a message stays through a turn of the phone, in the frame it was opened in.
-  const phone = useSheet(!!about, () => from.current?.querySelector<HTMLElement>('button:is([aria-label="Message actions"],[aria-label="Add reaction"])') ?? from.current);
+  const phone = useSheet(!!about, () => from.current?.row.querySelector<HTMLElement>(`button[aria-label="${from.current.button}"]`) ?? from.current?.row);
   const branch = (m: Message) => m.id && !root && !m.thread ? chatPath(m.room, undefined, m.id) : undefined;
   const mine = (m: Message, sign: string) => !!team?.memberId && !!m.reactions[sign]?.includes(team.memberId);
   const who = (m: Message, sign: string) => m.reactions[sign]?.map(name).join(', ');
   const open = (m: Message, event: MouseEvent<HTMLElement>) => {
-    from.current = event.currentTarget.closest('article');
-    ask({name: nameOf(m), x: event.clientX, y: event.clientY});
+    from.current = {row: event.currentTarget.closest('article')!, button: event.currentTarget.ariaLabel ?? 'Message actions'};
+    ask({message: m, x: event.clientX, y: event.clientY});
   };
   // What is done most with a message has a sign over it; its menu names all of it.
   const often = (m: Message) => { const path = branch(m); return [
@@ -147,11 +153,11 @@ export const ChatFeed = memo(function ChatFeed({messages, scope, actions, firstU
     {m.failed && <><Line/><Act danger icon="remove" label="Delete" run={() => actions.current.drop(m)}/></>}</>;
   // On a phone the two buttons that open more open the same sheet.
   const opens = (m: Message, label: string, icon: ReactNode) => <button type="button" className="o-act" aria-label={label}
-    {...phone && {...opener, 'data-popup-open': asked?.name === nameOf(m) || undefined, onClick: (event: MouseEvent<HTMLElement>) => open(m, event)}}>{icon}</button>;
+    {...phone && {...opener, 'data-popup-open': isAsked(m) || undefined, onClick: (event: MouseEvent<HTMLElement>) => open(m, event)}}>{icon}</button>;
   const more = (m: Message) => { const button = opens(m, 'Message actions', <Glyph name="more"/>); return phone ? button :
-    <Options label="Message actions" className="o-chat-do" position={{align: 'end'}} trigger={button}>{lines(m)}</Options>; };
+    <Options label="Message actions" className="o-chat-do" position={still} trigger={button}>{lines(m)}</Options>; };
   const tools = (m: Message) => { const smile = opens(m, 'Add reaction', <HugeiconsIcon icon={SmilePlusIcon} size={18}/>); return <div className="o-chat-tools"><div role="group" aria-label="Quick actions">
-    {phone ? <Tip label="Add reaction">{smile}</Tip> : <Options label="Reactions" tip="Add reaction" className="o-chat-do" position={{align: 'end'}} trigger={smile}>{row(m, false)}</Options>}
+    {phone ? <Tip label="Add reaction">{smile}</Tip> : <Options label="Reactions" tip="Add reaction" className="o-chat-do" position={still} trigger={smile}>{row(m, false)}</Options>}
     {/* The name of a button changes with what it did, and the button stays the one that has the focus. */}
     {often(m).map(({label, icon, run, pressed}, at) => <Tip key={at} label={label}><button type="button" className="o-act" aria-label={label} aria-pressed={pressed} onClick={run}>{icon}</button></Tip>)}
     {more(m)}
@@ -164,7 +170,7 @@ export const ChatFeed = memo(function ChatFeed({messages, scope, actions, firstU
     return <Fragment key={nameOf(m)}>
       {first && !root && (!m.thread || previous) && <div className="o-chat-date">{day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday' : calendar.format(date)}</div>}
       {unread && <div className="o-chat-date" data-unread>New</div>}
-      <MessageRow message={m} joined={joined} touch={touch} lit={asked?.name === nameOf(m)} ask={event => open(m, event)} tools={() => touch ? more(m) : tools(m)}>
+      <MessageRow message={m} joined={joined} touch={touch} lit={isAsked(m)} ask={event => open(m, event)} tools={() => touch ? more(m) : tools(m)}>
         {!joined && <Initial name={author} scope={scope}/>}
         <div className="o-chat-words">
           <div className="o-chat-by"><b>{author}</b><time dateTime={m.createdAt} title={date.toLocaleString()}>{joined ? clock.format(date) : messageTime(m.createdAt, today)}</time></div>

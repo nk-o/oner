@@ -54,6 +54,7 @@
 /* An answer comes before anybody has to wait, so only a slow one is shown. */
 .o-chat-message[data-busy] .o-chat-words { animation: waiting .2s 1s both; }
 @keyframes waiting { to { opacity: .55; } }
+.o-chat-history[data-seeking] { animation: waiting .2s .15s both; }
 .o-chat-empty[role=status] { animation: fade .15s .3s both; }
 .o-chat-unsent { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-block: 2px 4px; font-size: 13px; color: var(--danger); }
 .o-chat-unsent button { min-height: 26px; padding: 0 8px; border-radius: 9px; font-size: 13px; background: var(--fill1); color: var(--ink); }

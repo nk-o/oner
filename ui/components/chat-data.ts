@@ -45,20 +45,23 @@ function postOf(version: string) {
 }
 
 // The latest page of each conversation seen in this visit. It shows at once while the page is read anew.
-const feeds = new Map<string, History>();
+const feeds = new Map<string, History>(), rows = new Map<string, Message[]>();
 export const recall = (key: string) => feeds.get(key);
+/** A message that was on screen, however far from the latest page. */
+export const recallMessage = (key: string, id: number) => rows.get(key)?.find(m => m.id === id);
 export function remember(key: string, page: History) {
+  rows.set(key, page.messages);
   if (!page.newer) feeds.set(key, {...page, messages: page.messages.slice(-50), older: page.older || page.messages.length > 50});
 }
-const ahead = new Map<string, Promise<History>>();
+const ahead = new Map<string, {page: Promise<History>; revision: number}>();
 const asks = (key: string, cursor: object) => key + JSON.stringify(cursor);
-/** The page a pointer resting on a conversation has already asked for. */
+/** The page a pointer resting on a conversation has already asked for, and the revision it was asked at: the room may have changed since. */
 export const foreseen = (key: string, cursor: object) => ahead.get(asks(key, cursor));
 export function foresee(key: string, room: Room, call: (body: object) => Promise<History>) {
   const cursor = room.firstUnread ? {around: room.firstUnread} : {}, name = asks(key, cursor);
   if (ahead.has(name)) return;
   const page = call({action: 'history', room: room.id, ...cursor});
-  ahead.set(name, page);
+  ahead.set(name, {page, revision: room.revision});
   page.then(page => remember(key, page), () => {}).finally(() => ahead.delete(name));
 }
 
