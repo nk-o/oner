@@ -50,6 +50,8 @@ export type Naming = {from?: string; papers?: RecordItem[]; retry?: string};
 type Toast = {text: string; action?: string; undo?: () => void; redo?: () => void; href?: string; alert?: boolean; pending?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
 /** What a message lets the person take back or make again. A reminder does not take its place. */
 export const offers = (toast?: Toast) => toast?.undo ?? toast?.redo;
+/** Says why a sheet or a dialog stays: words in this form are not saved. */
+export const keep = (desk: Desk | null, unsaved: Element) => { if (!offers(desk?.toast)) desk?.show({text: 'Unsaved changes here', unsaved}); };
 type Move = Pick<Mine & {action: 'next'}, 'after' | 'remove'>;
 type Edit = {item: RecordItem; changes: Values; before: Values; next?: {from: Move; to: Move}};
 type Receipt = {done: Edit[]; problem?: string; retry?: boolean};

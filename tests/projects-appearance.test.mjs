@@ -630,12 +630,14 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
     await page.waitForFunction(() => document.querySelector('.o-chat-compose').ariaBusy === 'true');
     await page.getByRole('button', { name: 'New channel' }).click();
     await page.waitForFunction(() => document.activeElement.ariaLabel === 'Channel name');
-    // A typed name gives way to the cross of a sheet. Elsewhere it stays until Cancel.
-    if (width > 760) await page.keyboard.press('Escape');
-    else {
-      await page.keyboard.type('design');
-      await opened.getByRole('button', { name: 'Close', exact: true }).click();
+    // A typed name gives way to the cross of a sheet. Elsewhere it stays until Cancel, and the dialog says why.
+    await page.keyboard.type('design');
+    if (width > 760) {
+      await page.keyboard.press('Escape');
+      await page.getByText('Unsaved changes here').locator('visible=true').waitFor();
+      assert.equal(await opened.getByRole('textbox').inputValue(), 'design');
     }
+    await opened.getByRole('button', { name: width > 760 ? 'Cancel' : 'Close', exact: true }).click();
     await opened.waitFor({ state: 'detached' });
     assert.equal(await focused(), 'New channel', `at ${width}px`);
     answer();
@@ -1255,6 +1257,7 @@ test('a task page lists its open subtasks, adds more and picks its main task', c
     const change = route.request().postDataJSON();
     writes.push(change);
     if (change.action === 'create') items.push(record('S-' + (items.length + 30), change.title, { uuid: change.uuid, parentId: change.parentId }));
+    if (change.changes?.status) items.find(i => i.uuid === change.uuid).status = change.changes.status;
     return route.fulfill({ json: { uuid: change.uuid } });
   });
   await page.goto(origin + '?item=u-S-1');
@@ -1660,6 +1663,7 @@ test('what to do with a record and its Undo stay in reach on its page', chromium
     await by('Done');
     await page.getByRole('button', { name: 'Undo' }).click();
     await page.getByRole('button', { name: 'Mark done' }).waitFor();
+    await page.locator('.o-toast', { hasText: 'Undone' }).locator('visible=true').waitFor();
     assert.deepEqual(writes.map(w => w.changes.status), ['Done', 'To do'], width + ' px');
     await page.getByRole('button', { name: 'Status: To do' }).click();
     await page.getByRole(width <= 760 ? 'button' : 'menuitemradio', { name: 'To do', exact: true }).click();

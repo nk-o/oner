@@ -4,6 +4,8 @@ import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { Dialog } from '@base-ui/react/dialog';
 import { Chip } from './choose';
+import { keep, useDesk } from './desk';
+import { Toast } from './dock';
 import { Sheet, useHeld, useSheet } from './sheet';
 import type { Option } from './fields';
 
@@ -95,17 +97,22 @@ export function Tip({ label, children, disabled, side }: {label: string; childre
 export function Modal({ title, open, onClose, headed, finalFocus, children }: {
   title: string; open: boolean; onClose: () => void; headed?: boolean; finalFocus?: () => HTMLElement | null | undefined; children: ReactNode;
 }) {
-  const held = useHeld(open, {title, children});
+  const held = useHeld(open, {title, children}), desk = useDesk(), popup = useRef<HTMLDivElement>(null);
   if (useSheet(open)) return <Sheet label={title} open={open} setOpen={onClose} headed={headed}
     finalFocus={title === 'Settings' ? () => document.querySelector<HTMLElement>('.o-burger') : finalFocus}>
     <div className="dialog" data-slot="dialog-content" tabIndex={-1}>{children}</div></Sheet>;
-  return <Dialog.Root open={open} onOpenChange={value => { if (!value) onClose(); }}>
+  return <Dialog.Root open={open} onOpenChange={value => {
+    const unsaved = !value && popup.current?.querySelector('[data-dirty]');
+    if (unsaved) keep(desk, unsaved);
+    else if (!value) onClose();
+  }}>
     <Dialog.Portal>
       <Dialog.Backdrop className="backdrop"/>
-      <Dialog.Popup data-slot="dialog-content" className="dialog" finalFocus={finalFocus}>
+      <Dialog.Popup ref={popup} data-slot="dialog-content" className="dialog" finalFocus={finalFocus}>
         <Dialog.Title className="sr-only">{held.title}</Dialog.Title>
         {held.children}
       </Dialog.Popup>
+      {popup.current?.contains(desk?.toast?.unsaved ?? null) && <Toast/>}
     </Dialog.Portal>
   </Dialog.Root>;
 }

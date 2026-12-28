@@ -251,7 +251,8 @@ only the start of long words that someone else saved meanwhile. The line being w
 that stands above the input, and the page does not move as the keyboard goes there.
 On a phone the toast rides on the top sheet or sits above the profile in the project list. On a
 computer it moves to the left of an open sidebar card. Never cover its text or Undo. If the person
-tries to dismiss a project or group form with unsaved words, keep it open and say why.
+tries to dismiss a form or a dialog with unsaved words, keep it open and say why. On a computer that
+stands on the upper edge of the dialog, as on a sheet.
 
 ## Controls
 

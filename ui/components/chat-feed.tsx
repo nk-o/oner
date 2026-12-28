@@ -269,7 +269,7 @@ export function ChatComposer({room, thread, scope, draft, change, submit, busy}:
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
-    <Tip label="Mention someone"><button type="button" className="o-act" aria-label="Mention someone" disabled={busy || !audience.length} onClick={() => insert()}><HugeiconsIcon icon={AtSignIcon} size={19}/></button></Tip>
+    <Tip label="Mention someone"><button type="button" className="o-act" aria-label="Mention someone" disabled={busy || !audience.length} onClick={event => { single(event); insert(); }}><HugeiconsIcon icon={AtSignIcon} size={19}/></button></Tip>
     <button type="submit" className="o-send" aria-label="Send message" disabled={!canSend}><ArrowUp size={19}/></button>
   </form>;
 }

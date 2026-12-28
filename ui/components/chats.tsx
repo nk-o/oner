@@ -151,7 +151,7 @@ export function Chats({url, active, projects}: {url: URL; active: boolean; proje
       <Conversation key={thread} room={room} thread={thread} target={target} active={active}/>
     </section>}
     {chat.error && <div className="o-chat-warning" role="alert">{chat.error}<button type="button" onClick={() => void chat.refresh()}>Retry</button></div>}
-    <Modal title={start ? starts[start] : ''} open={active && !!start} onClose={() => { if (!sending() && !document.querySelector('.o-chat-form[data-dirty]')) add(undefined); }}>{start && <StartChat direct={start === 'direct'} close={() => add(undefined)}/>}</Modal>
+    <Modal title={start ? starts[start] : ''} open={active && !!start} onClose={() => { if (!sending()) add(undefined); }}>{start && <StartChat direct={start === 'direct'} close={() => add(undefined)}/>}</Modal>
     <Modal title={find ? nameOf(find) : ''} headed={!find?.filter} open={active && !!find} onClose={() => search(undefined)}>{find && <FindMessages find={find} close={() => search(undefined)}/>}</Modal>
   </div>;
 }

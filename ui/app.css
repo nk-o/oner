@@ -764,6 +764,9 @@ body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(-
 .o-dock > .o-toast[data-alert] span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 24px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
+/* Why a dialog stays rides on its upper edge, as on that of a sheet. */
+.dialog ~ .o-toast { position: fixed; z-index: 12; top: calc(min(12dvh,100px) - 26px); inset-inline: 0; margin: 0 auto; }
+body:has(.dialog ~ .o-toast) #app .o-toast { display: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .o-main:has(.o-job) > .o-page { padding-bottom: max(330px, var(--clear)); }
 .o-jobs { max-height: min(56vh, 460px); overflow-y: auto; margin-inline: -14px; padding: 4px 14px 14px; display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-bottom: 8px; }

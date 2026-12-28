@@ -278,7 +278,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       <Refused error={error}/>
       <ChatComposer room={room} thread={thread} scope={scope} draft={draft} change={change} busy={busy || !!thread && !page} submit={submit}/>
     </div>
-    <Modal title="Create task" open={active && !!create} onClose={() => { if (!sending() && !document.querySelector('.o-chat-form[data-dirty]')) open(undefined); }}
-      finalFocus={() => feed.current?.querySelector<HTMLElement>(`[data-message="${asked?.id}"] [aria-label="Message actions"]`)}>{create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}</Modal>
+    <Modal title="Create task" open={active && !!create} onClose={() => { if (!sending()) open(undefined); }}
+      finalFocus={() => { const row = feed.current?.querySelector<HTMLElement>(`[data-message="${asked?.id}"]`); return row?.querySelector<HTMLElement>('button[aria-label="Message actions"]') ?? row; }}>{create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}</Modal>
   </>;
 }

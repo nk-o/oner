@@ -3,7 +3,7 @@ import { Drawer } from '@base-ui/react/drawer';
 import { X } from 'lucide-react';
 import { Toast } from './dock';
 import { byKey, sending, single } from './controls';
-import { offers, useDesk } from './desk';
+import { keep, useDesk } from './desk';
 import { settings } from './model';
 import { useShelf } from './shelf';
 import { usePanel } from './store';
@@ -99,7 +99,7 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
     const unsaved = words.find(form => change.reason !== 'close-press' || sending() || !form.hasAttribute('data-typed'));
     if (unsaved) {
       change.cancel();
-      if (!shelf?.stays() && !offers(desk?.toast)) desk?.show({text: 'Unsaved changes here', unsaved});
+      if (!shelf?.stays()) keep(desk, unsaved);
       return;
     }
     // A short word is lost by accident only, not by the cross, and then nothing else holds the sheet for it.
