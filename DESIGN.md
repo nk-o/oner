@@ -172,9 +172,10 @@ the other cards. A line never runs behind a card: it takes the gaps between them
 Inside a part, what uses it stands on the left and what it uses on the right. Picking a task leaves
 only what it touches, in purple. Features answers what people can do now, with what limits, and what is
 only planned. Growth answers where the work goes: a row of 12 weeks for each part, or for each product, on
-one scale, the busiest first, with what is new this week and what is planned at its end. A few sentences
-above say what stands out. Each follows from a rule a person can check in the numbers, never from a model, and
-says nothing of the time before agents sent changes. The sidebar keeps the course and what must stay true, not instructions for agents.
+one scale, the busiest first, with the changes of the last 4 weeks, what is new this week and what is planned
+in numbers at its end. The bars show the course of the work and are pale, so what matters in them is also said in numbers.
+A few sentences above say what stands out. Each follows from a rule, never from a model, names the numbers it
+rests on, and says nothing of the time before agents sent changes. The sidebar keeps the course and what must stay true, not instructions for agents.
 
 Where there is a map, the backlog starts grouped by part. A task stands once, under what it is
 about, and so does a subtask about something else than its main task. Its other parts show as small signs, the first thing to go when room runs out. Narrowing

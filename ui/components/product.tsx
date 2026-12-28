@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { ArrowLeft, ChartNoAxesColumn, ListChecks, Map as MapIcon, Search } from 'lucide-react';
 import { freeEscape } from './board';
 import { single, Tip } from './controls';
-import { day, time, useDesk } from './desk';
+import { day, useDesk } from './desk';
 import { Sign } from './glyphs';
 import { ProductGrowth } from './growth';
 import { ProductMap } from './map';
@@ -39,16 +39,18 @@ export function useArrival(path: string[]) {
     const from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
     const page = document.querySelector<HTMLElement>('.o-page')!, known = !!left;
     left = path;
-    const {top} = history.state ?? {}, free = known && document.activeElement === document.body;
-    const back = free && up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
+    const {top} = history.state ?? {};
     // After this the board measures itself and may stand in other columns, and only then the page has its height.
     queueMicrotask(() => {
       if (top) page.scrollTop = top;
-      if (!back) return;
-      const card = back.closest('[data-node]')!, box = card.getBoundingClientRect(), view = page.getBoundingClientRect();
-      if (top === undefined || box.bottom < view.top || box.top > view.bottom) card.scrollIntoView({block: 'nearest'});
+      if (!known || document.activeElement !== document.body) return;
+      const back = up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],a[data-node="${CSS.escape(from)}"],[data-node="${CSS.escape(from)}"] button`);
+      if (back) {
+        const card = back.closest('[data-node]')!, box = card.getBoundingClientRect(), view = page.getBoundingClientRect();
+        if (top === undefined || box.bottom < view.top || box.top > view.bottom) card.scrollIntoView({block: 'nearest'});
+      }
+      (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>(':is(.x-map,.x-growth) :is(button,a)'))?.focus({preventScroll: true});
     });
-    if (free) (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
   }, []);
 }
 
@@ -57,15 +59,15 @@ export function ProductSwitch() {
   const views = (['map','growth','features'] as const).filter(view => view === 'map' || (view === 'growth' ? growing(project) : project)), on = views.find(view => view === place.view) ?? 'map';
   return views.length > 1 && <div className="f-two" role="group" aria-label="Product view">{views.map(view => {
     const label = {map: 'Map', growth: 'Growth', features: 'Features'}[view];
-    return <Tip key={view} label={label}><button aria-label={label} aria-pressed={view === on} onClick={() => enter(view === 'growth' ? undefined : part, undefined, view)}>
+    return <Tip key={view} label={label}><button aria-label={label} aria-pressed={view === on} onClick={() => { kept('product', view); enter(view === 'growth' ? undefined : part, undefined, view); }}>
       {view === 'map' ? <MapIcon size={18}/> : view === 'growth' ? <ChartNoAxesColumn size={18}/> : <ListChecks size={19}/>}</button></Tip>;
   })}</div>;
 }
 
-export const recentFeature = (p: Branch, days: number) => {
-  const elapsed = Date.now() - time(p.since && p.since + 'T00:00');
-  return elapsed >= 0 && elapsed < days * day;
-};
+/** By the day in UTC, as the server counts, so that a number says the same on every page and in every time zone. */
+export const daysSince = (at: string) => (Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(at)) / day;
+// Where the day has begun already, a feature of today may be of tomorrow in UTC.
+export const recentFeature = ({since}: Branch, days: number) => !!since && daysSince(since) >= -1 && daysSince(since) < days;
 
 export function Feature({part: p, map, lit}: {part: Branch; map?: boolean; lit?: boolean}) {
   const [open, show] = useState(place.part === p.id), line = useRef<HTMLButtonElement & HTMLDivElement>(null);

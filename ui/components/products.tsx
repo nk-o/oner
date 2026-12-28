@@ -6,7 +6,7 @@ import { single } from './controls';
 import { open, paper, useDesk } from './desk';
 import { Growth, Weeks } from './growth';
 import { Sum } from './map';
-import { placePath, useProjects, type Project } from './model';
+import { place, placePath, useProjects, type Project } from './model';
 import { leave, useArrival } from './product';
 import { Mark } from './rows';
 import { useShelf } from './shelf';
@@ -48,7 +48,7 @@ export function Products() {
 export function ProductsGrowth() {
   const {products, items, fold} = useProjects(), mapped = products.filter(p => p.mapped), tasks = Map.groupBy(items.filter(i => open(i) && !paper(i)), i => i.project);
   useArrival([]);
-  return <Growth title="Where the work goes" still={mapped.filter(p => !p.weeks).map(p => p.name)}
+  return <Growth still={mapped.filter(p => !p.weeks).map(p => p.name)}
     rows={mapped.filter(p => p.weeks).map(p => ({key: p.id, sign: <Mark id={p.id}/>, name: p.name, weeks: p.weeks!, fresh: p.fresh ?? 0, planned: fold(tasks.get(p.id) ?? []).length, href: pathTo(p, 'growth')}))}/>;
 }
 
@@ -59,7 +59,7 @@ export function OfProducts() {
     <div className="o-ident"><span className="o-big"><Mark id={held.id}/></span><h2 className="o-ref">{held.name}</h2>{held.description && <p>{held.description}</p>}<a className="o-chip o-stand" href={pathTo(held)} onClick={leave}>Open {held.name}</a></div>
     <Ends held={held.id} links={links} spots={spots}/>{held.weeks && <section><h3>Changes</h3><div className="o-box"><Weeks weeks={held.weeks} named/></div></section>}</>;
   return <><header/><div className="o-ident"><span className="o-big"><i className="o-tile"><Layers size={30} strokeWidth={1.6}/></i></span><h2 className="o-ref">All products</h2></div>
-    <Base links={links} spots={spots} of="products"/></>;
+    {place.view !== 'growth' && <Base links={links} spots={spots} of="products"/>}</>;
 }
 
 /** What most others use: a change there is felt the widest. */

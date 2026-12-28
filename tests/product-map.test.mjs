@@ -212,17 +212,24 @@ test('growth counts a change once for each top part and says what stands out; wi
   await page.getByRole('button', {name: 'Growth'}).click();
   const rows = () => page.locator('a.g-row').evaluateAll(list => list.map(e => [e.querySelector('b').innerText, e.querySelector('[role=img]').ariaLabel, ...[...e.querySelectorAll('small')].map(s => s.textContent)]));
   assert.deepEqual(await rows(), [
-    ['Pages', '11 changes in 12 weeks, 11 in the last 4, 6 this week', '1 new', '1 planned'], ['Stock', '6 changes in 12 weeks, 6 in the last 4, 6 this week', '', '2 planned'],
-    ['Cart', '6 changes in 12 weeks, 5 in the last 4, 0 this week', '', '1 planned'], ['Reports', '0 changes in 12 weeks, 0 in the last 4, 0 this week', '', '']]);
+    ['Pages', '11 changes in 12 weeks, 6 this week', '11 changes in 4 weeks', '1 new', '1 planned'], ['Stock', '6 changes in 12 weeks, 6 this week', '6 changes in 4 weeks', '', '2 planned'],
+    ['Cart', '6 changes in 12 weeks, 0 this week', '5 changes in 4 weeks', '', '1 planned'], ['Reports', '0 changes in 12 weeks, 0 this week', '', '', '']]);
   assert.deepEqual((await page.locator('.g-notes > *').allInnerTexts()).map(text => text.split('\n')[0]), ['Pages takes the most work', 'Pages and Stock change together']);
-  assert.match(await page.locator('.g-notes > *').first().innerText(), /92% of the changes in four weeks/);
+  assert.match(await page.locator('.g-notes > *').first().innerText(), /11 of the 12 changes in the last 4 weeks/);
   await page.locator('.g-notes a', {hasText: 'change together'}).click();
   await page.waitForURL(/part=stock/);
+  // Back, the keyboard goes on from the row of the part.
   await page.goBack();
+  await page.locator('a.g-row[data-node=stock]:focus').waitFor();
   await page.getByRole('button', {name: 'Up a level'}).click();
   await page.waitForURL(/\/product\?view=growth$/);
-  assert.deepEqual(await rows(), [['Paperlane', '13 changes in 12 weeks, 12 in the last 4, 7 this week', '2 new', '4 planned']]);
+  assert.deepEqual(await rows(), [['Paperlane', '13 changes in 12 weeks, 7 this week', '12 changes in 4 weeks', '2 new', '4 planned']]);
   assert.match(await page.locator('.g-still').innerText(), /Skylark/);
+  // The view left last is there again, over all products too.
+  await page.getByRole('link', {name: 'Backlog'}).click();
+  await page.getByRole('link', {name: 'Products'}).click();
+  await page.locator('a.g-row', {hasText: 'Paperlane'}).click();
+  await page.waitForURL(/\/product\?view=growth$/);
   // A held part may go inside another while it is looked at.
   await page.goto(url + '/product?view=map');
   await page.locator('[data-node=stock] .b-press').click();
