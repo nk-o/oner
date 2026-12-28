@@ -1793,7 +1793,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-chat-card > :is(.o-start,.o-at-work,.o-chat-said) { margin: 0 14px 12px 50px; }
 .o-chat-card > .o-at-work { display: flex; }
 .o-chat-card > .o-start { max-width: calc(100% - 64px); }
-.o-chat-card > .o-start > :is(.o-chip,.o-act[data-asks]) { min-width: 0; padding-block: 6px; white-space: normal; text-align: left; }
+.o-chat-card > .o-start > :is(.o-chip,.o-act[data-asks]) { flex-shrink: 1; min-width: 0; padding-block: 6px; white-space: normal; text-align: left; }
 .o-chat-said p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .o-chat-said > small { display: block; font-size: 13px; overflow-wrap: anywhere; }
 .o-chat-said > small:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
