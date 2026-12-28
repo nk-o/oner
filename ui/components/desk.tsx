@@ -492,10 +492,13 @@ function useDeskState() {
     const ids = new Set(list.map(proposalKey));
     const remove = (data: Snapshot) => ({...data, proposals: data.proposals?.filter(p => !ids.has(proposalKey(p)))});
     if (!accept) {
-      const {item, ...p} = list[0], team = workspace(p.scope)!.version;
-      const send = (action: 'reject'|'reopen') => () => post('/api/projects', {action: 'decide', team, [action]: [p.id]});
+      const send = (action: 'reject'|'reopen') => async () => {
+        for (const [scope, group] of Map.groupBy(list, p => p.scope)) for (let at = 0; at < group.length; at += 25)
+          await post('/api/projects', {action: 'decide', team: workspace(scope)!.version, [action]: group.slice(at, at + 25).map(p => p.id)});
+      };
+      const back = list.map(({item, ...p}) => p), text = list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected';
       const reject = {apply: remove, send: send('reject')}, saving = change(remove, reject.send, true);
-      track('Rejected · ' + item.title, saving, {apply: data => ({...data, proposals: [p, ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
+      track(text, saving, {apply: data => ({...data, proposals: [...back, ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
       await saving.catch(failed);
       return [];
     }

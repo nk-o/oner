@@ -30,7 +30,7 @@ const where = (at = place) => JSON.stringify([at.project, at.group, at.tab, !!at
 export function useView() {
   const {project} = useProjects(), now = useSyncExternalStore(subscribe, () => look);
   const key = project?.mapped ? 'group:' + project.id : '', group = key ? kept(key) : now.group;
-  const grouping: Grouping = groupings.some(g => g === group) && !(project && group === 'project') ? group as Grouping : key ? 'part' : project ? 'type' : 'project';
+  const grouping: Grouping = groupings.some(g => g === group) && !(project && group === 'project') ? group as Grouping : key ? project!.map ? 'part' : 'type' : project ? 'type' : 'project';
   // Columns show every type, each in its own.
   const only = now.at === where() && !(place.tab === 'backlog' && grouping === 'columns') ? now.only : '';
   return {only, by: Object.hasOwn(sorts, now.by) ? now.by : 'priority', grouping,

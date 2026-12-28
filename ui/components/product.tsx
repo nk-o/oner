@@ -60,26 +60,26 @@ function matches(word: string, asked: string) {
 function Find({product}: {product: Product}) {
   const [query, find] = useState('');
   const words = (text: string) => text.normalize().toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [], wanted = words(query);
-  const results: {p: Branch; i?: RecordItem; score: number; exact: boolean}[] = [];
-  function check(p: Branch, i?: RecordItem) {
+  const results: {p?: Branch; i?: RecordItem; score: number; exact: boolean}[] = [];
+  function check(p?: Branch, i?: RecordItem) {
     const found = (text: string) => { const list = words(text); return wanted.filter(word => list.some(w => matches(w,word))).length; };
-    const n = found(i ? i.title : [p.name, p.what, p.note].join(' '));
+    const n = found(i ? i.title : [p!.name, p!.what, p!.note].join(' '));
     if (!n) return;
     const exact = n === wanted.length;
-    const score = n * 10 + found(i?.title ?? p.name) * 4 + (i ? 2 : p.features || !p.parent ? 1 : p.note ? 3 : 4);
+    const score = n * 10 + found(i?.title ?? p!.name) * 4 + (i ? 2 : p!.features || !p!.parent ? 1 : p!.note ? 3 : 4);
     results.push({p,i,score,exact});
   }
   if (wanted.length) {
     for (const p of product.all) check(p);
-    for (const i of product.tasks) { const p = product.parts(i)[0]; if (p) check(p,i); }
+    for (const i of product.tasks) check(product.parts(i)[0],i);
     results.sort((a,b) => b.score - a.score);
   }
-  const first = results[0], answer = !first ? 'No, nothing like this' : !first.exact ? 'Nothing exactly like this, but close' : first.i ? 'Not yet, but it is planned' : first.p.note ? 'Yes, with a limit' : 'Yes, it can';
+  const first = results[0], answer = !first ? 'No, nothing like this' : !first.exact ? 'Nothing exactly like this, but close' : first.i ? 'Not yet, but it is planned' : first.p!.note ? 'Yes, with a limit' : 'Yes, it can';
   return <><div className="c-hero"><h1>What can {product.project.name} do?</h1><label className="c-find"><Search className="i"/>
     <input type="search" aria-label="Search features" placeholder="Search features and planned work…" value={query} onChange={e => find(e.target.value)}/></label></div>
     {wanted.length ? <div className="c-found"><p role="status"><b>{answer}</b></p>{results.slice(0,6).map(({p,i}) =>
-      <button key={i ? 'task:' + i.uuid : p.id} onClick={() => i ? navigate(recordPath(i)) : enter(p)}>{i ? <Status value={i.status} standalone/> : <Sign part={p}/>}
-        <span>{i?.title ?? p.name}<small>{i ? pathName(p) : pathName(p.path.at(-2)) || product.project.name}</small></span><small>{i ? 'Planned' : p.note}</small></button>)}</div> :
+      <button key={i ? 'task:' + i.uuid : p!.id} onClick={() => i ? navigate(recordPath(i)) : enter(p)}>{i ? <Status value={i.status} standalone/> : <Sign part={p}/>}
+        <span>{i?.title ?? p!.name}<small>{i ? pathName(p) ?? 'Not on the map' : pathName(p!.path.at(-2)) || product.project.name}</small></span><small>{i ? 'Planned' : p!.note}</small></button>)}</div> :
       <div className="c-tiles">{product.top.map(p => <div key={p.id} className="c-tile"><Sign part={p}/><button onClick={() => enter(p)}>{p.name}</button><p>{p.what}</p>
         <small>{p.features} {p.features === 1 ? 'feature' : 'features'}</small></div>)}</div>}</>;
 }

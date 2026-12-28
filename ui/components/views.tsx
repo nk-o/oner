@@ -145,7 +145,7 @@ export function View({aside}: {aside: boolean}) {
   if (place.tab === 'history') return <History aside={aside}/>;
   const today = place.tab === 'today';
   const changes = pending.filter(p => here(p.item) && canEdit(p.item) && writable.some(project => project.id === p.project) &&
-    (today ? writer(p.scope) === p.decider && (!place.person || isMe(place.person)) : !group));
+    (!today || writer(p.scope) === p.decider && (!place.person || isMe(place.person))));
   return <>{today ? <Today changes={changes} review={setReview}/> : <Backlog aside={aside} changes={changes} review={setReview}/>}
     {review && !opened && <Review changes={review === '*' ? changes : changes.filter(p => p.project === review)} close={() => setReview(undefined)}/>}</>;
 }

@@ -5,7 +5,7 @@ import { isPage } from '../ui/project-model.mjs';
 
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, url = 'http://127.0.0.1/project/paperlane-000000000001';
 let browser;
-async function shop(t, path, {old, readOnly} = {}) {
+async function shop(t, path, {old, readOnly, broken} = {}) {
   const context = await browser.newContext({viewport: {width: 1280, height: 800}, reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(4000);
@@ -44,6 +44,7 @@ async function shop(t, path, {old, readOnly} = {}) {
     if (searchParams.has('record')) return route.fulfill({json: {item: items.find(i => [i.id,i.uuid].includes(searchParams.get('record')))}});
     const requested = searchParams.get('map');
     reads.push(requested);
+    if (requested && broken) return route.fulfill({status: 503, json: {error: 'Busy'}});
     const p = {id: project, name: 'Paperlane', scope, shared: true, readOnly, ...(!old && {mapped: map.length, map: requested === project ? map : undefined})};
     return route.fulfill({json: {projects: [p], items, people: [], me: 'Rae', projectAliases: {}, cloud: 'signed_in',
       workspaces: {[scope]: {version: 'demo', name: 'Shop', writer: 'Rae', people: ['Rae'], avatars: {}}}}});
@@ -60,7 +61,6 @@ after(() => browser.close());
 
 test('a level has its own address, also with the keyboard, Escape and browser Back', async t => {
   const {page, reads} = await shop(t, '');
-  assert.deepEqual(reads, [null]);
   await page.getByRole('link', {name: 'Product'}).click();
   await page.locator('[data-node=pages] .m-name').click();
   await page.locator('.l-frame h1').waitFor();
@@ -77,7 +77,22 @@ test('a level has its own address, also with the keyboard, Escape and browser Ba
   await page.getByRole('button', {name: 'Up a level'}).click();
   await page.locator('.l-path').getByText('Paperlane').click();
   await page.locator('.m-board').waitFor();
-  assert.equal(reads.at(-1), project);
+  assert.deepEqual(reads.slice(0,2), [null,project]);
+  await page.getByRole('link', {name: 'Today'}).click();
+  await page.goto(new URL('/', url).href);
+  await page.locator('.o-tabs').waitFor();
+  const asked = reads.length;
+  await page.getByRole('link', {name: 'Backlog'}).click();
+  await page.locator('.o-page .o-row').first().waitFor();
+  assert.deepEqual(reads.slice(asked), [null]);
+});
+
+test('a map that does not come leaves tasks and the backlog in reach', async t => {
+  const {page, reads} = await shop(t, '/backlog', {broken: true});
+  await page.locator('.o-page .o-row a').filter({hasText: 'Save a basket'}).click();
+  await page.locator('.o-record h1, .o-record [aria-label=Title]').filter({hasText: 'Save a basket'}).first().waitFor();
+  assert.ok(reads.includes(project));
+  assert.equal(await page.locator('.o-beside').getByText('Part', {exact: true}).count(), 0);
 });
 
 test('a task shows what it touches; a plan shows its tasks and only what they are about', async t => {
@@ -98,7 +113,7 @@ test('a task shows what it touches; a plan shows its tasks and only what they ar
 test('features answer five ways and take a reader straight to the explanation', async t => {
   const {page} = await shop(t, '/product?view=features');
   const field = page.getByRole('searchbox');
-  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can']]) {
+  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['other work','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can']]) {
     await field.fill(query);
     assert.equal(await page.locator('.c-found b').innerText(), answer);
   }

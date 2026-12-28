@@ -65,9 +65,9 @@ export function Review({changes, close}: {changes: Pending[]; close: () => void}
           event.preventDefault();
           const all = rows(), index = target ? all.indexOf(target) + (event.key === 'ArrowDown' ? 1 : -1) : 0;
           all[index]?.focus();
-        } else if (target && (event.key === 'Backspace' || event.key === 'Enter' && target === event.target)) {
+        } else if (target === event.target && (event.key === 'Backspace' || event.key === 'Enter')) {
           event.preventDefault();
-          if (!event.repeat) target.querySelector<HTMLButtonElement>(event.key === 'Enter' ? '.o-decide button' : '.o-decide button:last-child')?.click();
+          if (!event.repeat) target!.querySelector<HTMLButtonElement>(event.key === 'Enter' ? '.o-decide button' : '.o-decide button:last-child')?.click();
         }
       }}>
       <button type="button" className="o-round" aria-label="Close review" onClick={close}><X size={18}/></button>
@@ -78,7 +78,8 @@ export function Review({changes, close}: {changes: Pending[]; close: () => void}
           const open = group.filter(p => !stale.includes(p)), {parentId, plan} = group[0].changes;
           const name = key.startsWith('parent:') ? 'Put under ' + parent(group[0],parentId!) : key.startsWith('plan:') ? 'Move to plan ' + plan : key;
           return <section className="o-section" key={key}><h2><span>{name}</span><small>{group.length}</small>
-            {open.length > 1 && <button type="button" className="o-chip" onClick={() => void answer(open,true)}>Accept all {open.length}</button>}</h2>
+            {open.length > 1 && <span className="o-decide"><button type="button" className="o-chip" onClick={() => void answer(open,true)}>Accept all {open.length}</button>
+              <button type="button" onClick={() => void answer(open,false)}>Reject all</button></span>}</h2>
             {group.map(p => <article className="o-row" key={proposalKey(p)} data-proposal={proposalKey(p)} tabIndex={-1} aria-label={p.item.title}>
               <Art item={p.item} size={23}/><div>
                 <a href={recordPath(p.item)}>{p.item.title}</a>{several && <small> · {projectLabel(projectFor(p.project)!)}</small>}
