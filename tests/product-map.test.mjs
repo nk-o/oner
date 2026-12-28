@@ -5,7 +5,7 @@ import { isPage } from '../ui/project-model.mjs';
 
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, url = 'http://127.0.0.1/project/paperlane-000000000001';
 let browser;
-async function shop(t, path, {old, readOnly, broken, others = [], width = 1280} = {}) {
+async function shop(t, path, {old, readOnly, broken, changes, others = [], width = 1280, ...more} = {}) {
   const context = await browser.newContext({viewport: {width, height: 800}, hasTouch: width < 760, isMobile: width < 760, reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(4000);
@@ -45,7 +45,7 @@ async function shop(t, path, {old, readOnly, broken, others = [], width = 1280} 
     const requested = searchParams.get('map');
     reads.push(requested);
     if (requested && broken) return route.fulfill({status: 503, json: {error: 'Busy'}});
-    const p = {id: project, name: 'Paperlane', scope, shared: true, readOnly, ...(!old && {mapped: map.length, map: requested === project ? map : undefined})};
+    const p = {id: project, name: 'Paperlane', scope, shared: true, readOnly, ...more, ...(!old && {mapped: map.length, ...(requested === project && {map, changes})})};
     return route.fulfill({json: {projects: [p, ...others], items, people: [], me: 'Rae', projectAliases: {}, cloud: 'signed_in',
       workspaces: {[scope]: {version: 'demo', name: 'Shop', writer: 'Rae', people: ['Rae'], avatars: {}}}}});
   });
@@ -160,6 +160,12 @@ test('a held card keeps its links in words through scrolling, and a line in them
   const board = await page.locator('.b-board').boundingBox();
   await page.mouse.click(board.x - 10, board.y + 200);
   await page.locator('.b-board:not([data-held=pin])').waitFor();
+  // Opened from a held card, a part has the keyboard on its title.
+  await press('cart').click();
+  await press('cart').press('Enter');
+  await page.locator('.l-frame h1:focus').waitFor();
+  await page.goBack();
+  await page.locator('.b-board').waitFor();
   // Where nothing stands beside the map, the words go under it, and on a phone into the card.
   await press('cart').press('Enter');
   await page.getByRole('button', {name: 'Hide details'}).click();
@@ -180,7 +186,7 @@ test('all products stand on one map with what each uses; one without a map stand
   await page.getByRole('link', {name: 'Products'}).waitFor();
   const asked = reads.length;
   await page.getByRole('link', {name: 'Products'}).click();
-  await page.waitForURL(/\/product$/);
+  await page.waitForURL(/\/product\?view=map$/);
   assert.deepEqual((await page.locator('.b-card b').allInnerTexts()).sort(), ['Icons','Lantern','Paperlane','Skylark']);
   await page.locator('.b-card', {hasText: 'Paperlane'}).locator('.b-press').click();
   await page.locator('.o-beside').getByText('Its order page').waitFor();
@@ -190,7 +196,7 @@ test('all products stand on one map with what each uses; one without a map stand
   await page.waitForURL(/paperlane.*\/product/);
   await page.locator('[data-node=cart]').waitFor();
   await page.getByRole('button', {name: 'Up a level'}).press('Enter');
-  await page.waitForURL(/\/product$/);
+  await page.waitForURL(/\/product\?view=map$/);
   await page.locator('.b-card', {hasText: 'Paperlane'}).locator('button:focus').waitFor();
   await page.reload();
   await page.locator('.b-card', {hasText: 'Lantern'}).waitFor();
@@ -198,6 +204,72 @@ test('all products stand on one map with what each uses; one without a map stand
   await old.page.goto('http://127.0.0.1/product');
   await old.page.locator('.o-tabs [aria-current]', {hasText: 'Today'}).waitFor();
   assert.equal(await old.page.getByRole('link', {name: 'Products'}).count(), 0);
+});
+
+test('growth counts a change once for each top part and says what stands out; without changes there is none', async t => {
+  const day = ago => new Date(Date.now() - ago * 864e5).toISOString().slice(0, 10);
+  const changes = [...Array(6).fill({at: day(6), parts: ['gallery','carousel','stock']}), ...Array(5).fill({at: day(7), parts: ['pages','checkout']}), {at: day(83), parts: ['cart']}, {at: day(84), parts: ['reports']}, {at: day(1), parts: ['gone']}];
+  const other = `team:${scope}:p-000000000002`, {page, map, items} = await shop(t, '/product', {changes, weeks: [1,0,0,0,0,0,0,0,0,0,5,7], fresh: 2, others: [{id: other, name: 'Skylark', scope, shared: true, mapped: 4}]});
+  // A main task of another product hides none of this one's.
+  items.push({...items[3], title: 'Bigger shop', uuid: 'item-9', id: 'S-1', project: other, parts: []});
+  items[2].parentId = 'S-1';
+  map.find(p => p.id === 'carousel').since = day(2);
+  await page.reload();
+  await page.getByRole('button', {name: 'Growth'}).click();
+  const rows = () => page.locator('a.g-row').evaluateAll(list => list.map(e => [e.querySelector('b').innerText, e.querySelector('[role=img]').ariaLabel, ...[...e.querySelectorAll('small')].map(s => s.textContent)]));
+  assert.deepEqual(await rows(), [
+    ['Pages', '11 changes in 12 weeks, 6 this week', '11 changes in 4 weeks', '1 new', '1 planned'], ['Stock', '6 changes in 12 weeks, 6 this week', '6 changes in 4 weeks', '', '2 planned'],
+    ['Cart', '6 changes in 12 weeks, 0 this week', '5 changes in 4 weeks', '', '1 planned'], ['Reports', '0 changes in 12 weeks, 0 this week', '', '', '']]);
+  assert.deepEqual((await page.locator('.g-notes > *').allInnerTexts()).map(text => text.split('\n')[0]), ['Pages takes the most work', 'Pages and Stock change together']);
+  assert.match(await page.locator('.g-notes > *').first().innerText(), /11 of the 12 changes in the last 4 weeks/);
+  await page.locator('.g-notes a', {hasText: 'change together'}).click();
+  await page.waitForURL(/part=stock/);
+  // Back, the keyboard goes on from what was pressed: the sentence or the row, though both lead to one part.
+  await page.goBack();
+  await page.locator('.g-notes a:focus', {hasText: 'change together'}).waitFor();
+  await page.locator('a.g-row[data-node=stock]').press('Enter');
+  await page.waitForURL(/part=stock/);
+  await page.goBack();
+  await page.locator('a.g-row[data-node=stock]:focus').waitFor();
+  const news = page.locator('.o-beside a', {hasText: 'Image carousel'});
+  await news.press('Enter');
+  await page.waitForURL(/part=carousel/);
+  await page.goBack();
+  await page.locator('.o-beside a:focus', {hasText: 'Image carousel'}).waitFor();
+  // An address that names a part opens the part, whichever view was left last.
+  await page.goto(url + '/product?part=cart');
+  await page.locator('.l-frame h1', {hasText: 'Cart'}).waitFor();
+  await page.goto(url + '/product?view=growth');
+  await page.getByRole('button', {name: 'Up a level'}).click();
+  await page.waitForURL(/\/product\?view=growth$/);
+  assert.deepEqual(await rows(), [['Paperlane', '13 changes in 12 weeks, 7 this week', '12 changes in 4 weeks', '2 new', '4 planned']]);
+  assert.match(await page.locator('.g-still').innerText(), /Skylark/);
+  // The view left last is there again, over all products too.
+  await page.getByRole('link', {name: 'Backlog'}).click();
+  await page.getByRole('link', {name: 'Products'}).click();
+  await page.locator('a.g-row', {hasText: 'Paperlane'}).click();
+  await page.waitForURL(/\/product\?view=growth$/);
+  // Back leaves Growth for the map it was opened from.
+  await page.goto(url.replace(/project.*/, 'product?view=map'));
+  await page.locator('.b-board').waitFor();
+  await page.goto(url.replace(/project.*/, 'product'));
+  await page.locator('.b-board').waitFor();
+  await page.getByRole('button', {name: 'Growth'}).click();
+  await page.locator('a.g-row').first().waitFor();
+  await page.goBack();
+  await page.locator('.b-board').waitFor();
+  // A held part may go inside another while it is looked at.
+  await page.goto(url + '/product?view=map');
+  await page.locator('[data-node=stock] .b-press').click();
+  await page.getByRole('heading', {name: 'Changes'}).waitFor();
+  map.find(p => p.id === 'stock').parent = 'cart';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('[data-node=stock]').waitFor({state: 'detached'});
+  await page.getByRole('heading', {name: 'Most depends on'}).or(page.getByRole('heading', {name: 'Plans'})).first().waitFor();
+  const {page: old} = await shop(t, '/product?view=growth');
+  await old.locator('.b-board').waitFor();
+  assert.equal(await old.getByRole('button', {name: 'Growth'}).count(), 0);
+  assert.equal(new URL(old.url()).search, '?view=map');
 });
 
 test('on a phone a pressed card stays under the finger, and a task picked in it opens from its own line', async t => {
@@ -236,6 +308,17 @@ test('on a phone a pressed card stays under the finger, and a task picked in it 
   await page.goBack();
   await page.locator('.b-board').waitFor();
   assert.equal(await scroll(), left);
+  // The words of a held card are folded on the way back, and the card itself is in sight.
+  await page.locator('[data-node=cart] .b-press').tap();
+  await page.locator('[data-node=cart] .b-inside').waitFor();
+  await page.locator('.b-inside').evaluate(e => { e.closest('.o-page').scrollTop += e.getBoundingClientRect().bottom - 130; });
+  await page.getByRole('button', {name: 'Show details'}).click();
+  await page.getByRole('button', {name: 'Open Cart'}).last().click();
+  await page.locator('.l-frame h1', {hasText: 'Cart'}).waitFor();
+  await page.goBack();
+  await page.locator('.b-board').waitFor();
+  const {y: top, height} = await page.locator('[data-node=cart]').boundingBox();
+  assert.ok(top + height > 100 && top < 420, `${top}`);
 });
 
 test('on a phone a part is corrected over its details, and a new name is not lost by accident', async t => {

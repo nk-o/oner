@@ -24,6 +24,8 @@ export type Project = Target & {
   /** The sections of its documents in order, also empty ones; an Oner Cloud from before them sends none. */
   sections?: string[];
   mapped?: number; map?: Part[];
+  /** How the product moves: its changes by week, the last 7 days at the end, and the features they brought. `changes` comes with the map. An Oner Cloud from before them sends none. */
+  weeks?: number[]; fresh?: number; changes?: {at: string; parts: string[]}[];
 };
 export type Rule = {text: string; when?: string; roles?: string[]; mandatory?: boolean};
 /** Projects kept together, and what holds for each of them. In a team, `mine` marks one this person may change, and `personal` one that only they see. */
@@ -98,7 +100,7 @@ export type Tab = keyof typeof tabs;
 export const tabName = (tab: Tab, project?: Project) => tab === 'product' && !project ? 'Products' : tabs[tab];
 /** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from.
  * `team` is the start of the scope a person was picked from, when others of that name are left out. */
-export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean; part?: string; view?: 'map' | 'features'};
+export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean; part?: string; view?: 'map' | 'growth' | 'features'};
 type Named = {ref: string; team: boolean; scope?: string};
 type Address = {record?: Named; settings?: string; place?: Place};
 export const addressOf = (url: URL): Address => readAddress(url);
@@ -129,7 +131,9 @@ export function readLocation() {
   if (place.tab === 'product' && read) {
     const project = read.records.projectFor(place.project ?? '');
     if (place.project ? project?.mapped === undefined : !read.records.products.length) place = {project: place.project, tab: 'today'};
-    else if (project) place.view ??= kept('product') === 'features' ? 'features' : 'map';
+    // Growth has no level inside a part, and all products have no Features.
+    else place.view ??= (!project ? ['growth'] as const : place.part ? ['features'] as const : ['growth', 'features'] as const).find(view => view === kept('product')) ?? 'map';
+    if (place.view === 'growth' && !read.records.growing(project)) place.view = 'map';
   }
 }
 const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;
@@ -265,12 +269,13 @@ function readRecords(data: Snapshot) {
   // The map of all products holds those with a map of their own, and what is linked with another project.
   const linked = new Set(data.projects.flatMap(p => (p.related ?? []).filter(projectFor).flatMap(id => [p.id, id])));
   const products = data.projects.some(p => p.mapped) ? data.projects.filter(p => p.mapped || linked.has(p.id)) : [];
+  const growing = (project?: Project) => !!(project ? project.weeks : products.some(p => p.mapped && p.weeks));
   const byRecord = data.proposals?.length && new Map(items.map(i => [recordKey(i), i]));
   const pending = (data.proposals ?? []).flatMap(p => {
     const item = byRecord && byRecord.get(recordKey(p));
     return item && item.project === p.project ? [{...p,item}] : [];
   });
-  return { ...data, items, originals, maps, products, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
+  return { ...data, items, originals, maps, products, growing, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 

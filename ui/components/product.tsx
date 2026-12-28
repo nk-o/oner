@@ -1,18 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, ListChecks, Map as MapIcon, Search } from 'lucide-react';
+import { ArrowLeft, ChartNoAxesColumn, ListChecks, Map as MapIcon, Search } from 'lucide-react';
 import { freeEscape } from './board';
 import { single, Tip } from './controls';
-import { day, time, useDesk } from './desk';
+import { day, useDesk } from './desk';
 import { Sign } from './glyphs';
+import { ProductGrowth } from './growth';
 import { ProductMap } from './map';
 import { kept, place, placePath, recordPath, useProjects, type RecordItem } from './model';
 import { pathName, type Branch, type Product } from './parts';
 import { Status } from './status';
 import { navigate } from './store';
 
-/** The entry left behind keeps its scroll for the way back. */
-export const leave = () => history.replaceState({...history.state, top: document.querySelector('.o-page')?.scrollTop}, '');
+/** The entry left behind keeps its scroll, the width it was seen in and what was pressed for the way back. */
+export const leave = (press?: MouseEvent<HTMLElement>) => {
+  const page = document.querySelector('.o-page');
+  history.replaceState({...history.state, top: page?.scrollTop, wide: page?.clientWidth, pressed: press?.currentTarget.dataset.node}, '');
+};
 
 /** Every level is a page of its own. */
 export function enter(p?: Branch, press?: MouseEvent<HTMLElement>, view = place.view) {
@@ -38,32 +42,38 @@ export function useArrival(path: string[]) {
     const from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
     const page = document.querySelector<HTMLElement>('.o-page')!, known = !!left;
     left = path;
-    const {top} = history.state ?? {}, free = known && document.activeElement === document.body;
-    const back = free && up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
+    // What was on screen last opens next time. Over all products there are no Features, so the map there does not put them out of mind.
+    if (path.length || place.view === 'growth' || kept('product') === 'growth') kept('product', place.view);
+    const {top, wide, pressed} = history.state ?? {}, free = known && document.activeElement === document.body;
+    const find = (at: string) => page.querySelector<HTMLElement>(at);
+    const same = pressed && document.querySelector<HTMLElement>(`a[data-node="${CSS.escape(pressed)}"]`);
+    const back = free && up && from && (same || find(`button[data-node="${CSS.escape(deepest!)}"],a[data-node="${CSS.escape(from)}"],[data-node="${CSS.escape(from)}"] button`));
     // After this the board measures itself and may stand in other columns, and only then the page has its height.
     queueMicrotask(() => {
       if (top) page.scrollTop = top;
       if (!back) return;
-      const card = back.closest('[data-node]')!, box = card.getBoundingClientRect(), view = page.getBoundingClientRect();
-      if (top === undefined || box.bottom < view.top || box.top > view.bottom) card.scrollIntoView({block: 'nearest'});
+      // In another window, or once unfolded words are folded again, the place kept shows something else. Where what was pressed is not there any more, the page stays.
+      const card = back.closest('[data-node]')!, box = card.getBoundingClientRect(), view = page.getBoundingClientRect(), lost = box.bottom < view.top || box.top > view.bottom;
+      if (wide !== page.clientWidth || lost && (same || !pressed)) card.scrollIntoView({block: 'nearest'});
     });
-    if (free) (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
+    if (free) (back || find('.l-frame h1,.x-center h1') || find(':is(.x-map,.x-growth) :is(button,a)'))?.focus({preventScroll: true});
   }, []);
 }
 
 export function ProductSwitch() {
-  const {part} = useProjects();
-  return <div className="f-two" role="group" aria-label="Product view">{(['map','features'] as const).map(view => {
-    const label = view === 'map' ? 'Map' : 'Features';
-    return <Tip key={view} label={label}><button aria-label={label} aria-pressed={place.view === view} onClick={() => enter(part, undefined, view)}>
-      {view === 'map' ? <MapIcon size={18}/> : <ListChecks size={19}/>}</button></Tip>;
+  const {project, part, growing} = useProjects();
+  const views = (['map','growth','features'] as const).filter(view => view === 'map' || (view === 'growth' ? growing(project) : project)), on = views.find(view => view === place.view) ?? 'map';
+  return views.length > 1 && <div className="f-two" role="group" aria-label="Product view">{views.map(view => {
+    const label = {map: 'Map', growth: 'Growth', features: 'Features'}[view];
+    return <Tip key={view} label={label}><button aria-label={label} aria-pressed={view === on} onClick={() => enter(view === 'growth' ? undefined : part, undefined, view)}>
+      {view === 'map' ? <MapIcon size={18}/> : view === 'growth' ? <ChartNoAxesColumn size={18}/> : <ListChecks size={19}/>}</button></Tip>;
   })}</div>;
 }
 
-export const recentFeature = (p: Branch, days: number) => {
-  const elapsed = Date.now() - time(p.since && p.since + 'T00:00');
-  return elapsed >= 0 && elapsed < days * day;
-};
+/** By the day in UTC, as the server counts, so that a number says the same on every page and in every time zone. */
+export const daysSince = (at: string) => (Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(at)) / day;
+// Where the day has begun already, a feature of today may be of tomorrow in UTC.
+export const recentFeature = ({since}: Branch, days: number) => !!since && daysSince(since) >= -1 && daysSince(since) < days;
 
 export function Feature({part: p, map, lit}: {part: Branch; map?: boolean; lit?: boolean}) {
   const [open, show] = useState(place.part === p.id), line = useRef<HTMLButtonElement & HTMLDivElement>(null);
@@ -143,7 +153,6 @@ export function ProductView() {
   const {project, product, part} = useProjects(), {lit, light, writable, copy} = useDesk();
   useArrival([project!.id, ...part?.path.map(p => p.id) ?? []]);
   useEffect(() => {
-    if (place.view) kept('product',place.view);
     function key(e: KeyboardEvent) {
       if (!freeEscape(e)) return;
       if (lit.task || lit.plan) light({node: lit.node});
@@ -154,5 +163,6 @@ export function ProductView() {
   }, [part,lit]);
   if (!product) return <div className="o-calm"><h2>No map of this product yet</h2><p>See what the product can do and which parts a task will change.</p>
     {project && writable.includes(project) && <button className="o-chip" onClick={() => copy(`Make the map of ${project.name} in Oner: read_map gives the guide.`, 'Request copied')}>Copy a request for your agent</button>}</div>;
+  if (place.view === 'growth') return <ProductGrowth product={product}/>;
   return place.view === 'features' ? <div className="x-center">{part ? <Features product={product} part={part}/> : <Find product={product}/>}</div> : <ProductMap product={product}/>;
 }

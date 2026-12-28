@@ -6,7 +6,7 @@ import { priorityLevel, priorityRank } from '../project-model.mjs';
 import { overlaid, Tip } from './controls';
 import { Sign } from './glyphs';
 import { ProductView } from './product';
-import { Products } from './products';
+import { Products, ProductsGrowth } from './products';
 import { age, byPriority, day, idle, lastVisit, open, time, useDesk, waiting, working } from './desk';
 import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
@@ -151,7 +151,7 @@ const Aside = ({on, children}: {on: boolean; children: ReactNode}) => <div class
 export function View({aside}: {aside: boolean}) {
   const {project, group, projects, pending} = useProjects();
   const {here, decides, isMe, canEdit, writable} = useDesk(), [review, setReview] = useState<string>();
-  if (place.tab === 'product') return project ? <ProductView/> : <Products/>;
+  if (place.tab === 'product') return project ? <ProductView/> : place.view === 'growth' ? <ProductsGrowth/> : <Products/>;
   if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
   if (place.tab === 'documents') return <Documents/>;
   if (place.tab === 'history') return <History aside={aside}/>;
