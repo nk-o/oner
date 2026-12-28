@@ -528,7 +528,8 @@ function useDeskState() {
         {apply: data => ({...data, proposals: [...decided().map(({item, ...p}) => p), ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
       await saving.catch(failed);
       if (stale.length) problem ??= skipped('rejected');
-      if (problem) show({text: problem, action: named(), alert: true, undo: decided().length ? notice.undo : undefined});
+      // An Undo pressed meanwhile already reverses what was saved. Leave its Redo in reach.
+      if (problem && !said.current?.pending) show({text: problem, action: named(), alert: true, undo: decided().length ? notice.undo : undefined});
       return stale;
     }
     const saving = change(data => withItems(remove(data), new Map(decided().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {
