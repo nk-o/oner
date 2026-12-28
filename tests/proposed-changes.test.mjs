@@ -259,6 +259,7 @@ test('closed after the last change or task is back, a review gives the focus to 
   await dialog.getByRole('article', {name: 'Add a page 2'}).waitFor();
   await page.keyboard.press('Escape');
   await page.locator('.o-confirm:focus').waitFor();
+  await page.getByText('Undone: ').waitFor();
   // Once the new tasks are sorted, the keyboard goes on to the changes that still wait.
   items.push({...items[0], uuid: 'item-new', id: 'P-9', title: 'Show the total', status: 'To do', bucket: 'review'});
   await page.reload();
