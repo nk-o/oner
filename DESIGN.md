@@ -224,8 +224,9 @@ height from the start, and their heading counts what is left. As one is decided,
 they are, at the end of the list too: only the next one may come under the finger. A line over them that is
 no longer needed, such as Accept all, leaves its room. When the list changes by itself, because somebody
 else decided or a refusal brings one back, the change being read stays in place: the one under the
-keyboard, the pointer or the last press, or else the first in sight. The list never stands empty while
-changes are left: once less than half of the last one would stay in sight, it fills the window again.
+keyboard, the pointer or the last press, or else the first in sight. The one under the keyboard stays in
+sight as the window turns or shrinks. The list never stands empty while changes are left: once less than
+half of the last one would stay in sight, it fills the window again.
 
 Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A swipe
 down, a tap outside or Escape closes one layer, also when Escape is held, and returns focus to its opener;

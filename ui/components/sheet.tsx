@@ -17,13 +17,13 @@ export function useSheetButton() {
 }
 
 /** Changing the frame around an open form would unmount its fields halfway through a turn of the phone. In another frame its `button` comes anew: the one that opened it, once it is closed after a turn, and one that has the focus as the window turns. */
-export function useSheet(open: boolean, button?: () => HTMLElement | null | undefined) {
-  const phone = useContext(Phone), frame = useRef(phone), was = useRef(open), other = !open && frame.current !== phone && (was.current || button?.() === document.activeElement);
+export function useSheet(open: boolean, button?: (had?: boolean) => HTMLElement | null | undefined) {
+  const phone = useContext(Phone), frame = useRef(phone), was = useRef(open), other = !open && frame.current !== phone, had = other && button?.() === document.activeElement;
   if (!open) frame.current = phone;
   useLayoutEffect(() => {
-    was.current = open;
     // The sidebar gets what it holds a step later.
-    if (other && document.activeElement === document.body) queueMicrotask(() => button?.()?.focus({preventScroll: true}));
+    if (other && (was.current || had) && document.activeElement === document.body) queueMicrotask(() => button?.(had)?.focus({preventScroll: !had}));
+    was.current = open;
   });
   return frame.current;
 }

@@ -52,7 +52,7 @@ async function review(t, path = shop + '/backlog', count = 2, mixed = false, wid
   await link.click();
   const dialog = page.getByRole('dialog', {name: width > 760 ? 'Review changes' : 'to confirm'});
   await dialog.waitFor();
-  return {page, dialog, writes, items, closed};
+  return {page, dialog, writes, items, closed, proposals, refresh: () => page.evaluate(() => dispatchEvent(new Event('focus')))};
 }
 
 describe('changes to confirm', {concurrency: 3, skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium'}, () => {
@@ -182,27 +182,42 @@ test('on a phone the changes are a sheet that keeps its place as they are decide
 });
 
 test('on a phone a change being read stays in place while others come and go, and the list is never empty', async t => {
-  const {page, dialog, items, closed} = await review(t, undefined, 9, false, 390);
-  const list = page.locator('.o-decisions'), read = dialog.getByRole('article', {name: 'Add a page 5'}), at = async () => Math.round((await read.boundingBox()).y);
+  const {page, dialog, items, closed, proposals, refresh} = await review(t, undefined, 9, false, 390);
+  const list = page.locator('.o-decisions'), read = dialog.getByRole('article', {name: 'Add a page 5'});
+  let place;
+  const at = async (row = read) => (await row.boundingBox()).y, stays = async row => assert.ok(Math.abs(await at(row) - place) < 2);
   const left = n => dialog.getByRole('heading', {name: n + ' changes to confirm'}).waitFor();
   const inSight = () => list.evaluate(list => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
     const box = list.getBoundingClientRect();
     done([...list.querySelectorAll('article')].some(row => { const {top, bottom} = row.getBoundingClientRect(); return Math.min(bottom,box.bottom) - Math.max(top,box.top) > 40; }));
   }))));
   // A whole group that Undo brings back is where it was.
-  const first = dialog.getByRole('article', {name: 'Add a basket'}), {y} = await first.boundingBox();
+  const first = dialog.getByRole('article', {name: 'Add a basket'});
+  place = await at(first);
   await dialog.getByText('Reject all').click();
   await dialog.getByRole('heading', {name: '1 change to confirm'}).waitFor();
   await dialog.getByRole('button', {name: 'Undo'}).click();
   await left(10);
-  assert.equal((await first.boundingBox()).y, y);
-  // Someone else decides one above the change being read.
+  await stays(first);
+  // Someone else decides one above the change being read. No finger lies on another here.
+  await page.mouse.move(8, 8);
   await read.evaluate(e => e.scrollIntoView({block: 'center'}));
-  let place = await at();
+  place = await at();
   closed.add('check:0');
-  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await refresh();
   await left(9);
-  assert.equal(await at(), place);
+  await stays();
+  // Another agent proposes one, so each change says who asks, and the line above them goes.
+  await read.evaluate(e => e.scrollIntoView());
+  assert.ok(await inSight());
+  place = await at();
+  proposals.push({...proposals[3], id: 'check:new', executor: 'Agent · Claude'});
+  await refresh();
+  await left(10);
+  await stays();
+  closed.add('check:new');
+  await refresh();
+  await left(9);
   // Another comes back, refused late.
   let answer;
   await page.route('**/api/projects', async route => {
@@ -216,8 +231,14 @@ test('on a phone a change being read stays in place while others come and go, an
   place = await at();
   answer();
   await left(9);
-  assert.equal(await at(), place);
+  await stays();
   await page.unroute('**/api/projects');
+  // The one under the keyboard comes along as the phone turns.
+  await read.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.setViewportSize({width: 844, height: 390});
+  assert.ok(await inSight());
+  assert.ok(await list.evaluate(list => list.querySelector(':focus').getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom));
   // The last ones are decided, all from the same place, and then the phone turns.
   await page.setViewportSize({width: 390, height: 500});
   await dialog.getByRole('article', {name: 'Add a page 6'}).evaluate(e => e.scrollIntoView());
@@ -248,6 +269,10 @@ test('closed after the last change or task is back, a review gives the focus to 
   await page.locator('.o-fresh:not(.o-confirm):focus').waitFor();
   for (const name of ['1 new to sort', 'Keep', 'Back to the backlog']) await press(name);
   await page.locator('.o-confirm:focus').waitFor();
+  // As the window gets wide, the button of a list keeps the keyboard, also where what is picked leads on to a text.
+  await page.locator('.o-type').focus();
+  await page.setViewportSize({width: 900, height: 720});
+  await page.locator('.o-type[aria-haspopup=menu]:focus').waitFor();
 });
 
 test('rejecting what someone else decided first says so and offers no Undo', async t => {

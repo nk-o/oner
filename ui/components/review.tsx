@@ -21,21 +21,23 @@ type Part = {key?: string; at: number; end: number};
 type Stood = {top: number; high: number; room: number; size: string; decided?: number; parts: Part[]};
 /** What is read in the list stays where it is in the window while changes come and go by themselves: the one under the keyboard, the pointer or the last press, or else the first in sight. As one is decided, `gone` by its place, and as its Undo comes at once, what is above it stays, so none passed by comes under the finger. No browser does all of that, and Safari nothing. */
 function hold(panel: RefObject<HTMLElement | null>, was?: Stood, gone?: number): Stood {
-  const list = panel.current!, col = list.firstElementChild as HTMLElement, from = col.getBoundingClientRect().top, high = list.clientHeight, size = innerWidth + 'x' + innerHeight;
+  const list = panel.current!, col = list.firstElementChild as HTMLElement, from = list.getBoundingClientRect().top - list.scrollTop, high = list.clientHeight, size = innerWidth + 'x' + innerHeight;
   const parts: Part[] = [col, ...rowsOf(panel)].map(part => { const {top, bottom} = part.getBoundingClientRect(); return {key: part.dataset.proposal, at: top - from, end: bottom - from}; });
   if (!was) return {top: list.scrollTop, high, room: 0, size, parts};
-  const [edge, above, under] = (({scrollPaddingTop, paddingTop, paddingBottom}) => [scrollPaddingTop, paddingTop, paddingBottom].map(parseFloat))(getComputedStyle(list)), same = size === was.size;
+  const [edge, under] = (({scrollPaddingTop, paddingBottom}) => [scrollPaddingTop, paddingBottom].map(parseFloat))(getComputedStyle(list)), same = size === was.size;
   const now = new Map(parts.map(part => [part.key, part])), left = was.parts.filter(part => now.has(part.key)), came = parts.find(({key}) => !was.parts.some(part => part.key === key));
   const passed = gone ? (part: Part) => part.at < was.parts[gone].at : came && pressing() && was.decided === was.top ? (part: Part) => now.get(part.key)!.at < came.at : undefined;
   const read = left.filter(({key, at, end}) => key && end > was.top + edge && at < was.top + was.high), hand = ['focus-visible', 'hover', 'focus-within'].map(state => list.querySelector<HTMLElement>(`article:${state}`)?.dataset.proposal);
-  const kept = passed ? left.findLast(passed)! : same && hand.map(key => read.find(part => part.key === key)).find(Boolean) || read[0] || left.findLast(part => part.at <= was.top)!;
+  const kept = passed ? left.findLast(passed)! : same && hand.map(key => read.find(part => part.key === key)).find(Boolean) || read[0] || left.findLast(({key, at}) => !key || at <= was.top)!;
   // A list that got shorter is already cut to its new end here. At its start it stays there while only its lines break anew.
   const cut = list.scrollTop + high > list.scrollHeight - 1, moved = was.top || came || left.length < was.parts.length ? now.get(kept.key)!.at - kept.at : 0;
   const top = (cut ? Math.max(list.scrollTop, was.top) : list.scrollTop) + moved, last = parts.at(-1)!;
   // Its end gets room for that as long as half of the last change is in sight. Without one, and in a window of another size, the list fills the window again.
-  const stays = same && last.key && last.end - top - edge >= Math.min(last.end - last.at, high - edge) / 2, room = stays ? Math.max(0, top + high - above - under - parts[0].end + was.room) : 0;
+  const stays = same && last.key && last.end - top - edge >= Math.min(last.end - last.at, high - edge) / 2, room = stays ? Math.max(0, top + high - under - parts[0].end + was.room) : 0;
   if (room !== was.room) col.style.paddingBottom = room + 'px';
   if (Math.abs(list.scrollTop - top) >= 1) list.scrollTop = top;
+  // In a window of another size the one under the keyboard comes along.
+  if (!same && read.some(({key}) => key === hand[0])) list.querySelector('article:focus-visible')!.scrollIntoView({block: 'nearest'});
   return {top: list.scrollTop, high, room, size, decided: gone ? list.scrollTop : was.decided, parts};
 }
 
@@ -77,7 +79,7 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
     setSaving(n => n + 1);
     const here = panel.current, lost = await decide(batch, accept);
     // Closed meanwhile, it leaves that to the message: the next review may be of another project.
-    if (lost.length && panel.current === here) setStale(old => [...old, ...lost]);
+    if (lost.length && panel.current === here) setStale(old => [...new Map([...old, ...lost].map(p => [proposalKey(p), p])).values()]);
     setSaving(n => n - 1);
   };
   useLayoutEffect(() => {

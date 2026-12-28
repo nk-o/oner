@@ -19,7 +19,7 @@ export function Options({label, trigger, children, position, state, popup, final
 }) {
   const own = useState(false), [open, set] = state ?? own, pick = useContext(Pick), opener = useRef<HTMLButtonElement>(null);
   const name = 'menu o-menu ' + className, list = (query: string) => <>{children}{field && <Choices field={field} query={query}/>}</>;
-  const back = () => document.activeElement === opener.current || (typeof finalFocus === 'function' ? finalFocus('') : finalFocus ?? true) === true ? opener.current : null;
+  const back = (had = document.activeElement === opener.current) => had || (typeof finalFocus === 'function' ? finalFocus('') : finalFocus ?? true) === true ? opener.current : null;
   if (useSheet(open, back)) return <Sheet label={label} trigger={trigger} button={opener} open={open} setOpen={set} finalFocus={finalFocus} keys={event => steer(event, pick ? () => set(false) : undefined)}>
     <Pick.Provider value={() => { set(false); pick?.(); }}><div className={name} ref={popup} data-inner={pick ? '' : undefined} data-find={field?.find || undefined}>{list('')}</div></Pick.Provider>
   </Sheet>;
