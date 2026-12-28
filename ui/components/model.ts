@@ -37,6 +37,9 @@ export type Choice = {label: string; status?: string};
 /** The question a record waits on until a person answers it. */
 export type Question = {id: string; text: string; choices: Choice[]; author: string; executor?: string | null; askedAt: string};
 export type Note = {id: string; text: string; done: boolean; createdAt: string; scope?: string};
+export type Proposal = {id: string; uuid: string; scope: string; project: string; changes: Record<string,string | null>; before: Record<string,string | null>;
+  reason: string; news?: string; author: string; executor: string; decider: string; createdAt: string};
+export type Pending = Proposal & {item: RecordItem};
 export type RecordItem = Target & {
   parts?: string[];
   id: string; uuid: string; title: string; description: string; kind: string; bucket: string; project: string;
@@ -69,7 +72,7 @@ export type Snapshot = {
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];
   projectAliases: Record<string, string>; me: string; warning?: string;
   /** This person's own order of work and notes; an Oner Cloud from before them sends neither. */
-  next?: {uuid: string; scope?: string}[]; notes?: Note[];
+  next?: {uuid: string; scope?: string}[]; notes?: Note[]; proposals?: Proposal[];
   /** The groups of projects, and where a project or a group stands for this person by its id: their own place, else the team's. */
   groups?: Group[]; order?: Record<string, Rank>; teamOrder?: Record<string, Rank>;
   /** Agents installed on this computer that can file requests; Oner Cloud's page has none. */
@@ -140,6 +143,7 @@ export function kept(key: string, next?: string) {
 type Ref = Pick<RecordItem, 'uuid'|'scope'>;
 /** Tells records apart in lists, menus and filters. */
 export const recordKey = ({uuid, scope}: Ref) => (scope ?? '') + ' ' + uuid;
+export const proposalKey = ({id, scope}: Proposal) => scope + ' ' + id;
 // A record that is being saved has no id yet, and imported ones or those of two teams can share one; the uuid names those.
 export function recordPath(item: Ref & Partial<RecordItem>) {
   const {id} = item, named = id && /^[\w-]+$/.test(id) && read?.records.named(id, !!item.scope).length === 1;
@@ -252,7 +256,12 @@ function readRecords(data: Snapshot) {
     });
   };
   const maps = new Map(data.projects.filter(p => p.mapped && p.map).map(p => [p.id, readMap(p, items)]));
-  return { ...data, items, originals, maps, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
+  const byRecord = data.proposals?.length && new Map(items.map(i => [recordKey(i), i]));
+  const pending = (data.proposals ?? []).flatMap(p => {
+    const item = byRecord && byRecord.get(recordKey(p));
+    return item && item.project === p.project ? [{...p,item}] : [];
+  });
+  return { ...data, items, originals, maps, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 

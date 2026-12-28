@@ -5,7 +5,7 @@ import type { Plan, Ref } from './agent';
 import { letterOf } from './choose';
 import { Modal, overlaid, sending } from './controls';
 import { ActionHistory, type Direction } from './history.mjs';
-import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type Project, type RecordItem, type Snapshot, type Values } from './model';
+import { archived, cap, kept, place, proposalKey, recordKey, recordPath, useProjects, type Choice, type Note, type Pending, type Project, type RecordItem, type Snapshot, type Values } from './model';
 import { change, navigate, post, readSnapshot, saveMine, usePanel, type Mine, type Refusal } from './store';
 
 export const day = 864e5;
@@ -450,6 +450,7 @@ function useDeskState() {
   }
 
   // Register before saving finishes so a shortcut can follow a click without overtaking it.
+  // Saving that ends with a text names what was saved, when that is less than was asked.
   function track(text: string, saving: Promise<unknown>, undo: Replay, redo: Replay,
     {wait, silent, about, href}: {wait?: boolean; silent?: boolean; about?: NonNullable<Toast>['about']; href?: string} = {}) {
     const action = {page: location.pathname + location.search, done: [], replay: {undo, redo}};
@@ -460,7 +461,7 @@ function useDeskState() {
       if (!saved && said.current?.undo === notice.undo) show(null);
       if (saved && wait && !silent && !said.current && actions.top('undo') === step) show(notice);
     };
-    saving.then(result => finish(result !== false), () => finish(false));
+    saving.then(result => { if (typeof result === 'string') step.text = result; finish(result !== false); }, () => finish(false));
     return notice;
   }
 
@@ -486,6 +487,72 @@ function useDeskState() {
     const saving = apply(batch);
     remember(batch.length === 1 ? text + ' · ' + batch[0].item.title : text, batch, saving);
     await saving;
+  }
+
+  const decides = (p: Pending) => writer(p.scope) === p.decider && canEdit(p.item) && writable.some(project => project.id === p.project);
+  // Rejecting changes only the proposal. Accepting changes the task, so its Undo is an ordinary guarded edit.
+  // What comes back was decided by someone else first, or changed meanwhile: nothing was saved for it.
+  async function decide(list: Pending[], accept: boolean) {
+    const ids = new Set(list.map(proposalKey)), stale: Pending[] = [];
+    const remove = (data: Snapshot) => ({...data, proposals: data.proposals?.filter(p => !ids.has(proposalKey(p)))});
+    const decided = () => list.filter(p => ids.has(proposalKey(p)) && !stale.includes(p));
+    const skipped = (done: string) => (decided().length ? decided().length + ' ' + done + ', ' : '') + stale.length + (stale.length === 1 ? ' change skipped.' : ' changes skipped.');
+    if (!accept) {
+      let problem: string | undefined;
+      const named = () => { const list = decided(); return list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected'; };
+      const send = (action: 'reject'|'reopen') => async () => {
+        const left = decided();
+        for (let sent = 0; left.length; sent++) {
+          const batch = left.filter(p => p.scope === left[0].scope).slice(0, 25);
+          try {
+            const answer = await post('/api/projects', {action: 'decide', team: workspace(batch[0].scope)!.version, [action]: batch.map(p => p.id)});
+            stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+          } catch (error) {
+            if (!sent) throw error;
+            // What was saved before this keeps its way back.
+            for (const p of left) ids.delete(proposalKey(p));
+            throw Object.assign(error as Error, {partial: true});
+          }
+          left.splice(0, left.length, ...left.filter(p => !batch.includes(p)));
+        }
+        return !!decided().length;
+      };
+      const reject = {apply: remove, send: send('reject')}, saving = change(remove, async () => {
+        await reject.send().catch(error => {
+          if (!error.partial) throw error;
+          problem = error.message;
+        });
+        return !!decided().length && named();
+      }, true);
+      const notice = track(named(), saving,
+        {apply: data => ({...data, proposals: [...decided().map(({item, ...p}) => p), ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
+      await saving.catch(failed);
+      if (stale.length) problem ??= skipped('rejected');
+      // An Undo pressed meanwhile already reverses what was saved. Leave its Redo in reach.
+      if (problem && !said.current?.pending) show({text: problem, action: named(), alert: true, undo: decided().length ? notice.undo : undefined});
+      return stale;
+    }
+    const saving = change(data => withItems(remove(data), new Map(decided().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {
+      let problem: string | undefined;
+      for (const [scope, group] of Map.groupBy(list, p => p.scope)) {
+        for (let at = 0; at < group.length; at += 25) {
+          const batch = group.slice(at, at + 25);
+          try {
+            const answer = await post('/api/projects', {action: 'decide', team: workspace(scope)!.version, accept: batch.map(p => p.id)});
+            stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+          } catch (error) {
+            problem = (error as Error).message;
+            for (const p of group.slice(at)) ids.delete(proposalKey(p));
+            break;
+          }
+        }
+      }
+      if (!problem && stale.length) problem = skipped('accepted');
+      return {done: decided(), problem};
+    }, true);
+    remember(list.length === 1 ? 'Accepted · ' + list[0].item.title : list.length + ' changes accepted', list, saving);
+    await saving;
+    return stale;
   }
 
   async function patch(list: RecordItem[], values: Values | ((i: RecordItem) => Values), text?: string, queued: RecordItem[] = []) {
@@ -860,7 +927,7 @@ function useDeskState() {
   return {writer, isMe, toast, show, pause, resume, commands, failed, track, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, canQueue, backlog, unsorted, here, theirs, matching, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
-    lit, light, pickedTask, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+    lit, light, pickedTask, decide, decides, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {

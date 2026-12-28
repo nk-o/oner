@@ -126,6 +126,11 @@ A team record opens with its title and fields while its text is read.
   or status, or stands in columns by type. A row ends with a priority only when it is High or Urgent
   and with a status only when it is unusual. New records to sort wait behind one line and are dealt
   one at a time.
+- Changes an agent proposes wait beside the new records, and in Today for the person asked to
+  decide. They open together, grouped by what would change. Each row gives the reason and what
+  is new since the last refusal. Accept or reject one or a whole group. Undo puts back the old values, or
+  brings back a rejected proposal. A task that changed meanwhile is left as it is, and says so
+  until dismissed or the review closes.
 - Picking the artwork selects a row, and the input turns into actions for the picked ones. They wait
   while a record is open. Picking a type filter makes the input add that type.
 - A right click on a record opens the same short menu as its button: what to do next, status,
