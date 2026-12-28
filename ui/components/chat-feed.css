@@ -29,9 +29,11 @@
 .o-chat-card > a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 15px; font-weight: 560; }
 .o-chat-card > :is(.o-start,.o-at-work,.o-chat-said) { margin: 0 14px 12px 50px; }
 .o-chat-card > .o-at-work { display: flex; }
+.o-chat-card > .o-start { max-width: calc(100% - 64px); }
+.o-chat-card > .o-start > .o-chip { min-width: 0; white-space: normal; }
 .o-chat-said p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .o-chat-said > small { display: block; font-size: 13px; overflow-wrap: anywhere; }
-.o-chat-said > small:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-chat-said > small:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .o-chat-said b { font-weight: 550; }
 .o-chat-said[data-done] { display: flex; align-items: center; gap: 7px; }
 .o-chat-said[data-done] > svg { flex: none; }

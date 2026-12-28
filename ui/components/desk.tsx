@@ -617,9 +617,9 @@ function useDeskState() {
     // The next question opens under the pointer, so the second half of a double click is not its answer.
     if (Date.now() - answered.current < 500) return false;
     answered.current = Date.now();
-    // The card says at once who goes on. Where the session is comes with the saved answer. An Oner Cloud from before `lastWork` sends none.
-    const {executor, author: holder, text: question} = item.question!, left = executor && item.lastWork !== undefined &&
-      {lastWork: {executor, holder, link: null, answer: {question, text, author: writer(item.scope) ?? 'Me', at: new Date().toISOString()}, result: null}};
+    // The card shows the answer at once, and who goes on with it only once it is saved. An Oner Cloud from before `lastWork` sends none.
+    const {executor, author: holder, text: question} = item.question!, left = executor && !item.working && item.lastWork !== undefined &&
+      {lastWork: {executor, holder, link: null, answer: {question, text, author: writer(item.scope) ?? 'Me', at: new Date().toISOString()}, result: null, saving: true}};
     const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status);
     try {
       // Own words stay in their field until they are saved, so a refusal does not lose them.
@@ -628,7 +628,7 @@ function useDeskState() {
         if (!choice?.status && status !== item.status) await save({action: 'edit', uuid: item.uuid, changes: {status}, before: {status: item.status}}, item);
       });
       show({text: status === 'Done' ? 'Closed' : status === 'Canceled' ? 'Dropped' : status === 'Paused' ? 'Paused' :
-        item.working ? item.working.executor.split(' · ')[0] + ' reads your answer when it checks in' : 'Answer saved in the task for the next agent', href: recordPath(item)});
+        item.working ? item.working.executor.split(' · ')[0] + ' reads your answer when it checks in' : left ? 'Answer saved' : 'Answer saved in the task for the next agent', href: recordPath(item)});
       return true;
     } catch (error) { answered.current = 0; failed(error); return false; }
   }

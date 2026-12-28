@@ -5,7 +5,7 @@ import { Popover } from '@base-ui/react/popover';
 import { AtSignIcon, Bookmark01Icon, ReplyIcon, SmilePlusIcon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowUp, Check, MessagesSquare, X } from 'lucide-react';
-import { isDocument } from '../project-model.mjs';
+import { closed, isDocument } from '../project-model.mjs';
 import { chatPath, replyCount, roomLabel, type ChatDraft, type Message, type Room } from './chat-data';
 import { Act, Line, Options, stop, type Pressed } from './choose';
 import { atEnd, single, Tip, useAway } from './controls';
@@ -72,8 +72,8 @@ function words(message: Message, members: Member[]) {
 function Said({item}: {item: RecordItem}) {
   const whose = useWhose(), {isMe} = useDesk(), {question, lastWork} = item, left = answered(item);
   if (question) return <div className="o-chat-said"><small>{question.executor ? whose({executor: question.executor, holder: question.author}) : question.author} asks</small><p>{question.text}</p><Replies item={item}/></div>;
-  if (left) return <div className="o-chat-said"><small>{left.answer.question}</small><p><b>{left.answer.author}</b>: {left.answer.text}</p>{!isMe(left.holder) && <small>{left.holder} continues in {agentOf(left.executor)}</small>}</div>;
-  return lastWork?.result && ['Done', 'In review'].includes(item.status) ? <div className="o-chat-said" data-done><Check size={16}/><p>{plain(lastWork.result)}</p></div> : null;
+  if (lastWork?.answer) return <div className="o-chat-said"><small>{lastWork.answer.question}</small><p><b>{lastWork.answer.author}</b>: {lastWork.answer.text}</p>{left && !isMe(left.holder) && <small>{left.holder} continues in {agentOf(left.executor)}</small>}</div>;
+  return lastWork?.result && (closed(item) || item.status === 'In review') ? <div className="o-chat-said" data-done><Check size={16}/><p>{plain(lastWork.result) || lastWork.result}</p></div> : null;
 }
 
 function TaskCard({item}: {item: RecordItem}) {

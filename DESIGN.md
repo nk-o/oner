@@ -225,7 +225,7 @@ person sends it there. It stands on a task card in chat and where a task keeps i
 picked last and keeps the others in its menu. A project with several repositories asks once which one, and the menu
 changes it. While an agent works, everyone sees whose it is and for how long: on the card in place of Start, in the
 sidebar, and without one on a line over the title. The card also shows what the agent asks, with the ready answers,
-then the answer and who gave it, and on finished work its result in one line. Anyone answers, but only the agent's owner
+then the answer and who gave it, and on closed work or in review the result in one line. Anyone answers, but only the agent's owner
 gets Continue, in the place of Start: it opens the session that asked and copies what to tell it, or only copies when
 the session has no address. The others read on the card who continues. A closed task, one that waits on an answer and a document offer no
 Start. On a page narrower than 800px it is one round button that opens the menu, so the line of a record keeps its

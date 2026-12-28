@@ -38,20 +38,20 @@ const useKept = (key: string) => useSyncExternalStore(listen, () => kept(key));
 /** Without a task to hand over, or an agent that could read it here, there is nothing to choose from. */
 function useStarters(item: RecordItem) {
   const {canEdit} = useDesk(), touch = useMedia('(hover: none)');
-  if (!item.id || isDocument(item.kind) || closed(item) || archived(item) || item.question || item.working || !canEdit(item)) return [];
+  if (!item.id || isDocument(item.kind) || closed(item) || archived(item) || item.question || item.working || item.lastWork?.saving || !canEdit(item)) return [];
   const all = {...starters, ...(touch && {claude: claudeOnPhone})};
   // A phone has no app to open for those that work on a computer. A record kept on this computer is out of reach for the ones that work elsewhere.
   return (Object.keys(all) as Key[]).filter(key => touch ? item.scope && !all[key].near : item.scope || all[key].near).map(key => ({key, ...all[key]}));
 }
 
 /** The session that stopped with a question, once somebody answered. It waits for its owner until an agent takes the task again. */
-export const answered = (item: RecordItem) => !closed(item) && !archived(item) && !item.working && !item.question && item.lastWork?.answer ? {...item.lastWork, answer: item.lastWork.answer} : undefined;
+export const answered = (item: RecordItem) => !closed(item) && !archived(item) && !item.question && item.lastWork?.answer && !item.lastWork.saving ? item.lastWork : undefined;
 export const agentOf = (executor: string) => executor.split(' · ')[0];
 
 /** Opens the session that asked, as a button or a line of the menu. A link takes no words to a session that exists, so the person pastes them there. */
 function Continue({item, work: {executor, link}, row}: {item: RecordItem; work: LastWork; row?: boolean}) {
   const {copy} = useDesk(), name = agentOf(executor), label = 'Continue in ' + name, icon = <Agent name={name} size={18}/>;
-  const href = link?.startsWith('https:') ? link : undefined;
+  const href = /^https?:/.test(link ?? '') ? link! : undefined;
   const run = () => void copy(`The question in ${item.id} is answered. Read it in Oner and go on.`, href ? `Copied what to tell ${name}. Paste it there.` : `Copied. Paste it in your ${name} session.`);
   if (row) return href ? <LinkItem href={href} target="_blank" run={run}><i className="o-ic">{icon}</i><span>{label}</span></LinkItem> : <Act icon={icon} label={label} run={run}/>;
   const press = (event: MouseEvent) => { single(event); run(); };
@@ -77,7 +77,7 @@ export function Start({item}: {item: RecordItem}) {
   const {run, ...link} = opens(agent), left = answered(item), own = left && isMe(left.holder) ? left : undefined, bare = asks && !own;
   return <span className="o-start">
     {own ? <Continue item={item} work={own}/> : !asks && <Tip label={repo ?? label} disabled={!several}><a className="o-chip" {...link} rel="noreferrer" onClick={event => { single(event); run(); }}>{label}</a></Tip>}
-    <Options label="Start in" position={inside ? leftOf(line) : {align: 'end'}} trigger={<button type="button" ref={line} className="o-act" data-asks={bare || undefined} aria-label={bare ? label : 'Choose an agent'}>
+    <Options label={own ? 'Choose an agent' : 'Start in'} position={inside ? leftOf(line) : {align: 'end'}} trigger={<button type="button" ref={line} className="o-act" data-asks={bare || undefined} aria-label={bare ? label : 'Choose an agent'}>
       <Glyph name="prompt" size={19}/>{bare && <span>{label}</span>}<ChevronDown size={16}/></button>}>
       {own && <><Continue item={item} work={own} row/><Line/></>}
       {list.map(a => {

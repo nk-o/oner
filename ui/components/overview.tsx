@@ -65,7 +65,7 @@ export function Outline({list}: {list: Heading[]}) {
     onClick={() => reach(drawn()[at])}><span>{text}</span></button>)}</nav>;
 }
 
-export const plain = (text: string) => clean(text).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/:\s*https?:\/\/\S+/g, '.').replace(/https?:\/\/\S+/g, '').replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').replace(/ ([,.:;])/g, '$1').trim();
+export const plain = (text: string) => clean(text).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/:\s*https?:\/\/\S+/g, '.').replace(/https?:\/\/\S+/g, '').replace(/^\s*[#>]+\s+/gm, '').replace(/[*`]+|(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, '').replace(/\s+/g, ' ').replace(/ ([,.:;])/g, '$1').trim();
 /** An agent writes for a person. Keep the person's face and mark it with the model's logo. */
 export function CommentFace({comment, scope}: {comment: Comment; scope?: string}) {
   const agent = comment.executor || comment.client;
