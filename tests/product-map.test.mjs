@@ -17,7 +17,7 @@ async function shop(t, path, {old, readOnly, broken, width = 1280} = {}) {
     {id: 'cart', name: 'Cart', zone: 'Selling', place: 2},
     {id: 'checkout', name: 'Checkout', parent: 'cart'},
     {id: 'stock', name: 'Stock', what: 'Keeps the inventory.', zone: 'Operations', place: 3},
-    {id: 'reports', name: 'Reports', zone: 'Operations', place: 4},
+    {id: 'reports', name: 'Reports', what: 'Отчеты.', zone: 'Operations', place: 4},
     {id: 'returns', name: 'Returns', parent: 'cart'},
   ].map(p => ({parent: null, what: '', course: null, keep: [], ...p}));
   const items = ['Save a basket', 'Preview a banner', 'Export inventory', 'Other work', 'Name a basket', 'Count a basket'].map((title,n) => ({title, uuid: `item-${n}`, id: `P-${n+1}`,
@@ -100,6 +100,9 @@ test('a map that does not come leaves tasks and the backlog in reach', async t =
   await page.locator('.o-record h1, .o-record [aria-label=Title]').filter({hasText: 'Save a basket'}).first().waitFor();
   assert.ok(reads.includes(project));
   assert.equal(await page.locator('.o-beside').getByText('Part', {exact: true}).count(), 0);
+  await page.goto(url + '/product');
+  await page.getByText('Could not load the map').waitFor();
+  await Promise.all([page.waitForRequest(r => r.url().includes('map=')), page.getByRole('button', {name: 'Retry'}).click()]);
 });
 
 test('a task shows what it touches; a plan shows its tasks and only what they are about', async t => {
@@ -129,7 +132,7 @@ test('on a phone a task picked on the map opens from its own line', async t => {
 test('features answer five ways and take a reader straight to the explanation', async t => {
   const {page} = await shop(t, '/product?view=features');
   const field = page.getByRole('searchbox');
-  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['other work','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can'],['galleries','Yes, it can'],['reporting','Yes, it can'],['can it do reports','Yes, it can'],['inventory','Yes, it can'],['banned','No, nothing like this'],['swiped photo','Yes, it can']]) {
+  for (const [query,answer] of [['unlisted','No, nothing like this'],['video filter','Nothing exactly like this, but close'],['basket','Not yet, but it is planned'],['other work','Not yet, but it is planned'],['vid sli','Yes, with a limit'],['im car','Yes, it can'],['swiped photo','Yes, it can'],['galleries','Yes, it can'],['reporting','Yes, it can'],['can it do reports','Yes, it can'],['inventory','Yes, it can'],['banned','No, nothing like this'],['отчёты','Yes, it can'],['swiped photo','Yes, it can']]) {
     await field.fill(query);
     assert.equal(await page.locator('.c-found b').innerText(), answer);
   }
@@ -140,6 +143,7 @@ test('features answer five ways and take a reader straight to the explanation', 
   await page.locator('.c-about').waitFor();
   await page.goBack();
   assert.equal(await field.inputValue(), 'swiped photo');
+  await page.locator('.c-found button:focus').getByText('Image carousel').waitFor();
   await field.fill('the');
   await page.locator('.c-tiles').waitFor();
 });

@@ -30,12 +30,12 @@ export function enter(p?: Branch, press?: MouseEvent<HTMLElement>, view = place.
 let left: string[] | undefined;
 function useArrival(part?: Branch) {
   useLayoutEffect(() => {
-    const path = part?.path.map(p => p.id) ?? [], from = left?.[path.length], up = path.every((id,n) => left?.[n] === id);
+    const path = part?.path.map(p => p.id) ?? [], from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
     const page = document.querySelector<HTMLElement>('.o-page')!, known = !!left;
     left = path;
     if (history.state?.top) page.scrollTop = history.state.top;
     if (!known || document.activeElement !== document.body) return;
-    const back = up && from && page.querySelector<HTMLElement>(`[data-node="${CSS.escape(from)}"] button`);
+    const back = up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
     (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
   }, []);
 }
@@ -76,7 +76,7 @@ function stem(word: string) {
   do { was = word; word = word.replace(latin, '').replace(further, '').replace(/(?<=..)([^aeiou])\1$/, '$1'); } while (word !== was);
   return word;
 }
-const words = (text: string) => (text.normalize().toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter(word => !small.has(word));
+const words = (text: string) => (text.normalize().toLowerCase().replaceAll('ё','е').match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter(word => !small.has(word));
 
 function Find({product}: {product: Product}) {
   const [query, find] = useState<string>(history.state?.asked ?? ''), wanted = words(query).filter(word => word.length > 1);
@@ -97,7 +97,7 @@ function Find({product}: {product: Product}) {
   return <><div className="c-hero"><h1 tabIndex={-1}>What can {product.project.name} do?</h1><label className="c-find"><Search className="i"/>
     <input type="search" aria-label="Search features" placeholder="Search features and planned work…" value={query} onChange={e => ask(e.target.value)}/></label></div>
     {wanted.length ? <div className="c-found"><p role="status"><b>{answer}</b></p>{results.slice(0,6).map(({p,i}) =>
-      <button key={i ? 'task:' + i.uuid : p!.id} onClick={e => i ? navigate(recordPath(i)) : enter(p, e)}>{i ? <Status value={i.status} standalone/> : <Sign part={p}/>}
+      <button key={i ? 'task:' + i.uuid : p!.id} data-node={i ? undefined : p!.id} onClick={e => i ? navigate(recordPath(i)) : enter(p, e)}>{i ? <Status value={i.status} standalone/> : <Sign part={p}/>}
         <span>{i?.title ?? p!.name}<small>{i ? pathName(p) ?? 'Not on the map' : pathName(p!.path.at(-2)) || product.project.name}</small></span><small>{i ? 'Planned' : p!.note}</small></button>)}</div> :
       <div className="c-tiles">{product.top.map(p => <div key={p.id} className="c-tile" data-node={p.id}><Sign part={p}/><button onClick={e => enter(p, e)}>{p.name}</button><p>{p.what}</p>
         <small>{p.features} {p.features === 1 ? 'feature' : 'features'}</small></div>)}</div>}</>;

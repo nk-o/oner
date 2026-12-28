@@ -20,7 +20,7 @@ import { Mark } from './rows';
 import { Settings } from './settings';
 import { ShelfProvider, useShelf } from './shelf';
 import { Side, useSideWidth } from './side';
-import { context, leave, load, navigate, usePanel } from './store';
+import { context, leave, load, navigate, usePanel, wake } from './store';
 import { Unsaved } from './unsaved';
 import { EventsProvider, inColumns, useView } from './view';
 import { Sorter, Tabs, View } from './views';
@@ -113,7 +113,7 @@ function Shell() {
           {phone && <button type="button" className="o-round o-notes-btn" aria-label="Notes" aria-pressed={shown} onClick={() => setNotes(!shown)}><StickyNote size={18}/></button>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
-        {lost ? <LostProject/> : !opened && loadingMap ? <Skeleton/> : <View aside={docked}/>}</div></div></>}
+        {lost ? <LostProject/> : !opened && loadingMap ? unreachable ? <div className="o-calm"><h2>Could not load the map</h2><button type="button" className="o-chip" onClick={() => void wake()}>Retry</button></div> : <Skeleton/> : <View aside={docked}/>}</div></div></>}
       {shown && <Notes close={() => setNotes(false)}/>}
       <RecordPage page={page}>{address && (item ? <OnPage item={item}/> :
         waiting ? <Skeleton/> : <MissingRecord at={address}/>)}</RecordPage>
