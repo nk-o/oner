@@ -1,5 +1,5 @@
 // Hands a task to the person's own agent: Oner opens it with the prompt filled in, and nothing runs until the person sends it there.
-import { useContext, useRef, useSyncExternalStore } from 'react';
+import { useContext, useRef, useSyncExternalStore, type MouseEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { closed, isDocument } from '../project-model.mjs';
 import { Act, Line, LinkItem, More, Options } from './choose';
@@ -9,7 +9,7 @@ import { CopyPrompt, useLinks } from './detail';
 import { InSidebar, leftOf } from './flyout';
 import { Glyph } from './glyphs';
 import { Spin } from './list';
-import { archived, kept, useProjects, type RecordItem } from './model';
+import { archived, kept, useProjects, type LastWork, type RecordItem } from './model';
 import { useMedia } from './people';
 import { Agent } from './rows';
 
@@ -38,14 +38,28 @@ const useKept = (key: string) => useSyncExternalStore(listen, () => kept(key));
 /** Without a task to hand over, or an agent that could read it here, there is nothing to choose from. */
 function useStarters(item: RecordItem) {
   const {canEdit} = useDesk(), touch = useMedia('(hover: none)');
-  if (!item.id || isDocument(item.kind) || closed(item) || archived(item) || item.question || item.working || !canEdit(item)) return [];
+  if (!item.id || isDocument(item.kind) || closed(item) || archived(item) || item.question || item.working || item.lastWork?.saving || !canEdit(item)) return [];
   const all = {...starters, ...(touch && {claude: claudeOnPhone})};
   // A phone has no app to open for those that work on a computer. A record kept on this computer is out of reach for the ones that work elsewhere.
   return (Object.keys(all) as Key[]).filter(key => touch ? item.scope && !all[key].near : item.scope || all[key].near).map(key => ({key, ...all[key]}));
 }
 
+/** The session that stopped with a question, once somebody answered. It waits for its owner until an agent takes the task again. */
+export const answered = (item: RecordItem) => !closed(item) && !archived(item) && !item.question && item.lastWork?.answer && !item.lastWork.saving ? item.lastWork : undefined;
+export const agentOf = (executor: string) => executor.split(' · ')[0];
+
+/** Opens the session that asked, as a button or a line of the menu. A link takes no words to a session that exists, so the person pastes them there. */
+function Continue({item, work: {executor, link}, row}: {item: RecordItem; work: LastWork; row?: boolean}) {
+  const {copy} = useDesk(), name = agentOf(executor), label = 'Continue in ' + name, icon = <Agent name={name} size={18}/>;
+  const href = /^https?:/.test(link ?? '') ? link! : undefined;
+  const run = () => void copy(`The question in ${item.id} is answered. Read it in Oner and go on.`, href ? `Copied what to tell ${name}. Paste it there.` : `Copied. Paste it in your ${name} session.`);
+  if (row) return href ? <LinkItem href={href} target="_blank" run={run}><i className="o-ic">{icon}</i><span>{label}</span></LinkItem> : <Act icon={icon} label={label} run={run}/>;
+  const press = (event: MouseEvent) => { single(event); run(); };
+  return href ? <a className="o-chip" href={href} target="_blank" rel="noreferrer" onClick={press}>{label}</a> : <button type="button" className="o-chip" onClick={press}>{label}</button>;
+}
+
 export function Start({item}: {item: RecordItem}) {
-  const {projectFor} = useProjects(), {copy, show} = useDesk(), links = useLinks(), list = useStarters(item);
+  const {projectFor} = useProjects(), {copy, show, isMe} = useDesk(), links = useLinks(), list = useStarters(item);
   const place = 'start-repo:' + item.project, last = useKept('start'), before = useKept(place), line = useRef<HTMLButtonElement>(null), inside = useContext(InSidebar);
   if (!list.length) return null;
   const repos = [...new Set((projectFor(item.project)?.links ?? []).flatMap(({url}) => /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1] ?? []))];
@@ -60,11 +74,12 @@ export function Start({item}: {item: RecordItem}) {
       if (!web) show({text: `Opening ${to.name}. If it does not open, copy the prompt instead.`});
     }};
   };
-  const {run, ...link} = opens(agent);
+  const {run, ...link} = opens(agent), left = answered(item), own = left && isMe(left.holder) ? left : undefined, bare = asks && !own;
   return <span className="o-start">
-    {!asks && <Tip label={repo ?? label} disabled={!several}><a className="o-chip" {...link} rel="noreferrer" onClick={event => { single(event); run(); }}>{label}</a></Tip>}
-    <Options label="Start in" position={inside ? leftOf(line) : {align: 'end'}} trigger={<button type="button" ref={line} className="o-act" data-asks={asks || undefined} aria-label={asks ? label : 'Choose an agent'}>
-      <Glyph name="prompt" size={19}/>{asks && <span>{label}</span>}<ChevronDown size={16}/></button>}>
+    {own ? <Continue item={item} work={own}/> : !asks && <Tip label={repo ?? label} disabled={!several}><a className="o-chip" {...link} rel="noreferrer" onClick={event => { single(event); run(); }}>{label}</a></Tip>}
+    <Options label={own ? 'Choose an agent' : 'Start in'} position={inside ? leftOf(line) : {align: 'end'}} trigger={<button type="button" ref={line} className="o-act" data-asks={bare || undefined} aria-label={bare ? label : 'Choose an agent'}>
+      <Glyph name="prompt" size={19}/>{bare && <span>{label}</span>}<ChevronDown size={16}/></button>}>
+      {own && <><Continue item={item} work={own} row/><Line/></>}
       {list.map(a => {
         const icon = <Agent name={a.logo} size={18}/>;
         return asks ? <More key={a.key} icon={icon} label={a.name}>{repos.map(r => <LinkItem key={r} {...opens(a, r)}><span>{r}</span></LinkItem>)}</More> :
@@ -78,7 +93,7 @@ export function Start({item}: {item: RecordItem}) {
 /** Whose agent works on a record. Only its owner can go on with it. */
 export function useWhose() {
   const {isMe} = useDesk();
-  return ({executor, holder}: NonNullable<RecordItem['working']>) => (isMe(holder) ? 'Your ' : holder + '’s ') + executor.split(' · ')[0];
+  return ({executor, holder}: {executor: string; holder: string}) => (isMe(holder) ? 'Your ' : holder + '’s ') + agentOf(executor);
 }
 export function AtWork({item}: {item: RecordItem}) {
   const whose = useWhose(), {working} = item;

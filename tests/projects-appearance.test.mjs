@@ -410,6 +410,96 @@ test('a task starts in the agent and repository the person picked, and says whos
   await page.getByRole('button', { name: 'Copy link' }).waitFor();
 });
 
+test('anyone answers an agent on the card of its task, and its owner alone continues it', chromiumTest, async t => {
+  const [task] = chatTasks.items, since = new Date(Date.now() - 9e5).toISOString(), link = 'https://ampcode.com/threads/T-1', executor = 'Amp · Claude Opus 5.6';
+  const question = { id: 'q', text: 'Ship it today?', choices: [{ label: 'Ship it' }, { label: 'Wait', status: 'Paused' }], author: 'Rae', executor, askedAt: since };
+  const answer = { question: question.text, text: 'Ship it', author: 'Ben', at: since }, left = { executor, holder: 'Rae', link, answer, result: null };
+  const items = [{ title: 'Asks', status: 'Needs decision', question, lastWork: null }, { title: 'Mine', lastWork: left }, { title: 'Terminal', lastWork: { ...left, executor: 'Claude Code · Claude Fable 5.2', link: null } },
+    { title: 'Odd', lastWork: { ...left, link: 'javascript:alert(1)' } }, { title: 'Theirs', lastWork: { ...left, holder: 'Ben', link: null } }, { title: 'Taken', status: 'In progress', working: { holder: 'Ben', executor, since, seenAt: since }, lastWork: null },
+    { title: 'Merged', status: 'Done', lastWork: { ...left, answer: null, result: '## Merged **[the header](https://example.test/1)** in _[#12](https://example.test/12)_.\n\nKeeps my_long_name' } }, { title: 'Undone', lastWork: { ...left, answer: null, result: 'Old news' } },
+    { title: 'Dropped', status: 'Canceled', lastWork: left }, { title: 'Bare', status: 'Canceled', lastWork: { ...left, answer: null, result: '<https://example.test/pull/2>' } }, { title: 'Home', lastWork: { ...left, link: 'http://localhost:4096/s/1' } }].map((item, i) => ({ ...task, id: 'T-' + (i + 1), uuid: 'u-' + (i + 1), ...item }));
+  const messages = items.map((item, i) => ({ id: i + 1, author: 'ben', room: 'general', text: '', task: item.uuid, mentions: [], reactions: {}, createdAt: since }));
+  const { page } = await chatsPage(t, body => body.action === 'list' ? { rooms: [{ id: 'general', name: 'General', unread: 0, latest: 11, revision: 1 }] } : { messages, older: false, newer: false }, { ...chatTasks, items });
+  const sent = [];
+  let answers;
+  await page.route('**/api/projects', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent.push(route.request().postDataJSON());
+    if (sent.length === 1) {
+      await new Promise(done => { answers = done; });
+      return route.fulfill({ status: 409, json: { reason: 'answered', error: 'This question was already answered or replaced.' } });
+    }
+    Object.assign(items[0], { question: null, status: 'To do', lastWork: left });
+    await route.fulfill({ json: { uuid: 'u-1' } });
+  });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(new URL('/chats?room=general', origin).href);
+  const card = title => page.locator('.o-chat-card').filter({ has: page.getByRole('link', { name: title }) }), copied = () => page.evaluate(() => navigator.clipboard.readText());
+  const [asks, mine, terminal] = ['Asks', 'Mine', 'Terminal'].map(card), goes = { name: 'Continue in Amp' };
+  await asks.getByText('Your Amp asks').waitFor();
+  assert.equal(await asks.getByText(/Start in/).count(), 0);
+  // The answer shows at once. Nobody goes on with it before it is saved, and a refusal brings the question back.
+  await asks.getByRole('button', { name: 'Ship it' }).click();
+  await asks.getByText('Rae: Ship it').waitFor();
+  assert.equal(await asks.getByText(/^(Continue|Start) in/).count(), 0);
+  answers();
+  await page.getByText('This question was already answered or replaced.').waitFor();
+  await asks.getByRole('button', { name: 'Ship it' }).click();
+  await asks.getByText('Rae: Ship it').waitFor();
+  await asks.getByText(/^(Continue in Amp)$/).waitFor();
+  assert.deepEqual([sent[1].answerTo, sent[1].choice], ['q', 'Ship it']);
+
+  await mine.getByText('Ben: Ship it').waitFor();
+  assert.equal(await mine.getByRole('link', goes).getAttribute('href'), link);
+  const opened = page.context().waitForEvent('page');
+  await page.context().route('https://ampcode.com/**', route => route.fulfill({ body: 'Thread' }));
+  await mine.getByRole('link', goes).click();
+  await (await opened).close();
+  await page.getByText('Copied what to tell Amp. Paste it there.').waitFor();
+  assert.equal(await copied(), 'The question in T-2 is answered. Read it in Oner and go on.');
+  // Another agent may take it too. A session without an address, or with one that is no web page, only gets the words.
+  await mine.getByRole('button', { name: 'Choose an agent' }).click();
+  await page.getByRole('menuitem', { name: 'Codex' }).waitFor();
+  await page.keyboard.press('Escape');
+  await terminal.getByRole('button', { name: 'Continue in Claude Code' }).click();
+  await page.getByText('Copied. Paste it in your Claude Code session.').waitFor();
+  assert.equal(await copied(), 'The question in T-3 is answered. Read it in Oner and go on.');
+  await card('Odd').getByRole('button', goes).waitFor();
+
+  await card('Theirs').getByText('Ben continues in Amp').waitFor();
+  await card('Merged').getByText('Merged the header in #12. Keeps my_long_name', { exact: true }).waitFor();
+  assert.equal(await card('Home').getByRole('link', goes).getAttribute('href'), 'http://localhost:4096/s/1');
+  await card('Dropped').getByText('Ben: Ship it').waitFor();
+  await card('Bare').getByText('https://example.test/pull/2').waitFor();
+  for (const title of ['Theirs', 'Taken', 'Merged', 'Undone', 'Dropped', 'Bare']) assert.equal(await card(title).getByText(/^Continue in/).count(), 0, title);
+  assert.equal(await card('Theirs').getByText(/^Start in/).count(), 0);
+  assert.equal(await card('Undone').getByText('Old news').count(), 0);
+  // On a phone the longest button and the field for own words stay inside the card.
+  await page.setViewportSize({ width: 340, height: 800 });
+  Object.assign(items[0], { question: { ...question, id: 'q2' }, lastWork: null });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await asks.getByRole('button', { name: 'Write…' }).click();
+  for (const [inside, control] of [[asks, asks.locator('.o-send')], [terminal, terminal.locator('.o-start')]]) {
+    const [outer, box] = await Promise.all([inside.boundingBox(), control.boundingBox()]);
+    assert.ok(box.x + box.width <= outer.x + outer.width - 13, JSON.stringify([outer, box]));
+  }
+  await page.setViewportSize({ width: 1280, height: 870 });
+  // A card that grows at the end of the feed keeps the reader there.
+  const home = items.at(-1), feed = page.locator('.o-chat-scroll'), refresh = () => page.evaluate(() => dispatchEvent(new Event('focus')));
+  Object.assign(home, { status: 'Done', lastWork: null });
+  await refresh();
+  await card('Home').getByRole('link', goes).waitFor({ state: 'detached' });
+  // The page learns of a scroll in the next frame.
+  await feed.evaluate(el => new Promise(done => { el.scrollTop = el.scrollHeight; requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  Object.assign(home, { status: 'To do', lastWork: left });
+  await refresh();
+  await card('Home').getByRole('link', goes).waitFor();
+  await page.waitForFunction(() => { const el = document.querySelector('.o-chat-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop < 2; });
+  // The page of the task leaves Start to the others.
+  await card('Theirs').getByRole('link', { name: 'Theirs' }).click();
+  await page.locator('.o-task').getByRole('link', { name: 'Start in Amp' }).or(page.getByRole('link', { name: 'Start in Amp' })).first().waitFor();
+});
+
 test('a burst longer than a page resumes at the first unread message and retries a dropped read', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 };
   const messages = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));

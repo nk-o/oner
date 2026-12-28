@@ -38,6 +38,8 @@ export type Comment = {id?: string; author: string; client?: string | null; exec
 export type Choice = {label: string; status?: string};
 /** The question a record waits on until a person answers it. */
 export type Question = {id: string; text: string; choices: Choice[]; author: string; executor?: string | null; askedAt: string};
+/** The session that stopped last on a team record, with what people answered it since or what it ended with. Only its holder gets the `link`. `saving` marks an answer that is on its way. */
+export type LastWork = {executor: string; holder: string; link: string | null; answer: {question: string; text: string; author: string; at: string} | null; result: string | null; saving?: boolean};
 export type Note = {id: string; text: string; done: boolean; createdAt: string; scope?: string};
 export type Proposal = {id: string; uuid: string; scope: string; project: string; changes: Record<string,string | null>; before: Record<string,string | null>;
   reason: string; news?: string; author: string; executor: string; decider: string; createdAt: string};
@@ -48,7 +50,7 @@ export type RecordItem = Target & {
   status: string; statusType?: string; assignee?: string; creator?: string; executor?: string; plan?: string;
   /** Linear's levels: 1 Urgent, 2 High, 3 Medium, 4 Low; 0 or null for none. */
   priority?: {value: number; name: string} | null;
-  agentActivity?: boolean; working?: {executor: string; holder: string; since: string; seenAt: string} | null; question?: Question | null; comments: Comment[]; updatedAt?: string; createdAt?: string;
+  agentActivity?: boolean; working?: {executor: string; holder: string; since: string; seenAt: string} | null; question?: Question | null; lastWork?: LastWork | null; comments: Comment[]; updatedAt?: string; createdAt?: string;
   /** Set on a team record once its text and discussion are read; a list comes without them. */
   whole?: boolean;
   /** The start of each comment of the last 30 days on a team record, read for History. */

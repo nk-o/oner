@@ -258,8 +258,8 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-at-work > :not(span:nth-child(2)) { flex: none; }
 .o-at-work > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 .o-at-work small { color: inherit; }
-.o-write { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 5px 5px 5px 16px; border-radius: 22px; background: #fff; box-shadow: var(--lift); }
-.o-write input { flex: 1; min-height: 34px; outline: none; }
+.o-write { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 5px 5px 5px 16px; border-radius: 22px; background: #fff; box-shadow: var(--lift); }
+.o-write input { flex: 1; min-width: 0; min-height: 34px; outline: none; }
 .o-send { display: grid; place-items: center; flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; color: #fff; background: var(--ink); transition: background-color .12s; }
 .o-send:enabled:is(:hover,:active) { background: #45454b; }
 .o-send:disabled { background: #e6e6e9; color: #96969d; cursor: default; }

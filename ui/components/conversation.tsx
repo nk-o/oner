@@ -243,6 +243,8 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     place();
     const observer = new ResizeObserver(place);
     observer.observe(el);
+    // A card grows by itself, such as when an agent asks or its answer is saved.
+    observer.observe(el.querySelector('.o-chat-history')!);
     document.addEventListener('visibilitychange', report);
     addEventListener('focus', report);
     addEventListener('blur', report);
