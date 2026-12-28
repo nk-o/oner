@@ -2,7 +2,7 @@
   "name": "oner",
   "productName": "Oner",
   "desktopName": "oner.desktop",
-  "version": "0.38.0",
+  "version": "0.38.1",
   "description": "Projects and tasks for people and their agents, on your computer or shared through Oner Cloud.",
   "license": "MIT",
   "packageManager": "pnpm@12.30.1",
