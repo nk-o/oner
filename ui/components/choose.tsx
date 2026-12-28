@@ -33,10 +33,10 @@ export function Options({label, trigger, children, position, state, popup, final
 }
 
 export const Line = () => useContext(Pick) ? <div className="o-line" role="separator"/> : <Menu.Separator className="o-line"/>;
-export function LinkItem({href, target, children}: {href: string; target?: string; children: ReactNode}) {
+export function LinkItem({href, target, run, children}: {href: string; target?: string; run?: () => void; children: ReactNode}) {
   const pick = useContext(Pick);
-  return pick ? <a className="option" href={href} target={target} onClick={pick}>{children}</a> :
-    <Menu.LinkItem className="option" closeOnClick href={href} target={target}>{children}</Menu.LinkItem>;
+  return pick ? <a className="option" href={href} target={target} onClick={() => { run?.(); pick(); }}>{children}</a> :
+    <Menu.LinkItem className="option" closeOnClick href={href} target={target} onClick={run}>{children}</Menu.LinkItem>;
 }
 const signs: Record<string, GlyphName> = {Rename: 'rename', 'Move up': 'up', 'Move down': 'down', 'Delete section': 'remove', 'New section': 'add', 'New group': 'add'};
 
@@ -148,8 +148,8 @@ export function Sub({field}: {field: Field}) {
 }
 
 /** A row of a menu that opens more rows. */
-export function More({icon, label, children}: {icon: GlyphName; label: string; children: ReactNode}) {
-  const row = <><i className="o-ic"><Glyph name={icon}/></i><span>{label}</span><ChevronRight size={14}/></>;
+export function More({icon, label, children}: {icon: GlyphName | ReactElement; label: string; children: ReactNode}) {
+  const row = <><i className="o-ic">{typeof icon === 'string' ? <Glyph name={icon}/> : icon}</i><span>{label}</span><ChevronRight size={14}/></>;
   if (useContext(Pick)) return <Options label={label} trigger={<button type="button" className="option">{row}</button>}>{children}</Options>;
   return <Menu.SubmenuRoot><Menu.SubmenuTrigger className="option" openOnHover delay={60}>{row}</Menu.SubmenuTrigger>
     <Menu.Portal><Menu.Positioner className="overlay" sideOffset={2} alignOffset={-6} collisionPadding={12}><Menu.Popup className="menu o-menu">{children}</Menu.Popup></Menu.Positioner></Menu.Portal></Menu.SubmenuRoot>;

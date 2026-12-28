@@ -688,6 +688,18 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-chip[data-quiet]:hover { background: var(--fill1); color: var(--ink); }
 .o-chip:disabled { opacity: .4; cursor: default; }
 .o-chip[data-danger] { color: var(--danger); }
+/* One button in two parts: what it does, and the other ways to do it. */
+.o-start { display: inline-flex; border-radius: 18px; background: #fff; box-shadow: var(--lift); }
+.o-start > .o-chip { display: inline-flex; align-items: center; min-height: 34px; padding: 0 7px 0 14px; border-radius: 18px 0 0 18px; background: none; box-shadow: none; white-space: nowrap; }
+.o-start > .o-chip:hover { background: var(--fill1); }
+.o-start > .o-act { width: 32px; height: auto; border-radius: 0 18px 18px 0; }
+.o-start > .o-act > svg:first-child { display: none; }
+.o-start > .o-act[data-asks] { display: inline-flex; align-items: center; gap: 7px; width: auto; min-height: 34px; padding: 0 8px 0 14px; border-radius: 18px; font-size: 14px; font-weight: 490; color: var(--ink); white-space: nowrap; }
+.o-lead[data-alone]:has(.o-start) .o-id { flex-shrink: 9999; min-width: 32px; }
+.o-at-work { font-size: 14px; }
+.o-at-work > :not(span:nth-child(2)) { flex: none; }
+.o-at-work > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.o-at-work small { color: inherit; }
 .o-write { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 5px 5px 5px 16px; border-radius: 22px; background: #fff; box-shadow: var(--lift); }
 .o-write input { flex: 1; min-height: 34px; outline: none; }
 .o-send { display: grid; place-items: center; flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; color: #fff; background: var(--ink); transition: background-color .12s; }
@@ -933,11 +945,14 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-stand > .lucide-chevron-down { margin: 0 -2px 0 0; }
 
 /* The text */
-.o-part { grid-row: 2; display: flex; align-items: center; gap: 4px; width: fit-content; max-width: calc(100% - 2 * var(--pad)); margin: 14px var(--pad) 0; font-size: 14px; color: var(--quiet); }
+.o-above { grid-row: 2; display: grid; grid-template-columns: minmax(0,1fr); }
+.o-above > .o-at-work { margin: 14px var(--pad) 0; }
+.o-above > .o-part + .o-at-work { margin-top: 6px; }
+.o-part { display: flex; align-items: center; gap: 4px; width: fit-content; max-width: calc(100% - 2 * var(--pad)); margin: 14px var(--pad) 0; font-size: 14px; color: var(--quiet); }
 .o-part span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-part:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .o-task article { grid-row: 3; position: relative; min-height: 0; padding: 20px var(--pad) 40px; overflow-wrap: anywhere; outline: none; }
-.o-part + article { padding-top: 8px; }
+.o-above:not(:empty) + article { padding-top: 8px; }
 /* The title only: a heading inside a text keeps the size it has in every text. */
 .o-record .o-task :is(article,form) > h1 { font-size: 30px; line-height: 1.2; font-weight: 600; letter-spacing: -.038em; margin-bottom: 16px; }
 .o-task article h2 { font-size: 16px; font-weight: 595; letter-spacing: -.02em; color: var(--ink); margin: 26px 0 8px; }
@@ -1090,7 +1105,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-latest .model-face { background: #fff; }
 .o-latest p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; font-size: 13.5px; line-height: 1.42; color: #45454b; overflow-wrap: anywhere; }
 .o-now { color: #1f6fe5; }
+.o-now > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .o-now b { font-weight: 540; }
+.o-now span span { display: block; font-size: 13px; line-height: 18px; font-weight: 430; }
 .o-now small { color: inherit; }
 .o-dates { display: grid; gap: 2px; font-size: 13px; line-height: 19px; color: var(--quiet); }
 .o-private { display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 20px; color: var(--quiet); }
@@ -1301,7 +1318,12 @@ a.o-chip { display: inline-flex; align-items: center; }
 @container main (max-width: 360px) { .o-row > :is(a,.o-name) > span { -webkit-line-clamp: 6; } }
 /* With the sidebar away the line of a record says more. As the page narrows it leaves to its menu what that holds too, and then says by signs alone what they are enough for. */
 @container main (max-width: 840px) { .o-lead[data-alone] .o-does > [data-do=up] { display: none; } }
-@container main (max-width: 740px) { .o-lead[data-alone] .o-does > .o-round { display: none; } }
+@container main (max-width: 800px) {
+  .o-does > .o-start > .o-chip, .o-does > .o-start > .o-act > :not(svg:first-child) { display: none; }
+  .o-does > .o-start > .o-act { justify-content: center; width: var(--key,36px); height: var(--key,36px); padding: 0; border-radius: 50%; }
+  .o-does > .o-start > .o-act > svg:first-child { display: block; }
+}
+@container main (max-width: 740px) { .o-lead[data-alone] .o-does > .o-round, .o-does:has(.unsaved) > .o-start { display: none; } }
 @container main (max-width: 680px) {
   .o-lead .o-again, .o-lead :is(.o-return,.o-stand,.o-does > .o-chip) > span, .o-lead .o-stand > .lucide { display: none; }
   .o-lead :is(.o-return,.o-does > .o-chip,.o-stand.trigger,.o-does > .o-act) { width: var(--key,36px); height: var(--key,36px); min-height: 0; padding: 0; justify-content: center; }
@@ -1353,7 +1375,9 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-record .o-task > .o-lead { --edge: 10px; --key: 38px; height: 60px; margin-inline: -10px; gap: 6px; }
   .o-does { gap: 6px; }
   .o-record .o-task article { padding: 12px 8px 40px; }
-  .o-record .o-task .o-part + article { padding-top: 0; }
+  .o-record .o-task .o-above:not(:empty) + article { padding-top: 0; }
+  :not(.o-does) > .o-start > :is(.o-chip,.o-act) { min-height: 40px; }
+  :not(.o-does) > .o-start > .o-act:not([data-asks]) { width: 44px; }
   .o-record .o-task :is(article,form) > h1 { font-size: 24px; }
   .o-toggle { top: 11px; right: 10px; width: 38px; height: 38px; border-radius: 19px; }
   /* Over a list it is one of the buttons of the bar: their size, their line, and the edge of the tabs under it. */
@@ -1764,10 +1788,16 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-chat-quote span, .o-chat-preview > span:last-of-type { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .o-chat-quote svg, .o-chat-preview svg { flex: none; }
 
-.o-chat-card { display: flex; width: min(430px,100%); align-items: center; gap: 12px; padding: 11px 14px; margin-block: 6px 4px; border-radius: 15px; background: #fff; box-shadow: var(--lift); font-size: 14px; font-weight: 560; line-height: 20px; }
+.o-chat-card { position: relative; display: flow-root; width: min(430px,100%); margin-block: 6px 4px; border-radius: 15px; background: #fff; box-shadow: var(--lift); font-size: 14px; line-height: 20px; }
+.o-chat-card > a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 15px; font-weight: 560; }
+.o-chat-card > :is(.o-start,.o-at-work) { margin: 0 14px 12px 50px; }
+.o-chat-card > .o-at-work { display: flex; }
+/* The whole card opens the task, except where Start lies over it. */
+.o-chat-card > a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.o-chat-card > .o-start { position: relative; }
 .o-chat-card:hover { box-shadow: 0 0 0 1px #0003, var(--shadow-sm); }
-.o-chat-card small { display: block; font-size: 13px; font-weight: 410; }
-.o-chat-card > small { display: flex; align-items: center; flex: none; gap: 4px; margin-left: auto; }
+.o-chat-card > a small { display: block; font-size: 13px; font-weight: 410; }
+.o-chat-card > a > small { display: flex; align-items: center; flex: none; gap: 4px; margin-left: auto; }
 .o-chat-branch { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; width: fit-content; margin: 6px -6px 0; padding: 4px 6px; border-radius: 10px; font-size: 13px; color: var(--quiet); }
 .o-chat-branch:hover, .o-chat-branch[aria-current] { background: var(--fill1); color: var(--ink); }
 .o-chat-branch > span { display: flex; }

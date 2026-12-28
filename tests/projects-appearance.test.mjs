@@ -363,6 +363,53 @@ test('returning from a task past a thread leaves its hidden room messages unread
   assert.deepEqual(reads, []);
 });
 
+test('a task starts in the agent and repository the person picked, and says whose agent has it', chromiumTest, async t => {
+  const [task] = chatTasks.items, shop = themes.replace('p-1', 'p-2'), url = 'https://example.test/a?x=1&y=2#z';
+  const link = name => ({ title: name, url: 'https://' + name }), since = new Date(Date.now() - 9e5).toISOString();
+  const at = (holder, executor) => ({ status: 'In progress', working: { holder, executor, since, seenAt: since } });
+  const items = [{ title: 'One', url }, { title: 'Two', project: shop }, { title: 'Mine', ...at('Rae', 'Amp · Claude Opus 5.6') }, { title: 'Theirs', ...at('Ben', 'Claude Code · Claude Fable 5.2') },
+    { title: 'Finished', status: 'Done' }, { title: 'Asks', status: 'Needs decision', question: { id: 'q', text: 'Which?', choices: [], author: 'Ben', askedAt: since } }].map((item, i) => ({ ...task, id: 'T-' + (i + 1), uuid: 'u-' + (i + 1), ...item }));
+  const projects = [{ ...chatTasks.projects[0], links: [link('gitlab.com/acme/tools'), link('github.com/acme/themes')] }, { ...chatTasks.projects[0], id: shop, name: 'Shop', links: [link('github.com/acme/shop'), link('github.com/acme/cloud')] }];
+  const messages = items.map((item, i) => ({ id: i + 1, author: 'ben', room: 'general', text: '', task: item.uuid, mentions: [], reactions: {}, createdAt: since }));
+  const { page } = await chatsPage(t, body => body.action === 'list' ? { rooms: [{ id: 'general', name: 'General', unread: 0, latest: 6, revision: 1 }] } : { messages, older: false, newer: false }, { items, projects });
+  await page.goto(new URL('/chats?room=general', origin).href);
+  const card = title => page.locator('.o-chat-card', { hasText: title }), menu = page.getByRole('menu').first();
+  const read = async row => { const { protocol, host, pathname, searchParams } = new URL(await row.getAttribute('href')); return [protocol + '//' + host + pathname, Object.fromEntries(searchParams)]; };
+  const prompt = `Study T-1 and start implementation.\n${new URL('/task/T-1/one', origin)}\n${url}`, told = prompt + '\nRepository: https://github.com/acme/themes';
+  assert.deepEqual(await read(card('One').getByRole('link', { name: 'Start in Amp' })), ['https://ampcode.com/new', { prompt: told }]);
+  await card('One').getByRole('button', { name: 'Choose an agent' }).click();
+  assert.deepEqual(await read(menu.getByRole('menuitem', { name: 'Claude Code' })), ['claude-cli://open', { repo: 'acme/themes', q: prompt }]);
+  assert.deepEqual(await read(menu.getByRole('menuitem', { name: 'Cursor' })), ['https://cursor.com/link/prompt', { text: told }]);
+  const codex = menu.getByRole('menuitem', { name: 'Codex' });
+  assert.deepEqual(await read(codex), ['codex://new', { originUrl: 'https://github.com/acme/themes.git', prompt }]);
+  await codex.click();
+  await page.getByText('Opening Codex. If it does not open, copy the prompt instead.').waitFor();
+  // The choice holds for every task and after a reload. A project with several repositories asks once which one.
+  await page.reload();
+  await card('One').getByRole('link', { name: 'Start in Codex' }).waitFor();
+  await card('Two').getByRole('button', { name: 'Start in Codex' }).click();
+  await menu.getByRole('menuitem', { name: 'Codex' }).click();
+  await page.getByRole('menuitem', { name: 'acme/cloud' }).click();
+  assert.equal((await read(card('Two').getByRole('link', { name: 'Start in Codex' })))[1].originUrl, 'https://github.com/acme/cloud.git');
+  assert.equal((await read(card('One').getByRole('link', { name: 'Start in Codex' })))[1].originUrl, 'https://github.com/acme/themes.git');
+  // Another agent goes to the same repository, and the menu changes it.
+  await card('Two').getByRole('button', { name: 'Choose an agent' }).click();
+  assert.equal((await read(menu.getByRole('menuitem', { name: 'Claude Code' })))[1].repo, 'acme/cloud');
+  await menu.getByRole('menuitem', { name: 'acme/cloud' }).click();
+  await page.getByRole('menuitem', { name: 'acme/shop' }).click();
+  assert.equal((await read(card('Two').getByRole('link', { name: 'Start in Codex' })))[1].originUrl, 'https://github.com/acme/shop.git');
+  await card('Mine').getByText('Your Amp is working').waitFor();
+  await card('Theirs').getByText('Ben’s Claude Code is working').waitFor();
+  for (const title of ['Mine', 'Theirs', 'Finished', 'Asks']) assert.equal(await card(title).getByText('Start in').count(), 0, title);
+  // On a narrow page the name of whoever works has a line of its own, and every button stays in reach. The whole card opens its task.
+  const box = await card('Theirs').boundingBox();
+  await page.setViewportSize({ width: 700, height: 800 });
+  await card('Theirs').click({ position: { x: 200, y: box.height - 14 } });
+  await page.locator('.o-task').getByText('Ben’s Claude Code is working').waitFor();
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('button', { name: 'Copy link' }).waitFor();
+});
+
 test('a burst longer than a page resumes at the first unread message and retries a dropped read', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 };
   const messages = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, author: 'ben', room: room.id, text: `Line ${i + 1}`, mentions: [], reactions: {}, createdAt: new Date().toISOString() }));

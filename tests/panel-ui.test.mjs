@@ -127,13 +127,14 @@ test('the prompt can still be copied by hand without clipboard access', {
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.getByRole('button', { name: 'Copy prompt for an agent' }).click();
+  await page.getByRole('button', { name: 'Choose an agent' }).click();
+  await page.getByRole('menuitem', { name: 'Copy prompt for an agent' }).click();
   assert.deepEqual(errors, []);
   const manual = page.getByRole('textbox', { name: 'Copy manually' });
   assert.equal(await manual.inputValue(), 'Study TEST-42 and start implementation.\n' + page.url() + '\nhttps://example.test/guide');
   await page.keyboard.press('Escape');
   await manual.waitFor({ state: 'hidden' });
-  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Copy prompt for an agent');
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'Choose an agent');
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
   assert.deepEqual(errors, []);
@@ -190,7 +191,8 @@ test('project pages link to search results, protect drafts and copy a stable pro
   assert.equal(page.url(), url('/local/task/TEST-42/field-guide'));
   const details = page.getByRole('complementary', { name: 'Details' });
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } }));
-  await details.getByRole('button', { name: 'Copy prompt for an agent' }).click();
+  await details.getByRole('button', { name: 'Choose an agent' }).click();
+  await page.getByRole('menuitem', { name: 'Copy prompt for an agent' }).click();
   await page.getByText('Prompt copied').waitFor();
   assert.equal(await page.evaluate(() => window.copied),
     'Study TEST-42 and start implementation.\n' + page.url() + '\nhttps://example.test/guide');

@@ -104,7 +104,8 @@ function reveal(base) {
 function route(href, disposition = 'foreground-tab', from) {
   const url = new URL(href);
   if (url.origin !== origin) {
-    if (/^(https?|mailto):$/.test(url.protocol)) void shell.openExternal(url.href);
+    // The agents a task can be started in register their own schemes. Without the app there is nothing to open.
+    if (/^(https?|mailto|claude-cli|codex):$/.test(url.protocol)) shell.openExternal(url.href).catch(() => {});
     return;
   }
   const path = url.pathname + url.search + url.hash;

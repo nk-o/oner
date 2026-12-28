@@ -8,7 +8,7 @@ import { Does, oddities, PartOf, Text, Waiting } from './card';
 import { Chip } from './choose';
 import { overlaid, single, Tip } from './controls';
 import { idle, useDesk } from './desk';
-import { CopyPrompt, useLinks } from './detail';
+import { useLinks } from './detail';
 import { TaskTabs, useTaskTabs } from './discussion';
 import { useFields, type Field, type Fields } from './fields';
 import { Glyph, Ring, Sign } from './glyphs';
@@ -17,6 +17,7 @@ import { chatPage, opened, place, tabs, useProjects, type RecordItem } from './m
 import { Dates, Imported, Latest, Now, Outline, Private, reach, scroller, Ties, useHeadings, useOutOfSight } from './overview';
 import { pathName, type Branch } from './parts';
 import { Art, Kind } from './rows';
+import { AtWork, Handover } from './start';
 import { leave, usePanel } from './store';
 import { Unsaved } from './unsaved';
 
@@ -54,7 +55,7 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     if (!open && !previous) return;
     press.current.moved = press.current.pointer;
     if (open) {
-      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a,.o-chat-card') ?? document.querySelector<HTMLElement>('body:has(.o-sheet[data-open]) .o-page [data-popup-open]') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
+      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a,.o-chat-card > a') ?? document.querySelector<HTMLElement>('body:has(.o-sheet[data-open]) .o-page [data-popup-open]') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
       if (!previous && (link || line)) from.current = {link, line, record: link?.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !pointer};
       const node = box.current!;
       node.style.setProperty('--gutter', (node.offsetWidth - node.clientWidth) / 2 + 'px');
@@ -184,9 +185,9 @@ export function OnPage({item}: {item: RecordItem}) {
       <span className="o-again" data-on={gone && !focus.discussing || undefined} aria-hidden="true">{item.title}</span>
       {!paper && <TaskTabs item={item} {...focus}/>}
       <span className="o-does"><Unsaved/>{alone && (editable ? <Chip className="o-stand" field={alone} arrow/> : <Fact className="o-stand" field={alone}/>)}
-        <Does item={item}/>{!docked && <CopyPrompt item={item}/>}<RowMenu item={item} label="More actions" beside={docked}/></span>
+        <Does item={item}/>{!docked && <Handover item={item}/>}<RowMenu item={item} label="More actions" beside={docked}/></span>
     </header>
-    {!focus.discussing && <PartOf item={item}/>}<Text item={item} discussing={focus.discussing}/><Waiting item={item}/>
-    <InBeside><header><CopyPrompt item={item}/></header><Identity item={item} fields={fields} stand={stand} editable={editable}/><Facts item={item} fields={fields} editable={editable} focus={focus}/></InBeside>
+    <div className="o-above">{!focus.discussing && <PartOf item={item}/>}{!docked && <AtWork item={item}/>}</div><Text item={item} discussing={focus.discussing}/><Waiting item={item}/>
+    <InBeside><header><Handover item={item}/></header><Identity item={item} fields={fields} stand={stand} editable={editable}/><Facts item={item} fields={fields} editable={editable} focus={focus}/></InBeside>
   </section>;
 }

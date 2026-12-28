@@ -192,6 +192,15 @@ test('desktop tab strip: keyboard navigation, close and canceled moves', {
       'The selected page gets the keyboard');
   });
 
+  await t.test('a link to an agent reaches the system, and one to an unknown app does not', async () => {
+    await app.evaluate(({ shell }) => { globalThis.sent = []; shell.openExternal = async url => { globalThis.sent.push(url); }; });
+    await app.windows().find(page => page.url().endsWith('/history')).evaluate(() => {
+      for (const href of ['claude-cli://open?q=a%20b', 'other://open', 'codex://new?prompt=a%20b']) setTimeout(() => Object.assign(document.createElement('a'), { href }).click(), href.length * 20);
+    });
+    await until(() => app.evaluate(() => globalThis.sent.length > 1), 'Both agents are opened');
+    assert.deepEqual((await app.evaluate(() => globalThis.sent)).sort(), ['claude-cli://open?q=a%20b', 'codex://new?prompt=a%20b']);
+  });
+
   await t.test('a title change during a press on a background close button neither selects it nor loses the click', async () => {
     await tabs.first().click();
     await strip.locator('.tab:first-child[aria-selected=true]').waitFor();
