@@ -3,6 +3,13 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Archive02Icon, ArchiveRestoreIcon, Book02Icon, Camera01Icon, CancelCircleIcon, ChatBotIcon, CheckListIcon, Comment01Icon, DashboardSquare01Icon, Delete02Icon, Folder01Icon, FolderAddIcon, FolderExportIcon, GithubIcon, InformationCircleIcon,
   Link01Icon, PencilEdit02Icon, PinIcon, RefreshIcon, Settings01Icon, SourceCodeSquareIcon, SquareLock02Icon, SquareUnlock02Icon, Undo02Icon, UserCircleIcon, UserGroupIcon, ViewOffSlashIcon } from '@hugeicons/core-free-icons';
 import { ArrowDown, ArrowUp, Check, Columns3, CornerDownLeft, Ellipsis, GitPullRequest, ListTree, Minus, Plus, Rows3, Shapes, SquareArrowOutUpRight, Workflow, Wrench } from 'lucide-react';
+import { Bell, Blocks, Book, Box, Bot, Calendar, ChartColumn, CircleHelp, Code, CreditCard, Database, File, Folder, Form, Frame, Globe, History, House, Image, Key, LayoutTemplate, Link, List, Lock, Mail, Menu, MessageCircle, Monitor, Music, Palette, Pencil, Plug, Rocket, Search, Settings, Shield, ShoppingCart, Smartphone, Sparkles, Store, Tag, Truck, Type, User, Users, Video } from 'lucide-react';
+
+const signs: Record<string, typeof Box> = {home: House, page: File, canvas: Frame, edit: Pencil, layout: LayoutTemplate, blocks: Blocks, palette: Palette, type: Type, image: Image, video: Video, music: Music, link: Link, database: Database, list: List, book: Book, menu: Menu, members: Users, form: Form, shield: Shield, rocket: Rocket, search: Search, code: Code, folder: Folder, history: History, robot: Bot, store: Store, card: CreditCard, globe: Globe, user: User, mail: Mail, chat: MessageCircle, bell: Bell, chart: ChartColumn, calendar: Calendar, cart: ShoppingCart, box: Box, truck: Truck, tag: Tag, settings: Settings, plug: Plug, phone: Smartphone, desktop: Monitor, key: Key, lock: Lock, help: CircleHelp, sparkle: Sparkles};
+export function Sign({part, size = 18}: {part?: {icon: string | null}; size?: number}) {
+  const Icon = signs[part?.icon ?? ''] ?? Box;
+  return <Icon className="i" aria-hidden="true" size={size} strokeWidth={1.7}/>;
+}
 
 const drawn = {archive: Archive02Icon, restore: ArchiveRestoreIcon, rules: Book02Icon, camera: Camera01Icon, groups: DashboardSquare01Icon, github: GithubIcon, code: SourceCodeSquareIcon, drop: CancelCircleIcon, prompt: ChatBotIcon, plan: CheckListIcon, comment: Comment01Icon, remove: Delete02Icon, folder: Folder01Icon,
   addFolder: FolderAddIcon, leaveFolder: FolderExportIcon, info: InformationCircleIcon, link: Link01Icon, rename: PencilEdit02Icon, keep: PinIcon, hide: ViewOffSlashIcon, refresh: RefreshIcon, settings: Settings01Icon, lock: SquareLock02Icon,

@@ -27,12 +27,12 @@ const otherAccount = { status: 409, reason: 'workspace', error: 'Another Oner Cl
 // in one request, as for its own page; reading each project apart cost dozens of requests on
 // every refresh of an open page.
 const held = {};
-export async function cloudProjects({ item } = {}) {
+export async function cloudProjects({ item, map } = {}) {
   const status = sessionStatus();
   if (status === 'signed_out') return { status };
   if (status === 'expired') return { status, warning: expired };
   try {
-    const query = item && { item, scope: cloudScope() };
+    const query = { ...(item && { item, scope: cloudScope() }), ...(map && { map }) };
     const { projects, groups, order, teamOrder, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
     return { status, projects, groups, order, teamOrder, items, workspaces, next, notes };
   } catch (error) {
@@ -119,6 +119,11 @@ export async function cloudWrite(body) {
       await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { members: body.members } });
       return { id: body.project };
     }
+    if (body.action === 'map') {
+      if (!project) return invalid;
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/map`, { body: { parts: body.parts, before: body.before } });
+      return { id: body.project };
+    }
     // The sections of a project's documents in order, and where the documents of each one left out go.
     if (body.action === 'sections') {
       if (!project) return invalid;
@@ -189,7 +194,7 @@ export async function cloudWrite(body) {
   if (!(project || group) || !present(body.uuid)) return invalid;
   try {
     if (body.action === 'create') {
-      await api('POST', '/api/records', { body: { operation: body.uuid, project, title: body.title, description: body.description ?? '', kind: body.kind,
+      await api('POST', '/api/records', { body: { operation: body.uuid, project, title: body.title, description: body.description ?? '', kind: body.kind, parts: body.parts,
         ...(present(body.parentId) && { parentId: body.parentId }), ...(present(body.groupTitle) && { groupTitle: body.groupTitle }) } });
       return { uuid: body.uuid };
     }

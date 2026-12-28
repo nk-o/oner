@@ -125,7 +125,7 @@ export function Edit({item, fields, label, children}: {
       setMessage(result.state ? 'Saved in ' + (workspaceLabel(item.scope) ?? 'Oner Cloud') : 'Saved on this device');
     } catch (e) {
       // The team changed these fields meanwhile: the next save starts from their current values.
-      const {message, conflicts = {}} = e as Refusal, now = Object.entries(conflicts).map(([key,value]) => [key, value ?? '']);
+      const {message, conflicts = {}} = e as Refusal, now = Object.entries(conflicts).map(([key,value]) => [key, String(value ?? '')]);
       if (now.length) store({values:patch.values, before:{...patch.before, ...Object.fromEntries(now)}});
       // The refusal quotes those values, and a whole text would leave no room for what to do about it.
       setError(now.reduce((said,[,value]) => value.length > 100 ? said.replace(value, () => [...value].slice(0,80).join('').replace(/\s+\S{0,20}$/, '') + '…') : said, message));

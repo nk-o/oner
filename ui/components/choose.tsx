@@ -7,6 +7,7 @@ import { useToastHeight } from './desk';
 import type { Field, Option } from './fields';
 import { InSidebar, useLeftOf } from './flyout';
 import { Glyph, type GlyphName } from './glyphs';
+import { useMedia } from './people';
 import { useShelf } from './shelf';
 
 export const Line = () => <Menu.Separator className="o-line"/>;
@@ -51,11 +52,11 @@ export function Choices({field, query}: {field: Field; query: string}) {
   const all = field.groups.flat(), term = query.trim(), needle = term.toLowerCase();
   // A name that starts with what was typed comes before one that only holds it, so Enter takes the likely one.
   const starts = (o: Option) => (' ' + o.label.toLowerCase()).includes(' ' + needle);
-  const groups = needle ? [all.filter(o => (o.label + ' ' + (o.words ?? '')).toLowerCase().includes(needle)).toSorted((a, b) => Number(starts(b)) - Number(starts(a)))] : field.groups;
+  const groups = needle ? [all.filter(o => (o.label + ' ' + (o.words ?? '')).toLowerCase().includes(needle)).toSorted((a, b) => Number(starts(b)) - Number(starts(a)))] : field.find ? field.groups.map(options => options.filter(o => !o.sought || o.value === field.value)) : field.groups;
   const fresh = field.custom && !!term && !all.some(o => o.label.toLowerCase() === needle);
   const list = <><Menu.RadioGroup value={field.value} onValueChange={field.set} aria-label={field.label}>
-    {groups.map((options, at) => <Fragment key={at}>{at > 0 && !!options.length && !!groups[at - 1].length && <Line/>}{options.map(({value, label, icon, digit}) => <Menu.RadioItem key={value} className="option" value={value} label={label} closeOnClick data-digit={digit}>
-      {icon && <i className="o-ic">{icon}</i>}<span>{label}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Fragment>)}</Menu.RadioGroup>
+    {groups.map((options, at) => <Fragment key={at}>{at > 0 && !!options.length && !!groups[at - 1].length && <Line/>}{options.map(({value, label, icon, digit, depth, inside}) => <Menu.RadioItem key={value} className="option" value={value} label={label} closeOnClick data-digit={digit} style={depth && !needle ? {paddingLeft: 8 + depth * 18} : undefined}>
+      {icon && <i className="o-ic">{icon}</i>}<span>{label}{needle && inside && <small>{inside}</small>}</span><Menu.RadioItemIndicator className="check"><Check size={15}/></Menu.RadioItemIndicator></Menu.RadioItem>)}</Fragment>)}</Menu.RadioGroup>
     {fresh && <Menu.Item className="option" label={term} onClick={() => field.set(term)}><i className="o-ic"><Plus size={17}/></i><span>Add “{term}”</span></Menu.Item>}</>;
   if (!field.find) return list;
   return <><Menu.Input className="o-seek" aria-label={'Find: ' + field.label} placeholder={field.custom ? 'Find or add…' : 'Find…'}/>
@@ -93,12 +94,14 @@ export function Chip({field, named, className = '', arrow, name, end}: {field: F
 }
 
 /** Where a new record goes. An agent can move work between the same two lists, but cannot write private notes. */
-export function Destination({value, onChange, creating}: {value: string; onChange: (next: string) => void; creating?: 'Documents' | 'Backlog'}) {
+export function Destination({value, onChange, creating, part}: {value: string; onChange: (next: string) => void; creating?: 'Documents' | 'Backlog'; part?: string}) {
   const label = creating ? 'Add to' : 'Place';
   const backlog = {value: 'backlog', label: creating ?? 'Backlog', icon: <Glyph name={creating === 'Documents' ? 'folder' : 'back'}/>};
   const next = {value: 'next', label: 'Next', icon: <Glyph name="up"/>};
   const options = creating ? [backlog, next, {value: 'note', label: 'My notes', icon: <Glyph name="rename"/>}] : [next, backlog];
-  return <Chip arrow name={label} field={{key: label.toLowerCase(), label, value, text: options.find(o => o.value === value)!.label, empty: label, icon: null, groups: [options], set: onChange}}/>;
+  const narrow = useMedia('(max-width: 500px)'), destination = options.find(o => o.value === value)!.label;
+  const text = part && value !== 'note' ? narrow ? part : destination + ' · ' + part : destination;
+  return <Chip arrow className={part && value !== 'note' ? 's-destination' : ''} name={label} field={{key: label.toLowerCase(), label, value, text, empty: label, icon: null, groups: [options], set: onChange}}/>;
 }
 
 /** The list opened by a key, beside the row it changes. */

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { isPage, projectWrite } from '../project-model.mjs';
+import { findProject, isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
 import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
@@ -129,11 +129,21 @@ function foresee(event: Event) {
   }, event.type === 'pointerdown' ? 0 : 60);
 }
 
+// The map read last is asked for along with pages that need none, so going between them reads nothing anew.
+let mapped: string | undefined;
+function mapFor(data?: Snapshot) {
+  const id = opened ? data?.items.find(isOpen)?.project : place.project && data && findProject(data.projects.map(p => p.id), place.project);
+  const known = (id?: string | false) => data?.projects.find(p => p.id === id && p.mapped)?.id;
+  return mapped = known(id) ?? known(mapped);
+}
+
 async function update() {
   const id = ++request;
   // The page asks for its first snapshot while this script is on its way; the same address picks up that answer.
   const early = !saved && document.querySelector<HTMLLinkElement>('link[as=fetch]')?.href;
   const url = new URL(early || '/api/projects', location.origin);
+  const map = mapFor(saved);
+  if (map) url.searchParams.set('map', map);
   pending = true;
   void readText(id);
   try {
@@ -154,6 +164,8 @@ async function update() {
     latest = saved = withText(result);
     answered = tag ? {tag, data: saved} : undefined;
     publish({data: readData(), lost: false, waiting: false});
+    // The page shows what came, also when the map it turns out to need does not.
+    if (mapFor(saved) !== map) await wake();
   } catch (error) {
     // A newer request answers for the page on screen.
     if (request === id) throw error;
@@ -241,7 +253,11 @@ let shown = at();
 function readData() {
   projectData(latest!);
   readLocation();
-  const {item, project, group} = projectData(latest!);
+  const {item, project, group, product, part} = projectData(latest!);
+  if (!opened && place.part && !part && (!project?.mapped || product) && !(place.tab === 'backlog' && place.part === 'none' && project?.mapped)) {
+    const old = state.data?.maps.get(place.project!)?.byId.get(place.part);
+    place.part = old?.path.findLast(p => product?.byId.has(p.id))?.id;
+  }
   const now = item ? recordPath(item) : location.pathname === '/chats' || opened || place.project && !project || place.group && !group ? at() : settings === undefined ? placePath(place) : settingsPath(settings);
   if (now !== at() || item && !history.state?.record) {
     const entry = item && {behind: behind ?? placePath({project: item.project, tab: 'today'}), record: {uuid: item.uuid, scope: item.scope}};
