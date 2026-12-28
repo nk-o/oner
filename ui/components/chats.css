@@ -1,7 +1,7 @@
 .o-main[data-chatting]::after, .o-main[data-chatting] > .o-dock { display: none; }
 .o-main[data-opened] > .o-chats { visibility: hidden; }
 /* Here a message stands over the input of the conversation, and over the way to its latest message. */
-.o-main > .o-toast { --lift: 4px; grid-area: 1 / 1; place-self: end center; position: relative; z-index: 8; margin: 0 10px calc(max(var(--write, 0px), var(--write-thread, 0px)) + var(--lift)) calc(clamp(216px,24cqi,280px) + 10px); }
+.o-main > .o-toast { --lift: 4px; --rooms: clamp(216px,24cqi,280px); grid-area: 1 / 1; place-self: end center; min-width: 0; max-width: calc(100% - var(--rooms) - 20px); position: relative; z-index: 8; margin: 0 10px calc(max(var(--write, 0px), var(--write-thread, 0px)) + var(--lift)) calc(var(--rooms) + 10px); }
 .o-main:has(.o-chat-latest) > .o-toast { --lift: 52px; }
 .o-main > .o-toast[data-alert] span { max-height: 40dvh; overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 .o-chat-login { overflow: auto; padding-inline: 20px; }
@@ -66,7 +66,7 @@
   .o-chats[data-thread] { grid-template-columns: minmax(0,1fr) 46%; }
   .o-chats[data-thread] > nav { display: none; }
   .o-chats[data-thread] .o-chat-back { display: inline-grid; }
-  .o-chats[data-thread] ~ .o-toast { margin-left: 10px; }
+  .o-chats[data-thread] ~ .o-toast { --rooms: 0px; }
 }
 @container main (max-width: 735px) {
   .o-chats[data-thread] { grid-template-columns: minmax(0,1fr); }
@@ -76,7 +76,7 @@
 @media (max-width: 760px) { .o-chats .o-burger { display: inline-grid; } }
 @container main (max-width: 665px) {
   .o-chats { grid-template-columns: minmax(0,1fr); }
-  .o-main > .o-toast { margin-left: 10px; }
+  .o-main > .o-toast { --rooms: 0px; }
   .o-chats[data-room] > nav, .o-chats:not([data-room]) > .o-chat-room { display: none; }
   .o-chat-back { display: inline-grid; }
   .o-chats > nav { border: 0; }

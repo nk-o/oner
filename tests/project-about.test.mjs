@@ -382,7 +382,7 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   // Safari lays the keyboard over the window, and only the visible part gets lower.
   await page.addInitScript(() => {
     let keys = 0;
-    const seen = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, type(height) { keys = height; seen.dispatchEvent(new Event('resize')); } });
+    const seen = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, type(height, on = seen, what = 'resize') { keys = height; on.dispatchEvent(new Event(what)); } });
     Object.defineProperty(seen, 'height', { get: () => innerHeight - keys });
     Object.defineProperty(window, 'visualViewport', { value: seen });
   });
@@ -499,19 +499,22 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   const card = page.getByRole('dialog', { name: 'Add a repository' }), repository = card.getByLabel('Repository', { exact: true }), save = card.getByRole('button', { name: 'Save' });
   await until(async () => (await at(card)).bottom === 664 && (await at(save)).bottom <= 364, 'the card settled');
   assert.ok((await at(repository)).y >= 0 && (await at(repository)).bottom <= (await at(save)).y, 'the words and Save are in sight');
+  // When Safari has moved the page to a field and back, that is all it says of the keyboard.
+  await page.evaluate(() => visualViewport.type(340, window, 'scroll'));
+  await until(async () => (await at(save)).bottom <= 324, 'Save is clear of the keyboard');
   // On its side a phone has room for the line being typed only, and then not even for that.
   await page.setViewportSize({ width: 664, height: 331 });
   await keyboard(201);
   await until(() => repository.evaluate(e => { const { left, top, height } = e.getBoundingClientRect(); return [4, height - 4].every(y => document.elementFromPoint(left + 40, top + y) === e) && top + height <= visualViewport.height; }), 'the line is clear of Save and the keyboard');
   await page.setViewportSize({ width: 664, height: 290 });
-  await keyboard(190);
+  await keyboard(240);
   const turn = page.getByRole('dialog').getByText('Turn the phone upright to type');
   await turn.waitFor();
   assert.equal(await repository.evaluate(e => e === document.activeElement), false);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open('/settings');
   await page.getByLabel('Your name').tap();
-  await keyboard(190);
+  await keyboard(240);
   await turn.waitFor();
   await page.setViewportSize({ width: 390, height: 664 });
 

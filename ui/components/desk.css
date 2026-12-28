@@ -767,7 +767,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sorter.o-review { padding: 0; place-items: stretch; grid-template-rows: minmax(0,1fr); }
 .o-review > .o-round { z-index: 2; }
 .o-sorter.o-review > .o-toast { position: static; translate: none; margin: 10px auto 18px; }
-.o-decisions { padding: 0 30px 40px; overflow: auto; scrollbar-gutter: stable both-edges; overflow-wrap: anywhere; scroll-padding: 144px 0 24px; }
+.o-decisions { position: relative; padding: 0 30px 40px; overflow: auto; overflow-anchor: none; scrollbar-gutter: stable both-edges; overflow-wrap: anywhere; scroll-padding: 144px 0 24px; }
+.o-decisions:not([data-empty])::after { content: ''; position: absolute; top: calc(var(--end, 0px) - 1px); left: 0; width: 1px; height: 1px; }
 .o-decisions:hover { scrollbar-color: #0003 transparent; }
 .o-decisions:not([data-empty]) header { position: sticky; top: 0; z-index: 1; margin: 0 -14px 8px; padding: 48px 58px 24px 14px; background: linear-gradient(var(--page) calc(100% - 16px), #fdfdfd00); }
 .o-decisions[data-empty] { display: grid; align-items: center; }
@@ -977,6 +978,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-caption { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 6px 20px; border-bottom: 1px solid var(--line); }
 .o-caption h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 16px; line-height: 1.3; font-weight: 580; letter-spacing: -.02em; color: var(--ink); margin: 0; }
 .o-caption .o-act, .o-sheet button[aria-label="Close search"] { flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--fill1); }
+/* A plan is named whole nowhere else in Features. */
+.o-sheet:has(> .subtasks) h2 { -webkit-line-clamp: none; }
 .o-tray .o-sheet > :is(.menu,.o-pop,.dialog,.unsaved-list,.o-notes,.o-sorter) { position: relative; inset: auto; width: 100%; max-width: none; max-height: none; min-height: 0; transform: none; box-shadow: none; border: none; border-radius: 0; outline: none; overflow: auto; overscroll-behavior: contain; animation: none; }
 .o-sheet > :is(.menu,.o-flyout,.o-agents) { padding: 8px 12px; }
 .o-tray .o-sheet > :is(.o-choose[data-find], .dialog:has(.o-settings), .o-notes, .o-sorter) { overflow: hidden; }
@@ -1011,22 +1014,31 @@ a.o-chip { display: inline-flex; align-items: center; }
 /* The sheet names the changes to confirm, so they start with who asks. It stays as tall as the window: once one is answered, the next takes its place there. */
 .o-sheet:has(> .o-review) { min-height: 100%; }
 .o-sheet > .o-review, .o-sheet .o-decisions { flex: 1; }
-.o-sheet .o-decisions { padding: 14px 20px 24px; scroll-padding: 12px 0; overscroll-behavior: contain; }
+.o-sheet .o-decisions { padding: 14px 20px 24px; scrollbar-gutter: auto; scroll-padding: 12px 0; overscroll-behavior: contain; }
 .o-sheet .o-decisions:not([data-empty]) h1 { display: none; }
 .o-sheet .o-decisions:not([data-empty]) header { position: static; margin: 0 0 8px; padding: 0; }
-.o-sheet .o-proposer { margin: 0; }
+.o-sheet header .o-proposer { margin: 0; }
 .o-sheet .o-notes form { margin: 10px 12px 5px; }
 .o-sheet .o-notes-list { max-height: none; padding: 0 12px; }
 .o-sheet .option { flex: none; min-height: 44px; font-size: 15px; }
 .o-sheet .o-seek { min-height: 42px; }
 .o-sheet > .o-flyout > .o-line-fact:not([data-quiet]) { min-height: 44px; font-size: 15px; color: var(--ink); }
 .o-sheet > .subtasks > small { padding-inline: 8px; }
+.o-sheet .s-rule { padding-block: 12px; }
 .o-sheet .tips { display: none; }
 /* A finger needs more room than a sign or a short word takes. */
 .o-tray .o-sheet :is(.actions button, .o-drop, .o-decide button) { min-height: 40px; }
-.o-sheet :is(h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, button[aria-label="Close search"]) { position: relative; }
-.o-sheet :is(.o-can > .o-act, h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, button[aria-label="Close search"], .o-toggle)::after { content: ''; position: absolute; inset: calc((100% - 44px) / 2); }
+.o-sheet :is(h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, .o-ref, .o-stand, .o-question .o-act, button[aria-label="Close search"]) { position: relative; }
+.o-sheet :is(.o-can > .o-act, h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, .o-ref, button.o-stand, .o-question .o-act, .s-back, button[aria-label="Close search"], .o-round)::after { content: ''; position: absolute; inset: min(0px, (100% - 44px) / 2); }
 .o-sheet :is(input:not([type=checkbox],[type=radio]),textarea) { font-size: 16px; }
+/* On its side, over a keyboard, the heading gives its line to what is typed and found, and the cross stands beside that. */
+.o-sheet[data-low] > .o-handle { height: 16px; }
+.o-sheet[data-low] > .o-caption { position: absolute; top: 18px; right: 0; padding: 0 12px; border: none; }
+.o-sheet[data-low] > .o-caption h2 { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.o-tray > .o-sheet[data-low] > .o-caption + * { width: auto; margin-right: 50px; padding-block: 2px 0; }
+.o-sheet[data-low] .o-seek { margin-bottom: 0; }
+/* A text takes only the lines it has, up to the room there is, and scrolls in itself. */
+.o-tray .o-sheet[data-low] textarea { min-height: 0; max-height: var(--room); field-sizing: content; }
 /* Save stands over the end of a long form, and the line being typed keeps clear of it. Without room for both Save waits at the end. */
 .o-sheet > :has(.edit-project) { scroll-padding-bottom: 52px; }
 .o-sheet .o-group-rules .edit-project .actions { position: sticky; bottom: -2px; margin: 0; background: var(--page); box-shadow: 0 3px 0 3px var(--page); }
@@ -1037,6 +1049,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet[data-low] > .o-beside { scroll-padding-top: 0; }
 .o-sheet[data-low] .o-beside-in > header { position: static; }
 .o-sheet[data-low] > .o-toggle { display: none; }
+.o-sheet .o-question .o-acts { gap: 12px; }
 .o-sheet .o-notes ul { margin: 0; padding: 0; list-style: none; }
 .o-sheet .o-notes { display: flex; flex-direction: column; }
 .o-sheet .o-notes form { flex: none; }
@@ -1052,6 +1065,10 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-brim .o-toast[data-alert] { align-items: stretch; }
 .o-brim .o-toast[data-alert] span { overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 .o-brim .o-toast[data-alert] > :is(a,button) { align-self: center; }
+/* In a low window it is one line at the upper edge, clear of the words being typed. A longer one scrolls, and the top of its next line says so. */
+.o-sheet[data-low] .o-brim { top: calc(100% - 100dvh + 2px); }
+.o-sheet[data-low] .o-brim .o-toast { height: 32px; min-height: 0; padding-block: 0; }
+.o-sheet[data-low] .o-brim .o-toast span { mask: none; }
 .o-brim :is(a,button) { position: relative; }
 .o-brim :is(a,button)::after { content: ''; position: absolute; inset: -7px 0; }
 .o-sheet > .o-beside[data-open] { position: static; width: 100%; box-shadow: none; transition: none; padding-bottom: 12px; }

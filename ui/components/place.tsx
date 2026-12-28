@@ -125,7 +125,7 @@ function AboutPart({part, project}: {part: Branch; project: Project}) {
     {(writable || !!part.keep.length) && <Part title="Must stay true"><Few list={part.keep.map((rule,index) => ({...rule,index}))} most={more ? 20 : 6}>{({text,why,index}) => {
       const rule = <><Check size={16}/><span>{text}{why && <small>{why}</small>}</span></>;
       return writable ? <Flyout key={index} label="Edit rule" title="Must stay true" trigger={<button className="s-rule">{rule}</button>}>{close => <Correct part={part} index={index} close={close}/>}</Flyout> : <div key={index} className="s-rule">{rule}</div>;
-    }}</Few>{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Must stay true" trigger={<Missing label="Add a rule" onClick={() => expand(true)}/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
+    }}</Few>{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Add a rule" trigger={<Missing label="Add a rule" onClick={() => expand(true)}/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
     {!!(part.own.length || part.touched.length) && <Part title="Tasks"><Few list={[...fold(part.own),...fold(part.touched)]} most={4}>{i => <Tie key={i.uuid} href={recordPath(i)} icon={<Status value={i.status} standalone/>}>{i.title}</Tie>}</Few></Part>}
     {part.checkedAt && <p className="s-checked">Compared with the code {days < 1 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}</p>}</>;
 }

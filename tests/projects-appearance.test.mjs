@@ -499,12 +499,13 @@ test('the narrow chat list leaves messages unread and a jump leaves the search r
 test('on a phone what Chats opens rises from the bottom, says what it is about and holds the words typed in it', chromiumTest, async t => {
   const room = { id: 'general', name: 'General', unread: 0, latest: 1, revision: 1 }, reactions = [];
   const message = { id: 1, author: 'ben', room: room.id, text: 'The cross is small', mentions: [], reactions: { '🎉': ['ben', 'rae'] }, createdAt: new Date().toISOString() };
+  const task = { ...chatTasks.items[0] };
   const { page } = await chatsPage(t, body => {
     if (body.action === 'list') return { rooms: [room] };
     if (body.action === 'history') return { messages: [message], older: false, newer: false };
     if (body.action === 'search') return { messages: [], older: false, newer: false };
     if (body.action === 'react') { reactions.push([body.message, body.emoji, body.on]); return { ok: true }; }
-  }, chatTasks, { viewport: { width: 390, height: 844 }, hasTouch: true });
+  }, { ...chatTasks, items: [task] }, { viewport: { width: 390, height: 844 }, hasTouch: true });
   await page.goto(new URL('/chats?room=general', origin).href);
   const sheets = page.getByRole('dialog'), more = page.getByRole('button', { name: 'Message actions' }), about = page.getByRole('dialog', { name: 'Ben: The cross is small' });
   const focused = () => page.evaluate(() => document.activeElement.ariaLabel ?? document.activeElement.textContent);
@@ -603,6 +604,16 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   assert.ok(await page.locator('.o-toggle').evaluate((toggle, at) => toggle.contains(document.elementFromPoint(...at)), middle));
   await page.touchscreen.tap(...middle);
   assert.equal(await sheets.count(), 0);
+  // What was done on the last page is said here too, and however long that is, its Undo is in the window.
+  task.title = 'Wrong date format in the archive for right-to-left languages';
+  await page.goto(new URL('/backlog', origin).href);
+  await page.getByRole('button', { name: 'More for ' + task.title }).tap();
+  await sheets.getByRole('button', { name: 'Mark done' }).tap();
+  await page.getByRole('button', { name: 'Projects' }).tap();
+  await page.getByRole('link', { name: 'Chats' }).tap();
+  await page.getByRole('heading', { name: 'Chats' }).waitFor();
+  const undo = await page.getByRole('button', { name: 'Undo' }).locator('visible=true').boundingBox();
+  assert.ok(undo.x + undo.width <= 390, JSON.stringify(undo));
 });
 
 test('what Chats opened is held by nothing else, gives the focus back and does not return with the page', chromiumTest, async t => {
@@ -1944,6 +1955,13 @@ test('in a narrow window a keyboard goes through a sheet as through a menu', chr
   await page.goto(new URL('/settings', origin).href);
   await risen('Settings');
   await scrolled('.settings-scroll');
+  // A press beside with a mouse leaves the keyboard in the words that hold the sheet.
+  const name = page.getByLabel('Your name');
+  await name.fill('Ray');
+  await page.mouse.click(360, 6);
+  await page.getByText('Unsaved changes here').locator('visible=true').waitFor();
+  await page.keyboard.type(' Green');
+  assert.equal(await name.inputValue(), 'Ray Green');
 });
 
 test('sorting on a phone leaves its answers under the finger, and a turn keeps the place in it', chromiumTest, async t => {

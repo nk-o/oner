@@ -138,8 +138,14 @@ test('on a phone a part is corrected over its details, and a new name is not los
   await page.keyboard.type(' of photos');
   await page.keyboard.press('Escape');
   await form.getByText('Unsaved changes in Paperlane').waitFor();
+  // A tap beside puts the keyboard away, and what is typed after it does not reach the page below.
+  await page.touchscreen.tap(8, 8);
+  await page.keyboard.type('new');
+  assert.equal(await page.locator('.o-dock textarea').inputValue(), '');
   await form.getByRole('button', {name: 'Close', exact: true}).click();
+  // Opened by a key, the card starts on its first line.
   await page.locator('[aria-label="Edit part"]:focus').press('Enter');
+  await form.locator('button:focus').getByText('Rename').waitFor();
   await form.getByRole('button', {name: 'Edit description'}).click();
   await page.keyboard.type('Swipe them.');
   await form.getByRole('button', {name: 'Save'}).click();
@@ -151,18 +157,29 @@ test('on a phone a part is corrected over its details, and a new name is not los
   assert.equal(await page.locator('.o-sheet[data-open]').count(), 1);
   // Two quick taps on fields that stand close together are two taps.
   await page.getByRole('button', {name: 'Add a rule'}).click();
-  const rule = page.getByRole('dialog', {name: 'Must stay true'}), at = name => rule.getByRole('textbox', {name}).boundingBox();
+  const rule = page.getByRole('dialog', {name: 'Add a rule'}), at = name => rule.getByRole('textbox', {name}).boundingBox();
   await rule.getByRole('textbox', {name: 'Why'}).tap({trial: true});
   const text = await at('Must stay true'), why = await at('Why');
   await page.touchscreen.tap(text.x + 60, text.y + text.height - 4);
   await page.touchscreen.tap(why.x + 60, why.y + 4);
   await page.keyboard.type('Readers expect it.');
   assert.equal(await rule.getByRole('textbox', {name: 'Why'}).inputValue(), 'Readers expect it.');
+  // On its side, over a keyboard, the last of several lines is in sight before the next letter, and the cross stays.
+  await rule.getByRole('textbox', {name: 'Must stay true'}).fill('A photo opens where it was pressed. '.repeat(8));
+  await page.setViewportSize({width: 667, height: 131});
+  await page.waitForFunction(() => { const {top, bottom} = document.activeElement.getBoundingClientRect(); return bottom <= innerHeight && top < 60; });
+  assert.ok((await rule.getByRole('button', {name: 'Close', exact: true}).boundingBox()).y < 60);
   // Where the window has room for them, details stay in the sheet only as long as words hold them there.
   await page.setViewportSize({width: 1440, height: 800});
   await rule.getByRole('button', {name: 'Cancel'}).click();
   await page.locator('.o-beside[data-docked] :focus').getByText('Add a rule').waitFor();
   assert.equal(await page.locator('.o-sheet').count(), 0);
+  // Without words they do so at once, and the keyboard stays on its line.
+  await page.setViewportSize({width: 600, height: 800});
+  await page.getByRole('button', {name: 'Show details'}).click();
+  await page.locator('.o-sheet [data-field=course]').focus();
+  await page.setViewportSize({width: 1440, height: 800});
+  await page.locator('.o-beside[data-docked] [data-field=course]:focus').waitFor();
 });
 
 test('features answer five ways and take a reader straight to the explanation', async t => {
@@ -198,6 +215,13 @@ test('the backlog follows the map, separating secondary work and keeping the par
   const phone = await shop(t, '/backlog', {width: 390});
   await phone.page.getByRole('button', {name: 'Tasks, 5'}).waitFor();
   assert.equal(await phone.page.locator('.o-page .o-row').count(), 5);
+  // The list comes anew for a part, and the keyboard goes on from the chip that names it.
+  const order = phone.page.locator('.o-view');
+  await order.press('Enter');
+  await phone.page.locator('.option').filter({hasText: 'Part'}).last().press('Enter');
+  await phone.page.locator('.o-choose .option').filter({hasText: 'Cart'}).press('Enter');
+  await phone.page.locator('.o-unpart:focus').filter({hasText: 'Cart'}).press('Enter');
+  await phone.page.locator('.o-view:focus').waitFor();
   await page.locator('.o-beside [title=Cart]').click();
   await page.getByText('Also touches Cart').waitFor();
   assert.match(page.url(), /part=cart/);

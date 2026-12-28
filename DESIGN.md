@@ -166,7 +166,8 @@ only planned. The sidebar keeps the course and what must stay true, not instruct
 
 Where there is a map, the backlog starts grouped by part. A task stands once, under what it is
 about, and so does a subtask about something else than its main task. Its other parts show as small signs, the first thing to go when room runs out. Narrowing
-to one part brings the tasks that only touch it back under a heading of their own.
+to one part brings the tasks that only touch it back under a heading of their own, and the keyboard goes
+on from the chip that names the part.
 
 ## Task discussion and chats
 
@@ -217,9 +218,10 @@ are at least 40px tall, and a small sign takes touches on 44px.
 A sheet stands on its lower edge, and what it holds stays under the finger. A message rides on the upper
 edge, over the grip, and moves nothing as it comes and goes. It grows up to the edge of the window and
 only then down over the heading, where it leaves the cross free. A longer reason scrolls and fades where
-it goes on, so what is being typed stays in sight. In sorting the answers stay at the foot, and the task
-scrolls behind them. Changes to confirm take the whole height from the start, and their heading counts
-what is left.
+it goes on, so what is being typed stays in sight. In a low window it is a single line above that. In
+sorting the answers stay at the foot, and the task scrolls behind them. Changes to confirm take the whole
+height from the start, and their heading counts what is left. As one is decided, those above it stay where
+they are, at the end of the list too: only the next one may come under the finger.
 
 Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A swipe
 down, a tap outside or Escape closes one layer, also when Escape is held, and returns focus to its opener;
@@ -227,23 +229,26 @@ when the page changes, what lay over it goes. Changes to confirm are there again
 tasks. The second tap of a double tap presses nothing that the first one opened, uncovered or put in its
 place, on the next page either; what stood beside it and has not changed takes a quick press as its own.
 Two quick taps on the same answer in sorting do count as two, for two tasks. Never dismiss a form with
-unsaved words this way: it stays and says why, unless that would take an Undo or a Redo away. A name or an
-address of one line gives way to the cross, though not while anything is being saved, and a longer text
-only to its own Cancel. Keep the form mounted, and the keyboard in it, as a window becomes a phone's or
-grows out of it. Whatever is closed after that gives the focus to the button that stands there now.
-Details without a form stand beside the page again as soon as the window has room for them.
+unsaved words this way: it stays and says why, unless that would take an Undo or a Redo away. After a
+press beside it with a mouse the keyboard is still in its words, and letters typed over anything open never
+reach the input of the page. A name or an address of one line gives way to the cross, though not while
+anything is being saved, and a longer text only to its own Cancel. Keep the form mounted, and the keyboard
+in it, as a window becomes a phone's or grows out of it. Whatever is closed after that gives the focus to
+the button that stands there now. Details without a form stand beside the page again as soon as the window
+has room for them, with the focus on the same line.
 
-Focus the part that scrolls, so keys scroll it, rather than a filter; only search opens with the keyboard.
-Once a search or a filter has it, the sheet is as tall as the window, so the field keeps its place
-whatever it finds. In a narrow window on a computer a sheet answers the keys a menu does: one opened by
-Enter, Space or an arrow starts on its first line, the arrows, Home, End, letters and digits move in it,
-and what is typed, with its spaces, goes to its filter or finds a name. Left and Right go along the
-reactions to a message, Down and Up past them. Any other list with a filter starts in it there. Search
-opens over details, notes and sorting too. While typing, keep the line above the keyboard whether the
-browser resizes the page or only the visible part of it. The sheet itself reaches down behind the
-keyboard. In a low window that line comes before Save, the line with Back and the field for a new note,
-and where a phone on its side has no room even for it, the field lets go and a message asks to turn the
-phone.
+Focus the part that scrolls, so keys scroll it, rather than a filter; only search opens with the
+keyboard. Once a search or a filter has it, the sheet is as tall as the window, so the field keeps its
+place whatever it finds. In a narrow window on a computer a sheet answers the keys a menu does: one
+opened by Enter, Space or an arrow starts on its first line, the arrows, Home, End, letters and digits
+move in it, and what is typed, with its spaces, goes to its filter or finds a name. Left and Right go
+along the reactions to a message, Down and Up past them. A card starts on its first line too, and Tab
+goes through it. Any other list with a filter starts in it there. Search opens over details, notes and
+sorting too. While typing, keep the line above the keyboard whether the browser resizes the page or only
+the visible part of it. The sheet itself reaches down behind the keyboard. In a low window that line, or
+the first name a filter finds, comes before the heading, Save, the line with Back and the field for a new
+note. The cross stays, beside what is typed. Where a phone on its side has no room even for the line, the
+field lets go and a message asks to turn the phone.
 
 ## Notes
 

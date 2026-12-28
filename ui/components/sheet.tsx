@@ -51,7 +51,7 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
   const {label, children, headed} = useHeld(open, shown);
   const popup = useRef<HTMLDivElement>(null), shelf = useShelf(), desk = useDesk(), latest = useRef(desk);
   latest.current = desk;
-  const keyed = useRef(false), typing = () => popup.current?.querySelector<HTMLElement>(':is(input,textarea):focus');
+  const keyed = useRef(false), typing = () => popup.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(':is(input,textarea):focus');
   // Whatever stood or stands under the finger, the second tap of a double one is not for it.
   useLayoutEffect(() => {
     if (!open) return;
@@ -65,18 +65,27 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
   useEffect(() => {
     if (!open) return;
     const viewport = visualViewport!;
-    let reveal: HTMLElement | undefined;
+    let reveal: ReturnType<typeof typing>, moved = 0;
     // Safari's tab bar and landscape keyboard together can leave even a negative visible height.
     function resize() {
       const sheet = popup.current, field = typing();
       if (!sheet || viewport.scale !== 1) return;
-      // Under its heading, where that ends when the sheet is as tall as it gets, the line being typed needs room.
-      const heading = sheet.querySelector('.o-caption') ?? sheet.querySelector('.o-handle')!;
-      const room = viewport.height - parseFloat(getComputedStyle(sheet.parentElement!).paddingTop) - heading.getBoundingClientRect().bottom + sheet.getBoundingClientRect().top;
-      // Save over the end of the form up to that line, and the line with Back over its start, give their places first.
-      sheet.toggleAttribute('data-low', room - (sheet.querySelector<HTMLElement>('.o-beside-in > header')?.offsetHeight ?? 0) < 120);
+      // What the window leaves under a part of the sheet that is as tall as it gets. The line being typed needs room there.
+      const under = (top: Element) => viewport.height - parseFloat(getComputedStyle(sheet.parentElement!).paddingTop) - top.getBoundingClientRect().bottom + sheet.getBoundingClientRect().top;
+      const handle = sheet.querySelector('.o-handle')!;
+      sheet.removeAttribute('data-low');
+      let room = under(sheet.querySelector('.o-caption') ?? handle);
+      // The heading, the line with Back over the start of a form, and Save over its end up to that line give their places first.
+      if (room - (sheet.querySelector<HTMLElement>('.o-beside-in > header')?.offsetHeight ?? 0) < 120) {
+        sheet.setAttribute('data-low', '');
+        room = under(handle);
+      }
       if (room >= 40) {
-        (reveal ?? field)?.scrollIntoView({block: 'nearest'});
+        const at = reveal ?? field;
+        // A longer text is as tall as the room, and inside it the line being typed is mostly the last one.
+        sheet.style.setProperty('--room', room + 'px');
+        if (at && at.selectionEnd === at.value.length) at.scrollTop = at.scrollHeight;
+        at?.scrollIntoView({block: 'nearest'});
         reveal = undefined;
       } else if (field) {
         reveal = field;
@@ -84,9 +93,17 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
         latest.current?.show({text: 'Turn the phone upright to type'});
       }
     }
+    // Safari moves the page to a field that got the focus without a tap. The drawer puts it back, but measures the keyboard too early for that and hears of nothing later.
+    function settle() {
+      clearTimeout(moved);
+      moved = window.setTimeout(() => viewport.dispatchEvent(new Event('resize')), 250);
+    }
     viewport.addEventListener('resize', resize);
+    window.addEventListener('scroll', settle);
     return () => {
       viewport.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', settle);
+      clearTimeout(moved);
       // A swipe takes the field away with the keyboard still in it. What saves on leaving its field, as a note does, saves then too.
       typing()?.blur();
     };
@@ -114,7 +131,10 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
     })}/>}
     <Drawer.Portal><Drawer.VirtualKeyboardProvider>
       <Drawer.Backdrop forceRender className="o-veil"/>
-      <Drawer.Viewport className="o-tray">
+      <Drawer.Viewport className="o-tray" onMouseDown={event => {
+        // A press beside it with a mouse leaves the keyboard in the words that hold it. A tap puts the keyboard of a phone away.
+        if (event.target === event.currentTarget && matchMedia('(hover: hover)').matches) event.preventDefault();
+      }}>
         <Drawer.Popup ref={popup} className="o-sheet" onKeyDown={keys} onFocus={({target, currentTarget}) => {
           // It stays in its place from then on: the sheet is as tall as the window, whatever it finds.
           if (currentTarget.contains(target) && target.matches(seeks)) currentTarget.toggleAttribute('data-tall', true);
@@ -126,11 +146,12 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
           // Search gets the keyboard here: `autoFocus` would come before the drawer remembers what to return to, and Safari shows no keyboard for a focus that comes later.
           // The sheet is still below the window. Told not to, Safari does not move the page to the field, which would end above the window once the sheet has risen.
           // `data-first` is what else starts with it: the one field of a short form, or text to copy by hand, which is read only and brings no keyboard.
-          // A menu opened by a key starts on its first line, as one that is no sheet does, and another list in a narrow window on a computer in its search.
+          // A menu or a card opened by a key starts on its first line, as one that is no sheet does, and another list in a narrow window on a computer in its search.
           // Without any of these the part that scrolls has the focus, so the keys of a computer scroll it.
           const body = popup.current!.querySelector<HTMLElement>('.settings-scroll,.o-deal,.o-thread-notes') ?? popup.current!.children[2] as HTMLElement;
           const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ??
-            (keys ? keyed.current && body.querySelector<HTMLElement>(lines) : matchMedia('(hover: hover)').matches && popup.current!.querySelector<HTMLElement>(seeks));
+            (keys ? keyed.current && body.querySelector<HTMLElement>(lines) : matchMedia('(hover: hover)').matches && popup.current!.querySelector<HTMLElement>(seeks) ||
+              keyed.current && body.matches('.o-pop') && body.querySelector<HTMLElement>('a,button,input,textarea'));
           if (!first && !body.hasAttribute('tabindex')) body.tabIndex = -1;
           (first || body).focus({preventScroll: true});
           return false;

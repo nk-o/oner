@@ -6,7 +6,7 @@ import { isDocument, kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
 import { Act, Chip, Destination, letterOf, Options } from './choose';
-import { atEnd, sending, single, Tip, useHeight } from './controls';
+import { atEnd, overlaid, sending, single, Tip, useHeight } from './controls';
 import { paper, useDesk } from './desk';
 import { useDraft } from './forms';
 import { useFields } from './fields';
@@ -156,7 +156,7 @@ export function Dock({toast}: {toast: boolean}) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const act = keys.current[letterOf(event)];
-      if (!act || event.metaKey || event.ctrlKey || event.altKey || sending() || document.querySelector('.o-dim,[data-chatting]') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
+      if (!act || event.metaKey || event.ctrlKey || event.altKey || sending() || overlaid() || document.querySelector('.o-dim,[data-chatting]') || (event.target as Element).closest?.('input,textarea,[contenteditable],[role=dialog],.menu,.o-sorter')) return;
       event.preventDefault();
       act();
     };

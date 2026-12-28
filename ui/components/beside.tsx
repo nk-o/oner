@@ -40,11 +40,11 @@ export function useBesideState(notes: boolean) {
   useLayoutEffect(() => setOver(holds()), [fits]);
   // Once the window is wide enough it stands beside the page again and is a sheet no more. The other way what holds it is still in the page here, and a sheet would take its place.
   const shown = fits && wanted || over, held = useRef<ReturnType<typeof worked>>(null);
-  const sheet = useSheet(over || phone && holds(), () => [...document.querySelectorAll<HTMLElement>('.o-beside button')].find(button => worked(button) === held.current) ?? document.querySelector<HTMLElement>('.o-toggle'));
+  const sheet = useSheet(over || phone && holds(), () => [...document.querySelectorAll<HTMLElement>('.o-beside :is(a,button)')].find(line => worked(line) === held.current) ?? document.querySelector<HTMLElement>('.o-toggle'));
   // With room beside the page they stay in the sheet only for what holds them there, and that goes without the window changing.
   useEffect(() => {
     if (!fits || !sheet) return;
-    const look = () => { const line = document.querySelector('.o-beside [data-popup-open]'); if (line) held.current = worked(line); setOver(holds()); }, watch = new MutationObserver(look);
+    const look = () => { const line = document.querySelector('.o-beside [data-popup-open]') ?? document.activeElement!.closest('.o-beside :is(a,button)'); if (line) held.current = worked(line); setOver(holds()); }, watch = new MutationObserver(look);
     look();
     watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty', 'data-popup-open']});
     return () => watch.disconnect();

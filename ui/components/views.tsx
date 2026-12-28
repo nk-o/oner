@@ -59,6 +59,9 @@ function Today({changes, review}: Proposals) {
   </>;
 }
 
+// The part the backlog showed last. For another one the page comes anew, without what was pressed there, and the keyboard goes on from the chip that names the part, or from where a part is picked.
+let narrowed: string | undefined;
+
 /** `aside`: the switches stand in the sidebar, so the list goes without its own. */
 function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
   const {project, projectFor, projectLabel, product, part} = useProjects(), apart = useApart();
@@ -69,6 +72,11 @@ function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
   const parts = product?.parts, all = apart(matching(backlog)), fresh = pile(unsorted);
   const shown = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
   const items = part ? shown.filter(i => part.own.includes(i)) : shown, touched = part && shown.filter(i => part.touched.includes(i));
+  useLayoutEffect(() => {
+    const was = narrowed;
+    narrowed = place.part ?? '';
+    if (was !== undefined && was !== narrowed && document.activeElement === document.body) (document.querySelector<HTMLElement>('.o-unpart') ?? document.querySelector<HTMLElement>('.o-view'))?.focus({preventScroll: true});
+  }, []);
   // The menu, the keyboard and the actions for picked rows must all leave out what the filter hides.
   useLayoutEffect(() => {
     if (!type && !place.part || !chosen.size) return;
@@ -200,8 +208,8 @@ function Deal() {
 
 export function Sorter() {
   const {sorting, sort} = useDesk(), label = 'Sort new tasks';
-  // Once the last task is sorted, the button that opened the sorter is gone.
-  const back = () => document.querySelector('.o-fresh') ? true : document.querySelector<HTMLElement>('.o-tabs [aria-current]');
+  // Once the last task is sorted, the button that opened the sorter is gone. Changes to confirm may stand there alone then.
+  const back = () => document.querySelector('.o-fresh:not(.o-confirm)') ? true : document.querySelector<HTMLElement>('.o-confirm') ?? document.querySelector<HTMLElement>('.o-tabs [aria-current]');
   if (useSheet(sorting)) return <Sheet label={label} open={sorting} setOpen={sort} finalFocus={back}><div className="o-sorter"><Deal/></div></Sheet>;
   return sorting && <Dialog.Root open><Dialog.Portal container={document.querySelector<HTMLElement>('.o-app')} className="absolute inset-0 z-10">
     <Dialog.Popup className="o-sorter" aria-label={label} finalFocus={back}><Deal/></Dialog.Popup></Dialog.Portal></Dialog.Root>;
