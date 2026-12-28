@@ -1,5 +1,6 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronRight } from 'lucide-react';
+import { useBeside } from './beside';
 import { Tip } from './controls';
 import { useDesk, working } from './desk';
 import { Sign } from './glyphs';
@@ -85,10 +86,10 @@ function Lines({links, base, inner}: {links: Link[]; base: string; inner?: strin
 }
 
 function Tasks({list, limit = 3, own}: {list: RecordItem[]; limit?: number; own?: RecordItem[]}) {
-  const {light, pickedTask} = useDesk(), [more, expand] = useState(false);
-  return <>{list.slice(0, more ? undefined : limit).map(i => <div key={i.uuid} className="m-line"><button className="m-task" data-task={i.uuid} data-far={own && !own.includes(i) || undefined}
+  const {light, pickedTask} = useDesk(), {docked} = useBeside(), [more, expand] = useState(false);
+  return <>{list.slice(0, more ? undefined : limit).map(i => <div key={i.uuid} className="m-line" data-alone={!docked || undefined}><button className="m-task" data-task={i.uuid} data-far={own && !own.includes(i) || undefined}
     aria-pressed={pickedTask === i} onClick={() => light(pickedTask === i ? {} : {task: i.uuid})}><Status value={i.status} standalone/><span>{i.title}</span></button>
-    {pickedTask === i && <Tip label="Open task"><a className="o-act" href={recordPath(i)} aria-label={'Open ' + i.title}><ArrowUpRight size={16}/></a></Tip>}</div>)}
+    {!docked && pickedTask === i && <Tip label="Open task"><a className="o-act" href={recordPath(i)} aria-label={'Open ' + i.title}><ArrowUpRight size={16}/></a></Tip>}</div>)}
     {!more && list.length > limit && <button className="m-more" onClick={() => expand(true)}>{list.length - limit} more</button>}</>;
 }
 

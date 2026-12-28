@@ -83,10 +83,10 @@ function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
     grouping === 'part' ? (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) :
     grouping === 'type' || columns ? types.indexOf(a as Type) - types.indexOf(b as Type) : Number(!a) - Number(!b));
   // The end of a row says what the order rests on, and a status that is not simply waiting its turn; a column has room for one.
-  const end = (i: RecordItem) => {
-    const other = parts?.(i).slice(1);
-    return <>{!!other?.length && <span className="o-touches">{other.slice(0,4).map(p => <Tip key={p.id} label={pathName(p)!}><span role="img" aria-label={p.name}><Sign part={p} size={15}/></span></Tip>)}{other.length > 4 && '+' + (other.length - 4)}</span>}
-      <small>{[!idle(i) && grouping !== 'status' && i.status, by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small></>;
+  const end = (i: RecordItem) => <small>{[!idle(i) && grouping !== 'status' && i.status, by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small>;
+  const row = (i: RecordItem, home?: boolean) => {
+    const other = columns ? [] : parts?.(i).slice(1) ?? [];
+    return <Row key={recordKey(i)} item={i} home={home} end={end(i)} signs={!!other.length && <span className="o-touches">{other.slice(0,4).map(p => <Tip key={p.id} label={pathName(p)!}><span role="img" aria-label={p.name}><Sign part={p} size={15}/></span></Tip>)}{other.length > 4 && '+' + (other.length - 4)}</span>}/>;
   };
   const home = !project && grouping !== 'project';
   const title = (name: string) => grouping === 'project' ? <a href={placePath({...place, project: name})}><Mark id={name}/>{projectFor(name) ? projectLabel(projectFor(name)!) : 'Unavailable project'}</a> :
@@ -101,11 +101,11 @@ function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
     <Aside on={aside}><Above start={columns ? pileUp || <span/> : undefined}/></Aside>
     {product && place.part && !aside && <a className="o-chip o-unpart" href={placePath({...place, part: undefined})}><Sign part={part}/>{part?.name ?? 'No part'}<X size={14}/></a>}
     {(!columns || aside) && pileUp}
-    {grouping === 'none' ? <section className="o-section">{items.slice(0, limit).map(i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>)}
+    {grouping === 'none' ? <section className="o-section">{items.slice(0, limit).map(i => row(i, home))}
       {items.length > limit && <button type="button" className="o-more" onClick={() => setLimit(limit + 100)}>{items.length - limit} more<ChevronDown size={14}/></button>}</section> :
       <div className="o-groups">{(columns || below ? groups : groups.slice(0, 8)).map(([name, list]) => <Section key={name} count={list.length} title={title(name)}>
-        <Fold items={list} shown={grouping === 'project' ? 5 : columns ? 12 : 8}>{i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>}</Fold></Section>)}</div>}
-    {!!touched?.length && <Section title={<span>Also touches {part!.name}</span>} count={touched.length}><Fold items={touched} shown={8}>{i => <Row key={recordKey(i)} item={i} end={end(i)}/>}</Fold></Section>}
+        <Fold items={list} shown={grouping === 'project' ? 5 : columns ? 12 : 8}>{i => row(i, home)}</Fold></Section>)}</div>}
+    {!!touched?.length && <Section title={<span>Also touches {part!.name}</span>} count={touched.length}><Fold items={touched} shown={8}>{i => row(i)}</Fold></Section>}
     {!!all.length && !shown.length && <div className="o-calm"><h2>No {typeNames[type as Type].toLowerCase()} in the backlog{place.person && ' for ' + place.person}</h2>
       <button type="button" className="o-chip" onClick={() => pick(type)}>Show all types</button></div>}
     {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : part ? 'No tasks in ' + part.name : place.part ? 'Every task is on the map' : 'The backlog is empty'} text={place.person || place.part && !part ? undefined : 'Add a task below.'}/>}
