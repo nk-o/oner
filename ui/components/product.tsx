@@ -11,11 +11,14 @@ import { pathName, type Branch, type Product } from './parts';
 import { Status } from './status';
 import { navigate } from './store';
 
-/** Every level is a page of its own. The entry left behind keeps its scroll for the way back. */
+/** The entry left behind keeps its scroll for the way back. */
+export const leave = () => history.replaceState({...history.state, top: document.querySelector('.o-page')?.scrollTop}, '');
+
+/** Every level is a page of its own. */
 export function enter(p?: Branch, press?: MouseEvent<HTMLElement>, view = place.view) {
   const href = placePath({...place, view, part: p?.id}), card = press?.currentTarget.closest<HTMLElement>('.b-card,.l-group,.l-feat');
   if (press) single(press);
-  history.replaceState({...history.state, top: document.querySelector('.o-page')?.scrollTop}, '');
+  leave();
   if (!card || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return navigate(href);
   card.style.viewTransitionName = 'zoom';
   let frame: HTMLElement | null;
@@ -29,14 +32,16 @@ export function enter(p?: Branch, press?: MouseEvent<HTMLElement>, view = place.
 
 // The level shown last. What was pressed there is gone, so the keyboard goes to the title, or on the way up to the part it came from.
 let left: string[] | undefined;
-function useArrival(part?: Branch) {
+/** `path`: ids from the product down, none over all products. */
+export function useArrival(path: string[]) {
   useLayoutEffect(() => {
-    const path = part?.path.map(p => p.id) ?? [], from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
+    const from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
     const page = document.querySelector<HTMLElement>('.o-page')!, known = !!left;
     left = path;
     if (history.state?.top) page.scrollTop = history.state.top;
     if (!known || document.activeElement !== document.body) return;
     const back = up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
+    if (back && !history.state?.top) back.closest('[data-node]')!.scrollIntoView({block: 'nearest'});
     (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
   }, []);
 }
@@ -131,7 +136,7 @@ function Features({product, part}: {product: Product; part: Branch}) {
 
 export function ProductView() {
   const {project, product, part} = useProjects(), {lit, light, writable, copy} = useDesk();
-  useArrival(part);
+  useArrival([project!.id, ...part?.path.map(p => p.id) ?? []]);
   useEffect(() => {
     if (place.view) kept('product',place.view);
     function key(e: KeyboardEvent) {

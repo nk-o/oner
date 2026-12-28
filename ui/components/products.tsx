@@ -3,9 +3,10 @@ import { Layers } from 'lucide-react';
 import { useBeside } from './beside';
 import { Board, Ends, useFollow, type Link, type Zone } from './board';
 import { single } from './controls';
-import { useDesk } from './desk';
+import { open, useDesk } from './desk';
 import { Sum } from './map';
 import { placePath, useProjects, type Project } from './model';
+import { leave, useArrival } from './product';
 import { Mark } from './rows';
 import { useShelf } from './shelf';
 import { navigate } from './store';
@@ -23,11 +24,14 @@ function flowing(zones: Zone[], links: Link[]) {
 }
 
 function useProducts() {
-  const {products, items, fold} = useProjects(), {main, rest} = useShelf(), ids = new Set(products.map(p => p.id)), tasks = Map.groupBy(fold(items), i => i.project);
-  const links: Link[] = products.flatMap(p => (p.related ?? []).filter(id => ids.has(id)).map(id => ({from: p.id, to: id, note: p.usesFor?.[id]})));
+  const {products, items, fold} = useProjects(), {main, rest} = useShelf(), ids = new Set(products.map(p => p.id)), tasks = Map.groupBy(fold(items.filter(open)), i => i.project);
+  const links: Link[] = products.flatMap(p => (p.related ?? []).filter(id => ids.has(id)).map(id => ({from: p.id, to: id, notes: p.usesFor?.[id] ? [p.usesFor[id]] : []})));
+  // Where few lines find room, those to what most others use come first.
+  const users = Map.groupBy(links, l => l.to);
+  links.sort((a, b) => users.get(b.to)!.length - users.get(a.to)!.length);
   const spot = (p: Project) => {
     const busy = ['Needs decision', 'In progress'].flatMap(status => { const list = (tasks.get(p.id) ?? []).filter(i => i.status === status); return list.length ? [<Sum key={status} tasks={list}/>] : []; });
-    return {key: p.id, sign: <Mark id={p.id}/>, name: p.name, sum: busy.length ? busy : undefined, open: (press: React.MouseEvent<HTMLElement>) => { single(press); navigate(pathTo(p)); }};
+    return {key: p.id, sign: <Mark id={p.id}/>, name: p.name, sum: busy.length ? busy : undefined, open: (press: React.MouseEvent<HTMLElement>) => { single(press); leave(); navigate(pathTo(p)); }};
   };
   const zones = [...Map.groupBy([...main, ...rest], node => node.group)].map(([group, nodes]) => ({name: group?.name ?? '', spots: nodes.flatMap(node => node.list as Project[]).filter(p => ids.has(p.id)).map(spot)})).filter(z => z.spots.length);
   return {links, zones: flowing(zones, links), spots: new Map(zones.flatMap(z => z.spots.map(s => [s.key, s] as const)))};
@@ -35,6 +39,7 @@ function useProducts() {
 
 export function Products() {
   const {zones, links} = useProducts();
+  useArrival([]);
   return <div className="x-map"><Board zones={zones} links={links} most={4} plain/></div>;
 }
 
@@ -42,7 +47,7 @@ export function OfProducts() {
   const {products} = useProjects(), {lit, light} = useDesk(), {lower} = useBeside(), {links, spots} = useProducts(), held = products.find(p => p.id === lit.node);
   useFollow();
   if (held) return <><header/><button className="s-back" onClick={() => { light({}); lower(); }}>Back to all products</button>
-    <div className="o-ident"><span className="o-big"><Mark id={held.id}/></span><h2 className="o-ref">{held.name}</h2>{held.description && <p>{held.description}</p>}<a className="o-chip o-stand" href={pathTo(held)}>Open {held.name}</a></div>
+    <div className="o-ident"><span className="o-big"><Mark id={held.id}/></span><h2 className="o-ref">{held.name}</h2>{held.description && <p>{held.description}</p>}<a className="o-chip o-stand" href={pathTo(held)} onClick={leave}>Open {held.name}</a></div>
     <Ends held={held.id} links={links} spots={spots}/></>;
   return <><header/><div className="o-ident"><span className="o-big"><i className="o-tile"><Layers size={30} strokeWidth={1.6}/></i></span><h2 className="o-ref">All products</h2></div>
     <Base links={links} spots={spots} of="products"/></>;

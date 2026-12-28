@@ -10,7 +10,7 @@ import { Products } from './products';
 import { age, byPriority, day, idle, lastVisit, open, time, useDesk, waiting, working } from './desk';
 import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
-import { clean, opened, place, placePath, recordKey, recordPath, tabs, useProjects, type Pending, type RecordItem, type Tab } from './model';
+import { clean, opened, place, placePath, recordKey, recordPath, tabName, tabs, useProjects, type Pending, type RecordItem, type Tab } from './model';
 import { pathName } from './parts';
 import { confirmText, Review } from './review';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
@@ -164,7 +164,7 @@ export function View({aside}: {aside: boolean}) {
 export function Tabs() {
   const {project, group, products} = useProjects(), mapped = project ? project.mapped !== undefined : !group && !!products.length;
   return <nav className="o-tabs" aria-label="Views">{(Object.keys(tabs) as Tab[]).filter(tab => tab !== 'product' || mapped).map(tab =>
-    <a key={tab} href={placePath({...place, tab, part: tab === place.tab ? place.part : undefined, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tab === 'product' && !project ? 'Products' : tabs[tab]}</a>)}</nav>;
+    <a key={tab} href={placePath({...place, tab, part: tab === place.tab ? place.part : undefined, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tabName(tab, project)}</a>)}</nav>;
 }
 
 function Deal() {

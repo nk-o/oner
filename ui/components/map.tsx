@@ -2,17 +2,18 @@ import { Fragment, useId, useLayoutEffect, useRef, useState, type MouseEvent, ty
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronRight } from 'lucide-react';
 import { useBeside } from './beside';
 import { Board } from './board';
-import { Tip } from './controls';
+import { single, Tip } from './controls';
 import { useDesk, working } from './desk';
 import { Sign } from './glyphs';
 import { placePath, recordPath, useProjects, type RecordItem } from './model';
 import { outside, type Branch, type Product } from './parts';
-import { Feature, enter, recentFeature } from './product';
-import { Status, statusGroups } from './status';
+import { Feature, enter, leave, recentFeature } from './product';
+import { Status } from './status';
 import { navigate } from './store';
 
-type Link = {from: string; to: string; n: number; note?: string};
-const order = statusGroups('').flat();
+type Link = {from: string; to: string; n: number; notes: string[]};
+// What waits on a person first: a narrow card has no room for the last ones.
+const order = ['Needs decision', 'In progress', 'In review', 'To do', 'Paused', 'Backlog'];
 const strongest = (a: Link, b: Link) => b.n - a.n;
 
 /** On the way in, only the first step beyond the open branch stands for the other end of a link. */
@@ -28,9 +29,9 @@ export function connections(product: Product, part?: Branch) {
     if (part && !a.path.includes(part) && !b.path.includes(part)) continue;
     const from = end(a, '<'), to = end(b, '>');
     if (from === to) continue;
-    const key = from + ' ' + to, link = counts.get(key) ?? {from, to, n: 0};
+    const key = from + ' ' + to, link = counts.get(key) ?? {from, to, n: 0, notes: []};
     link.n++;
-    if (note && !link.note) link.note = note;
+    if (note && !link.notes.includes(note)) link.notes.push(note);
     counts.set(key, link);
   }
   return [...counts.values()].sort(strongest);
@@ -78,10 +79,11 @@ function Lines({links, base, inner}: {links: Link[]; base: string; inner: string
   return <svg ref={ref} aria-hidden="true"><defs><marker id={tip} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path className={base + ' tip'} d="M1.5 1L6 4L1.5 7"/></marker></defs>{lines}</svg>;
 }
 
-function Tasks({list, limit = 3, own}: {list: RecordItem[]; limit?: number; own?: RecordItem[]}) {
+/** `touches`: what the picked task is about, said where the map stands out of sight. */
+function Tasks({list, limit = 3, own, touches}: {list: RecordItem[]; limit?: number; own?: RecordItem[]; touches?: string}) {
   const {lit, light, pickedTask} = useDesk(), {docked} = useBeside(), [more, expand] = useState(false);
   return <>{list.slice(0, more ? undefined : limit).map(i => <div key={i.uuid} className="m-line" data-alone={!docked || undefined}><button className="m-task" data-task={i.uuid} data-far={own && !own.includes(i) || undefined}
-    aria-pressed={pickedTask === i} onClick={() => light({node: lit.node, ...(pickedTask !== i && {task: i.uuid})})}><Status value={i.status} standalone/><span>{i.title}</span></button>
+    aria-pressed={pickedTask === i} onClick={() => light({node: lit.node, ...(pickedTask !== i && {task: i.uuid})})}><Status value={i.status} standalone/><span>{i.title}{pickedTask === i && touches && <small>{touches}</small>}</span></button>
     {!docked && pickedTask === i && <Tip label="Open task"><a className="o-act" href={recordPath(i)} aria-label={'Open ' + i.title}><ArrowUpRight size={16}/></a></Tip>}</div>)}
     {!more && list.length > limit && <button className="m-more" onClick={() => expand(true)}>{list.length - limit} more</button>}</>;
 }
@@ -92,7 +94,7 @@ export const Sum = ({tasks}: {tasks: RecordItem[]}) => <>{[...Map.groupBy(tasks,
 
 /** The way back, in one place on every level. */
 function Path({product, part}: {product: Product; part?: Branch}) {
-  const {products} = useProjects(), all = products.length > 1 && (() => navigate(placePath({tab: 'product'})));
+  const {products} = useProjects(), all = products.length > 1 && ((press: MouseEvent<HTMLElement>) => { single(press); leave(); navigate(placePath({tab: 'product'})); });
   const steps: [string, (press: MouseEvent<HTMLElement>) => void][] = [[product.project.name, e => enter(undefined, e)]];
   if (all) steps.unshift(['All products', all]);
   for (const p of part?.path ?? []) steps.push([p.name, e => enter(p, e)]);
@@ -112,11 +114,11 @@ export function ProductMap({product}: {product: Product}) {
   const zones = [...Map.groupBy(product.top, p => p.zone)].map(([name, list]) => ({name, spots: list.map(p => {
     const tasks = fold(p.own), news = fresh.get(p)?.length;
     return {key: p.id, sign: <Sign part={p}/>, name: p.name, what: p.what, open: (press: MouseEvent<HTMLElement>) => enter(p, press),
-      sum: (!!tasks.length || !!news) && <><Sum tasks={tasks}/>{!!news && <small title="New this week">+{news}</small>}</>};
+      sum: (!!tasks.length || !!news) && <><Sum tasks={tasks}/>{!!news && <small title="This week">{news} new</small>}</>};
   })}));
   return <div className="x-map"><Path product={product}/><Board zones={zones} links={links} most={5} marked={marked} main={main} about={key => {
-    const list = liveFirst(fold(product.byId.get(key)!.own));
-    return !!list.length && <section className="b-ends"><h3>Tasks<small>{list.length}</small></h3><Tasks list={list}/></section>;
+    const list = liveFirst(fold(product.byId.get(key)!.own)), others = product.top.filter(p => marked?.has(p.id) && p.id !== main).map(p => p.name).join(', ');
+    return !!list.length && <section className="b-ends"><h3>Tasks<small>{list.length}</small></h3><Tasks list={list} touches={others && 'Also touches ' + others}/></section>;
   }}/></div>;
 }
 
@@ -149,7 +151,7 @@ function Inside({product, part}: {product: Product; part: Branch}) {
   const tasks = [...now(part.own.filter(direct)), ...now(part.touched.filter(direct))];
   const endpoint = (p: Branch, prefix: string) => p.path.includes(part) ? groups.find(g => p.path.includes(g))?.id ?? part.id : prefix + outside(part,p)?.id;
   const from = main && endpoint(main,'<');
-  const chosen = from ? [...new Set(picked.slice(1).map(p => endpoint(p,'>')))].filter(to => to !== from && !(from.startsWith('<') && to.startsWith('>'))).map(to => ({from,to,n:1})) : [];
+  const chosen = from ? [...new Set(picked.slice(1).map(p => endpoint(p,'>')))].filter(to => to !== from && !(from.startsWith('<') && to.startsWith('>'))).map(to => ({from,to,n:1,notes:[]})) : [];
   const seen: Link[] = [];
   function side(prefix: string, title: string) {
     const left = prefix === '<', end = (l: Link) => left ? l.from : l.to, rows = Map.groupBy(links.filter(l => end(l).startsWith(prefix)), end);
@@ -160,7 +162,7 @@ function Inside({product, part}: {product: Product; part: Branch}) {
       const p = product.byId.get(key.slice(1));
       if (!p) return null;
       if (list.length) seen.push(list[0]);
-      const text = list.find(l => l.note)?.note || list.slice(0,2).map(l => product.byId.get(left ? l.to : l.from)?.name).filter(n => n !== part!.name).join(', ');
+      const text = list.flatMap(l => l.notes)[0] || list.slice(0,2).map(l => product.byId.get(left ? l.to : l.from)?.name).filter(n => n !== part!.name).join(', ');
       return <button key={key} className="l-near" {...node(key,p)} data-new={!list.length || undefined} onClick={e => enter(p, e)}><Sign part={p}/><span><b>{p.name}</b>{text && <small>{text}</small>}</span></button>;
     })}{!sorted.length && <p className="l-none">None</p>}{sorted.length > limit && <button className="m-more" onClick={() => expand([...more,prefix])}>{sorted.length-limit} more</button>}</div>;
   }
@@ -168,7 +170,7 @@ function Inside({product, part}: {product: Product; part: Branch}) {
   return <div className="x-map" onClick={clear}><Path product={product} part={part}/>
     <div className="l-board" {...board}><Lines links={main ? chosen : hot ? related : seen} base={base} inner={part.id}/>{left}
       <section className="l-frame" data-node={part.id}><header><Sign part={part}/><div><h1 tabIndex={-1}>{part.name}</h1>{part.what && <p>{part.what}</p>}</div></header>
+        {!!tasks.length && <div className="l-own"><Tasks list={tasks} limit={6} own={part.own}/></div>}
         <div className="l-groups">{groups.map(card)}{!!features.length && <div className="l-feats">{features.map(p => <Feature key={p.id} part={p} map lit={on(p)}/>)}</div>}</div>
-        {!!tasks.length && <div className="l-own"><h2>Planned</h2><Tasks list={tasks} limit={4} own={part.own}/></div>}
       </section>{right}</div></div>;
 }

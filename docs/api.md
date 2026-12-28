@@ -18,7 +18,7 @@ The page has the same addresses on this computer, in Oner Cloud and, after `oner
 | Address | Opens |
 | --- | --- |
 | `/`, `/backlog`, `/documents`, `/history`, `/archive` | A list of every project. `?person=<name>` keeps one person's work, `&team=` with the start of a scope only that team's. |
-| `/product` | The map of all products: the team projects with a map, and those linked with another project. |
+| `/product` | The map of all products, once a team project has a map: those with one, and those linked with another project. |
 | `/project/<name>-<digits>`, with a list as `/backlog` after it | A project. The digits are the last 12 of its id, or all of a shorter one. `personal` has none. |
 | `/project/<name>-<digits>/product` | One team project's map. `?part=<id>` opens a level; `view=features` opens Features, `view=map` the map. On `/backlog`, `?part=<id>` keeps tasks about that part and those that touch it; `part=none` keeps tasks without a known part. |
 | `/group/<name>-<digits>`, with a list as `/backlog` after it | The records of every project the person keeps in a group. |

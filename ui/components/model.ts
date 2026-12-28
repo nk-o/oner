@@ -94,6 +94,8 @@ const agentsShown = () => new URLSearchParams(location.search).get('agents') ===
 export let agents = agentsShown();
 export const tabs = {today: 'Today', backlog: 'Backlog', product: 'Product', documents: 'Documents', history: 'History'};
 export type Tab = keyof typeof tabs;
+/** Outside a project the map shows all of them. */
+export const tabName = (tab: Tab, project?: Project) => tab === 'product' && !project ? 'Products' : tabs[tab];
 /** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from.
  * `team` is the start of the scope a person was picked from, when others of that name are left out. */
 export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean; part?: string; view?: 'map' | 'features'};

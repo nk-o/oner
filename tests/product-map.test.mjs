@@ -6,7 +6,7 @@ import { isPage } from '../ui/project-model.mjs';
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, url = 'http://127.0.0.1/project/paperlane-000000000001';
 let browser;
 async function shop(t, path, {old, readOnly, broken, others = [], width = 1280} = {}) {
-  const context = await browser.newContext({viewport: {width, height: 800}, hasTouch: width < 760, reducedMotion: 'reduce'});
+  const context = await browser.newContext({viewport: {width, height: 800}, hasTouch: width < 760, isMobile: width < 760, reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(4000);
   const map = [
@@ -128,34 +128,48 @@ test('a task shows what it touches; a plan shows its tasks and only what they ar
 test('a held card keeps its links in words through scrolling, and a line in them goes on to the next card', async t => {
   const {page, map} = await shop(t, '/product');
   map.push(...['Mail', 'Search', 'Themes'].map(name => ({id: name.toLowerCase(), name, parent: null, what: '', zone: 'Operations', keep: [], uses: {cart: name + ' reads orders'}})));
-  map.find(p => p.id === 'cart').uses = {stock: 'What is left'};
+  map.find(p => p.id === 'cart').uses = {stock: 'What is left', reports: 'Totals'};
+  map.find(p => p.id === 'reports').uses = {cart: 'Sales'};
+  map.find(p => p.id === 'checkout').uses = {stock: 'What was sold'};
   await page.reload();
   const press = id => page.locator(`[data-node=${id}] .b-press`), near = kind => page.locator(`.b-card[data-near=${kind}]`).evaluateAll(list => list.map(e => e.dataset.node).sort()), lines = () => page.locator('.b-board > svg > path').count();
+  // What a card shows may not move the others from under the pointer.
+  const tall = () => page.locator('.o-page').evaluate(e => e.scrollHeight), rest = await tall();
   await press('cart').hover();
   await page.locator('[data-held=peek]').waitFor();
+  assert.equal(await tall(), rest);
+  assert.equal(await page.locator('[data-node=reports] .b-what').innerText(), 'Sales\nTotals');
   await page.mouse.move(2, 400);
   await page.locator('.b-board:not([data-held])').waitFor();
   await press('cart').click();
+  assert.equal(await tall(), rest);
   await page.setViewportSize({width: 1280, height: 420});
   await page.locator('.o-page').evaluate(e => e.scrollTo(0, e.scrollHeight));
   await page.mouse.move(2, 400);
   await page.waitForTimeout(150);
-  assert.deepEqual([await near('used'), await near('uses'), await lines()], [['mail','pages','search','themes'], ['stock'], 5]);
+  assert.deepEqual([await near('used'), await near('uses'), await lines()], [['mail','pages','reports','search','themes'], ['stock'], 7]);
   const side = page.locator('.o-beside .b-ends');
-  assert.deepEqual(await side.allInnerTexts().then(list => list.map(text => text.split('\n').map(line => line.trim()).filter(Boolean))), [['Used by','4','Pages','Add to cart','Mail','Mail reads orders','Search','Search reads orders','Themes','Themes reads orders'], ['Uses','1','Stock','What is left']]);
+  assert.deepEqual(await side.allInnerTexts().then(list => list.map(text => text.split('\n').map(line => line.trim()).filter(Boolean))), [['Used by','5','Pages','Add to cart','Reports','Sales','Mail','Mail reads orders','Search','Search reads orders','Themes','Themes reads orders'], ['Uses','2','Stock','What is left','What was sold','Reports','Totals']]);
   await side.getByRole('button', {name: 'Stock'}).click();
   await page.locator('[data-node=stock][data-me]').waitFor();
   assert.deepEqual(await near('used'), ['cart']);
   await page.keyboard.press('Escape');
   await page.locator('.b-board:not([data-held])').waitFor();
+  await press('pages').click();
+  await page.setViewportSize({width: 1280, height: 1400});
+  const board = await page.locator('.b-board').boundingBox();
+  await page.mouse.click(board.x - 10, board.y + 200);
+  await page.locator('.b-board:not([data-held=pin])').waitFor();
   // Where nothing stands beside the map, the words go under it, and on a phone into the card.
   await press('cart').press('Enter');
   await page.getByRole('button', {name: 'Hide details'}).click();
   await page.locator('.b-below').getByText('What is left').waitFor();
   await page.setViewportSize({width: 390, height: 800});
-  await page.locator('[data-node=cart] .b-inside').getByText('What is left').waitFor();
+  await page.locator('[data-node=cart] .b-inside').getByRole('button', {name: 'Stock'}).press('Enter');
+  await page.locator('[data-node=stock] .b-press:focus').waitFor();
   await page.setViewportSize({width: 1280, height: 800});
-  await press('cart').press('Enter');
+  // The words on a neighbour change with the first press, and the second still opens it.
+  await press('cart').dblclick();
   await page.waitForURL(/part=cart/);
 });
 
@@ -175,8 +189,9 @@ test('all products stand on one map with what each uses; one without a map stand
   await page.locator('.o-beside').getByRole('link', {name: 'Open Paperlane'}).click();
   await page.waitForURL(/paperlane.*\/product/);
   await page.locator('[data-node=cart]').waitFor();
-  await page.getByRole('button', {name: 'Up a level'}).click();
+  await page.getByRole('button', {name: 'Up a level'}).press('Enter');
   await page.waitForURL(/\/product$/);
+  await page.locator('.b-card', {hasText: 'Paperlane'}).locator('button:focus').waitFor();
   await page.reload();
   await page.locator('.b-card', {hasText: 'Lantern'}).waitFor();
   const old = await shop(t, '', {old: true});
@@ -185,9 +200,24 @@ test('all products stand on one map with what each uses; one without a map stand
   assert.equal(await old.page.getByRole('link', {name: 'Products'}).count(), 0);
 });
 
-test('on a phone a task picked on the map opens from its own line', async t => {
-  const {page} = await shop(t, '/product', {width: 390});
-  await page.locator('[data-node=pages] .b-press').click();
+test('on a phone a pressed card stays under the finger, and a task picked in it opens from its own line', async t => {
+  const {page} = await shop(t, '/product', {width: 390}), {width} = await page.locator('[data-node=pages]').boundingBox();
+  await page.setViewportSize({width: 390, height: 420});
+  await page.locator('[data-node=cart] .b-press').tap();
+  await page.locator('[data-node=cart] .b-inside').waitFor();
+  // Later than the second press of a double one.
+  await page.waitForTimeout(600);
+  const stock = page.locator('[data-node=stock]');
+  await stock.evaluate(e => { e.closest('.o-page').scrollTop += e.getBoundingClientRect().top - 200; });
+  const {y} = await stock.boundingBox();
+  await stock.locator('.b-press').tap();
+  await stock.locator('.b-inside').waitFor();
+  assert.ok(Math.abs((await stock.boundingBox()).y - y) < 2);
+  await page.setViewportSize({width: 390, height: 800});
+  await page.locator('.o-page').evaluate(e => { e.scrollTop = 0; });
+  // The arrow is not to be seen yet, so a tap on its place holds the card as any other.
+  await page.locator('[data-node=pages]').tap({position: {x: width - 18, y: 20}});
+  await page.locator('[data-node=pages] .b-inside').waitFor();
   await page.locator('.m-task').filter({hasText: 'Preview'}).click();
   await page.getByRole('link', {name: 'Open Preview a banner'}).click();
   await page.locator('.o-record :is(h1,[aria-label=Title])').filter({hasText: 'Preview a banner'}).first().waitFor();

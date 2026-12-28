@@ -163,10 +163,11 @@ board (`board.tsx`): cards in columns that fit the window, each with its counts,
 titles, so that the links stay the thing to see. At rest only the strongest links between neighbours
 are drawn, and the board says so. Pointing at a card previews its links and a press holds them, because
 what it is linked with may stand further down the page. The held card leaves the rest faint: purple
-is what uses it, dark grey what it uses, and each neighbour says in a few words what for. The same
-words stand in the sidebar, where a line goes on to that neighbour; without a sidebar they stand
-under the board, and on a phone, where no lines are drawn, in the card. A second press or the arrow
-opens it, Escape or a press beside lets go. A line never runs behind a card: it takes the gaps between them.
+is what uses it, dark grey what it uses, with a line of its own for each way, and each neighbour says
+in a few words what for. The same words stand in the sidebar, where a line goes on to that neighbour;
+without a sidebar they stand under the board, and on a phone, where no lines are drawn, in the card. A
+second press or the arrow opens it, Escape or a press beside lets go. Neither pointing nor holding moves
+the other cards. A line never runs behind a card: it takes the gaps between them.
 
 Inside a part, what uses it stands on the left and what it uses on the right. Picking a task leaves
 only what it touches, in purple. Features answers what people can do now, with what limits, and what is
