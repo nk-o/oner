@@ -10,7 +10,7 @@ import { DeskContext, DeskProvider, useDesk } from './desk';
 import { Dock, Toast } from './dock';
 import { DraftCopy } from './forms';
 import { ContextMenu } from './menu';
-import { agents, chatPage, Context, kept, opened as address, place, placePath, settings, tabs, useProjects } from './model';
+import { agents, chatPage, Context, kept, opened as address, place, placePath, settings, tabName, useProjects } from './model';
 import { Notes } from './notes';
 import { OnPage, RecordPage } from './page';
 import { People, useMedia } from './people';
@@ -105,7 +105,8 @@ function Shell() {
   useEffect(() => clear(), [here]);
   useEffect(() => sort(false), [here, page]);
   useLayoutEffect(turned, [page]);
-  const title = settings !== undefined ? 'Settings' : chatting ? 'Chats' : item?.title ?? [place.person, project?.name ?? group?.name, tabs[place.tab]].filter(Boolean).join(' · ');
+  const adds = opened || place.tab !== 'product' || !!project && writable.includes(project);
+  const title = settings !== undefined ? 'Settings' : chatting ? 'Chats' : item?.title ?? [place.person, project?.name ?? group?.name, tabName(place.tab, project)].filter(Boolean).join(' · ');
   useEffect(() => { document.title = title + ' · Oner'; }, [title]);
   return <ChatContext.Provider value={chats}><BesideContext.Provider value={beside}><div className="o-app o-side" data-moving={size.moving || undefined} style={{'--side': size.width + 'px'} as CSSProperties}>
     <Side size={size} drawer={drawer} close={() => setDrawer(false)} wordmark={wordmark} notes={phone ? undefined : {shown, set: setNotes}}/>
@@ -113,17 +114,17 @@ function Shell() {
       {chatPage ? <Chats key={chats?.version} url={chatPage} active={chatting && settings === undefined} projects={showProjects}/> : <><div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={showProjects}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
           {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => beside.turn(true, event.currentTarget)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
-        <Tabs/><span className="o-to"><Unsaved/>{place.tab === 'product' && project?.mapped ? <ProductSwitch/> : !docked && <People bar/>}
+        <Tabs/><span className="o-to"><Unsaved/>{place.tab === 'product' && (!project || project.mapped) ? project && <ProductSwitch/> : !docked && <People bar/>}
           {noted && <Sheet label="Notes" open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
             <Notes close={() => setNotes(false)}/></Sheet>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>
-        {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
+        {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabName(place.tab, project)].filter(Boolean).join(' · ')}</h1>}
         {lost ? <LostProject/> : !opened && loadingMap ? unreachable ? <div className="o-calm"><h2>Could not load the map</h2><button type="button" className="o-chip" onClick={() => void wake()}>Retry</button></div> : <Skeleton/> : <View aside={docked}/>}</div></div></>}
       {!noted && shown && <Notes close={() => setNotes(false)}/>}
       <RecordPage page={page}>{address && (item ? <OnPage item={item}/> :
         waiting ? <Skeleton/> : <MissingRecord at={address}/>)}</RecordPage>
-      {(opened || place.tab !== 'product' || project && writable.includes(project)) && <Dock toast={!drawer && !carded && !chatting}/>}
-      {chatting && !drawer && !carded && <Toast/>}</div>
+      {adds && <Dock toast={!drawer && !carded && !chatting}/>}
+      {(chatting || !adds) && !drawer && !carded && <Toast/>}</div>
     {!nothing && <Beside/>}{!opened && !chatting && <BesideList/>}
     {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}
     <Sorter/>

@@ -107,8 +107,8 @@ function useDeskState() {
   }
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
-  const [lit, light] = useState<{task?: string; plan?: string}>({});
-  useLayoutEffect(() => { if (lit.task || lit.plan) light({}); }, [place.project, place.tab, place.view, place.part]);
+  const [lit, light] = useState<{task?: string; plan?: string; node?: string}>({});
+  useLayoutEffect(() => { if (lit.task || lit.plan || lit.node) light({}); }, [place.project, place.tab, place.view, place.part]);
   const pickedTask = lit.task ? ctx.product?.tasks.find(i => i.uuid === lit.task) : undefined;
   // The section of documents whose name is being written: `from` its old name, or a new one for `papers`.
   const [naming, setNaming] = useState<Naming>();

@@ -3,6 +3,8 @@
 /* Here a message stands over the input of the conversation, and over the way to its latest message. */
 .o-main > .o-toast { --lift: 4px; --rooms: clamp(216px,24cqi,280px); grid-area: 1 / 1; place-self: end center; min-width: 0; max-width: calc(100% - var(--rooms) - 20px); position: relative; z-index: 8; margin: 0 10px calc(max(var(--write, 0px), var(--write-thread, 0px)) + var(--lift)) calc(var(--rooms) + 10px); }
 .o-main:has(.o-chat-latest) > .o-toast { --lift: 52px; }
+/* On a page without an input it has the page to itself. */
+.o-main:not([data-chatting]) > .o-toast { --rooms: 0px; --lift: 20px; }
 .o-main > .o-toast[data-alert] span { max-height: 40dvh; overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 .o-chat-login { overflow: auto; padding-inline: 20px; }
 .o-chat-login .primary { display: flex; margin: 20px auto 0; }

@@ -94,6 +94,8 @@ const agentsShown = () => new URLSearchParams(location.search).get('agents') ===
 export let agents = agentsShown();
 export const tabs = {today: 'Today', backlog: 'Backlog', product: 'Product', documents: 'Documents', history: 'History'};
 export type Tab = keyof typeof tabs;
+/** Outside a project the map shows all of them. */
+export const tabName = (tab: Tab, project?: Project) => tab === 'product' && !project ? 'Products' : tabs[tab];
 /** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from.
  * `team` is the start of the scope a person was picked from, when others of that name are left out. */
 export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean; part?: string; view?: 'map' | 'features'};
@@ -125,9 +127,9 @@ export function readLocation() {
   place = {tab: 'today', ...list, ...(list?.project && {project: read?.records.resolveProject(list.project) ?? list.project}),
     ...(list?.group && {group: read?.records.resolveGroup(list.group) ?? list.group})};
   if (place.tab === 'product' && read) {
-    const project = read.records.projectFor(place.project!);
-    if (project?.mapped === undefined) place = {project: place.project, tab: 'today'};
-    else place.view ??= kept('product') === 'features' ? 'features' : 'map';
+    const project = read.records.projectFor(place.project ?? '');
+    if (place.project ? project?.mapped === undefined : !read.records.products.length) place = {project: place.project, tab: 'today'};
+    else if (project) place.view ??= kept('product') === 'features' ? 'features' : 'map';
   }
 }
 const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;
@@ -260,12 +262,15 @@ function readRecords(data: Snapshot) {
     });
   };
   const maps = new Map(data.projects.filter(p => p.mapped && p.map).map(p => [p.id, readMap(p, items)]));
+  // The map of all products holds those with a map of their own, and what is linked with another project.
+  const linked = new Set(data.projects.flatMap(p => (p.related ?? []).filter(projectFor).flatMap(id => [p.id, id])));
+  const products = data.projects.some(p => p.mapped) ? data.projects.filter(p => p.mapped || linked.has(p.id)) : [];
   const byRecord = data.proposals?.length && new Map(items.map(i => [recordKey(i), i]));
   const pending = (data.proposals ?? []).flatMap(p => {
     const item = byRecord && byRecord.get(recordKey(p));
     return item && item.project === p.project ? [{...p,item}] : [];
   });
-  return { ...data, items, originals, maps, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
+  return { ...data, items, originals, maps, products, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 
