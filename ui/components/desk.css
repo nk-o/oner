@@ -253,7 +253,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-start > .o-act { width: 32px; height: auto; border-radius: 0 18px 18px 0; }
 .o-start > .o-act > svg:first-child { display: none; }
 .o-start > .o-act[data-asks] { display: inline-flex; align-items: center; gap: 7px; width: auto; min-height: 34px; padding: 0 8px 0 14px; border-radius: 18px; font-size: 14px; font-weight: 490; color: var(--ink); white-space: nowrap; }
-.o-lead[data-alone]:has(.o-start) .o-id { flex-shrink: 9999; }
+.o-lead[data-alone]:has(.o-start) .o-id { flex-shrink: 9999; min-width: 32px; }
 .o-at-work { font-size: 14px; }
 .o-at-work > :not(span:nth-child(2)) { flex: none; }
 .o-at-work > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
@@ -503,7 +503,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-stand > .lucide-chevron-down { margin: 0 -2px 0 0; }
 
 /* The text */
-.o-above { grid-row: 2; display: grid; }
+.o-above { grid-row: 2; display: grid; grid-template-columns: minmax(0,1fr); }
 .o-above > .o-at-work { margin: 14px var(--pad) 0; }
 .o-above > .o-part + .o-at-work { margin-top: 6px; }
 .o-part { display: flex; align-items: center; gap: 4px; width: fit-content; max-width: calc(100% - 2 * var(--pad)); margin: 14px var(--pad) 0; font-size: 14px; color: var(--quiet); }
@@ -883,12 +883,12 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-lead > .o-id { flex: 0 1 auto; }
   .o-lead > .o-does { flex: none; }
 }
-@container main (max-width: 440px) {
-  .o-lead:has(.unsaved) .o-id > small { display: none; }
+@container main (max-width: 500px) {
   .o-does > .o-start > .o-chip, .o-does > .o-start > .o-act > :not(svg:first-child) { display: none; }
   .o-does > .o-start > .o-act { justify-content: center; width: var(--key,36px); height: var(--key,36px); padding: 0; border-radius: 50%; }
   .o-does > .o-start > .o-act > svg:first-child { display: block; }
 }
+@container main (max-width: 440px) { .o-lead:has(.unsaved) .o-id > small { display: none; } }
 /* What is being written, the actions for picked rows and why a text was not saved stay above the notes, and their list ends where the words begin. */
 .o-main:has(.o-composer:is([data-active],.o-bulk), .o-record article > form > .actions > [role=alert]) > .o-notes { z-index: 2; }
 /* Beside notes and on a phone the actions for picked rows take a second line rather than lose their names. */
@@ -934,7 +934,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-does { gap: 6px; }
   .o-record .o-task article { padding: 12px 8px 40px; }
   .o-record .o-task .o-above:not(:empty) + article { padding-top: 0; }
-  :not(.o-does) > .o-start > * { min-height: 40px; }
+  :not(.o-does) > .o-start > :is(.o-chip,.o-act) { min-height: 40px; }
   :not(.o-does) > .o-start > .o-act:not([data-asks]) { width: 44px; }
   .o-record .o-task :is(article,form) > h1 { font-size: 24px; }
   .o-toggle { top: 11px; right: 10px; width: 38px; height: 38px; border-radius: 19px; }
