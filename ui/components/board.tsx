@@ -122,7 +122,13 @@ export function Board({zones, links, most, marked, main, plain, about}: {zones: 
   const shown = marked ? main ? [...marked].filter(to => to !== main).map(to => ({from: main, to})) : [] : held ? [...near.values()].flat() : rest;
   const said = pinned && !docked && <><Ends held={pinned} links={links} spots={spots}/>{about?.(pinned)}</>;
   useLayoutEffect(() => {
-    const watch = new ResizeObserver(([{contentRect}]) => fit(contentRect.width)), room = ref.current!.parentElement!;
+    const room = ref.current!.parentElement!;
+    let was = 0;
+    const watch = new ResizeObserver(([{contentRect: {width}}]) => {
+      // The room kept for a held card was measured in the layout before.
+      if (was && was !== width) room.style.minHeight = '';
+      fit(was = width);
+    });
     fit(room.clientWidth);
     watch.observe(room);
     return () => { watch.disconnect(); clearTimeout(timer.current); };
@@ -130,10 +136,16 @@ export function Board({zones, links, most, marked, main, plain, about}: {zones: 
   const cardOf = (key: string) => ref.current!.querySelector<HTMLElement>(`[data-node="${CSS.escape(key)}"]`)!;
   // A pressed card stays under the finger, also when the words in the one held before fold up above it. One held from words may stand out of sight.
   useLayoutEffect(() => {
-    if (!pinned) { ref.current!.parentElement!.style.minHeight = ''; return; }
+    const room = ref.current!.parentElement!;
+    if (!pinned) { room.style.minHeight = ''; return; }
     const card = cardOf(pinned), page = card.closest('.o-page')!, was = pressed.current;
     pressed.current = undefined;
-    if (was !== undefined) page.scrollTop += card.getBoundingClientRect().top - was;
+    if (was !== undefined) {
+      page.scrollTop += card.getBoundingClientRect().top - was;
+      // Of the room kept in `hold` only what this place needs stays, or the page would run on into nothing.
+      const {top, bottom} = room.getBoundingClientRect(), view = page.getBoundingClientRect(), below = page.scrollHeight - page.scrollTop - (bottom - view.top);
+      room.style.minHeight = view.bottom - below - top + 'px';
+    }
     else card.scrollIntoView({block: card.offsetHeight > page.clientHeight / 2 ? 'start' : 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
   }, [pinned]);
   // The keyboard goes on from the held card where no sidebar took it.

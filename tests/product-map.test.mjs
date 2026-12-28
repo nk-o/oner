@@ -225,6 +225,17 @@ test('on a phone a pressed card stays under the finger, and a task picked in it 
   await page.goto(url + '/product?part=reports');
   await page.getByRole('button', {name: 'Up a level'}).press('Enter');
   await page.locator('[data-node=reports] .b-press:focus').waitFor();
+  // Back finds the place, though the columns are known only once the board has measured itself.
+  await page.setViewportSize({width: 390, height: 420});
+  const scroll = () => page.locator('.o-page').evaluate(e => e.scrollTop);
+  await page.locator('.o-page').evaluate(e => { e.scrollTop = 1e4; });
+  const left = await scroll();
+  assert.ok(left > 100);
+  await page.getByRole('button', {name: 'Features'}).click();
+  await page.locator('.x-center').waitFor();
+  await page.goBack();
+  await page.locator('.b-board').waitFor();
+  assert.equal(await scroll(), left);
 });
 
 test('on a phone a part is corrected over its details, and a new name is not lost by accident', async t => {

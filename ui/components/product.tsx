@@ -38,11 +38,16 @@ export function useArrival(path: string[]) {
     const from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
     const page = document.querySelector<HTMLElement>('.o-page')!, known = !!left;
     left = path;
-    if (history.state?.top) page.scrollTop = history.state.top;
-    if (!known || document.activeElement !== document.body) return;
-    const back = up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
-    if (back && history.state?.top === undefined) back.closest('[data-node]')!.scrollIntoView({block: 'nearest'});
-    (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
+    const {top} = history.state ?? {}, free = known && document.activeElement === document.body;
+    const back = free && up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
+    // After this the board measures itself and may stand in other columns, and only then the page has its height.
+    queueMicrotask(() => {
+      if (top) page.scrollTop = top;
+      if (!back) return;
+      const card = back.closest('[data-node]')!, box = card.getBoundingClientRect(), view = page.getBoundingClientRect();
+      if (top === undefined || box.bottom < view.top || box.top > view.bottom) card.scrollIntoView({block: 'nearest'});
+    });
+    if (free) (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
   }, []);
 }
 
