@@ -497,18 +497,34 @@ function useDeskState() {
     const decided = () => list.filter(p => ids.has(proposalKey(p)) && !stale.includes(p));
     const skipped = (done: string) => (decided().length ? decided().length + ' ' + done + ', ' : '') + stale.length + (stale.length === 1 ? ' change skipped.' : ' changes skipped.');
     if (!accept) {
+      let problem: string | undefined;
       const send = (action: 'reject'|'reopen') => async () => {
-        for (const [scope, group] of Map.groupBy(decided(), p => p.scope)) for (let at = 0; at < group.length; at += 25) {
-          const batch = group.slice(at, at + 25), answer = await post('/api/projects', {action: 'decide', team: workspace(scope)!.version, [action]: batch.map(p => p.id)});
-          stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+        const left = decided();
+        for (let sent = 0; left.length; sent++) {
+          const batch = left.filter(p => p.scope === left[0].scope).slice(0, 25);
+          try {
+            const answer = await post('/api/projects', {action: 'decide', team: workspace(batch[0].scope)!.version, [action]: batch.map(p => p.id)});
+            stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+          } catch (error) {
+            if (!sent) throw error;
+            // What was saved before this keeps its way back.
+            for (const p of left) ids.delete(proposalKey(p));
+            throw Object.assign(error as Error, {partial: true});
+          }
+          left.splice(0, left.length, ...left.filter(p => !batch.includes(p)));
         }
         return !!decided().length;
       };
-      const reject = {apply: remove, send: send('reject')}, saving = change(remove, reject.send, true);
+      const reject = {apply: remove, send: send('reject')}, saving = change(remove, () => reject.send().catch(error => {
+        if (!error.partial) throw error;
+        problem = error.message;
+        return !!decided().length;
+      }), true);
       const notice = track(list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected', saving,
         {apply: data => ({...data, proposals: [...decided().map(({item, ...p}) => p), ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
       await saving.catch(failed);
-      if (stale.length) show({text: skipped('rejected'), alert: true, undo: decided().length ? notice.undo : undefined});
+      if (stale.length) problem ??= skipped('rejected');
+      if (problem) show({text: problem, alert: true, undo: decided().length ? notice.undo : undefined});
       return stale;
     }
     const saving = change(data => withItems(remove(data), new Map(decided().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {

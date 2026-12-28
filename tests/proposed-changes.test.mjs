@@ -28,6 +28,7 @@ async function review(t, path = shop + '/backlog', count = 2, mixed = false) {
       writes.push(body);
       if (body.action === 'edit') Object.assign(items.find(i => i.uuid === body.uuid),body.changes);
       for (const id of body.reject ?? []) {
+        if (items.find(i => i.uuid === proposals.find(p => p.id === id).uuid).refuse) return route.fulfill({status: 503, json: {error: 'Try again later.'}});
         if (closed.has(id)) stale.push(id);
         closed.add(id);
       }
@@ -157,5 +158,15 @@ test('a large group splits at 25; a refused batch comes back and is not undone',
   await dialog.getByText('Redo', {exact: true}).waitFor();
   assert.equal(writes.length, 27);
   assert.ok(items.every(i => i.status === 'To do'));
+  const rejected = await review(t, '/backlog', 26);
+  rejected.items[25].refuse = true;
+  await rejected.dialog.getByText('Reject all').click();
+  await rejected.dialog.getByText('Try again later.').waitFor();
+  await rejected.dialog.getByText('Add a page 25', {exact: true}).waitFor();
+  assert.equal(rejected.closed.size, 25);
+  await rejected.dialog.getByText('Undo', {exact: true}).click();
+  await rejected.dialog.getByText('Accept all 26').waitFor();
+  await rejected.dialog.getByText('Redo', {exact: true}).waitFor();
+  assert.equal(rejected.closed.size, 0);
 });
 });
