@@ -166,8 +166,8 @@ only planned. The sidebar keeps the course and what must stay true, not instruct
 
 Where there is a map, the backlog starts grouped by part. A task stands once, under what it is
 about, and so does a subtask about something else than its main task. Its other parts show as small signs, the first thing to go when room runs out. Narrowing
-to one part brings the tasks that only touch it back under a heading of their own, and the keyboard goes
-on from the chip that names the part.
+to one part brings the tasks that only touch it back under a heading of their own. Picked on the page, a
+part leaves the keyboard on the chip that names it; picked in Details, on the button that opens them.
 
 ## Task discussion and chats
 
@@ -221,7 +221,11 @@ only then down over the heading, where it leaves the cross free. A longer reason
 it goes on, so what is being typed stays in sight. In a low window it is a single line above that. In
 sorting the answers stay at the foot, and the task scrolls behind them. Changes to confirm take the whole
 height from the start, and their heading counts what is left. As one is decided, those above it stay where
-they are, at the end of the list too: only the next one may come under the finger.
+they are, at the end of the list too: only the next one may come under the finger. A line over them that is
+no longer needed, such as Accept all, leaves its room. When the list changes by itself, because somebody
+else decided or a refusal brings one back, the change being read stays in place: the one under the
+keyboard, the pointer or the last press, or else the first in sight. The list never stands empty while
+changes are left: once less than half of the last one would stay in sight, it fills the window again.
 
 Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A swipe
 down, a tap outside or Escape closes one layer, also when Escape is held, and returns focus to its opener;

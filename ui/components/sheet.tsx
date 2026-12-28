@@ -16,9 +16,9 @@ export function useSheetButton() {
   return useContext(Phone) ? {'aria-haspopup': 'dialog' as const, onClickCapture: remember} : undefined;
 }
 
-/** Changing the frame around an open form would unmount its fields halfway through a turn of the phone. Closed after one, it has another `button`, and Base UI gives the focus back to the one that is gone. */
+/** Changing the frame around an open form would unmount its fields halfway through a turn of the phone. In another frame its `button` comes anew: the one that opened it, once it is closed after a turn, and one that has the focus as the window turns. */
 export function useSheet(open: boolean, button?: () => HTMLElement | null | undefined) {
-  const phone = useContext(Phone), frame = useRef(phone), was = useRef(open), other = was.current && !open && frame.current !== phone;
+  const phone = useContext(Phone), frame = useRef(phone), was = useRef(open), other = !open && frame.current !== phone && (was.current || button?.() === document.activeElement);
   if (!open) frame.current = phone;
   useLayoutEffect(() => {
     was.current = open;
@@ -51,7 +51,7 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
   const {label, children, headed} = useHeld(open, shown);
   const popup = useRef<HTMLDivElement>(null), shelf = useShelf(), desk = useDesk(), latest = useRef(desk);
   latest.current = desk;
-  const keyed = useRef(false), typing = () => popup.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(':is(input,textarea):focus');
+  const keyed = useRef(false), mouse = useRef(false), measure = useRef<() => void>(undefined), typing = () => popup.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(':is(input,textarea):focus');
   // Whatever stood or stands under the finger, the second tap of a double one is not for it.
   useLayoutEffect(() => {
     if (!open) return;
@@ -67,7 +67,7 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
     const viewport = visualViewport!;
     let reveal: ReturnType<typeof typing>, moved = 0;
     // Safari's tab bar and landscape keyboard together can leave even a negative visible height.
-    function resize() {
+    function resize(event?: Event) {
       const sheet = popup.current, field = typing();
       if (!sheet || viewport.scale !== 1) return;
       // What the window leaves under a part of the sheet that is as tall as it gets. The line being typed needs room there.
@@ -82,10 +82,22 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
       }
       if (room >= 40) {
         const at = reveal ?? field;
-        // A longer text is as tall as the room, and inside it the line being typed is mostly the last one.
+        // A longer text is as tall as the room. Inside it the line of the caret ends where the words up to it do.
         sheet.style.setProperty('--room', room + 'px');
-        if (at && at.selectionEnd === at.value.length) at.scrollTop = at.scrollHeight;
-        at?.scrollIntoView({block: 'nearest'});
+        if (at instanceof HTMLTextAreaElement) {
+          const upTo = at.cloneNode() as HTMLTextAreaElement;
+          upTo.value = at.value.slice(0, at.selectionEnd);
+          upTo.style.cssText = `position: absolute; visibility: hidden; width: ${at.offsetWidth}px; height: 0; min-height: 0`;
+          at.after(upTo);
+          at.scrollTop = Math.max(at.scrollTop, upTo.scrollHeight - at.clientHeight);
+          upTo.remove();
+        }
+        if (event) at?.scrollIntoView({block: 'nearest'});
+        else if (at) {
+          // The sheet still rises, and Safari would move the page to a field in it. The browser went to the field under a heading that has just given way.
+          const body = at.closest('.o-sheet > *')!;
+          body.scrollTop += Math.min(0, at.getBoundingClientRect().top - body.getBoundingClientRect().top - 8);
+        }
         reveal = undefined;
       } else if (field) {
         reveal = field;
@@ -100,6 +112,7 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
     }
     viewport.addEventListener('resize', resize);
     window.addEventListener('scroll', settle);
+    measure.current = resize;
     return () => {
       viewport.removeEventListener('resize', resize);
       window.removeEventListener('scroll', settle);
@@ -131,9 +144,9 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
     })}/>}
     <Drawer.Portal><Drawer.VirtualKeyboardProvider>
       <Drawer.Backdrop forceRender className="o-veil"/>
-      <Drawer.Viewport className="o-tray" onMouseDown={event => {
+      <Drawer.Viewport className="o-tray" onPointerDown={event => { mouse.current = event.pointerType === 'mouse'; }} onMouseDown={event => {
         // A press beside it with a mouse leaves the keyboard in the words that hold it. A tap puts the keyboard of a phone away.
-        if (event.target === event.currentTarget && matchMedia('(hover: hover)').matches) event.preventDefault();
+        if (mouse.current && event.target === event.currentTarget) event.preventDefault();
       }}>
         <Drawer.Popup ref={popup} className="o-sheet" onKeyDown={keys} onFocus={({target, currentTarget}) => {
           // It stays in its place from then on: the sheet is as tall as the window, whatever it finds.
@@ -151,9 +164,11 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
           const body = popup.current!.querySelector<HTMLElement>('.settings-scroll,.o-deal,.o-thread-notes') ?? popup.current!.children[2] as HTMLElement;
           const first = popup.current!.querySelector<HTMLElement>(headed ? 'input' : ':focus,[data-first]') ??
             (keys ? keyed.current && body.querySelector<HTMLElement>(lines) : matchMedia('(hover: hover)').matches && popup.current!.querySelector<HTMLElement>(seeks) ||
-              keyed.current && body.matches('.o-pop') && body.querySelector<HTMLElement>('a,button,input,textarea'));
+              keyed.current && body.matches('.o-pop,.subtasks') && body.querySelector<HTMLElement>('a,button,input,textarea'));
           if (!first && !body.hasAttribute('tabindex')) body.tabIndex = -1;
           (first || body).focus({preventScroll: true});
+          // The keyboard may be there already, from the form this one opens over, and then no resize comes.
+          if (typing()?.readOnly === false) measure.current?.();
           return false;
         }}>
           <div className="o-handle"/>

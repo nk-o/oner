@@ -148,6 +148,8 @@ addEventListener('click', event => {
 }, true);
 /** Whether what comes now comes by a key: a press by the keyboard has no count. */
 export const byKey = () => !pressed?.detail;
+/** Whether what comes now comes by a press or a key at all. */
+export const pressing = () => !!pressed;
 
 // Where a key went down. Held on, Enter writes more lines in a text it began in, and has pressed everything else already.
 let held: EventTarget | null;
@@ -187,8 +189,10 @@ export function single(press: {detail: number; clientX: number; clientY: number}
     if (name === 'pointerdown') finger = at.pointerType !== 'mouse';
     // The presses of a mouse the browser counts itself. Of a finger the second is one that comes soon at the same place.
     if (name === (finger ? 'pointerdown' : 'mousedown')) {
-      const on = (at.target as Element).closest(controls);
-      const beside = stood.some(was => was.on === on && was.as === standing(on) && !Math.round((at.clientX - was.x) / step) && !Math.round((at.clientY - was.y) / step));
+      const on = (at.target as Element).closest(controls), box = on?.getBoundingClientRect();
+      // At its very edge the nearest point looked at lies beside it, so that is sought a little inside.
+      const near = (at: number, from: number, to: number, was: number) => Math.abs(Math.max(from + step / 2, Math.min(at, to - step / 2)) - was) <= step / 2;
+      const beside = !!box && stood.some(was => was.on === on && was.as === standing(on) && near(at.clientX, box.left, box.right, was.x) && near(at.clientY, box.top, box.bottom, was.y));
       again = (finger || at.detail > 1) && Math.hypot(at.clientX - clientX, at.clientY - clientY) < 24 && (same === undefined || worked(at.target) !== same) && !beside;
       if (!again) stop.abort();
     }

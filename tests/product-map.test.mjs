@@ -52,7 +52,7 @@ async function shop(t, path, {old, readOnly, broken, width = 1280} = {}) {
   const page = await context.newPage();
   await page.goto(url + path);
   await page.locator('.o-tabs').waitFor();
-  return {page, writes, reads, map};
+  return {page, writes, reads, map, items};
 }
 
 describe('product', {concurrency: 4, skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium'}, () => {
@@ -130,7 +130,7 @@ test('on a phone a task picked on the map opens from its own line', async t => {
 });
 
 test('on a phone a part is corrected over its details, and a new name is not lost by accident', async t => {
-  const {page, writes} = await shop(t, '/product?part=gallery', {width: 390});
+  const {page, writes, items} = await shop(t, '/product?part=gallery', {width: 390});
   await page.getByRole('button', {name: 'Show details'}).click();
   const form = page.getByRole('dialog', {name: 'Gallery'});
   await page.getByRole('button', {name: 'Edit part'}).click();
@@ -138,6 +138,10 @@ test('on a phone a part is corrected over its details, and a new name is not los
   await page.keyboard.type(' of photos');
   await page.keyboard.press('Escape');
   await form.getByText('Unsaved changes in Paperlane').waitFor();
+  // A press beside with a mouse leaves the keyboard in the words, on a touch screen too.
+  await page.mouse.click(8, 8);
+  await page.keyboard.type(' and films');
+  assert.equal(await form.getByRole('textbox').inputValue(), 'Gallery of photos and films');
   // A tap beside puts the keyboard away, and what is typed after it does not reach the page below.
   await page.touchscreen.tap(8, 8);
   await page.keyboard.type('new');
@@ -155,13 +159,19 @@ test('on a phone a part is corrected over its details, and a new name is not los
   await page.getByRole('dialog', {name: 'Course'}).getByRole('button', {name: 'Develop'}).click();
   await page.locator('.o-beside [data-field=course]').getByText('Develop').waitFor();
   assert.equal(await page.locator('.o-sheet[data-open]').count(), 1);
-  // Two quick taps on fields that stand close together are two taps.
+  // A form that opens over the keyboard of another has its line in sight at once.
+  await page.setViewportSize({width: 667, height: 131});
+  await page.getByRole('button', {name: 'Add a rule'}).click();
+  await page.waitForFunction(() => { const e = document.activeElement, {left, top} = e.getBoundingClientRect(); return e.ariaLabel === 'Must stay true' && [10,27].every(y => document.elementFromPoint(left + 24, top + y) === e); });
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width: 390, height: 800});
+  // Two quick taps on the facing edges of two fields are two taps.
   await page.getByRole('button', {name: 'Add a rule'}).click();
   const rule = page.getByRole('dialog', {name: 'Add a rule'}), at = name => rule.getByRole('textbox', {name}).boundingBox();
   await rule.getByRole('textbox', {name: 'Why'}).tap({trial: true});
   const text = await at('Must stay true'), why = await at('Why');
-  await page.touchscreen.tap(text.x + 60, text.y + text.height - 4);
-  await page.touchscreen.tap(why.x + 60, why.y + 4);
+  await page.touchscreen.tap(text.x + 60, text.y + text.height - 1);
+  await page.touchscreen.tap(why.x + 60, why.y + 1);
   await page.keyboard.type('Readers expect it.');
   assert.equal(await rule.getByRole('textbox', {name: 'Why'}).inputValue(), 'Readers expect it.');
   // On its side, over a keyboard, the last of several lines is in sight before the next letter, and the cross stays.
@@ -169,17 +179,44 @@ test('on a phone a part is corrected over its details, and a new name is not los
   await page.setViewportSize({width: 667, height: 131});
   await page.waitForFunction(() => { const {top, bottom} = document.activeElement.getBoundingClientRect(); return bottom <= innerHeight && top < 60; });
   assert.ok((await rule.getByRole('button', {name: 'Close', exact: true}).boundingBox()).y < 60);
+  // So is another line that is being changed as the keyboard grows.
+  await rule.getByRole('textbox', {name: 'Must stay true'}).evaluate(e => { e.setSelectionRange(240, 240); e.scrollTop = 0; });
+  await page.setViewportSize({width: 667, height: 111});
+  await page.waitForFunction(() => {
+    const {selectionEnd} = document.activeElement, {left, right, top, bottom} = document.activeElement.getBoundingClientRect(), at = (x, y) => document.caretPositionFromPoint(x, y).offset;
+    return at(left + 12, top + 14) <= selectionEnd && selectionEnd <= at(right - 12, Math.min(bottom, innerHeight) - 14);
+  });
   // Where the window has room for them, details stay in the sheet only as long as words hold them there.
   await page.setViewportSize({width: 1440, height: 800});
   await rule.getByRole('button', {name: 'Cancel'}).click();
   await page.locator('.o-beside[data-docked] :focus').getByText('Add a rule').waitFor();
   assert.equal(await page.locator('.o-sheet').count(), 0);
-  // Without words they do so at once, and the keyboard stays on its line.
+  // Without words they do so at once, and the keyboard stays on its line, also when that gets another value.
   await page.setViewportSize({width: 600, height: 800});
   await page.getByRole('button', {name: 'Show details'}).click();
   await page.locator('.o-sheet [data-field=course]').focus();
   await page.setViewportSize({width: 1440, height: 800});
   await page.locator('.o-beside[data-docked] [data-field=course]:focus').waitFor();
+  await page.setViewportSize({width: 600, height: 800});
+  await page.getByRole('button', {name: 'Show details'}).click();
+  await page.locator('.o-sheet [data-field=course]').press('Enter');
+  await page.setViewportSize({width: 1440, height: 800});
+  await page.getByRole('button', {name: 'Keep as is'}).click();
+  await page.locator('.o-beside[data-docked] [data-field=course]:focus').getByText('Keep as is').waitFor();
+  // So it does where they lie over the page and the phone is turned upright.
+  await page.setViewportSize({width: 844, height: 390});
+  await page.getByRole('button', {name: 'Show details'}).click();
+  await page.locator('.o-beside [data-field=course]').focus();
+  await page.setViewportSize({width: 390, height: 844});
+  await page.locator('.o-beside [data-field=course][aria-haspopup=dialog]:focus').waitFor();
+  // Two tasks of one name are two lines.
+  items[1].title = items[0].title;
+  await page.setViewportSize({width: 600, height: 800});
+  await page.goto(url + '/product?part=cart');
+  await page.getByRole('button', {name: 'Show details'}).click();
+  await page.locator('.o-sheet a', {hasText: 'Save a basket'}).last().focus();
+  await page.setViewportSize({width: 1440, height: 800});
+  assert.match(await page.locator('.o-beside[data-docked] a:focus').getAttribute('href'), /P-2/);
 });
 
 test('features answer five ways and take a reader straight to the explanation', async t => {

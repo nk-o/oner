@@ -767,8 +767,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sorter.o-review { padding: 0; place-items: stretch; grid-template-rows: minmax(0,1fr); }
 .o-review > .o-round { z-index: 2; }
 .o-sorter.o-review > .o-toast { position: static; translate: none; margin: 10px auto 18px; }
-.o-decisions { position: relative; padding: 0 30px 40px; overflow: auto; overflow-anchor: none; scrollbar-gutter: stable both-edges; overflow-wrap: anywhere; scroll-padding: 144px 0 24px; }
-.o-decisions:not([data-empty])::after { content: ''; position: absolute; top: calc(var(--end, 0px) - 1px); left: 0; width: 1px; height: 1px; }
+.o-decisions { padding: 0 30px 40px; overflow: auto; overflow-anchor: none; scrollbar-gutter: stable both-edges; overflow-wrap: anywhere; scroll-padding: 144px 0 24px; }
 .o-decisions:hover { scrollbar-color: #0003 transparent; }
 .o-decisions:not([data-empty]) header { position: sticky; top: 0; z-index: 1; margin: 0 -14px 8px; padding: 48px 58px 24px 14px; background: linear-gradient(var(--page) calc(100% - 16px), #fdfdfd00); }
 .o-decisions[data-empty] { display: grid; align-items: center; }
@@ -788,6 +787,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-decisions strong { display: block; font-weight: 540; margin-top: 9px; font-size: 14px; }
 .o-decisions strong + .prose { margin-top: 1px; }
 .o-decide { display: flex; align-items: center; gap: 4px; }
+.o-decide[inert] { visibility: hidden; }
 .o-decide button:not(.o-chip) { min-height: 34px; border-radius: 17px; color: var(--quiet2); }
 .o-decide button:not(.o-chip):hover { background: var(--fill2); color: var(--ink); }
 @media (max-width: 620px) {
@@ -978,8 +978,8 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-caption { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 6px 20px; border-bottom: 1px solid var(--line); }
 .o-caption h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 16px; line-height: 1.3; font-weight: 580; letter-spacing: -.02em; color: var(--ink); margin: 0; }
 .o-caption .o-act, .o-sheet button[aria-label="Close search"] { flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--fill1); }
-/* A plan is named whole nowhere else in Features. */
-.o-sheet:has(> .subtasks) h2 { -webkit-line-clamp: none; }
+/* A plan is named whole nowhere else in Features. Its tasks need room under the longest name, too. */
+.o-sheet:has(> .subtasks) h2 { -webkit-line-clamp: 5; }
 .o-tray .o-sheet > :is(.menu,.o-pop,.dialog,.unsaved-list,.o-notes,.o-sorter) { position: relative; inset: auto; width: 100%; max-width: none; max-height: none; min-height: 0; transform: none; box-shadow: none; border: none; border-radius: 0; outline: none; overflow: auto; overscroll-behavior: contain; animation: none; }
 .o-sheet > :is(.menu,.o-flyout,.o-agents) { padding: 8px 12px; }
 .o-tray .o-sheet > :is(.o-choose[data-find], .dialog:has(.o-settings), .o-notes, .o-sorter) { overflow: hidden; }
@@ -1027,9 +1027,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-sheet .s-rule { padding-block: 12px; }
 .o-sheet .tips { display: none; }
 /* A finger needs more room than a sign or a short word takes. */
-.o-tray .o-sheet :is(.actions button, .o-drop, .o-decide button) { min-height: 40px; }
+.o-tray .o-sheet :is(.actions button, .o-drop, .o-decide button, .o-replies button) { min-height: 40px; }
 .o-sheet :is(h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, .o-ref, .o-stand, .o-question .o-act, button[aria-label="Close search"]) { position: relative; }
-.o-sheet :is(.o-can > .o-act, h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, .o-ref, button.o-stand, .o-question .o-act, .s-back, button[aria-label="Close search"], .o-round)::after { content: ''; position: absolute; inset: min(0px, (100% - 44px) / 2); }
+.o-sheet :is(.o-can > .o-act, h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, .o-ref, :is(a,button).o-stand, .o-question :is(.o-act,.o-pick), .s-back, button[aria-label="Close search"], .o-round)::after { content: ''; position: absolute; inset: min(0px, (100% - 44px) / 2); }
 .o-sheet :is(input:not([type=checkbox],[type=radio]),textarea) { font-size: 16px; }
 /* On its side, over a keyboard, the heading gives its line to what is typed and found, and the cross stands beside that. */
 .o-sheet[data-low] > .o-handle { height: 16px; }

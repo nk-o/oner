@@ -556,6 +556,10 @@ test('on a phone what Chats opens rises from the bottom, says what it is about a
   await page.getByRole('button', { name: 'Share a task' }).tap();
   await page.getByRole('dialog', { name: 'Share a task' }).waitFor();
   assert.notEqual(await focused(), 'Find: Task');
+  // Over a keyboard on its side the filter leaves the cross its place.
+  await turn(667, 131);
+  await sheets.getByRole('button', { name: 'Close', exact: true }).tap({ trial: true });
+  await turn(390, 844);
   await sheets.getByRole('button', { name: 'T-1 · One header' }).tap();
   await sheets.waitFor({ state: 'detached' });
   assert.equal(await focused(), 'Message #General');
@@ -786,7 +790,7 @@ test('subtasks fold into their main task, which counts every level and lists the
   assert.ok(await progress.evaluate(e => e === document.activeElement));
   // On a phone the list lies over the page, so it gives way to the subtask picked from it. The way back ends on what opened the list.
   await progress.press('Enter');
-  await lines.first().press('Enter');
+  await page.locator('.subtasks .option:focus').press('Enter');
   await page.waitForURL('**/local/task/S-2/open-part');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Back to Backlog' }).press('Enter');

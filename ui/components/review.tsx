@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type Keybo
 import { Dialog } from '@base-ui/react/dialog';
 import { ArrowRight, X } from 'lucide-react';
 import { buckets } from '../project-model.mjs';
-import { single } from './controls';
+import { pressing, single } from './controls';
 import { age, useDesk } from './desk';
 import { CommentText } from './detail';
 import { Toast } from './dock';
@@ -17,6 +17,28 @@ const headingOf = ({length}: Pending[]) => length ? confirmText(length) : 'Chang
 
 const rowsOf = (panel: RefObject<HTMLElement | null>) => [...panel.current!.querySelectorAll('article')];
 
+type Part = {key?: string; at: number; end: number};
+type Stood = {top: number; high: number; room: number; size: string; decided?: number; parts: Part[]};
+/** What is read in the list stays where it is in the window while changes come and go by themselves: the one under the keyboard, the pointer or the last press, or else the first in sight. As one is decided, `gone` by its place, and as its Undo comes at once, what is above it stays, so none passed by comes under the finger. No browser does all of that, and Safari nothing. */
+function hold(panel: RefObject<HTMLElement | null>, was?: Stood, gone?: number): Stood {
+  const list = panel.current!, col = list.firstElementChild as HTMLElement, from = col.getBoundingClientRect().top, high = list.clientHeight, size = innerWidth + 'x' + innerHeight;
+  const parts: Part[] = [col, ...rowsOf(panel)].map(part => { const {top, bottom} = part.getBoundingClientRect(); return {key: part.dataset.proposal, at: top - from, end: bottom - from}; });
+  if (!was) return {top: list.scrollTop, high, room: 0, size, parts};
+  const [edge, above, under] = (({scrollPaddingTop, paddingTop, paddingBottom}) => [scrollPaddingTop, paddingTop, paddingBottom].map(parseFloat))(getComputedStyle(list)), same = size === was.size;
+  const now = new Map(parts.map(part => [part.key, part])), left = was.parts.filter(part => now.has(part.key)), came = parts.find(({key}) => !was.parts.some(part => part.key === key));
+  const place = gone ? was.parts[gone].at : pressing() && was.decided === was.top ? came?.at : undefined;
+  const read = left.filter(({key, at, end}) => key && end > was.top + edge && at < was.top + was.high), hand = ['focus-visible', 'hover', 'focus-within'].map(state => list.querySelector<HTMLElement>(`article:${state}`)?.dataset.proposal);
+  const kept = place !== undefined ? left.findLast(part => part.at < place)! : same && hand.map(key => read.find(part => part.key === key)).find(Boolean) || read[0] || left.findLast(part => part.at <= was.top)!;
+  // A list that got shorter is already cut to its new end here. At its start it stays there while only its lines break anew.
+  const cut = list.scrollTop + high > list.scrollHeight - 1, moved = was.top || came || left.length < was.parts.length ? now.get(kept.key)!.at - kept.at : 0;
+  const top = (cut ? Math.max(list.scrollTop, was.top) : list.scrollTop) + moved, last = parts.at(-1)!;
+  // Its end gets room for that as long as half of the last change is in sight. Without one, and in a window of another size, the list fills the window again.
+  const stays = same && last.key && last.end - top - edge >= Math.min(last.end - last.at, high - edge) / 2, room = stays ? Math.max(0, top + high - above - under - parts[0].end + was.room) : 0;
+  if (room !== was.room) col.style.paddingBottom = room + 'px';
+  if (Math.abs(list.scrollTop - top) >= 1) list.scrollTop = top;
+  return {top: list.scrollTop, high, room, size, decided: gone ? list.scrollTop : was.decided, parts};
+}
+
 function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]; stale: Pending[]; setStale: Dispatch<SetStateAction<Pending[]>>; close: () => void; panel: RefObject<HTMLDivElement | null>}) {
   const {named, projectFor, projectLabel} = useProjects(), {decide} = useDesk(), [saving, setSaving] = useState(0);
   const kind = (p: Pending) => {
@@ -29,7 +51,9 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
   const [places] = useState(() => new Map<string, number>()), at = (key: string) => places.get(key)!;
   for (const key of list.flatMap(p => [kind(p), proposalKey(p)])) if (!places.has(key)) places.set(key, places.size);
   list.sort((a,b) => at(kind(a)) - at(kind(b)) || at(proposalKey(a)) - at(proposalKey(b)));
-  const first = list[0], mixed = list.some(p => p.executor !== first.executor || p.author !== first.author || age(p.createdAt) !== age(first.createdAt));
+  // So does a line above them that has said its last: who asks, once they all come from one, and Accept all, once a single change is left.
+  const [lines] = useState(() => new Set<string>()), keeps = (line: string, now: boolean) => { if (now) lines.add(line); return lines.has(line); };
+  const first = list[0], mixed = keeps('by', list.some(p => p.executor !== first.executor || p.author !== first.author || age(p.createdAt) !== age(first.createdAt)));
   const several = list.some(p => p.project !== first.project);
   const parent = (p: Pending, id: string) => named(id, true).find(i => i.project === p.project)?.title ?? id;
   const groups = Map.groupBy(list, kind);
@@ -43,28 +67,31 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
     return field === 'bucket' ? buckets[v as keyof typeof buckets] : v;
   };
   const by = (p: Pending) => <div className="o-proposer"><Agent name={p.executor}/>{p.executor} · {p.author} · {age(p.createdAt)} ago</div>;
-  const next = useRef<{at: number; key: boolean}>(undefined), rows = () => rowsOf(panel);
-  // As a row goes, what is above it stays where it is, at the end of the list too. Otherwise a change passed by comes to lie under the finger.
+  const next = useRef<{at: number; key: boolean}>(undefined), stood = useRef<Stood>(undefined), rows = () => rowsOf(panel);
   const goes = (press: MouseEvent, row: Pending) => {
     single(press);
     next.current = {at: rows().findIndex(at => at.dataset.proposal === proposalKey(row)), key: !press.detail};
-    const {style, scrollTop, clientHeight} = panel.current!;
-    style.setProperty('--end', scrollTop + clientHeight + 'px');
   };
   const answer = async (press: MouseEvent, batch: Pending[], accept: boolean) => {
     goes(press, batch[0]);
     setSaving(n => n + 1);
-    const lost = await decide(batch, accept);
-    if (lost.length) setStale(old => [...old, ...lost]);
+    const here = panel.current, lost = await decide(batch, accept);
+    // Closed meanwhile, it leaves that to the message: the next review may be of another project.
+    if (lost.length && panel.current === here) setStale(old => [...old, ...lost]);
     setSaving(n => n - 1);
   };
   useLayoutEffect(() => {
-    if (!next.current || !panel.current) return;
-    const left = rows();
-    // For a press nothing scrolls, also where the next one does not fit. By keys it is brought in sight.
-    left[Math.max(0,Math.min(left.length - 1,next.current.at))]?.focus({preventScroll: !next.current.key});
+    const press = next.current, left = rows();
     next.current = undefined;
+    stood.current = hold(panel, stood.current, press && press.at + 1);
+    // For a press nothing scrolls, also where the next one does not fit. By keys it is brought in sight.
+    if (press) left[Math.max(0,Math.min(left.length - 1,press.at))]?.focus({preventScroll: !press.key});
   });
+  useLayoutEffect(() => {
+    const list = panel.current!, watch = new ResizeObserver(() => { stood.current = hold(panel, stood.current); });
+    for (const part of [list, list.firstElementChild!]) watch.observe(part);
+    return () => watch.disconnect();
+  }, []);
   useEffect(() => {
     if (first || saving) return;
     const timer = setTimeout(close, 1100);
@@ -72,14 +99,14 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
   }, [first, saving]);
   return <>
     <button type="button" className="o-round" aria-label="Close review" onClick={close}><X size={18}/></button>
-    <div className="o-decisions" ref={panel} data-empty={!first || undefined}><div className="o-col">
+    <div className="o-decisions" ref={panel} data-empty={!first || undefined} onScroll={event => { stood.current!.top = event.currentTarget.scrollTop; }}><div className="o-col">
       <header><h1>{first ? headingOf(changes) : saving ? 'Saving…' : 'All decided'}</h1>
         {first && !mixed && by(first)}</header>
       {[...groups].map(([key,group]) => {
         const open = group.filter(p => !stale.includes(p)), {parentId, plan} = group[0].changes;
         const name = key.startsWith('parent:') ? 'Put under ' + parent(group[0],parentId!) : key.startsWith('plan:') ? 'Move to plan ' + plan : key;
         return <section className="o-section" key={key}><h2><span>{name}</span><small>{group.length}</small>
-          {open.length > 1 && <span className="o-decide"><button type="button" className="o-chip" onClick={e => void answer(e,open,true)}>Accept all {open.length}</button>
+          {keeps(key, open.length > 1) && <span className="o-decide" inert={open.length < 2}><button type="button" className="o-chip" onClick={e => void answer(e,open,true)}>Accept all {open.length}</button>
             <button type="button" onClick={e => void answer(e,open,false)}>Reject all</button></span>}</h2>
           {group.map(p => <article className="o-row" key={proposalKey(p)} data-proposal={proposalKey(p)} data-first={p === first ? '' : undefined} tabIndex={-1} aria-label={p.item.title}>
             <Art item={p.item} size={23}/><div>
@@ -99,9 +126,10 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
 export function Review({open, changes, close}: {open: boolean; changes: Pending[]; close: () => void}) {
   const label = 'Review changes', panel = useRef<HTMLDivElement>(null), {items} = useProjects(), [lost, setStale] = useState<Pending[]>([]);
   const stale = lost.filter(p => items.some(i => i.uuid === p.uuid && i.scope === p.scope && i.project === p.project));
-  useEffect(() => { if (!open) setStale([]); }, [open]);
-  // The button goes with the last change it led to, and others may be left.
-  const last = useHeld(open, changes.length), back = () => last ? true : document.querySelector<HTMLElement>('.o-confirm') ?? document.querySelector<HTMLElement>('.o-tabs [aria-current]');
+  const opener = useRef<Element>(null);
+  useLayoutEffect(() => { setStale([]); if (open) opener.current = document.activeElement; }, [open]);
+  // The button goes with the last change it led to, and comes anew as that one is back. Others may be left.
+  const last = useHeld(open, changes.length), back = () => last && opener.current?.isConnected ? true : document.querySelector<HTMLElement>('.o-confirm') ?? document.querySelector<HTMLElement>('.o-tabs [aria-current]');
   function keys(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const target = (event.target as Element).closest('article');

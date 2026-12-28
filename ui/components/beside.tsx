@@ -33,18 +33,21 @@ function useRoom(notes: boolean) {
 // Changing the window or the rail must not hide a form that prevents leaving this page, nor the line an open list hangs on.
 const holds = () => !!document.querySelector('.o-beside [data-popup-open], :is(.o-beside,.o-flyout) [data-dirty]');
 
+// Two tasks may have one name, and that of a property ends with its value.
+const lineOf = (line: Element) => line.getAttribute('data-field') ?? [worked(line), line.getAttribute('href')].join();
+
 export function useBesideState(notes: boolean) {
   // A phone never has the room, and the room is measured only after the window has become one.
   const phone = useContext(Phone), fits = useRoom(notes) && !phone, [wanted, want] = useState(wantedAtFirst), [over, setOver] = useState(false), [box, setBox] = useState<HTMLElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => setOver(holds()), [fits]);
   // Once the window is wide enough it stands beside the page again and is a sheet no more. The other way what holds it is still in the page here, and a sheet would take its place.
-  const shown = fits && wanted || over, held = useRef<ReturnType<typeof worked>>(null);
-  const sheet = useSheet(over || phone && holds(), () => [...document.querySelectorAll<HTMLElement>('.o-beside :is(a,button)')].find(line => worked(line) === held.current) ?? document.querySelector<HTMLElement>('.o-toggle'));
+  const shown = fits && wanted || over, held = useRef('');
+  const sheet = useSheet(over || phone && holds(), () => [...document.querySelectorAll<HTMLElement>('.o-beside :is(a,button)')].find(line => lineOf(line) === held.current) ?? document.querySelector<HTMLElement>('.o-toggle'));
   // With room beside the page they stay in the sheet only for what holds them there, and that goes without the window changing.
   useEffect(() => {
     if (!fits || !sheet) return;
-    const look = () => { const line = document.querySelector('.o-beside [data-popup-open]') ?? document.activeElement!.closest('.o-beside :is(a,button)'); if (line) held.current = worked(line); setOver(holds()); }, watch = new MutationObserver(look);
+    const look = () => { const line = document.querySelector('.o-beside [data-popup-open]') ?? document.activeElement!.closest('.o-beside :is(a,button)'); if (line) held.current = lineOf(line); setOver(holds()); }, watch = new MutationObserver(look);
     look();
     watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty', 'data-popup-open']});
     return () => watch.disconnect();

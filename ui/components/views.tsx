@@ -209,7 +209,7 @@ function Deal() {
 export function Sorter() {
   const {sorting, sort} = useDesk(), label = 'Sort new tasks';
   // Once the last task is sorted, the button that opened the sorter is gone. Changes to confirm may stand there alone then.
-  const back = () => document.querySelector('.o-fresh:not(.o-confirm)') ? true : document.querySelector<HTMLElement>('.o-confirm') ?? document.querySelector<HTMLElement>('.o-tabs [aria-current]');
+  const back = () => document.querySelector<HTMLElement>('.o-fresh:not(.o-confirm)') ?? document.querySelector<HTMLElement>('.o-confirm') ?? document.querySelector<HTMLElement>('.o-tabs [aria-current]');
   if (useSheet(sorting)) return <Sheet label={label} open={sorting} setOpen={sort} finalFocus={back}><div className="o-sorter"><Deal/></div></Sheet>;
   return sorting && <Dialog.Root open><Dialog.Portal container={document.querySelector<HTMLElement>('.o-app')} className="absolute inset-0 z-10">
     <Dialog.Popup className="o-sorter" aria-label={label} finalFocus={back}><Deal/></Dialog.Popup></Dialog.Portal></Dialog.Root>;
