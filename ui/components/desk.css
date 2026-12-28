@@ -787,6 +787,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-decisions { padding-inline: 18px; scrollbar-gutter: auto; }
   .o-decisions:not([data-empty]) header { padding-top: 24px; }
   .o-decisions h1 { font-size: 23px; }
+  .o-decisions h2 { flex-wrap: wrap; } .o-decisions h2 > span:first-child { max-width: calc(100% - 40px); } .o-decisions h2 .o-decide { flex-basis: 100%; margin-top: 6px; }
   .o-decisions article { grid-template-columns: auto minmax(0,1fr); gap: 9px 11px; }
   .o-decide { grid-column: 2; }
   .o-decide button.o-chip, .o-decide button:not(.o-chip) { min-height: 38px; border-radius: 19px; }

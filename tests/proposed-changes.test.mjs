@@ -168,5 +168,8 @@ test('a large group splits at 25; a refused batch comes back and is not undone',
   await rejected.dialog.getByText('Accept all 26').waitFor();
   await rejected.dialog.getByText('Redo', {exact: true}).waitFor();
   assert.equal(rejected.closed.size, 0);
+  await rejected.dialog.getByRole('article', {name: 'Add a page 20'}).evaluate(row => row.scrollIntoView({block: 'center'}));
+  await rejected.page.keyboard.press('ArrowDown');
+  assert.match(await rejected.page.locator('article:focus').getAttribute('aria-label'), /page 1[5-9]/);
 });
 });

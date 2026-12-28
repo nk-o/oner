@@ -68,7 +68,9 @@ export function Review({changes, close}: {changes: Pending[]; close: () => void}
         const target = (event.target as Element).closest('article');
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          const all = rows(), index = target ? all.indexOf(target) + (event.key === 'ArrowDown' ? 1 : -1) : 0;
+          // With no row in focus, as after Undo, the keys start from what is on screen.
+          const all = rows(), top = panel.current!.querySelector('header')!.getBoundingClientRect().bottom;
+          const index = target ? all.indexOf(target) + (event.key === 'ArrowDown' ? 1 : -1) : Math.max(0, all.findIndex(row => row.getBoundingClientRect().top > top));
           all[index]?.focus();
         } else if (target === event.target && (event.key === 'Backspace' || event.key === 'Enter')) {
           event.preventDefault();
