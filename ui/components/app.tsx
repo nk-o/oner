@@ -114,7 +114,7 @@ function Shell() {
       {chatPage ? <Chats key={chats?.version} url={chatPage} active={chatting && settings === undefined} projects={showProjects}/> : <><div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={showProjects}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
           {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => beside.turn(true, event.currentTarget)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
-        <Tabs/><span className="o-to"><Unsaved/>{place.tab === 'product' && (!project || project.mapped) ? project && <ProductSwitch/> : !docked && <People bar/>}
+        <Tabs/><span className="o-to"><Unsaved/>{place.tab === 'product' && (!project || project.mapped) ? <ProductSwitch/> : !docked && <People bar/>}
           {noted && <Sheet label="Notes" open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
             <Notes close={() => setNotes(false)}/></Sheet>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>

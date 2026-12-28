@@ -5,7 +5,7 @@ import { Board } from './board';
 import { single, Tip } from './controls';
 import { useDesk, working } from './desk';
 import { Sign } from './glyphs';
-import { placePath, recordPath, useProjects, type RecordItem } from './model';
+import { place, placePath, recordPath, useProjects, type RecordItem } from './model';
 import { outside, type Branch, type Product } from './parts';
 import { Feature, enter, leave, recentFeature } from './product';
 import { Status } from './status';
@@ -93,8 +93,8 @@ export const Sum = ({tasks}: {tasks: RecordItem[]}) => <>{[...Map.groupBy(tasks,
   <span key={status}><Status value={status} standalone/>{list.length}</span>)}</>;
 
 /** The way back, in one place on every level. */
-function Path({product, part}: {product: Product; part?: Branch}) {
-  const {products} = useProjects(), all = products.length > 1 && ((press: MouseEvent<HTMLElement>) => { single(press); leave(); navigate(placePath({tab: 'product'})); });
+export function Path({product, part}: {product: Product; part?: Branch}) {
+  const {products} = useProjects(), all = products.length > 1 && ((press: MouseEvent<HTMLElement>) => { single(press); leave(); navigate(placePath({tab: 'product', ...(place.view === 'growth' && {view: 'growth'})})); });
   const steps: [string, (press: MouseEvent<HTMLElement>) => void][] = [[product.project.name, e => enter(undefined, e)]];
   if (all) steps.unshift(['All products', all]);
   for (const p of part?.path ?? []) steps.push([p.name, e => enter(p, e)]);

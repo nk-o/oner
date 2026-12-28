@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, ListChecks, Map as MapIcon, Search } from 'lucide-react';
+import { ArrowLeft, ChartNoAxesColumn, ListChecks, Map as MapIcon, Search } from 'lucide-react';
 import { freeEscape } from './board';
 import { single, Tip } from './controls';
 import { day, time, useDesk } from './desk';
 import { Sign } from './glyphs';
+import { ProductGrowth } from './growth';
 import { ProductMap } from './map';
 import { kept, place, placePath, recordPath, useProjects, type RecordItem } from './model';
 import { pathName, type Branch, type Product } from './parts';
@@ -47,11 +48,12 @@ export function useArrival(path: string[]) {
 }
 
 export function ProductSwitch() {
-  const {part} = useProjects();
-  return <div className="f-two" role="group" aria-label="Product view">{(['map','features'] as const).map(view => {
-    const label = view === 'map' ? 'Map' : 'Features';
-    return <Tip key={view} label={label}><button aria-label={label} aria-pressed={place.view === view} onClick={() => enter(part, undefined, view)}>
-      {view === 'map' ? <MapIcon size={18}/> : <ListChecks size={19}/>}</button></Tip>;
+  const {project, part, products} = useProjects(), growing = project ? project.changes?.length : products.some(p => p.weeks);
+  const views = (['map','growth','features'] as const).filter(view => view === 'map' || (view === 'growth' ? growing : project)), on = views.find(view => view === place.view) ?? 'map';
+  return views.length > 1 && <div className="f-two" role="group" aria-label="Product view">{views.map(view => {
+    const label = {map: 'Map', growth: 'Growth', features: 'Features'}[view];
+    return <Tip key={view} label={label}><button aria-label={label} aria-pressed={view === on} onClick={() => enter(view === 'growth' ? undefined : part, undefined, view)}>
+      {view === 'map' ? <MapIcon size={18}/> : view === 'growth' ? <ChartNoAxesColumn size={18}/> : <ListChecks size={19}/>}</button></Tip>;
   })}</div>;
 }
 
@@ -149,5 +151,6 @@ export function ProductView() {
   }, [part,lit]);
   if (!product) return <div className="o-calm"><h2>No map of this product yet</h2><p>See what the product can do and which parts a task will change.</p>
     {project && writable.includes(project) && <button className="o-chip" onClick={() => copy(`Make the map of ${project.name} in Oner: read_map gives the guide.`, 'Request copied')}>Copy a request for your agent</button>}</div>;
+  if (place.view === 'growth' && project?.changes?.length) return <ProductGrowth product={product}/>;
   return place.view === 'features' ? <div className="x-center">{part ? <Features product={product} part={part}/> : <Find product={product}/>}</div> : <ProductMap product={product}/>;
 }

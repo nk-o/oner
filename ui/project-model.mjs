@@ -61,7 +61,7 @@ export function readAddress({ pathname, searchParams: query }) {
   const archive = tab === 'archive' || bucket === 'archive', person = query.get('person') || undefined;
   const part = query.get('part'), view = query.get('view');
   return { place: { project: project || undefined, ...(page === 'group' && { group: name }), tab: archive ? 'history' : tab || (Object.hasOwn(formerTabs, bucket) ? formerTabs[bucket] : 'today'),
-    ...(project && part && ['product', 'backlog'].includes(tab) && { part }), ...(tab === 'product' && ['map', 'features'].includes(view) && { view }),
+    ...(project && part && ['product', 'backlog'].includes(tab) && { part }), ...(tab === 'product' && ['map', 'growth', 'features'].includes(view) && { view }),
     archive, person, team: person && (scope ?? query.get('team') ?? undefined) } };
 }
 

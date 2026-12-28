@@ -11,6 +11,7 @@ import { age, day, isLive, paper, time, useDesk, waiting, working } from './desk
 import { useLinks } from './detail';
 import { Flyout } from './flyout';
 import { Glyph, Ring, Sign, type GlyphName } from './glyphs';
+import { activity, Weeks } from './growth';
 import { Asked, Spin, typeOf } from './list';
 import { Manage } from './manage';
 import { archived, completed, others, place, placePath, recordKey, recordPath, talk, useProjects, type Group, type Project, type RecordItem, type Rule, type Snapshot } from './model';
@@ -143,7 +144,7 @@ function OfProduct({project}: {project: Project}) {
   const back = <><header/><button className="s-back" onClick={() => { light(above ? {node: above.id} : {}); lower(); }}>Back to {above?.name ?? 'the map'}</button></>;
   const ends = product && !part && {links: connections(product), spots: new Map(product.top.map(p => [p.id, {sign: <Sign part={p}/>, name: p.name}]))};
   if (held && ends) return <>{back}<Named mark={<Sign part={held} size={32}/>} name={held.name}>{held.what && <p>{held.what}</p>}<button className="o-chip o-stand" onClick={e => enter(held, e)}>Open {held.name}</button></Named>
-    <Ends held={held.id} {...ends}/>
+    <Ends held={held.id} {...ends}/>{!!project.changes?.length && <Part title="Changes"><Weeks weeks={activity(product!).weeks.get(held)!} named/></Part>}
     {!!held.own.length && <Part title="Tasks"><Few list={fold(held.own)} most={4}>{i => <button key={i.uuid} type="button" className="o-tie" onClick={() => light({node: held.id, task: i.uuid})}><i className="o-ic"><Status value={i.status} standalone/></i><span>{i.title}</span></button>}</Few></Part>}</>;
   if (lit.plan) {
     const list = items.filter(i => i.project === project.id && i.plan === lit.plan && !isDocument(i.kind)).sort((a,b) => Number(closed(a)) - Number(closed(b))), done = list.filter(closed).length;
@@ -155,7 +156,7 @@ function OfProduct({project}: {project: Project}) {
     <Part title="Parts">{product!.parts(pickedTask).map((p,n) => <Tie key={p.id} icon={<Sign part={p}/>} href={placePath({...place,part:p.id})} note={p.path.at(-2)?.name} end={n ? 'Touches' : 'About'}>{p.name}</Tie>)}</Part></>;
   return <>{part ? <AboutPart key={part.id} part={part} project={project}/> : <><header/><Named mark={<Mark id={project.id}/>} name={project.name} link={location.href}>{project.readOnly && <small>Read only</small>}</Named></>}
     {!!questions.length && <Part title="Waiting on you">{questions.map(i => <Asked key={i.uuid} item={i} shown={asked === i.uuid} show={on => ask(on ? i.uuid : '')}/>)}</Part>}
-    {!part && <AtWork/>}{ends && place.view !== 'features' && <Base {...ends} of="parts"/>}<Plans project={project}/>
+    {!part && <AtWork/>}{ends && place.view === 'map' && <Base {...ends} of="parts"/>}<Plans project={project}/>
     {!!latest.length && <Part title="New this week"><Few list={latest} most={4}>{p => <Tie key={p.id} icon={<Sign part={p.path[0]}/>} href={placePath({...place,view:'features',part:p.id})}>{p.name}</Tie>}</Few></Part>}
     {!part && !!product?.loose.length && <Part><Tie icon="back" href={placePath({...place,tab:'backlog',part:'none'})} end={product.loose.length}>Not on the map</Tie></Part>}</>;
 }

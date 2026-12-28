@@ -5,7 +5,7 @@ import { isPage } from '../ui/project-model.mjs';
 
 const scope = 'a'.repeat(64), project = `team:${scope}:p-000000000001`, url = 'http://127.0.0.1/project/paperlane-000000000001';
 let browser;
-async function shop(t, path, {old, readOnly, broken, others = [], width = 1280} = {}) {
+async function shop(t, path, {old, readOnly, broken, changes, others = [], width = 1280, ...more} = {}) {
   const context = await browser.newContext({viewport: {width, height: 800}, hasTouch: width < 760, isMobile: width < 760, reducedMotion: 'reduce'});
   t.after(() => context.close());
   context.setDefaultTimeout(4000);
@@ -45,7 +45,7 @@ async function shop(t, path, {old, readOnly, broken, others = [], width = 1280} 
     const requested = searchParams.get('map');
     reads.push(requested);
     if (requested && broken) return route.fulfill({status: 503, json: {error: 'Busy'}});
-    const p = {id: project, name: 'Paperlane', scope, shared: true, readOnly, ...(!old && {mapped: map.length, map: requested === project ? map : undefined})};
+    const p = {id: project, name: 'Paperlane', scope, shared: true, readOnly, ...more, ...(!old && {mapped: map.length, ...(requested === project && {map, changes})})};
     return route.fulfill({json: {projects: [p, ...others], items, people: [], me: 'Rae', projectAliases: {}, cloud: 'signed_in',
       workspaces: {[scope]: {version: 'demo', name: 'Shop', writer: 'Rae', people: ['Rae'], avatars: {}}}}});
   });
@@ -198,6 +198,30 @@ test('all products stand on one map with what each uses; one without a map stand
   await old.page.goto('http://127.0.0.1/product');
   await old.page.locator('.o-tabs [aria-current]', {hasText: 'Today'}).waitFor();
   assert.equal(await old.page.getByRole('link', {name: 'Products'}).count(), 0);
+});
+
+test('growth counts a change once for each top part and says what stands out; without changes there is none', async t => {
+  const day = ago => new Date(Date.now() - ago * 864e5).toISOString().slice(0, 10);
+  const changes = [...Array(6).fill({at: day(6), parts: ['gallery','carousel','stock']}), ...Array(5).fill({at: day(7), parts: ['pages','checkout']}), {at: day(83), parts: ['cart']}, {at: day(84), parts: ['reports']}, {at: day(1), parts: ['gone']}];
+  const {page, map} = await shop(t, '/product', {changes, weeks: [1,0,0,0,0,0,0,0,0,0,5,7], fresh: 2, others: [{id: `team:${scope}:p-000000000002`, name: 'Skylark', scope, shared: true, mapped: 4}]});
+  map.find(p => p.id === 'carousel').since = day(2);
+  await page.reload();
+  await page.getByRole('button', {name: 'Growth'}).click();
+  const rows = () => page.locator('a.g-row').evaluateAll(list => list.map(e => [e.querySelector('b').innerText, e.querySelector('[role=img]').ariaLabel, ...[...e.querySelectorAll('small')].map(s => s.textContent)]));
+  assert.deepEqual(await rows(), [
+    ['Pages', '11 changes in 12 weeks, 6 this week', '1 new', '1 planned'], ['Stock', '6 changes in 12 weeks, 6 this week', '', '2 planned'],
+    ['Cart', '6 changes in 12 weeks, 0 this week', '', '1 planned'], ['Reports', '0 changes in 12 weeks, 0 this week', '', '']]);
+  assert.deepEqual((await page.locator('.g-notes > *').allInnerTexts()).map(text => text.split('\n')[0]), ['Pages takes the most work', 'Pages and Stock change together']);
+  await page.locator('.g-notes a', {hasText: 'change together'}).click();
+  await page.waitForURL(/part=stock/);
+  await page.goBack();
+  await page.getByRole('button', {name: 'Up a level'}).click();
+  await page.waitForURL(/\/product\?view=growth$/);
+  assert.deepEqual(await rows(), [['Paperlane', '13 changes in 12 weeks, 7 this week', '2 new', '4 planned']]);
+  assert.match(await page.locator('.g-still').innerText(), /Skylark/);
+  const {page: old} = await shop(t, '/product?view=growth');
+  await old.locator('.b-board').waitFor();
+  assert.equal(await old.getByRole('button', {name: 'Growth'}).count(), 0);
 });
 
 test('on a phone a pressed card stays under the finger, and a task picked in it opens from its own line', async t => {

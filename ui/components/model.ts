@@ -24,6 +24,8 @@ export type Project = Target & {
   /** The sections of its documents in order, also empty ones; an Oner Cloud from before them sends none. */
   sections?: string[];
   mapped?: number; map?: Part[];
+  /** How the product moves: its changes by week, the last 7 days at the end, and the features they brought. `changes` comes with the map. An Oner Cloud from before them sends none. */
+  weeks?: number[]; fresh?: number; changes?: {at: string; parts: string[]}[];
 };
 export type Rule = {text: string; when?: string; roles?: string[]; mandatory?: boolean};
 /** Projects kept together, and what holds for each of them. In a team, `mine` marks one this person may change, and `personal` one that only they see. */
@@ -98,7 +100,7 @@ export type Tab = keyof typeof tabs;
 export const tabName = (tab: Tab, project?: Project) => tab === 'product' && !project ? 'Products' : tabs[tab];
 /** The list on screen. A record or Settings opens over it, so its address comes from the page it was opened from.
  * `team` is the start of the scope a person was picked from, when others of that name are left out. */
-export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean; part?: string; view?: 'map' | 'features'};
+export type Place = {project?: string; group?: string; tab: Tab; person?: string; team?: string; archive?: boolean; part?: string; view?: 'map' | 'growth' | 'features'};
 type Named = {ref: string; team: boolean; scope?: string};
 type Address = {record?: Named; settings?: string; place?: Place};
 export const addressOf = (url: URL): Address => readAddress(url);
