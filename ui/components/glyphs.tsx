@@ -1,6 +1,6 @@
 // One sign per action and per property, the same in every menu, on the record and in the bar for picked rows.
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Archive02Icon, ArchiveRestoreIcon, Book02Icon, Camera01Icon, CancelCircleIcon, ChatBotIcon, CheckListIcon, Comment01Icon, DashboardSquare01Icon, Delete02Icon, Folder01Icon, FolderAddIcon, FolderExportIcon, GithubIcon, InformationCircleIcon,
+import { Archive02Icon, ArchiveRestoreIcon, Book02Icon, Camera01Icon, CancelCircleIcon, ChatBotIcon, CheckListIcon, Comment01Icon, Copy01Icon, DashboardSquare01Icon, Delete02Icon, Folder01Icon, FolderAddIcon, FolderExportIcon, GithubIcon, InformationCircleIcon,
   Link01Icon, PencilEdit02Icon, PinIcon, RefreshIcon, Settings01Icon, SourceCodeSquareIcon, SquareLock02Icon, SquareUnlock02Icon, Undo02Icon, UserCircleIcon, UserGroupIcon, ViewOffSlashIcon } from '@hugeicons/core-free-icons';
 import { ArrowDown, ArrowUp, Check, Columns3, CornerDownLeft, Ellipsis, GitPullRequest, ListTree, Minus, Plus, Rows3, Shapes, SquareArrowOutUpRight, Workflow, Wrench } from 'lucide-react';
 import { Bell, Blocks, Book, Box, Bot, Calendar, ChartColumn, CircleHelp, Code, CreditCard, Database, File, Folder, Form, Frame, Globe, History, House, Image, Key, LayoutTemplate, Link, List, Lock, Mail, Menu, MessageCircle, Monitor, Music, Palette, Pencil, Plug, Rocket, Search, Settings, Shield, ShoppingCart, Smartphone, Sparkles, Store, Tag, Truck, Type, User, Users, Video } from 'lucide-react';
@@ -11,7 +11,7 @@ export function Sign({part, size = 18}: {part?: {icon: string | null}; size?: nu
   return <Icon className="i" aria-hidden="true" size={size} strokeWidth={1.7}/>;
 }
 
-const drawn = {archive: Archive02Icon, restore: ArchiveRestoreIcon, rules: Book02Icon, camera: Camera01Icon, groups: DashboardSquare01Icon, github: GithubIcon, code: SourceCodeSquareIcon, drop: CancelCircleIcon, prompt: ChatBotIcon, plan: CheckListIcon, comment: Comment01Icon, remove: Delete02Icon, folder: Folder01Icon,
+const drawn = {archive: Archive02Icon, restore: ArchiveRestoreIcon, rules: Book02Icon, camera: Camera01Icon, groups: DashboardSquare01Icon, github: GithubIcon, code: SourceCodeSquareIcon, drop: CancelCircleIcon, prompt: ChatBotIcon, plan: CheckListIcon, comment: Comment01Icon, copy: Copy01Icon, remove: Delete02Icon, folder: Folder01Icon,
   addFolder: FolderAddIcon, leaveFolder: FolderExportIcon, info: InformationCircleIcon, link: Link01Icon, rename: PencilEdit02Icon, keep: PinIcon, hide: ViewOffSlashIcon, refresh: RefreshIcon, settings: Settings01Icon, lock: SquareLock02Icon,
   unlock: SquareUnlock02Icon, reopen: Undo02Icon, person: UserCircleIcon, team: UserGroupIcon};
 const angular = {columns: Columns3, down: ArrowDown, up: ArrowUp, done: Check, back: CornerDownLeft, more: Ellipsis, pull: GitPullRequest, main: ListTree, none: Minus, add: Plus, group: Rows3, kind: Shapes, tab: SquareArrowOutUpRight, linked: Workflow, tools: Wrench};

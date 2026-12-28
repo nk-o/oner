@@ -15,10 +15,10 @@ let sent = 0;
 export const sending = () => sent > 0;
 
 /** What waits for the server is disabled and lets go of the keyboard. Held before that, it comes back once the wait is over, or goes to what holds the form when its button is gone or has nothing more to save. */
-export function useHold(busy: boolean, aside?: boolean) {
+export function useHold(busy: boolean) {
   const held = useRef<(HTMLElement | null)[]>(null);
   useEffect(() => {
-    if (busy) { if (aside) return; sent++; return () => { sent--; }; }
+    if (busy) { sent++; return () => { sent--; }; }
     if (!held.current) return;
     const at = held.current.find(node => node?.isConnected && !node.matches(':disabled'));
     held.current = null;
@@ -27,11 +27,11 @@ export function useHold(busy: boolean, aside?: boolean) {
   return () => { const at = document.activeElement as HTMLElement; held.current = [at, at.closest<HTMLElement>('.o-pop,.o-beside,.dialog,article')]; };
 }
 
-/** A form's way to the server: what it sends cannot be sent twice, and a refusal stands in the form. One that sends `aside`, as the input of a chat does, holds nothing else open or back meanwhile. */
-export function useSend({aside}: {aside?: boolean} = {}) {
+/** A form's way to the server: what it sends cannot be sent twice, and a refusal stands in the form. */
+export function useSend() {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
-  const hold = useHold(busy, aside);
+  const hold = useHold(busy);
   async function send(run: () => Promise<unknown>) {
     if (busy) return;
     hold();

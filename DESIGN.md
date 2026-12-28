@@ -191,12 +191,25 @@ Chats opens from the project rail. Show team channels and direct conversations, 
 per task. On a phone, show the conversation or the list, one at a time. Keep the feed chronological, with
 34px avatars and 42px navigation rows. Group successive messages from the same person and agent up to two
 minutes apart, stopping at a new day or the unread line. Use local time, preceded by Yesterday or the date
-for older messages. Hover, keyboard focus or a touch menu reveals each message's actions. On a phone they
-are one sheet named by the message, with the reactions in a row, who gave them and named lines under it.
-However many people reacted, their names scroll in a place of their own and the lines stay in sight. With
-a mouse in a narrow window the signs stay beside the message, and Add reaction opens that sheet. The
+for older messages. The space between two people stands outside the rows, so the fill under the pointer is
+as tall as each message. Every message has the same signs for what is done most: a white bar that hangs over
+its upper right edge on hover and keyboard focus, and stays in sight while a long message scrolls. More and a
+right click open one menu that names everything, with the reactions in a row on top. A link and text the
+person has selected keep the system's menu. On a phone that menu is a sheet named by the message, which also
+says who reacted. However many people did, their names scroll in a place of their own and the lines stay in
+sight. With a mouse in a narrow window the signs stay over the message, and More opens that sheet. The
 people offered after an @ stay a small list over the input, because the person is typing. A toast stands
 over the input of the conversation, and over the way to its latest message.
+
+Nothing in a chat waits for the server. A message stands in the feed from the press on Send and the input is
+free for the next one; only one that takes longer than a second fades. A refused one stays at the end with the
+reason, Send again and Delete, also after a reload, because by then the person may be writing something else. A
+conversation seen before shows at once while it is read anew, and a thread shows the message it starts with.
+Send always goes to the end; what it passes over on the way stays unread until the person has looked. A jump
+to a message that is not loaded yet fades the feed until it comes. An open menu keeps its place and its lines,
+whatever arrives under it.
+Earlier messages come as the reader nears the top. The message being read, or the one pressed, stays where it
+is when others change or the column gets narrower. Letters typed over the page go to the input.
 
 Reply quotes a message in the same feed. Reply in thread opens the original and its replies beside
 the feed, or in its place on small screens. Show recent faces, reply count and unread replies below

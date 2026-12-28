@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState, type MouseEventHandler } from 'react';
 import { ArrowLeft, AtSign, Bookmark, Hash, ListChecks, MessagesSquare, PanelLeft, Plus, Search, X } from 'lucide-react';
-import { ChatContext, chatPath, replyCount, roomLabel, useChat, type History, type Room } from './chat-data';
+import { ChatContext, chatPath, draftKey, foresee, replyCount, roomLabel, useChat, type History, type Room } from './chat-data';
 import { Conversation } from './conversation';
 import { Modal, overlaid, Refused, sending, Tip, useSend } from './controls';
 import { messageTime } from './message-time.mjs';
@@ -90,8 +90,9 @@ function FindMessages({find, close}: {find: Find; close: () => void}) {
 }
 
 function RoomLink({room, current}: {room: Room; current?: boolean}) {
-  const {scope} = useChat();
-  return <a className="o-chat-link" href={chatPath(room.id)} title={roomLabel(room)} aria-current={current ? 'page' : undefined}>
+  const chat = useChat(), {scope, version} = chat, resting = useRef(0);
+  // A pointer resting on a conversation is about to open it, so its messages are on the way before the click.
+  return <a className="o-chat-link" onPointerEnter={() => { if (!current) resting.current = window.setTimeout(foresee, 60, draftKey(version, room.id), room, chat); }} onPointerLeave={() => clearTimeout(resting.current)} href={chatPath(room.id)} title={roomLabel(room)} aria-current={current ? 'page' : undefined}>
     {room.peer ? <Initial scope={scope} name={room.name}/> : <Hash size={17}/>}<span>{room.name}</span>
     {!!room.unread && <small aria-label={`${room.unread} unread`}>{room.unread > 99 ? '99+' : room.unread}</small>}</a>;
 }
@@ -108,8 +109,12 @@ export function Chats({url, active, projects}: {url: URL; active: boolean; proje
     const key = (event: KeyboardEvent) => {
       if (event.repeat || event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented || overlaid()) return;
       if (event.key === 'Escape' && thread && room) { event.preventDefault(); navigate(chatPath(room.id)); return; }
-      if (event.key !== '/' || (event.target as Element).closest?.('input,textarea,[contenteditable]')) return;
-      event.preventDefault(); search({});
+      if (event.isComposing || (event.target as Element).closest?.('input,textarea,[contenteditable]')) return;
+      if (event.key === '/') { event.preventDefault(); return search({}); }
+      // Letters typed over the page belong to the conversation: the one that was pressed last, else the thread.
+      if (event.key.length !== 1 || event.key === ' ') return;
+      const near = (event.target as Element).closest?.('.o-chat-room') ?? [...document.querySelectorAll('.o-chat-room')].at(-1), field = near?.querySelector<HTMLElement>('.o-chat-input');
+      if (field?.checkVisibility()) field.focus({preventScroll: true});
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
