@@ -654,6 +654,7 @@ test('what Chats opened is held by nothing else, gives the focus back and does n
   await page.getByRole('dialog', { name: 'Ben: The cross is small' }).getByRole('button', { name: 'Create task' }).waitFor();
   // Closed in a wide one, it leaves the focus at its message.
   await page.setViewportSize({ width: 1280, height: 844 });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   await page.keyboard.press('Escape');
   await opened.waitFor({ state: 'detached' });
   assert.ok(await said.evaluate(e => e.contains(document.activeElement)));

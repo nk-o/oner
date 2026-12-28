@@ -151,7 +151,9 @@ test('on a phone a part is corrected over its details, and a new name is not los
   assert.equal(await page.locator('.o-sheet[data-open]').count(), 1);
   // Two quick taps on fields that stand close together are two taps.
   await page.getByRole('button', {name: 'Add a rule'}).click();
-  const rule = page.getByRole('dialog', {name: 'Must stay true'}), at = name => rule.getByRole('textbox', {name}).boundingBox(), text = await at('Must stay true'), why = await at('Why');
+  const rule = page.getByRole('dialog', {name: 'Must stay true'}), at = name => rule.getByRole('textbox', {name}).boundingBox();
+  await rule.getByRole('textbox', {name: 'Why'}).tap({trial: true});
+  const text = await at('Must stay true'), why = await at('Why');
   await page.touchscreen.tap(text.x + 60, text.y + text.height - 4);
   await page.touchscreen.tap(why.x + 60, why.y + 4);
   await page.keyboard.type('Readers expect it.');

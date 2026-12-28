@@ -605,7 +605,7 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
 test('on a phone a quick tap, a turn, Back and a lost connection do only what was meant', {
   skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
 }, async t => {
-  const { page, open, until, write, projects, add, slow, held } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const { page, open, until, write, projects, add, nextWrite, slow, held } = await openToday(t, chromium, 10300 + process.pid % 160, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const { id: shed } = write({ action: 'project', operation: crypto.randomUUID(), name: 'Shed', description: 'Tools and seeds. '.repeat(60) }), seeds = add('Order seeds');
   const button = name => page.getByRole('button', { name, exact: true }), dialog = page.getByRole('dialog'), item = () => projects().items.find(i => i.uuid === seeds);
   const focused = locator => until(() => locator.evaluate(e => e === document.activeElement), 'the focus is on ' + locator);
@@ -632,6 +632,24 @@ test('on a phone a quick tap, a turn, Back and a lost connection do only what wa
   await button('Shed').tap();
   await until(() => item().project === shed, 'the task is in the other project');
   await focused(more);
+  // The second tap on Close of a refusal is not for the task that lay under it.
+  for (let n = 0; n < 5; n++) add('Dig bed ' + n);
+  await page.setViewportSize({ width: 390, height: 480 });
+  await open('/backlog');
+  await nextWrite(route => route.fulfill({ status: 409, json: { error: 'Not saved' } }));
+  await button('More for Dig bed 4').tap();
+  await page.getByRole('button', { name: /^Priority/ }).tap();
+  await button('Low').tap();
+  const close = page.getByRole('alert').getByRole('button', { name: 'Close' });
+  await close.tap({ trial: true });
+  const over = await close.boundingBox(), point = [over.x + over.width / 2, over.y + over.height / 2];
+  for (const pause of [80, 300]) {
+    await page.touchscreen.tap(...point);
+    await page.waitForTimeout(pause);
+  }
+  assert.equal(new URL(page.url()).pathname, '/backlog');
+  assert.ok(await page.evaluate(point => document.elementFromPoint(...point).closest('.o-row'), point), 'a task lay under it');
+  await page.setViewportSize({ width: 390, height: 844 });
 
   // Back leaves neither the search nor the list of projects over the page before.
   await page.getByRole('link', { name: 'Documents' }).tap();

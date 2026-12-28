@@ -159,24 +159,24 @@ addEventListener('keydown', event => {
   }
 }, true);
 
-const controls = 'button,a,label,input,textarea';
+const controls = 'button,a,label,input,textarea', step = 8;
 /** What a press at `at` works, by the name a person knows it by. */
 export const worked = (at: EventTarget | null) => {
   const on = (at as Element).closest(controls);
   return on?.getAttribute('aria-label') ?? (on?.textContent || on);
 };
-// The other controls near the finger as it came down, for the next press and for the latest one. A quick press on one of them that is still as it was is meant for it.
-let reach = new Map<Element, string>(), stood = reach;
+// The other controls in sight around the finger as it came down, for the next press and for the latest one. A quick press at a point where one of them was, and is still as it was, is meant for it.
+let reach: {x: number; y: number; on: Element; as: string}[] = [], stood = reach;
 const standing = (on: Element) => { const {x, y} = on.getBoundingClientRect(); return [worked(on), x, y].join(); };
 addEventListener('pointerdown', ({clientX, clientY, target}) => {
   const own = (target as Element).closest?.(controls);
-  reach = new Map();
-  for (let x = -24; x <= 24; x += 8) for (let y = -24; y <= 24; y += 8) {
-    const on = document.elementFromPoint(clientX + x, clientY + y)?.closest(controls);
-    if (on && on !== own && !reach.has(on)) reach.set(on, standing(on));
+  reach = [];
+  for (let x = clientX - 24; x <= clientX + 24; x += step) for (let y = clientY - 24; y <= clientY + 24; y += step) {
+    const on = document.elementFromPoint(x, y)?.closest(controls);
+    if (on && on !== own) reach.push({x, y, on, as: standing(on)});
   }
 }, true);
-/** Keeps the second press of a double one off whatever the first opens under it, except what is the `same` control by name. A press at another place or on what stood beside the first, and the keyboard, whose clicks have no count, work at once. */
+/** Keeps the second press of a double one off whatever the first opens under it, except what is the `same` control by name. A press at another place or on what stood in sight there, and the keyboard, whose clicks have no count, work at once. */
 export function single(press: {detail: number; clientX: number; clientY: number} | undefined = pressed, same?: ReturnType<typeof worked>) {
   if (!press?.detail) return;
   const {clientX, clientY} = press;
@@ -188,7 +188,8 @@ export function single(press: {detail: number; clientX: number; clientY: number}
     // The presses of a mouse the browser counts itself. Of a finger the second is one that comes soon at the same place.
     if (name === (finger ? 'pointerdown' : 'mousedown')) {
       const on = (at.target as Element).closest(controls);
-      again = (finger || at.detail > 1) && Math.hypot(at.clientX - clientX, at.clientY - clientY) < 24 && (same === undefined || worked(at.target) !== same) && !(on && stood.get(on) === standing(on));
+      const beside = stood.some(was => was.on === on && was.as === standing(on) && !Math.round((at.clientX - was.x) / step) && !Math.round((at.clientY - was.y) / step));
+      again = (finger || at.detail > 1) && Math.hypot(at.clientX - clientX, at.clientY - clientY) < 24 && (same === undefined || worked(at.target) !== same) && !beside;
       if (!again) stop.abort();
     }
     if (!again || name === 'click' && !at.detail) return;
