@@ -450,6 +450,7 @@ function useDeskState() {
   }
 
   // Register before saving finishes so a shortcut can follow a click without overtaking it.
+  // Saving that ends with a text names what was saved, when that is less than was asked.
   function track(text: string, saving: Promise<unknown>, undo: Replay, redo: Replay,
     {wait, silent, about, href}: {wait?: boolean; silent?: boolean; about?: NonNullable<Toast>['about']; href?: string} = {}) {
     const action = {page: location.pathname + location.search, done: [], replay: {undo, redo}};
@@ -460,7 +461,7 @@ function useDeskState() {
       if (!saved && said.current?.undo === notice.undo) show(null);
       if (saved && wait && !silent && !said.current && actions.top('undo') === step) show(notice);
     };
-    saving.then(result => finish(result !== false), () => finish(false));
+    saving.then(result => { if (typeof result === 'string') step.text = result; finish(result !== false); }, () => finish(false));
     return notice;
   }
 
@@ -498,6 +499,7 @@ function useDeskState() {
     const skipped = (done: string) => (decided().length ? decided().length + ' ' + done + ', ' : '') + stale.length + (stale.length === 1 ? ' change skipped.' : ' changes skipped.');
     if (!accept) {
       let problem: string | undefined;
+      const named = () => { const list = decided(); return list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected'; };
       const send = (action: 'reject'|'reopen') => async () => {
         const left = decided();
         for (let sent = 0; left.length; sent++) {
@@ -515,16 +517,18 @@ function useDeskState() {
         }
         return !!decided().length;
       };
-      const reject = {apply: remove, send: send('reject')}, saving = change(remove, () => reject.send().catch(error => {
-        if (!error.partial) throw error;
-        problem = error.message;
-        return !!decided().length;
-      }), true);
-      const notice = track(list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected', saving,
+      const reject = {apply: remove, send: send('reject')}, saving = change(remove, async () => {
+        await reject.send().catch(error => {
+          if (!error.partial) throw error;
+          problem = error.message;
+        });
+        return !!decided().length && named();
+      }, true);
+      const notice = track(named(), saving,
         {apply: data => ({...data, proposals: [...decided().map(({item, ...p}) => p), ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
       await saving.catch(failed);
       if (stale.length) problem ??= skipped('rejected');
-      if (problem) show({text: problem, alert: true, undo: decided().length ? notice.undo : undefined});
+      if (problem) show({text: problem, action: named(), alert: true, undo: decided().length ? notice.undo : undefined});
       return stale;
     }
     const saving = change(data => withItems(remove(data), new Map(decided().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {

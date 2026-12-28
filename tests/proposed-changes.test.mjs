@@ -165,6 +165,7 @@ test('a large group splits at 25; a refused batch comes back and is not undone',
   await rejected.dialog.getByText('Add a page 25', {exact: true}).waitFor();
   assert.equal(rejected.closed.size, 25);
   await rejected.dialog.getByText('Undo', {exact: true}).click();
+  await rejected.dialog.getByText('Undone: 25 changes rejected').waitFor();
   await rejected.dialog.getByText('Accept all 26').waitFor();
   await rejected.dialog.getByText('Redo', {exact: true}).waitFor();
   assert.equal(rejected.closed.size, 0);
