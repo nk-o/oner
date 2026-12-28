@@ -1650,10 +1650,11 @@ button.s-rule:hover { background: var(--fill1); }
 .x-map .m-sum { flex-wrap: wrap; }
 .x-map .l-path { flex-wrap: wrap; }
 .x-map .l-path .l-back { flex: none; }
+.x-map .m-name:focus-visible { outline: none; } .x-map :is(.m-part,.l-group):has(> .m-name:focus-visible) { outline: 2px solid #6b54b5; outline-offset: 1px; }
 .x-map .m-name::after { content: ''; position: absolute; inset: 0; border-radius: 18px; }
 .x-map :is(.m-line,.m-more) { position: relative; }
-.x-map .m-line { display: flex; align-items: center; gap: 2px; }
-.x-map .m-line > .o-act { color: #5b46a6; }
+/* Without the sidebar the picked task opens from its own line, which keeps room for that so that its words stay. */
+.x-map .m-line[data-alone] { padding-right: 36px; } .x-map .m-line > .o-act { position: absolute; top: 0; right: 0; color: #5b46a6; }
 .x-map .m-col > h2 { min-height: 20px; }
 .x-map .m-col > h2:empty { display: none; }
 .x-map :is(.l-side,.l-near,.l-frame header > div,.l-groups,.l-path button) { min-width: 0; }
@@ -1694,7 +1695,7 @@ button.s-rule:hover { background: var(--fill1); }
 @container map (max-width: 960px) { .x-map .m-board { column-gap: 24px; } .x-map .l-board { column-gap: 30px; grid-template-columns: minmax(0, 190px) minmax(0, 400px) minmax(0, 190px); } }
 @container map (max-width: 780px) { .x-map .m-board { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 14px; } .x-map :is(.m-board, .l-board) > svg { display: none; } .x-map .l-board { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; } .x-map .l-frame { grid-column: 1 / -1; order: -1; } }
 @container map (max-width: 520px) { .x-map :is(.m-board, .l-board) { grid-template-columns: minmax(0, 1fr); max-width: 100%; } }
-@media (max-width: 760px) { .x-map :is(.m-task,.m-more,.l-path button) { min-height: 38px; } .x-map .m-task { padding-block: 9px; } .x-map .m-line > .o-act { width: 38px; height: 38px; } }
+@media (max-width: 760px) { .x-map :is(.m-task,.m-more,.l-path button) { min-height: 38px; } .x-map .m-task { padding-block: 9px; } .x-map .m-line[data-alone] { padding-right: 40px; } .x-map .m-line > .o-act { width: 38px; height: 38px; } }
 @media (prefers-reduced-motion: reduce) { .x-map * { transition: none !important; } }
 
 /* Features */
@@ -1718,11 +1719,9 @@ button.s-rule:hover { background: var(--fill1); }
 @container center (max-width: 620px) { .x-center .c-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .x-center .c-found > button { flex-wrap: wrap; row-gap: 1px; } .x-center .c-found > button > small { flex-basis: 100%; padding-left: 32px; } }
 @container center (max-width: 380px) { .x-center .c-tile p { display: none; } .x-center .c-hero h1 { font-size: 27px; line-height: 33px; } }
 
-.o-touches { display: flex; align-items: center; gap: 6px; }
-/* The row's actions cover only what stands after the signs, so their names stay in reach. */
-.o-row .o-touches { visibility: visible; }
-.o-touches + small { min-width: 48px; text-align: right; }
-.o-wall .o-touches { display: none; }
+.o-touches { flex: none; display: flex; align-items: center; gap: 6px; height: 22px; margin-top: 10px; font-size: 13.5px; color: var(--quiet2); }
+.o-touches > span { display: grid; }
+.o-touches + .o-end { min-width: 74px; }
 @container main (max-width: 650px) { .o-touches { display: none; } }
 .o-unpart { margin-bottom: 18px; gap: 8px; }
 .o-section > h2 a:has(.i) { min-width: 0; overflow-wrap: anywhere; }

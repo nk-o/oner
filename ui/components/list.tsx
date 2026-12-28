@@ -72,7 +72,7 @@ export function carry(event: DragEvent<HTMLElement>, type: string, id: string, n
 let anchor = '';
 // The type, the title, and at the end only what this list needs. The type turns into a check for picking several.
 // With `order` rows take each other's place; with `loose` the section around them takes the one dropped.
-export function Row({item, end, order, loose, plain, home}: {item: RecordItem; end?: ReactNode; order?: boolean; loose?: boolean; plain?: boolean; home?: boolean}) {
+export function Row({item, signs, end, order, loose, plain, home}: {item: RecordItem; signs?: ReactNode; end?: ReactNode; order?: boolean; loose?: boolean; plain?: boolean; home?: boolean}) {
   const {chosen, choose, toNext, patch, reorder, next, isNext, canEdit, writer} = useDesk();
   const {item: opened} = useProjects();
   const id = recordKey(item), on = chosen.has(id), editable = canEdit(item);
@@ -104,7 +104,7 @@ export function Row({item, end, order, loose, plain, home}: {item: RecordItem; e
     {editable && !plain ? <button type="button" className="o-pick" aria-pressed={on} aria-label={'Select ' + item.title} onClick={pick}>
       <Art item={item}/><b><Check size={15} strokeWidth={2.6}/></b></button> : <span className="o-pick"><Art item={item}/></span>}
     <a href={recordPath(item)} aria-description={item.visibleTo ? onlyMe : undefined}><span>{item.title}</span></a>
-    {!plain && <SubtaskCount item={item}/>}
+    {!plain && <SubtaskCount item={item}/>}{signs}
     <span className="o-end">{item.agentActivity && <small>Agent</small>}{home && <Place item={item}/>}{end}
       {!plain && others && <span role="img" aria-label={others} title={others}><Initial name={others} scope={item.scope}/></span>}</span>
     {editable && <span className="o-acts">
