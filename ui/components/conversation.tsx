@@ -1,46 +1,74 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ArrowDown, MessagesSquare } from 'lucide-react';
-import { chatPath, draftKey, readDraft, replyCount, useChat, writeDraft, type ChatDraft, type History, type Message, type Room } from './chat-data';
-import { ChatComposer, ChatFeed } from './chat-feed';
+import { chatPath, draftKey, foreseen, readDraft, recall, remember, replyCount, useChat, writeDraft, type ChatDraft, type History, type Message, type Room } from './chat-data';
+import { ChatComposer, ChatFeed, type Actions } from './chat-feed';
 import { CreateFromMessage } from './chat-task';
-import { Modal, Refused, sending, useHeight, useSend } from './controls';
+import { Modal, sending, useHeight } from './controls';
 import { useDesk } from './desk';
 import { useProjects } from './model';
 import { desktop } from './settings-desktop';
 import { useHeld } from './sheet';
-import { navigate } from './store';
+import { navigate, type Refusal } from './store';
 
 type Cursor = {before?: number; after?: number; around?: number};
 const bottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+type Mark = {message: number; emoji?: string; on: boolean};
+function marked(item: Message, {message, emoji, on}: Mark, member: string): Message {
+  if (item.id !== message) return item;
+  if (!emoji) return {...item, saved: on};
+  const others = (item.reactions[emoji] ?? []).filter(p => p !== member);
+  return {...item, reactions: {...item.reactions, [emoji]: on ? [...others, member] : others}};
+}
 
 export function Conversation({room, target, thread, beside, active}: {room: Room; target?: number; thread?: number; beside?: number; active: boolean}) {
-  const {call, member, refresh, scope, version} = useChat(), {copy, show} = useDesk(), {cloudUrl} = useProjects();
+  const {call, member, refresh, scope, version, outgoing, box} = useChat(), {copy, show} = useDesk(), {cloudUrl} = useProjects();
   const key = draftKey(version, room.id, thread);
-  const [draft, edit] = useState(() => readDraft(key)), {busy, error, send} = useSend({aside: true});
+  const [draft, edit] = useState(() => readDraft(key));
   const [create, open] = useState<Message>(), asked = useHeld(!!create, create), unread = useRef(thread ? undefined : room.firstUnread);
   const [page, set] = useState<History>(), [loading, wait] = useState(false);
-  const [failure, fail] = useState<{message: string; cursor: Cursor; updating: boolean}>();
+  // What was seen here before, or the message a thread starts with, stands until the page has come.
+  const [early] = useState((): History | undefined => {
+    const known = target ? undefined : recall(key), root = thread && !known && recall(draftKey(version, room.id))?.messages.find(m => m.id === thread);
+    return known ?? (root ? {root, messages: [], older: false, newer: false} : undefined);
+  });
+  const [failure, fail] = useState<{message: string; cursor: Cursor; updating: boolean; lost: boolean}>();
   const [away, stay] = useState(false), feed = useRef<HTMLDivElement>(null), end = useRef(true), write = useRef<HTMLDivElement>(null);
   const parked = useRef<{page?: History; top: number; revision: number} | null>(null);
   const previousRoot = useRef(beside);
   const jump = useRef(false), reached = useRef(0);
   const request = useRef<AbortController | null>(null), revision = useRef(-1), read = useRef(0);
   // Commit the position with the page. The previous page's resize observer may still run until then.
-  const [position, moveTo] = useState<{target: number | 'end'} | {top: number; height?: number}>();
+  const [position, moveTo] = useState<{target: number | 'end'} | {top: number; height?: number} | undefined>(() => early && unread.current ? {target: unread.current} : undefined);
   const placed = useRef<typeof position>(undefined);
-  const pending = useRef(new Set<string>());
+  // The row being read and where it stands, so that nothing above it moves it.
+  const anchor = useRef<{row: Element; top: number}>(undefined);
+  // Reactions and saves shown before the server has them, and how many it has taken: a page asked for before that is out of date.
+  const marks = useRef(new Map<string, Mark>()), taken = useRef(0), [marking, redraw] = useReducer((n: number) => n + 1, 0);
+  const settled = useRef<string[]>([]);
   const last = page?.messages.at(-1)?.id ?? 0;
   const info = page?.root?.threadInfo, stream = thread ? info : room;
   const newer = last < (stream?.latest ?? 0);
   useHeight(thread ? '--write-thread' : '--write', write);
+  const view = page ?? early, going = !view?.newer || loading && jump.current;
+  // What waits is drawn after the page and never becomes part of it: a teammate may have written in between, which must not pass for read.
+  const {root, messages, waiting} = useMemo(() => {
+    const held = new Set(view?.messages.map(m => m.operation));
+    const waiting = going ? outgoing.filter(m => m.room === room.id && m.thread === thread && !held.has(m.operation)) : [];
+    const show = (item: Message) => [...marks.current.values()].reduce((m, mark) => marked(m, mark, member), item);
+    return {root: view?.root && show(view.root), messages: [...view?.messages ?? [], ...waiting].map(show), waiting};
+  }, [view, going, outgoing, marking, room.id, thread, member]);
+  const arrived = waiting.some(m => m.id), known = root?.threadInfo;
 
   async function load(cursor: Cursor = {}, updating = false) {
     request.current?.abort();
     const controller = request.current = new AbortController();
-    fail(undefined); wait(true);
+    const sent = box.list.filter(m => m.id && m.room === room.id && m.thread === thread).map(m => m.operation), before = taken.current;
+    wait(true);
     try {
-      const result: History = await call({action: 'history', room: room.id, thread, ...cursor}, controller.signal);
+      const result: History = await (foreseen(key, cursor) ?? call({action: 'history', room: room.id, thread, ...cursor}, controller.signal));
       if (controller.signal.aborted) return;
+      if (before !== taken.current) return void load(cursor, updating);
+      fail(undefined);
       const firstUnread = thread ? result.root?.threadInfo?.firstUnread : room.firstUnread;
       if (thread && !page) unread.current = firstUnread;
       if (!cursor.around && !cursor.before && !cursor.after) {
@@ -59,9 +87,11 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       const el = feed.current!;
       if (cursor.before) moveTo({top: el.scrollTop, height: el.scrollHeight});
       else if (cursor.after) moveTo({top: el.scrollTop});
-      else if (!updating) moveTo({target: cursor.around ?? 'end'});
+      else if (!updating) moveTo(!page && early && !cursor.around && !end.current ? {top: el.scrollTop} : {target: cursor.around ?? 'end'});
       else if (end.current && !page?.newer) moveTo({target: 'end'});
       if (!cursor.before && !cursor.after) revision.current = room.revision;
+      // This page reaches the end, so a message sent before it was asked for is in it, or gone.
+      if (!result.newer && !cursor.before && !(updating && cursor.around)) settled.current = sent;
       set(previous => {
         if (!previous) return result;
         if (cursor.before) return {...previous, root: result.root, messages: [...result.messages, ...previous.messages], older: result.older};
@@ -78,7 +108,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         return {...result, older: previous.older, messages: [...previous.messages.slice(0, cut), ...result.messages]};
       });
     } catch (error) {
-      if (!controller.signal.aborted) fail({message: (error as Error).message, cursor, updating});
+      if (!controller.signal.aborted) fail({message: (error as Error).message, cursor, updating, lost: !(error as Refusal).status});
     } finally {
       if (request.current === controller) { request.current = null; wait(false); }
     }
@@ -109,21 +139,34 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         return;
       }
     }
+    if (target && page?.messages.some(m => m.id === target)) {
+      request.current?.abort();
+      return moveTo({target});
+    }
     void load({around: target ?? beside ?? (!page ? unread.current : undefined)});
   }, [target, beside]);
+  useEffect(() => {
+    if (!page) return;
+    remember(key, page);
+    box.drop([...settled.current, ...page.messages.map(m => m.operation)]);
+    settled.current = [];
+  }, [page]);
   useLayoutEffect(() => {
     if (thread && matchMedia('(hover: hover)').matches) feed.current?.parentElement?.querySelector('textarea')?.focus({preventScroll: true});
     return () => { request.current?.abort(); request.current = null; };
   }, []);
   useEffect(() => {
-    if (restoring || !active || !page || loading || failure || pending.current.size) return;
-    if (revision.current === room.revision && !(newer && end.current && !page.newer)) return;
+    if (restoring || !active || !page || loading || failure) return;
+    if (revision.current === room.revision && !arrived && !(newer && end.current && !page.newer)) return;
     if (page.newer || !end.current) {
-      if (beside || thread && last) void load({around: beside ?? last}, true);
+      if (arrived && last && !page.newer) void load({after: last});
+      else if (beside || thread && last) void load({around: beside ?? last}, true);
       return;
     }
     void load({}, true);
-  }, [room, active, loading, page, away, beside]);
+  }, [room, active, loading, page, away, beside, arrived]);
+  // The connection is back once the directory comes again.
+  useEffect(() => { if (failure?.lost && !loading) void load(failure.cursor, failure.updating); }, [room]);
 
   function acknowledge() {
     const through = reached.current;
@@ -135,6 +178,20 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     }).catch(() => {
       if (read.current === through) read.current = 0;
     });
+  }
+  const standing = (row: Element) => row.getBoundingClientRect().top - feed.current!.getBoundingClientRect().top;
+  /** The row that was pressed, or whose thread is open, and otherwise the first one in sight. */
+  function hold(row?: Element | null) {
+    const el = feed.current!, rows = el.querySelectorAll('[data-message]'), branched = beside && el.querySelector(`[data-message="${beside}"]`);
+    if (!row && branched && standing(branched) >= 0 && standing(branched) < el.clientHeight) row = branched;
+    let from = 0, to = rows.length - 1;
+    while (!row && from < to) {
+      const at = (from + to) >> 1;
+      if (standing(rows[at]) + rows[at].clientHeight > 0) to = at;
+      else from = at + 1;
+    }
+    row ??= rows[from];
+    anchor.current = row && {row, top: standing(row)};
   }
   function scroll() {
     const el = feed.current;
@@ -152,11 +209,11 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
   // A successful directory poll also retries an acknowledgement lost while offline.
   useEffect(() => { acknowledge(); }, [room]);
   useLayoutEffect(() => {
-    if (restoring || !active || !page) return;
+    if (restoring || !active || !view) return;
     const el = feed.current!;
     const report = () => {
       const visible = scroll();
-      desktop?.readingChat(version, room.id, thread, visible && !failure && !page.newer);
+      desktop?.readingChat(version, room.id, thread, visible && !failure && !!page && !page.newer);
     };
     const place = () => {
       if (!el.clientHeight) return report();
@@ -167,7 +224,9 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
         const row = el.querySelector<HTMLElement>(`[data-message="${p.target}"]`);
         row?.scrollIntoView({block: 'center'});
         if (row && p.target === target) row.animate({backgroundColor: ['#ece7fc', 'transparent']}, 1800);
-      } else if (p || end.current && !page.newer) el.scrollTop = el.scrollHeight;
+      } else if (p || end.current && going) el.scrollTop = el.scrollHeight;
+      else if (anchor.current?.row.isConnected) el.scrollTop += standing(anchor.current.row) - anchor.current.top;
+      if (p) hold();
       report();
     };
     place();
@@ -183,7 +242,7 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
       removeEventListener('blur', report);
       desktop?.readingChat(version, room.id, thread, false);
     };
-  }, [page, position, active, stream?.unread, away, failure, version]);
+  }, [view, position, active, stream?.unread, away, failure, version, waiting, marking]);
 
   function change(next: ChatDraft) {
     const value = {...next, operation: crypto.randomUUID()};
@@ -195,88 +254,77 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     // What was opened here does not come back, without its words, when the person does.
     if (!active) open(undefined);
     else if (!draft.text && !draft.task && !draft.reply) edit(readDraft(key));
-    const sent = (event: Event) => {
-      const operation = (event as CustomEvent<string>).detail;
-      edit(current => current.operation === operation ? readDraft(key) : current);
-    };
-    addEventListener('chat-sent', sent);
-    return () => removeEventListener('chat-sent', sent);
   }, [active]);
   function submit(mentions: string[]) {
-    const address = location.href;
-    void send(async () => {
-      await call({action: 'send', room: room.id, thread, operation: draft.operation, text: draft.text.trim(), task: draft.task, replyTo: draft.reply?.id, mentions});
-      // The user may already be typing a different message after coming back to this room.
-      if (readDraft(key).operation === draft.operation) sessionStorage.removeItem(key);
-      dispatchEvent(new CustomEvent('chat-sent', {detail: draft.operation}));
-      void refresh();
-      if (!feed.current || location.href !== address) return;
-      parked.current = null;
-      edit(readDraft(key));
-      // A teammate can post between the last poll and this send. Only mark a contiguous
-      // server page read, never a local append that could skip their message.
-      if (target) navigate(chatPath(room.id, undefined, thread));
-      else void load();
-    });
+    const {text, task, reply, operation} = draft, previous = messages.at(-1)?.createdAt ?? '', now = new Date().toISOString();
+    box.send({id: 0, room: room.id, thread, operation, author: member, text: text.trim(), task, mentions, reactions: {}, saved: false,
+      // A clock that is behind must not take the message out of its burst, or put it into yesterday.
+      createdAt: now > previous ? now : previous, ...(reply && {replyTo: reply.id, quote: {author: reply.author, text: reply.text}})});
+    change({text: '', operation: ''});
+    if (target || page?.newer) latest();
+    parked.current = null;
+    moveTo({target: 'end'});
   }
 
   async function toggle(m: Message, emoji?: string) {
-    const id = m.id + ':' + (emoji ?? 'save');
-    if (pending.current.has(id)) return;
-    const on = emoji ? !m.reactions[emoji]?.includes(member) : !m.saved;
-    function apply(value: boolean) {
-      const update = (item: Message) => {
-        if (item.id !== m.id) return item;
-        if (!emoji) return {...item, saved: value};
-        const list = (item.reactions[emoji] ?? []).filter(p => p !== member);
-        if (value) list.push(member);
-        return {...item, reactions: {...item.reactions, [emoji]: list}};
-      };
-      set(old => old && {...old, root: old.root && update(old.root), messages: old.messages.map(update)});
-    }
-    pending.current.add(id);
-    apply(on);
+    const id = m.id + ':' + (emoji ?? ''), running = marks.current.has(id);
+    marks.current.set(id, {message: m.id, emoji, on: emoji ? !m.reactions[emoji]?.includes(member) : !m.saved});
+    redraw();
+    // The one on its way sends the last choice after its own.
+    if (running) return;
     try {
-      await call({action: emoji ? 'react' : 'save', room: room.id, message: m.id, emoji, on});
+      for (let sent: Mark | undefined; sent !== marks.current.get(id);) {
+        const mark = sent = marks.current.get(id)!;
+        await call({action: emoji ? 'react' : 'save', room: room.id, message: m.id, emoji, on: mark.on});
+        taken.current++;
+        set(old => old && {...old, root: old.root && marked(old.root, mark, member), messages: old.messages.map(item => marked(item, mark, member))});
+      }
       void refresh();
-    } catch (error) {
-      apply(!on);
-      show({text: (error as Error).message, alert: true});
-    } finally { pending.current.delete(id); }
+    } catch (error) { show({text: (error as Error).message, alert: true}); }
+    marks.current.delete(id);
+    redraw();
   }
   function latest() {
     parked.current = null;
     jump.current = true;
+    const tail = page?.newer ? recall(key) : page;
+    if (tail) { set(tail); moveTo({target: 'end'}); }
     if (target) navigate(chatPath(room.id, undefined, thread));
     else void load();
   }
-  const actions = {
-    scope, create: open, react: toggle, save: (m: Message) => void toggle(m),
-    copy: (m: Message) => void copy((cloudUrl || location.origin) + chatPath(room.id, m.id, m.thread), 'Message link copied'),
-    reply: (m: Message) => { if (busy) return; change({...draft, reply: m}); feed.current?.parentElement?.querySelector('textarea')?.focus(); },
-    jump: (id: number) => id === target ? load({around: id}) : navigate(chatPath(room.id, id, thread)),
+  // The feed is drawn only when its messages change, not with every letter typed under it.
+  const actions = useRef<Actions>(null!);
+  actions.current = {
+    create: open, react: toggle, save: m => void toggle(m), retry: m => box.send({...m, createdAt: new Date().toISOString()}), drop: m => box.drop([m.operation]),
+    copy: m => void copy(m.text, 'Text copied'),
+    link: m => void copy((cloudUrl || location.origin) + chatPath(room.id, m.id, m.thread), 'Message link copied'),
+    reply: m => { change({...draft, reply: m}); feed.current?.parentElement?.querySelector('textarea')?.focus(); },
+    // The message a thread starts with quotes one of the room.
+    jump: ({replyTo: id, thread: feed}) => feed !== thread || id !== target ? navigate(chatPath(room.id, id, feed)) : messages.some(m => m.id === id) ? moveTo({target: id!}) : void load({around: id}),
   };
   return <>
-    <div className="o-chat-scroll" ref={feed} onScroll={() => {
+    <div className="o-chat-scroll" ref={feed} onPointerDownCapture={({target}) => hold((target as Element).closest('[data-message]'))} onScroll={() => {
       const wasAway = !end.current;
+      hold();
       scroll();
-      if (wasAway && end.current && page?.newer && !loading && last) void load({after: last});
+      if (loading || failure || !page) return;
+      if (wasAway && end.current && page.newer && last) void load({after: last});
+      else if (page.older && feed.current!.scrollTop < 400 && !end.current) void load({before: page.messages[0].id});
     }}>
       <div className="o-chat-history">
-        {page?.root && <><ChatFeed {...actions} messages={[page.root]} root jump={id => navigate(chatPath(room.id, id))}/>
-          <div className="o-chat-date o-chat-count">{info ? replyCount(info.count) : 'No replies yet'}</div></>}
-        {page?.older && <button className="o-chip" disabled={loading} onClick={() => void load({before: page.messages[0].id})}>Earlier messages</button>}
-        {page ? page.messages.length ? <ChatFeed {...actions} messages={page.messages} firstUnread={unread.current} beside={beside}/>
-          : !thread && <div className="o-chat-empty"><MessagesSquare size={28}/><p>{room.peer ? `Start a conversation with ${room.name}` : 'No messages yet'}</p></div>
-          : !failure && <div className="o-chat-empty" role="status">Loading messages…</div>}
-        {page?.newer && <button className="o-chip" disabled={loading} onClick={() => void load({after: last})}>Later messages</button>}
+        {root && <><ChatFeed scope={scope} actions={actions} messages={[root]} root/>
+          <div className="o-chat-date o-chat-count">{known || messages.length ? replyCount((known?.count ?? 0) + waiting.filter(m => !m.failed).length) : 'No replies yet'}</div></>}
+        {view?.older && <button className="o-chip" onClick={() => { if (page) void load({before: page.messages[0].id}); }}>Earlier messages</button>}
+        {!!messages.length && <ChatFeed scope={scope} actions={actions} messages={messages} firstUnread={unread.current} beside={beside}/>}
+        {!messages.length && !root && (page ? <div className="o-chat-empty"><MessagesSquare size={28}/><p>{room.peer ? `Start a conversation with ${room.name}` : 'No messages yet'}</p></div>
+          : !failure && <div className="o-chat-empty" role="status">Loading messages…</div>)}
+        {view?.newer && <button className="o-chip" onClick={() => { if (page) void load({after: last}); }}>Later messages</button>}
       </div>
     </div>
     <div className="o-chat-write" ref={write}>
-      {(away || page?.newer || page && newer) && <button type="button" className="o-chip o-chat-latest" onClick={latest}><ArrowDown size={15}/>{newer && stream?.unread ? 'New messages' : 'Jump to latest'}</button>}
-      {failure && <div role="alert">{failure.message}<button onClick={() => void load(failure.cursor, failure.updating)}>Retry</button>{target && <button onClick={latest}>Latest messages</button>}</div>}
-      <Refused error={error}/>
-      <ChatComposer room={room} thread={thread} scope={scope} draft={draft} change={change} busy={busy || !!thread && !page} submit={submit}/>
+      {(away || page?.newer) && <button type="button" className="o-chip o-chat-latest" onClick={latest}><ArrowDown size={15}/>{newer && stream?.unread ? 'New messages' : 'Jump to latest'}</button>}
+      {failure && <div role="alert">{failure.message}<button disabled={loading} onClick={() => void load(failure.cursor, failure.updating)}>Retry</button>{target && <button onClick={latest}>Latest messages</button>}</div>}
+      <ChatComposer room={room} thread={thread} scope={scope} draft={draft} change={change} submit={submit}/>
     </div>
     <Modal title="Create task" open={active && !!create} onClose={() => { if (!sending()) open(undefined); }}
       finalFocus={() => { const row = feed.current?.querySelector<HTMLElement>(`[data-message="${asked?.id}"]`); return row?.querySelector<HTMLElement>('button[aria-label="Message actions"]') ?? row; }}>{create && <CreateFromMessage message={create} thread={thread} room={room} close={() => open(undefined)}/>}</Modal>

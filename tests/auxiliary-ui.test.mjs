@@ -250,7 +250,7 @@ test('a channel name and a task title in chat survive an accidental dismissal un
       await row.hover();
       await row.getByRole('button', { name: 'Message actions' }).click();
     }
-    await page.getByRole('button', { name: action, exact: true }).click();
+    await page.getByRole(action === 'Create task' ? 'menuitem' : 'button', { name: action, exact: true }).click();
     await field.fill('Outdoor planting');
     await page.keyboard.press('Escape');
     await page.mouse.click(20, 20);
