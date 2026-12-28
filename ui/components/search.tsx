@@ -1,11 +1,14 @@
-import { ArrowDown, ArrowUp, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Redo2, Undo2, X } from 'lucide-react';
 import { Icon } from './icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { archived, clean, completed, current, participants, placePath, projectSearchText, recordKey, resource, useProjects, type RecordItem } from './model';
 import { Initial, ItemRow, ProjectRow } from './rows';
 import { searchWords, titleFirst } from '../project-model.mjs';
+import { useBeside } from './beside';
 import { letterOf } from './choose';
 import { Modal, overlaid } from './controls';
+import { useDesk } from './desk';
+import { useSheetButton } from './sheet';
 import { useShelf } from './shelf';
 
 // Everything a record is found by, joined once and kept as long as the record.
@@ -18,7 +21,8 @@ function textOf(i: RecordItem, people: (scope?: string) => string[]) {
 }
 
 export function Search() {
-  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects(), {stays} = useShelf();
+  const {items,projects,roster,workspaces,workspace,personSuffix,account,me} = useProjects(), {stays} = useShelf(), {sheet, lower} = useBeside();
+  const {commands} = useDesk();
   const [open,setOpen] = useState(false);
   const [query,setQuery] = useState('');
   const [selected,setSelected] = useState('');
@@ -27,6 +31,8 @@ export function Search() {
   const [list, setList] = useState<HTMLDivElement | null>(null);
   function show() {
     if (stays()) return;
+    // Details in a sheet give way to it.
+    if (sheet) lower();
     setQuery('');
     setSelected('');
     setDrawn(30);
@@ -37,7 +43,7 @@ export function Search() {
       if (event.isComposing || !(event.ctrlKey || event.metaKey) || letterOf(event) !== 'k') return;
       event.preventDefault();
       if (open) document.querySelector<HTMLInputElement>('.dialog input')?.select();
-      else if (!overlaid()) show();
+      else if (!overlaid('[role=dialog]:not(:has(> :is(.o-beside,.o-notes,.o-sorter))),.menu')) show();
     };
     document.addEventListener('keydown',shortcut);
     return () => document.removeEventListener('keydown',shortcut);
@@ -63,7 +69,24 @@ export function Search() {
     left -= records.length;
     if (shown.length) groups.push(<section key={title}><h2>{title}</h2>{shown.map(render)}</section>);
   }
+  function actions() {
+    const mac = navigator.platform.includes('Mac');
+    group('Actions', (['undo', 'redo'] as const).filter(key => commands[key] && key.startsWith(term)), key => {
+      const action = commands[key]!, undo = key === 'undo';
+      return <button key={key} type="button" className="row" value={key} onClick={event => {
+        // Enter leaves focus in the search box until the dialog unmounts. Release it for the next shortcut.
+        event.currentTarget.focus();
+        setOpen(false);
+        action.run();
+      }}>
+        {undo ? <Undo2 size={20}/> : <Redo2 size={20}/>}
+        <span className="name"><span>{undo ? 'Undo' : 'Redo'} · {action.text}</span><kbd>{mac ? undo ? '⌘ Z' : '⇧ ⌘ Z' : undo ? 'Ctrl Z' : 'Ctrl Shift Z'}</kbd></span>
+      </button>;
+    });
+  }
   if (open) {
+    const command = term === 'undo' || term === 'redo';
+    if (command) actions();
     const render = (i:typeof items[number]) => <ItemRow key={recordKey(i)} item={i} context found={foundIn(i)}/>;
     const exact = term && items.filter(i => i.id.toLowerCase() === term || i.uuid.toLowerCase() === term);
     if (exact && exact.length) { group('Records',exact.filter(i => !archived(i)),render); group('Archive',exact.filter(archived),render); }
@@ -86,19 +109,22 @@ export function Search() {
         group('Archive',found.filter(archived),render);
       }
     }
+    if (!command) actions();
   }
   const more = () => { if (term && left < 0) setDrawn(drawn + 60); };
+  const results = () => [...(list?.querySelectorAll<HTMLAnchorElement | HTMLButtonElement>('a,button.row') ?? [])];
+  const id = (row: HTMLAnchorElement | HTMLButtonElement) => row instanceof HTMLAnchorElement ? row.href : row.value;
   useEffect(() => {
-    const rows = [...(list?.querySelectorAll('a') ?? [])];
-    const active = rows.find(row => row.href === selected) ?? rows[0];
+    const rows = results();
+    const active = rows.find(row => id(row) === selected) ?? rows[0];
     for (const row of rows) row.classList.toggle('current',row === active);
     if (selected) active?.scrollIntoView({block:'nearest'});
-  },[list,selected,query,open,items,drawn]);
+  },[list,selected,query,open,items,drawn,commands.undo?.text,commands.redo?.text]);
   return <>
-    <button id="search" aria-label="Search" onClick={show}>
+    <button id="search" aria-label="Search" {...useSheetButton()} onClick={show}>
       <Icon name="search" size={20}/><kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
     </button>
-    <Modal title="Search projects" open={open} onClose={() => setOpen(false)}>
+    <Modal title="Search projects" headed open={open} onClose={() => setOpen(false)}>
       <div className="flex items-center">
         <input type="search" placeholder="Search all projects…" aria-label="Search projects" autoComplete="off"
           value={query} onChange={event => {
@@ -107,18 +133,19 @@ export function Search() {
           }} onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === 'Escape') { event.preventDefault(); setOpen(false); return; }
-            const rows = [...list!.querySelectorAll('a')];
+            const rows = results();
             if (!rows.length) return;
-            const index = Math.max(0,rows.findIndex(row => row.href === selected));
+            const index = Math.max(0,rows.findIndex(row => id(row) === selected));
             if (event.key === 'Enter') {
               event.preventDefault();
-              if (event.ctrlKey || event.metaKey) window.open(rows[index].href,'_blank','noopener');
-              else rows[index].click();
+              const row = rows[index];
+              if ((event.ctrlKey || event.metaKey) && row instanceof HTMLAnchorElement) window.open(row.href,'_blank','noopener');
+              else if (!event.repeat) row.click();
             }
             if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
             event.preventDefault();
             if (event.key === 'ArrowDown' && index > rows.length - 6) more();
-            setSelected(rows[(index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].href);
+            setSelected(id(rows[(index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length]));
           }}/>
         <button aria-label="Close search" onClick={() => setOpen(false)}><X size={18}/></button>
       </div>

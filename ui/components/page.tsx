@@ -1,19 +1,21 @@
 // A record on a page of its own: one line of actions, its text in the middle, and at the edge of the window a sidebar that says
 // what it is, where it stands and what it led to. Where the window has no room for both, the sidebar comes over the text.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { closed, isDocument } from '../project-model.mjs';
 import { InBeside, useBeside } from './beside';
 import { Does, oddities, PartOf, Text, Waiting } from './card';
 import { Chip } from './choose';
-import { overlaid, Tip } from './controls';
+import { overlaid, single, Tip } from './controls';
 import { idle, useDesk } from './desk';
 import { CopyPrompt, useLinks } from './detail';
+import { TaskTabs, useTaskTabs } from './discussion';
 import { useFields, type Field, type Fields } from './fields';
-import { Ring } from './glyphs';
+import { Glyph, Ring, Sign } from './glyphs';
 import { RowMenu } from './menu';
-import { opened, place, tabs, useProjects, type RecordItem } from './model';
+import { chatPage, opened, place, tabs, useProjects, type RecordItem } from './model';
 import { Dates, Imported, Latest, Now, Outline, Private, reach, scroller, Ties, useHeadings, useOutOfSight } from './overview';
+import { pathName, type Branch } from './parts';
 import { Art, Kind } from './rows';
 import { leave, usePanel } from './store';
 import { Unsaved } from './unsaved';
@@ -52,12 +54,12 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     if (!open && !previous) return;
     press.current.moved = press.current.pointer;
     if (open) {
-      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
+      const {pointer, line} = press.current, link = line ? null : document.activeElement?.closest<HTMLElement>('.o-page a,.o-chat-card') ?? document.querySelector<HTMLElement>('body:has(.o-sheet[data-open]) .o-page [data-popup-open]') ?? document.querySelector<HTMLElement>('.o-page .o-row[data-current] > a');
       if (!previous && (link || line)) from.current = {link, line, record: link?.closest<HTMLElement>('[data-record]')?.dataset.record, keyboard: !pointer};
       const node = box.current!;
       node.style.setProperty('--gutter', (node.offsetWidth - node.clientWidth) / 2 + 'px');
       node.toggleAttribute('data-keys', !press.current.pointer);
-      text.current = node.querySelector('article') ?? node;
+      text.current = node.querySelector('article:not([hidden])') ?? node;
       // A sidebar that lies over the page and led here holds the page back until it has gone.
       node.closest<HTMLElement>('.o-main')!.inert = false;
       text.current.focus({preventScroll: true});
@@ -72,7 +74,7 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
     // A folded question changes its link back to a button; a row may also have moved to another section.
     if (back) {
       // A sidebar that lay over the list has gone, and its button brings it back.
-      const line = back.line && again(back.line), beside = line?.closest('[inert]') ? document.querySelector<HTMLElement>('.o-toggle') : line;
+      const line = back.line && again(back.line), beside = back.line && (!line || line.closest('[inert]')) ? document.querySelector<HTMLElement>('.o-toggle') : line;
       const link = beside ?? (back.link?.isConnected || !back.record ? back.link : document.querySelector<HTMLElement>(`.o-page [data-record="${CSS.escape(back.record)}"] :is(a,.o-name)`));
       const row = link?.closest<HTMLElement>('.o-row');
       if (row) {
@@ -88,15 +90,16 @@ export function RecordPage({page, children}: {page: string; children: ReactNode}
   // The article replaces its skeleton. Keep the scroll keys on it unless the person has moved on to another control.
   useLayoutEffect(() => {
     const node = box.current, before = text.current;
-    if (!node || !before || before !== node && before.isConnected) return;
-    const next = node.querySelector('article') ?? node;
+    if (!node || !before || before !== node && before.isConnected && !before.hidden) return;
+    const next = node.querySelector<HTMLElement>('article:not([hidden])') ?? node;
     if (next !== before && (document.activeElement === document.body || document.activeElement === before)) next.focus({preventScroll: true});
     text.current = next;
   });
   useEffect(() => {
     if (!open) return;
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !overlaid() && !(event.target as Element).closest?.('input,textarea,[contenteditable],.toolbar')) leave(item);
+      if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented || overlaid()) return;
+      if (!(event.target as Element).closest?.('input,textarea,[contenteditable],.toolbar')) leave(item);
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
@@ -130,9 +133,20 @@ function Identity({item, fields, stand, editable}: {item: RecordItem; fields: Fi
     {odd && <small>{odd}</small>}<Private item={item}/></div>;
 }
 
-function Facts({item, fields, editable}: {item: RecordItem; fields: Fields; editable: boolean}) {
-  const {subtasks, items} = useProjects(), headings = useHeadings(item), far = useOutOfSight(item), paper = isDocument(item.kind);
+function Facts({item, fields, editable, focus}: {item: RecordItem; fields: Fields; editable: boolean; focus: ReturnType<typeof useTaskTabs>}) {
+  const {patch} = useDesk(), {about, touches, add} = fields;
+  const {subtasks, items, projectFor} = useProjects(), headings = useHeadings(item), far = useOutOfSight(item), paper = isDocument(item.kind);
   const parts = subtasks(item), ready = parts.filter(closed).length;
+  function showParts() {
+    focus.select(false);
+    requestAnimationFrame(() => reach(document.querySelector('.o-task .subtask-list')));
+  }
+  function drop(event: MouseEvent<HTMLElement>, part: Branch) {
+    const box = event.currentTarget.closest('.o-box')!, at = touches.indexOf(part);
+    single(event);
+    void patch([item], {parts: [about!.value, ...touches.filter(other => other !== part).map(other => other.id)]}, 'Part removed');
+    requestAnimationFrame(() => box.querySelectorAll<HTMLElement>('button')[at]?.focus({preventScroll: true}));
+  }
   const planned = item.plan ? items.filter(i => i.plan === item.plan && i.project === item.project && !isDocument(i.kind)) : [];
   // On a document a status, a priority and an assignee are rare, so they show once they say something. The plan does everywhere.
   const says = (f: Field) => f === fields.status ? paper && !idle(item) : !!f.value || !paper && f !== fields.plan;
@@ -140,13 +154,18 @@ function Facts({item, fields, editable}: {item: RecordItem; fields: Fields; edit
   const shown = useRef(new Set<string>()).current;
   const rows = [fields.status, fields.priority, fields.assignee, fields.project, fields.plan].flatMap(f => f && (shown.has(f.key) || says(f) && shown.add(f.key)) ? f : []);
   // The text of a team record comes a moment after the rest. What is made of it, and what stands below that, waits for it, so no line moves.
-  const unread = usePanel(state => state.unread), late = item.shared && !item.whole && !unread;
+  const unread = usePanel(state => state.unread), unreachable = usePanel(state => state.lost), late = item.shared && !item.whole && !unread;
   return <>
     {item.working && <section><div className="o-box"><Now working={item.working}/></div></section>}
     {paper && headings.length > 1 && <section><h3>Contents</h3><div className="o-box"><Outline list={headings}/></div></section>}
     {!(late && paper) && <section><div className="o-box">{rows.map(field => editable ? <Chip key={field.key} field={field} end={field.key === 'plan' && planned.length > 1 && planned.filter(closed).length + ' of ' + planned.length}/> : <Fact key={field.key} field={field}/>)}
-      {!!parts.length && <button type="button" className="o-line-fact" onClick={() => reach(document.querySelector('.o-task .subtask-list'))}><Ring done={ready / parts.length}/><span>Subtasks</span><small>{ready} of {parts.length}</small></button>}</div></section>}
-    {!late && <>{far && !item.question && <section><h3>Last comment</h3><div className="o-box"><Latest item={item}/></div></section>}
+      {about && (editable ? <Chip field={about} named/> : <span className="o-line-fact">{about.icon}<span>Part</span><small>{about.text}</small></span>)}
+      {!about && !!projectFor(item.project)?.mapped && !unreachable && <span className="o-line-fact"><Sign/><span>Part</span></span>}
+      {!!parts.length && <button type="button" className="o-line-fact" onClick={showParts}><Ring done={ready / parts.length}/><span>Subtasks</span><small>{ready} of {parts.length}</small></button>}</div></section>}
+    {about && (!!touches.length || editable && add) && <section><h3>Also touches</h3><div className="o-box">{touches.map(p => <div key={p.id} className="o-line-fact" title={pathName(p)}><Sign part={p}/><span>{p.name}{p.parent && <small>{p.path.at(-2)!.name}</small>}</span>
+      {editable && <button className="o-act" aria-label={'Remove ' + p.name} onClick={event => drop(event, p)}><Glyph name="none"/></button>}</div>)}
+      {editable && add && <Chip field={add}/>}</div></section>}
+    {!late && <>{!item.question && (paper ? far : !focus.discussing) && <Latest item={item} discuss={() => focus.select(true)}/>}
       <Ties item={item}/>
       <section className="o-last"><Dates item={item}/><Imported item={item}/></section></>}
   </>;
@@ -155,17 +174,19 @@ function Facts({item, fields, editable}: {item: RecordItem; fields: Fields; edit
 export function OnPage({item}: {item: RecordItem}) {
   const {canEdit} = useDesk(), {docked} = useBeside(), editable = canEdit(item);
   const fields = useFields([item]), paper = isDocument(item.kind), stand = paper ? fields.section : fields.status, gone = useGone(item);
+  const focus = useTaskTabs(paper);
   // The line has room for one of the two, so the status of a document takes the place of its section once it says something.
-  const alone = !docked && (paper && !idle(item) ? fields.status : stand), back = tabs[place.tab];
+  const alone = !docked && (paper && !idle(item) ? fields.status : stand), back = chatPage ? 'Chats' : tabs[place.tab];
   return <section className="o-task" aria-label={item.title}>
     <header className="o-lead" data-alone={!docked || undefined}>
       <button type="button" className="o-pill o-return" aria-label={'Back to ' + back} onClick={() => leave(item)}><ArrowLeft size={17}/><span>{back}</span></button>
       {!docked && <span className="o-id" title={oddities(item, editable) || undefined}>{editable ? <Chip className="o-type-chip" field={{...fields.kind, icon: <Kind kind={item.kind} size={22}/>}}/> : <Kind kind={item.kind} size={22}/>}<small>{item.id}</small><Private item={item} sign/></span>}
-      <span className="o-again" data-on={gone || undefined} aria-hidden="true">{item.title}</span>
+      <span className="o-again" data-on={gone && !focus.discussing || undefined} aria-hidden="true">{item.title}</span>
+      {!paper && <TaskTabs item={item} {...focus}/>}
       <span className="o-does"><Unsaved/>{alone && (editable ? <Chip className="o-stand" field={alone} arrow/> : <Fact className="o-stand" field={alone}/>)}
         <Does item={item}/>{!docked && <CopyPrompt item={item}/>}<RowMenu item={item} label="More actions" beside={docked}/></span>
     </header>
-    <PartOf item={item}/><Text item={item}/><Waiting item={item}/>
-    <InBeside><header><CopyPrompt item={item}/></header><Identity item={item} fields={fields} stand={stand} editable={editable}/><Facts item={item} fields={fields} editable={editable}/></InBeside>
+    {!focus.discussing && <PartOf item={item}/>}<Text item={item} discussing={focus.discussing}/><Waiting item={item}/>
+    <InBeside><header><CopyPrompt item={item}/></header><Identity item={item} fields={fields} stand={stand} editable={editable}/><Facts item={item} fields={fields} editable={editable} focus={focus}/></InBeside>
   </section>;
 }

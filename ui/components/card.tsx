@@ -5,6 +5,7 @@ import { closed, composerDraftVersion, homeBucket, isDocument } from '../project
 import { atEnd, single, useHeight } from './controls';
 import { open, useDesk, working } from './desk';
 import { Article, Comment } from './detail';
+import { Discussion } from './discussion';
 import { DraftCopy, useDraft } from './forms';
 import { Glyph, type GlyphName } from './glyphs';
 import { Replies } from './list';
@@ -28,9 +29,10 @@ export function CommentBox({item, start}: {item: RecordItem; start: ReactNode}) 
   useEffect(() => {
     if (!posted || !item.comments.some(c => c.id === posted)) return;
     const page = scroller();
-    page?.scrollTo({top: page.scrollHeight, behavior: 'smooth'});
+    if (isDocument(item.kind)) page?.scrollTo({top: page.scrollHeight, behavior: 'smooth'});
+    else page?.dispatchEvent(new Event('comment-posted'));
     setPosted('');
-  }, [posted, item.comments]);
+  }, [posted, item.comments, item.kind]);
   return <>{recovery}
     {(error || text && stale) && <small className="o-ask" role="alert">{error || 'The account changed. Copy your text and reload the page.'}</small>}
     <form ref={box} className="o-composer" onSubmit={async event => {
@@ -56,12 +58,10 @@ export function CommentBox({item, start}: {item: RecordItem; start: ReactNode}) 
     </form></>;
 }
 
-function Unread({item}: {item: RecordItem}) {
+function Unread() {
   const failed = usePanel(state => state.unread);
-  return <article tabIndex={-1} aria-busy={!failed}><h1>{item.title}</h1>{failed ?
-    <><p role="alert">Could not load the text.</p><button type="button" className="o-chip" onClick={() => void readAgain()}>Retry</button></> :
-    <div className="skeleton"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div>}
-    {!!item.comments.length && <div className="discussion">{item.comments.map(comment => <Comment key={comment.id} comment={comment} item={item}/>)}</div>}</article>;
+  return failed ? <><p role="alert">Could not load the text.</p><button type="button" className="o-chip" onClick={() => void readAgain()}>Retry</button></> :
+    <div className="skeleton" aria-busy="true"><span role="status" className="sr-only">Loading text…</span>{[92,84,61].map(width => <i key={width} style={{width: width + '%'}}/>)}</div>;
 }
 
 function Stale() {
@@ -94,8 +94,17 @@ export function PartOf({item}: {item: RecordItem}) {
   return main ? <a className="o-part" href={recordPath(main)}><span>Part of {main.title}</span><ChevronRight size={14}/></a> : null;
 }
 
-export const Text = ({item}: {item: RecordItem}) => <>{item.shared && !item.whole ? <Unread item={item}/> : <Article item={item}/>}
-  {item.shared && item.whole && <Stale/>}</>;
+export function Text({item, discussing}: {item: RecordItem; discussing: boolean}) {
+  const pending = item.shared && !item.whole, paper = isDocument(item.kind);
+  return <>
+    {pending ? !discussing && <article tabIndex={-1} {...!paper && {id: 'task-text', role: 'tabpanel', 'aria-labelledby': 'task-tab'}}>
+      <h1>{item.title}</h1><Unread/>
+      {paper && !!item.comments.length && <div className="discussion">{item.comments.map(comment => <Comment key={comment.id} comment={comment} item={item}/>)}</div>}
+    </article> : <Article item={item} hidden={discussing}/>}
+    {discussing && <Discussion item={item}>{pending && <Unread/>}</Discussion>}
+    {item.shared && item.whole && <Stale/>}
+  </>;
+}
 
 /** What waits above the input: a question from an agent with its answers. */
 export function Waiting({item}: {item: RecordItem}) {
@@ -103,6 +112,6 @@ export function Waiting({item}: {item: RecordItem}) {
   const footer = useRef<HTMLDivElement>(null);
   useHeight('--answers', footer, !!asks);
   return asks || item.readOnly ? <div ref={footer} className="o-under">
-    {asks && <div className="o-foot o-talk"><p className="o-bubble">{item.question!.text}</p><Replies item={item}/></div>}
+    {asks && <div className="o-foot o-talk"><p className="o-bubble">{item.question!.text}</p><Replies key={item.uuid} item={item}/></div>}
     {item.readOnly && <div className="o-foot"><DraftCopy item={item} surface="composer" label="Unsaved comment"/></div>}</div> : null;
 }

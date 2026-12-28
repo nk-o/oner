@@ -1,15 +1,18 @@
 // The project list. Its edge drags; past the smallest width it becomes a rail of logos at the same place.
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ChevronDown, CloudOff, Layers, Plus, StickyNote } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
+import { Act, LinkItem, Options } from './choose';
 import { useGroupWritable } from './about';
+import { ChatContext } from './chat-data';
 import { Modal, overlaid, Pop, Refused, single, Tip, useSend } from './controls';
-import { useDesk, useToastHeight } from './desk';
-import { agents, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
+import { useDesk } from './desk';
+import { Toast } from './dock';
+import { agents, chatPage, kept, placePath, projectSearchText, settingsPath, useProjects } from './model';
+import { useMedia } from './people';
 import { Initial } from './rows';
 import { Glyph } from './glyphs';
 import { Search } from './search';
-import { navigate, wake } from './store';
+import { navigate, usePanel, wake } from './store';
 import { Manage, NewProject } from './manage';
 import { Line, ProjectLine, seat, Sign, told, useMoreDrop, useOutDrop, useShelf, type Node } from './shelf';
 
@@ -78,15 +81,14 @@ function Me() {
   const {me, account, workspaceLabel} = useProjects(), {own} = useShelf();
   const [asked, ask] = useState<Asked>();
   const name = account?.name ?? me;
-  return <><Menu.Root modal={false}><Menu.Trigger className="o-me" aria-label="Settings and tools"><Initial name={name} scope={account?.scope}/><span>{name}</span></Menu.Trigger>
-    <Menu.Portal><Menu.Positioner className="overlay" side="top" align="start" sideOffset={6} collisionPadding={12}><Menu.Popup className="menu o-menu">
-      <Menu.LinkItem closeOnClick href={settingsPath()} className="option"><i className="o-ic"><Glyph name="settings"/></i><span>Settings</span></Menu.LinkItem>
+  return <><Options label={name || 'Settings and tools'} position={{side: 'top', align: 'start'}} trigger={<button type="button" className="o-me" aria-label="Settings and tools"><Initial name={name} scope={account?.scope}/><span>{name}</span></button>}>
+      <LinkItem href={settingsPath()}><i className="o-ic"><Glyph name="settings"/></i><span>Settings</span></LinkItem>
       {own.map(({scope, leads, back}) => { const team = workspaceLabel(scope) ?? 'the team'; return <Fragment key={scope}>
-        {leads && <Menu.Item className="option" onClick={() => ask({scope, what: 'share'})}><i className="o-ic"><Glyph name="team"/></i><span>Set my order for {team}</span></Menu.Item>}
-        {back && <Menu.Item className="option" onClick={() => ask({scope, what: 'reset'})}><i className="o-ic"><Glyph name="reopen"/></i><span>Back to {team}’s order</span></Menu.Item>}</Fragment>; })}
-      {account && <Menu.Item className="option" onClick={() => void wake()}><i className="o-ic"><Glyph name="refresh"/></i><span>Refresh team projects</span></Menu.Item>}
-      <Menu.LinkItem closeOnClick href={agentToggle()} className="option"><i className="o-ic"><Glyph name="prompt"/></i><span>{agents ? 'Hide agent activity' : 'Show agent activity'}</span></Menu.LinkItem>
-    </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
+        {leads && <Act icon="team" label={'Set my order for ' + team} run={() => ask({scope, what: 'share'})}/>}
+        {back && <Act icon="reopen" label={'Back to ' + team + '’s order'} run={() => ask({scope, what: 'reset'})}/>}</Fragment>; })}
+      {account && <Act icon="refresh" label="Refresh team projects" run={() => void wake()}/>}
+      <LinkItem href={agentToggle()}><i className="o-ic"><Glyph name="prompt"/></i><span>{agents ? 'Hide agent activity' : 'Show agent activity'}</span></LinkItem>
+    </Options>
     <Modal title={asked?.what === 'reset' ? 'Back to the team’s order' : 'Set my order for the team'} open={!!asked} onClose={() => ask(undefined)}>{asked && <TeamOrder {...asked} close={() => ask(undefined)}/>}</Modal></>;
 }
 
@@ -108,21 +110,36 @@ export function useSideWidth() {
 }
 
 export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<typeof useSideWidth>; drawer: boolean; close: () => void; wordmark: ReactElement; notes?: {shown: boolean; set: (on: boolean) => void}}) {
-  const {project, group} = useProjects();
+  const {project, group, workspace, account} = useProjects();
+  const chats = useContext(ChatContext), count = chats?.rooms?.reduce((n, room) => n + room.unread + (room.threadUnread ?? 0), 0);
+  const label = count ? `Chats, ${count} unread` : 'Chats';
   const {main, rest, nodeOf, settings, setSettings, stays} = useShelf();
   const drop = useMoreDrop(), out = useOutDrop();
   const kin = rest.flatMap(n => n.list), more = kin.length + (kin.length === 1 ? ' more project' : ' more projects'), about = nodeOf(settings);
   const writable = useGroupWritable(about?.group);
   const [all, setAll] = useState(false);
   const {width, setWidth, setMoving} = size;
+  const side = useRef<HTMLElement>(null), held = useRef(false);
+  const page = usePanel(state => state.page), phone = useMedia('(max-width: 760px)');
+  useLayoutEffect(() => { if (drawer) close(); }, [page, phone]);
   useEffect(() => {
     if (!drawer) return;
-    const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && !overlaid()) close(); };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
+    const behind = document.querySelectorAll<HTMLElement>('.o-main,.o-toggle'), list = side.current!;
+    behind.forEach(node => node.inert = true);
+    list.focus({preventScroll: true});
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented || overlaid()) return;
+      event.preventDefault();
+      close();
+    };
+    addEventListener('keydown', key, true);
+    return () => {
+      removeEventListener('keydown', key, true);
+      behind.forEach(node => node.inert = false);
+      const focus = document.activeElement;
+      if (focus === document.body || list.contains(focus) || focus?.closest('.menu')) document.querySelector<HTMLElement>('.o-burger')?.focus({preventScroll: true});
+    };
   }, [drawer]);
-  // In the drawer the message lies under the group's settings.
-  const tall = useToastHeight('.o-side', drawer);
   // The group whose settings open is in sight, also a new one at the end of a long list.
   useEffect(() => { if (settings) seat(settings)?.scrollIntoView({block: 'nearest'}); }, [settings]);
   // On a phone the list is a drawer of its own width, whatever the edge was left at.
@@ -140,12 +157,12 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
     const to = {ArrowLeft: width <= least ? railWidth : Math.max(least, width - 24), ArrowRight: width === railWidth ? least : Math.min(most, width + 24), Home: railWidth, End: most}[event.key];
     if (to) { event.preventDefault(); if (!holds()) setWidth(to); }
   }
-  return <><aside className="o-left" data-open={drawer || undefined} data-rail={rail || undefined} aria-label="Projects"
+  return <><aside ref={side} tabIndex={-1} className="o-left" data-open={drawer || undefined} data-rail={rail || undefined} aria-label="Projects"
     onClick={event => { if ((event.target as Element).closest('a[href]')) close(); }}>
     <header><a className="brand" href={placePath({tab: 'today'})} aria-label="Oner home">{wordmark}</a><span className="o-search"><Search/></span>
       <AddProject><button type="button" className="o-round o-plus" aria-label="New project"><Plus size={18}/></button></AddProject></header>
     <nav aria-label="Projects">
-      <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!project && !group ? 'page' : undefined} {...out}>
+      <Tip disabled={!rail} side="right" label="All projects"><a className="o-proj o-every" href={placePath({tab: 'today'})} aria-label="All projects" aria-current={!chatPage && !project && !group ? 'page' : undefined} {...out}>
         <i className="o-all"><Layers size={17}/></i><span>All projects</span></a></Tip>
       <hr/>{main.map(n => <Line key={n.id} node={n} rail={rail}/>)}
       {rail && !rest.length && <AddProject><button type="button" className="o-proj" aria-label="New project"><i className="o-all"><Plus size={18}/></i></button></AddProject>}
@@ -153,13 +170,17 @@ export function Side({size, drawer, close, wordmark, notes}: {size: ReturnType<t
         <><Tip disabled={all || !told(kin)} side="right" label={told(kin)}><button type="button" className="o-more o-rest" aria-expanded={all} onClick={() => setAll(!all)} {...drop}>{all ? 'Show fewer' : kin.length + ' more'}<ChevronDown size={14}/>{!all && <Sign list={kin}/>}</button></Tip>
           {all && <Rest list={rest}/>}</>)}
     </nav>
-    <footer><SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
+    {drawer && <Toast/>}
+    <footer>{(chats || workspace(account?.scope)?.chats === false) && <Tip disabled={!rail} side="right" label={label}><a className="o-proj" aria-label={label} href={chatPage?.href ?? '/chats'} aria-current={chatPage && 'page'}>
+      <i className="o-all"><Glyph name="comment"/></i><span>Chats</span>{!!count && <i className="o-sign"/>}</a></Tip>}
+      <SignIn/>{notes && <Tip disabled={!rail} side="right" label="Notes"><button type="button" className="o-proj o-notes-btn" aria-label="Notes" aria-pressed={notes.shown} onClick={() => notes.set(!notes.shown)}>
       <i className="o-all"><StickyNote size={17}/></i><span>Notes</span></button></Tip>}<Me/></footer>
     <div className="o-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} aria-valuemin={railWidth} aria-valuemax={most} onKeyDown={key}
       onPointerDown={event => { event.preventDefault(); if (holds()) return; event.currentTarget.setPointerCapture(event.pointerId); start.current = {x: event.clientX, width}; setMoving(true); }}
       onPointerMove={event => drag(event.clientX)} onLostPointerCapture={() => { start.current = null; setMoving(false); }}/>
-    {about?.group && <Pop label="Group settings" above={drawer ? Math.max(40, tall) + 22 : undefined} side="right" align="start" className="o-slip o-setup" state={[true, () => setSettings(undefined)]}
+    {about?.group && <Pop label="Group settings" side="right" align="start" className="o-slip o-setup" state={[true, () => setSettings(undefined)]}
       anchor={() => seat(about.id)}><Manage key={about.id} node={about} rail writable={writable} done={() => setSettings(undefined)}/></Pop>}
   </aside>
-  {drawer && <button type="button" className="o-shade" aria-label="Close projects" onClick={event => { if (stays()) return; single(event); close(); }}/>}</>;
+  {drawer && <button type="button" className="o-shade o-dim" aria-label="Close projects" onPointerDownCapture={() => { held.current = overlaid(); }}
+    onClick={event => { if (!held.current && !stays()) { single(event); close(); } held.current = false; }}/>}</>;
 }

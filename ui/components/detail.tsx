@@ -2,24 +2,20 @@ import { ChevronDown, Plus } from 'lucide-react';
 import { Status } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs';
+import { ShareToChat } from './chat-task';
 import { Tip } from './controls';
 import { Description } from './editor';
-import { age, day, useDesk } from './desk';
+import { useDesk } from './desk';
 import { DraftCopy, Edit } from './forms';
 import { Glyph } from './glyphs';
-import { agents, clean, Context, placePath, recordPath, useProjects, when, type Project, type RecordItem } from './model';
-import { scroller } from './overview';
-import { Agent, External, Initial, ItemRow } from './rows';
+import { agents, clean, Context, placePath, recordPath, useProjects, type Project, type RecordItem } from './model';
+import { CommentFace, CommentTime, scroller } from './overview';
+import { External, ItemRow } from './rows';
 import { loadMarkdown, markdownModule } from './store';
 import { desktop } from './settings-desktop';
 
-function ago(date?: string) {
-  if (!date) return '';
-  return Date.now() - Date.parse(date) < 7 * day ? age(date) + ' ago' : when(date).replace(', ' + new Date().getFullYear(), '');
-}
-
 // A comment reads as it was written until the module that draws it is here, and when that cannot load.
-function CommentText({text,item}: {text:string; item:RecordItem}) {
+export function CommentText({text,item}: {text:string; item:RecordItem}) {
   const host = useRef<HTMLDivElement>(null);
   const body = clean(text);
   const [ready,setReady] = useState(!!markdownModule);
@@ -64,14 +60,16 @@ function Title({value,edit}: {value:string; edit:(value:string)=>void}) {
     }}/></h1>;
 }
 
-export function Comment({comment,item}: {comment: RecordItem['comments'][number]; item: RecordItem}) {
-  // An agent writes under the person's name; its logo and model show who wrote it, the person for whom.
-  const agent = comment.client && (comment.executor || comment.client);
-  return <section className="comment">
-    <div className="line">{agent ? <><span className="model-face"><Agent name={agent} size={15}/></span>
-      <span className="who">{agent}<small>for {comment.author}</small></span></> :
-      <><Initial name={comment.author} scope={item.scope}/><span>{comment.author}</span></>}
-      <small title={when(comment.createdAt)}>{ago(comment.createdAt)}</small>{comment.agentActivity && <span className="note-tag">Note</span>}</div>
+export function Comment({comment, item, joined}: {comment: RecordItem['comments'][number]; item: RecordItem; joined?: boolean}) {
+  const agent = comment.executor || comment.client;
+  return <section className="comment" data-joined={joined || undefined}>
+    <div className="line">{!joined && <CommentFace comment={comment} scope={item.scope}/>}
+      <span className="who">
+        {joined ? <span className="sr-only">{comment.author}{agent && ' · ' + agent}</span> : <><span>{comment.author}</span>{agent && <small>{agent}</small>}</>}
+        <CommentTime date={comment.createdAt} joined={joined}/>
+        {comment.agentActivity && <span className="note-tag">Note</span>}</span>
+      {!comment.agentActivity && !isDocument(item.kind) && <span className="o-comment-actions"><ShareToChat item={item} comment={comment}/></span>}
+    </div>
     <CommentText text={comment.body} item={item}/>
   </section>;
 }
@@ -151,8 +149,9 @@ function Subtasks({item}: {item: RecordItem}) {
   </section>;
 }
 
-export function Article({item}: {item: RecordItem}) {
+export function Article({item, hidden}: {item: RecordItem; hidden: boolean}) {
   const {original} = useProjects();
+  const paper = isDocument(item.kind);
   const discussion = useRef<HTMLDivElement>(null);
   const follow = useRef(location.hash === '#discussion');
   // Notes open in place: a new address would rebuild the page and lose the reader's place.
@@ -163,13 +162,13 @@ export function Article({item}: {item: RecordItem}) {
   };
   useEffect(() => {
     const page = scroller();
-    if (!page) return;
+    if (!paper || !page) return;
     const scroll = () => { if (discussion.current) follow.current = discussion.current.getBoundingClientRect().top < page.getBoundingClientRect().bottom; };
     page.addEventListener('scroll', scroll);
     return () => page.removeEventListener('scroll', scroll);
-  }, []);
+  }, [paper]);
   // A closed dialog or menu gives the keyboard back to the first control inside what had it, here the title, unless the text itself is a stop.
-  return <article tabIndex={0}>
+  return <article tabIndex={0} hidden={hidden} {...!paper && {id: 'task-text', role: 'tabpanel', 'aria-labelledby': 'task-tab'}}>
     {item.readOnly ? <><DraftCopy item={item} surface="Save changes" label="Unsaved record text"/>
       <h1>{item.title}</h1><Description ready={ready} value={item.description} item={item}/></> :
       <Edit item={item} label="Save changes" fields={{title:item.title,description:item.description}}>{(values,edit,busy) => <>
@@ -187,9 +186,9 @@ export function Article({item}: {item: RecordItem}) {
         <External url={url} title={title} item={item}/>
       </figure>;
     })}
-    <h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
+    {paper && <><h2>Discussion{!agents && original?.comments.some(c => c.agentActivity) &&
       <button type="button" className="more" aria-expanded={notes} onClick={() => setNotes(!notes)}>
         {notes ? 'Hide agent notes' : 'Show agent notes'}</button>}</h2>
-    <div className="discussion" id="discussion" ref={discussion}>{comments.map((comment,i) => <Comment key={i} comment={comment} item={item}/>)}</div>
+    <div className="discussion" id="discussion" ref={discussion}>{comments.map((comment,i) => <Comment key={i} comment={comment} item={item}/>)}</div></>}
   </article>;
 }

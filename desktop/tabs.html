@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src file:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src file:; media-src file:">
 <title>Tabs</title>
 <style>
   @font-face { font-family: Geist; font-weight: 100 900; src: url(../ui/geist.woff2) format('woff2'); unicode-range: U+0-36F, U+400-2125, U+2127-2FFF, U+A78B-A78C, U+FB01-FB02; }
@@ -54,43 +54,70 @@
   let dragged = null;
   let shown = null;
 
-  function tab({ id, title, loading }, selected, index) {
+  function tab(id) {
     const element = document.createElement('div');
-    element.className = 'tab' + (loading ? ' loading' : '');
+    element.className = 'tab';
+    element.dataset.id = id;
     element.role = 'tab';
-    element.tabIndex = selected ? 0 : -1;
     element.draggable = true;
-    element.setAttribute('aria-selected', String(selected));
-    element.title = title;
     const name = document.createElement('span');
     name.className = 'title';
-    name.textContent = title;
     const close = document.createElement('button');
     close.className = 'close';
     close.setAttribute('aria-label', 'Close tab');
     close.title = `Close tab (${key}W)`;
     close.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-    close.addEventListener('click', event => { event.stopPropagation(); api.tab('close', id); });
+    close.addEventListener('mousedown', event => { event.stopPropagation(); event.preventDefault(); });
+    close.addEventListener('click', () => api.tab('close', id));
     element.append(name, close);
     element.addEventListener('mousedown', event => { if (event.button === 0) api.tab('select', id); });
     element.addEventListener('auxclick', event => { if (event.button === 1) api.tab('close', id); });
     element.addEventListener('contextmenu', event => { event.preventDefault(); api.tab('menu', id); });
     element.addEventListener('keydown', event => {
-      const tabs = [...list.children];
-      const next = { ArrowRight: index + 1, ArrowLeft: index - 1 }[event.key];
-      if (next !== undefined && tabs[next]) { tabs[next].focus(); tabs[next].dispatchEvent(new MouseEvent('mousedown')); }
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.target === element && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        return api.tab('select', id);
+      }
+      const next = { ArrowRight: element.nextElementSibling, ArrowLeft: element.previousElementSibling,
+        Home: list.firstElementChild, End: list.lastElementChild }[event.key];
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
+      api.tab('selectInStrip', Number(next.dataset.id));
     });
     element.addEventListener('dragstart', event => { dragged = id; event.dataTransfer.effectAllowed = 'move'; element.classList.add('dragging'); });
     element.addEventListener('dragend', () => { dragged = null; element.classList.remove('dragging'); });
     element.addEventListener('dragover', event => { if (dragged) event.preventDefault(); });
-    element.addEventListener('drop', event => { event.preventDefault(); if (dragged && dragged !== id) api.tab('move', dragged, index); });
+    element.addEventListener('drop', event => {
+      event.preventDefault();
+      if (dragged && dragged !== id) api.tab('move', dragged, [...list.children].indexOf(element));
+    });
     return element;
   }
 
   api.onTabs(state => {
     document.body.classList.toggle('fullscreen', state.fullscreen);
-    list.replaceChildren(...state.tabs.map((item, index) => tab(item, item.id === state.active, index)));
-    if (state.active !== shown) list.querySelector('[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest' });
+    // A title or selection can change between mouse down and up. Keep the button under the pointer and the keyboard focus.
+    const previous = new Map([...list.children].map(element => [Number(element.dataset.id), element]));
+    state.tabs.forEach(({ id, title, loading }, index) => {
+      const element = previous.get(id) ?? tab(id);
+      previous.delete(id);
+      if (element !== list.children[index]) list.insertBefore(element, list.children[index] ?? null);
+      element.classList.toggle('loading', loading);
+      element.tabIndex = id === state.active ? 0 : -1;
+      element.setAttribute('aria-selected', String(id === state.active));
+      element.title = title;
+      element.querySelector('.title').textContent = title;
+    });
+    for (const removed of previous.values()) removed.remove();
+    const selected = list.querySelector('[aria-selected="true"]');
+    if (state.active !== shown) selected?.scrollIntoView({ inline: 'nearest' });
+    if (state.focusTab && selected) {
+      // A mouse-selected tab can still be the strip's active element, in which case focus() alone has no effect.
+      selected.blur();
+      selected.focus({ focusVisible: true });
+    }
     shown = state.active;
   });
   api.onUpdate(state => {

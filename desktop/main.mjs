@@ -1,10 +1,11 @@
 // The Oner desktop app: the local server (panel/server.mjs) runs in this process and the interface
 // opens in windows with tabs. Data stays where the CLI keeps it, in ~/.oner, so both see the same projects.
 // The app's own settings and its open windows are kept in its user data folder.
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, net, screen, session, shell, clipboard } from 'electron';
+import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, net, Notification, screen, session, shell, clipboard } from 'electron';
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { chatNotifications } from './notifications.mjs';
 import * as updates from './updates.mjs';
 import { tabsPage, TabWindow, webPreferences } from './window.mjs';
 
@@ -31,7 +32,7 @@ function write(name, value) {
   writeFileSync(file + '.tmp', JSON.stringify(value, null, 2));
   renameSync(file + '.tmp', file);
 }
-const settings = read('settings.json', { checkForUpdates: true, restoreSession: true });
+const settings = read('settings.json', { checkForUpdates: true, restoreSession: true, messageSound: true });
 
 let saveTimer;
 function saveSession() {
@@ -118,6 +119,61 @@ function openLink(value) {
   if (!path) return;
   if (!origin) return pendingLinks.push(value);
   route(origin + path);
+}
+
+// A wide window can show the bottom of both a channel and a thread. A background
+// window or tab never suppresses a banner, even if it was at the bottom too.
+const reading = new WeakMap();
+const checkChats = chatNotifications({
+  badge: count => app.setBadgeCount(count),
+  reading(team, room, thread) {
+    const window = tabWindow(BaseWindow.getFocusedWindow());
+    const contents = window?.contents;
+    return contents?.isFocused() && !window.base.isMinimized() && reading.get(contents.mainFrame)?.has(`${team}:${room}:${thread}`);
+  },
+  changed() {
+    for (const window of windows) window.contents?.send('chats:changed');
+  },
+  show({ room, channel, thread, count, latest }, audible, current) {
+    if (!Notification.isSupported()) return;
+    const title = channel ? `#${channel}` : 'Direct message';
+    const body = thread ? (count === 1 ? 'New reply in a thread' : `${count} unread replies in a thread`)
+      : (count === 1 ? 'New message' : `${count} unread messages`);
+    const sound = audible && settings.messageSound;
+    const notice = new Notification({ title, body, silent: !mac || !sound,
+      ...(mac && sound && { sound: 'Message.wav' }), ...(!mac && { icon: join(import.meta.dirname, 'icon.png') }) });
+    notice.on('click', () => {
+      if (!current()) return;
+      const path = '/chats?' + new URLSearchParams({ room, ...(thread && { thread }), message: latest });
+      let parent;
+      for (const window of windows) {
+        for (const tab of window.tabs) {
+          if (tab.loading) continue;
+          const url = new URL(tab.path, origin);
+          if (url.pathname !== '/chats' || (url.searchParams.get('room') ?? 'general') !== room) continue;
+          const open = () => {
+            reveal(window.base);
+            window.select(tab);
+            tab.view.webContents.send('chats:open', path);
+          };
+          const root = url.searchParams.get('thread');
+          if (root === (thread ? String(thread) : null)) return open();
+          if (!root) parent ??= open;
+        }
+      }
+      if (parent) parent();
+      else route(origin + path);
+    });
+    if (!mac && sound) {
+      const file = join(app.isPackaged ? process.resourcesPath : import.meta.dirname, 'Message.wav');
+      currentWindow()?.strip.webContents.send('chats:sound', pathToFileURL(file).href);
+    }
+    notice.show();
+    return notice;
+  },
+});
+function refreshChats(refresh = false) {
+  if (!quitting) void checkChats(refresh).catch(error => console.warn('Could not refresh notifications:', error.message));
 }
 
 // Updates.
@@ -220,18 +276,30 @@ function automaticCheck() {
 // What the settings page shows in its App section.
 function desktopSettings() {
   return { version: app.getVersion(), checkForUpdates: settings.checkForUpdates, restoreSession: settings.restoreSession,
-    openAtLogin: mac ? app.getLoginItemSettings().openAtLogin : undefined, update };
+    openAtLogin: mac ? app.getLoginItemSettings().openAtLogin : undefined, messageSound: settings.messageSound, update };
 }
 
 const trusted = event => {
   const url = event.senderFrame?.url ?? '';
   return url === tabsPage || url === updatePage || (!!origin && url.startsWith(origin + '/'));
 };
+ipcMain.on('chats:reading', (event, team, room, thread, visible) => {
+  if (!trusted(event)) return;
+  const frame = event.senderFrame;
+  if (!reading.has(frame)) reading.set(frame, new Set());
+  const key = `${team}:${room}:${thread}`;
+  if (visible) reading.get(frame).add(key);
+  else reading.get(frame).delete(key);
+});
+ipcMain.on('chats:refresh', event => { if (trusted(event)) refreshChats(true); });
+ipcMain.handle('chats:settings', event => {
+  if (mac && trusted(event)) return shell.openExternal('x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=so.oner.app');
+});
 ipcMain.handle('settings', event => trusted(event) ? desktopSettings() : null);
 ipcMain.handle('setting', (event, key, value) => {
   if (!trusted(event) || typeof value !== 'boolean') return null;
   if (key === 'openAtLogin' && mac) app.setLoginItemSettings({ openAtLogin: value });
-  else if (key === 'checkForUpdates' || key === 'restoreSession') {
+  else if (key === 'checkForUpdates' || key === 'restoreSession' || key === 'messageSound') {
     settings[key] = value;
     write('settings.json', settings);
     if (key === 'checkForUpdates') automaticCheck();
@@ -250,6 +318,7 @@ ipcMain.on('tab', (event, action, id, index) => {
     event.sender.send('update', update);
   } else if (action === 'new') window.add('/');
   else if (tab && action === 'select') window.select(tab);
+  else if (tab && action === 'selectInStrip') window.select(tab, { focusPage: false });
   else if (tab && action === 'close') window.close(tab);
   else if (tab && action === 'menu') window.menu(tab);
   else if (tab && action === 'move' && Number.isInteger(index)) window.move(tab, index);
@@ -396,6 +465,8 @@ if (primary) app.whenReady().then(async () => {
   const saved = settings.restoreSession && Array.isArray(list) ? list.map(restorable).filter(Boolean) : [];
   for (const state of saved.length ? saved : [undefined]) newWindow(state);
   for (const value of [...process.argv.filter(arg => arg.startsWith('oner:')), ...pendingLinks.splice(0)]) openLink(value);
+  refreshChats();
+  setInterval(refreshChats, 4000);
   setTimeout(automaticCheck, 10_000);
   setInterval(automaticCheck, 60 * 60 * 1000);
 });

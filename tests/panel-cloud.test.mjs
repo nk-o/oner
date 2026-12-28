@@ -20,8 +20,8 @@ const fetch = fetchWith(() => cookie);
 const url = path => `http://127.0.0.1:${PORT}${path}`;
 const state = async () => (await fetch(`${cloudUrl}/__state`)).json();
 const read = async (query = '') => (await fetch(url('/api/projects' + query))).json();
-async function post(path, body) {
-  const res = await fetch(url(path), { method: 'POST', headers: { 'X-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function post(path, body, headers) {
+  const res = await fetch(url(path), { method: 'POST', headers: { 'X-Token': token, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 }
 
@@ -63,6 +63,8 @@ test('signed out, the app shows only personal data and never calls the cloud', a
   assert.deepEqual(await read('?comments=1'), { comments: [] });
   const write = await post('/api/projects', { action: 'create', uuid: randomUUID(), project: `team:${'0'.repeat(64)}:p-0123456789`, kind: 'task', title: 'X', team: 'v' });
   assert.equal(write.status, 401);
+  const { panelId } = await (await fetch(url('/api/panel'))).json();
+  assert.equal((await post('/api/chats', { action: 'list' }, { 'X-Profile': panelId })).status, 401);
   assert.deepEqual((await state()).calls, []);
 });
 
@@ -76,6 +78,7 @@ test('sign-in from Settings, then team projects, records and comments come from 
   }
   assert.equal(status.status, 'signed_in');
   assert.equal(status.member.name, 'Alex Member');
+  assert.equal((await state()).requestedScope, 'chats');
 
   const scope = createHash('sha256').update(cloudUrl).digest('hex');
   const team = `team:${scope}:${projectSeed.id}`;
@@ -111,6 +114,13 @@ test('sign-in from Settings, then team projects, records and comments come from 
   assert.equal((await state()).unchanged, unchanged + 1);
 
   const version = data.workspaces[scope].version;
+  const { panelId } = await (await fetch(url('/api/panel'))).json();
+  const chat = (team, profile) => post('/api/chats', { action: 'list', team }, { 'X-Profile': profile });
+  const beforeChat = (await state()).calls.length;
+  assert.equal((await chat(version, 'other-profile')).status, 409);
+  assert.equal((await chat('other-account', panelId)).status, 409);
+  assert.deepEqual((await chat(version, panelId)).body.rooms, [{ id: 'general', name: 'General' }]);
+  assert.deepEqual((await state()).calls.slice(beforeChat), ['POST /api/chats']);
   const otherAccount = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'From an old tab.', project: team, team: 'v' });
   assert.equal(otherAccount.status, 409);
   assert.equal((await state()).records[recordSeed.uuid].comments.length, 1);
@@ -343,9 +353,9 @@ test('one list holds local and team projects in the order the person drags them 
     for (let at = 0; at <= rest; at += 50) { await page.waitForTimeout(50); await page.mouse.move(x + at / 50 % 2, y); }
     await page.mouse.up();
   };
-  const menu = async (name, ...path) => { await row(name).click({ button: 'right' }); for (const label of path) await page.getByRole('menuitem', { name: label, exact: true }).click(); };
+  const menu = async (name, ...path) => { await row(name).click({ button: 'right' }); for (const label of path) await page.getByRole(page.viewportSize().width <= 760 ? 'button' : 'menuitem', { name: label, exact: true }).click(); };
   const open = async () => { await page.goto(url('/')); await row('Personal').waitFor(); };
-  const toast = page.locator('.o-toast'), places = async (...ids) => { const { order } = await read(); return ids.map(id => order[id]); };
+  const toast = page.locator('.o-toast:visible'), places = async (...ids) => { const { order } = await read(); return ids.map(id => order[id]); };
   const settings = page.getByRole('dialog', { name: 'Group settings' });
   const word = settings.getByRole('textbox', { name: 'Group name' });
   const saved = settings.getByRole('button', { name: 'Save changes', disabled: true });
@@ -634,16 +644,17 @@ test('one list holds local and team projects in the order the person drags them 
   await lists('Personal Icons Blog');
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Personal Icons Fonts Blog');
-  // It is there too beside the settings of a new group, whole and within the screen.
+  // It is there too over the settings of a new group, whole and within the screen.
   await page.setViewportSize({ width: 390, height: 600 });
   await menu('Fonts', 'Move to group', 'New group');
   await toast.getByText('Group made').waitFor();
-  const said = await toast.boundingBox(), form = await settings.boundingBox(), save = await saved.boundingBox();
+  const card = settings.locator('.o-setup');
+  const said = await toast.boundingBox(), form = await card.boundingBox(), save = await saved.boundingBox();
   assert.ok(save.y + save.height <= form.y + form.height, 'the whole Save is in sight: ' + JSON.stringify([save, form]));
-  assert.deepEqual([said.x >= 10, said.x + said.width <= 380, form.y + form.height <= said.y, await toast.locator('span').evaluate(e => e.scrollWidth <= e.clientWidth)], [true, true, true, true], JSON.stringify([said, form]));
+  assert.deepEqual([said.x >= 10, said.x + said.width <= 380, said.y >= 0 && said.y + said.height <= form.y, await toast.locator('span').evaluate(e => e.scrollWidth <= e.clientWidth)], [true, true, true, true], JSON.stringify([said, form]));
   // A tap beside the list leaves it open under words that are not saved.
   await word.fill('Draft');
-  await page.mouse.click(385, 300);
+  await page.mouse.click(385, 10);
   assert.equal(await page.locator('.o-left[data-open]').count(), 1);
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Personal Icons Fonts Blog');
@@ -664,14 +675,15 @@ test('one list holds local and team projects in the order the person drags them 
   // A phone that is turned makes the message taller while it is there, and the group can stand last in a long list.
   for (const [width, height, before] of [[390, 600, 0], [320, 568, 0], [320, 568, 600]]) {
     await page.setViewportSize({ width, height });
-    await nav.evaluate((list, before) => { list.style.paddingTop = before ? before + 'px' : ''; }, before);
-    await row('Open source').evaluate(line => line.scrollIntoView({ block: 'end' }));
-    await until(async () => { const [box, form] = [await toast.boundingBox(), await settings.boundingBox()];
-      assert.ok(box.height > 62 && form.y >= 0 && form.y + form.height <= box.y, JSON.stringify([width, height, before, box, form])); }, 'the settings end above the message');
+    await page.locator('.o-left nav').evaluate((list, before) => { list.style.paddingTop = before ? before + 'px' : ''; }, before);
+    await page.locator('.o-left [data-group][aria-label^="Open source"]').evaluate(line => line.scrollIntoView({ block: 'end' }));
+    await until(async () => { const [box, form, cross] = [await toast.boundingBox(), await card.boundingBox(), await settings.locator('.o-caption button').boundingBox()];
+      assert.ok(box.height > 62 && box.y >= 0 && box.x + box.width <= cross.x && box.y + box.height < form.y + form.height && form.y + form.height <= height, JSON.stringify([width, height, before, box, form, cross])); }, 'the message is whole and leaves the cross free');
   }
-  await nav.evaluate(list => { list.style.paddingTop = ''; });
+  await page.locator('.o-left nav').evaluate(list => { list.style.paddingTop = ''; });
   await page.unrouteAll();
   await toast.getByRole('button', { name: 'Undo' }).click();
+  await page.keyboard.press('Escape');
   await lists('Personal Icons Blog Open source packages our plugins and themes are built on');
   await menu('Open source', 'Group settings');
   await settings.getByRole('button', { name: 'Delete group' }).click();
@@ -1124,7 +1136,9 @@ test('one name and avatar, set in Settings, show on team and personal work and r
   assert.deepEqual({ ...await people(), avatar: undefined }, { me: 'Alexa', team: ['Alexa', 'Robin Member'], local: ['Alexa'], avatars: ['Alexa'], avatar: undefined });
   await page.locator('.o-me img').waitFor({ state: 'attached' });
   for (const [path, said] of [[`/task/${recordSeed.id}`, 'On it.'], ['/local/task/ON-1', 'Mine too.']]) {
-    await page.goto(url(path));
+    await page.goto(url(path + '#discussion'));
+    await page.getByRole('button', { name: 'Search discussion' }).click();
+    await page.getByRole('searchbox', { name: 'Search discussion' }).fill(said);
     const comment = page.locator('.comment').filter({ hasText: said }).last();
     await comment.getByText('Alexa').waitFor();
     await comment.locator('img.initial').waitFor();

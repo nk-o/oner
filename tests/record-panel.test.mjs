@@ -163,6 +163,7 @@ test('a record takes the page and returns to the same place in the list', browse
   write({ action: 'comment', operation: crypto.randomUUID(), uuid: task(one).uuid, id: crypto.randomUUID(), text: 'Said once', client: 'Amp', executor: 'Amp · Claude Opus 5.5' });
   await page.getByRole('link', { name: 'History' }).click();
   const said = page.locator('.o-said a', { hasText: 'Said once' });
+  assert.ok((await box(said)).x > wide.x, 'it stands in the column');
   await said.press('Enter');
   await record.locator('.comment', { hasText: 'Said once' }).waitFor();
   await until(async () => {
@@ -170,7 +171,8 @@ test('a record takes the page and returns to the same place in the list', browse
     return discussion.y >= 72 && discussion.y + discussion.height <= dock.y;
   }, 'the discussion is in sight');
   assert.equal((await box(page.locator('.o-main'))).y, 0);
-  assert.equal((await box(record.locator('h1'))).x, wide.x);
+  assert.equal((await box(record.getByRole('heading', { level: 1 }))).x, wide.x);
+  assert.equal(await focused(record.getByRole('tabpanel', { name: /Discussion/ })), true);
   await page.keyboard.press('Escape');
   assert.equal(await focused(said), true);
 

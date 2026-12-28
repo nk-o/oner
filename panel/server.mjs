@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { admitted, cookieHeader, proof, useLink } from './access.mjs';
 import { askAgent, installedAgents } from './agent.mjs';
 import { cloudUrl, signedInMember } from './cloud.mjs';
-import { cloudAction, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
+import { cloudAction, cloudChat, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
 import { imageAction, keepAvatar, privateImageRevision, projectImage, unsentAvatar } from './project-images.mjs';
 import { maxUpload } from './project-media.mjs';
@@ -120,15 +120,16 @@ async function joinAccount(account) {
 // Personal data from this computer and team data from Oner Cloud, in one snapshot for the page.
 async function snapshot(params) {
   const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
-  let cloud = await cloudProjects({ item: shared });
+  const query = { item: shared, map: params.get('map') };
+  let cloud = await cloudProjects(query);
   const account = Object.values(cloud.workspaces ?? {}).find(workspace => workspace.writer);
-  if (account && await joinAccount(account)) cloud = await cloudProjects({ item: shared });
+  if (account && await joinAccount(account)) cloud = await cloudProjects(query);
   const personal = projects();
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
     ...rest, agents: installedAgents(), next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
-    imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])],
+    imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], proposals: cloud.proposals,
     groups: [...personal.groups, ...(cloud.groups ?? [])], order: { ...cloud.order, ...personal.order }, teamOrder: cloud.teamOrder, items, projectAliases: aliases,
     workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUrl: cloudUrl(), cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
   };
@@ -157,8 +158,7 @@ function handler(port) {
         res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
         return send(res, 401, locked, 'text/html; charset=utf-8');
       }
-      if (path === '/api/projects' &&
-          req.headers['x-profile'] !== undefined && req.headers['x-profile'] !== panelId) {
+      if ((path === '/api/chats' || path === '/api/projects' && req.headers['x-profile'] !== undefined) && req.headers['x-profile'] !== panelId) {
         return send(res, 409, { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' });
       }
       if (req.method !== 'GET') {
@@ -205,6 +205,12 @@ function handler(port) {
           return send(res, 500, { error: 'Could not open or save your local work. Check the files and retry.' });
         }
         if (!body && !url.searchParams.has('images')) return sendTagged(req, res, JSON.stringify(result), 'application/json');
+        return send(res, result.status ?? 200, result);
+      }
+      if (path === '/api/chats' && req.method === 'POST') {
+        const body = await readBody(req, 1_000_000);
+        if (body === null) return send(res, 413, { error: 'Message exceeds 1 MB.' });
+        const result = await cloudChat(body);
         return send(res, result.status ?? 200, result);
       }
       if (path === '/api/agent' && req.method === 'POST') {

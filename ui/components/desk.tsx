@@ -2,9 +2,11 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, homeBucket, isDocument, priorityLevel, priorityOf, priorityRank } from '../project-model.mjs';
 import type { Plan, Ref } from './agent';
-import { Modal } from './controls';
-import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type Project, type RecordItem, type Snapshot, type Values } from './model';
-import { change, post, saveMine, usePanel, type Mine } from './store';
+import { letterOf } from './choose';
+import { Modal, overlaid, sending } from './controls';
+import { ActionHistory, type Direction } from './history.mjs';
+import { archived, cap, kept, place, proposalKey, recordKey, recordPath, useProjects, type Choice, type Note, type Pending, type Project, type RecordItem, type Snapshot, type Values } from './model';
+import { change, lend, navigate, post, readSnapshot, saveMine, usePanel, type Mine, type Refusal } from './store';
 
 export const day = 864e5;
 export const time = (date?: string | null) => Date.parse(date ?? '') || 0;
@@ -32,6 +34,7 @@ export const lastVisit = (() => {
 
 export const open = (i: RecordItem) => !closed(i) && !archived(i);
 export const paper = (i: RecordItem) => isDocument(i.kind);
+export const documentPositions = (items: RecordItem[]) => Object.fromEntries(items.map(i => [i.uuid, {groupTitle: i.groupTitle || null, place: i.place ?? null}]));
 /** Where the note being written is kept, the same on every page. */
 export const newNote = {id: 'notes'};
 const waits = (status: string) => status === 'Needs decision' || status === 'In review';
@@ -42,37 +45,55 @@ export const isLive = (i: RecordItem) => open(i) && !!i.working;
 export const idle = (i: RecordItem) => i.status === 'Backlog' || i.status === 'To do';
 export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - priorityRank(b) || time(b.createdAt) - time(a.createdAt);
 
-export type Naming = {from?: string; papers?: RecordItem[]};
+export type Naming = {from?: string; papers?: RecordItem[]; retry?: string};
 /** `about` names the projects and groups an Undo needs, or the link it takes back, `unsaved` the form whose words it says are not saved. */
-type Toast = {text: string; undo?: () => void; href?: string; alert?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
-type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
-const DeskContext = createContext<ReturnType<typeof useDeskState>>(null!);
+type Toast = {text: string; action?: string; undo?: () => void; redo?: () => void; href?: string; alert?: boolean; pending?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
+/** What a message lets the person take back or make again. A reminder does not take its place. */
+export const offers = (toast?: Toast) => toast?.undo ?? toast?.redo;
+/** Says why a sheet or a dialog stays: words in this form are not saved. */
+export const keep = (desk: Desk | null, unsaved: Element) => { if (!offers(desk?.toast)) desk?.show({text: 'Unsaved changes here', unsaved}); };
+type Move = Pick<Mine & {action: 'next'}, 'after' | 'remove'>;
+type Edit = {item: RecordItem; changes: Values; before: Values; next?: {from: Move; to: Move}};
+type Receipt = {done: Edit[]; problem?: string; retry?: boolean};
+export type Replay = {settings?: string; apply?: (data: Snapshot) => Snapshot; send: (data: Snapshot) => Promise<unknown>};
+type Action = Receipt & {page: string; record?: Ref; draft?: (undo: boolean) => void; replay?: Record<Direction, Replay>};
+const accountOf = (workspaces: Snapshot['workspaces']) => JSON.stringify(Object.entries(workspaces).map(([scope, w]) => [scope, w.version, w.memberId]).sort());
+type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string; parts?: string[]};
+export type Desk = ReturnType<typeof useDeskState>;
+export const DeskContext = createContext<Desk>(null!);
 export const useDesk = () => useContext(DeskContext);
 
-/** How tall the message in `place` is while a card lies over it, so that the card ends above the whole of it, with its Undo. */
-export function useToastHeight(place: string, on: boolean) {
-  const {toast} = useDesk(), [tall, set] = useState(0);
-  useLayoutEffect(() => {
-    const box = on && document.querySelector<HTMLElement>(place + ' > .o-toast');
-    if (!box) return set(0);
-    const measure = () => set(box.offsetHeight), size = new ResizeObserver(measure);
-    measure();
-    size.observe(box);
-    return () => size.disconnect();
-  }, [toast, on]);
-  return tall;
-}
-
 const stored = (item: RecordItem, key: string) =>
-  key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;
+  key === 'parts' ? item.parts ?? [] : key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;
 // Filing a document in a section, or choosing who sees a record, does not change it, so its date stays.
-const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(!Object.keys(values).every(key => key === 'groupTitle' || key === 'visibleTo') && {updatedAt: new Date().toISOString()}),
+const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(!Object.keys(values).every(key => ['groupTitle','visibleTo','parts'].includes(key)) && {updatedAt: new Date().toISOString()}),
   ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === 'priority' ? priorityOf(value) : value ?? undefined])),
   ...('status' in values && {statusType: undefined}),
   // In another section it stands first until it gets a place there.
   ...(item.place !== undefined && ('groupTitle' in values || 'project' in values) && {place: null})});
 const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordItem>): Snapshot =>
   ({...data, items: data.items.map(i => next.get(recordKey(i))?.(i) ?? i)});
+
+const partial = (done: Edit[]) => done.length === 1 ? 'Changed · ' + done[0].item.title : done.length + ' records changed';
+
+function changesFor(list: RecordItem[], values: Values | ((i: RecordItem) => Values)): Edit[] {
+  return list.flatMap(item => {
+    const wanted = Object.entries(typeof values === 'function' ? values(item) : values).filter(([key, value]) =>
+      key === 'parts' ? JSON.stringify(item.parts ?? []) !== JSON.stringify(value) : stored(item, key) !== value);
+    if (item.parts?.length && wanted.some(([key]) => key === 'project') && !wanted.some(([key]) => key === 'parts')) wanted.push(['parts', []]);
+    // Reopening a local record also takes it out of the archive. Undo must put it back there.
+    const status = wanted.find(([key]) => key === 'status')?.[1];
+    if (!item.scope && archived(item) && status && !closed({status})) wanted.push(['bucket', homeBucket(item.kind)]);
+    return wanted.length ? [{item, changes: Object.fromEntries(wanted), before: Object.fromEntries(wanted.map(([key]) => [key, stored(item, key)]))}] : [];
+  });
+}
+
+function reverse({item, changes, before, next}: Edit): Edit {
+  // A status reversal must not also reopen a record archived in another tab. Include the expected
+  // bucket on both sides so that a different one conflicts at the same write as the status.
+  const guard: Values = changes.status && !changes.bucket && !archived(item) ? {bucket: item.bucket} : {};
+  return {item: edited(item, changes), changes: {...guard, ...before}, before: {...guard, ...changes}, next: next && {from: next.to, to: next.from}};
+}
 
 function useDeskState() {
   const ctx = useProjects();
@@ -86,6 +107,9 @@ function useDeskState() {
   }
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
+  const [lit, light] = useState<{task?: string; plan?: string}>({});
+  useLayoutEffect(() => { if (lit.task || lit.plan) light({}); }, [place.project, place.tab, place.view, place.part]);
+  const pickedTask = lit.task ? ctx.product?.tasks.find(i => i.uuid === lit.task) : undefined;
   // The section of documents whose name is being written: `from` its old name, or a new one for `papers`.
   const [naming, setNaming] = useState<Naming>();
   // The documents a person placed last, which their lists do not fold away.
@@ -94,14 +118,16 @@ function useDeskState() {
   const writes = useRef(0);
   const timer = useRef(0), said = useRef<Toast>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
+  function pause() { clearTimeout(timer.current); }
+  function resume() {
+    pause();
+    if (said.current && !said.current.pending) timer.current = window.setTimeout(() => show(null), said.current.alert ? 12000 : 6000);
+  }
   function show(next: Toast) {
-    clearTimeout(timer.current);
     setToast(said.current = next);
-    if (next) timer.current = window.setTimeout(() => show(null), next.alert ? 12000 : 6000);
+    resume();
   }
   const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
-  /** Says what was saved, with an Undo that says why when it is refused. */
-  const undoable = (text: string, undo: () => Promise<unknown>, about?: string[]) => show({text, about, undo: () => { show(null); undo().catch(failed); }});
   /** Saves what the Undo of a message would take along. The message goes meanwhile and comes back when that is refused. */
   async function outdate<T>(about: string, save: () => Promise<T>) {
     const old = said.current;
@@ -113,20 +139,23 @@ function useDeskState() {
   useEffect(() => {
     const form = toast?.unsaved;
     if (!form) return;
-    const watch = new MutationObserver(() => { if (!form.matches('body [data-dirty]') && said.current === toast) show(null); });
-    watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty']});
+    const watch = new MutationObserver(() => { if (!form.matches('body :is([data-dirty],[data-typed])') && said.current === toast) show(null); });
+    watch.observe(document.body, {subtree: true, childList: true, attributeFilter: ['data-dirty', 'data-typed']});
     return () => watch.disconnect();
   }, [toast]);
 
   // One order for the page: records that closed, wait or run since leave it by themselves.
   const order = new Map((ctx.next ?? []).map((n, at) => [recordKey(n), at]));
   const isNext = (i: RecordItem) => order.has(recordKey(i)) && open(i) && !waiting(i) && !working(i);
+  const canQueue = (i: RecordItem) => open(i) && !paper(i) && !working(i) && !isNext(i);
   const next = items.filter(isNext).sort((a, b) => order.get(recordKey(a))! - order.get(recordKey(b))!);
   const backlog = (i: RecordItem) => open(i) && !paper(i) && !waiting(i) && !working(i) && !order.has(recordKey(i));
   const unsorted = (i: RecordItem) => backlog(i) && i.bucket === 'review';
   const here = (i: RecordItem) => place.project ? i.project === ctx.project?.id : !place.group || projectFor(i.project)?.group === place.group;
   const theirs = (i: RecordItem, name: string | undefined = i.assignee) => !place.person || name === place.person && (!place.team || (i.scope ?? 'local').startsWith(place.team));
-  const pile = (test: (i: RecordItem) => boolean) => fold(items.filter(i => test(i) && here(i) && theirs(i)));
+  const on = place.tab === 'backlog' && place.part && ctx.product ? new Set(ctx.part ? [...ctx.part.own, ...ctx.part.touched] : ctx.product.loose) : undefined;
+  const matching = (test: (i: RecordItem) => boolean, anyPart = false) => items.filter(i => test(i) && here(i) && theirs(i) && (anyPart || !on || on.has(i)));
+  const pile = (test: (i: RecordItem) => boolean) => fold(matching(test));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
   const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
   // Oner Cloud says who may: who added the record, and the workspace's owner.
@@ -134,67 +163,399 @@ function useDeskState() {
   // A dropped main task takes the open work inside it along.
   const family = (list: RecordItem[]) => [...new Set(list.flatMap(i => [i, ...subtasks(i).filter(open)]))].filter(canEdit);
 
-  // Saves the same fields on several records and says what did not save. Returns those that did.
-  async function edit(list: RecordItem[], values: Values | ((i: RecordItem) => Values)) {
-    const edits = list.flatMap(item => {
-      const wanted = Object.entries(typeof values === 'function' ? values(item) : values).filter(([key, value]) => stored(item, key) !== value);
-      return wanted.length ? [{item, changes: Object.fromEntries(wanted), before: Object.fromEntries(wanted.map(([key]) => [key, stored(item, key)]))}] : [];
-    });
-    const done: typeof edits = [], errors: Error[] = [], refused = new Set<object>();
-    if (edits.length) await change(data => withItems(data, new Map(edits.filter(e => !refused.has(e)).map(e => [recordKey(e.item), i => edited(i, e.changes)]))), async () => {
+  // Keep the original order, including neighbours in Next, even when a batch saves out of order.
+  async function apply(batch: Edit[], confirmed?: Promise<Action | undefined>): Promise<Receipt> {
+    const fields = (e: Edit) => !!Object.keys(e.changes).length;
+    const errors: Refusal[] = [], refused = new Set<Edit>(), unmoved = new Set<Edit>();
+    const moves = batch.filter(e => e.next);
+    if (batch.length) await change(data => {
+      const edits = batch.filter(e => fields(e) && !refused.has(e));
+      if (edits.length) data = withItems(data, new Map(edits.map(e => [recordKey(e.item), i => edited(i, e.changes)])));
+      if (!moves.length) return data;
+      let next = data.next ?? [];
+      for (const e of batch) {
+        if (!e.next || refused.has(e) || unmoved.has(e)) continue;
+        const {uuid, scope} = e.item, {remove, after} = e.next.to;
+        next = next.filter(n => n.uuid !== uuid || n.scope !== scope);
+        if (remove) continue;
+        const at = next.findIndex(n => n.scope === scope && (after === null || n.uuid === after));
+        next.splice(at < 0 ? next.length : after ? at + 1 : at, 0, {uuid, scope});
+      }
+      return {...data, next};
+    }, async data => {
+      if (confirmed) {
+        batch = (await confirmed)?.done ?? [];
+        if (batch.some(e => e.next)) {
+          const next = (await readSnapshot()).next ?? [];
+          for (const e of batch) {
+            if (!e.next) continue;
+            const {remove, after} = e.next.from, list = next.filter(n => n.scope === e.item.scope);
+            const at = list.findIndex(n => n.uuid === e.item.uuid);
+            if (remove ? at >= 0 : at < 0 || after !== undefined && (list[at - 1]?.uuid ?? null) !== after) {
+              refused.add(e);
+              errors.push(Object.assign(new Error('Next changed elsewhere. The newer order was kept.'), {status: 409}));
+            }
+          }
+        }
+      }
+      // A failed section creation must not be followed by an edit that silently recreates it.
+      for (const e of batch) if (paper(e.item) && ('groupTitle' in e.changes || 'project' in e.changes)) {
+        const sections = data.projects.find(p => p.id === e.item.project)?.sections;
+        if (typeof e.changes.groupTitle === 'string' && sections && !sections.includes(e.changes.groupTitle)) {
+          refused.add(e);
+          errors.push(new Error('The section was not saved. Try again.'));
+        }
+        e.item = data.items.find(i => recordKey(i) === recordKey(e.item)) ?? e.item;
+      }
+      const edits = batch.filter(e => fields(e) && !refused.has(e));
       for (let at = 0; at < edits.length; at += 6) await Promise.all(edits.slice(at, at + 6).map(e =>
-        save({action: 'edit', uuid: e.item.uuid, changes: e.changes, before: e.before}, e.item).then(() => { done.push(e); }, error => { refused.add(e); errors.push(error); })));
-    }, edits.length > 6);
-    if (errors.length) failed(errors.length === 1 && edits.length === 1 ? errors[0] : new Error(errors.length + ' of ' + edits.length + ' did not save. ' + errors[0].message));
-    return {done, ok: !errors.length};
+        save({action: 'edit', uuid: e.item.uuid, changes: e.changes, before: e.before}, e.item).catch(error => { refused.add(e); errors.push(error); })));
+      for (const e of batch) {
+        if (!e.next || refused.has(e)) continue;
+        try { await saveMine({action: 'next', uuid: e.item.uuid, ...e.next.to}, e.item.scope); }
+        catch (error) {
+          errors.push(error as Refusal);
+          if (fields(e)) unmoved.add(e);
+          else refused.add(e);
+        }
+      }
+    }, !!confirmed || batch.length > 6 || moves.length > 1 || !!moves.length && batch.some(fields));
+    const done = batch.filter(e => !refused.has(e)).map(e => unmoved.has(e) ? {...e, next: undefined} : e);
+    const first = errors[0];
+    // Older panels signal a field conflict only by their suggestion to copy a draft.
+    const conflict = first?.reason === 'conflict' || first?.conflicts || first?.status === 409 && first.message.includes('Copy your draft');
+    const problem = first && (errors.length === 1 && batch.length === 1 ? '' : errors.length + ' of ' + batch.length + ' did not save. ') +
+      (conflict ? 'This record changed elsewhere. The newer changes were kept.' : first.message);
+    return {done, problem, retry: !!first && errors.every(e => !e.status || e.status >= 500)};
   }
-  async function restore(done: Awaited<ReturnType<typeof edit>>['done']) {
-    const back = edit(done.map(e => edited(e.item, e.changes)), i => done.find(e => recordKey(e.item) === recordKey(i))!.before);
-    await settle(done.filter(e => e.item.place != null && ('groupTitle' in e.changes || 'project' in e.changes)).map(e => e.item), back);
+  function savePlaces(list: RecordItem[], prior: RecordItem[]) {
+    const {project, scope} = list[0];
+    return post('/api/projects', {action: 'documents', project, before: documentPositions(prior), places: Object.fromEntries(list.map(i => [i.uuid, i.place ?? null])), ...(scope && {team: workspace(scope)!.version})});
   }
-  // Gives documents the places in their sections that they carry here, once `filed`, a move into the section, is saved.
-  // Both show at once, so the document does not stop at the top on its way.
-  // Where the move saves and the places do not, the refusal offers to take the move back.
-  async function settle(papers: RecordItem[], filed?: ReturnType<typeof edit>, move?: () => {text: string; undo?: () => void}) {
-    let refused = false;
-    try {
-      await Promise.all([filed, ...[...Map.groupBy(papers, i => i.project)].map(([project, list]) => {
-        const {scope} = list[0], places = new Map(list.map(i => [recordKey(i), i.place ?? null]));
-        return change(data => withItems(data, new Map(list.map(i => [recordKey(i), now => ({...now, place: places.get(recordKey(i))})]))), async () => {
-          // The move says itself why it was refused.
-          refused = !!filed && !(await filed).ok;
-          if (refused) throw new Error();
-          await post('/api/projects', {action: 'documents', project, places: Object.fromEntries(list.map(i => [i.uuid, i.place ?? null])), ...(scope && {team: workspace(scope)!.version})});
-        });
-      })]);
-      return true;
-    } catch (error) {
-      if (refused) return;
-      const {message} = error as Error, {text, undo} = move?.() ?? {};
-      show({text: text ? message.replace(/\.?$/, '. ') + text : message, alert: true, undo});
+  // Filing clears a document's place. Check all the positions before writing anything, then put
+  // back the section, its documents, and finally their places. A retry resumes at the first refusal.
+  function restore(from: RecordItem[], to: RecordItem[], section?: () => Promise<void>): Replay {
+    const saved = new Map<string, RecordItem>(), attempted = new Map<string, RecordItem>();
+    const matches = (a: RecordItem, b: RecordItem) => paper(a) === paper(b) && a.project === b.project && (a.place ?? null) === (b.place ?? null) && stored(a, 'groupTitle') === stored(b, 'groupTitle');
+    const positions = new Map(to.map(i => [recordKey(i), (now: RecordItem) => ({...now, project: i.project, groupTitle: i.groupTitle, place: i.place})]));
+    return {apply: data => withItems(data, positions), async send(data) {
+      const live = new Map(data.items.map(i => [recordKey(i), i]));
+      for (const [at, item] of from.entries()) {
+        const key = recordKey(item), now = live.get(key), dest = to[at], sent = attempted.get(key);
+        if (now && sent && matches(now, sent)) saved.set(key, now);
+        const project = data.projects.find(p => p.id === dest.project);
+        if (!now || !project || !matches(now, saved.get(key) ?? item) ||
+            !section && dest.project === now.project && dest.groupTitle && now.visibleTo !== 'me' && project.sections && !project.sections.includes(dest.groupTitle)) {
+          throw Object.assign(new Error('Documents changed elsewhere. The newer changes were kept.'), {status: 409});
+        }
+      }
+      await section?.();
+      const places: RecordItem[] = [];
+      for (const dest of to) {
+        const key = recordKey(dest), item = live.get(key)!;
+        const field = item.project !== dest.project ? 'project' : 'groupTitle';
+        const [edit] = changesFor([item], {[field]: stored(dest, field)});
+        if (edit) {
+          const filed = edited(item, edit.changes);
+          attempted.set(key, filed);
+          await save({action: 'edit', uuid: item.uuid, changes: edit.changes, before: edit.before}, item);
+          saved.set(key, filed);
+        }
+        if ((dest.place ?? null) !== ((saved.get(key) ?? item).place ?? null)) places.push(dest);
+      }
+      for (const list of Map.groupBy(places, i => i.project).values()) {
+        for (const item of list) attempted.set(recordKey(item), item);
+        await savePlaces(list, list.map(i => saved.get(recordKey(i)) ?? live.get(recordKey(i))!));
+        for (const item of list) saved.set(recordKey(item), item);
+      }
+      saved.clear();
+      attempted.clear();
+    }};
+  }
+  // A drop between two documents files and orders them as one step. If only the filing
+  // saved, neither direction should touch the order that was refused.
+  async function fileDocuments(batch: Edit[], text: string, order?: RecordItem[]) {
+    if (!batch.length && !order) return;
+    const mine = ++writes.current;
+    const moved = new Map(batch.map(e => [recordKey(e.item), edited(e.item, e.changes)]));
+    const before = order ?? batch.map(e => e.item);
+    const after = order ? order.map((i, place) => ({...(moved.get(recordKey(i)) ?? i), place})) : [...moved.values()];
+    const undo = restore(after, before), redo = restore(before, after);
+    function confirmed(from: RecordItem[], to: RecordItem[]) {
+      Object.assign(undo, restore(to, from));
+      Object.assign(redo, restore(from, to));
     }
+    const filed = apply(batch);
+    let prior = before;
+    const sent = order ? change(redo.apply!, async data => {
+      const receipt = await filed;
+      if (receipt.problem) throw new Error(receipt.problem);
+      const live = new Map(data.items.map(i => [recordKey(i), i]));
+      const current = order.map(i => live.get(recordKey(i)) ?? i);
+      prior = current.map(i => receipt.done.find(e => recordKey(e.item) === recordKey(i))?.item ?? i);
+      if (prior.some((i, at) => i.project !== before[at].project || stored(i, 'groupTitle') !== stored(before[at], 'groupTitle'))) throw new Error('The section changed. Try again.');
+      await savePlaces(after, current);
+      return receipt;
+    }).catch(async error => ({done: (await filed).done, problem: error.message})) : filed;
+    const saving = sent.then(({done, problem}) => {
+      if (!problem) {
+        if (!order) prior = done.map(e => e.item);
+        if (prior.some((i, at) => i.place !== before[at].place)) confirmed(prior, after);
+        if (mine === writes.current && said.current?.alert && !said.current.undo) show(null);
+        return true;
+      }
+      if (done.length) {
+        const from = done.map(e => e.item);
+        confirmed(from, from.map(i => moved.get(recordKey(i))!));
+        if (order) problem = problem.replace(/\.?$/, '. ') + text;
+      }
+      if (!done.length || !said.current?.pending) show({text: problem, alert: true, undo: done.length && mine === writes.current ? notice.undo : undefined});
+      return !!done.length;
+    });
+    const notice = track(text, saving, undo, redo, {wait: true});
+    await saving;
   }
   /** Puts a document into a section in the order given, where it stood in or came from another one. */
-  async function arrange(item: RecordItem, order: RecordItem[], section: string) {
-    // An Undo offered for an earlier move knows the order from before this one.
-    show(null);
+  function arrange(item: RecordItem, order: RecordItem[], section: string) {
     setLanded([recordKey(item)]);
-    const mine = ++writes.current, was = item.groupTitle ?? '', moves = was !== section;
-    const text = moves ? told([item], 'groupTitle', section) : 'Document moved';
-    const back = (papers: RecordItem[]) => () => {
-      show(null);
-      void settle(papers, moves ? edit([{...item, groupTitle: section}], {groupTitle: was || null}) : undefined);
-    };
-    const filed = moves ? edit([item], {groupTitle: section || null}) : undefined;
-    if (await settle(order.map((i, place) => ({...i, place})), filed, moves ? () => ({text, undo: mine === writes.current ? back([item]) : undefined}) : undefined) && mine === writes.current) show({text, undo: back(order)});
+    const batch = changesFor([item], {groupTitle: section || null});
+    return fileDocuments(batch, batch.length ? told([item], 'groupTitle', section) : 'Document moved', order);
   }
-  async function patch(list: RecordItem[], values: Values, text?: string, queued: RecordItem[] = []) {
-    const files = 'groupTitle' in values, mine = files ? ++writes.current : 0;
-    if (files) show(null);
-    const {done, ok} = await edit(list.filter(canEdit), values);
-    const left = ok ? queued : queued.filter(i => done.some(e => e.item === i));
-    const back = left.length ? await unqueue(left) : undefined;
-    if (ok && text && (done.length || back) && (!files || mine === writes.current)) show({text, undo: () => { show(null); void restore(done); void back?.().catch(failed); }});
+  const [actions] = useState(() => new ActionHistory<Action>());
+  const current = useRef(ctx);
+  current.current = ctx;
+  const interaction = useRef(0);
+  useEffect(() => {
+    const movedOn = () => { interaction.current++; };
+    const watch = new AbortController();
+    for (const name of ['pointerdown', 'keydown', 'wheel']) addEventListener(name, movedOn, {capture: true, passive: true, signal: watch.signal});
+    return () => watch.abort();
+  }, []);
+  const account = accountOf(workspaces);
+  useLayoutEffect(() => {
+    actions.clear();
+    show(null);
+  }, [account]);
+
+  // Never navigate away from unsaved words, or follow the person to a page they opened while saving.
+  function reveal({record, page, done}: Action, when: number) {
+    const movedOn = () => when !== interaction.current || document.querySelector('[data-dirty],.upload,.o-dim') || overlaid() || sending() || document.activeElement?.closest('input,textarea,[contenteditable]');
+    if (movedOn()) return;
+    if (record) {
+      const item = current.current.items.find(i => recordKey(i) === recordKey(record));
+      if (item && item !== current.current.item) navigate(recordPath(item));
+      return;
+    }
+    if (location.pathname + location.search !== page) navigate(page);
+    requestAnimationFrame(() => {
+      if (location.pathname + location.search !== page || movedOn()) return;
+      const ids = new Set(done.map(e => recordKey(e.item)));
+      const rows = [...document.querySelectorAll<HTMLElement>('.o-page [data-id]')].filter(row => ids.has(row.dataset.id!));
+      setChosen(new Set(rows.length > 1 ? rows.map(row => row.dataset.id!) : []));
+      rows[0]?.querySelector('a')?.focus({preventScroll: true});
+      rows[0]?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    });
+  }
+
+  function travel(direction: Direction) {
+    const settings = actions.top(direction)?.value.replay?.[direction].settings;
+    const unsaved = settings && [...document.querySelectorAll(':is(.o-slip,.o-beside,.o-flyout) [data-dirty]')].find(form => {
+      // Undoing creation while giving a new group its first name cancels both together.
+      if (direction === 'undo' && form.matches('[data-creating]')) return false;
+      return settings === (form.closest<HTMLElement>('[data-editing]')?.dataset.editing ?? place.project ?? place.group);
+    });
+    if (unsaved) {
+      show({unsaved, text: 'Save or cancel your changes first.'});
+      return;
+    }
+    const undo = direction === 'undo', at = location.href, when = interaction.current;
+    const move = actions.move(direction, action => ({...action, done: action.done.map(reverse)}), async (action, confirmed) => {
+      if (action.replay) {
+        let replay: Replay | undefined = action.replay[direction];
+        try {
+          return await change(data => replay?.apply?.(data) ?? data, async () => {
+            const step = await confirmed;
+            replay = step?.replay?.[direction];
+            if (!replay) return;
+            const latest = await readSnapshot();
+            if (accountOf(latest.workspaces) !== account) throw Object.assign(new Error('The workspace changed. Please reload.'), {status: 409});
+            try { await replay.send(latest); }
+            catch (error) {
+              if (!(error as {partial?: boolean}).partial) throw error;
+              return {...step!, problem: (error as Error).message};
+            }
+            return {...step!, problem: undefined};
+          }, true);
+        } catch (error) {
+          const {status, recovered} = error as Refusal & {recovered?: boolean};
+          if (!recovered && (!status || status >= 500 || status === 429)) throw error;
+          if (said.current === pending) failed(error);
+          return;
+        }
+      }
+      const {done, problem, retry} = await apply(action.done, confirmed);
+      if (!done.length) {
+        if (retry) throw new Error(problem);
+        if (problem && said.current === pending) show({text: problem, alert: true});
+        return;
+      }
+      action.draft?.(undo);
+      return {...action, done, problem};
+    });
+    if (!move) return;
+    const {step, ready} = move;
+    const pending = {text: (undo ? 'Undoing' : 'Redoing') + ' · ' + step.text, pending: true};
+    show(pending);
+    const opposite = undo ? 'redo' : 'undo';
+    ready.then(result => {
+      if (result?.problem && result.done.length) step.text = partial(result.done);
+      if (said.current !== pending) return;
+      if (!result || actions.top(opposite) !== step) return show(null);
+      if (location.href === at && !result.draft && !result.replay) reveal(result, when);
+      show({text: result.problem || (undo ? 'Undone: ' : 'Redone: ') + step.text, action: step.text, alert: !!result.problem, [opposite]: () => travel(opposite)});
+    }, error => {
+      if (said.current !== pending) return;
+      const retry = actions.top(direction);
+      if (retry) show({text: error.message, action: retry.text, alert: true, [direction]: () => travel(direction)});
+      else failed(error);
+    });
+  }
+
+  function remember(text: string, batch: Edit[], saving: Promise<Receipt>, href?: string, draft?: Action['draft']) {
+    const page = location.pathname + location.search, record = ctx.item && {uuid: ctx.item.uuid, scope: ctx.item.scope};
+    const action = {page, record, draft, done: batch};
+    const step = actions.add(text, action, saving.then(({done}) => done.length ? {...action, done} : undefined));
+    const notice = {text, action: text, href, undo: () => { if (actions.top('undo') === step) travel('undo'); }};
+    show(notice);
+    saving.then(({done, problem}) => {
+      if (!problem) return;
+      const latest = said.current;
+      if (done.length) {
+        step.text = draft ? 'Created · ' + done[0].item.title : partial(done);
+        // An immediate Undo is already reversing the saved part. Leave its Redo in reach.
+        if (latest?.pending) return;
+      }
+      if (latest?.undo && latest.undo !== notice.undo) show({...latest, text: problem + ' ' + latest.text, alert: true});
+      else show({text: problem, action: step.text, alert: true, undo: done.length && actions.top('undo') === step ? notice.undo : undefined});
+    }, () => { if (said.current?.undo === notice.undo) show(null); });
+  }
+
+  // Register before saving finishes so a shortcut can follow a click without overtaking it.
+  // Saving that ends with a text names what was saved, when that is less than was asked.
+  function track(text: string, saving: Promise<unknown>, undo: Replay, redo: Replay,
+    {wait, silent, about, href}: {wait?: boolean; silent?: boolean; about?: NonNullable<Toast>['about']; href?: string} = {}) {
+    const action = {page: location.pathname + location.search, done: [], replay: {undo, redo}};
+    const step = actions.add(text, action, saving.then(result => result === false ? undefined : action, () => undefined));
+    const notice = {text, action: text, about, href, undo: () => { if (actions.top('undo') === step) travel('undo'); }};
+    if (!silent) show(wait ? null : notice);
+    const finish = (saved: boolean) => {
+      if (!saved && said.current?.undo === notice.undo) show(null);
+      if (saved && wait && !silent && !said.current && actions.top('undo') === step) show(notice);
+    };
+    saving.then(result => { if (typeof result === 'string') step.text = result; finish(result !== false); }, () => finish(false));
+    return notice;
+  }
+
+  const commands = {
+    undo: actions.top('undo') && {text: actions.top('undo')!.text, run: () => travel('undo')},
+    redo: actions.top('redo') && {text: actions.top('redo')!.text, run: () => travel('redo')},
+  };
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+      const letter = letterOf(event), command = letter === 'z' ? event.shiftKey ? commands.redo : commands.undo :
+        letter === 'y' && event.ctrlKey && !event.shiftKey ? commands.redo : undefined;
+      if (!command || overlaid() || sending() || document.querySelector('.o-dim') || (event.target as Element).closest?.('input,textarea,[contenteditable],.toolbar')) return;
+      event.preventDefault();
+      if (!event.repeat) command.run();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
+
+  async function commit(batch: Edit[], text: string) {
+    if (!batch.length) return;
+    const saving = apply(batch);
+    remember(batch.length === 1 ? text + ' · ' + batch[0].item.title : text, batch, saving);
+    await saving;
+  }
+
+  const decides = (p: Pending) => writer(p.scope) === p.decider && canEdit(p.item) && writable.some(project => project.id === p.project);
+  // Rejecting changes only the proposal. Accepting changes the task, so its Undo is an ordinary guarded edit.
+  // What comes back was decided by someone else first, or changed meanwhile: nothing was saved for it.
+  async function decide(list: Pending[], accept: boolean) {
+    const ids = new Set(list.map(proposalKey)), stale: Pending[] = [];
+    const remove = (data: Snapshot) => ({...data, proposals: data.proposals?.filter(p => !ids.has(proposalKey(p)))});
+    const decided = () => list.filter(p => ids.has(proposalKey(p)) && !stale.includes(p));
+    const skipped = (done: string) => (decided().length ? decided().length + ' ' + done + ', ' : '') + stale.length + (stale.length === 1 ? ' change skipped.' : ' changes skipped.');
+    if (!accept) {
+      let problem: string | undefined;
+      const named = () => { const list = decided(); return list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected'; };
+      const send = (action: 'reject'|'reopen') => async () => {
+        const left = decided();
+        for (let sent = 0; left.length; sent++) {
+          const batch = left.filter(p => p.scope === left[0].scope).slice(0, 25);
+          try {
+            const answer = await post('/api/projects', {action: 'decide', team: workspace(batch[0].scope)!.version, [action]: batch.map(p => p.id)});
+            stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+          } catch (error) {
+            if (!sent) throw error;
+            // What was saved before this keeps its way back.
+            for (const p of left) ids.delete(proposalKey(p));
+            throw Object.assign(error as Error, {partial: true});
+          }
+          left.splice(0, left.length, ...left.filter(p => !batch.includes(p)));
+        }
+        return !!decided().length;
+      };
+      const reject = {apply: remove, send: send('reject')}, saving = change(remove, async () => {
+        await reject.send().catch(error => {
+          if (!error.partial) throw error;
+          problem = error.message;
+        });
+        return !!decided().length && named();
+      }, true);
+      const notice = track(named(), saving,
+        {apply: data => ({...data, proposals: [...decided().map(({item, ...p}) => p), ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
+      await saving.catch(failed);
+      if (stale.length) problem ??= skipped('rejected');
+      // An Undo pressed meanwhile already reverses what was saved. Leave its Redo in reach.
+      if (problem && !said.current?.pending) show({text: problem, action: named(), alert: true, undo: decided().length ? notice.undo : undefined});
+      return stale;
+    }
+    const saving = change(data => withItems(remove(data), new Map(decided().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {
+      let problem: string | undefined;
+      for (const [scope, group] of Map.groupBy(list, p => p.scope)) {
+        for (let at = 0; at < group.length; at += 25) {
+          const batch = group.slice(at, at + 25);
+          try {
+            const answer = await post('/api/projects', {action: 'decide', team: workspace(scope)!.version, accept: batch.map(p => p.id)});
+            stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+          } catch (error) {
+            problem = (error as Error).message;
+            for (const p of group.slice(at)) ids.delete(proposalKey(p));
+            break;
+          }
+        }
+      }
+      if (!problem && stale.length) problem = skipped('accepted');
+      return {done: decided(), problem};
+    }, true);
+    remember(list.length === 1 ? 'Accepted · ' + list[0].item.title : list.length + ' changes accepted', list, saving);
+    await saving;
+    return stale;
+  }
+
+  async function patch(list: RecordItem[], values: Values | ((i: RecordItem) => Values), text?: string, queued: RecordItem[] = []) {
+    const batch = changesFor(list.filter(canEdit), values);
+    if (!text) {
+      const {problem} = await apply(batch);
+      if (problem) show({text: problem, alert: true});
+      return;
+    }
+    if ('groupTitle' in values || 'project' in values && list.some(paper)) return fileDocuments(batch, text);
+    if (queued.length) includeMoves(batch, queued, {remove: true});
+    await commit(batch, text);
   }
   function told(list: RecordItem[], key: string, value: string) {
     const many = list.length > 1 && list.length + ' ';
@@ -216,41 +577,38 @@ function useDeskState() {
     } catch (error) { failed(error); }
   }
 
-  const moveNext = (list: {uuid: string; scope?: string}[], body: Pick<Mine & {action: 'next'}, 'after' | 'remove'>) => change(data => {
-    const ids = new Set(list.map(recordKey));
-    const rest = (data.next ?? []).filter(n => !ids.has(recordKey(n)));
-    if (body.remove) return {...data, next: rest};
-    const at = body.after === null ? rest.findIndex(n => n.scope === list[0].scope) : body.after ? rest.findIndex(n => n.uuid === body.after && n.scope === list[0].scope) + 1 : rest.length;
-    return {...data, next: rest.toSpliced(at < 0 ? rest.length : at, 0, ...list.map(({uuid, scope}) => ({uuid, scope})))};
-  }, async () => { for (const {uuid, scope} of list) await saveMine({action: 'next', uuid, ...body}, scope); }, list.length > 1);
-  async function toNext(list: RecordItem[]) {
-    try {
-      await moveNext(list, {});
-      const {done, ok} = await edit(list.filter(canEdit), i => ({...(['Backlog', 'Paused'].includes(i.status) && {status: 'To do'}), ...(i.bucket === 'review' && {bucket: 'work'})}));
-      if (ok) show({text: list.length > 1 ? list.length + ' added to Next' : 'Added to Next', undo: () => { show(null); void restore(done); void moveNext(list, {remove: true}).catch(failed); }});
-    } catch (error) { failed(error); }
+  function includeMoves(batch: Edit[], list: RecordItem[], to: Move) {
+    const edits = new Map(batch.map(e => [recordKey(e.item), e]));
+    for (const item of list) {
+      const e = edits.get(recordKey(item)) ?? {item, changes: {}, before: {}};
+      const at = order.get(recordKey(item));
+      const from = at === undefined ? {remove: true} : {after: ctx.next!.slice(0, at).findLast(n => n.scope === item.scope)?.uuid ?? null};
+      e.next = {from, to};
+      if (!edits.has(recordKey(item))) batch.push(e);
+    }
+    const index = (e: Edit) => order.get(recordKey(e.item)) ?? Infinity;
+    batch.sort((a, b) => index(a) - index(b));
   }
-  // Takes records out of Next and returns what puts each back behind the one it followed, also one the page hides while it waits or runs.
-  async function unqueue(list: RecordItem[]) {
-    const spots = list.toSorted((a, b) => order.get(recordKey(a))! - order.get(recordKey(b))!).map(item => {
-      const mine = (ctx.next ?? []).filter(n => n.scope === item.scope);
-      return {item, after: mine[mine.findIndex(n => n.uuid === item.uuid) - 1]?.uuid ?? null};
-    });
-    await moveNext(list, {remove: true});
-    return async () => { for (const {item, after} of spots) await moveNext([item], {after}); };
+  function toNext(list: RecordItem[]) {
+    const batch = changesFor(list.filter(canEdit), i => ({...(['Backlog', 'Paused'].includes(i.status) && {status: 'To do'}), ...(i.bucket === 'review' && {bucket: 'work'})}));
+    includeMoves(batch, list.filter(i => !order.has(recordKey(i))), {});
+    return commit(batch, list.length > 1 ? list.length + ' added to Next' : 'Added to Next');
   }
-  async function fromNext(item: RecordItem) {
-    try {
-      const back = await unqueue([item]);
-      show({text: 'Moved to the backlog', undo: () => { show(null); void back().catch(failed); }});
-    } catch (error) { failed(error); }
+  function fromNext(item: RecordItem) {
+    const batch: Edit[] = [];
+    includeMoves(batch, [item], {remove: true});
+    return commit(batch, 'Moved to the backlog');
   }
   // Local and team records keep separate orders, so a record moves among its own.
-  function reorder(from: RecordItem, to: RecordItem) {
-    const list = next.filter(i => i.scope === from.scope), a = list.indexOf(from), b = list.indexOf(to);
-    if (a < 0 || b < 0 || a === b) return;
-    list.splice(b, 0, ...list.splice(a, 1));
-    moveNext([from], {after: list[b - 1]?.uuid ?? null}).catch(failed);
+  function reorder(from: RecordItem, to: RecordItem, after: boolean) {
+    const list = next.filter(i => i.scope === from.scope), a = list.indexOf(from);
+    if (a < 0 || from === to || from.scope !== to.scope) return;
+    list.splice(a, 1);
+    const b = list.indexOf(to) + Number(after);
+    if (a === b) return;
+    const batch: Edit[] = [];
+    includeMoves(batch, [from], {after: list[b - 1]?.uuid ?? null});
+    void commit(batch, 'Moved in Next');
   }
 
   // The answer is a comment on the record. Its own words, or a choice without a status, hand the record back to work.
@@ -280,18 +638,31 @@ function useDeskState() {
   }
   // The uuid comes from the caller, so a retry after a lost answer finds the record instead of adding another.
   // The record shows at once, without the id it gets when it is saved.
-  async function put({uuid, title, project, kind, description = '', next, priority, parentId}: NewRecord) {
+  async function put({uuid, title, project, kind, description = '', next, priority, parentId, parts}: NewRecord, draft?: Action['draft']) {
     const target = projectFor(project);
     if (!target) throw new Error('This project is no longer here.');
     const scope = target.shared ? target.scope : undefined, at = new Date().toISOString();
-    const item: RecordItem = {uuid, scope, shared: target.shared, id: '', project, title, description, kind, bucket: homeBucket(kind), status: 'To do', parentId,
+    const item: RecordItem = {uuid, scope, shared: target.shared, id: '', project, title, description, kind, bucket: homeBucket(kind), status: 'To do', parentId, parts,
       priority: priorityOf(priority ?? null), creator: writer(scope), comments: [], createdAt: at, updatedAt: at, whole: true};
-    await change(data => ({...data, items: data.items.some(i => i.uuid === uuid && i.scope === scope) ? data.items : [...data.items, item],
-      ...(next && {next: [...data.next ?? [], {uuid, scope}]})}), async () => {
-      await save({action: 'create', uuid, project, kind, title, description, parentId}, target);
+    let problem: string | undefined;
+    const saving = change(data => ({...data, items: data.items.some(i => i.uuid === uuid && i.scope === scope) ? data.items : [...data.items, item],
+      ...(next && !problem && {next: [...data.next ?? [], {uuid, scope}]})}), async () => {
+      await save({action: 'create', uuid, project, kind, title, description, parentId, parts}, target);
       if (priority) await save({action: 'edit', uuid, changes: {priority}, before: {priority: null}}, target);
-      if (next) await saveMine({action: 'next', uuid}, scope);
+      if (next) {
+        try { await saveMine({action: 'next', uuid}, scope); }
+        catch (error) {
+          if (!draft) throw error;
+          problem = 'Created, but not added to Next. ' + (error as Error).message;
+        }
+      }
     }, true);
+    if (draft || parentId) {
+      const text = parentId ? 'Subtask added' : (next ? 'Added to Next' : isDocument(kind) ? 'Added to documents' : 'Added to the backlog') + (place.project ? '' : ' in ' + target.name);
+      const added = [{item, before: {status: 'Canceled', bucket: 'archive'}, changes: {status: item.status, bucket: item.bucket}}];
+      remember(text + ' · ' + title, added, saving.then(() => ({done: added, problem})), recordPath({uuid, scope}), draft);
+    }
+    await saving;
     return {uuid, scope};
   }
   const say = (item: RecordItem, id: string, text: string) => {
@@ -300,25 +671,14 @@ function useDeskState() {
       () => save({action: 'comment', uuid: item.uuid, id, text}, item), true);
   };
   // The title and text of a record, saved from its card.
-  const write = (item: RecordItem, changes: Values, before: Values) =>
-    change(data => withItems(data, new Map([[recordKey(item), i => edited(i, changes)]])), () => save({action: 'edit', uuid: item.uuid, changes, before}, item));
-  // `undone` gets the words back once the record is taken away again.
-  async function create(record: NewRecord, undone?: () => void) {
-    const {uuid, next, kind, project} = record;
-    try {
-      const saved = put(record);
-      const target = projectFor(project)!, ref = {uuid, scope: target?.shared ? target.scope : undefined}, gone = {status: 'Canceled', bucket: 'archive'};
-      if (target) show({text: (next ? 'Added to Next' : isDocument(kind) ? 'Added to documents' : 'Added to the backlog') + (place.project ? '' : ' in ' + target.name), href: recordPath(ref), undo: async () => {
-        show(null);
-        try {
-          // The list may not have the record yet, so what it was created with stands for what it holds.
-          await change(data => withItems(data, new Map([[recordKey(ref), i => edited(i, gone)]])),
-            () => save({action: 'edit', uuid, changes: gone, before: {status: 'To do', bucket: homeBucket(kind)}}, target));
-          undone?.();
-        } catch (error) { failed(error); }
-      }});
-      return await saved;
-    } catch (error) { failed(error); }
+  function write(item: RecordItem, changes: Values, before: Values) {
+    const saving = change(data => withItems(data, new Map([[recordKey(item), i => edited(i, changes)]])), () => save({action: 'edit', uuid: item.uuid, changes, before}, item));
+    const done = [{item, changes, before}];
+    remember('Edited · ' + (changes.title || item.title), done, saving.then(() => ({done})));
+    return saving;
+  }
+  async function create(record: NewRecord, draft: NonNullable<Action['draft']>) {
+    try { return await put(record, draft); } catch (error) { failed(error); }
   }
   const file = (project: string, plan: Plan) => put({...plan, uuid: plan.id, project});
   // A repeat adds the person's words to the record that is already there.
@@ -333,13 +693,6 @@ function useDeskState() {
   // Notes follow the person between devices once they are signed in; until then they stay on this one.
   const notes = ctx.notes ?? [];
   const notesScope = Object.entries(workspaces).find(([, w]) => w.members && !w.readOnly)?.[0];
-  // Returns how many of the changes were saved, so the card can keep the words of the others.
-  async function writeNotes(apply: (list: Note[]) => Note[], bodies: [Mine, string?][]) {
-    let saved = 0;
-    try { await change(data => ({...data, notes: apply(data.notes ?? [])}), async () => { for (const [body, scope] of bodies) { await saveMine(body, scope); saved++; } }, bodies.some(([body]) => 'text' in body)); }
-    catch (error) { failed(error); }
-    return saved;
-  }
   // A note sent again after a lost reply keeps its id, so it is not stored twice.
   const unsent = useRef<{id: string; text: string}[]>([]);
   // Words that were not saved go back to the new note: to its field while the card is open, else to the device, where the card finds them.
@@ -364,35 +717,124 @@ function useDeskState() {
       drafts.save(key, null);
     }
   }, [notes]);
+  const sameNote = (a: Note, b: Note) => a.id === b.id && a.scope === b.scope;
+  const noteConflict = () => Object.assign(new Error('This note changed elsewhere. The newer changes were kept.'), {status: 409});
+  const deleteNote = ({id, scope, text, done}: Note) => saveMine({action: 'note', id, remove: true, before: {text, done}}, scope);
+  // Keep the server's timestamps: a pasted list can span several seconds, even though it appeared at once.
+  function presence(batch: Note[], add: boolean) {
+    const attempted = new Set<Note>();
+    return {
+      apply(data: Snapshot) {
+        const list = (data.notes ?? []).filter(n => !batch.some(b => sameNote(n, b)));
+        if (add) for (const note of batch.toReversed()) {
+          const at = list.findIndex(n => n.scope === note.scope && time(n.createdAt) <= time(note.createdAt));
+          list.splice(at < 0 ? list.length : at, 0, note);
+        }
+        return {...data, notes: list};
+      },
+      async send(data: Snapshot, before?: () => Promise<void>) {
+        const saved = new Set<Note>();
+        let conflict = false;
+        for (const note of batch) {
+          const current = data.notes?.find(n => sameNote(n, note));
+          if (current && (current.text !== note.text || current.done !== note.done)) conflict = true;
+          else if (add === !!current) {
+            if (attempted.has(note)) saved.add(note);
+            else conflict = true;
+          }
+          if (current) note.createdAt = current.createdAt;
+        }
+        try {
+          if (conflict) throw noteConflict();
+          await before?.();
+          for (const note of batch.toReversed()) {
+            if (saved.has(note)) continue;
+            const {id, text, done, createdAt, scope} = note;
+            attempted.add(note);
+            await (add ? saveMine({action: 'note', id, add, text, done, createdAt}, scope) : deleteNote(note));
+            saved.add(note);
+            if (add) dropped.current.delete(id);
+          }
+        } catch (error) {
+          const {status} = error as Refusal;
+          if (!saved.size || !status || status >= 500 || status === 429) throw error;
+          // Keep an inverse for the part that did save, even if a later retry hit a conflict.
+          batch.splice(0, batch.length, ...batch.filter(n => saved.has(n)));
+          attempted.clear();
+          throw Object.assign(error as Error, {partial: true});
+        }
+        attempted.clear();
+      },
+    };
+  }
   async function addNotes(lines: string[]) {
+    if (!lines.length) return [];
     const again = (text: string) => {
       const at = unsent.current.findIndex(n => n.text === text);
       return at < 0 ? undefined : unsent.current.splice(at, 1)[0].id;
     };
     const added = lines.map(text => ({id: again(text) ?? crypto.randomUUID(), text, done: false, createdAt: new Date().toISOString(), scope: notesScope}));
     // The newest lies on top, so several lines are saved from the last one up.
-    const saved = await hold(address(newNote, 'note'), {text: lines.join('\n'), uuid: added[0]?.id}, () =>
-      writeNotes(list => [...added, ...list.filter(n => !added.some(a => a.id === n.id))], added.toReversed().map(n => [{action: 'note', id: n.id, text: n.text, add: true}, n.scope])));
-    unsent.current.push(...added.slice(0, added.length - saved));
+    let saved = 0;
+    const saving = hold(address(newNote, 'note'), {text: lines.join('\n'), uuid: added[0].id}, () =>
+      change(data => ({...data, notes: [...added, ...(data.notes ?? []).filter(n => !added.some(a => sameNote(n, a)))]}), async () => {
+        for (const {id, text, scope} of added.toReversed()) {
+          await saveMine({action: 'note', id, text, add: true}, scope);
+          saved++;
+        }
+      }, true)).catch(error => {
+        unsent.current.push(...added.splice(0, added.length - saved));
+        if (!saved || !said.current?.pending) failed(error);
+        return saved > 0;
+      });
+    track('Added to your notes', saving, presence(added, false), presence(added, true));
+    await saving;
     return lines.slice(0, lines.length - saved);
   }
-  const editNote = (note: Note, next: Partial<Pick<Note, 'text' | 'done'>>) =>
-    writeNotes(list => list.map(n => n.id === note.id ? {...n, ...next} : n), [[{action: 'note', id: note.id, ...next}, note.scope]]);
-  async function dropNote(note: Note) {
-    dropped.current.add(note.id);
-    const gone = await writeNotes(list => list.filter(n => n.id !== note.id), [[{action: 'note', id: note.id, remove: true}, note.scope]]);
-    if (!gone) dropped.current.delete(note.id);
-    return gone;
+  async function editNote(note: Note, next: Partial<Pick<Note, 'text' | 'done'>>) {
+    const before = {...(next.text !== undefined && {text: note.text}), ...(next.done !== undefined && {done: note.done})};
+    const apply = (values: typeof next) => (data: Snapshot) => ({...data, notes: data.notes?.map(n => sameNote(n, note) ? {...n, ...values} : n)});
+    const write = (values: typeof next, before: typeof next) => saveMine({action: 'note', id: note.id, before, ...values}, note.scope);
+    const replay = (from: typeof next, to: typeof next): Replay => {
+      let attempted = false;
+      return {apply: apply(to), send: async data => {
+        const current = data.notes?.find(n => sameNote(n, note));
+        const matches = (v: typeof next) => current && (v.text === undefined || current.text === v.text) && (v.done === undefined || current.done === v.done);
+        if (!attempted || !matches(to)) {
+          if (!matches(from)) throw noteConflict();
+          attempted = true;
+          await write(to, from);
+        }
+        attempted = false;
+      }};
+    };
+    const saving = change(apply(next), async data => {
+      // An earlier edit may have been refused while the person typed the next one.
+      const current = data.notes?.find(n => sameNote(n, note));
+      if (!current) throw noteConflict();
+      if (next.text !== undefined) before.text = current.text;
+      if (next.done !== undefined) before.done = current.done;
+      if (next.text === before.text && next.done === before.done) return false;
+      await write(next, before);
+    }, next.text !== undefined);
+    track(next.done === undefined ? 'Note edited' : next.done ? 'Note completed' : 'Note reopened', saving, replay(next, before), replay(before, next));
+    try { await saving; return 1; } catch (error) { failed(error); return 0; }
   }
-  function removeNote(note: Note) {
-    const gone = dropNote(note);
-    // It comes back as it was, in its old place; when that is refused, its words go back to the field.
-    const {id, text, done, createdAt, scope} = note;
-    show({text: 'Note deleted', undo: async () => { show(null); const back = await writeNotes(list => {
-      const at = list.findIndex(n => time(n.createdAt) < time(createdAt));
-      return list.some(n => n.id === id) ? list : list.toSpliced(at < 0 ? list.length : at, 0, note);
-    }, [[{action: 'note', id, text, done, createdAt, add: true}, scope]]); if (back) dropped.current.delete(id); else if (await gone) { unsent.current.push({id, text}); offer([text]); } }});
-    return gone;
+  async function removeNote(note: Note) {
+    const {id, text} = note, batch = [{...note}], back = presence(batch, true), drop = presence(batch, false);
+    dropped.current.add(id);
+    const saving = change(drop.apply, () => deleteNote(note));
+    track('Note deleted', saving, {...back, async send(data) {
+      try { await back.send(data); }
+      catch (error) {
+        // If the server refuses to restore the note, give its words back to the field instead.
+        if ((error as Refusal).status === 409) throw error;
+        unsent.current.push({id, text});
+        offer([text]);
+        throw Object.assign(error as Error, {recovered: true});
+      }
+    }}, drop);
+    try { await saving; return 1; } catch (error) { dropped.current.delete(id); failed(error); return 0; }
   }
   // "Ghost Kit: sticky column" belongs to Ghost Kit, and the name leaves its title.
   const mentions = (text: string, name: string) =>
@@ -410,27 +852,81 @@ function useDeskState() {
   async function noteToTask(note: Note) {
     const project = noteProject(note);
     if (!project) { show({text: 'Open a project, or name it in the note', alert: true}); return 0; }
-    const [title, ...lines] = unprefixed(note.text).split('\n');
-    let gone: Promise<number> | undefined;
-    // A note that could not be deleted is still there, so Undo adds it only after a deletion.
-    if (!await create({uuid: note.id, title, project: project.id, kind: 'task', description: lines.join('\n')}, async () => { if (await gone) void addNotes([note.text]); })) return 0;
-    return gone = dropNote(note);
+    const [first, ...lines] = unprefixed(note.text).split('\n'), title = first.trim();
+    // A new conversion after Undo must not reuse the archived record. Redo always reopens it.
+    const uuid = items.some(i => i.uuid === note.id && archived(i)) ? crypto.randomUUID() : note.id;
+    const ref = {uuid, scope: project.scope}, key = recordKey(ref);
+    const saving = put({uuid, title, project: project.id, kind: 'task', description: lines.join('\n')});
+    const drop = presence([note], false), back = presence([note], true);
+    let removed = true, uncertain = false;
+    dropped.current.add(note.id);
+    // Reserve both writes before a shortcut can queue a third one.
+    const gone = change(data => removed ? drop.apply(data) : data, async () => {
+      await saving;
+      try { await deleteNote(note); }
+      catch (error) {
+        removed = false;
+        uncertain = true;
+        dropped.current.delete(note.id);
+        // A queued Undo checks whether the deletion reached the server and reports its own result.
+        if (!said.current?.pending) failed(error);
+      }
+    }, true);
+    const active = {status: 'To do', bucket: 'work'}, hidden = {status: 'Canceled', bucket: 'archive'};
+    const convert = (undo: boolean): Replay => {
+      const changes = undo ? hidden : active, before = undo ? active : hidden, notes = undo ? back : drop;
+      let started = false;
+      return {
+        apply: data => withItems(removed ? notes.apply(data) : data, new Map([[key, i => edited(i, changes)]])),
+        async send(data) {
+          const task = data.items.find(i => recordKey(i) === key);
+          if (!task || task.project !== project.id || task.title !== title) throw Object.assign(new Error('This task changed elsewhere.'), {status: 409});
+          if (uncertain) {
+            removed = !data.notes?.some(n => sameNote(n, note));
+            uncertain = false;
+          }
+          let moved = started && task.status === changes.status && task.bucket === changes.bucket;
+          const move = async () => {
+            if (moved) return;
+            started = true;
+            await save({action: 'edit', uuid, changes, before}, project);
+            moved = true;
+          };
+          // Check both halves before reopening a task. A note edited since Undo must stay a note.
+          try {
+            if (removed) await notes.send(data, move);
+            else await move();
+          } catch (error) {
+            const {status} = error as Refusal;
+            if (moved && status && status < 500 && status !== 429) {
+              try { await save({action: 'edit', uuid, changes: before, before: changes}, project); }
+              catch (failure) { if (undo) offer([note.text]); throw failure; }
+            }
+            throw error;
+          }
+          started = false;
+        },
+      };
+    };
+    track('Added to the backlog · ' + title, gone, convert(true), convert(false), {href: recordPath(ref)});
+    try { await gone; return Number(removed); } catch (error) { dropped.current.delete(note.id); failed(error); return 0; }
   }
 
   const writer = (scope?: string) => scope ? workspace(scope)?.writer : me;
   const isMe = (name: string) => name === me || Object.values(workspaces).some(w => w.writer === name);
 
-  return {writer, isMe, toast, show, failed, undoable, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
+  return {writer, isMe, toast, show, pause, resume, commands, failed, track, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
-    notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+    next, isNext, canQueue, backlog, unsorted, here, theirs, matching, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
+    lit, light, pickedTask, decide, decides, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {
   const desk = useDeskState(), close = () => desk.setManual('');
+  useLayoutEffect(() => lend(desk));
   return <DeskContext.Provider value={desk}>{children}
     <Modal title="Copy manually" open={!!desk.manual} onClose={close}>
-      <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" readOnly value={desk.manual}
+      <div className="add-file"><label>Select and copy the text<textarea aria-label="Copy manually" data-first="" readOnly value={desk.manual}
         onFocus={event => event.currentTarget.select()}/></label>
         <div className="actions"><button type="button" onClick={close}>Close</button></div></div>
     </Modal>

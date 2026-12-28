@@ -27,14 +27,14 @@ const otherAccount = { status: 409, reason: 'workspace', error: 'Another Oner Cl
 // in one request, as for its own page; reading each project apart cost dozens of requests on
 // every refresh of an open page.
 const held = {};
-export async function cloudProjects({ item } = {}) {
+export async function cloudProjects({ item, map } = {}) {
   const status = sessionStatus();
   if (status === 'signed_out') return { status };
   if (status === 'expired') return { status, warning: expired };
   try {
-    const query = item && { item, scope: cloudScope() };
-    const { projects, groups, order, teamOrder, items, workspaces, next, notes } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
-    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes };
+    const query = { ...(item && { item, scope: cloudScope() }), ...(map && { map }) };
+    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
+    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
@@ -76,6 +76,17 @@ export const refusal = error => {
   if (error.code === 'offline') return { status: 503, reason: 'workspace', error: error.message };
   return { status: error.status ?? 400, reason: error.status === 400 ? 'invalid' : 'workspace', error: error.message };
 };
+
+// Chats never enter the projects snapshot or its cache. Cloud checks the account again against the token it actually receives.
+export async function cloudChat(body) {
+  if (sessionStatus() !== 'signed_in') return signIn;
+  if (body.team !== accountVersion(signedInMember()?.id)) return otherAccount;
+  try {
+    return await api('POST', '/api/chats', { body, headers: { origin: cloudUrl() } });
+  } catch (error) {
+    return refusal(error);
+  }
+}
 
 // Sends a logo or an avatar; answers only a refusal.
 async function sendImage(path, image) {
@@ -121,16 +132,25 @@ export async function cloudWrite(body) {
       await api('PATCH', `/api/projects/${encodeURIComponent(project)}`, { body: { members: body.members } });
       return { id: body.project };
     }
+    if (body.action === 'map') {
+      if (!project) return invalid;
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/map`, { body: { parts: body.parts, before: body.before } });
+      return { id: body.project };
+    }
+    if (body.action === 'decide') {
+      const { accept, reject, reopen } = body;
+      return await api('POST', '/api/proposals/decide', { body: { accept, reject, reopen } });
+    }
     // The sections of a project's documents in order, and where the documents of each one left out go.
     if (body.action === 'sections') {
       if (!project) return invalid;
-      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/sections`, { body: { sections: body.sections, renamed: body.renamed } });
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/sections`, { body: { sections: body.sections, renamed: body.renamed, before: body.before } });
       return { id: body.project };
     }
     // Where documents stand in their section, by uuid.
     if (body.action === 'documents') {
       if (!project) return invalid;
-      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/documents`, { body: { places: body.places } });
+      await api('PATCH', `/api/projects/${encodeURIComponent(project)}/documents`, { body: { places: body.places, before: body.before } });
       return { id: body.project };
     }
     // The person's own order of team projects and groups. The owner makes it everyone's with `share`, and
@@ -179,9 +199,9 @@ export async function cloudWrite(body) {
     if (body.action === 'note') {
       if (!present(body.id)) return invalid;
       const note = `/api/notes/${encodeURIComponent(body.id)}`;
-      if (body.remove) await api('DELETE', note);
+      if (body.remove) await api('DELETE', note, body.before === undefined ? undefined : { body: { before: body.before } });
       else if (body.add) await api('POST', '/api/notes', { body: { operation: body.id, text: body.text, done: body.done, createdAt: body.createdAt } });
-      else await api('PATCH', note, { body: { text: body.text, done: body.done } });
+      else await api('PATCH', note, { body: { text: body.text, done: body.done, before: body.before } });
       return { id: body.id };
     }
   } catch (error) {
@@ -191,7 +211,7 @@ export async function cloudWrite(body) {
   if (!(project || group) || !present(body.uuid)) return invalid;
   try {
     if (body.action === 'create') {
-      await api('POST', '/api/records', { body: { operation: body.uuid, project, title: body.title, description: body.description ?? '', kind: body.kind,
+      await api('POST', '/api/records', { body: { operation: body.uuid, project, title: body.title, description: body.description ?? '', kind: body.kind, parts: body.parts,
         ...(present(body.parentId) && { parentId: body.parentId }), ...(present(body.groupTitle) && { groupTitle: body.groupTitle }) } });
       return { uuid: body.uuid };
     }

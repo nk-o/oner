@@ -8,6 +8,7 @@ import { workspaceRoot } from './workspace.mjs';
 const file = () => join(workFolder(workspaceRoot()), 'desk.json');
 const invalid = { status: 400, reason: 'invalid', error: 'Invalid field.' };
 const missing = { status: 404, reason: 'missing', error: 'Item unavailable. Reload the page.' };
+const changed = { status: 409, error: 'Changed in another tab. Try again.' };
 
 function load() {
   const raw = read(file());
@@ -37,8 +38,12 @@ function changeNext(desk, { uuid, after, remove }) {
   return { uuid };
 }
 
-function changeNote(desk, { id, text, done, createdAt, add, remove }) {
+function changeNote(desk, { id, text, done, createdAt, add, remove, before }) {
   const note = desk.notes.find(n => n.id === id);
+  if (before !== undefined && (!add || remove)) {
+    if (!before || typeof before !== 'object' || Array.isArray(before)) return invalid;
+    if (!note || before.text !== undefined && before.text !== note.text || before.done !== undefined && before.done !== note.done) return changed;
+  }
   if (remove) desk.notes = desk.notes.filter(n => n !== note);
   else if (text !== undefined && (!present(text) || text.trim().length > 2000) || done !== undefined && typeof done !== 'boolean') return invalid;
   else if (add) {
@@ -68,5 +73,5 @@ export function changeDesk(body) {
     const result = body.action === 'next' ? changeNext(desk, body) : body.action === 'order' ? changeOrder(desk, body) : changeNote(desk, body);
     if (result.error || commit([{ file: file(), raw, next: JSON.stringify(desk) }], [file() + '.lock'])) return result;
   }
-  return { status: 409, error: 'Changed in another tab. Try again.' };
+  return changed;
 }

@@ -81,8 +81,16 @@ test('one application links project work and settings', {
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await page.waitForSelector('#settings-location');
   assert.equal(await page.locator('meta[name=draft-profile]').getAttribute('content'), (await (await fetch(url('/api/panel'))).json()).panelId);
+  // They open before the projects are there and stay as those come.
+  let answer;
+  const asked = new Promise(done => { answer = done; });
+  await page.route('**/api/projects*', async route => { await asked; await route.fallback(); });
   await page.reload();
-  await page.waitForSelector('#settings-location');
+  const location = await page.waitForSelector('#settings-location');
+  answer();
+  await page.getByRole('heading', { name: 'Profile' }).waitFor();
+  assert.ok(await location.isVisible());
+  await page.unroute('**/api/projects*');
   await page.getByRole('button', { name: 'Close settings' }).click();
   // An address of a section leads to it, although what stands there loads after the page.
   await page.setViewportSize({ width: 1280, height: 420 });
@@ -130,6 +138,14 @@ test('the prompt can still be copied by hand without clipboard access', {
   await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
   assert.deepEqual(errors, []);
   assert.equal(await manual.inputValue(), page.url());
+  // All of it is selected on a phone too, and the button gets the focus back.
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('button', { name: 'Copy link', exact: true }).click();
+  await page.waitForFunction(() => { const {activeElement: field} = document; return field.ariaLabel === 'Copy manually' && !field.selectionStart && field.selectionEnd === field.value.length; });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement.ariaLabel === 'More actions');
 });
 
 // The assignee menu offers search only for a long list of names.
@@ -183,9 +199,11 @@ test('project pages link to search results, protect drafts and copy a stable pro
   const comment = page.getByRole('textbox', { name: 'Comment' });
   await comment.fill('Keep this draft');
   assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
+  await page.getByRole('tab', { name: /Discussion/ }).click();
   assert.equal(await page.getByText('Agent checklist').count(), 0);
-  // An agent comment from before models were stored names the agent alone.
-  assert.equal(await page.locator('.comment:has-text("Watered the beds") .line').innerText(), 'Amp\nfor Sam');
+  // An agent comment from before models were stored still names its owner and client.
+  assert.equal(await page.locator('.comment:has-text("Watered the beds") .who').innerText(), 'Sam\nAmp');
+  await page.getByRole('tab', { name: 'Task', exact: true }).click();
   await details.locator('a[href="https://github.com/example/app/pull/7"]').waitFor();
   const body = page.getByRole('textbox', { name: 'Description' });
   await body.focus();
@@ -246,13 +264,16 @@ test('project pages link to search results, protect drafts and copy a stable pro
   }
   const today = new Date(createdAt).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
   await other.evaluate(() => { window.article = document.querySelector('article'); });
-  await other.getByRole('button', { name: 'Show agent notes' }).click();
+  await other.getByRole('tab', { name: /Discussion/ }).click();
+  await other.getByRole('button', { name: '1 agent note' }).click();
   await other.getByText('Agent checklist').waitFor();
   const byline = other.locator('.comment:has-text("Agent checklist") .line');
-  assert.equal(await byline.innerText(), 'Amp · Claude Opus 5.5\nfor Sam\n1 min ago\nNote');
-  assert.equal(await byline.locator('small[title]').getAttribute('title'), today);
+  const time = new Date(createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  assert.equal(await byline.locator('.who').innerText(), `Sam\nAmp · Claude Opus 5.5\n${time}\nNote`);
+  await byline.locator('.o-comment-face [data-maker=claude]').waitFor();
+  assert.equal(await byline.locator('time').getAttribute('title'), today);
   assert.ok(await other.evaluate(() => window.article.isConnected), 'agent comments open without rebuilding the page');
-  await other.getByRole('button', { name: 'Hide agent notes' }).click();
+  await other.keyboard.press('Escape');
   await other.getByText('Agent checklist').waitFor({ state: 'detached' });
   await other.getByRole('button', { name: 'Settings and tools' }).click();
   await other.getByRole('menuitem', { name: 'Show agent activity' }).click();
@@ -280,7 +301,7 @@ test('project capture keeps its scope, retries once and searches only visible an
   const input = page.getByRole('textbox', { name: 'New record' });
   await input.fill('Wrong caption\nOn a small screen');
   await page.getByRole('button', { name: 'Kind: Document' }).click();
-  await page.getByRole('menuitem', { name: 'Bug' }).click();
+  await page.getByRole('dialog', { name: 'Type' }).getByRole('button', { name: 'Bug' }).click();
   await page.route('**/api/projects', async route => {
     await route.fetch();
     await route.abort();
@@ -449,10 +470,11 @@ test('current work stays separate from closed work and exact search opens an arc
   await hide.tap();
   // The archive keeps every property within reach.
   await page.getByRole('button', { name: 'More actions' }).tap();
-  await page.getByRole('menuitem', { name: 'More', exact: true }).tap();
-  for (const name of ['Status', 'Assignee', 'Priority', 'Plan']) await page.getByRole('menuitem', { name: new RegExp('^' + name) }).waitFor();
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  for (const name of ['Status', 'Assignee', 'Priority', 'Plan']) await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: new RegExp('^' + name) }).waitFor();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.o-sheet'));
   await page.getByRole('button', { name: 'Restore', exact: true }).tap();
   await until(async () => (await getProjects()).items.find(i => i.uuid === 'record-5').bucket === 'library');
   await page.getByRole('button', { name: 'Show details' }).tap();
@@ -460,7 +482,7 @@ test('current work stays separate from closed work and exact search opens an arc
   assert.equal(await details.getByText('Archived', { exact: true }).count(), 0);
   const picker = details.getByRole('button', { name: 'Assignee: Robin' });
   await picker.tap();
-  await page.getByRole('menuitemradio', { name: 'Robin', checked: true }).waitFor();
+  await page.getByRole('button', { name: 'Robin', pressed: true }).waitFor();
   await page.keyboard.press('Escape');
   await page.locator('.menu').waitFor({ state: 'detached' });
   assert.equal(await picker.evaluate(node => document.activeElement === node), true);

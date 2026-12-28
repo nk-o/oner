@@ -15,7 +15,7 @@ export type Ref = Pick<RecordItem, 'uuid' | 'scope'>;
 type Option = {label: string; project?: string; record?: Ref};
 /** What the agent decided about one request; `panel/agent.mjs` checks every place it names. */
 export type Plan = {id: string; do: 'file' | 'add' | 'ask' | 'find'; title: string; description: string; kind: string; priority: string | null; next: boolean; why: string;
-  project?: string; record?: Ref; records?: Ref[]; question?: string; choices?: Option[];
+  project?: string; parts?: string[]; record?: Ref; records?: Ref[]; question?: string; choices?: Option[];
   /** The person has the exact words before them, or had, when they choose where these go. */
   shown?: boolean};
 type Done = {ref: Ref; how: 'new' | 'repeat' | 'match'; plan: Plan};
@@ -34,7 +34,7 @@ function shelved(): {job: Job; accounts: string[]}[] {
 }
 
 export function useAgent() {
-  const {agents, items, projects, projectFor, workspaces, cloudUnavailable} = useProjects();
+  const {agents, items, projects, projectFor, workspaces, cloudUnavailable, project, part, item} = useProjects();
   const {file, addTo, patch, named, unprefixed, home} = useDesk();
   const [picked, pick] = useState(kept('agent') as Name | null);
   const [jobs, setJobs] = useState<Job[]>(() => shelved().map(({job}) => job.running ? {...job, running: false, failed: {text: 'This request was interrupted.', plans: job.left}} : job));
@@ -87,7 +87,7 @@ export function useAgent() {
     change(id, () => ({running: true, failed: undefined, left: undefined}));
     try {
       const {plans} = await askAgent({agent: name!, text, project: place.project, ...more}, stop.signal);
-      await carry(id, plans.map(plan => ({...plan, id: crypto.randomUUID()})));
+      await carry(id, plans.map(plan => ({...plan, id: crypto.randomUUID(), ...(!item && part && plan.project === project?.id && plan.do === 'file' && {parts: [part.id]})})));
     } catch (error) { if (!stop.signal.aborted) change(id, () => ({running: false, failed: {text: (error as Error).message}})); }
   }
   function send(text: string) {

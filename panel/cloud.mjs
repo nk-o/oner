@@ -5,11 +5,13 @@
 // Callers that cannot await use `callSync`, which runs the request in a child process.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { commit } from './lock.mjs';
+import { read } from './project-storage.mjs';
 import { onerHome } from './workspace.mjs';
 
 export class CloudRefusal extends Error {
@@ -31,14 +33,8 @@ export const cloudUrl = () => (process.env.ONER_CLOUD_URL || 'https://app.oner.s
 // The OAuth endpoints live on the agents' host, mcp.oner.so for the hosted cloud.
 const authUrl = () => (process.env.ONER_CLOUD_AUTH_URL || cloudUrl().replace('//app.', '//mcp.')).replace(/\/+$/, '');
 
-function readSession() {
-  let text;
-  try {
-    text = readFileSync(sessionFile(), 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
+function readSession(text = read(sessionFile())) {
+  if (text === null) return null;
   try {
     return JSON.parse(text);
   } catch {
@@ -46,13 +42,21 @@ function readSession() {
   }
 }
 
-function writeSession(session) {
+// A sign-in or sign-out can finish during a refresh. Only that same grant may receive the result.
+function writeSession(session, raw) {
   const file = sessionFile();
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(session, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(temp, 0o600);
-  renameSync(temp, file);
+  const next = session && `${JSON.stringify(session, null, 2)}\n`;
+  return commit([{ file, raw, next }], [`${file}.write`]);
+}
+
+function replaceSession(session, replacing) {
+  for (let tries = 0; tries < 5; tries++) {
+    const raw = read(sessionFile());
+    const previous = session && !replacing ? null : readSession(raw);
+    if (replacing && previous?.clientId !== replacing) throw signInAgain();
+    if (writeSession(session, raw)) return previous;
+  }
+  throw new CloudRefusal('The Oner Cloud session kept changing. Try again.');
 }
 
 export const signedIn = () => Boolean(readSession());
@@ -69,6 +73,9 @@ export function sessionStatus() {
   if (!session) return 'signed_out';
   return session.expired || !session.accessToken || session.baseUrl !== cloudUrl() ? 'expired' : 'signed_in';
 }
+
+// The local app registers once per sign-in. Token refreshes keep that registration.
+export const signedInClient = () => sessionStatus() === 'signed_in' ? readSession()?.clientId : undefined;
 
 const signInAgain = () => new CloudRefusal('Your Oner Cloud session expired. Run `oner login` to sign in again.', { code: 'session_expired' });
 
@@ -127,14 +134,13 @@ async function refreshed(stale) {
       if (error.code !== 'EEXIST') throw error;
       if (Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > HELD_MS) rmSync(lock, { recursive: true, force: true });
       else await new Promise((done) => setTimeout(done, 100));
-      const now = readSession();
-      if (now && now.accessToken !== stale.accessToken) return now;
       if (Date.now() - start > HELD_MS + 5_000) throw new CloudRefusal('Another Oner process is refreshing the sign-in. Retry.');
     }
   }
   try {
-    const current = readSession();
-    if (!current) throw signInAgain();
+    const raw = read(sessionFile());
+    const current = readSession(raw);
+    if (!current?.accessToken || current.clientId !== stale.clientId || current.member?.id !== stale.member?.id || current.baseUrl !== stale.baseUrl) throw signInAgain();
     if (current.accessToken !== stale.accessToken) return current;
     const { token_endpoint: endpoint } = await discover();
     let next;
@@ -142,16 +148,14 @@ async function refreshed(stale) {
       next = await tokens(endpoint, { grant_type: 'refresh_token', refresh_token: current.refreshToken, client_id: current.clientId });
     } catch (error) {
       if (error.code !== 'invalid_grant') throw error;
-      writeSession({ ...current, accessToken: null, refreshToken: null, expired: true });
+      writeSession({ ...current, accessToken: null, refreshToken: null, expired: true }, raw);
       throw signInAgain();
     }
     const session = { ...current, ...next };
-    if (!readSession()) {
-      // Signed out while the refresh was on its way: the new tokens go too.
+    if (!writeSession(session, raw)) {
       void endGrant(session).catch(() => {});
       throw signInAgain();
     }
-    writeSession(session);
     return session;
   } finally {
     rmSync(lock, { recursive: true, force: true });
@@ -262,12 +266,14 @@ function openBrowser(url) {
 
 // OAuth 2.1 authorization code with PKCE; the browser returns to a loopback address.
 export async function login({ open = openBrowser, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
+  const replacing = signedInClient();
   const meta = await discover();
   const verifier = base64url(randomBytes(32));
   const state = base64url(randomBytes(16));
   const server = createServer();
   await new Promise((done, fail) => server.once('error', fail).listen(0, '127.0.0.1', done));
   const redirectUri = `http://127.0.0.1:${server.address().port}/callback`;
+  let finish, grant;
   try {
     const { response, body } = await send(meta.registration_endpoint, {
       method: 'POST',
@@ -277,14 +283,14 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
     if (!response.ok || !body?.client_id) throw new CloudRefusal(body?.error_description ?? 'Oner Cloud refused to register this app.');
     const target = new URL(meta.authorization_endpoint);
     for (const [key, value] of Object.entries({
-      response_type: 'code', client_id: body.client_id, redirect_uri: redirectUri, state,
+      response_type: 'code', client_id: body.client_id, redirect_uri: redirectUri, state, scope: 'chats',
       code_challenge: base64url(createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256',
     })) target.searchParams.set(key, value);
     const arrival = new Promise((done, fail) => {
       const timer = setTimeout(() => fail(new CloudRefusal('Sign-in timed out. Run `oner login` again.')), LOGIN_MS);
       server.on('request', (request, reply) => {
         const url = new URL(request.url, redirectUri);
-        if (url.pathname !== '/callback') return reply.writeHead(404).end();
+        if (finish || url.pathname !== '/callback') return reply.writeHead(404).end();
         const page = (text) => reply.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(text);
         clearTimeout(timer);
         if (url.searchParams.get('state') !== state) {
@@ -295,7 +301,7 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
           page('Sign-in was declined. You can close this tab.');
           return fail(new CloudRefusal('Sign-in was declined in the browser.'));
         }
-        page('Signed in to Oner. You can close this tab.');
+        finish = page;
         done(url.searchParams.get('code'));
       });
     });
@@ -305,10 +311,17 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
     const issued = await tokens(meta.token_endpoint, {
       grant_type: 'authorization_code', code, code_verifier: verifier, client_id: body.client_id, redirect_uri: redirectUri,
     });
+    grant = { baseUrl: cloudUrl(), clientId: body.client_id, ...issued };
     const { response: answer, body: me } = await send(`${cloudUrl()}/api/me`, { headers: { authorization: `Bearer ${issued.accessToken}` } });
     if (!answer.ok || !me?.id) throw new CloudRefusal(me?.error?.message ?? `Oner Cloud answered ${answer.status}.`, { status: answer.status, code: me?.error?.code });
-    writeSession({ baseUrl: cloudUrl(), clientId: body.client_id, ...issued, member: { id: me.id, name: me.name, email: me.email } });
+    const previous = replaceSession({ ...grant, member: { id: me.id, name: me.name, email: me.email } }, replacing);
+    if (previous?.refreshToken) void endGrant(previous).catch(() => {});
+    finish('Signed in to Oner. You can close this tab.');
     return me;
+  } catch (error) {
+    if (grant?.refreshToken) void endGrant(grant).catch(() => {});
+    finish?.('Sign-in did not finish. Return to Oner to try again.');
+    throw error;
   } finally {
     server.close();
     server.closeAllConnections?.();
@@ -317,8 +330,7 @@ export async function login({ open = openBrowser, log = (line) => process.stderr
 
 // This computer forgets the session at once; Oner Cloud ends it too when it can be reached.
 export function logout() {
-  const session = readSession();
-  rmSync(sessionFile(), { force: true });
+  const session = replaceSession(null);
   if (session?.refreshToken && session.baseUrl === cloudUrl()) void endGrant(session).catch(() => {});
   return Boolean(session);
 }

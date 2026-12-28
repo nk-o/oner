@@ -40,7 +40,7 @@ function Line({note}: {note: Note}) {
   const leave = async (gone: Promise<number>) => { if (await gone) setText(undefined); };
   return <li data-done={note.done || undefined} data-unsaved={unsaved || undefined}>
     <button type="button" className="o-tick" role="checkbox" aria-checked={note.done} aria-label={'Done: ' + note.text} onClick={() => unsaved ? save({done: !note.done}) : void editNote(note, {done: !note.done})}><Check size={12} strokeWidth={3}/></button>
-    <textarea ref={field} rows={1} aria-label="Note" value={value} maxLength={longest} onChange={event => setText(event.target.value)}
+    <textarea ref={field} rows={1} aria-label="Note" value={value} maxLength={longest} onFocus={atEnd} onChange={event => setText(event.target.value)}
       onBlur={() => {
         const next = value.trim();
         if (!next || next === note.text) setText(undefined);

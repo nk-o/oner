@@ -1,11 +1,10 @@
 // What a person can do to a record from its row, its page or the keyboard, and to a project in the list. Every property comes from fields.tsx.
 import { useEffect, useRef, useState } from 'react';
 import { Ellipsis } from 'lucide-react';
-import { Menu } from '@base-ui/react/menu';
 import { closed, homeBucket } from '../project-model.mjs';
-import { Act, Asked, letterOf, Line, More, press, Sub } from './choose';
+import { Act, Asked, letterOf, Line, LinkItem, More, Options, Sub } from './choose';
 import { overlaid, sending, useAway } from './controls';
-import { idle, open, paper, useDesk, working } from './desk';
+import { idle, paper, useDesk } from './desk';
 import { useLinks } from './detail';
 import { useSections } from './documents';
 import { useFields, type Field } from './fields';
@@ -18,19 +17,19 @@ function Links({item}: {item: RecordItem}) {
   const {copy} = useDesk(), links = useLinks();
   return <><Act icon="prompt" label="Copy prompt for an agent" run={() => copy(links.prompt(item), 'Prompt copied')}/>
     <Act icon="link" label="Copy link" run={() => copy(links.record(item), 'Link copied')}/>
-    <Menu.LinkItem closeOnClick className="option" href={recordPath(item)} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></Menu.LinkItem></>;
+    <LinkItem href={recordPath(item)} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></LinkItem></>;
 }
 
 /** `beside` is for an open record that shows its properties and next steps itself: its menu holds only what is not in sight. */
 function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; beside?: boolean}) {
-  const {toNext, fromNext, reorder, patch, set, family, isNext, next, canEdit, canHide, setNaming} = useDesk();
+  const {toNext, fromNext, reorder, patch, set, family, isNext, canQueue, next, canEdit, canHide, setNaming} = useDesk();
   const sections = useSections(list[0].project), fields = useFields(list, done);
   const [item] = list, one = list.length === 1;
   const act = (run: () => void) => () => { run(); done?.(); };
   if (one && !canEdit(item)) return <Links item={item}/>;
   const papers = list.some(paper), filed = one && archived(item), over = list.every(closed), work = !papers && !filed;
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
-  const ready = list.filter(i => open(i) && !paper(i) && !working(i) && !isNext(i));
+  const ready = list.filter(canQueue);
   const onShelf = place.project && place.tab === 'documents';
   // What dragging does, for touch and the keyboard. One person's documents stand apart from the rest, so there it would not show.
   const [above, below] = one && paper(item) && onShelf && !place.person ? sections.beside(item) : [];
@@ -41,7 +40,7 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
   const visibility = list.every(canHide) && <Act icon={hidden ? 'unlock' : 'lock'} label={hidden ? 'Show to everyone' : 'Show only to me'} run={act(() => void set(list, 'visibleTo', hidden ? '' : 'me'))}/>;
   const inSight = (f: Field) => beside && (f === fields.status ? !idle(item) : !!f.value);
   const rows = [...(papers ? [fields.status, fields.assignee, fields.priority] : []), fields.plan].flatMap(f => f && !inSight(f) ? f : []);
-  const rare = <>{rows.map(field => <Sub key={field.key} field={field}/>)}{!papers && fields.parentId && <Sub field={fields.parentId}/>}<Sub field={fields.kind}/>
+  const rare = <>{fields.about && <Sub field={fields.about}/>}{rows.map(field => <Sub key={field.key} field={field}/>)}{!papers && fields.parentId && <Sub field={fields.parentId}/>}<Sub field={fields.kind}/>
     {(visibility || !papers && !beside && archive) && <Line/>}{visibility}{!papers && !beside && archive}</>;
   if (beside) return <>
     {isNext(item) && <><Act icon="back" label="Move to the backlog" run={() => void fromNext(item)}/><Line/></>}
@@ -51,8 +50,8 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
     {filed && <Act icon="restore" label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/>}
     {one && isNext(item) ? <Act icon="back" label="Move to the backlog" run={() => void fromNext(item)}/> : !!ready.length && <Act icon="up" label="Do next" run={act(() => void toNext(ready))}/>}
     {work && (over ? <Act icon="reopen" label="Reopen" run={act(() => void patch(list, {status: 'To do'}, one ? 'Reopened' : list.length + ' reopened'))}/> : <Act icon="done" label="Mark done" letter="D" run={act(() => void set(list, 'status', 'Done'))}/>)}
-    {at > 0 && <Act label="Move up" run={() => reorder(item, mine[at - 1])}/>}
-    {at >= 0 && at < mine.length - 1 && <Act label="Move down" run={() => reorder(item, mine[at + 1])}/>}
+    {at > 0 && <Act label="Move up" run={() => reorder(item, mine[at - 1], false)}/>}
+    {at >= 0 && at < mine.length - 1 && <Act label="Move down" run={() => reorder(item, mine[at + 1], true)}/>}
     {above && <Act label="Move up" run={() => sections.stand(item, above, false)}/>}
     {below && <Act label="Move down" run={() => sections.stand(item, below, true)}/>}</>;
   const leads = filed || one && isNext(item) || !!ready.length || work || !!above || !!below;
@@ -81,8 +80,9 @@ export function RowMenu({item, label, beside}: {item: RecordItem; label?: string
     });
     return true;
   };
-  return <Menu.Root modal={false}><Menu.Trigger render={<button type="button" ref={trigger} className="o-act" aria-label={label ?? 'More for ' + item.title}><Ellipsis size={18}/></button>}/>
-    <Menu.Portal><Menu.Positioner className="overlay" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup ref={popup} className="menu o-menu o-about-it" finalFocus={back} onKeyDown={press}><Actions list={[item]} beside={beside}/></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+  return <Options label={item.title} className="o-about-it" position={{align: 'end'}} popup={popup} finalFocus={back} keys
+    trigger={<button type="button" ref={trigger} className="o-act" aria-label={label ?? 'More for ' + item.title}><Ellipsis size={18}/></button>}>
+    <Actions list={[item]} beside={beside}/></Options>;
 }
 
 // Where a project or a group stands in the person's list. What dragging does, for touch and the keyboard too.
@@ -203,16 +203,16 @@ export function ContextMenu({about}: {about: (project: string) => void}) {
   const project = spot?.project ? projectFor(spot.project) : undefined, node = nodeOf(project?.id ?? spot?.group);
   const picks = items.filter(i => chosen.has(recordKey(i)) && canEdit(i));
   const picked = item && picks.length > 1 && picks.includes(item) ? picks : undefined;
-  return <><Keys/><Menu.Root modal={false} open={open && !!(item || node)} onOpenChange={setOpen}>
-    <Menu.Portal><Menu.Positioner className="overlay" side="bottom" align="start" sideOffset={2} alignOffset={2} collisionPadding={12} collisionAvoidance={{side: 'shift'}}
-      anchor={spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}><Menu.Popup ref={popup} className={'menu o-menu' + (item ? ' o-about-it' : '')} aria-label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name} onKeyDown={press}
+  return <><Keys/><Options state={[open && !!(item || node), setOpen]} popup={popup} className={item ? 'o-about-it' : ''} keys
+        label={picked ? picked.length + ' selected' : item?.title ?? project?.name ?? node?.name ?? ''}
+        position={{side: 'bottom', align: 'start', sideOffset: 2, alignOffset: 2, collisionAvoidance: {side: 'shift'}, anchor: spot && {getBoundingClientRect: () => DOMRect.fromRect(spot)}}}
         finalFocus={node ? () => away() ? false : spot!.row.isConnected || settings !== node.id && seat(project?.id ?? node.id, project?.group) : () => !away()}>
         {picked ? <><p>{picked.length} selected</p><Actions list={picked} done={clear}/></> : item ? <Actions list={[item]}/> : node && !project ? <>
           <Act icon="settings" label="Group settings" run={() => setSettings(node.id)}/><Line/><Places id={node.id} node={node}/></> : node && project && <>
           <Act icon="info" label="Project details" run={() => about(project.id)}/>
           {/* The rail shows an open group as its logos alone, so this is the way from there to its page. */}
-          {node.group && spot!.row.closest('.o-left[data-rail]') && <Menu.LinkItem closeOnClick className="option" href={placePath({group: node.id, tab: 'today'})}><i className="o-ic"><Cover node={node}/></i><span>Open {node.name}</span></Menu.LinkItem>}<Line/><Places id={project.id} node={node}/><Line/>
+          {node.group && spot!.row.closest('.o-left[data-rail]') && <LinkItem href={placePath({group: node.id, tab: 'today'})}><i className="o-ic"><Cover node={node}/></i><span>Open {node.name}</span></LinkItem>}<Line/><Places id={project.id} node={node}/><Line/>
           <Act icon="link" label="Copy link" run={() => copy(links.project(project), 'Link copied')}/>
-          <Menu.LinkItem closeOnClick className="option" href={placePath({project: project.id, tab: 'today'})} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></Menu.LinkItem></>}
-      </Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></>;
+          <LinkItem href={placePath({project: project.id, tab: 'today'})} target="_blank"><i className="o-ic"><Glyph name="tab"/></i><span>Open in new tab</span></LinkItem></>}
+      </Options></>;
 }
