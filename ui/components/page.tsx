@@ -185,9 +185,9 @@ export function OnPage({item}: {item: RecordItem}) {
       <span className="o-again" data-on={gone && !focus.discussing || undefined} aria-hidden="true">{item.title}</span>
       {!paper && <TaskTabs item={item} {...focus}/>}
       <span className="o-does"><Unsaved/>{alone && (editable ? <Chip className="o-stand" field={alone} arrow/> : <Fact className="o-stand" field={alone}/>)}
-        <Does item={item}/>{!docked && (item.working ? <AtWork item={item}/> : <Handover item={item}/>)}<RowMenu item={item} label="More actions" beside={docked}/></span>
+        <Does item={item}/>{!docked && <Handover item={item}/>}<RowMenu item={item} label="More actions" beside={docked}/></span>
     </header>
-    {!focus.discussing && <PartOf item={item}/>}<Text item={item} discussing={focus.discussing}/><Waiting item={item}/>
+    <div className="o-above">{!focus.discussing && <PartOf item={item}/>}{!docked && <AtWork item={item}/>}</div><Text item={item} discussing={focus.discussing}/><Waiting item={item}/>
     <InBeside><header><Handover item={item}/></header><Identity item={item} fields={fields} stand={stand} editable={editable}/><Facts item={item} fields={fields} editable={editable} focus={focus}/></InBeside>
   </section>;
 }

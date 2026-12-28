@@ -1,11 +1,12 @@
 // Hands a task to the person's own agent: Oner opens it with the prompt filled in, and nothing runs until the person sends it there.
-import { useState, useSyncExternalStore } from 'react';
+import { useContext, useRef, useSyncExternalStore } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { closed, isDocument } from '../project-model.mjs';
 import { Act, Line, LinkItem, More, Options } from './choose';
 import { single, Tip } from './controls';
 import { age, useDesk } from './desk';
 import { CopyPrompt, useLinks } from './detail';
+import { InSidebar, leftOf } from './flyout';
 import { Glyph } from './glyphs';
 import { Spin } from './list';
 import { archived, kept, useProjects, type RecordItem } from './model';
@@ -31,6 +32,7 @@ const listen = (listener: () => void) => {
   addEventListener('storage', listener);
   return () => { listeners.delete(listener); removeEventListener('storage', listener); };
 };
+const keep = (key: string, value: string) => { kept(key, value); listeners.forEach(listener => listener()); };
 const useKept = (key: string) => useSyncExternalStore(listen, () => kept(key));
 
 /** Without a task to hand over, or an agent that could read it here, there is nothing to choose from. */
@@ -44,31 +46,31 @@ function useStarters(item: RecordItem) {
 
 export function Start({item}: {item: RecordItem}) {
   const {projectFor} = useProjects(), {copy, show} = useDesk(), links = useLinks(), list = useStarters(item);
-  const place = 'start-repo:' + item.project, last = useKept('start'), before = useKept(place), [open, set] = useState(false);
+  const place = 'start-repo:' + item.project, last = useKept('start'), before = useKept(place), line = useRef<HTMLButtonElement>(null), inside = useContext(InSidebar);
   if (!list.length) return null;
-  const repos = [...new Set((projectFor(item.project)?.links ?? []).flatMap(({url}) => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1] ?? []))];
+  const repos = [...new Set((projectFor(item.project)?.links ?? []).flatMap(({url}) => /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1] ?? []))];
   const agent = list.find(a => a.key === last) ?? list[0], prompt = links.prompt(item);
-  const repo = repos.length > 1 ? repos.find(r => r === before) : repos[0];
-  const opens = (to: typeof agent, at?: string) => {
+  const several = repos.length > 1, repo = several ? repos.find(r => r === before) : repos[0], asks = several && !repo, label = 'Start in ' + agent.name;
+  const opens = (to: typeof agent, at = repo) => {
     const href = to.link(prompt, at), web = href.startsWith('https:');
     return {href, target: web ? '_blank' : undefined, run() {
-      kept('start', to.key);
-      if (at) kept(place, at);
-      listeners.forEach(listener => listener());
+      keep('start', to.key);
+      if (at) keep(place, at);
       // A browser does not say that no app took the link.
       if (!web) show({text: `Opening ${to.name}. If it does not open, copy the prompt instead.`});
     }};
   };
-  const {run, ...link} = opens(agent, repo), asks = repos.length > 1 && !repo, label = 'Start in ' + agent.name;
+  const {run, ...link} = opens(agent);
   return <span className="o-start">
-    {asks ? <button type="button" className="o-chip" aria-haspopup="menu" onClick={() => set(true)}>{label}</button> :
-      <Tip label={repo ?? label} disabled={repos.length < 2}><a className="o-chip" {...link} rel="noreferrer" onClick={event => { single(event); run(); }}>{label}</a></Tip>}
-    <Options label="Start in" position={{align: 'end'}} state={[open, set]} trigger={<button type="button" className="o-act" aria-label="Choose an agent"><Glyph name="prompt" size={19}/><ChevronDown size={16}/></button>}>
+    {!asks && <Tip label={repo ?? label} disabled={!several}><a className="o-chip" {...link} rel="noreferrer" onClick={event => { single(event); run(); }}>{label}</a></Tip>}
+    <Options label="Start in" position={inside ? leftOf(line) : {align: 'end'}} trigger={<button type="button" ref={line} className="o-act" data-asks={asks || undefined} aria-label={asks ? label : 'Choose an agent'}>
+      <Glyph name="prompt" size={19}/>{asks && <span>{label}</span>}<ChevronDown size={16}/></button>}>
       {list.map(a => {
         const icon = <Agent name={a.logo} size={18}/>;
-        return repos.length > 1 ? <More key={a.key} icon={icon} label={a.name}>{repos.map(r => <LinkItem key={r} {...opens(a, r)}><span>{r}</span></LinkItem>)}</More> :
-          <LinkItem key={a.key} {...opens(a, repos[0])}><i className="o-ic">{icon}</i><span>{a.name}</span></LinkItem>;
+        return asks ? <More key={a.key} icon={icon} label={a.name}>{repos.map(r => <LinkItem key={r} {...opens(a, r)}><span>{r}</span></LinkItem>)}</More> :
+          <LinkItem key={a.key} {...opens(a)}><i className="o-ic">{icon}</i><span>{a.name}</span></LinkItem>;
       })}
+      {several && repo && <><Line/><More icon="folder" label={repo}>{repos.map(r => <Act key={r} label={r} active={r === repo} run={() => keep(place, r)}/>)}</More></>}
       <Line/><Act icon="prompt" label="Copy prompt for an agent" run={() => copy(prompt, 'Prompt copied')}/>
     </Options></span>;
 }

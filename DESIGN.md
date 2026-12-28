@@ -222,9 +222,10 @@ draft. A task card opens Discussion and returns to the same chat. Replies under 
 
 Start hands a task to the person's own agent (`start.tsx`): it opens the agent with the prompt filled in, and the
 person sends it there. It stands on a task card in chat and where a task keeps its prompt button, names the agent
-picked last and keeps the others in its menu. While an agent works, whose it is and for how long stand in its place, for
-everyone. A closed task, one that waits on an answer and a document offer no Start. On a phone the line of a record
-keeps Mark done, and Start is one round button that opens the menu.
+picked last and keeps the others in its menu. A project with several repositories asks once which one, and the menu
+changes it. While an agent works, everyone sees whose it is and for how long: on the card in place of Start, in the
+sidebar, and without one on a line over the title. A closed task, one that waits on an answer and a document offer no
+Start. On a phone the line of a record keeps Mark done, and Start is one round button that opens the menu.
 
 ## The input and the agent
 

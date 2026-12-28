@@ -392,9 +392,22 @@ test('a task starts in the agent and repository the person picked, and says whos
   await page.getByRole('menuitem', { name: 'acme/cloud' }).click();
   assert.equal((await read(card('Two').getByRole('link', { name: 'Start in Codex' })))[1].originUrl, 'https://github.com/acme/cloud.git');
   assert.equal((await read(card('One').getByRole('link', { name: 'Start in Codex' })))[1].originUrl, 'https://github.com/acme/themes.git');
+  // Another agent goes to the same repository, and the menu changes it.
+  await card('Two').getByRole('button', { name: 'Choose an agent' }).click();
+  assert.equal((await read(menu.getByRole('menuitem', { name: 'Claude Code' })))[1].repo, 'acme/cloud');
+  await menu.getByRole('menuitem', { name: 'acme/cloud' }).click();
+  await page.getByRole('menuitem', { name: 'acme/shop' }).click();
+  assert.equal((await read(card('Two').getByRole('link', { name: 'Start in Codex' })))[1].originUrl, 'https://github.com/acme/shop.git');
   await card('Mine').getByText('Your Amp is working').waitFor();
   await card('Theirs').getByText('Ben’s Claude Code is working').waitFor();
   for (const title of ['Mine', 'Theirs', 'Finished', 'Asks']) assert.equal(await card(title).getByText('Start in').count(), 0, title);
+  // On a narrow page the name of whoever works has a line of its own, and every button stays in reach. The whole card opens its task.
+  const box = await card('Theirs').boundingBox();
+  await page.setViewportSize({ width: 700, height: 800 });
+  await card('Theirs').click({ position: { x: 200, y: box.height - 14 } });
+  await page.locator('.o-task').getByText('Ben’s Claude Code is working').waitFor();
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('button', { name: 'Copy link' }).waitFor();
 });
 
 test('a burst longer than a page resumes at the first unread message and retries a dropped read', chromiumTest, async t => {
