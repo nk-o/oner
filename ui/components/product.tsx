@@ -95,7 +95,9 @@ function Find({product}: {product: Product}) {
     // before the exact word, so that a group cannot answer for its feature and hide the limit.
     results.sort((a,b) => b.found - a.found || Number(!!a.i) - Number(!!b.i) || b.named - a.named || b.rank - a.rank || b.exact - a.exact);
   }
-  const first = results[0], answer = !first ? 'No, nothing like this' : first.found < wanted.length ? 'Nothing exactly like this, but close' : first.i ? 'Not yet, but it is planned' : first.p!.note ? 'Yes, with a limit' : 'Yes, it can';
+  // A question in letters the map never uses says nothing about the product, so it gets no "No".
+  const letters = wanted.join('').match(/\p{L}/gu), foreign = !!letters && !product.all.some(p => letters.some(l => (p.name + p.what).toLowerCase().includes(l)));
+  const first = results[0], answer = !first ? foreign ? 'Nothing found. The map is in another language' : 'No, nothing like this' : first.found < wanted.length ? 'Nothing exactly like this, but close' : first.i ? 'Not yet, but it is planned' : first.p!.note ? 'Yes, with a limit' : 'Yes, it can';
   function ask(text: string) { find(text); history.replaceState({...history.state, asked: text}, ''); }
   return <><div className="c-hero"><h1 tabIndex={-1}>What can {product.project.name} do?</h1><label className="c-find"><Search className="i"/>
     <input type="search" maxLength={100} aria-label="Search features" placeholder="Search features and planned work…" value={query} onChange={e => ask(e.target.value)}/></label></div>
