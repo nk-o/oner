@@ -222,7 +222,8 @@ async function chats(t, refuse) {
       return route.fulfill({ json: { room: rooms.at(-1) } });
     }
     if (body.room === 'new') return route.fulfill({ json: { messages: [] } });
-    if (refuse?.(body)) return route.abort();
+    // A lost connection is retried with the next list of rooms, a refusal waits for the person.
+    if (refuse?.(body)) return route.fulfill({ status: 500, json: { error: 'Refused' } });
     return route.fulfill({ json: { older: !body.before, newer: !!body.before, messages: body.before ? messages.slice(0, 1) : messages.slice(1) } });
   });
   await open('/chats?room=general');
@@ -233,7 +234,7 @@ async function chats(t, refuse) {
 test('Retry for an earlier page of chat asks for the missing messages, not the latest', browser, async t => {
   const requests = [];
   const page = await chats(t, body => { requests.push(body.before); return requests.length === 2; });
-  await page.getByText('Earlier messages').click();
+  await page.locator('.o-chat-scroll').evaluate(el => { el.scrollTop = 0; });
   await page.locator('.o-chat-write [role=alert] button').click();
   await page.locator('.o-chat-write [role=alert]').waitFor({ state: 'hidden' });
   await page.locator('[data-message="1"]').waitFor();
