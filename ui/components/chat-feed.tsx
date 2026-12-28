@@ -73,7 +73,10 @@ function Said({item}: {item: RecordItem}) {
   const whose = useWhose(), {isMe} = useDesk(), {question, lastWork} = item, left = answered(item);
   if (question) return <div className="o-chat-said"><small>{question.executor ? whose({executor: question.executor, holder: question.author}) : question.author} asks</small><p>{question.text}</p><Replies item={item}/></div>;
   if (lastWork?.answer) return <div className="o-chat-said"><small>{lastWork.answer.question}</small><p><b>{lastWork.answer.author}</b>: {lastWork.answer.text}</p>{left && !isMe(left.holder) && <small>{left.holder} continues in {agentOf(left.executor)}</small>}</div>;
-  return lastWork?.result && (closed(item) || item.status === 'In review') ? <div className="o-chat-said" data-done><Check size={16}/><p>{plain(lastWork.result) || lastWork.result}</p></div> : null;
+  if (!lastWork?.result || !closed(item) && item.status !== 'In review') return null;
+  // Without its addresses a result may have no words left.
+  const words = plain(lastWork.result);
+  return <div className="o-chat-said" data-done><Check size={16}/><p>{/[\p{L}\p{N}]/u.test(words) ? words : lastWork.result}</p></div>;
 }
 
 function TaskCard({item}: {item: RecordItem}) {

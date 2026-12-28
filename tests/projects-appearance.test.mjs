@@ -417,7 +417,7 @@ test('anyone answers an agent on the card of its task, and its owner alone conti
   const items = [{ title: 'Asks', status: 'Needs decision', question, lastWork: null }, { title: 'Mine', lastWork: left }, { title: 'Terminal', lastWork: { ...left, executor: 'Claude Code · Claude Fable 5.2', link: null } },
     { title: 'Odd', lastWork: { ...left, link: 'javascript:alert(1)' } }, { title: 'Theirs', lastWork: { ...left, holder: 'Ben', link: null } }, { title: 'Taken', status: 'In progress', working: { holder: 'Ben', executor, since, seenAt: since }, lastWork: null },
     { title: 'Merged', status: 'Done', lastWork: { ...left, answer: null, result: '## Merged **[the header](https://example.test/1)** in _[#12](https://example.test/12)_.\n\nKeeps my_long_name' } }, { title: 'Undone', lastWork: { ...left, answer: null, result: 'Old news' } },
-    { title: 'Dropped', status: 'Canceled', lastWork: left }, { title: 'Bare', status: 'Canceled', lastWork: { ...left, answer: null, result: 'https://example.test/pull/2' } }, { title: 'Home', lastWork: { ...left, link: 'http://localhost:4096/s/1' } }].map((item, i) => ({ ...task, id: 'T-' + (i + 1), uuid: 'u-' + (i + 1), ...item }));
+    { title: 'Dropped', status: 'Canceled', lastWork: left }, { title: 'Bare', status: 'Canceled', lastWork: { ...left, answer: null, result: '<https://example.test/pull/2>' } }, { title: 'Home', lastWork: { ...left, link: 'http://localhost:4096/s/1' } }].map((item, i) => ({ ...task, id: 'T-' + (i + 1), uuid: 'u-' + (i + 1), ...item }));
   const messages = items.map((item, i) => ({ id: i + 1, author: 'ben', room: 'general', text: '', task: item.uuid, mentions: [], reactions: {}, createdAt: since }));
   const { page } = await chatsPage(t, body => body.action === 'list' ? { rooms: [{ id: 'general', name: 'General', unread: 0, latest: 11, revision: 1 }] } : { messages, older: false, newer: false }, { ...chatTasks, items });
   const sent = [];
@@ -484,6 +484,17 @@ test('anyone answers an agent on the card of its task, and its owner alone conti
     assert.ok(box.x + box.width <= outer.x + outer.width - 13, JSON.stringify([outer, box]));
   }
   await page.setViewportSize({ width: 1280, height: 870 });
+  // A card that grows at the end of the feed keeps the reader there.
+  const home = items.at(-1), feed = page.locator('.o-chat-scroll'), refresh = () => page.evaluate(() => dispatchEvent(new Event('focus')));
+  Object.assign(home, { status: 'Done', lastWork: null });
+  await refresh();
+  await card('Home').getByRole('link', goes).waitFor({ state: 'detached' });
+  // The page learns of a scroll in the next frame.
+  await feed.evaluate(el => new Promise(done => { el.scrollTop = el.scrollHeight; requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  Object.assign(home, { status: 'To do', lastWork: left });
+  await refresh();
+  await card('Home').getByRole('link', goes).waitFor();
+  await page.waitForFunction(() => { const el = document.querySelector('.o-chat-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop < 2; });
   // The page of the task leaves Start to the others.
   await card('Theirs').getByRole('link', { name: 'Theirs' }).click();
   await page.locator('.o-task').getByRole('link', { name: 'Start in Amp' }).or(page.getByRole('link', { name: 'Start in Amp' })).first().waitFor();

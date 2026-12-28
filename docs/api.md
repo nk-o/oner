@@ -187,8 +187,9 @@ member who opened a session can renew or end it, and only on a record they can s
 
 A team record's `lastWork` is `{ executor, holder, link, answer, result }`, what its newest session of the last 30
 days left for people once it stopped. `answer` is `{ question, text, author, at }` when a person answered the
-session's question and the agent made no call after that but the one that ended the session, else null. `result` is what
-the session ended with as done, else null; then `answer` is null too. Both hold at most the first 400 characters of a text. `link` is the
+session's question and the agent neither called `report_work` nor wrote to the record after that, except to end the
+session; else null. Reading alone does not count. `result` is what the session ended with as done, else null, and
+with a session that ended so `answer` is null. Both hold at most the first 400 characters of a text. `link` is the
 `link` given to `start_work`, or null, and only the member who opened the session gets it. `lastWork` is null while a
 session is live and when there is neither an answer nor a result. An Oner Cloud from before it, and this
 computer's own records, leave it out.
